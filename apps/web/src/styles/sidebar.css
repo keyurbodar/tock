@@ -24,7 +24,7 @@
   /* Duet sidebar: 276 wide on the page ground, no divider. Strip 52, agent row 42, pinned tiles, "Channels", 30 rows, footer 70. */
   .tds-sidebar {
     position: relative; flex: none; width: var(--sb-w, var(--tds-size-sidebar)); min-height: 0; overflow: hidden;
-    background: var(--tds-duet-bg);
+    background: var(--tds-duet-bg); box-shadow: inset calc(var(--tds-size-hairline) * -1) 0 0 var(--tds-duet-divider);
     transition: width var(--tds-dur-mid) var(--tds-ease-duet), opacity var(--tds-dur-mid) var(--tds-ease-duet); /* lint-tokens-ignore: Duet slides the sidebar by width; the inner keeps its width so only the chat reflows */
   }
   .tds-sidebar[data-collapsed] { width: 0; opacity: 0 }
@@ -64,7 +64,7 @@
 
   /* pinned channels as tiles; open tints with the icon's own colour, 17% at rest and 22% on hover */
   .tds-pins {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--tds-space-6); flex: none; margin: var(--tds-space-8) var(--tds-space-10) 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tds-size-pin-tile-min), 1fr)); gap: var(--tds-space-8); flex: none; margin: var(--tds-space-8) var(--tds-space-10) 0;
     border-radius: var(--tds-radius-tile); transition: background-color var(--tds-dur-fast) var(--tds-ease-duet), box-shadow var(--tds-dur-fast) var(--tds-ease-duet);
   }
   .tds-pins[data-drop] { background: var(--tds-accent-rose-6); box-shadow: inset 0 0 0 1px var(--tds-accent-rose-28) }
@@ -180,7 +180,7 @@
   .tds-archive-caret { color: var(--tds-duet-t3); flex: none }
 
   .tds-me {
-    display: flex; align-items: center; gap: var(--tds-space-12); flex: none; height: var(--tds-size-footer); padding: 0 var(--tds-space-12) 0 var(--tds-space-22);
+    display: flex; align-items: center; gap: var(--tds-space-12); flex: none; border-top: var(--tds-size-hairline) solid var(--tds-duet-divider); height: var(--tds-size-footer); padding: 0 var(--tds-space-12) 0 var(--tds-space-22);
     font-size: var(--tds-type-body-size); color: var(--tds-duet-t1);
     & > b { font-weight: var(--tds-weight-medium) }
   }

@@ -38,14 +38,14 @@ function flow(box: HTMLElement) {
       return columns.disconnect()
     }
     if (box.querySelector(".tds-pin")) localStorage.setItem(PINS_HEIGHT, String(box.offsetHeight))
-    // Only a change in the column count moves tiles; otherwise the 1fr tracks just stretch with the sidebar. Calling move()
-    // on every resize frame (a sidebar drag, the collapse slide) restarted every tile's glide each frame: that was the jitter.
-    // Duet keeps four tiles a row at every sidebar width; the tiles stretch and their labels truncate, so dragging the
-    // sidebar edge never reshuffles them (the old width-derived column count did, every few pixels).
-    const cols = String(tokens.limit["pin-cols"])
-    if (box.style.getPropertyValue("--pin-cols") === cols) return
-    box.style.setProperty("--pin-cols", cols)
-    layout.move()
+    // Tiles never shrink below size.pin-tile-min: the grid fits as many columns as the sidebar holds (three at the default
+    // width, a fourth and fifth as it widens) and the tracks share what is left, so labels keep their room. Only a change
+    // in the column count moves tiles; calling move() on every resize frame restarted every glide each frame (the jitter).
+    const cols = String(getComputedStyle(box).gridTemplateColumns.split(" ").filter(Boolean).length)
+    if (box.dataset.cols === cols) return
+    const first = box.dataset.cols === undefined
+    box.dataset.cols = cols
+    if (!first) layout.move()
   })
   columns.observe(box)
 }
@@ -129,7 +129,7 @@ export function Pins(props: { show: boolean }) {
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="tds-pin-slot">
-                <button type="button" class={`tds-pin ${glyphFor(session().id).hue}`} onPointerEnter={(e) => peekEnter(untrack(session), e.currentTarget, "below")} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
+                <button type="button" class={`tds-pin ${glyphFor(session().id).hue}`} onPointerEnter={(e) => peekEnter(untrack(session), e.currentTarget, "side")} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
                   <i class="tds-pin-circle" ref={(el) => land(el, session().id)}>
                     <TockIcon name={glyphFor(session().id).icon} color={glyphFor(session().id).tone} size={tokens.icon.tile} selected={params.id === session().id} />
                     <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="tds-pin-status" />}</Show>

@@ -23,7 +23,6 @@
   .tds-code-body[data-edge-fade], .tds-input pre[data-edge-fade] {
     margin: 0; max-width: 100%; max-height: var(--tds-size-code-max); overflow: auto; overscroll-behavior-x: contain;
     font-family: var(--tds-font-mono); font-size: var(--tds-type-code-size); line-height: var(--tds-type-code-lh); color: var(--tds-code-fg); tab-size: 2;
-    scrollbar-width: thin; scrollbar-color: var(--tds-code-thumb) transparent;
   }
   .tds-code-body { padding: var(--tds-space-8) var(--tds-space-14) var(--tds-space-12); white-space: pre; border-radius: 0 0 var(--tds-radius-code) var(--tds-radius-code) }
   .tds-code-body code { font: inherit; background: none; padding: 0 }

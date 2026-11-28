@@ -89,24 +89,24 @@ export const enter = {
   hoverCard: (el: Element, fromAbove: boolean) =>
     animate(el, [{ opacity: 0, scale: PRESS, translate: `0 ${fromAbove ? 4 : -4}px` }, { opacity: 1, scale: 1, translate: "0 0" }], dur.menu),
   peek: (el: Element) =>
-    animate(el, [{ opacity: 0, translate: "-8px 0", scale: 0.97, filter: blur(m.blur.exit) }, { opacity: 1, translate: "0 0", scale: 1, filter: clear }], dur.layout),
+    animate(el, [{ opacity: 0, translate: "-8px 0", scale: 0.97 }, { opacity: 1, translate: "0 0", scale: 1 }], m.enter.popover.duration),
   toast: (el: Element) =>
-    animate(el, [{ opacity: 0, translate: "0 -14px", scale: PRESS, filter: blur(m.blur.enter) }, { opacity: 1, translate: "0 0", scale: 1, filter: clear }], { duration: dur.toast, easing: ease.sheet }),
+    animate(el, [{ opacity: 0, translate: "0 -14px", scale: PRESS }, { opacity: 1, translate: "0 0", scale: 1 }], { duration: dur.toast, easing: ease.sheet }),
   message: (el: Element) =>
     animate(el, [{ opacity: 0, translate: "0 10px", scale: 0.97, filter: blur(m.blur.exit) }, { opacity: 1, translate: "0 0", scale: 1, filter: clear }], { duration: dur.swap, easing: ease.out }),
   dialog: (el: Element) => animate(el, [{ opacity: 0, scale: PRESS }, { opacity: 1, scale: 1 }], dur.layout),
   attachment: (el: Element) =>
     animate(el, [{ opacity: 0, scale: 0.8, filter: blur(m.blur.enter) }, { opacity: 1, scale: 1, filter: clear }], { ...springEasing("soft") }),
   pane: (el: Element) =>
-    animate(el, [{ opacity: 0, translate: "0 6px", filter: blur(m.blur.word) }, { opacity: 1, translate: "0 0", filter: clear }], dur.swap),
+    animate(el, [{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], dur.swap),
 }
 
 export const exit = {
   menu: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["exit-small"], easing: ease.in, fill: "forwards" }),
   toast: (el: Element, swiped = false) =>
-    animate(el, [{ opacity: 1 }, { opacity: 0, translate: swiped ? "120% 0" : "0 -6px", filter: swiped ? "none" : blur(m.blur.exit) }], { duration: swiped ? 220 : dur.exit, easing: ease.in, fill: "forwards" }),
+    animate(el, [{ opacity: 1 }, { opacity: 0, translate: swiped ? "120% 0" : "0 -6px" }], { duration: swiped ? 220 : dur.exit, easing: ease.in, fill: "forwards" }),
   dialog: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0, scale: 0.98 }], { duration: dur.tooltip, easing: ease.in, fill: "forwards" }),
-  pane: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0, filter: blur(m.blur.word) }], { duration: 110, easing: ease.in, fill: "forwards" }),
+  pane: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: ease.in, fill: "forwards" }),
   /** Follow-ups (Keyur's rec-b): the row just fades, in about four frames, as the picked prompt lands in the composer. */
   followup: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["followup-leave"], easing: ease.out, fill: "forwards" }),
 }

@@ -138,7 +138,7 @@ function Finder(props: { onClose: () => void }) {
   })
   queueMicrotask(() => input.focus())
   return (
-    <div class="tds-find tds-glass" role="search">
+    <div class="tds-find tds-glass" role="search" data-query={query().trim() ? "" : undefined}>
       <Icon name="magnifying-glass" size="menu" class="text-faint" />
       <input
         ref={input}
@@ -154,10 +154,10 @@ function Finder(props: { onClose: () => void }) {
       <span class="tds-find-count num" data-empty={query().trim() && count() === 0 ? "" : undefined}>
         <TextMorph value={!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"} mode="calm" />
       </span>
-      <button type="button" class="tds-find-step tds-press" aria-label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
+      <button type="button" class="tds-find-step tds-press" data-step="" aria-label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
         <Icon name="caret-up" size="chip" />
       </button>
-      <button type="button" class="tds-find-step tds-press" aria-label="Next match" disabled={count() === 0} onClick={() => step(1)}>
+      <button type="button" class="tds-find-step tds-press" data-step="" aria-label="Next match" disabled={count() === 0} onClick={() => step(1)}>
         <Icon name="caret-down" size="chip" />
       </button>
       <button type="button" class="tds-find-step tds-press" aria-label="Close search" onClick={() => props.onClose()}>

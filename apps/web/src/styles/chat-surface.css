@@ -37,11 +37,14 @@
     display: flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-header-button); padding: 0 var(--tds-space-6) 0 var(--tds-space-14);
     border-radius: var(--tds-radius-pill); background: var(--tds-overlay-pill); box-shadow: var(--tds-glass-shadow);
     transform-origin: right center;
-    transition: opacity var(--tds-dur-menu) var(--tds-ease-out), scale var(--tds-dur-menu) var(--tds-ease-out), filter var(--tds-dur-menu) var(--tds-ease-out);
-    @starting-style { opacity: 0; scale: var(--tds-press); filter: blur(var(--tds-blur-enter)) }
+    transition: opacity var(--tds-dur-exit-small) var(--tds-ease-out), scale var(--tds-dur-exit-small) var(--tds-ease-out);
+    /* A glass pill: no filter in its entrance, since a filter on a backdrop-filter surface drops the glass mid-animation and only the icons show. */
+    @starting-style { opacity: 0; scale: var(--tds-press) }
     & input { width: var(--tds-size-find-input); background: none; border: 0; color: var(--tds-text-tx); font: inherit; font-size: var(--tds-type-menu-size) }
     & input::placeholder { color: var(--tds-text-faint) }
   }
+  /* The count and the step keys only exist once there is something to step through. */
+  .tds-find:not([data-query]) :is(.tds-find-count, .tds-find-step[data-step]) { display: none }
   .tds-find-count { min-width: var(--tds-space-56); text-align: right; font-size: var(--tds-type-micro-size); color: var(--tds-text-muted); white-space: nowrap }
   .tds-find-count[data-empty] { color: var(--tds-text-faint) }
   .tds-find-step {

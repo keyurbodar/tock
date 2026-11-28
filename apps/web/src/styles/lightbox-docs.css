@@ -103,7 +103,7 @@
   .tds-lightbox-stage:has(> img[data-long]:last-child) {
     width: min(var(--tds-size-lightbox-w), calc(100vw - (var(--tds-size-lightbox-nav-x) + var(--tds-size-lightbox-nav)) * 2));
     height: min(var(--tds-size-lightbox-h), calc(100dvh - (var(--tds-size-lightbox-nav-x) + var(--tds-size-lightbox-nav)) * 3));
-    overscroll-behavior: contain; scrollbar-width: thin;
+    overscroll-behavior: contain;
   }
   .tds-lightbox-stage[data-edge-fade="y"]:has(> img[data-long="y"]:last-child) { place-items: start center; overflow: hidden auto; overscroll-behavior: contain }
   .tds-lightbox-stage[data-edge-fade="x"]:has(> img[data-long="x"]:last-child) { place-items: center start; overflow: auto hidden; overscroll-behavior: contain }
