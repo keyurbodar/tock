@@ -4,7 +4,6 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { dismissLayers } from "./layers"
 import { useNavigate } from "@solidjs/router"
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from "@ui-sdk/solid/command"
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { Orb } from "@tock/ui/orb"
@@ -43,6 +42,9 @@ function Keys(props: { keys: readonly string[] }) {
 export function Palette() {
   const navigate = useNavigate()
   const [hit, setHit] = createSignal<string>()
+  let layer!: HTMLDivElement
+  let returnTo: HTMLElement | null = null
+  const input = () => layer.querySelector<HTMLInputElement>("input")
   const run = (value: string) => {
     setHit(value)
     setTimeout(() => {
@@ -57,26 +59,52 @@ export function Palette() {
     if (!untrack(open)) dismissLayers()
     setOpen((current) => !current)
   })
-  // The palette opens in the first frame with the recent chats; the rest mount in small batches on the frames after, so
-  // ⌘K never waits on rendering every chat (110 rows with animated icons were one long task before the sheet appeared).
+  // Raycast-fast: the sheet and its rows stay mounted, so opening is a visibility flip and a focus, with nothing to
+  // render. The chat rows mount once, in batches on idle frames after boot, never on open.
   const [shown, setShown] = createSignal<number>(tokens.limit["palette-first"])
+  const more = () => {
+    const total = app.sessions.length
+    setShown((n) => Math.min(Math.max(total, n), n + tokens.limit["palette-batch"]))
+    if (untrack(shown) < app.sessions.length) idle(more)
+  }
+  idle(more)
+  createEffect(
+    () => app.sessions.length,
+    () => {
+      if (untrack(shown) < app.sessions.length) idle(more)
+    },
+  )
   createEffect(open, (isOpen: boolean) => {
-    setShown(tokens.limit["palette-first"])
-    if (!isOpen) return
-    const more = () => {
-      if (!untrack(open)) return
-      const total = app.sessions.length
-      setShown((n) => Math.min(total, n + tokens.limit["palette-batch"]))
-      if (untrack(shown) < total) requestAnimationFrame(more)
+    const field = input()
+    if (isOpen) {
+      returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      if (field && field.value) {
+        field.value = ""
+        field.dispatchEvent(new Event("input", { bubbles: true }))
+      }
+      field?.focus()
+      layer.querySelector(".tds-palette-list")?.scrollTo({ top: 0 })
+      return
     }
-    requestAnimationFrame(() => requestAnimationFrame(more))
+    if (layer.contains(document.activeElement)) (returnTo?.isConnected ? returnTo : document.body).focus?.()
   })
   const sessions = () => app.sessions.filter((session) => !session.meta.archived).slice(0, shown())
   return (
-    <Dialog modal="trap-focus" open={open()} onOpenChange={(next) => setOpen(next)}>
-      <DialogBackdrop class="tds-scrim tds-palette-scrim tds-backdrop" />
-      <DialogContent class="tds-palette tds-over">
-        <DialogTitle class="sr-only">Search or run a command</DialogTitle>
+    <div
+      ref={layer}
+      class="tds-palette-layer"
+      data-open={open() ? "" : undefined}
+      inert={!open()}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation()
+          setOpen(false)
+        }
+        if (e.key === "Tab") e.preventDefault()
+      }}
+    >
+      <div class="tds-scrim tds-palette-scrim tds-backdrop" aria-hidden="true" onPointerDown={() => setOpen(false)} />
+      <div class="tds-palette tds-over" role="dialog" aria-modal="true" aria-label="Search or run a command">
         <Command onAction={(value) => run(String(value))}>
           <div class="tds-palette-search">
             <Icon name="magnifying-glass" size="menu" />
@@ -138,7 +166,9 @@ export function Palette() {
             </span>
           </div>
         </Command>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   )
 }
+
+const idle = (fn: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(() => fn(), { timeout: 400 }) : setTimeout(fn, tokens.motion.duration.instant))

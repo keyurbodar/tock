@@ -38,3 +38,9 @@
   .tds-menu-keys { font-size: var(--tds-type-meta-size); color: var(--tds-text-faint) }
   :root[data-input="keyboard"] .tds-menu[data-starting-style] { opacity: 1; scale: 1 }
 }
+
+/* ⌘K layer: always mounted (palette.tsx), shown by a visibility flip so opening renders nothing. */
+@layer components {
+  .tds-palette-layer { position: fixed; inset: 0; z-index: var(--tds-z-centre) }
+  .tds-palette-layer:not([data-open]) { visibility: hidden; pointer-events: none }
+}
