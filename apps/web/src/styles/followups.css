@@ -64,3 +64,9 @@
     .tds-followup-tip[data-starting-style] { scale: none; filter: none }
   }
 }
+
+/* Follow-ups belong to the end of the chat: while you are scrolled up they step aside instead of floating over older messages. */
+@layer components {
+  .tds-followups { transition: opacity var(--tds-dur-hover) var(--tds-ease-out) }
+  :has(> .tds-transcript[data-away]) > .tds-followups, :has(.tds-transcript[data-away]) .tds-followups { opacity: 0; pointer-events: none; & > * { pointer-events: none } }
+}

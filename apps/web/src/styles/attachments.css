@@ -49,7 +49,7 @@
   }
   /* The fade above the composer only exists while there is more chat below it (scrolled up). At the end of the chat the
      last bubble sits fully readable against the composer; the fade grows back in as soon as you scroll away. */
-  .tds-transcript[data-away] { --tail-fade: calc(var(--tds-size-column-bottom) - var(--tds-size-fade-bottom)) }
+  .tds-transcript[data-away] { --tail-fade: var(--tds-size-edge-fade) }
 
   .tds-attach, .tds-attach[data-kind="doc"], .tds-attach[data-kind="image"] {
     padding: 0; background: var(--tds-surface-card); box-shadow: inset 0 0 0 var(--tds-space-1) var(--tds-overlay-hairline);

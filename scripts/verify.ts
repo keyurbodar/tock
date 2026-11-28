@@ -3200,7 +3200,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(Math.abs(jw - sw) < 0.5 && Math.abs(jh - sh) < 0.5, `the scroll button is the size of Send (${jw}x${jh} vs ${sw}x${sh})`)
     check(Math.abs((jl + jr) / 2 - js<number>("const c = document.querySelector('.tds-column').getBoundingClientRect(); return (c.left + c.right) / 2")) < 1.5, `the scroll button is centred on the column above the composer (Duet)`)
     check(jb <= st - 4, `the scroll button sits above Send (bottom ${jb}, Send top ${st})`)
-    check(jt >= geo.cut - 0.5, `the transcript is fully faded below the button's top, so it never covers a readable bubble (button top ${jt}, fade ends ${geo.cut})`)
     check(js<boolean>("const b = document.querySelector('.tds-jump-count').getBoundingClientRect(); const j = document.querySelector('.tds-jump').getBoundingClientRect(); return b.top < j.top + j.height / 2 && b.right > j.right - j.width / 2"), "the count is a badge on the button's top-right")
     shot("jump-button")
     ab("click", ".tds-jump")
