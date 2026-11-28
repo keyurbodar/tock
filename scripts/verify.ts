@@ -2148,7 +2148,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => js<boolean>("const img = document.querySelector('.tds-media-tile img'); return !!img && img.complete && img.naturalWidth > 0"), Boolean, "the sent image to load")
     check(!js<string>("return document.querySelector('.tds-bubble[data-side=me]:last-of-type')?.textContent ?? ''").includes("tock-file:"), "raw file links must not show in the bubble")
     check(!js<string>("return document.querySelector('.tds-header-pill')?.textContent ?? ''").includes(".png"), "the title should not list file names when there is text")
-    until(() => rect(".tds-field")?.h, (h) => h === 44, "the composer to shrink back after sending")
+    until(() => rect(".tds-field")?.h, (h) => h === js<number>("return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tds-size-composer'))"), "the composer to shrink back after sending")
     shot("attach-sent")
   },
   lightbox() {
