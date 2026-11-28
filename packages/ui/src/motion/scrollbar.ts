@@ -17,6 +17,8 @@ let layer: HTMLDivElement | undefined
 const thumbs = {} as Record<Axis, HTMLDivElement>
 let active: HTMLElement | undefined
 let hovered: HTMLElement | undefined
+/** The pointer is over the thumb's lane (the trailing strip of the hovered box), so the thumb stays up to be grabbed. */
+let near = false
 let dragging: { axis: Axis; from: number; start: number; ratio: number } | undefined
 let frame = 0
 let hideTimer = 0
@@ -119,7 +121,7 @@ function show(el: HTMLElement) {
 function hide(now = false) {
   clearTimeout(hideTimer)
   const off = () => {
-    if (dragging || (hovered && hovered === active)) return
+    if (dragging || near) return
     if (layer) delete layer.dataset.on
   }
   if (now) {
@@ -180,13 +182,36 @@ export function installScrollbar(root: Document = document) {
       const el = scroller(e.target)
       if (el === hovered) return
       hovered = el
-      if (el) {
-        show(el)
-        clearTimeout(hideTimer)
-      } else hide()
+      // Entering a box only flashes its thumb, as macOS does; it stays up while you scroll or reach for its lane.
+      if (el) show(el)
+      hide()
     },
     { passive: true },
   )
-  root.documentElement.addEventListener("pointerleave", () => ((hovered = undefined), hide()), { passive: true })
+  let pending = 0
+  root.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerType !== "mouse" || pending) return
+      const x = e.clientX
+      const y = e.clientY
+      pending = requestAnimationFrame(() => {
+        pending = 0
+        const el = hovered
+        if (!el) return
+        const box = el.getBoundingClientRect()
+        const lane = size["scrollbar-lane"]
+        const now = y >= box.top && y <= box.bottom && x <= box.left + el.clientLeft + el.clientWidth && x >= box.left + el.clientLeft + el.clientWidth - lane
+        if (now === near) return
+        near = now
+        if (now) {
+          show(el)
+          clearTimeout(hideTimer)
+        } else hide()
+      })
+    },
+    { passive: true },
+  )
+  root.documentElement.addEventListener("pointerleave", () => ((hovered = undefined), (near = false), hide()), { passive: true })
   window.addEventListener("resize", schedule, { passive: true })
 }

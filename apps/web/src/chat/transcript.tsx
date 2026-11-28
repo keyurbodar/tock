@@ -91,7 +91,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     else setAway(distance() > tokens.size["column-bottom"])
   })
   onSettled(() => {
-    grow.observe(column)
+    // border-box: the column's bottom padding is the composer and follow-up reserve; when it grows (chips arrive, the
+    // composer gets taller) the chat must keep following the end, and a content-box observer never sees padding change.
+    grow.observe(column, { box: "border-box" })
     toEnd()
   })
   onCleanup(() => grow.disconnect())

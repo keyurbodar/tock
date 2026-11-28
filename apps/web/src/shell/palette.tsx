@@ -1,3 +1,4 @@
+import { formatForDisplay } from "@tanstack/solid-hotkeys"
 import { createSignal, For, Show, untrack } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { dismissLayers } from "./layers"
@@ -22,8 +23,8 @@ export const setPaletteOpen = setOpen
 /** SysPalette's Actions. Search Files and Open Settings stay disabled until those surfaces exist (TG-02). */
 const actions: readonly { value: string; label: string; icon: IconName; keys: readonly string[]; disabled?: boolean }[] = [
   { value: "action:new", label: "New Chat", icon: "note-pencil", keys: keysFor(["chats.new"]) },
-  { value: "action:files", label: "Search Files…", icon: "folder-simple", keys: ["⌘", "⇧", "F"], disabled: true },
-  { value: "action:settings", label: "Open Settings…", icon: "gear-six", keys: ["⌘", ","], disabled: true },
+  { value: "action:files", label: "Search Files…", icon: "folder-simple", keys: formatForDisplay("Mod+Shift+F", { parts: true }), disabled: true },
+  { value: "action:settings", label: "Open Settings…", icon: "gear-six", keys: formatForDisplay("Mod+,", { parts: true }), disabled: true },
   { value: "action:shortcuts", label: "Keyboard Shortcuts", icon: "keyboard", keys: keysFor(["help.shortcuts"]) },
 ]
 

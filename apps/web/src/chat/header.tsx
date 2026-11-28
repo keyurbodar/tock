@@ -60,7 +60,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphFor
         <h1 class="sr-only">{props.title}</h1>
         <div class="tds-header-start">
           <Show when={narrow() || !sidebarOpen()}>
-            <button type="button" class="tds-ib" aria-label={narrow() ? "Channels" : "Open sidebar"} aria-expanded="false" data-tip="" data-tip-side="right" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
+            <button type="button" class="tds-ib" aria-label={narrow() ? "Channels" : "Open sidebar"} aria-expanded="false" data-tip="" data-tip-side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
               <Icon name="sidebar-simple" size="bar" />
             </button>
           </Show>

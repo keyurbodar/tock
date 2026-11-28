@@ -1,3 +1,4 @@
+import { keysFor } from "../shell/hotkeys"
 import { TextMorph } from "@tock/ui/text-morph"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
@@ -832,8 +833,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               </MenuItemIcon>
               Photos and Files…
               <span class="tds-menu-keys">
-                <kbd class="tds-kbd">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"}</kbd>
-                <kbd class="tds-kbd">O</kbd>
+                <For each={keysFor(["composer.attach"])}>{(key) => <kbd class="tds-kbd">{key}</kbd>}</For>
               </span>
             </MenuItem>
             <MenuItem value="screenshot" class="tds-menu-item">

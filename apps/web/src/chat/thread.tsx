@@ -7,6 +7,8 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { abort, app, isWorking, newThreadId, send, subscribe, titleOf } from "../state/app"
 import { attach, Composer, fillComposer } from "./composer"
 import { Header } from "./header"
+import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
+import { narrow } from "../shell/narrow"
 import { glyphFor } from "../lib/glyph"
 import { Empty } from "./empty"
 import type { OrbStatus } from "@tock/ui/orb"
@@ -112,6 +114,16 @@ export function Home() {
   return (
     <main id="main" tabindex="-1" data-backdrop-layer class="relative flex min-w-0 flex-1 flex-col items-center justify-center bg-main" data-pane="home">
       <h1 class="sr-only">Tock</h1>
+      {/* Home has no chat header, so with the sidebar closed it still needs the way back to it. */}
+      <Show when={!narrow() && !sidebarOpen()}>
+        <div class="tds-header">
+          <div class="tds-header-start">
+            <button type="button" class="tds-ib" aria-label="Open sidebar" aria-expanded="false" data-tip="" data-tip-side="bottom" onClick={() => toggleSidebar(true)}>
+              <Icon name="sidebar-simple" size="bar" />
+            </button>
+          </div>
+        </div>
+      </Show>
       <Show when={app.sessionsLoaded} fallback={<Empty art="loading" />}>
         <Empty art="hi" action={{ label: "New Chat", run: () => navigate(`/t/${newThreadId()}`) }} />
       </Show>

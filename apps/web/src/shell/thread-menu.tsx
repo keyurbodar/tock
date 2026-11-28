@@ -1,3 +1,4 @@
+import { keysFor } from "./hotkeys"
 import { createSignal, Show } from "solid-js"
 import { afterLayout, animate } from "@tock/ui/motion"
 import { MorphIcon } from "@tock/ui/morph-icon"
@@ -226,6 +227,12 @@ export function threadAction(action: string, session: Session, current: string |
   }
 }
 
+/** Menu key hints come from the one hotkey registry, so they read ⌘U on a Mac and Ctrl+U elsewhere and never drift from the binding. */
+const keyText = (ids: Parameters<typeof keysFor>[0]) => {
+  const parts = keysFor(ids)
+  return parts.every((part) => part.length === 1) ? parts.join("") : parts.join("+")
+}
+
 function Item(props: { value: string; icon?: IconName; label: string; danger?: boolean; keys?: string }) {
   return (
     <MenuItem value={props.value} class="tds-menu-item" data-danger={props.danger ? "" : undefined}>
@@ -300,7 +307,7 @@ export function ThreadMenu() {
                   >
                     <Item value="rename" icon="pencil-simple" label="Rename…" keys="↵" />
                     <Item value="pin" icon={session().meta.pinned ? "push-pin-slash" : "push-pin"} label={session().meta.pinned ? "Unpin" : "Pin"} />
-                    <Item value="unread" icon="circle" label={session().meta.unread ? "Mark as Read" : "Mark as Unread"} keys="⌘U" />
+                    <Item value="unread" icon="circle" label={session().meta.unread ? "Mark as Read" : "Mark as Unread"} keys={keyText(["chat.unread"])} />
                     <MenuSub delay={tokens.motion.duration["submenu-rest"]}>
                       <MenuSubTrigger class="tds-menu-item tds-menu-sub">
                         <span class="tds-menu-icon">
@@ -319,7 +326,7 @@ export function ThreadMenu() {
                     <Item value="move" icon="folder-simple" label="Move to…" />
                     <Item value="link" icon="link-simple" label="Copy Link" />
                     <MenuSeparator class="tds-menu-sep" />
-                    <Item value="archive" icon="archive" label="Archive" keys="⌘E" />
+                    <Item value="archive" icon="archive" label="Archive" keys={keyText(["chat.archive"])} />
                     <Item value="delete" icon="trash" label="Delete" danger />
                   </Show>
                 </Show>
