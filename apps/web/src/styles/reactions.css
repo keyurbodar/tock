@@ -1,6 +1,5 @@
-/* Reactions and comments: the hover bar on any message unit (bubble, code block, attachment), the quick-react bar and
-   picker, and each unit's pills and comments, which sit in flow right under the unit. Calm Duet surfaces: raised fill,
-   inset hairline, no shadow or blur. */
+/* Reactions (TDS ReactionMotion, Keyur's Kiko capture): the hover rail on any message unit, the bar above the face, and
+   one disc per author on the unit's top outer corner. Calm Duet surfaces: raised fill, no hairlines. */
 @layer components {
   .tds-msg { position: relative; display: flex; flex-direction: column }
   /* Jump target (motion/core flash): a soft band across the whole column behind the row, Telegram style. */
@@ -11,8 +10,10 @@
   .tds-work + .tds-msg > :first-child, .tds-msg + .tds-work { margin-top: var(--tds-space-14) }
   .tds-act + .tds-msg > :first-child { margin-top: var(--tds-space-10) }
   .tds-msg[data-side="me"]:has(+ .tds-msg[data-side="me"]) > .tds-bubble:nth-last-child(1 of .tds-bubble) { border-bottom-right-radius: var(--tds-radius-tail) }
+  /* A unit wearing a badge makes room for it above, so the disc never covers the message before. */
+  .tds-msg.tds-msg.tds-msg > [data-reacted][data-reacted][data-reacted] { margin-top: var(--tds-size-react-room) }
 
-  /* The hover bar: one per message, placed by Message beside the hovered unit or on its top corner. */
+  /* The hover rail: one per message, placed by Message beside the hovered unit or on its top corner. */
   .tds-msg-rail {
     position: absolute; z-index: 2;
     display: flex; align-items: center; gap: var(--tds-space-2); padding: var(--tds-space-2);
@@ -39,120 +40,35 @@
   }
   .tds-msg-time { padding: 0 var(--tds-space-6); font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-faint); white-space: nowrap }
 
-  /* A unit's notes: its pills (overlapping the unit's lower edge when the unit is the whole lane) and its comments. */
-  .tds-unit-deco { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tds-space-6); padding: 0 var(--tds-space-4) }
-  .tds-unit-deco[data-side="me"] { align-items: flex-end }
-  .tds-unit-notes { display: flex; flex-direction: column; align-items: inherit; gap: var(--tds-space-6); max-width: min(100%, var(--tds-size-bubble-max)) }
-  .tds-unit-notes:not([data-whole]) { margin-top: var(--tds-space-4) }
-  .tds-unit-deco > .tds-unit-notes[data-whole]:first-child > .tds-react-pills:first-child { margin-top: calc(var(--tds-size-react-pill-overlap) * -1) }
-  .tds-unit-deco:has(> .tds-unit-notes:last-child .tds-comments) { padding-bottom: var(--tds-space-4) }
+  /* The discs. The anchor is a zero-size point on the unit's top outer corner (left for yours, right for toast's
+     bubbles); each disc is centred 9px above it and 2px in, and --slot moves it 20px further in. */
+  .tds-rx-anchor { position: absolute; z-index: 3; width: 0; height: 0 }
+  .tds-rx {
+    position: absolute; top: calc(var(--tds-size-react-disc) / -2 - var(--tds-size-react-lift));
+    display: grid; place-items: center; width: var(--tds-size-react-disc); height: var(--tds-size-react-disc); padding: 0;
+    border: 0; border-radius: var(--tds-radius-pill); box-shadow: 0 0 0 var(--tds-space-2) var(--tds-surface-main);
+    font-size: var(--tds-size-react-disc-emoji); line-height: 1; user-select: none; will-change: transform;
+    &[data-who="toast"] { z-index: 1; background: var(--tds-duet-react-agent) }
+    &[data-who="me"] { z-index: 2; background: var(--tds-duet-react-mine); cursor: pointer }
+    &[data-leaving] { pointer-events: none }
+  }
+  .tds-rx-anchor[data-side="me"] .tds-rx { left: calc(var(--tds-size-react-disc) / -2 + var(--tds-size-react-inset) + var(--slot, 0) * var(--tds-size-react-step)) }
+  .tds-rx-anchor[data-side="agent"] .tds-rx { right: calc(var(--tds-size-react-disc) / -2 + var(--tds-size-react-inset) + var(--slot, 0) * var(--tds-size-react-step)) }
 
-  /* Reaction badges, Kiko's: small solid pills that overlap the bubble's lower edge and each other, cut out from the
-     page by a 2px ring of the page colour; yours tint with the accent. No hairlines. */
-  .tds-react-pills { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; padding-inline: var(--tds-space-10); & > :not(:first-child) { margin-left: calc(var(--tds-space-4) * -1) } }
-  .tds-unit-deco[data-side="me"] .tds-react-pills { flex-direction: row-reverse; & > :not(:first-child) { margin-left: 0; margin-right: calc(var(--tds-space-4) * -1) } }
-  .tds-unit-label {
-    max-width: var(--tds-size-menu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: var(--tds-space-8);
-    font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-faint);
-  }
-  .tds-react-pill {
-    position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--tds-space-3);
-    height: var(--tds-size-react-pill); min-width: var(--tds-size-react-pill); padding: 0 var(--tds-space-6);
-    border-radius: var(--tds-radius-pill); background: var(--tds-duet-select);
-    box-shadow: 0 0 0 var(--tds-space-2) var(--tds-surface-main);
-    font-size: var(--tds-type-caption-size); font-weight: var(--tds-weight-regular); color: var(--tds-duet-t2);
-    transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out), color var(--tds-dur-hover) var(--tds-ease-out);
-    &[data-mine] { z-index: 1; background: color-mix(in oklab, var(--tds-duet-accent) 22%, var(--tds-duet-bg)); color: var(--tds-duet-accent) }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .tds-react-pill:hover { background: color-mix(in oklab, var(--tds-duet-t1) 14%, var(--tds-duet-bg)); color: var(--tds-text-tx) }
-    .tds-react-pill[data-mine]:hover { background: color-mix(in oklab, var(--tds-duet-accent) 30%, var(--tds-duet-bg)) }
-  }
-  .tds-react-pill-emoji { font-size: var(--tds-size-react-pill-emoji); line-height: 1 }
-  .tds-react-pill-count[data-empty] { display: none }
-
-  /* Comments: a compact quoted list under the unit. */
-  .tds-comments { display: flex; flex-direction: column; gap: var(--tds-space-8); width: 100%; margin: 0; padding: 0; list-style: none }
-  .tds-comment {
-    display: flex; flex-direction: column; gap: var(--tds-space-2); padding: var(--tds-space-2) 0 var(--tds-space-2) var(--tds-space-10);
-    box-shadow: inset var(--tds-space-2) 0 0 var(--tds-overlay-fill-12);
-  }
-  .tds-comment-meta { display: flex; align-items: center; gap: var(--tds-space-6); font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-faint) }
-  .tds-comment-author { font-weight: var(--tds-weight-medium); color: var(--tds-text-title) }
-  .tds-comment-text { margin: 0; font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-tx); white-space: pre-wrap; overflow-wrap: anywhere }
-  .tds-comment-delete {
-    display: grid; place-items: center; width: var(--tds-space-22); height: var(--tds-space-22); margin-left: auto;
-    border-radius: var(--tds-radius-button-sm); color: var(--tds-text-faint); opacity: 0;
-    transition: var(--tds-press-transition), opacity var(--tds-dur-hover) var(--tds-ease-out), background-color var(--tds-dur-hover) var(--tds-ease-out), color var(--tds-dur-hover) var(--tds-ease-out);
-    html[data-kbd] &:focus-visible { opacity: 1 }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .tds-comment:hover .tds-comment-delete { opacity: 1 }
-  }
-  @media (hover: none) { .tds-comment-delete { opacity: 1 } }
-  @media (hover: hover) and (pointer: fine) {
-    .tds-comment-delete:hover { background: var(--tds-duet-select); color: var(--tds-text-tx) }
-  }
-
-  /* The comment composer, a popover anchored to the unit. */
-  .tds-comment-pop {
-    z-index: var(--tds-z-drop); width: var(--tds-size-menu-list); padding: var(--tds-space-8);
-    border-radius: var(--tds-radius-menu); background: var(--tds-duet-raised); box-shadow: var(--tds-over-shadow);
-    transform-origin: var(--transform-origin);
-    transition: opacity var(--tds-dur-hover) var(--tds-ease-out), scale var(--tds-dur-hover) var(--tds-ease-out);
-    &[data-starting-style], &[data-ending-style] { opacity: 0; scale: var(--tds-press) }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .tds-comment-pop { transition: none }
-  }
-  .tds-comment-form { display: flex; flex-direction: column; gap: var(--tds-space-8) }
-  .tds-comment-field {
-    display: block; width: 100%; min-height: var(--tds-size-menu-search); padding: var(--tds-space-8) var(--tds-space-10); resize: none;
-    border: 0; border-radius: var(--tds-radius-button); background: var(--tds-duet-hover); box-shadow: none;
-    font: inherit; font-size: var(--tds-type-menu-size); line-height: var(--tds-type-menu-lh); color: var(--tds-text-tx);
-    &::placeholder { color: var(--tds-text-placeholder) }
-    &:focus { outline: none; background: var(--tds-duet-select) }
-  }
-  .tds-comment-actions { display: flex; justify-content: flex-end; gap: var(--tds-space-6) }
-  .tds-comment-button {
-    height: var(--tds-size-react-button); padding: 0 var(--tds-space-10); border-radius: var(--tds-radius-button);
-    font-size: var(--tds-type-meta-size); color: var(--tds-text-muted);
-    transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out), color var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-hover) var(--tds-ease-out);
-    &[data-primary] { background: var(--tds-accent-rose); color: var(--tds-text-on-rose) }
-    &[data-empty], &[aria-disabled] { opacity: .4 } /* lint-tokens-ignore */
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .tds-comment-button:not([data-primary]):hover { background: var(--tds-duet-select); color: var(--tds-text-tx) }
-  }
-
-  /* The quick-react bar and picker. */
+  /* The bar: Kiko's eight, above the face. */
   .tds-react-bar {
-    position: fixed; z-index: var(--tds-z-drop); padding: var(--tds-space-4);
-    border-radius: var(--tds-radius-menu); background: var(--tds-duet-raised); box-shadow: var(--tds-over-shadow);
+    position: fixed; z-index: var(--tds-z-drop); display: flex; gap: var(--tds-space-2); padding: var(--tds-space-5);
+    border-radius: var(--tds-radius-react-bar); background: var(--tds-duet-react-bar); box-shadow: var(--tds-over-shadow);
     translate: -50% 0; transform-origin: 50% 100%;
     &[data-above] { translate: -50% -100% }
-    &[data-mode="picker"] { padding: var(--tds-space-8) }
   }
-  .tds-react-quick { display: flex; align-items: center; gap: var(--tds-space-2) }
-  .tds-react-emoji, .tds-react-more {
-    display: grid; place-items: center; width: var(--tds-size-react-cell); height: var(--tds-size-react-cell);
-    border-radius: var(--tds-radius-button); font-size: var(--tds-size-react-emoji); line-height: 1; color: var(--tds-text-muted);
-    transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out);
-    &[data-on] { background: var(--tds-accent-rose-22) }
+  .tds-react-emoji {
+    display: grid; place-items: center; width: var(--tds-size-react-bar-cell); height: var(--tds-size-react-bar-cell);
+    border-radius: var(--tds-radius-pill); font-size: var(--tds-size-react-bar-emoji); line-height: 1; cursor: pointer;
+    &[data-mine] { background: var(--tds-duet-react-on) }
     html[data-kbd] &:focus-visible { outline-offset: 0 }
   }
-  .tds-react-bar[data-mode="picker"] .tds-react-emoji { border-radius: var(--tds-radius-item) }
   @media (hover: hover) and (pointer: fine) {
-    .tds-react-emoji:hover, .tds-react-more:hover { background: var(--tds-duet-select) }
+    .tds-react-emoji:not([data-mine]):hover { background: var(--tds-duet-react-hover) }
   }
-  .tds-react-search {
-    display: block; width: 100%; height: var(--tds-size-react-search); margin-bottom: var(--tds-space-6); padding: 0 var(--tds-space-10);
-    border: 0; border-radius: var(--tds-radius-button); background: var(--tds-duet-hover); box-shadow: none;
-    font: inherit; font-size: var(--tds-type-menu-size); color: var(--tds-text-tx);
-    &::placeholder { color: var(--tds-text-placeholder) }
-  }
-  .tds-react-grid { display: grid; gap: var(--tds-space-2) }
-  .tds-react-label { margin: 0; padding: var(--tds-space-2) var(--tds-space-4) var(--tds-space-4); font-size: var(--tds-type-meta-size); color: var(--tds-text-faint) }
-  .tds-react-recent { margin-bottom: var(--tds-space-8) }
-  .tds-react-none { margin: 0; padding: var(--tds-space-8) var(--tds-space-4); font-size: var(--tds-type-meta-size); color: var(--tds-text-faint) }
 }

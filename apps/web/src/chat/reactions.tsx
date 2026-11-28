@@ -1,25 +1,14 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { Portal, type JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
-import { expandTo, growFrom, spring, TextMorph, watchLayout } from "@tock/ui/motion"
+import { animate } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
-import { toast } from "../shell/toasts"
-import { pillsOf, reacted, settledSince, setReaction } from "../state/reactions"
+import { badgesOf, settledSince, setReaction } from "../state/reactions"
 
-/** The quick-react bar: the six everyday reactions, then + for the picker. */
-export const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const
+/** The bar under the face: Kiko's eight, in its order. */
+export const BAR = ["❤️", "👍", "👎", "😂", "‼️", "❓", "😭", "🔥"] as const
 
-/** The picker: a curated grid of common emojis, searchable by name. No emoji dataset dependency. */
-export const EMOJIS: readonly (readonly [emoji: string, name: string])[] = [
-  ["👍", "thumbs up yes like"], ["❤️", "red heart love"], ["😂", "laughing tears joy"], ["😮", "surprised wow"], ["😢", "sad crying tear"], ["🙏", "pray thanks please"],
-  ["🎉", "party tada celebrate"], ["🔥", "fire hot lit"], ["👏", "clap applause"], ["🙌", "raised hands hooray"], ["💯", "hundred perfect"], ["✅", "check done yes"],
-  ["👀", "eyes looking"], ["🤔", "thinking hmm"], ["😊", "smile happy blush"], ["😍", "heart eyes love"], ["🥰", "smiling hearts love"], ["😎", "cool sunglasses"],
-  ["🤯", "mind blown exploding"], ["😅", "sweat smile phew"], ["🙂", "slight smile"], ["😉", "wink"], ["😁", "grin beaming"], ["🤣", "rolling laughing rofl"],
-  ["😬", "grimace yikes"], ["😴", "sleeping tired zzz"], ["🥲", "smile tear grateful"], ["😭", "sobbing loud cry"], ["😡", "angry mad"], ["🤝", "handshake deal"],
-  ["👌", "ok perfect"], ["✌️", "peace victory"], ["🤞", "fingers crossed luck"], ["💪", "strong muscle flex"], ["👋", "wave hello bye"], ["👎", "thumbs down no dislike"],
-  ["🚀", "rocket ship launch"], ["⭐", "star"], ["✨", "sparkles magic"], ["💡", "idea bulb"], ["🎯", "target bullseye"], ["🏆", "trophy win"],
-  ["☕", "coffee"], ["🍕", "pizza"], ["🐛", "bug"], ["⚡", "lightning zap fast"], ["💀", "skull dead"], ["❓", "question"],
-]
+const R = tokens.motion.react
 
 export interface ReplyTarget {
   readonly ref: string
@@ -33,20 +22,6 @@ export interface ReplyTarget {
  */
 export const [replyHandler, setReplyHandler] = createSignal<((target: ReplyTarget) => void) | undefined>()
 
-const RECENT = "tock.recentReactions"
-
-/** Emojis you reacted with, newest first, one picker row at most. */
-export function recentReactions(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]")
-    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string").slice(0, tokens.limit["react-cols"]) : []
-  } catch {
-    return []
-  }
-}
-
-const remember = (emoji: string) => localStorage.setItem(RECENT, JSON.stringify([emoji, ...recentReactions().filter((item) => item !== emoji)].slice(0, tokens.limit["react-cols"])))
-
 const timeOf = (at: number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
 
 /**
@@ -59,7 +34,7 @@ interface Unit {
   readonly el: HTMLElement
   readonly ref: string
   readonly label: string
-  /** The message's direct child that holds the unit: its reactions sit on its lower edge. */
+  /** The message's direct child that holds the unit: it makes room above itself while the unit wears a badge. */
   readonly lane: HTMLElement
 }
 
@@ -71,7 +46,10 @@ export const messageRef = (ref: string) => ref.split("#", 1)[0]!
 
 const sameUnits = (a: readonly Unit[], b: readonly Unit[]) => a.length === b.length && a.every((unit, i) => unit.el === b[i]!.el && unit.ref === b[i]!.ref && unit.lane === b[i]!.lane)
 
-/** A message in the transcript: its units, the hover bar (React, Reply, time), and each unit's reaction badges. */
+/** Where the emoji you tapped was, per ref: your new badge flies from there to its corner. */
+const flights = new Map<string, DOMRect>()
+
+/** A message in the transcript: its units, the hover rail (React, Reply, time), the bar, and each unit's badges. */
 export function Message(props: { sessionId: string; side: "me" | "agent"; target?: string; at: number | null; text: string; children: JSX.Element }) {
   let root!: HTMLDivElement
   let bar: HTMLDivElement | undefined
@@ -88,7 +66,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
   }
   const scan = () => {
     const target = untrack(() => props.target)
-    const found = target ? [...root.querySelectorAll<HTMLElement>(UNIT)].filter((el) => el.closest(".tds-msg") === root && !el.closest(".tds-unit-deco")) : []
+    const found = target ? [...root.querySelectorAll<HTMLElement>(UNIT)].filter((el) => el.closest(".tds-msg") === root) : []
     const seen = new Map<string, number>()
     const keyed = found.map((el) => {
       const kind = el.dataset.react ?? "b"
@@ -99,11 +77,10 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     const main = keyed.findLast((unit) => unit.kind === "b") ?? keyed.at(-1)
     const next = keyed.map(({ el, key }, i): Unit => ({ el, ref: keyed[i] === main ? target! : `${target}#${key}`, label: el.dataset.reactLabel ?? "message", lane: laneOf(el) }))
     if (!sameUnits(next, untrack(units))) setUnits(next)
-    place(untrack(decorated))
   }
   let frame = 0
   const observer = new MutationObserver((records) => {
-    if (records.every((record) => record.target instanceof Element && record.target.closest(".tds-unit-deco, .tds-msg-rail"))) return
+    if (records.every((record) => record.target instanceof Element && record.target.closest(".tds-rx-anchor, .tds-msg-rail"))) return
     frame ||= requestAnimationFrame(() => ((frame = 0), scan()))
   })
   onSettled(() => {
@@ -114,49 +91,9 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     () => props.target,
     () => void (frame ||= requestAnimationFrame(() => ((frame = 0), scan()))),
   )
-
-  /** Lanes holding a unit with reactions, each with its units in order. */
-  const decorated = createMemo(() => {
-    const lanes = new Map<HTMLElement, Unit[]>()
-    for (const unit of units()) {
-      if (pillsOf(props.sessionId, unit.ref).length === 0) continue
-      const list = lanes.get(unit.lane) ?? []
-      lanes.set(unit.lane, [...list, unit])
-    }
-    return [...lanes].map(([lane, list]) => ({ lane, units: list, shared: units().filter((unit) => unit.lane === lane).length > 1 }))
-  })
-  /** Each decorated lane gets a slot right after it, in flow, so its notes take real room under the unit. */
-  const slots = new Map<HTMLElement, HTMLDivElement>()
-  const slotFor = (lane: HTMLElement) => {
-    let slot = slots.get(lane)
-    if (!slot) {
-      slot = document.createElement("div")
-      slot.className = "tds-unit-deco"
-      slot.dataset.side = untrack(() => props.side)
-      slots.set(lane, slot)
-    }
-    return slot
-  }
-  const place = (groups: readonly { lane: HTMLElement }[]) => {
-    const live = new Set(groups.map((group) => group.lane))
-    for (const [lane, slot] of slots) {
-      if (live.has(lane) && lane.isConnected) continue
-      slot.remove()
-      slots.delete(lane)
-    }
-    for (const lane of live) {
-      const slot = slotFor(lane)
-      if (slot.previousElementSibling === lane) continue
-      const fresh = !slot.isConnected
-      lane.after(slot)
-      if (fresh && settledSince(untrack(() => props.sessionId))) queueMicrotask(() => slot.isConnected && expandTo(slot, 0, slot.offsetHeight))
-    }
-  }
-  createEffect(decorated, (groups) => place(groups))
   onCleanup(() => {
     observer.disconnect()
     cancelAnimationFrame(frame)
-    for (const slot of slots.values()) slot.remove()
   })
 
   const unitAt = (node: EventTarget | null) => {
@@ -167,13 +104,13 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     }
     return undefined
   }
-  /** The bar sits beside the unit when the column has room (a bubble), else on its top corner (a full-width code block). */
+  /** The rail sits beside the unit when the column has room (a bubble), else on its top corner (a full-width code block). */
   const activate = (unit: Unit | undefined) => {
     if (!unit || !bar) return
     if (unit !== untrack(active)) setActive(unit)
     const box = root.getBoundingClientRect()
     const at = unit.el.getBoundingClientRect()
-    const gap = tokens.space[8] ?? 8
+    const gap = tokens.space[8] ?? 0
     const w = bar.offsetWidth
     const h = bar.offsetHeight
     const top = at.top - box.top
@@ -203,23 +140,18 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
   document.addEventListener("pointerdown", outside, true)
   onCleanup(() => (cancel(), document.removeEventListener("pointerdown", outside, true)))
 
-  const closePicker = (refocus: boolean) => {
+  const closeBar = (refocus: boolean) => {
     const anchor = untrack(open)?.anchor
     setOpen(undefined)
     setHeld(false)
     if (refocus) anchor?.focus()
     else queueMicrotask(rest)
   }
-  const toggle = (ref: string, emoji: string) => {
-    const sessionId = untrack(() => props.sessionId)
-    const on = !reacted(sessionId, ref, emoji)
-    void setReaction(sessionId, ref, emoji, on)
-    if (on) remember(emoji)
-    if (!on) toast("Reaction removed", { description: emoji, id: `reaction:${ref}`, action: { label: "Undo", run: () => void setReaction(sessionId, ref, emoji, true) } })
-  }
-  const pop = (el: HTMLElement) => {
-    if (!settledSince(untrack(() => props.sessionId))) return
-    queueMicrotask(() => el.isConnected && spring(el, [{ opacity: 0, scale: tokens.motion["pop-from"] }, { opacity: 1, scale: 1 }], "press"))
+  /** Kiko's tap: the badge leaves the emoji once your old one is mostly gone, and the bar goes a beat later, in one frame (motion.react). */
+  const pick = (ref: string, emoji: string, from: DOMRect) => {
+    flights.set(ref, from)
+    void setReaction(untrack(() => props.sessionId), ref, emoji)
+    setTimeout(() => closeBar(false), R["bar-gone"])
   }
   const mainUnit = () => untrack(units).find((unit) => unit.ref === untrack(() => props.target)) ?? untrack(units).at(-1)
 
@@ -276,76 +208,157 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
           <Show when={props.at}>{(at) => <time class="tds-msg-time num" datetime={new Date(at()).toISOString()}>{timeOf(at())}</time>}</Show>
         </div>
       </Show>
-      <For each={decorated()} keyed={(group) => group.lane}>
-        {(group) => (
-          <Portal mount={slotFor(group().lane)}>
-            <For each={group().units} keyed={(unit) => unit.ref}>
-              {(unit) => (
-                <div class="tds-unit-notes" data-whole={unit().el === unit().lane ? "" : undefined} onPointerEnter={() => activate(unit())}>
-                  <Show when={pillsOf(props.sessionId, unit().ref).length > 0 || (group().shared && unit().el !== unit().lane)}>
-                    <div class="tds-react-pills" role="group" aria-label={`Reactions on ${unit().label}`} ref={(el) => void watchLayout(el, ".tds-react-pill")}>
-                      <Show when={group().shared && unit().el !== unit().lane}>
-                        <span class="tds-unit-label">{unit().label}</span>
-                      </Show>
-                      <For each={pillsOf(props.sessionId, unit().ref)} keyed={(pill) => pill.emoji}>
-                        {(pill) => (
-                          <button
-                            ref={pop}
-                            type="button"
-                            class="tds-react-pill tds-press"
-                            data-id={pill().emoji}
-                            data-mine={pill().mine ? "" : undefined}
-                            aria-pressed={pill().mine ? "true" : "false"}
-                            aria-label={`${pill().emoji} ${pill().count}${pill().mine ? ", you reacted" : ""}`}
-                            onClick={() => toggle(unit().ref, pill().emoji)}
-                          >
-                            <span class="tds-react-pill-emoji">{pill().emoji}</span>
-                            <span class="tds-react-pill-count num" data-empty={pill().count > 1 ? undefined : ""}>
-                              <TextMorph value={pill().count > 1 ? String(pill().count) : ""} mode="roll" />
-                            </span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </div>
-              )}
-            </For>
-          </Portal>
-        )}
+      <For each={units()} keyed={(unit) => unit.ref}>
+        {(unit) => <Badges sessionId={props.sessionId} side={props.side} unit={unit()} root={root} />}
       </For>
       <Show when={open()}>
-        {(picking) => <ReactBar anchor={picking().anchor} side={props.side} isOn={(emoji) => reacted(props.sessionId, picking().unit.ref, emoji)} onPick={(emoji) => (toggle(picking().unit.ref, emoji), closePicker(false))} onClose={closePicker} />}
+        {(picking) => <ReactBar anchor={picking().anchor} mine={badgesOf(props.sessionId, picking().unit.ref).me} onPick={(emoji, from) => pick(picking().unit.ref, emoji, from)} onClose={closeBar} />}
       </Show>
     </div>
   )
 }
 
-/** The glass quick-react bar under the React button; + turns it into the picker in place. */
-function ReactBar(props: { anchor: HTMLElement; side: "me" | "agent"; isOn: (emoji: string) => boolean; onPick: (emoji: string) => void; onClose: (refocus: boolean) => void }) {
+type Who = "me" | "toast"
+
+/**
+ * One unit's reactions as Kiko's discs (TDS ReactionMotion): 27px, a 2px ring in the page colour, centred 9px above the
+ * unit and 2px in from its outer corner. toast holds the corner and yours sits 20px inward, on top. The discs are
+ * plain DOM driven from the store, so a leaving disc can finish shrinking while its replacement flies in.
+ */
+function Badges(props: { sessionId: string; side: "me" | "agent"; unit: Unit; root: HTMLElement }) {
+  const { sessionId, side, unit, root } = untrack(() => ({ sessionId: props.sessionId, side: props.side, unit: props.unit, root: props.root }))
+  let box!: HTMLDivElement
+  const discs: { me?: HTMLElement; toast?: HTMLElement } = {}
+  let shown: { me?: string; toast?: string } = {}
+  let first = true
+
+  /** Layout offsets, not boxes: a bubble still sliding in on its entrance transform already has its final corner. */
+  const place = () => {
+    let top = 0
+    let left = 0
+    for (let at: HTMLElement | null = unit.el; at && at !== root; at = at.offsetParent as HTMLElement | null) {
+      top += at.offsetTop
+      left += at.offsetLeft
+    }
+    box.style.top = `${top}px`
+    box.style.left = `${side === "me" ? left : left + unit.el.offsetWidth}px`
+  }
+  const slot = (el: HTMLElement, n: number) => el.style.setProperty("--slot", String(n))
+  const disc = (who: Who, emoji: string) => {
+    const el = document.createElement(who === "me" ? "button" : "span")
+    el.className = "tds-rx"
+    el.dataset.who = who
+    el.textContent = emoji
+    if (el instanceof HTMLButtonElement) {
+      el.type = "button"
+      el.ariaLabel = `Your reaction ${emoji}. Remove it`
+      el.addEventListener("click", () => void setReaction(sessionId, unit.ref, el.textContent ?? emoji))
+    } else el.ariaLabel = `toast reacted ${emoji}`
+    box.append(el)
+    return el
+  }
+  /** Your old badge shrinks where it sits: 100% → 60% → 15% → gone, fading with it (motion.react.out). */
+  const leave = (el: HTMLElement) => {
+    el.dataset.leaving = ""
+    const scale = R["out-scale"]
+    const fade = R["out-fade"]
+    const done = () => el.remove()
+    const run = animate(el, scale.map((s, i) => ({ transform: `scale(${s})`, opacity: fade[i], offset: i / (scale.length - 1) })), { duration: R.out, easing: tokens.motion.curve.linear, fill: "forwards" })
+    if (run) run.onfinish = done
+    else done()
+  }
+  /** Slides a disc that keeps its emoji to its new slot. */
+  const slide = (el: HTMLElement, n: number) => {
+    const before = el.getBoundingClientRect().left
+    slot(el, n)
+    const dx = before - el.getBoundingClientRect().left
+    if (dx) animate(el, [{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: R.slide, easing: tokens.motion.curve["react-slide"] })
+  }
+  /** Yours flies from the emoji you tapped, 4% big, ease-out, landing at 100% with no bounce; a wait hides it until launch. */
+  const fly = (el: HTMLElement, from: DOMRect, wait: number) => {
+    const at = el.getBoundingClientRect()
+    const start = `translate(${from.left + from.width / 2 - (at.left + at.width / 2)}px, ${from.top + from.height / 2 - (at.top + at.height / 2)}px) scale(${R.lift})`
+    const total = wait + R.fly
+    const lift = wait / total
+    const frames: Keyframe[] = wait
+      ? [{ transform: start, opacity: 0, offset: 0 }, { transform: start, opacity: 0, offset: lift }, { transform: start, opacity: 1, offset: lift, easing: tokens.motion.curve["react-fly"] }, { transform: "none", opacity: 1, offset: 1 }]
+      : [{ transform: start, easing: tokens.motion.curve["react-fly"] }, { transform: "none" }]
+    animate(el, frames, { duration: total, easing: tokens.motion.curve.linear })
+  }
+  /** toast has nothing to fly from, so its badge pops in place. */
+  const pop = (el: HTMLElement, wait: number) =>
+    animate(el, [{ transform: `scale(${R["pop-from"]})`, opacity: 0 }, { transform: `scale(${R["pop-peak"]})`, opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], { duration: R.pop, delay: wait, fill: "backwards", easing: tokens.motion.curve["react-pop"] })
+
+  const sync = (next: { me?: string; toast?: string }) => {
+    const live = !first && settledSince(sessionId)
+    first = false
+    const ref = unit.ref
+    const from = flights.get(ref)
+    flights.delete(ref)
+    const has = next.me !== undefined || next.toast !== undefined
+    if (has || !live) unit.lane.toggleAttribute("data-reacted", has)
+    place()
+    const slots: Record<Who, number> = next.me && next.toast ? { toast: 0, me: 1 } : { toast: 0, me: 0 }
+    const replacing: Record<Who, boolean> = { me: false, toast: false }
+    let removed = false
+    for (const who of ["toast", "me"] as const) {
+      const old = discs[who]
+      if (!old || shown[who] === next[who]) continue
+      discs[who] = undefined
+      replacing[who] = next[who] !== undefined
+      removed ||= !replacing[who]
+      if (live) leave(old)
+      else old.remove()
+    }
+    const settle = () => {
+      if (!has) unit.lane.removeAttribute("data-reacted")
+      place()
+      for (const who of ["toast", "me"] as const) {
+        const el = discs[who]
+        if (el && el.style.getPropertyValue("--slot") !== String(slots[who])) live ? slide(el, slots[who]) : slot(el, slots[who])
+      }
+    }
+    if (removed && live) setTimeout(settle, R.out)
+    else settle()
+    for (const who of ["toast", "me"] as const) {
+      const emoji = next[who]
+      if (emoji === undefined || discs[who]) continue
+      const el = disc(who, emoji)
+      slot(el, slots[who])
+      discs[who] = el
+      if (!live) continue
+      const wait = replacing[who] ? R.launch : 0
+      if (who === "me" && from) fly(el, from, wait)
+      else pop(el, wait)
+    }
+    shown = { ...next }
+  }
+
+  const watch = new ResizeObserver(place)
+  onSettled(() => {
+    watch.observe(root)
+    watch.observe(unit.el)
+  })
+  createEffect(
+    () => {
+      const now = badgesOf(sessionId, unit.ref)
+      return { me: now.me, toast: now.toast }
+    },
+    (next) => sync(next),
+  )
+  onCleanup(() => (watch.disconnect(), unit.lane.removeAttribute("data-reacted")))
+
+  return <div ref={box} class="tds-rx-anchor" data-side={side} role="group" aria-label={`Reactions on ${unit.label}`} />
+}
+
+/** The bar above the face (TDS ReactionMotion): centred on it, kept inside the window, the emoji you have tinted. */
+function ReactBar(props: { anchor: HTMLElement; mine: string | undefined; onPick: (emoji: string, from: DOMRect) => void; onClose: (refocus: boolean) => void }) {
   let surface!: HTMLDivElement
-  let search: HTMLInputElement | undefined
-  const [mode, setMode] = createSignal<"quick" | "picker">("quick")
-  const [query, setQuery] = createSignal("")
-  const [place, setPlace] = createSignal({ x: 0, y: 0, above: false })
-  const found = () => {
-    const words = query().trim().toLowerCase()
-    return words ? EMOJIS.filter(([emoji, name]) => name.includes(words) || emoji === words) : EMOJIS
-  }
+  const [place, setPlace] = createSignal({ x: 0, y: 0, above: true })
   const items = () => [...surface.querySelectorAll<HTMLElement>("[data-pick]")]
-  const recent = recentReactions()
-  const columns = { "grid-template-columns": `repeat(${tokens.limit["react-cols"]}, var(--tds-size-react-cell))` }
-  /** Up and Down go to the nearest cell in the row above or below, so the short Recently Used row and the grid share one keyboard model. */
-  const vertical = (list: HTMLElement[], from: HTMLElement, dir: 1 | -1) => {
-    const a = from.getBoundingClientRect()
-    const rows = list.map((el) => ({ el, box: el.getBoundingClientRect() })).filter(({ box }) => (dir > 0 ? box.top >= a.bottom - 1 : box.bottom <= a.top + 1))
-    const row = dir > 0 ? Math.min(...rows.map(({ box }) => box.top)) : Math.max(...rows.map(({ box }) => box.top))
-    return rows.filter(({ box }) => box.top === row).sort((x, y) => Math.abs(x.box.left - a.left) - Math.abs(y.box.left - a.left))[0]?.el
-  }
   const measure = () => {
     const box = props.anchor.getBoundingClientRect()
-    const gap = tokens.space[6] ?? 0
-    // Kiko: above the React button and centred on it, flipping below only when it can't fit, clamped to the window.
+    const gap = tokens.size["react-bar-gap"]
     const half = surface.offsetWidth / 2
     const edge = tokens.space[8] ?? 0
     const above = box.top - gap - surface.offsetHeight >= edge
@@ -354,7 +367,8 @@ function ReactBar(props: { anchor: HTMLElement; side: "me" | "agent"; isOn: (emo
   }
   onSettled(() => {
     measure()
-    items()[0]?.focus()
+    animate(surface, [{ opacity: 0, scale: R["bar-from"] }, { opacity: 1, scale: 1 }], { duration: tokens.motion.duration["react-bar-in"], easing: tokens.motion.curve["react-slide"] })
+    items()[0]?.focus({ preventScroll: true })
   })
   const outside = (event: PointerEvent) => {
     if (!surface.contains(event.target as Node) && !props.anchor.contains(event.target as Node)) props.onClose(false)
@@ -365,13 +379,6 @@ function ReactBar(props: { anchor: HTMLElement; side: "me" | "agent"; isOn: (emo
   document.addEventListener("pointerdown", outside, true)
   document.addEventListener("scroll", scrolled, true)
   onCleanup(() => (document.removeEventListener("pointerdown", outside, true), document.removeEventListener("scroll", scrolled, true)))
-  const openPicker = (from: HTMLElement) => {
-    setMode("picker")
-    requestAnimationFrame(() => {
-      measure()
-      growFrom(surface, from, "popover")
-    })
-  }
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.preventDefault()
@@ -380,86 +387,25 @@ function ReactBar(props: { anchor: HTMLElement; side: "me" | "agent"; isOn: (emo
     }
     const list = items()
     const at = list.indexOf(document.activeElement as HTMLElement)
-    const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 }
-    if (document.activeElement === search) {
-      if (event.key === "ArrowDown" || event.key === "Enter") {
-        event.preventDefault()
-        if (event.key === "Enter" && list[0]) return props.onPick(list[0].dataset.pick ?? "")
-        list[0]?.focus()
-      }
-      return
-    }
     if (event.key === "Home" || event.key === "End") {
       event.preventDefault()
       return list[event.key === "Home" ? 0 : list.length - 1]?.focus()
     }
-    if (at < 0) return
-    const by = step[event.key]
-    if (by !== undefined) {
-      event.preventDefault()
-      return list[(at + by + list.length) % list.length]?.focus()
-    }
-    if (untrack(mode) === "quick" || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return
+    const by = ({ ArrowRight: 1, ArrowLeft: -1 } as Record<string, number>)[event.key]
+    if (by === undefined || at < 0) return
     event.preventDefault()
-    const next = vertical(list, list[at]!, event.key === "ArrowDown" ? 1 : -1)
-    if (next) next.focus()
-    else if (event.key === "ArrowUp") search?.focus()
+    list[(at + by + list.length) % list.length]?.focus()
   }
   return (
     <Portal>
-      <div
-        ref={surface}
-        class="tds-react-bar"
-        role={mode() === "quick" ? "menu" : "dialog"}
-        aria-label={mode() === "quick" ? "React" : "Pick a Reaction"}
-        data-mode={mode()}
-        data-side={props.side}
-        data-above={place().above ? "" : undefined}
-        style={{ left: `${place().x}px`, top: `${place().y}px` }}
-        onKeyDown={keys}
-      >
-        <Show
-          when={mode() === "picker"}
-          fallback={
-            <div class="tds-react-quick">
-              <For each={QUICK} keyed={false}>
-                {(emoji) => (
-                  <button type="button" role="menuitem" class="tds-react-emoji tds-press" data-pick={emoji()} data-on={props.isOn(emoji()) ? "" : undefined} aria-label={emoji()} onClick={() => props.onPick(emoji())}>
-                    {emoji()}
-                  </button>
-                )}
-              </For>
-              <button type="button" role="menuitem" class="tds-react-more tds-press" data-pick="" aria-label="More Reactions" onClick={(event) => openPicker(event.currentTarget)}>
-                <Icon name="plus" size="row" />
-              </button>
-            </div>
-          }
-        >
-          <input ref={(el) => ((search = el), queueMicrotask(() => el.focus()))} class="tds-react-search" type="search" aria-label="Search Emoji" placeholder="Search emoji" autocomplete="off" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
-          <Show when={!query().trim() && recent.length > 0}>
-            <p class="tds-react-label">Recently Used</p>
-            <div class="tds-react-grid tds-react-recent" role="group" aria-label="Recently Used" style={columns}>
-              <For each={recent} keyed={false}>
-                {(emoji) => (
-                  <button type="button" class="tds-react-emoji tds-press" data-pick={emoji()} data-on={props.isOn(emoji()) ? "" : undefined} aria-label={emoji()} onClick={() => props.onPick(emoji())}>
-                    {emoji()}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
-          <Show when={found().length > 0} fallback={<p class="tds-react-none">No emoji matches “{query().trim()}”</p>}>
-            <div class="tds-react-grid" role="group" aria-label="Emoji" style={columns}>
-              <For each={found()} keyed={(entry) => entry[0]}>
-                {(entry) => (
-                  <button type="button" class="tds-react-emoji tds-press" data-pick={entry()[0]} data-on={props.isOn(entry()[0]) ? "" : undefined} aria-label={entry()[1].split(" ")[0]} title={entry()[1].split(" ")[0]} onClick={() => props.onPick(entry()[0])}>
-                    {entry()[0]}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
-        </Show>
+      <div ref={surface} class="tds-react-bar" data-material="solid" role="menu" aria-label="React" data-above={place().above ? "" : undefined} style={{ left: `${place().x}px`, top: `${place().y}px` }} onKeyDown={keys}>
+        <For each={BAR} keyed={false}>
+          {(emoji) => (
+            <button type="button" role="menuitem" class="tds-react-emoji" data-pick={emoji()} data-mine={props.mine === emoji() ? "" : undefined} aria-label={emoji()} onClick={(event) => props.onPick(emoji(), event.currentTarget.getBoundingClientRect())}>
+              {emoji()}
+            </button>
+          )}
+        </For>
       </div>
     </Portal>
   )

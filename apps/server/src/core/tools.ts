@@ -41,7 +41,7 @@ export interface TockToolsDeps {
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
-  react: (sessionId: string, emoji: string, ref?: string) => Promise<{ ref: string | null; changed: boolean }>;
+  react: (sessionId: string, emoji: string, ref?: string) => Promise<{ ref: string | null; changed: boolean; on: boolean }>;
 }
 
 export interface OwnerAsk {
@@ -339,13 +339,13 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const reactTool = defineTool({
     name: "react",
     description:
-      "React to a message with one emoji, the way a person taps a reaction (for thanks, a win or a laugh). Defaults to the owner's latest message; pass ref only to target another one. Cheap and silent: no reply is needed after it.",
+      "React to a message with one emoji, the way a person taps a reaction (for thanks, a win or a laugh). You hold one reaction per message: a new emoji replaces your old one, and the emoji you already put there takes it off. Defaults to the owner's latest message; pass ref only to target another one. Cheap and silent: no reply is needed after it.",
     parameters: ReactParams,
     replay: "safe",
     async execute(args, api) {
       try {
         const res = await deps.react(String(api.conversationId), args.emoji.trim(), args.ref);
-        return { output: [{ type: "text", text: JSON.stringify(res.ref ? { reacted: args.emoji, ref: res.ref } : { reacted: false, reason: "no message to react to" }) }] };
+        return { output: [{ type: "text", text: JSON.stringify(!res.ref ? { reacted: false, reason: "no message to react to" } : res.on ? { reacted: args.emoji, ref: res.ref } : { removed: args.emoji, ref: res.ref }) }] };
       } catch (err) {
         return { output: [{ type: "text", text: JSON.stringify({ reacted: false, reason: err instanceof Error ? err.message : String(err) }) }] };
       }

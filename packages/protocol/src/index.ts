@@ -176,7 +176,7 @@ export interface Reaction {
   readonly at: number
 }
 
-/** A chat's reactions grouped by message ref, oldest first within a ref. Sent with chat.subscribe. */
+/** A chat's reactions grouped by message ref, at most one per actor, oldest first. Sent with chat.subscribe. */
 export type ReactionsByRef = Readonly<Record<string, readonly Reaction[]>>
 
 /** The newest reaction in a chat, with a short excerpt of the message it landed on, for the sidebar row. */
@@ -206,13 +206,14 @@ export interface CommentEvent {
   readonly on: boolean
 }
 
-/** Broadcast (never persisted) whenever a reaction is added or removed. */
+/** Broadcast (never persisted) whenever an actor's one reaction on a ref is set, replaced or removed. previous is the emoji it replaced (or removed). */
 export interface ReactionEvent {
   readonly sessionId: string
   readonly ref: string
   readonly emoji: string
   readonly by: ReactionActor
   readonly on: boolean
+  readonly previous: string | null
   readonly at: number
   readonly latest: ReactionPreview | null
 }
@@ -241,3 +242,4 @@ export const followupsOf = (args: Record<string, unknown>): readonly Followup[] 
         : []
     })
     .slice(0, FOLLOWUPS_MAX)
+export * from "./mentions"

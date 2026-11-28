@@ -49,7 +49,7 @@ async function connect(owner: string, responses: Parameters<ReturnType<typeof fa
 }
 
 describe("reactions", () => {
-  it("toggles a reaction, broadcasts it unpersisted, and lists it again on a resubscribe", async () => {
+  it("keeps one reaction per author: a new emoji replaces, the same one removes; broadcast unpersisted and listed again on a resubscribe", async () => {
     const { ws, frames, until, request, settled } = await connect("reactions@test", [fauxAssistantMessage(fauxText("Hello there."))]);
     const sessionId = crypto.randomUUID();
     await request("chat.subscribe", { sessionId });
@@ -62,8 +62,9 @@ describe("reactions", () => {
     expect(on).toMatchObject({ type: "ok", data: { ref, changed: true } });
     const event = await until(() => frames.find((f) => f.event === "reaction"), "reaction event");
     expect(event.payload).toMatchObject({ sessionId, ref, emoji: "👍", by: "me", on: true, latest: { by: "me", emoji: "👍", excerpt: "hi toast" } });
-    expect((await request("reaction.set", { sessionId, ref, emoji: "👍", on: true })).data).toEqual({ ref, changed: false });
-    await request("reaction.set", { sessionId, ref, emoji: "❤️", on: true });
+    expect((await request("reaction.set", { sessionId, ref, emoji: "❤️", on: true })).data).toEqual({ ref, changed: true, on: true });
+    const swap = await until(() => frames.find((f) => f.event === "reaction" && (f.payload as { emoji: string }).emoji === "❤️"), "replace event");
+    expect(swap.payload).toMatchObject({ by: "me", on: true, previous: "👍" });
 
     const listed = (await request("session.list")).data as Array<{ id: string; reaction?: { emoji: string; by: string; excerpt: string } | null }>;
     expect(listed.find((s) => s.id === sessionId)?.reaction).toMatchObject({ by: "me", emoji: "❤️", excerpt: "hi toast" });
@@ -71,13 +72,14 @@ describe("reactions", () => {
     ws.close();
     const again = await connect("reactions@test", [fauxAssistantMessage(fauxText("unused"))]);
     const sub = (await again.request("chat.subscribe", { sessionId })).data as { reactions: Record<string, Array<{ emoji: string; by: string }>> };
-    expect(sub.reactions[ref]?.map((r) => r.emoji)).toEqual(["👍", "❤️"]);
+    expect(sub.reactions[ref]?.map((r) => r.emoji)).toEqual(["❤️"]);
 
-    expect(await again.request("reaction.set", { sessionId, ref, emoji: "👍", on: false })).toMatchObject({ type: "ok", data: { ref, changed: true } });
+    expect(await again.request("reaction.set", { sessionId, ref, emoji: "👍", on: false })).toMatchObject({ type: "ok", data: { ref, changed: false } });
+    expect(await again.request("reaction.set", { sessionId, ref, emoji: "❤️", on: true })).toMatchObject({ type: "ok", data: { ref, changed: true, on: false } });
     const off = await again.until(() => again.frames.find((f) => f.event === "reaction" && (f.payload as { on: boolean }).on === false), "removal");
-    expect(off.payload).toMatchObject({ emoji: "👍", on: false });
+    expect(off.payload).toMatchObject({ emoji: "❤️", on: false, previous: "❤️" });
     const after = (await again.request("chat.subscribe", { sessionId })).data as { reactions: Record<string, Array<{ emoji: string }>> };
-    expect(after.reactions[ref]?.map((r) => r.emoji)).toEqual(["❤️"]);
+    expect(after.reactions[ref] ?? []).toEqual([]);
     expect((await again.request("reaction.set", { sessionId, ref: "not a ref", emoji: "👍", on: true })).type).toBe("error");
     again.ws.close();
   }, 20_000);

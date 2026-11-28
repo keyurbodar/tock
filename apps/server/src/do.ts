@@ -1156,16 +1156,17 @@ export class TockDO extends DurableObject<Env> {
   }
 
   /**
-   * Toggles one reaction and tells every socket, unpersisted: the chat's own subscribers update its pills, the rest
-   * update the sidebar row and the notification centre. ref defaults to the newest user message (the agent's react tool).
+   * Sets one actor's reaction (one per actor per message: a new emoji replaces, the same one removes) and tells every
+   * socket, unpersisted: the chat's own subscribers move its badges, the rest update the sidebar row and the
+   * notification centre. ref defaults to the newest user message (the agent's react tool).
    */
-  async react(sessionId: string, emoji: string, by: ReactionActor, on: boolean, target?: string): Promise<{ ref: string | null; changed: boolean }> {
+  async react(sessionId: string, emoji: string, by: ReactionActor, on: boolean, target?: string): Promise<{ ref: string | null; changed: boolean; on: boolean }> {
     const entries = await this.harness.session(sessionId).messages();
     const ref = target ?? latestUserRef(entries);
-    if (!ref) return { ref: null, changed: false };
-    const { changed, reaction } = this.reactions.set(sessionId, ref, emoji, by, on);
-    if (changed) this.broadcast("reaction", { sessionId, ...reaction, on, latest: this.reactions.preview(sessionId, entries) }, false);
-    return { ref, changed };
+    if (!ref) return { ref: null, changed: false, on: false };
+    const result = this.reactions.set(sessionId, ref, emoji, by, on);
+    if (result.changed) this.broadcast("reaction", { sessionId, ...result.reaction, on: result.on, previous: result.previous, latest: this.reactions.preview(sessionId, entries) }, false);
+    return { ref, changed: result.changed, on: result.on };
   }
 
   private trackAsk(sessionId: string, taskId: TaskId, ask: OwnerAsk | null): void {

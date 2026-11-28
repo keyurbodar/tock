@@ -41,8 +41,9 @@ export function latestUserRef(entries: readonly RefEntry[]): string | undefined 
 }
 
 /**
- * Emoji reactions, keyed by chat (pi session), message ref, emoji and actor. One write per toggle; nothing else
- * stores them, so a resubscribe reads them straight from here.
+ * Emoji reactions: at most one per actor per message ref. A new emoji replaces the actor's old one and the same emoji
+ * again takes it off, for you and for toast's react tool alike. Nothing else stores them, so a resubscribe reads them
+ * straight from here.
  */
 export class Reactions {
   constructor(
@@ -59,15 +60,30 @@ export class Reactions {
         PRIMARY KEY (session, ref, emoji, actor)
       )`,
     );
+    sql.exec(
+      `DELETE FROM tock_reactions WHERE rowid IN (
+        SELECT a.rowid FROM tock_reactions a JOIN tock_reactions b
+          ON a.session = b.session AND a.ref = b.ref AND a.actor = b.actor AND (b.at > a.at OR (b.at = a.at AND b.rowid > a.rowid))
+      )`,
+    );
   }
 
-  /** Adds or removes one reaction. A repeat is a no-op and reports changed: false. */
-  set(session: string, ref: string, emoji: string, by: ReactionActor, on: boolean): { changed: boolean; reaction: Reaction } {
+  /**
+   * Sets the actor's reaction on a ref. on: false takes it off; on: true with a new emoji replaces the old one, and with
+   * the emoji it already has takes it off. Reports the outcome and the emoji it replaced.
+   */
+  set(session: string, ref: string, emoji: string, by: ReactionActor, on: boolean): { changed: boolean; on: boolean; previous: string | null; reaction: Reaction } {
     const at = this.now();
-    const changed = on
-      ? this.sql.exec("INSERT OR IGNORE INTO tock_reactions (session, ref, emoji, actor, at) VALUES (?, ?, ?, ?, ?) RETURNING at", session, ref, emoji, by, at).toArray().length > 0
-      : this.sql.exec("DELETE FROM tock_reactions WHERE session = ? AND ref = ? AND emoji = ? AND actor = ? RETURNING at", session, ref, emoji, by).toArray().length > 0;
-    return { changed, reaction: { ref, emoji, by, at } };
+    const previous = this.sql.exec<{ emoji: string }>("SELECT emoji FROM tock_reactions WHERE session = ? AND ref = ? AND actor = ?", session, ref, by).toArray()[0]?.emoji ?? null;
+    const remove = !on || previous === emoji;
+    if (remove) {
+      if (previous === null || (!on && previous !== emoji)) return { changed: false, on: false, previous, reaction: { ref, emoji, by, at } };
+      this.sql.exec("DELETE FROM tock_reactions WHERE session = ? AND ref = ? AND actor = ?", session, ref, by);
+      return { changed: true, on: false, previous, reaction: { ref, emoji: previous, by, at } };
+    }
+    if (previous !== null) this.sql.exec("DELETE FROM tock_reactions WHERE session = ? AND ref = ? AND actor = ?", session, ref, by);
+    this.sql.exec("INSERT INTO tock_reactions (session, ref, emoji, actor, at) VALUES (?, ?, ?, ?, ?)", session, ref, emoji, by, at);
+    return { changed: true, on: true, previous, reaction: { ref, emoji, by, at } };
   }
 
   list(session: string): ReactionsByRef {

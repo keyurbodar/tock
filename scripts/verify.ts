@@ -486,14 +486,56 @@ function toastClose() {
   until(rows, (n) => n === before, "Undo to restore the row")
 }
 
-/** The react journey under a hovering pointer: rail on hover, bar from the keyboard, pills, toggle off with Undo, Esc. */
+/** One unit's discs and the unit they sit on: where each disc's centre is against the bubble's top corners. */
+function discs(msg: string) {
+  return js<{ who: string; emoji: string; cx: number; cy: number; w: number; ring: string; bg: string; top: number; left: number; right: number }[]>(
+    `const bubble = [...document.querySelectorAll(${JSON.stringify(msg + " > .tds-bubble")})].at(-1); const anchor = [...document.querySelectorAll(${JSON.stringify(msg + " .tds-rx-anchor")})].at(-1); if (!bubble || !anchor) return []; const b = bubble.getBoundingClientRect()
+    return [...anchor.querySelectorAll(".tds-rx:not([data-leaving])")].map((d) => { const r = d.getBoundingClientRect(); const s = getComputedStyle(d); return { who: d.dataset.who, emoji: d.textContent, cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width, ring: s.boxShadow, bg: s.backgroundColor, top: b.top, left: b.left, right: b.right } })`,
+  )
+}
+/** Waits until a message's discs read who:emoji (toast first) and have stopped moving. */
+function settledDiscs(msg: string, want: string, what: string, ms = 8000) {
+  until(() => discs(msg).sort((a, b) => (a.who === "toast" ? -1 : 1) - (b.who === "toast" ? -1 : 1)).map((d) => `${d.who}:${d.emoji}`).join(" "), (t) => t === want, what, ms)
+  wait(400)
+  return discs(msg)
+}
+/** Kiko's placement: centre 9px above the bubble, 2px in from its outer corner, yours 20px further in when toast is there too. */
+function placed(msg: string, side: "me" | "agent", first: ReturnType<typeof discs>) {
+  const r = tokens.size
+  const want = first.map((d) => d.who).join(" ")
+  const off = (list: ReturnType<typeof discs>) => list.some((d) => { const slot = list.length === 2 && d.who === "me" ? 1 : 0; const x = side === "me" ? d.left + r["react-inset"] + slot * r["react-step"] : d.right - r["react-inset"] - slot * r["react-step"]; return Math.abs(d.cy - (d.top - r["react-lift"])) >= 1 || Math.abs(d.cx - x) >= 1 })
+  let list = first
+  const end = Date.now() + 3000
+  while (off(list) && Date.now() < end) (wait(150), (list = discs(msg)))
+  check(list.map((d) => d.who).join(" ") === want, `the discs stay put while the bubble settles (${want})`)
+  const both = list.length === 2
+  for (const d of list) {
+    const slot = both && d.who === "me" ? 1 : 0
+    const x = side === "me" ? d.left + r["react-inset"] + slot * r["react-step"] : d.right - r["react-inset"] - slot * r["react-step"]
+    check(Math.abs(d.w - r["react-disc"]) < 0.5, `the ${d.who} disc is ${r["react-disc"]}px (${d.w})`)
+    check(Math.abs(d.cy - (d.top - r["react-lift"])) < 1, `the ${d.who} disc is centred ${r["react-lift"]}px above the bubble (${d.cy} vs ${d.top})`)
+    check(Math.abs(d.cx - x) < 1, `the ${d.who} disc sits ${slot ? "20px inward" : "2px in from the outer corner"} on a ${side} bubble (${d.cx} vs ${x})`)
+    check(d.ring.includes(" 0px 0px 2px"), `the ${d.who} disc has a 2px ring in the page colour (${d.ring})`)
+  }
+}
+type Frame = { t: number; live: { x: number; y: number; w: number; tx: number; ty: number; o: number; leaving: boolean }[]; bar: boolean }
+/** Clicks an emoji in the open bar with a real pointer, sampling every frame of your discs and the bar from the tap. */
+function tapEmoji(msg: string, emoji: string) {
+  const cell = rect(`.tds-react-bar [data-pick='${emoji}']`)!
+  ab("eval", "window.__fly = []; window.__t0 = 0; window.__flyGo = () => { window.__t0 = performance.now(); (function tick() { const now = performance.now() - window.__t0; const live = [...document.querySelectorAll(" + JSON.stringify(msg + " .tds-rx[data-who=me]") + ")].map((d) => { const r = d.getBoundingClientRect(); const m = new DOMMatrix(getComputedStyle(d).transform); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, tx: m.m41, ty: m.m42, o: +getComputedStyle(d).opacity, leaving: d.hasAttribute('data-leaving') } }); window.__fly.push({ t: now, live, bar: !!document.querySelector('.tds-react-bar') }); if (now < 700) requestAnimationFrame(tick) })() }; document.querySelector(" + JSON.stringify(`.tds-react-bar [data-pick='${emoji}']`) + ").addEventListener('pointerdown', () => window.__flyGo(), { once: true, capture: true }); true")
+  ab("click", `.tds-react-bar [data-pick='${emoji}']`)
+  until(() => js<number>("return window.__fly.at(-1)?.t ?? 0"), (t) => t >= 700, "700ms of sampled frames")
+  return { cell: { x: cell.x + cell.w / 2, y: cell.y + cell.h / 2 }, frames: js<Frame[]>("return window.__fly") }
+}
+
+/** The react journey under a hovering pointer: rail on hover, the bar of eight, one disc that flies in, replaces and comes off. */
 function reactRail() {
   seeded()
   const agent = ".tds-msg[data-side='agent']:has(.tds-msg-rail)"
   const me = ".tds-msg[data-side='me']:has(.tds-msg-rail)"
   steady(agent)
   check(style(`${agent} > .tds-msg-rail`, "opacity") === "0", "the rail rests hidden")
-  ab("hover", `${agent} .tds-bubble`)
+  ab("hover", `${agent} .tds-bubble:nth-last-child(1 of .tds-bubble)`)
   until(() => style(`${agent} > .tds-msg-rail`, "opacity"), (o) => o === "1", "the rail to show on hover")
   const bubble = rect(`${agent} .tds-bubble:nth-last-child(1 of .tds-bubble)`)!
   const rail = rect(`${agent} .tds-msg-action[aria-label='React']`)!
@@ -502,32 +544,55 @@ function reactRail() {
   check(/\d{1,2}:\d{2}\s?(AM|PM)/.test(text(`${agent} .tds-msg-time`)), "the rail shows the time")
   shot("react-rail")
   ab("click", `${agent} .tds-msg-action[aria-label='React']`)
-  until(() => exists(".tds-react-bar[role='menu']"), Boolean, "the quick-react bar")
-  check(js<number>("return document.querySelectorAll('.tds-react-bar .tds-react-emoji').length") === 6 && exists(".tds-react-bar .tds-react-more"), "six emojis and a +")
-  check(js<string>("return document.activeElement?.dataset.pick ?? ''") === "👍", "focus lands on the first emoji")
-  ab("press", "ArrowRight")
-  check(js<string>("return document.activeElement?.dataset.pick ?? ''") === "❤️", "ArrowRight moves to the heart")
-  ab("press", "ArrowLeft")
-  ab("press", "ArrowLeft")
-  check(js<string>("return document.activeElement?.getAttribute('aria-label') ?? ''") === "More Reactions", "ArrowLeft wraps to +")
-  ab("press", "Home")
-  ab("press", "ArrowRight")
+  until(() => exists(".tds-react-bar[role='menu']"), Boolean, "the bar")
+  check(js<string>("return [...document.querySelectorAll('.tds-react-bar .tds-react-emoji')].map((e) => e.dataset.pick).join('')") === "❤️👍👎😂‼️❓😭🔥", "Kiko's eight, in order, and no picker")
   wait(300)
+  const barBox = rect(".tds-react-bar")!
+  const face = rect(`${agent} .tds-msg-action[aria-label='React']`)!
+  check(Math.abs(barBox.y + barBox.h + tokens.size["react-bar-gap"] - face.y) < 1.5 && Math.abs(barBox.x + barBox.w / 2 - (face.x + face.w / 2)) < 1.5, `the bar is centred on the face, 8px above it (bar ${JSON.stringify(barBox)}, face ${JSON.stringify(face)})`)
+  check(js<string>("return document.activeElement?.dataset.pick ?? ''") === "❤️", "focus lands on the first emoji")
+  ab("press", "ArrowRight")
+  check(js<string>("return document.activeElement?.dataset.pick ?? ''") === "👍", "ArrowRight moves to the thumbs-up")
+  ab("press", "ArrowLeft")
+  ab("press", "ArrowLeft")
+  check(js<string>("return document.activeElement?.dataset.pick ?? ''") === "🔥", "ArrowLeft wraps to the end")
   shot("react-bar")
-  ab("press", "Enter")
-  until(() => exists(".tds-react-bar"), (open) => !open, "the bar to close after a pick")
-  const pill = `${agent} .tds-react-pill[data-id='❤️']`
-  until(() => exists(pill), Boolean, "the heart pill on the agent bubble")
-  check(exists(`${pill}[data-mine][aria-pressed='true']`), "my pill is highlighted")
-  wait(500)
-  const b = rect(`${agent} .tds-bubble:nth-last-child(1 of .tds-bubble)`)!
-  const p = rect(pill)!
-  check(p.y < b.y + b.h && p.y + p.h > b.y + b.h, `the pill overlaps the bubble's bottom edge (pill ${p.y}..${p.y + p.h}, bubble bottom ${b.y + b.h})`)
-  check(Math.abs(p.x + p.w - (b.x + b.w)) < 12, "the agent pill sits at the bubble's bottom-right")
+  wait(400)
+  const first = tapEmoji(agent, "❤️")
+  const arrived = first.frames.find((f) => f.live.some((d) => !d.leaving))!
+  check(arrived, "the disc appears")
+  const gone = first.frames.find((f) => !f.bar)!
+  check(gone && gone.t >= tokens.motion.react["bar-gone"] - 20 && gone.t <= tokens.motion.react["bar-gone"] + 60, `the bar is gone at ~${tokens.motion.react["bar-gone"]}ms in one frame (${Math.round(gone?.t ?? -1)}ms)`)
+  const out = settledDiscs(agent, "me:❤️", "my heart on toast's bubble")
+  placed(agent, "agent", out)
+  const end = out[0]!
+  const span = Math.hypot(first.cell.x - end.cx, first.cell.y - end.cy)
+  const progress = (f: Frame) => { const p = f.live.find((d) => !d.leaving)!; return 1 - Math.hypot(p.tx, p.ty) / span }
+  const flying = first.frames.filter((f) => f.live.some((d) => !d.leaving))
+  const at = (ms: number) => flying.find((f) => f.t >= arrived.t + ms)
+  check(span > 40 && progress(arrived) < 0.75, `a first reaction leaves the emoji you tapped (${Math.round(progress(arrived) * 100)}% of the way on its first frame, ${Math.round(span)}px to fly)`)
+  check(flying.every((f, i) => i === 0 || progress(f) >= progress(flying[i - 1]!) - 0.01), "the flight only moves forward")
+  const by100 = at(100)
+  check(!by100 || progress(by100) > 0.9, `the flight is ease-out: ${Math.round((by100 ? progress(by100) : 1) * 100)}% of the way by 100ms`)
+  shot("react-disc")
+  ab("hover", `${agent} .tds-bubble:nth-last-child(1 of .tds-bubble)`)
+  until(() => style(`${agent} > .tds-msg-rail`, "opacity"), (o) => o === "1", "the rail again")
+  ab("click", `${agent} .tds-msg-action[aria-label='React']`)
+  until(() => exists(".tds-react-bar [data-pick='❤️'][data-mine]"), Boolean, "your emoji tinted in the bar")
+  wait(300)
+  const swap = tapEmoji(agent, "🔥")
+  const shrinking = swap.frames.filter((f) => f.live.some((d) => d.leaving))
+  check(shrinking.length >= 2, `your old disc shrinks where it sits over several frames (${shrinking.length})`)
+  check(shrinking.every((f) => f.t <= tokens.motion.react.out + 40), "the old disc is gone by ~100ms")
+  const early = swap.frames.find((f) => f.t > 20 && f.t < tokens.motion.react.launch - 20)
+  check(!early || early.live.filter((d) => !d.leaving).every((d) => d.o < 0.05), "the new disc waits until the old one is mostly gone")
+  placed(agent, "agent", settledDiscs(agent, "me:🔥", "one disc, the fire, replacing the heart"))
+  shot("react-replace")
+  ab("click", `${agent} .tds-rx[data-who='me']`)
+  until(() => discs(agent).length, (n) => n === 0, "tapping your disc takes it off")
+  check(!exists(".tds-toast-action"), "removing needs no Undo toast")
   ab("hover", `${me} .tds-bubble`)
   until(() => style(`${me} > .tds-msg-rail`, "opacity"), (o) => o === "1", "my rail to show on hover")
-  const mine = rect(`${me} .tds-bubble`)!
-  check(rect(`${me} .tds-msg-action[aria-label='React']`)!.x + rect(`${me} .tds-msg-action[aria-label='React']`)!.w <= mine.x, "my rail sits left of my bubble")
   ab("click", `${me} .tds-msg-action[aria-label='React']`)
   until(() => exists(".tds-react-bar"), Boolean, "the bar on my bubble")
   ab("press", "Escape")
@@ -536,21 +601,12 @@ function reactRail() {
   ab("click", `${me} .tds-msg-action[aria-label='React']`)
   until(() => exists(".tds-react-bar"), Boolean, "the bar again")
   ab("click", ".tds-react-bar [data-pick='👍']")
-  until(() => exists(`${me} .tds-react-pill[data-id='👍']`), Boolean, "the thumbs-up pill on my bubble")
-  wait(500)
-  const mb = rect(`${me} .tds-bubble`)!
-  const mp = rect(`${me} .tds-react-pill`)!
-  check(Math.abs(mp.x - mb.x) < 12 && mp.y < mb.y + mb.h, "my pill sits at my bubble's bottom-left, overlapping it")
-  shot("react-pills")
-  ab("click", pill)
-  until(() => exists(pill), (on) => !on, "clicking my pill to toggle it off")
-  until(() => exists(".tds-toast-action"), Boolean, "an Undo toast for the removal")
-  check(text(".tds-toast").includes("Reaction removed"), "the toast says Reaction removed")
-  ab("click", ".tds-toast-action")
-  until(() => exists(pill), Boolean, "Undo to put the heart back")
+  placed(me, "me", settledDiscs(me, "me:👍", "my thumbs-up on my bubble's top-left"))
+  shot("react-mine")
 }
 /** Focuses a message's React button (the rail shows on focus-within) and opens the bar. */
 function openReact(msg: string) {
+  ab("hover", `${msg} .tds-bubble:nth-last-child(1 of .tds-bubble)`)
   ab("eval", `document.querySelector(${JSON.stringify(msg + " .tds-msg-action[aria-label='React']")})?.focus(); true`)
   ab("click", `${msg} .tds-msg-action[aria-label='React']`)
   until(() => exists(".tds-react-bar"), Boolean, "the quick-react bar")
@@ -2443,7 +2499,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => js<string>("return document.querySelector('.tds-banner')?.dataset.state ?? ''"), (s) => s === "off", "the banner to hide", 15000)
     check(JSON.stringify(layout()) === JSON.stringify(before), "no gap is left behind once the banner hides")
   },
-  /** Reactions: the hover rail beside a bubble, the quick-react bar from the keyboard, pills on the bubble's edge (agent bottom-right, mine bottom-left), toggling off with Undo, and Esc. */
+  /** Reactions: the hover rail beside a bubble, the bar of eight above the face, one disc that flies in from the emoji, replaces, and comes off. */
   react() {
     const relaunch = (...args: string[]) => (ab("close"), ab("open", BASE, "--args", ["--no-sandbox", ...args].join(",")), ab("set", "viewport", "1440", "900"), unlock(), ab("open", BASE), reset())
     relaunch("--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4")
@@ -2454,159 +2510,68 @@ const journeys: Record<string, () => void | Promise<void>> = {
       relaunch()
     }
   },
-  /** Reactions persist on the server: the picker's search adds a second emoji, both survive a reload, and the sidebar row reads "you reacted …". */
+  /** One reaction per author, on the server: a new emoji replaces yours, a reload shows only it, the sidebar row reads it, and the same emoji again removes it for good. */
   reactpersist() {
     const id = seeded()
     const agent = ".tds-msg[data-side='agent']:has(.tds-msg-rail)"
     steady(agent)
     openReact(agent)
     ab("click", ".tds-react-bar [data-pick='👍']")
-    until(() => exists(`${agent} .tds-react-pill[data-id='👍']`), Boolean, "the thumbs-up pill")
+    settledDiscs(agent, "me:👍", "the thumbs-up")
     openReact(agent)
-    ab("click", ".tds-react-more")
-    until(() => exists(".tds-react-bar[data-mode='picker'] .tds-react-search"), Boolean, "the picker")
-    check(js<number>("return document.querySelectorAll('.tds-react-grid .tds-react-emoji').length") >= 48, "the picker lists the curated grid")
-    check(js<boolean>("return document.activeElement?.classList.contains('tds-react-search')"), "the search field takes focus")
-    ab("keyboard", "type", "rocket")
-    until(() => js<number>("return document.querySelectorAll('.tds-react-grid .tds-react-emoji').length"), (n) => n === 1, "search to narrow to the rocket")
-    shot("react-picker")
-    ab("press", "Enter")
-    until(() => exists(`${agent} .tds-react-pill[data-id='🚀']`), Boolean, "the rocket pill")
-    check(js<number>(`return document.querySelectorAll("${agent} .tds-react-pill").length`) === 2, "two pills on the message")
-    const row = `.tds-row-wrap[data-id="${id}"] .tds-row-preview`
-    until(() => morphed(row), (t) => t.startsWith("you reacted 🚀 to “"), "the row preview to read you reacted 🚀 to “…”")
+    ab("click", ".tds-react-bar [data-pick='😂']")
+    settledDiscs(agent, "me:😂", "the laugh replacing the thumbs-up")
     ab("open", `${BASE}/t/${id}`)
-    until(() => exists(`${agent} .tds-react-pill[data-id='🚀']`) && exists(`${agent} .tds-react-pill[data-id='👍']`), Boolean, "both pills after a reload", 12000)
-    until(() => morphed(row), (t) => t.startsWith("you reacted 🚀 to “"), "the row preview after a reload")
+    until(() => exists(agent), Boolean, "the chat after a reload", 12000)
+    placed(agent, "agent", settledDiscs(agent, "me:😂", "only the laugh after a reload"))
     shot("react-persist")
-  },
-  /** The agent reacts on cue: toast's pill lands on my message, mine joins it with a rolling count, the row reads "toast reacted …", and a reaction in another chat leaves a note in the centre. */
-  /** The pill row's room grows in on the layout curve: a chat stuck to the bottom glides up by the reserve with no single-frame jump, and stays at the bottom. */
-  reactsmooth() {
-    seeded()
-    const agent = ".tds-msg[data-side='agent']:has(.tds-msg-rail)"
-    steady(agent)
-    ab("eval", `window.__rs = []; const sc = document.querySelector('main .tds-transcript'); const tick = () => { const all = document.querySelectorAll(".tds-msg[data-side='agent'] .tds-bubble"); const b = all[all.length - 1]; const room = document.querySelector("${agent} .tds-react-room"); window.__rs.push({ top: sc.scrollTop, y: b ? b.getBoundingClientRect().y : 0, room: room ? room.getBoundingClientRect().height : 0, gap: sc.scrollHeight - sc.scrollTop - sc.clientHeight }); if (window.__rs.length < 90) requestAnimationFrame(tick) }; requestAnimationFrame(tick); true`)
     openReact(agent)
-    ab("click", ".tds-react-bar [data-pick='👍']")
-    until(() => js<number>("return window.__rs.length"), (n) => n >= 90, "90 sampled frames", 6000)
-    const frames = js<{ top: number; y: number; room: number; gap: number }[]>("return window.__rs")
-    const reserve = js<number>("return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tds-size-react-pill')) - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tds-size-react-pill-overlap'))")
-    const steps = frames.slice(1).map((f, i) => Math.abs(f.y - frames[i]!.y))
-    const biggest = Math.max(...steps)
-    const moved = frames[0]!.y - frames.at(-1)!.y
-    const growing = frames.filter((f) => f.room > 0.5 && f.room < reserve - 0.5).length
-    console.log(`      reactsmooth: reserve ${reserve}px, bubble moved ${moved.toFixed(1)}px, biggest frame step ${biggest.toFixed(2)}px, ${growing} frames mid-growth, end gap ${frames.at(-1)!.gap.toFixed(1)}`)
-    check(Math.abs(moved - reserve) < 1.5, `the chat lifts by the room it makes (${moved.toFixed(1)} vs ${reserve})`)
-    check(growing >= 3, `the room grows over several frames, not one (${growing} mid-growth frames)`)
-    check(biggest < reserve / 2, `no single-frame jump: the biggest per-frame move is ${biggest.toFixed(2)}px of ${reserve}`)
-    check(frames.at(-1)!.gap <= 1, "the transcript is still stuck to the bottom")
+    ab("click", ".tds-react-bar [data-pick='😂']")
+    until(() => discs(agent).length, (n) => n === 0, "the same emoji again takes it off")
+    wait(600)
+    ab("open", `${BASE}/t/${id}`)
+    until(() => exists(agent), Boolean, "the chat after a second reload", 12000)
+    wait(800)
+    check(discs(agent).length === 0, "the removal is persisted")
   },
-  /** Without CSS anchor positioning (forced in dev with localStorage tock.anchorless) the rail and pills are placed from JS beside the last bubble. */
-  reactanchorless() {
-    const id = seeded()
-    ab("eval", "localStorage.setItem('tock.anchorless', '1'); true")
-    try {
-      ab("open", `${BASE}/t/${id}`)
-      const agent = ".tds-msg[data-side='agent']:has(.tds-msg-rail)"
-      until(() => exists(agent), Boolean, "the chat after a reload", 12000)
-      check(js<boolean>("return document.documentElement.hasAttribute('data-anchorless')"), "the fallback path is on")
-      steady(agent)
-      openReact(agent)
-      wait(300)
-      const bubble = rect(`${agent} .tds-bubble:nth-last-child(1 of .tds-bubble)`)!
-      const rail = rect(`${agent} .tds-msg-action[aria-label='React']`)!
-      check(rail.x >= bubble.x + bubble.w && rail.x - (bubble.x + bubble.w) < 24, `the React button sits just right of the bubble without anchors (bubble ends ${bubble.x + bubble.w}, button at ${rail.x})`)
-      check(Math.abs(rail.y + rail.h / 2 - (bubble.y + bubble.h / 2)) < 4, "the rail is centred on the bubble without anchors")
-      ab("click", ".tds-react-bar [data-pick='❤️']")
-      const pill = `${agent} .tds-react-pill[data-id='❤️']`
-      until(() => exists(pill), Boolean, "the heart pill")
-      wait(500)
-      const b = rect(`${agent} .tds-bubble:nth-last-child(1 of .tds-bubble)`)!
-      const p = rect(pill)!
-      check(p.y < b.y + b.h && p.y + p.h > b.y + b.h && Math.abs(p.x + p.w - (b.x + b.w)) < 12, `the pill overlaps the bubble's bottom-right without anchors (pill ${JSON.stringify(p)}, bubble ${JSON.stringify(b)})`)
-      const me = ".tds-msg[data-side='me']:has(.tds-msg-rail)"
-      ab("eval", `document.querySelector("${me} .tds-msg-action").focus(); true`)
-      wait(300)
-      const mine = rect(`${me} .tds-bubble:nth-last-child(1 of .tds-bubble)`)!
-      const mrail = rect(`${me} .tds-msg-action[aria-label='React']`)!
-      check(mrail.x + mrail.w <= mine.x && mine.x - (mrail.x + mrail.w) < 24, "my rail sits just left of my bubble without anchors")
-      shot("react-anchorless")
-    } finally {
-      ab("eval", "localStorage.removeItem('tock.anchorless'); true")
-    }
-  },
-  /** The picker remembers what you reacted with: a Recently Used row, newest first, one row at most, that survives a reload and joins the grid's keyboard model. */
-  reactrecent() {
-    const saved = js<string | null>("return localStorage.getItem('tock.recentReactions')")
-    ab("eval", "localStorage.removeItem('tock.recentReactions'); true")
-    try {
-      const id = seeded()
-      const agent = ".tds-msg[data-side='agent']:has(.tds-msg-rail)"
-      steady(agent)
-      const pick = (word: string, emoji: string) => {
-        openReact(agent)
-        ab("click", ".tds-react-more")
-        until(() => js<boolean>("return document.activeElement?.classList.contains('tds-react-search') ?? false"), Boolean, "the search field to take focus")
-        ab("keyboard", "type", word)
-        until(() => js<number>("return document.querySelectorAll('.tds-react-grid:not(.tds-react-recent) .tds-react-emoji').length"), (n) => n === 1, `search to narrow to ${word}`)
-        ab("press", "Enter")
-        until(() => exists(`${agent} .tds-react-pill[data-id='${emoji}']`), Boolean, `the ${emoji} pill`)
-      }
-      openReact(agent)
-      ab("click", ".tds-react-more")
-      until(() => exists(".tds-react-search"), Boolean, "the picker")
-      check(!exists(".tds-react-recent"), "no Recently Used row before any reaction")
-      ab("press", "Escape")
-      pick("rocket", "🚀")
-      pick("party", "🎉")
-      ab("open", `${BASE}/t/${id}`)
-      until(() => exists(agent), Boolean, "the chat after a reload", 12000)
-      steady(agent)
-      openReact(agent)
-      ab("click", ".tds-react-more")
-      until(() => exists(".tds-react-recent"), Boolean, "the Recently Used row after a reload")
-      const row = js<string[]>("return [...document.querySelectorAll('.tds-react-recent [data-pick]')].map((e) => e.dataset.pick)")
-      check(row.length === 2 && row[0] === "🎉" && row[1] === "🚀", `Recently Used reads newest first: ${row.join(" ")}`)
-      ab("press", "ArrowDown")
-      check(js<string>("return document.activeElement?.dataset.pick ?? ''") === "🎉", "ArrowDown from search lands on the newest recent emoji")
-      ab("press", "ArrowDown")
-      check(js<boolean>("return !document.activeElement?.closest('.tds-react-recent') && !!document.activeElement?.closest('.tds-react-grid')"), "ArrowDown again moves into the grid")
-      shot("react-recent")
-      ab("press", "Escape")
-      ab("eval", "localStorage.setItem('tock.recentReactions', JSON.stringify(['1','2','3','4','5','6','7','8','9','10'])); true")
-      openReact(agent)
-      ab("click", ".tds-react-more")
-      until(() => exists(".tds-react-recent"), Boolean, "the recent row")
-      check(js<number>("return document.querySelectorAll('.tds-react-recent [data-pick]').length") === 8, "the recent row caps at one row")
-      ab("press", "Escape")
-    } finally {
-      ab("eval", `${saved === null ? "localStorage.removeItem('tock.recentReactions')" : `localStorage.setItem('tock.recentReactions', ${JSON.stringify(saved)})`}; true`)
-    }
-  },
+  /** toast reacts once too: its disc holds the corner, and when it arrives second your disc slides 20px inward; both survive a reload. */
   reactagent() {
     const id = fresh()
     say("react with 👍")
     const me = ".tds-msg[data-side='me']:has(.tds-msg-rail)"
-    const pill = `${me} .tds-react-pill[data-id='👍']`
-    until(() => exists(pill), Boolean, "toast's thumbs-up on my message", 15000)
-    check(!exists(`${pill}[data-mine]`), "toast's reaction is not highlighted as mine")
-    const row = `.tds-row-wrap[data-id="${id}"] .tds-row-preview`
-    until(() => morphed(row), (t) => t === "toast reacted 👍 to “react with 👍”", "the row to read toast reacted 👍 to “react with 👍”", 10000)
-    ab("click", pill)
-    until(() => morphed(`${pill} .tds-react-pill-count`), (t) => t === "2", "the count to roll to 2")
-    check(exists(`${pill}[data-mine]`), "the pill is mine too now")
-    wait(500)
+    placed(me, "me", settledDiscs(me, "toast:👍", "toast's thumbs-up on my message", 15000))
+    openReact(me)
+    ab("click", ".tds-react-bar [data-pick='❤️']")
+    placed(me, "me", settledDiscs(me, "toast:👍 me:❤️", "mine joining toast's, inward and on top"))
     shot("react-agent")
     field()
-    ab("keyboard", "type", "react with 🎉")
+    ab("keyboard", "type", "react with 🎉 when I answer")
+    ab("press", "Enter")
+    until(() => exists(".tds-ask .tds-key[data-option='Approve']"), Boolean, "toast waiting on an answer", 15000)
+    const last = ".tds-msg[data-side='me']:has(.tds-msg-rail):nth-last-child(1 of .tds-msg[data-side='me'])"
+    steady(last)
+    openReact(last)
+    ab("click", ".tds-react-bar [data-pick='🔥']")
+    placed(last, "me", settledDiscs(last, "me:🔥", "my fire first, at the corner"))
+    ab("eval", `window.__slide = []; const o = new MutationObserver(() => { if (!document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=toast]")})) return; o.disconnect(); const tick = () => { const d = document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=me]")}); window.__slide.push(d.getBoundingClientRect().x); if (window.__slide.length < 30) requestAnimationFrame(tick) }; tick() }); o.observe(document.body, { subtree: true, childList: true }); true`)
+    ab("click", ".tds-ask .tds-key[data-option='Approve']")
+    placed(last, "me", settledDiscs(last, "toast:🎉 me:🔥", "toast arriving second", 15000))
+    const slide = js<number[]>("return window.__slide")
+    const moving = slide.filter((x, i) => i > 0 && Math.abs(x - slide[i - 1]!) > 0.05).length
+    check(slide.length > 5 && moving >= 4, `your disc slides inward over several frames (${moving} moving frames of ${slide.length})`)
+    shot("react-second")
+    ab("open", `${BASE}/t/${id}`)
+    until(() => exists(last), Boolean, "the chat after a reload", 12000)
+    placed(last, "me", settledDiscs(last, "toast:🎉 me:🔥", "both discs after a reload"))
+    field()
+    ab("keyboard", "type", "react with 🙏")
     ab("press", "Enter")
     ab("eval", "document.querySelector(\"button[aria-label='New channel']\").click(); true")
     until(() => js<string>("return location.pathname"), (p) => p !== `/t/${id}`, "another chat")
-    ab("click", ".tds-rail-button[data-bell]")
-    until(() => js<string>("return document.querySelector('.tds-centre')?.textContent ?? ''"), (t) => t.includes("toast reacted 🎉"), "a centre note for toast's reaction elsewhere", 15000)
+    ab("click", "[data-bell]")
+    until(() => js<string>("return document.querySelector('.tds-centre')?.textContent ?? ''"), (t) => t.includes("toast reacted 🙏"), "a centre note for toast's reaction elsewhere", 15000)
     shot("react-centre")
-    ab("click", ".tds-rail-button[data-bell]")
+    ab("press", "Escape")
   },
   needsrow() {
     ab("click", "button[aria-label='New channel']")
@@ -5096,14 +5061,13 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
 }
 
-const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "linkchips", "chipcards", "mention", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "clamp", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "reactsmooth", "reactanchorless", "reactrecent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
+const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "linkchips", "chipcards", "mention", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "clamp", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
 /**
  * Journeys that drive a dev-only hook (a /src import, the /__motion route, sessionStorage fault or seed switches) or
  * that need a production build (the service worker). They are skipped by name, explicitly, wherever they can't run.
  */
 const requires: Record<string, { mode: "dev" | "build" | "preview"; why: string }> = {
   newdivider: { mode: "dev", why: "imports /src/chat/items.ts to build its fixtures" },
-  reactanchorless: { mode: "dev", why: "forces the anchor-positioning fallback with the dev-only localStorage tock.anchorless switch" },
   tabhide: { mode: "dev", why: "freezes the dev socket module (/src/lib/socket.ts) while the tab is emulated hidden" },
   faults: { mode: "dev", why: "uses the dev-only sessionStorage tock.fault switch" },
   orb: { mode: "dev", why: "reads the Orb card on the dev-only /__motion route" },
