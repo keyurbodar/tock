@@ -137,6 +137,23 @@ tile size), and never put a tween between the pointer and the layout. Labels tha
 (mask) instead of ending in an ellipsis, so they change smoothly with the width instead of jumping character by
 character.
 
+## The instant rule (Keyur, 2026-11-28): hard rule
+
+Anything you press, hover, open, close or toggle responds in its final state with no motion, like Claude: menus,
+popovers, peek, palette, dialogs, the sidebar, panes, hover, press, jumps and scrolls to a target. Motion is kept only
+where you wait or watch something arrive, plus a few joyful moments, a little faster than before: sent and arriving
+bubbles, streaming, reactions, toasts, follow-ups, work-log rows arriving, the chips' hover fill, loading states.
+
+How it is enforced, so new UI follows it without thinking:
+- CSS: motion.css turns every transition off except an allowlist (.tds-bubble, .tds-toast(s), .tds-followup(s), .tds-ws,
+  .tds-worklog, the stream, reactions, chips, the scrollbar thumb, skeletons). Add to that one list, nowhere else.
+- `:active` never scales.
+- `animate()` snaps when a press or a shortcut caused it, unless the call passes `joy: true` (enter.message and
+  enter.toast do).
+- `growFrom`/`shrinkInto` are off (GROW = false in grow.ts).
+- `scrollBehavior()` is always instant.
+- The fluid hover glide is not installed; hover is a plain background.
+
 ## Emil's rules, enforced (2026-11-28)
 
 - **Keyboard-initiated actions never animate.** `installKeyboardInstant()` holds `html[data-instant]` for a beat after any

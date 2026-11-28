@@ -1,13 +1,14 @@
 /*
  * Type: Allo for everything you read, Paper Mono for code. Both are SIL OFL 1.1 (licences sit beside the files).
- * Allo is variable in weight, optical size and roundness. The root pins the optical cut to `font.opsz` (20) instead of
+ * Allo ships instanced (scripts/fonts.py): optical size and roundness are baked in at font.opsz and font.round, and
+ * weight is trimmed to 400-500, the only weights the app uses. That took the file from 643 KB to 56 KB. Allo was variable in weight, optical size and roundness. The root pins the optical cut to `font.opsz` (20) instead of
  * auto, so 13-15px UI text gets the tighter cut Claude's type has rather than Allo's loose text cut, and sets roundness
  * (ROND, 0 sharp to 100 round) from `font.round`: the whole app's cut and rounding are two numbers. Subset to Latin, punctuation, arrows and maths.
  */
 @font-face {
   font-family: "Allo";
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 400 500;
   font-display: swap;
   src: url("./fonts/Allo.woff2") format("woff2-variations");
 }

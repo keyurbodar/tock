@@ -36,6 +36,9 @@ export const sources: readonly Source[] = [
   { surface: ".tds-keys", trigger: () => document.querySelector('.tds-rail-button[aria-label="Keyboard shortcuts"]'), ghost: true, backdrop: true, kind: "dialog" },
 ]
 
+/** Off by the instant rule (2026-11-28): direct surfaces appear and leave at once. */
+const GROW = false
+
 const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /** The point of the surface nearest the trigger's centre: a popover scales out of the side it came from. */
@@ -54,7 +57,9 @@ const toward = (a: DOMRect, b: DOMRect) => {
 
 /** Grow a surface out of a trigger: it starts at the trigger's centre and size, blurred, and settles into place. */
 export function growFrom(surface: HTMLElement, trigger: Element | DOMRect, kind: Kind = "menu") {
-  if (reduce() || keyboardInitiated()) return
+  // The instant rule: menus, popovers, peek and panes are direct responses and appear at once (Claude). Kept as the
+  // single switch so a surface that needs to grow again opts back in here.
+  if (reduce() || keyboardInitiated() || !GROW) return
   const a = trigger instanceof DOMRect ? trigger : trigger.getBoundingClientRect()
   const b = surface.getBoundingClientRect()
   if (!a.width || !b.width) return
@@ -124,7 +129,7 @@ export function backdropTo(holder: string, amount: number) {
 
 /** The reverse of growFrom for a surface that already left the DOM: a frozen copy at its last box shrinks back into the trigger. */
 export function shrinkInto(copy: HTMLElement, box: DOMRect, trigger: DOMRect, display = "block", kind: Kind = "menu") {
-  if (reduce() || keyboardInitiated() || !box.width) return
+  if (reduce() || keyboardInitiated() || !GROW || !box.width) return
   copy.removeAttribute("hidden")
   copy.setAttribute("data-ghost", "")
   copy.setAttribute("data-moving", "")

@@ -102,10 +102,18 @@
    follows the pointer 1:1. Anything that tweens on a size change would otherwise restart each frame and judder. */
 html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[data-resizing] *::after { transition: none !important }
 
-/* Keyboard-initiated (instant.ts): right after a shortcut key nothing transitions, so what it opens or closes snaps. */
-html[data-instant], html[data-instant] *, html[data-instant] *::before, html[data-instant] *::after { transition: none !important }
 
 /* A disabled control never presses (better-motion): the global guard beats every component's :active scale. */
 :is(:disabled, [aria-disabled="true"], [data-disabled]):active { scale: none !important }
 /* Scroll boxes never chain their overscroll into the page or the chat behind them (better-ui). */
 [data-edge-fade] { overscroll-behavior: contain }
+
+/* The instant rule (Keyur, 2026-11-28; Claude's feel): anything you press, hover, open, close or toggle responds in its
+   final state, with no transition. Motion is kept only where you wait or watch something arrive, plus a few joyful
+   moments: sent and arriving bubbles, streaming, reactions, toasts, follow-ups, work-log rows arriving, chips' hover
+   fill, the scrollbar thumb. Opt a new surface in by adding it to this list, nowhere else. */
+*:not(:is(.tds-bubble, .tds-stream, .tds-word, .tds-toasts, .tds-toast, .tds-followups, .tds-followup, .tds-ws, .tds-worklog, .tds-sb-thumb, .tds-skeleton, [class*="tds-react"], [class*="tds-chip"], .tds-bubble *, .tds-toast *, .tds-followup *, .tds-ws *, [class*="tds-react"] *, [class*="tds-chip"] *)), *:not(:is(.tds-bubble, .tds-stream, .tds-word, .tds-toasts, .tds-toast, .tds-followups, .tds-followup, .tds-ws, .tds-worklog, .tds-sb-thumb, .tds-skeleton, [class*="tds-react"], [class*="tds-chip"], .tds-bubble *, .tds-toast *, .tds-followup *, .tds-ws *, [class*="tds-react"] *, [class*="tds-chip"] *))::before, *:not(:is(.tds-bubble, .tds-stream, .tds-word, .tds-toasts, .tds-toast, .tds-followups, .tds-followup, .tds-ws, .tds-worklog, .tds-sb-thumb, .tds-skeleton, [class*="tds-react"], [class*="tds-chip"], .tds-bubble *, .tds-toast *, .tds-followup *, .tds-ws *, [class*="tds-react"] *, [class*="tds-chip"] *))::after { transition: none !important }
+/* No press squish: a press is answered by what it does, at once. */
+:active, :active::before { scale: none !important }
+/* Icon swaps on a press finish in one frame (they settle on animationend, so they keep a 1ms run). */
+.tds-glyph-layer { animation-duration: 1ms !important }

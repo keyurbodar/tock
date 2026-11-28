@@ -11,7 +11,17 @@ let timer = 0
 /** True right after a shortcut key, while what it triggered is still rendering. */
 export const keyboardInitiated = () => performance.now() < until
 
+/** True right after a direct input (a press or a shortcut): whatever it caused should appear in its final state. */
+export const inputInitiated = () => performance.now() < until
+
 export function installKeyboardInstant(root: HTMLElement = document.documentElement) {
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      until = performance.now() + HOLD
+    },
+    true,
+  )
   window.addEventListener(
     "keydown",
     (e) => {

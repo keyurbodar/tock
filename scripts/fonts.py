@@ -25,7 +25,13 @@ def cut(path: str, unicodes: str) -> TTFont:
     return font
 
 
-allo = cut(sys.argv[1], TEXT)  # all three axes kept: opsz, wght, ROND (set from tokens font.round)
+allo = cut(sys.argv[1], TEXT)
+# Startup: bake optical size and roundness in at the token values the root pins, and keep only the weights in use
+# (400-500). The file drops from about 643 KB to 56 KB. Change font.opsz/font.round/weights, then rerun this.
+import json
+from fontTools.varLib import instancer
+tok = json.load(open("packages/tokens/tokens.json"))
+allo = instancer.instantiateVariableFont(allo, {"opsz": float(tok["font"]["opsz"]), "ROND": float(tok["font"]["round"]), "wght": (400.0, 400.0, 500.0)})
 allo.flavor = "woff2"
 allo.save(OUT + "Allo.woff2")
 mono = cut(sys.argv[2], CODE)

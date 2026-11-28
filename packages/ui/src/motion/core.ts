@@ -1,5 +1,5 @@
 import { tokens } from "@tock/tokens"
-import { keyboardInitiated } from "./instant"
+import { inputInitiated, keyboardInitiated } from "./instant"
 
 const m = tokens.motion
 export const ease = m.curve
@@ -11,7 +11,8 @@ export const prefersReducedMotion = () =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /** The behavior for a programmatic scroll: smooth, or an instant jump under reduced motion (the CSS reset never reaches scrollTo). */
-export const scrollBehavior = (): ScrollBehavior => (prefersReducedMotion() ? "instant" : "smooth")
+/** Jumps (to the end, to a match, to a quote) are direct responses: they land at once, like Claude. */
+export const scrollBehavior = (): ScrollBehavior => "instant"
 
 export function springEasing(name: keyof typeof m.spring = "snappy"): { easing: string; duration: number } {
   const { stiffness, damping, mass } = m.spring[name]
@@ -63,16 +64,22 @@ export function measure<T>(read: () => T, write: (value: T) => void) {
   })
 }
 
-type Options = KeyframeAnimationOptions & { /** Not decoration (a timer bar, a measured height): keep it under reduced motion. */ essential?: boolean }
+type Options = KeyframeAnimationOptions & {
+  /** Not decoration (a timer bar, a measured height): keep it under reduced motion. */
+  essential?: boolean
+  /** A joyful or waiting moment (a sent bubble, a reaction, streaming, a toast arriving): keeps its motion even right after input. */
+  joy?: boolean
+}
 
 /** Presence: the one WAAPI entry point. Defaults to the out-curve and, under reduced motion, keeps only the opacity. */
 export function animate(el: Element, frames: Keyframe[], opts: number | Options): Animation
 export function animate(el: Element | null | undefined, frames: Keyframe[], opts: number | Options): Animation | undefined
 export function animate(el: Element | null | undefined, frames: Keyframe[], opts: number | Options): Animation | undefined {
   if (!el) return
-  const { essential, ...o }: Options = typeof opts === "number" ? { duration: opts } : { ...opts }
+  const { essential, joy, ...o }: Options = typeof opts === "number" ? { duration: opts } : { ...opts }
   o.easing ??= ease.out
-  if (keyboardInitiated() && !essential) return el.animate(frames.length ? [frames.at(-1)!, frames.at(-1)!] : frames, { duration: 0, fill: o.fill ?? "auto", pseudoElement: o.pseudoElement })
+  // The instant rule: what a press or a shortcut causes appears in its final state; motion is kept for waiting and joy.
+  if (!essential && !joy && (keyboardInitiated() || inputInitiated())) return el.animate(frames.length ? [frames.at(-1)!, frames.at(-1)!] : frames, { duration: 0, fill: o.fill ?? "auto", pseudoElement: o.pseudoElement })
   if (prefersReducedMotion() && !essential) {
     const from = frames[0]?.opacity ?? 1
     const to = frames.at(-1)?.opacity ?? 1
@@ -93,9 +100,9 @@ export const enter = {
   peek: (el: Element) =>
     animate(el, [{ opacity: 0, translate: "-8px 0", scale: 0.97 }, { opacity: 1, translate: "0 0", scale: 1 }], m.enter.popover.duration),
   toast: (el: Element) =>
-    animate(el, [{ opacity: 0, translate: "0 -14px", scale: PRESS }, { opacity: 1, translate: "0 0", scale: 1 }], { duration: dur.toast, easing: ease.sheet }),
+    animate(el, [{ opacity: 0, translate: "0 -14px", scale: PRESS }, { opacity: 1, translate: "0 0", scale: 1 }], { duration: dur.toast, easing: ease.sheet, joy: true }),
   message: (el: Element) =>
-    animate(el, [{ opacity: 0, translate: "0 10px", scale: 0.97, filter: blur(m.blur.exit) }, { opacity: 1, translate: "0 0", scale: 1, filter: clear }], { duration: dur.swap, easing: ease.out }),
+    animate(el, [{ opacity: 0, translate: "0 10px", scale: 0.97, filter: blur(m.blur.exit) }, { opacity: 1, translate: "0 0", scale: 1, filter: clear }], { duration: dur.layout, easing: ease.out, joy: true }),
   dialog: (el: Element) => animate(el, [{ opacity: 0, scale: 0.98 }, { opacity: 1, scale: 1 }], dur.layout),
   attachment: (el: Element) =>
     animate(el, [{ opacity: 0, scale: 0.95 }, { opacity: 1, scale: 1 }], { duration: dur.swap, easing: ease.out }),
