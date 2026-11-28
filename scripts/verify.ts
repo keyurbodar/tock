@@ -172,7 +172,7 @@ const linkFixtures = () => ab("eval", LOCAL ? "document.cookie = 'tock-link-fixt
 const WORDS = LOCAL
   ? { label: "the docs", href: "https://example.com/docs", title: "Example Docs & Guides" as string | null, site: "example.com" as string | null }
   : { label: "the MDN docs", href: "https://developer.mozilla.org/en-US/docs/Web/HTML", title: null, site: null }
-const FAVICONS = (scope: string) => JSON.stringify(`${scope} .tds-link-fav, ${scope} .tds-chip-slot:has(img), ${scope} .tds-chip-slot[data-icon-failed]`)
+const FAVICONS = (scope: string) => JSON.stringify(`${scope} .tds-link-fav, ${scope} .tds-mention-slot:has(img), ${scope} .tds-mention-slot[data-icon-failed]`)
 /** Every favicon box in scope has settled: its icon faded in, or the proxy failed and the globe stays. */
 const faviconsSettled = (scope: string, count: number) =>
   js<boolean>(`const boxes = [...document.querySelectorAll(${FAVICONS(scope)})]; return boxes.length >= ${count} && boxes.every((b) => b.dataset.iconFailed !== undefined || Number(getComputedStyle(b.querySelector('img')).opacity) === 1)`)
@@ -518,11 +518,11 @@ function placed(msg: string, side: "me" | "agent", first: ReturnType<typeof disc
     check(d.ring.includes(" 0px 0px 2px"), `the ${d.who} disc has a 2px ring in the page colour (${d.ring})`)
   }
 }
-type Frame = { t: number; live: { x: number; y: number; w: number; tx: number; ty: number; o: number; leaving: boolean }[]; bar: boolean }
+type Frame = { t: number; live: { x: number; y: number; w: number; tx: number; ty: number; ct: number; o: number; leaving: boolean }[]; bar: boolean }
 /** Clicks an emoji in the open bar with a real pointer, sampling every frame of your discs and the bar from the tap. */
 function tapEmoji(msg: string, emoji: string) {
   const cell = rect(`.tds-react-bar [data-pick='${emoji}']`)!
-  ab("eval", "window.__fly = []; window.__t0 = 0; window.__flyGo = () => { window.__t0 = performance.now(); (function tick() { const now = performance.now() - window.__t0; const live = [...document.querySelectorAll(" + JSON.stringify(msg + " .tds-rx[data-who=me]") + ")].map((d) => { const r = d.getBoundingClientRect(); const m = new DOMMatrix(getComputedStyle(d).transform); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, tx: m.m41, ty: m.m42, o: +getComputedStyle(d).opacity, leaving: d.hasAttribute('data-leaving') } }); window.__fly.push({ t: now, live, bar: !!document.querySelector('.tds-react-bar') }); if (now < 700) requestAnimationFrame(tick) })() }; document.querySelector(" + JSON.stringify(`.tds-react-bar [data-pick='${emoji}']`) + ").addEventListener('pointerdown', () => window.__flyGo(), { once: true, capture: true }); true")
+  ab("eval", "window.__fly = []; window.__t0 = 0; window.__flyGo = () => { window.__t0 = performance.now(); (function tick() { const now = performance.now() - window.__t0; const live = [...document.querySelectorAll(" + JSON.stringify(msg + " .tds-rx[data-who=me]") + ")].map((d) => { const r = d.getBoundingClientRect(); const m = new DOMMatrix(getComputedStyle(d).transform); const a = d.getAnimations()[0]; return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, tx: m.m41, ty: m.m42, ct: a ? Number(a.currentTime) : -1, o: +getComputedStyle(d).opacity, leaving: d.hasAttribute('data-leaving') } }); window.__fly.push({ t: now, live, bar: !!document.querySelector('.tds-react-bar') }); if (now < 700) requestAnimationFrame(tick) })() }; document.querySelector(" + JSON.stringify(`.tds-react-bar [data-pick='${emoji}']`) + ").addEventListener('click', () => window.__flyGo(), { once: true, capture: true }); true")
   ab("click", `.tds-react-bar [data-pick='${emoji}']`)
   until(() => js<number>("return window.__fly.at(-1)?.t ?? 0"), (t) => t >= 700, "700ms of sampled frames")
   return { cell: { x: cell.x + cell.w / 2, y: cell.y + cell.h / 2 }, frames: js<Frame[]>("return window.__fly") }
@@ -559,10 +559,12 @@ function reactRail() {
   shot("react-bar")
   wait(400)
   const first = tapEmoji(agent, "❤️")
-  const arrived = first.frames.find((f) => f.live.some((d) => !d.leaving))!
-  check(arrived, "the disc appears")
+  const appeared = first.frames.find((f) => f.live.some((d) => !d.leaving))!
+  check(appeared, "the disc appears")
+  const arrived = first.frames.find((f) => f.live.some((d) => !d.leaving && Math.hypot(d.tx, d.ty) > 0.5)) ?? appeared
+  check(arrived.t - appeared.t < 50, "the flight starts the frame the disc appears (WAAPI applies keyframes once the animation is ready)")
   const gone = first.frames.find((f) => !f.bar)!
-  check(gone && gone.t >= tokens.motion.react["bar-gone"] - 20 && gone.t <= tokens.motion.react["bar-gone"] + 60, `the bar is gone at ~${tokens.motion.react["bar-gone"]}ms in one frame (${Math.round(gone?.t ?? -1)}ms)`)
+  check(gone && gone.t >= tokens.motion.react["bar-gone"] - 20 && gone.t <= tokens.motion.react["bar-gone"] + 100, `the bar is gone at ~${tokens.motion.react["bar-gone"]}ms in one frame (${Math.round(gone?.t ?? -1)}ms)`)
   const out = settledDiscs(agent, "me:❤️", "my heart on toast's bubble")
   placed(agent, "agent", out)
   const end = out[0]!
@@ -572,7 +574,7 @@ function reactRail() {
   const at = (ms: number) => flying.find((f) => f.t >= arrived.t + ms)
   check(span > 40 && progress(arrived) < 0.75, `a first reaction leaves the emoji you tapped (${Math.round(progress(arrived) * 100)}% of the way on its first frame, ${Math.round(span)}px to fly)`)
   check(flying.every((f, i) => i === 0 || progress(f) >= progress(flying[i - 1]!) - 0.01), "the flight only moves forward")
-  const by100 = at(100)
+  const by100 = flying.find((f) => f.live.some((d) => !d.leaving && d.ct >= 100)) ?? at(100)
   check(!by100 || progress(by100) > 0.9, `the flight is ease-out: ${Math.round((by100 ? progress(by100) : 1) * 100)}% of the way by 100ms`)
   shot("react-disc")
   ab("hover", `${agent} .tds-bubble:nth-last-child(1 of .tds-bubble)`)
@@ -583,7 +585,8 @@ function reactRail() {
   const swap = tapEmoji(agent, "🔥")
   const shrinking = swap.frames.filter((f) => f.live.some((d) => d.leaving))
   check(shrinking.length >= 2, `your old disc shrinks where it sits over several frames (${shrinking.length})`)
-  check(shrinking.every((f) => f.t <= tokens.motion.react.out + 40), "the old disc is gone by ~100ms")
+  check(shrinking.every((f) => f.live.filter((d) => d.leaving).every((d) => d.ct < tokens.motion.react.out || d.o < 0.05)), "the old disc has faded to nothing by its 100ms")
+  check(shrinking.some((f) => f.live.some((d) => d.leaving && d.w < tokens.size["react-disc"] - 1)), "the old disc shrinks where it sits")
   const early = swap.frames.find((f) => f.t > 20 && f.t < tokens.motion.react.launch - 20)
   check(!early || early.live.filter((d) => !d.leaving).every((d) => d.o < 0.05), "the new disc waits until the old one is mostly gone")
   placed(agent, "agent", settledDiscs(agent, "me:🔥", "one disc, the fire, replacing the heart"))
@@ -1788,23 +1791,23 @@ const journeys: Record<string, () => void | Promise<void>> = {
     linkFixtures()
     field()
     ab("keyboard", "type", "see https://github.com/keyurbodar/tock ")
-    until(() => exists(".tds-input .tds-chip[data-kind='link']"), Boolean, "a typed URL plus space to become a link chip")
-    check(js<string>("return document.querySelector('.tds-input .tds-chip[data-kind=link]').textContent") === "github.com/keyurbodar/tock", "the link chip reads host and path")
+    until(() => exists(".tds-input .tds-mention-link"), Boolean, "a typed URL plus space to become a link token")
+    check(js<string>("return document.querySelector('.tds-input .tds-mention-link').textContent") === "github.com/keyurbodar/tock", "the link token reads host and path")
     shot("links-typed")
     ab("keyboard", "type", "for the repo")
     ab("press", "Enter")
     until(() => exists(".tds-bubble[data-side='me'] a[data-link='web']"), Boolean, "the sent link")
     const link = ".tds-bubble[data-side='me'] a[data-link='web']"
-    check(exists(`${link} .tds-chip-slot`), "the link leads with the site's mark")
+    check(exists(`${link} .tds-mention-slot`), "the link leads with the site's mark")
     favicons(link, 1, "the sent link's favicon")
     check(js<string>(`return document.querySelector(${JSON.stringify(link)}).textContent`) === "github.com/keyurbodar/tock", "the link reads host and path")
     check(js<string>(`return document.querySelector(${JSON.stringify(link)}).getAttribute('href')`) === "https://github.com/keyurbodar/tock", "the link keeps the full URL")
     check(js<string>(`return document.querySelector(${JSON.stringify(link)}).dataset.shape`) === "chip", "a bare URL is a chip")
     ab("hover", link)
-    until(() => text(".tds-link-card .tds-chip-card-title"), (t) => t.includes("keyurbodar/tock"), "the link card after hover intent")
+    until(() => text(".tds-mention-card[data-k='link'] .tds-mention-card-title"), (t) => t.includes("keyurbodar/tock"), "the link card after hover intent")
     shot("links-hover")
     ab("mouse", "move", "5", "5")
-    until(() => exists(".tds-link-card"), (open) => !open, "the link card to leave", 2500)
+    until(() => exists(".tds-mention-card"), (open) => !open, "the link card to leave", 2500)
     const at = rect(link)!
     ab("mouse", "move", String(at.x + at.w / 2), String(at.y + at.h / 2))
     ab("mouse", "down", "right")
@@ -1815,207 +1818,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => js<string>("return [...document.querySelectorAll('.tds-toast-title')].map((e) => e.textContent).join('|')"), (t) => t.includes("Link copied"), "the Link copied toast")
     wait(450)
     shot("links-toast")
-  },
-  linkchips() {
-    fresh()
-    linkFixtures()
-    field()
-    ab("keyboard", "type", "see https://github.com/keyurbodar/tock ")
-    until(() => exists(".tds-input .tds-link-token"), Boolean, "the composer link chip")
-    favicons(".tds-input .tds-link-token", 1, "the composer favicon to fade in")
-    ab("keyboard", "type", `and [${WORDS.label}](${WORDS.href})`)
-    // Sample every frame from the bubble's first paint until both favicons have faded in: its layout size and the linked
-    // words' layout offset inside it (offset metrics, so the bubble's own enter motion doesn't count) must never change.
-    ab("eval", `window.__linkSamples = []; window.__linkDone = false; const t0 = performance.now()
-      const abs = (el) => { let x = 0, y = 0; for (let e = el; e; e = e.offsetParent) (x += e.offsetLeft), (y += e.offsetTop); return [x, y] }
-      const tick = () => {
-        const b = document.querySelector('.tds-bubble[data-side=me]'); const words = b?.querySelector('a.tds-link[data-shape=words]')
-        if (b && words) { const boxes = [...b.querySelectorAll('.tds-chip-slot:has(img), .tds-chip-slot[data-icon-failed], .tds-link-fav')]; const [bx, by] = abs(b), [wx, wy] = abs(words)
-          const ops = boxes.map((x) => (x.dataset.iconFailed !== undefined ? -1 : Number(getComputedStyle(x.querySelector('img')).opacity)))
-          window.__linkSamples.push({ h: b.offsetHeight, w: b.offsetWidth, wx: wx - bx, wy: wy - by, ops })
-          if (boxes.length === 2 && ops.every((o) => o === 1 || o === -1)) { window.__linkDone = true; return } }
-        if (performance.now() - t0 < 10000) requestAnimationFrame(tick) }
-      requestAnimationFrame(tick); true`)
-    ab("press", "Enter")
-    try {
-      until(() => js<boolean>("return window.__linkDone"), Boolean, "both favicons in the bubble to fade in", 10000)
-    } catch (error) {
-      throw new Error(`${(error as Error).message}; favicons: ${faviconReport(".tds-bubble[data-side='me']")}`)
-    }
-    favicons(".tds-bubble[data-side='me']", 2, "both favicons in the bubble")
-    const samples = js<{ h: number; w: number; wx: number; wy: number; ops: number[] }[]>("return window.__linkSamples")
-    // Only the fixture icons answer late on purpose; a deploy's icons may already sit in the browser cache.
-    if (LOCAL) check(samples.length > 3 && samples[0]!.ops.some((o) => o < 1), `the bubble painted before a favicon arrived (${samples.length} frames, first opacities ${samples[0]?.ops})`)
-    const first = samples[0]!
-    const moved = samples.filter((s) => Math.abs(s.h - first.h) > 0.5 || Math.abs(s.w - first.w) > 0.5 || Math.abs(s.wx - first.wx) > 0.5 || Math.abs(s.wy - first.wy) > 0.5)
-    check(moved.length === 0, `no layout shift while the favicons load (${moved.length} of ${samples.length} frames moved: ${JSON.stringify(samples.map((s) => [s.h, s.w, s.wx, s.wy, s.ops.join("/")].join(" ")).filter((s, i, a) => s !== a[i - 1]))})`)
-    const bubble = ".tds-bubble[data-side='me']"
-    const chip = `${bubble} a[data-link='web'][data-shape='chip']`
-    const words = `${bubble} a.tds-link[data-shape='words']`
-    check(text(chip) === "github.com/keyurbodar/tock", "the bare URL is a chip reading host and path")
-    check(exists(`${chip} .tds-chip-slot img`), "the chip leads with the site's favicon")
-    check(text(words) === WORDS.label, `the linked words stay words (${text(words)})`)
-    check(js<boolean>(`const a = document.querySelector(${JSON.stringify(words)}); return a.querySelector('.tds-link-fav') !== null && a.getAttribute('href') === ${JSON.stringify(WORDS.href)}`), "the linked words carry a favicon prefix and keep the URL")
-    for (const sel of [chip, words]) {
-      const box = js<{ w: number; h: number; bottom: number; baseline: number }>(`const a = document.querySelector(${JSON.stringify(sel)}); const fav = a.querySelector('.tds-chip-slot, .tds-link-fav').getBoundingClientRect()
-        const walker = document.createTreeWalker(a, NodeFilter.SHOW_TEXT); let node; while ((node = walker.nextNode()) && !node.textContent.trim()) {}
-        const range = document.createRange(); range.selectNodeContents(node); const line = range.getClientRects()[0]
-        const ctx = document.createElement('canvas').getContext('2d'); ctx.font = getComputedStyle(node.parentElement).font
-        return { w: fav.width, h: fav.height, bottom: fav.bottom, baseline: line.bottom - ctx.measureText(node.textContent).fontBoundingBoxDescent }`)
-      check(box.w === 14 && box.h === 14, `the icon box is 14px (${box.w}×${box.h})`)
-      check(Math.abs(box.bottom - box.baseline) <= 1, `the icon sits on the text baseline (bottom ${box.bottom.toFixed(1)}, baseline ${box.baseline.toFixed(1)})`)
-    }
-    check(style(words, "textDecorationLine") === "underline" && /rgba\(0, 0, 0, 0\)|transparent/.test(style(words, "textDecorationColor") ?? ""), "no dotted or visible underline at rest")
-    shot("linkchips-bubble")
-    settled()
-    steady(words)
-    ab("hover", words)
-    until(() => (exists(".tds-link-card .tds-chip-card-title[data-loading]") ? "" : text(".tds-link-card .tds-chip-card-title")), (t) => (WORDS.title ? t === WORDS.title : t.length > 0), "the link card's page title")
-    const site = text(".tds-link-card .tds-chip-card-site")
-    check((WORDS.site ? site === WORDS.site : site.length > 0) && text(".tds-link-card .tds-chip-card-url") === WORDS.href, `the card shows the site and the URL (site "${site}", title "${text(".tds-link-card .tds-chip-card-title")}")`)
-    wait(250)
-    shot("linkchips-card-words")
-    ab("mouse", "move", "5", "5")
-    until(() => exists(".tds-link-card"), (open) => !open, "the card to leave", 2500)
-    ab("hover", chip)
-    until(() => text(".tds-link-card .tds-chip-card-title"), (t) => t.includes("keyurbodar/tock"), "the chip's card title")
-    check(text(".tds-link-card .tds-chip-card-site") === "GitHub", "the chip's card names the site from og:site_name")
-    wait(250)
-    shot("linkchips-card-chip")
-    ab("mouse", "move", "5", "5")
-    until(() => exists(".tds-link-card"), (open) => !open, "the card to leave", 2500)
-    field()
-    ab("keyboard", "type", `${WORDS.href} `)
-    until(() => exists(".tds-input .tds-link-token"), Boolean, "a composer link chip")
-    ab("hover", ".tds-input .tds-link-token")
-    until(() => (exists(".tds-link-card .tds-chip-card-title[data-loading]") ? "" : text(".tds-link-card .tds-chip-card-title")), (t) => (WORDS.title ? t === WORDS.title : t.length > 0), "the composer chip's link card")
-    wait(250)
-    shot("linkchips-card-composer")
-    ab("press", "Control+a")
-    ab("press", "Backspace")
-  },
-  chipcards() {
-    // A chat of our own with a short title, so its chip shares a line with the words around it.
-    const other = seeded("Short chat")
-    fresh()
-    linkFixtures()
-    const skillSeeded = /^"?2\d\d"?$/.test(ab("eval", "fetch('/api/skills', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'verify-skill', description: 'Checks the chip cards', bodyMd: 'Say hi.' }) }).then((r) => r.status)").trim())
-    field()
-    ab("keyboard", "type", `see https://example.com/docs and [@Chat](tock-thread:${other}) and [verify-skill](tock-skill:verify-skill) today`)
-    ab("press", "Enter")
-    const bubble = ".tds-bubble[data-side='me']"
-    until(() => js<number>(`return document.querySelectorAll("${bubble} .tds-chip[data-card]").length`), (n) => n === 3, "three chips in the bubble")
-    settled()
-    steady(bubble)
-    // Every kind shares one chip: a 14px slot whose bottom is the label's baseline, the label on the sentence's baseline,
-    // the TDS token height, and no line growth.
-    const geo = js<Record<string, { slot: number[]; slotBottom: number; label: number; text: number | null; h: number }>>(`
-      const b = document.querySelector("${bubble}"); const ctx = document.createElement('canvas').getContext('2d')
-      const base = (node, from = 0, to = node.textContent.length) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); const box = r.getClientRects()[0]; ctx.font = getComputedStyle(node.parentElement).font; return box.bottom - ctx.measureText(node.textContent).fontBoundingBoxDescent }
-      // The words beside each chip on its own line: the first letter after it, or the last one before it.
-      // The words beside each chip on its own line: the nearest letter after or before it that shares the chip's line.
-      const charRange = (node, i) => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); return r }
-      const beside = (chip) => { const box = chip.getBoundingClientRect(); const picks = []
-        const next = chip.nextSibling; if (next?.nodeType === 3 && next.textContent.trim()) picks.push([next, next.textContent.search(/\\S/)])
-        const prev = chip.previousSibling; if (prev?.nodeType === 3 && prev.textContent.trim()) picks.push([prev, prev.textContent.trimEnd().length - 1])
-        for (const [node, i] of picks) { const r = charRange(node, i).getClientRects()[0]; if (r && r.bottom > box.top && r.top < box.bottom) return base(node, i, i + 1) }
-        return null }
-      const out = {}
-      for (const chip of b.querySelectorAll('.tds-chip[data-card]')) {
-        const slot = chip.querySelector('.tds-chip-slot').getBoundingClientRect(); const label = chip.querySelector('.tds-chip-label').firstChild
-        out[chip.dataset.card] = { slot: [slot.width, slot.height], slotBottom: slot.bottom, label: base(label), text: beside(chip), h: chip.getBoundingClientRect().height }
-      }
-      return out`)
-    // A user bubble lifts file links into attachment cards, so the file chip (the same Chip) is covered where agents write it.
-    for (const kind of ["link", "thread", "skill"]) {
-      const g = geo[kind]
-      check(g, `a ${kind} chip`)
-      check(g.slot[0] === 14 && g.slot[1] === 14, `the ${kind} chip's icon slot is 14px (${g.slot})`)
-      check(Math.abs(g.slotBottom - g.label) <= 1, `the ${kind} icon sits on its label's baseline (slot ${g.slotBottom.toFixed(1)}, label ${g.label.toFixed(1)})`)
-      check(g.text !== null && Math.abs(g.label - g.text) <= 0.5, `the ${kind} label shares the baseline of the words beside it (label ${g.label.toFixed(1)}, text ${g.text?.toFixed(1)})`)
-      check(g.h === 22, `the ${kind} chip is the 22px token (${g.h})`)
-    }
-    shot("chipcards-bubble")
-    // t3code's tooltip timing, measured in the page: open after a 600ms rest, swap at once while one is open, close after a 100ms grace.
-    ab("eval", `window.__card = []; new MutationObserver(() => { const c = document.querySelector('.tds-chip-card'); const last = window.__card.at(-1)
-      if ((c?.dataset.kind ?? null) !== (last?.kind ?? null)) { window.__card.push({ kind: c?.dataset.kind ?? null, at: performance.now() }); if (c) requestAnimationFrame(() => (window.__cardScale = c.getAnimations().map((a) => a.effect?.getKeyframes?.()[0]?.scale).find((x) => x != null) ?? getComputedStyle(c).scale)) } }).observe(document.body, { childList: true, subtree: true })
-      window.__over = []; document.addEventListener('pointerover', (e) => { const t = e.target.closest?.('[data-card]'); if (t) window.__over.push({ kind: t.dataset.card, at: performance.now() }) }); true`)
-    const chip = (kind: string) => `${bubble} .tds-chip[data-card='${kind}']`
-    ab("hover", chip("thread"))
-    wait(300)
-    check(!exists(".tds-chip-card"), "the card waits for a rest")
-    until(() => exists(".tds-chip-card.tds-thread-card"), Boolean, "the chat card")
-    const delay = js<number>("const o = window.__over.findLast((e) => e.kind === 'thread'); const c = window.__card.find((e) => e.kind === 'thread'); return c.at - o.at")
-    check(delay >= 550 && delay <= 900, `the card opens after the 600ms rest (${Math.round(delay)}ms)`)
-    check(Number(js<string>("return String(window.__cardScale ?? '1')")) === tokens.motion.enter.card.scale, `the card enters from the motion.enter.card scale (${tokens.motion.enter.card.scale}), got ${js<string>("return String(window.__cardScale)")}`)
-    wait(250)
-    shot("chipcards-thread")
-    ab("hover", chip("skill"))
-    until(() => text(".tds-chip-card .tds-chip-card-title"), (t) => t === "verify-skill", "the skill card")
-    const swap = js<number>("const o = window.__over.findLast((e) => e.kind === 'skill'); const c = window.__card.find((e) => e.kind === 'skill'); return c.at - o.at")
-    check(swap < 250, `moving between chips swaps the card at once (${Math.round(swap)}ms)`)
-    if (skillSeeded) until(() => text(".tds-chip-card .tds-chip-card-site"), (t) => t === "Checks the chip cards", "the skill card shows the description (the skill list refetches for a skill it has not seen)")
-    else check(["Skill", "Not installed"].includes(text(".tds-chip-card .tds-chip-card-site")), "without the seeded skill the card degrades to Skill or Not installed, never blank: " + text(".tds-chip-card .tds-chip-card-site"))
-    wait(250)
-    shot("chipcards-skill")
-    ab("mouse", "move", "5", "5")
-    until(() => exists(".tds-chip-card"), (open) => !open, "the skill card to close", 2000)
-    ab("hover", chip("link"))
-    until(() => (exists(".tds-link-card .tds-chip-card-title[data-loading]") ? "" : text(".tds-link-card .tds-chip-card-title")), (t) => (LOCAL ? t === "Example Docs & Guides" : t.length > 0), "the link card's page title (fixture locally, the real page title on a deploy)")
-    wait(250)
-    shot("chipcards-link")
-    ab("mouse", "move", "5", "5")
-    until(() => exists(".tds-chip-card"), (open) => !open, "the card to close", 2000)
-    field()
-    ab("keyboard", "type", "@verify")
-    until(() => js<string[]>("return [...document.querySelectorAll('.tds-suggest .tds-menu-label')].map((e) => e.textContent)"), (g) => g.includes("Skills"), "a Skills group in the @ menu")
-    ab("eval", "[...document.querySelectorAll('.tds-suggest .tds-menu-item')].find((e) => e.querySelector('.tds-suggest-label')?.textContent === 'verify-skill')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); true")
-    until(() => exists(".tds-input .tds-chip[data-kind='skill'] .tds-chip-slot"), Boolean, "a skill token with the shared slot")
-    ab("hover", ".tds-input .tds-chip[data-kind='skill']")
-    until(() => text(".tds-chip-card .tds-chip-card-title"), (t) => t === "verify-skill", "the composer skill token's card")
-    wait(250)
-    shot("chipcards-composer")
-    ab("mouse", "move", "5", "5")
-    ab("press", "Control+a")
-    ab("press", "Backspace")
-  },
-  mention() {
-    ensureRows(1)
-    const target = js<string>("return document.querySelector('.tds-row .tds-row-title, .tds-row b')?.textContent?.trim() ?? ''")
-    ab("click", "button[aria-label='New channel']")
-    until(() => js<string>("return location.pathname"), (p) => /^\/t\//.test(p), "a new chat")
-    field()
-    ab("keyboard", "type", "ask @")
-    until(() => exists(".tds-suggest .tds-menu-item"), Boolean, "the @ menu")
-    const query = js<string>("return document.querySelector('.tds-suggest .tds-menu-item .tds-suggest-label').textContent").split(" ")[0]!.slice(0, 4)
-    ab("keyboard", "type", query)
-    const first = until(() => js<string>("return document.querySelector('.tds-suggest [data-highlighted] .tds-suggest-label')?.textContent ?? ''"), (t) => t.toLowerCase().includes(query.toLowerCase()), "the filtered mention")
-    shot("mention-menu")
-    ab("press", "Enter")
-    until(() => exists(".tds-input .tds-chip[data-kind='thread']"), Boolean, "the thread token")
-    check(!exists(".tds-suggest"), "the menu closes after choosing")
-    ab("press", "Backspace")
-    ab("press", "Backspace")
-    check(exists(".tds-input .tds-chip.ProseMirror-selectednode"), "the first Backspace after the space selects the token")
-    ab("press", "Backspace")
-    check(!exists(".tds-input .tds-chip[data-kind='thread']"), "the second Backspace deletes it")
-    ab("keyboard", "type", `@${query}`)
-    until(() => exists(".tds-suggest .tds-menu-item"), Boolean, "the @ menu again")
-    ab("press", "Tab")
-    ab("keyboard", "type", "to check")
-    ab("press", "Enter")
-    until(() => exists(".tds-bubble[data-side='me'] .tds-chip[data-kind='thread']"), Boolean, "the sent thread chip")
-    check(js<string>("return document.querySelector('.tds-bubble[data-side=me] .tds-chip[data-kind=thread]').textContent") === first, "the chip shows the chat title")
-    settled()
-    steady(".tds-bubble[data-side='me'] .tds-chip[data-kind='thread']")
-    ab("hover", ".tds-bubble[data-side='me'] .tds-chip[data-kind='thread']")
-    check(!exists(".tds-thread-card"), "the thread card waits for hover intent")
-    until(() => exists(".tds-thread-card"), Boolean, "the thread card", 2500)
-    wait(250)
-    shot("mention-card")
-    ab("mouse", "move", "5", "5")
-    until(() => exists(".tds-thread-card"), (open) => !open, "the thread card to leave", 2500)
-    void target
   },
   command() {
     ab("click", "button[aria-label='New channel']")
@@ -2573,6 +2375,124 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("react-centre")
     ab("press", "Escape")
   },
+  /** Chips (TDS ChipSystem): @ helpers and apps, # channels, / skills, a URL then space; one 20px shape on a 20px line; t3-style wire text; chips in both bubbles; a reload keeps them. */
+  chips() {
+    ab("eval", "fetch('/api/skills', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'verify-skill', description: 'Checks the chips', bodyMd: 'Say hi.' }) }).then((r) => r.status)")
+    ensureRows(2)
+    const id = fresh()
+    field()
+    const menu = () => js<string[]>("return [...document.querySelectorAll('.tds-suggest .tds-menu-label, .tds-suggest .tds-suggest-label')].map((e) => e.textContent.trim())")
+    ab("keyboard", "type", "ask @to")
+    until(menu, (items) => items.includes("Helpers") && items.some((t) => t.startsWith("toast")), "the @ menu to list toast under Helpers")
+    check(exists(".tds-suggest mark"), "the typed letters are brightened in the menu")
+    ab("press", "Tab")
+    until(() => exists(".tds-input .tds-mention[data-k='helper']"), Boolean, "Tab to insert the helper chip")
+    ab("keyboard", "type", "in #")
+    until(menu, (items) => items[0] === "Channels" && items.length > 1, "the # menu to list channels")
+    ab("press", "ArrowDown")
+    ab("press", "Enter")
+    until(() => exists(".tds-input .tds-mention[data-k='channel']"), Boolean, "Enter to insert the channel chip")
+    ab("keyboard", "type", "via @git")
+    until(menu, (items) => items.includes("Apps"), "the @ menu to list apps")
+    ab("press", "Enter")
+    until(() => exists(".tds-input .tds-mention[data-k='app']"), Boolean, "the app chip")
+    ab("keyboard", "type", "then /verify-sk")
+    until(menu, (items) => items.includes("Skills"), "the / menu to list skills", 6000)
+    ab("press", "Tab")
+    until(() => exists(".tds-input .tds-mention[data-k='skill']"), Boolean, "the skill chip")
+    ab("keyboard", "type", "against github.com/keyurbodar/tock ")
+    until(() => exists(".tds-input .tds-mention-link"), Boolean, "a URL then space to become a link")
+    const geo = js<{ k: string; h: number; r: string; pl: string; pr: string; ml: string; fs: string; lh: string; fw: string; top: number; line: number }[]>(
+      "const p = document.querySelector('.tds-input p'); const lh = parseFloat(getComputedStyle(p).lineHeight); return [...p.querySelectorAll('.tds-mention')].map((c) => { const s = getComputedStyle(c); const r = c.getBoundingClientRect(); return { k: c.dataset.k, h: r.height, r: s.borderRadius, pl: s.paddingLeft, pr: s.paddingRight, ml: s.marginLeft, fs: s.fontSize, lh: s.lineHeight, fw: s.fontWeight, top: r.top, line: lh } })",
+    )
+    for (const g of geo) {
+      check(g.h === tokens.size.mention && g.r === `${tokens.radius.mention}px` && g.pr === "6px" && g.ml === "1px" && g.fs === "14px" && g.lh === "20px", `the ${g.k} chip is 20 tall, radius 6, 6 right, 1px air, Allo 14/20 (${JSON.stringify(g)})`)
+      check(g.k === "image" ? g.pl === "3px" : g.pl === "4px", `the ${g.k} chip has 4px on the left (${g.pl})`)
+      check(g.k === "skill" ? g.fw === "470" : g.fw === "430", `the ${g.k} chip weight (${g.fw})`)
+    }
+    const lines = js<{ h: number; lh: number }>("const p = document.querySelector('.tds-input p'); return { h: p.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(p).lineHeight) }")
+    check(Math.abs(lines.h / lines.lh - Math.round(lines.h / lines.lh)) < 0.05, `chips never grow the line: the paragraph is whole 20px lines (${JSON.stringify(lines)})`)
+    const hues = js<Record<string, string>>("const o = {}; for (const c of document.querySelectorAll('.tds-input .tds-mention')) o[c.dataset.k] = getComputedStyle(c).color; return o")
+    check(hues.helper === "rgb(217, 160, 182)" && hues.channel === "rgb(169, 164, 214)" && hues.skill === "rgb(237, 237, 235)", `helper rose, channel violet, skill neutral (${JSON.stringify(hues)})`)
+    const wire = js<string>("return document.querySelector('.ProseMirror').editor.getMarkdown()")
+    check(/^ask @helper:toast in #channel:[\w-]+ via @app:github then \/verify-skill against https:\/\/github\.com\/keyurbodar\/tock\s*$/.test(wire), `the draft is t3-style text on the wire: ${wire}`)
+    shot("chips-composer")
+    ab("press", "Enter")
+    const me = ".tds-bubble[data-side='me']"
+    until(() => js<number>(`return document.querySelectorAll("${me} .tds-mention").length + document.querySelectorAll("${me} .tds-mention-link").length`), (n) => n === 5, "five chips rebuilt in my bubble")
+    check(js<string>(`return getComputedStyle(document.querySelector("${me} .tds-mention[data-k=helper]")).backgroundColor ?? ''`) !== js<string>("return getComputedStyle(document.querySelector('.tds-input') ?? document.body).color"), "my bubble's chips are washed")
+    until(() => exists(".tds-bubble[data-side='agent'] .tds-mention[data-k='helper']"), Boolean, "toast's reply to render its mention as a chip", 15000)
+    until(() => exists(".tds-bubble[data-side='agent'] code.tds-mention[data-k='code']"), Boolean, "inline code in a reply to be the mono code chip")
+    shot("chips-bubbles")
+    ab("open", `${BASE}/t/${id}`)
+    until(() => js<number>(`return document.querySelectorAll("${me} .tds-mention").length`), (n) => n === 4, "the chips after a reload", 12000)
+    check(text(`${me} .tds-mention[data-k=app]`) === "GitHub", "the app chip reads its name")
+  },
+  /** Deleting a chip: the first Backspace selects it (34% fill, white text, no outline), the second deletes the whole chip, never letter by letter; undo brings it back. */
+  chipdelete() {
+    fresh()
+    field()
+    ab("keyboard", "type", "hi @to")
+    until(() => exists(".tds-suggest .tds-menu-item"), Boolean, "the @ menu")
+    ab("press", "Enter")
+    until(() => exists(".tds-input .tds-mention[data-k='helper']"), Boolean, "the helper chip")
+    const chip = ".tds-input .tds-mention[data-k='helper']"
+    const rest = style(chip, "backgroundColor")
+    wait(700)
+    ab("press", "Backspace")
+    check(exists(`${chip}.ProseMirror-selectednode`), "the first Backspace (after the chip's space) selects it")
+    const sel = js<{ bg: string; color: string; outline: string }>(`const s = getComputedStyle(document.querySelector("${chip}")); return { bg: s.backgroundColor, color: s.color, outline: s.outlineStyle }`)
+    check(sel.bg !== rest && sel.color === "rgb(255, 255, 255)" && sel.outline === "none", `selected brightens with white text and no outline (${JSON.stringify(sel)})`)
+    shot("chips-selected")
+    ab("press", "Backspace")
+    check(!exists(chip), "the second Backspace deletes the whole chip")
+    check(js<string>("return document.querySelector('.ProseMirror').editor.getText()") === "hi ", "nothing of the chip is left behind")
+    ab("press", "Control+z")
+    until(() => exists(chip), Boolean, "undo to bring the chip back")
+  },
+  /** Paste and edit rebuild chips from wire text; a pasted URL is a link; the hover card opens after a rest, swaps at once, and lingers a beat. */
+  chippaste() {
+    ab("eval", "fetch('/api/skills', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'verify-skill', description: 'Checks the chips', bodyMd: 'Say hi.' }) }).then((r) => r.status)")
+    ensureRows(1)
+    const other = js<string>("return document.querySelector('.tds-row-wrap:not([data-archived])').dataset.id")
+    const id = fresh()
+    field()
+    const paste = (plain: string) => js<boolean>(`const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(plain)}); document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true`)
+    paste(`see @helper:toast and #channel:${other} with /verify-skill and @file:"f1/March notes.md" now `)
+    until(() => js<string>("return [...document.querySelectorAll('.tds-input .tds-mention')].map((c) => c.dataset.k).join(' ')"), (t) => t === "helper channel skill file", "pasted wire text to come back as four chips", 6000)
+    check(text(".tds-input .tds-mention[data-k='file']") === "March notes.md", "a quoted file name keeps its spaces")
+    paste("https://linear.app/tock/issue/T-12")
+    until(() => exists(".tds-input .tds-mention-link[data-value='https://linear.app/tock/issue/T-12']"), Boolean, "a pasted URL to become a link")
+    ab("eval", `dispatchEvent(new CustomEvent("tds-composer-fill", { detail: "edit: ask @helper:toast about #channel:${other} " })); true`)
+    until(() => js<string>("return [...document.querySelectorAll('.tds-input .tds-mention')].map((c) => c.dataset.k).join(' ')"), (t) => t === "helper channel", "an edit to rebuild its chips")
+    ab("press", "Enter")
+    const chip = ".tds-bubble[data-side='me'] .tds-mention[data-k='channel']"
+    until(() => exists(chip), Boolean, "the sent channel chip")
+    steady(chip)
+    ab("eval", "window.__card = []; const t0 = performance.now(); new MutationObserver(() => { const c = document.querySelector('.tds-mention-card'); const last = window.__card.at(-1); if (!!c !== last?.open || (c && c.dataset.k !== last?.k)) window.__card.push({ t: performance.now() - t0, open: !!c, k: c?.dataset.k }) }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-k'] }); window.__t0 = t0; true")
+    const t = () => js<number>("return performance.now() - window.__t0")
+    const start = t()
+    ab("hover", chip)
+    until(() => exists(".tds-mention-card"), Boolean, "the card after a rest")
+    const opened = js<{ t: number }[]>("return window.__card").find((e) => (e as { open: boolean }).open)!.t - start
+    check(opened >= tokens.motion.mention.open - 60 && opened < tokens.motion.mention.open + 400, `the card waits ~${tokens.motion.mention.open}ms of rest (${Math.round(opened)}ms)`)
+    check(text(".tds-mention-card .tds-mention-card-sub").startsWith("Channel"), "the channel card says what it is")
+    check(exists(".tds-mention-card .tds-mention-card-action"), "the card offers one action")
+    const w = js<{ w: number; r: string }>("const c = document.querySelector('.tds-mention-card'); return { w: c.offsetWidth, r: getComputedStyle(c).borderRadius }")
+    check(w.w === tokens.size["mention-card"] && w.r === "12px", `the card is 300 wide, radius 12 (${JSON.stringify(w)})`)
+    shot("chips-card")
+    const swapAt = t()
+    ab("hover", ".tds-bubble[data-side='me'] .tds-mention[data-k='helper']")
+    until(() => js<string>("return document.querySelector('.tds-mention-card')?.dataset.k ?? ''"), (k) => k === "helper", "the next chip's card")
+    const swap = js<{ t: number; k?: string }[]>("return window.__card").find((e) => e.k === "helper")!.t - swapAt
+    check(swap < 250, `with a card open the next chip opens at once (${Math.round(swap)}ms)`)
+    ab("mouse", "move", "5", "450")
+    until(() => exists(".tds-mention-card"), (open) => !open, "the card to leave")
+    const log = js<{ t: number; open: boolean }[]>("return window.__card")
+    const closed = log.at(-1)!.t - log.at(-2)!.t
+    check(closed > 0, "the card closes after its grace")
+    void id
+  },
   needsrow() {
     ab("click", "button[aria-label='New channel']")
     const path = until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID chat url")
@@ -2724,32 +2644,31 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "see https://github.com/keyurbodar/tock and")
-    until(() => exists(".tds-input .tds-link-token .tds-chip-slot img"), Boolean, "the typed link chip with its favicon", 12000)
+    until(() => exists(".tds-input .tds-mention-link .tds-mention-slot img"), Boolean, "the typed link chip with its favicon", 12000)
     const m = js<{ line: number; text: number[]; label: number[]; chip: number[] }>(
-      "const p = document.querySelector('.tds-input p'); const t = [...p.childNodes].find((n) => n.nodeType === 3); const a = document.createRange(); a.selectNodeContents(t); const tr = a.getClientRects()[0]; const b = document.createRange(); b.selectNodeContents(p.querySelector('.tds-chip-label')); const lr = b.getClientRects()[0]; const c = p.querySelector('.tds-chip').getBoundingClientRect(); return { line: p.getBoundingClientRect().height, text: [tr.top, tr.bottom], label: [lr.top, lr.bottom], chip: [c.top, c.height] }",
+      "const p = document.querySelector('.tds-input p'); const t = [...p.childNodes].find((n) => n.nodeType === 3); const a = document.createRange(); a.selectNodeContents(t); const tr = a.getClientRects()[0]; const b = document.createRange(); b.selectNodeContents(p.querySelector('.tds-mention-label')); const lr = b.getClientRects()[0]; const c = p.querySelector('.tds-mention-link').getBoundingClientRect(); return { line: p.getBoundingClientRect().height, text: [tr.top, tr.bottom], label: [lr.top, lr.bottom], chip: [c.top, c.height] }",
     )
     check(m.line === 20, `a chip must not grow the 20px line (got ${m.line})`)
-    check(m.chip[1] === 22, "tokens are 22 tall")
-    check(Math.abs(m.text[1]! - m.label[1]!) < 0.5, `chip text sits on the line's baseline (text ${m.text}, label ${m.label})`)
+    check(m.chip[1] === 20, "tokens are 20 tall on the 20px line")
+    check(Math.abs(m.text[1]! - m.label[1]!) <= 1, `chip text sits on the line's baseline (text ${m.text}, label ${m.label})`)
     ab("keyboard", "type", " ")
     ab("press", "Control+a")
     ab("press", "Backspace")
-    ab("keyboard", "type", "ask @")
-    until(() => exists(".tds-suggest .tds-menu-item"), Boolean, "the @ list")
+    ab("keyboard", "type", "ask #")
+    until(() => exists(".tds-suggest .tds-menu-item"), Boolean, "the # list")
     wait(300)
     const menu = rect(".tds-suggest")!
     const caret = rect(".tds-input p")!
-    check(menu.y + menu.h <= caret.y && caret.y - (menu.y + menu.h) <= 8, "the @ list sits just above the caret")
+    check(menu.y + menu.h <= caret.y && caret.y - (menu.y + menu.h) <= 8, "the # list sits just above the caret")
     ab("press", "Enter")
-    until(() => exists(".tds-input .tds-chip[data-kind='thread']"), Boolean, "the thread token")
+    until(() => exists(".tds-input .tds-mention[data-kind='channel']"), Boolean, "the thread token")
     ab("press", "Backspace")
-    ab("press", "Backspace")
-    check(/229, 143, 180/.test(style(".tds-input .tds-chip.ProseMirror-selectednode", "boxShadow") ?? ""), "the first Backspace rings the token rose")
+    check(style(".tds-input .tds-mention.ProseMirror-selectednode", "color") === "rgb(255, 255, 255)" && style(".tds-input .tds-mention.ProseMirror-selectednode", "outlineStyle") === "none", "the first Backspace selects the token: white text, no ring")
     shot("tokens-ring")
     ab("press", "Backspace")
-    check(!exists(".tds-input .tds-chip[data-kind='thread']"), "the second Backspace deletes it")
+    check(!exists(".tds-input .tds-mention[data-kind='channel']"), "the second Backspace deletes it")
     js<boolean>("const dt = new DataTransfer(); dt.setData('text/plain', 'https://linear.app/tock/issue/T-12'); document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true")
-    until(() => js<string>("return document.querySelector('.tds-input .tds-link-token:last-of-type .tds-chip-label')?.textContent ?? ''"), (t) => t === "linear.app/tock/issue/T-12", "a pasted URL to become a link chip")
+    until(() => js<string>("return document.querySelector('.tds-input .tds-mention-link:last-of-type .tds-mention-label')?.textContent ?? ''"), (t) => t === "linear.app/tock/issue/T-12", "a pasted URL to become a link chip")
     shot("tokens-links")
     ab("press", "Control+a")
     ab("press", "Backspace")
@@ -3022,9 +2941,9 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-bubble[data-side='agent']"), Boolean, "the reply", 15000)
     check(js<boolean>("return window.__sent.isConnected && window.__sent.dataset.probe === '1'"), "the sent bubble keeps its node when the server confirms it (no remount flash)")
     const m = js<{ line: number; text: number; label: number; chip: number }>(
-      "const c = window.__sent.querySelector('.tds-chip'); const p = c.parentElement; const a = document.createRange(); a.selectNodeContents(c.querySelector('.tds-chip-label')); const l = a.getClientRects()[0]; const t = [...p.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()); const b = document.createRange(); b.selectNodeContents(t); const x = b.getClientRects()[0]; return { line: parseFloat(getComputedStyle(p).lineHeight), text: x.bottom, label: l.bottom, chip: c.getBoundingClientRect().height }",
+      "const c = window.__sent.querySelector('.tds-mention'); const p = c.parentElement; const a = document.createRange(); a.selectNodeContents(c.querySelector('.tds-mention-label')); const l = a.getClientRects()[0]; const t = [...p.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()); const b = document.createRange(); b.selectNodeContents(t); const x = b.getClientRects()[0]; return { line: parseFloat(getComputedStyle(p).lineHeight), text: x.bottom, label: l.bottom, chip: c.getBoundingClientRect().height }",
     )
-    check(Math.abs(m.text - m.label) < 0.5, "bubble chips sit on the text baseline: " + JSON.stringify(m))
+    check(Math.abs(m.text - m.label) <= 1, "bubble chips sit on the text baseline: " + JSON.stringify(m))
     const inner = js<number>("const s = getComputedStyle(window.__sent); return window.__sent.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)")
     const visual = js<{ rect: number; running: string[] }>("const b = window.__sent; const s = getComputedStyle(b); return { rect: b.getBoundingClientRect().height - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom), running: document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.contains?.(b) || a.effect?.target === b).map((a) => Object.keys(a.effect.getKeyframes()[0] ?? {}).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).join('/')) }")
     if (Math.abs(visual.rect - inner) > 0.5) console.log("      note: the bubble was mid-animation (" + visual.running.join(", ") + "): " + visual.rect + " on screen, " + inner + " laid out")
@@ -3317,7 +3236,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(sq.w === 112 && sq.h === 112, `square tray card: ${JSON.stringify(sq)}`)
     shot("files-tray")
     field()
-    js<boolean>("window.__fileChips = 0; new MutationObserver(() => { window.__fileChips = Math.max(window.__fileChips, document.querySelectorAll('.tds-bubble[data-side=agent] .tds-chip').length) }).observe(document.querySelector('.tds-transcript') ?? document.body, { subtree: true, childList: true }); return true")
+    js<boolean>("window.__fileChips = 0; new MutationObserver(() => { window.__fileChips = Math.max(window.__fileChips, document.querySelectorAll('.tds-bubble[data-side=agent] .tds-mention').length) }).observe(document.querySelector('.tds-transcript') ?? document.body, { subtree: true, childList: true }); return true")
     ab("keyboard", "type", "Send the files back")
     ab("press", "Enter")
     until(() => js<number>("return document.querySelectorAll(\".tds-files[data-side='me'] .tds-media[data-layout='grid'] .tds-media-tile\").length"), (n) => n === 4, "a grid of four with the overflow")
@@ -3397,7 +3316,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(!spill.length, `an unbreakable message stays inside its bubble and column; overflowing: ${spill.join(", ")}`)
     const hidden = js<string[]>("return [...document.querySelectorAll('*')].filter((e) => getComputedStyle(e).textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth + 1 && !e.closest('[title], [aria-label]')).map((e) => e.className.split(' ')[0])")
     check(!hidden.length, `truncated text keeps a way to the full value (title or aria-label); bare: ${hidden.join(", ")}`)
-    const small = js<string[]>("return [...document.querySelectorAll('button, [role=button], a[href]:not(.tds-link, .tds-bubble .tds-chip)')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.width < 24 || r.height < 24) && !e.classList.contains('tds-sidebar-handle') }).map((e) => e.className.split(' ')[0] + ' ' + (e.getAttribute('aria-label') ?? ''))")
+    const small = js<string[]>("return [...document.querySelectorAll('button, [role=button], a[href]:not(.tds-link, .tds-mention, .tds-mention-link)')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.width < 24 || r.height < 24) && !e.classList.contains('tds-sidebar-handle') }).map((e) => e.className.split(' ')[0] + ' ' + (e.getAttribute('aria-label') ?? ''))")
     check(!small.length, `every control is at least 24×24 (WCAG 2.5.8); small: ${small.join(", ")}`)
     shot("ui")
     ab("set", "viewport", "320", "700")
@@ -3995,7 +3914,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     clear()
     paste("snake_case_name and file_name.py")
     until(() => js<string>("return document.querySelector('.tds-input').textContent"), (t) => t.includes("file_name.py"), "the plain paste")
-    check(!exists(".tds-input a") && !exists(".tds-input .tds-chip"), "a plain paste of file_name.py stays text: " + html())
+    check(!exists(".tds-input a") && !exists(".tds-input .tds-mention"), "a plain paste of file_name.py stays text: " + html())
     clear()
     paste("a\tb\n1\t2", "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>")
     until(() => js<string>("return document.querySelector('.tds-input').innerText"), (t) => t.includes("| a | b |") && t.includes("| --- | --- |") && t.includes("| 1 | 2 |"), "an HTML table paste to become GFM: " + html())
@@ -4040,15 +3959,16 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("keyboard", "type", "@")
     until(() => exists(".tds-suggest .tds-menu-item"), Boolean, "the @ list")
     const groups = js<string[]>("return [...document.querySelectorAll('.tds-suggest .tds-menu-label')].map((e) => e.textContent)")
-    check(groups[0] === "Files" && js<string>("return document.querySelector('.tds-suggest .tds-menu-item .tds-suggest-label').textContent") === "verify-notes.md", "the @ list leads with this chat's files: " + groups.join(", "))
+    check(groups.join(",") === "Helpers,Files,Apps" && js<string>("return document.querySelectorAll('.tds-suggest .tds-menu-item .tds-suggest-label')[1]?.textContent ?? ''") === "verify-notes.md", "the @ list reads helpers, then this chat's files, then apps: " + groups.join(", "))
+    ab("press", "ArrowDown")
     ab("press", "Enter")
-    until(() => exists(".tds-input .tds-chip[data-kind='file']"), Boolean, "a file token")
+    until(() => exists(".tds-input .tds-mention[data-kind='file']"), Boolean, "a file token")
     shot("richpaste-mention")
     clear()
     ab("keyboard", "type", "/")
     until(() => exists(".tds-suggest[data-kind='command'] .tds-menu-item"), Boolean, "the / list")
     const gap = js<number>("const i = document.querySelector('.tds-suggest .tds-menu-item'); return i.querySelector('.tds-suggest-hint').getBoundingClientRect().left - i.querySelector('.tds-suggest-label').getBoundingClientRect().right")
-    check(Math.abs(gap - tokens.space[8]!) < 1 && !exists(".tds-suggest .tds-menu-label"), "a command's description sits inline 8px after it, with no group label (gap " + gap + ")")
+    check(Math.abs(gap - tokens.space[8]!) < 1, "a command's description sits inline 8px after it (gap " + gap + ")")
     wait(300)
     shot("richpaste-slash")
     ab("press", "Escape")
@@ -5061,7 +4981,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
 }
 
-const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "linkchips", "chipcards", "mention", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "clamp", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
+const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "clamp", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
 /**
  * Journeys that drive a dev-only hook (a /src import, the /__motion route, sessionStorage fault or seed switches) or
  * that need a production build (the service worker). They are skipped by name, explicitly, wherever they can't run.

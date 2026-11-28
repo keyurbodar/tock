@@ -5,20 +5,20 @@ import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/solid/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "@tock/ui/icon"
-import { TockIcon } from "@tock/ui/tock-icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { tokens } from "@tock/tokens"
 import { prefersReducedMotion, animate, drive, recede, scrub, growFrom, watchLayout } from "@tock/ui/motion"
-import { skillList } from "./chip-card"
+import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } from "./mention"
+import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { pressable } from "../lib/keys"
 import { app, newThreadId, titleOf } from "../state/app"
-import { glyphFor } from "../lib/glyph"
 import { toast } from "../shell/toasts"
 import { setShortcutsOpen } from "../shell/shortcuts"
-import { linkToken, linkTyped, triggerAt, type TokenAttrs, type Trigger } from "./tokens"
+import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
+import type { MentionAttrs } from "./editor-kit"
 import { extension, formatSize, readingLabel, withFiles, type Attachment, type createAttachments, type Rejection } from "./attachments"
-import { fileChip } from "./chip"
+import { fileKind } from "./file-kind"
 import { openLightbox } from "./lightbox-state"
 import { MediaBroken } from "./files"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -52,7 +52,7 @@ export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tds
 
 function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; onRetry: () => void; onOpen: (el: HTMLElement) => void; onPointerDown: (event: PointerEvent, el: HTMLElement) => void; onHover: (el: HTMLElement | null) => void }) {
   let el!: HTMLDivElement
-  const kind = () => fileChip(props.item.name)
+  const kind = () => fileKind(props.item.name)
   const collapse = () => {
     props.onHover(null)
     el.style.pointerEvents = "none"
@@ -124,7 +124,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
 
 /** The tray's hover card (TDS PxHover, files): a bigger look at the file after hover intent. */
 function Preview(props: { item: Attachment; left: number; bottom: number }) {
-  const kind = () => fileChip(props.item.name)
+  const kind = () => fileKind(props.item.name)
   return (
     <div class="tds-attach-preview" data-material="solid" role="tooltip" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
       <Show when={props.item.preview}>{(src) => <img class="tds-attach-preview-image" src={src()} alt="" draggable={false} />}</Show>
@@ -145,13 +145,18 @@ function Preview(props: { item: Attachment; left: number; bottom: number }) {
 
 interface Suggestion {
   readonly key: string
-  readonly group?: "Files" | "Skills" | "Chats"
+  readonly group?: string
   readonly label: string
-  readonly hint: string
-  readonly icon: IconName
-  readonly hue?: string
-  readonly tone?: string
+  readonly meta: string
+  readonly view?: View
+  readonly icon?: IconName
   readonly run: () => void
+}
+
+/** The typed part of a label, brightened (TDS ChipSystem menu). */
+const marked = (label: string, query: string) => {
+  const at = query ? label.toLowerCase().indexOf(query.toLowerCase()) : -1
+  return at < 0 ? label : [label.slice(0, at), <mark>{label.slice(at, at + query.length)}</mark>, label.slice(at + query.length)]
 }
 
 const commands = [
@@ -383,14 +388,30 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     },
   )
 
+  untrack(skillList)
   const suggestions = createMemo<Suggestion[]>(() => {
     const current = trigger()
     if (!current) return []
     const query = current.query.toLowerCase()
-    if (current.char === "/")
-      return commands
-        .filter((command) => command.label.startsWith(query))
-        .map((command) => ({ key: command.key, label: `/${command.label}`, hint: command.hint, icon: command.icon, run: () => runCommand(command.key) }))
+    const hit = (label: string) => label.toLowerCase().includes(query)
+    const item = (kind: MentionKind, value: string, meta: string): Suggestion => {
+      const view = viewOf(kind, value)
+      return { key: `${kind}:${value}`, group: GROUP_NAMES[kind], label: kind === "skill" ? `/${view.label}` : view.label, meta, view, run: () => insertMention({ kind, value, label: view.label }) }
+    }
+    const limit = tokens.limit["mention-results"]
+    if (current.char === "/") {
+      const skills = skillList().filter((skill) => hit(skill.name)).slice(0, limit).map((skill) => item("skill", skill.name, "skill"))
+      const runs = current.lineStart
+        ? commands.filter((command) => command.label.startsWith(query)).map((command): Suggestion => ({ key: command.key, group: "Commands", label: `/${command.label}`, meta: command.hint, icon: command.icon, run: () => runCommand(command.key) }))
+        : []
+      return [...skills, ...runs]
+    }
+    if (current.char === "#") {
+      return app.sessions
+        .filter((session) => session.id !== props.draftKey && !session.meta.archived && hit(titleOf(session)))
+        .slice(0, limit)
+        .map((session) => item("channel", session.id, statusOf(session) === "idle" ? messageCount(session.messageCount) : STATUS_LABEL[statusOf(session)]))
+    }
     const files = new Map<string, string>()
     const thread = app.threads[props.draftKey]
     const scan = (value: unknown): void => {
@@ -398,27 +419,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       else if (value && typeof value === "object") for (const child of Object.values(value)) scan(child)
     }
     untrack(() => scan([thread?.entries, thread?.pending]))
-    const fileItems: Suggestion[] = [...files]
-      .filter(([, name]) => name.toLowerCase().includes(query))
-      .slice(0, tokens.limit["mention-results"])
-      .map(([id, name]) => ({ key: `file:${id}`, group: "Files", label: name, hint: "", icon: fileChip(name).icon, run: () => insertToken({ kind: "file", id, label: name }) }))
-    const skillItems: Suggestion[] = skillList()
-      .filter((skill) => skill.name.includes(query))
-      .slice(0, tokens.limit["mention-results"])
-      .map((skill) => ({ key: `skill:${skill.name}`, group: "Skills", label: skill.name, hint: skill.description, icon: "sparkle", run: () => insertToken({ kind: "skill", id: skill.name, label: skill.name }) }))
-    return fileItems.concat(app.sessions
-      .filter((session) => session.id !== props.draftKey && !session.meta.archived && titleOf(session).toLowerCase().includes(query))
-      .slice(0, tokens.limit["mention-results"])
-      .map((session) => ({
-        key: session.id,
-        group: "Chats" as const,
-        label: titleOf(session),
-        hint: statusOf(session) === "idle" ? messageCount(session.messageCount) : STATUS_LABEL[statusOf(session)],
-        icon: glyphFor(session.id).icon,
-        hue: glyphFor(session.id).hue,
-        tone: glyphFor(session.id).tone,
-        run: () => insertToken({ kind: "thread", id: session.id, label: titleOf(session) }),
-      })), skillItems)
+    return [
+      ...Object.keys(HELPERS).filter(hit).map((key) => item("helper", key, "helper")),
+      ...[...files].filter(([, name]) => hit(name)).slice(0, limit).map(([id, name]) => item("file", `${id}/${name}`, extension(name).toLowerCase())),
+      ...Object.entries(APPS).filter(([key, entry]) => hit(entry.label) || hit(key)).map(([key]) => item("app", key, "app")),
+    ]
   })
 
   const clearTrigger = () => {
@@ -428,10 +433,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     setTrigger(null)
   }
 
-  const insertToken = (attrs: TokenAttrs) => {
+  /** Inserted chips don't animate: the node lands with a space after it and the caret past the space. */
+  const insertMention = (attrs: MentionAttrs) => {
     const current = trigger()
     if (!editor || !current) return
-    editor.chain().focus().insertContentAt({ from: current.from, to: current.to }, [{ type: "token", attrs }, { type: "text", text: " " }]).run()
+    editor.chain().focus().insertContentAt({ from: current.from, to: current.to }, [{ type: "mention", attrs }, { type: "text", text: " " }]).run()
     setTrigger(null)
   }
 
@@ -487,9 +493,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const pasteLink = (value: string) => {
     const url = value.trim()
     if (!editor || !URL_ONLY.test(url)) return false
-    const node = linkToken(url)
-    if (!node) return false
-    editor.chain().focus().insertContent([{ type: "token", attrs: node }, { type: "text", text: " " }]).run()
+    const href = linkHref(url)
+    if (!href) return false
+    editor.chain().focus().insertContent([{ type: "mention", attrs: { kind: "link", value: href, label: "" } }, { type: "text", text: " " }]).run()
     return true
   }
 
@@ -578,7 +584,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   /** The shell hands over without a visible swap: its text, focus and caret move into the editor, and a key pressed meanwhile replays. */
   const createEditor = (kit: Kit, element: HTMLDivElement) => {
-    const { Editor, StarterKit, Markdown, Placeholder, Token, CodeHighlight, CodeExit, RichTextExtensions, selectTokenBefore, linkSelection, exitCodeBlockOnClosingFence, convertCodeFenceOnEnter, splitOrLiftListItem } = kit
+    const { Editor, StarterKit, Markdown, Placeholder, Mention, MentionSource, CodeHighlight, CodeExit, RichTextExtensions, backspaceMention, linkSelection, exitCodeBlockOnClosingFence, convertCodeFenceOnEnter, splitOrLiftListItem } = kit
     const typed = shell?.textContent ?? ""
     const focused = !!shell && document.activeElement === shell
     let caret = typed.length
@@ -597,7 +603,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         StarterKit.configure({ codeBlock: false, heading: false, horizontalRule: false, blockquote: false, bulletList: false, orderedList: false, listItem: false, underline: false, dropcursor: false, gapcursor: false, trailingNode: false, link: { openOnClick: false, autolink: false, linkOnPaste: false } }),
         ...RichTextExtensions,
         Markdown,
-        Token,
+        Mention,
+        MentionSource,
         CodeHighlight,
         CodeExit,
         Placeholder.configure({ placeholder: () => (props.channel ? `Message #${props.channel}` : "Message toast") }),
@@ -636,7 +643,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             if (untrack(sheet)) return expand(false), true
             return false
           }
-          if (event.key === "Backspace" && selectTokenBefore(view)) return true
+          if (event.key === "Backspace" && backspaceMention(view)) return true
           if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k" && editor && !view.state.selection.empty) {
             event.preventDefault()
             event.stopPropagation()
@@ -774,7 +781,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     <div ref={wrap} class="tds-composer-wrap">
       <div ref={veil} class="tds-sheet-veil tds-backdrop" aria-hidden="true" />
       <Show when={trigger() && suggestions().length > 0}>
-        <div ref={list} class="tds-menu tds-suggest tds-over" data-edge-fade="y" role="listbox" data-kind={trigger()?.char === "@" ? "mention" : "command"} aria-label={trigger()?.char === "@" ? "Mention a file or chat" : "Commands"} style={{ left: "0px", transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
+        <div ref={list} class="tds-menu tds-suggest tds-over" data-edge-fade="y" role="listbox" data-kind={trigger()?.char === "/" ? "command" : "mention"} aria-label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: "0px", transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
           <span class="tds-suggest-glide" aria-hidden="true" style={{ translate: `0 ${glide().top}px`, height: `${glide().height}px` }} />
           <For each={suggestions()} keyed={(item) => item.key}>
             {(item, index) => (
@@ -784,18 +791,18 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               </Show>
               <div
                 role="option"
-                class="tds-menu-item"
+                class="tds-menu-item tds-mention-option"
                 aria-selected={index() === active() ? "true" : "false"}
                 data-highlighted={index() === active() ? "" : undefined}
                 onPointerMove={() => void setActive(index())}
                 onMouseDown={(event) => (event.preventDefault(), item().run())}
               >
-                <span class={`tds-menu-icon ${item().hue ?? ""}`}>
-                  <Show when={item().group === "Chats"} fallback={<Icon name={item().icon} size="menu" />}><TockIcon name={item().icon} color={item().tone} size={tokens.icon.channel} /></Show>
+                <span class="tds-menu-icon">
+                  <Show when={item().view} fallback={<Icon name={item().icon ?? "command"} size="menu" />}>{(view) => <LeadOnly view={view()} />}</Show>
                 </span>
-                <span class="tds-suggest-label">{item().label}</span>
-                <Show when={item().hint}>
-                  <span class="tds-suggest-hint">{item().hint}</span>
+                <span class="tds-suggest-label">{marked(item().label, trigger()?.query ?? "")}</span>
+                <Show when={item().meta}>
+                  <span class="tds-suggest-hint">{item().meta}</span>
                 </Show>
               </div>
               </>

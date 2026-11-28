@@ -11,6 +11,7 @@ import { announce } from "../shell/announce"
 import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, parseQuote } from "../chat/quote"
 import { Lexer, type Token, type Tokens } from "marked"
+import { fileParts, splitMentions } from "@tock/protocol"
 
 const LIVE_DOC = "pi.live"
 
@@ -511,8 +512,19 @@ function flatten(list: readonly Token[]): string {
 
 /** A reply's leading quote line (chat/quote.ts) is context, not what the message says. */
 const QUOTE_LEAD = /^> \[(?:\\.|[^\]\\\n])*\]\(tock-quote:[^)\s]+\)[ \t]*\n*/
+/** A mention reads as what it names: a chat's title, a file's name, a skill's /name. */
+const mentionWords = (text: string) =>
+  splitMentions(text)
+    .map((part) => {
+      if (typeof part === "string") return part
+      if (part.kind === "channel") return "#" + (app.sessions.find((session) => session.id === part.value)?.meta?.title || "chat")
+      if (part.kind === "file") return fileParts(part.value).name
+      if (part.kind === "skill") return "/" + part.value
+      return part.value
+    })
+    .join("")
 export const plainText = (text: string) => {
-  const linked = text.replace(QUOTE_LEAD, "").replace(FILE_LINK, "").replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1").replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1").replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
+  const linked = mentionWords(text.replace(QUOTE_LEAD, "")).replace(FILE_LINK, "").replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1").replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1").replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
   const words = flatten(Lexer.lex(linked, { gfm: true })).replace(/\s+/g, " ").trim()
   return words || [...text.matchAll(FILE_LINK)].map((match) => match[1]).join(", ")
 }

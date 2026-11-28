@@ -1,3 +1,4 @@
+import { formatMention, parseMentions } from "@tock/protocol";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -90,6 +91,11 @@ const scripted: FauxResponseFactory = (context) => {
     if (cue[2] && !done.has("ask_owner")) return fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "approval", question: "React now?" })], { stopReason: "toolUse" })
     if (!reacted) return fauxAssistantMessage([fauxToolCall("react", { emoji: cue[1]! })], { stopReason: "toolUse" })
     return fauxAssistantMessage([])
+  }
+  const mentioned = parseMentions(asked)
+  if (mentioned.length > 0 && !done.size) {
+    const first = formatMention(mentioned[0]!.kind, mentioned[0]!.value)
+    return fauxAssistantMessage(fauxText("On it. I’ll start with " + first + (mentioned.length > 1 ? " and come back to the rest." : ".") + " Notes are in `memory.sql`."))
   }
   const approval = /approve/i.test(asked)
   const question = /question|choose/i.test(asked)

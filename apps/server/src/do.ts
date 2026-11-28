@@ -31,7 +31,7 @@ import { buildModels, parseModelSpec, resolveModel } from "./core/models.js";
 import { ThinkingSpans } from "./core/thinking.js";
 import { latestUserRef, Reactions } from "./core/reactions.js";
 import { Comments } from "./core/comments.js";
-import type { ReactionActor } from "@tock/protocol";
+import { fileParts, type Mention, type ReactionActor } from "@tock/protocol";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./core/tools.js";
 import { DEMO_MODEL } from "./core/demo.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
@@ -119,6 +119,7 @@ export class TockDO extends DurableObject<Env> {
         scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
         react: (sessionId, emoji, ref) => this.react(sessionId, emoji, "toast", true, ref),
+        describeMention: (mention) => this.describeMention(mention),
       });
       registry.install(ext);
       return Harness.open(storage, { models: this.models, registry, onWake }, context);
@@ -1167,6 +1168,32 @@ export class TockDO extends DurableObject<Env> {
     const result = this.reactions.set(sessionId, ref, emoji, by, on);
     if (result.changed) this.broadcast("reaction", { sessionId, ...result.reaction, on: result.on, previous: result.previous, latest: this.reactions.preview(sessionId, entries) }, false);
     return { ref, changed: result.changed, on: result.on };
+  }
+
+  /** A mention in words for the agent: what a chat is called, which file an id is, what a skill does. */
+  private describeMention(mention: Mention): string | null {
+    switch (mention.kind) {
+      case "channel": {
+        const meta = this.threads.meta(mention.value);
+        return meta ? `the chat "${meta.title || "untitled"}" (id ${mention.value})` : null;
+      }
+      case "file": {
+        const { id, name } = fileParts(mention.value);
+        return `the file "${name}" (file id ${id}; read it with your file tools)`;
+      }
+      case "skill": {
+        const skill = this.skills.list().find((entry) => entry.name === mention.value);
+        return skill ? `the skill ${skill.name}: ${skill.description} (call skill_read to load it)` : null;
+      }
+      case "helper":
+        return mention.value === "toast" ? "you, toast" : null;
+      case "app":
+        return `the connected app ${mention.value}`;
+      case "date":
+        return `the time ${mention.value}`;
+      default:
+        return `a ${mention.kind} named ${mention.value}`;
+    }
   }
 
   private trackAsk(sessionId: string, taskId: TaskId, ask: OwnerAsk | null): void {

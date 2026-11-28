@@ -263,7 +263,7 @@ function Badges(props: { sessionId: string; side: "me" | "agent"; unit: Unit; ro
     const scale = R["out-scale"]
     const fade = R["out-fade"]
     const done = () => el.remove()
-    const run = animate(el, scale.map((s, i) => ({ transform: `scale(${s})`, opacity: fade[i], offset: i / (scale.length - 1) })), { duration: R.out, easing: tokens.motion.curve.linear, fill: "forwards" })
+    const run = animate(el, scale.map((s, i) => ({ transform: `scale(${s})`, opacity: fade[i], offset: i / (scale.length - 1) })), { duration: R.out, easing: tokens.motion.curve.linear, fill: "forwards", joy: true })
     if (run) run.onfinish = done
     else done()
   }
@@ -272,7 +272,7 @@ function Badges(props: { sessionId: string; side: "me" | "agent"; unit: Unit; ro
     const before = el.getBoundingClientRect().left
     slot(el, n)
     const dx = before - el.getBoundingClientRect().left
-    if (dx) animate(el, [{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: R.slide, easing: tokens.motion.curve["react-slide"] })
+    if (dx) animate(el, [{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: R.slide, easing: tokens.motion.curve["react-slide"], joy: true })
   }
   /** Yours flies from the emoji you tapped, 4% big, ease-out, landing at 100% with no bounce; a wait hides it until launch. */
   const fly = (el: HTMLElement, from: DOMRect, wait: number) => {
@@ -283,11 +283,11 @@ function Badges(props: { sessionId: string; side: "me" | "agent"; unit: Unit; ro
     const frames: Keyframe[] = wait
       ? [{ transform: start, opacity: 0, offset: 0 }, { transform: start, opacity: 0, offset: lift }, { transform: start, opacity: 1, offset: lift, easing: tokens.motion.curve["react-fly"] }, { transform: "none", opacity: 1, offset: 1 }]
       : [{ transform: start, easing: tokens.motion.curve["react-fly"] }, { transform: "none" }]
-    animate(el, frames, { duration: total, easing: tokens.motion.curve.linear })
+    animate(el, frames, { duration: total, easing: tokens.motion.curve.linear, joy: true })
   }
   /** toast has nothing to fly from, so its badge pops in place. */
   const pop = (el: HTMLElement, wait: number) =>
-    animate(el, [{ transform: `scale(${R["pop-from"]})`, opacity: 0 }, { transform: `scale(${R["pop-peak"]})`, opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], { duration: R.pop, delay: wait, fill: "backwards", easing: tokens.motion.curve["react-pop"] })
+    animate(el, [{ transform: `scale(${R["pop-from"]})`, opacity: 0 }, { transform: `scale(${R["pop-peak"]})`, opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], { duration: R.pop, delay: wait, fill: "backwards", easing: tokens.motion.curve["react-pop"], joy: true })
 
   const sync = (next: { me?: string; toast?: string }) => {
     const live = !first && settledSince(sessionId)
@@ -367,7 +367,7 @@ function ReactBar(props: { anchor: HTMLElement; mine: string | undefined; onPick
   }
   onSettled(() => {
     measure()
-    animate(surface, [{ opacity: 0, scale: R["bar-from"] }, { opacity: 1, scale: 1 }], { duration: tokens.motion.duration["react-bar-in"], easing: tokens.motion.curve["react-slide"] })
+    animate(surface, [{ opacity: 0, scale: R["bar-from"] }, { opacity: 1, scale: 1 }], { duration: tokens.motion.duration["react-bar-in"], easing: tokens.motion.curve["react-slide"], joy: true })
     items()[0]?.focus({ preventScroll: true })
   })
   const outside = (event: PointerEvent) => {

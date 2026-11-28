@@ -1,11 +1,12 @@
 import { clamp } from "./clamp"
 import { createEffect, createMemo, For, Match, onCleanup, Switch, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
-import { Lexer, type Token, type Tokens } from "marked"
+import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from "marked"
+import { parseMentions, type MentionKind } from "@tock/protocol"
 import { tokens } from "@tock/tokens"
 import { Icon } from "@tock/ui/icon"
 import { animate } from "@tock/ui/motion"
-import { FileChip, PluginChip, SkillChip, ThreadChip } from "./chip"
+import { Mention, skillList, skillsLoaded } from "./mention"
 import { CodeBlock } from "./code"
 import { Attachments, type SentFile } from "./files"
 import { ExternalLink, isAddressLabel, shortUrl, webHost } from "./link"
@@ -50,7 +51,12 @@ function inline(tokens: readonly Token[] | undefined, clock?: Words): JSX.Elemen
       case "del":
         return <del>{inline(token.tokens, clock)}</del>
       case "codespan":
-        return <code class="tds-inline-code">{decode(token.text)}</code>
+        return <Mention kind="code" value={decode(token.text)} />
+      case "mention": {
+        const { kind, value } = token as unknown as { kind: MentionKind; value: string }
+        if (kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === value)) return words(token.raw, clock)
+        return <Mention kind={kind} value={value} />
+      }
       case "br":
         return <br />
       case "link":
@@ -70,13 +76,13 @@ const plainLabel = (text: string) => decode(text.replace(/[*_`~]/g, ""))
 /** One place decides what a link becomes, as T3Code's MarkdownAnchor: a file chip, a thread chip, a web link with its favicon, or plain text. */
 export function Reference(props: { href: string; text: string; raw: string; children: JSX.Element }) {
   const file = /^tock-file:([\w-]+)$/.exec(props.href)
-  if (file) return <FileChip id={file[1]!} name={plainLabel(props.text)} />
+  if (file) return <Mention kind="file" value={file[1] + "/" + plainLabel(props.text)} />
   const thread = /^tock-thread:([\w-]+)$/.exec(props.href)
-  if (thread) return <ThreadChip id={thread[1]!} label={plainLabel(props.text).replace(/^@/, "")} />
+  if (thread) return <Mention kind="channel" value={thread[1]!} />
   const skill = /^tock-skill:([\w-]+)$/.exec(props.href)
-  if (skill) return <SkillChip name={skill[1]!} />
+  if (skill) return <Mention kind="skill" value={skill[1]!} />
   const plugin = /^tock-plugin:([\w-]+)$/.exec(props.href)
-  if (plugin) return <PluginChip name={plugin[1]!} />
+  if (plugin) return <Mention kind="app" value={plugin[1]!} />
   const host = webHost(props.href)
   if (!host) return <span>{props.children}</span>
   const label = /[*_`~]/.test(props.raw) ? null : plainLabel(props.text)
@@ -229,6 +235,21 @@ function Block(props: { token: Token; clock?: () => Words | undefined; nested?: 
  * blocks above it never re-render.
  */
 const lexed = new Map<string, Token[]>()
+/** Mentions on the wire (@protocol mentions.ts) lex as their own inline token, so an id's underscores never turn into emphasis. */
+const mentionToken: TokenizerAndRendererExtension = {
+  name: "mention",
+  level: "inline",
+  start: (src) => {
+    const at = /(?:^|[\s(])[@#/][a-z0-9]/.exec(src)
+    return at ? at.index + (/^[\s(]/.test(at[0]) ? 1 : 0) : undefined
+  },
+  tokenizer: (src) => {
+    const found = parseMentions(src.slice(0, 600))[0]
+    return found && found.start === 0 ? { type: "mention", raw: src.slice(0, found.end), kind: found.kind, value: found.value } : undefined
+  },
+  renderer: () => "",
+}
+const md = new Marked({ gfm: true, breaks: true, extensions: [mentionToken] })
 /** A streaming reply's last line while it is only markdown syntax (a lone bullet, a quote mark, a half fence): held back until it says what block it opens, so it never flashes as text and then turns into a list or code block. */
 const PARTIAL = /\n?[ \t]*([-*+>#|]|\d+[.)]|`{1,2}|~{1,2})[ \t]*$/
 function lexBlocks(text: string, open: boolean): Token[] {
@@ -251,7 +272,7 @@ function lexBlocks(text: string, open: boolean): Token[] {
   return parts.flatMap((part, index) => {
     const cached = lexed.get(part)
     if (cached) return cached
-    const out = Lexer.lex(part, { gfm: true, breaks: true }).filter((token) => token.type !== "space")
+    const out = md.lexer(part).filter((token) => token.type !== "space")
     if (!open || index < parts.length - 1) lexed.set(part, out)
     return out
   })

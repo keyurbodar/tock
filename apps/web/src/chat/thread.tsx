@@ -13,7 +13,7 @@ import { glyphFor } from "../lib/glyph"
 import { Empty } from "./empty"
 import type { OrbStatus } from "@tock/ui/orb"
 import { Transcript } from "./transcript"
-import { ChipCards } from "./chip-card"
+import { MentionCards } from "./mention"
 import { Boundary } from "../shell/boundary"
 import { followupsIn, hasPendingAsk } from "./items"
 import { Followups } from "./followups"
@@ -113,10 +113,10 @@ export function Thread() {
           )}
         </For>
       </Show>
-      <ChipCards />
+      <MentionCards />
       <Boundary surface="composer">
         <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
-        <Composer draftKey={params.id} channel={session()?.title || undefined} attachments={attachments} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
+        <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
       </Boundary>
       <Show when={dragging()}>
         <div class="tds-drop tds-backdrop" data-bad={unreadable() ? "" : undefined} aria-hidden="true">

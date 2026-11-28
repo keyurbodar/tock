@@ -1,3 +1,4 @@
+import { formatMention, parseMentions, type Mention } from "@tock/protocol";
 import {
   defineExtension,
   defineSignal,
@@ -42,6 +43,8 @@ export interface TockToolsDeps {
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
   react: (sessionId: string, emoji: string, ref?: string) => Promise<{ ref: string | null; changed: boolean; on: boolean }>;
+  /** What one mention in the owner's message names, in words, or null when Tock does not know it. */
+  describeMention: (mention: Mention) => string | null;
 }
 
 export interface OwnerAsk {
@@ -573,6 +576,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       }
     }
     sections.push(
+      "## Mentions\nThe owner's messages carry chips as plain text: @helper:<name>, @person:<name>, @file:<file id>/<name>, @folder:<path>, @app:<github|notion|drive>, @date:<ISO time>, #channel:<chat id>, #task:<id> and /<skill>. A value with spaces is quoted, as @file:\"<id>/March numbers.pdf\". When your reply names one of these, write it the same way so it shows as a chip: a chat as #channel:<id>, a file you were given as @file:<id>/<name>, a skill as /<name>, toast as @helper:toast. Only use ids you were given; never invent one. Wrap code symbols in backticks.",
+    );
+    sections.push(
       "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
     );
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
@@ -581,6 +587,18 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       `## Runtime\n- max_subagents: ${cfg.maxSubagents}\n- dev_mode: ${cfg.devMode}\n- timezone: ${cfg.timezone}\n- proactive_heartbeat: ${cfg.proactiveHeartbeat}\n- quiet_hours: ${quietStr}\n- morning_brief: ${cfg.morningBriefTime ?? "off"}`
     );
     return sections.join("\n\n");
+  });
+
+  const mentionSection = section("tock_mentions", (api) => {
+    const seen = new Set<string>();
+    const lines: string[] = [];
+    for (const mention of parseMentions(deps.getLastUserQuery(String(api.conversationId)))) {
+      const source = formatMention(mention.kind, mention.value);
+      if (seen.has(source)) continue;
+      seen.add(source);
+      lines.push(`- ${source}: ${deps.describeMention(mention) ?? "not found in Tock"}`);
+    }
+    return lines.length ? `## Mentions in the owner's latest message\n${lines.join("\n")}` : "";
   });
 
   const dynamicRecallSection = section("tock_recall", (api) => {
@@ -614,7 +632,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   return defineExtension({
     name: "tock.core",
     tools,
-    sections: [stableContextSection, dynamicRecallSection],
+    sections: [stableContextSection, mentionSection, dynamicRecallSection],
     hooks: [guardHooks, transientRetries],
   });
 }

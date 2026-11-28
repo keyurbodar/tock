@@ -3,7 +3,7 @@ import { createStore } from "solid-js"
 import { Icon } from "@tock/ui/icon"
 import { TextMorph } from "@tock/ui/text-morph"
 import { extension, fileUrl, formatSize, isImage, lineCount } from "./attachments"
-import { fileChip } from "./chip"
+import { fileKind } from "./file-kind"
 import { previewKind } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
 import { pdfThumb } from "../lib/pdf"
@@ -111,7 +111,7 @@ function MediaTile(props: { file: SentFile; more: number; onOpen: (el: HTMLEleme
 /** A sent document as one compact press target: a type-tinted glyph, the name, and "Markdown · 54 B · 4 lines" in quiet tabular type. Text opens in the lightbox, anything else in a new tab. */
 function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
   const meta = () => fileMeta(props.file.id, props.file.name)
-  const chip = () => fileChip(props.file.name)
+  const chip = () => fileKind(props.file.name)
   const [thumb, setThumb] = createSignal<string | null>(null)
   untrack(() => isPdf(props.file.name) && void pdfThumb(fileUrl(props.file.id), tokens.size["file-tile"]).then(setThumb))
   const line = () => (meta()?.state === "missing" ? "Unavailable" : [typeName(props.file.name), meta()?.state === "ready" ? describe(meta()) : ""].filter(Boolean).join(" · "))

@@ -12,7 +12,6 @@
   .tds-menu-soon { margin-left: auto; padding-left: var(--tds-space-18); font-size: var(--tds-type-label-size); color: var(--tds-text-faint) }
   .tds-plus-menu .tds-menu-item[data-disabled], .tds-plus-menu .tds-menu-item[aria-disabled="true"] { color: var(--tds-text-muted); & .tds-menu-icon { opacity: .6 } }
 
-  .tds-input .tds-chip.ProseMirror-selectednode { box-shadow: var(--tds-ring-token-selected) }
   .tds-attach { cursor: grab; touch-action: pan-x; transition: opacity var(--tds-dur-swap) var(--tds-ease-out), scale var(--tds-dur-swap) var(--tds-ease-out), box-shadow var(--tds-dur-hover) var(--tds-ease-out), translate var(--tds-dur-layout) var(--tds-ease-std) }
   .tds-attach[data-dragging] { z-index: 5; cursor: grabbing; scale: 1.05; box-shadow: var(--tds-lift-fan); transition: scale var(--tds-dur-hover) var(--tds-ease-out), box-shadow var(--tds-dur-hover) var(--tds-ease-out) }
   .tds-attach[data-status="failed"] { animation: tds-attach-shake var(--tds-dur-shake) var(--tds-ease-std) }

@@ -1,10 +1,8 @@
-import { Extension, Node, mergeAttributes } from "@tiptap/core"
+import { Extension, Node } from "@tiptap/core"
 import { NodeSelection, Plugin, Selection, type EditorState as State } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
-import type { IconName } from "@tock/ui/icon"
-import { fileChip } from "./chip"
-import { iconUrl } from "./link"
-import { tokenText, type TokenAttrs } from "./tokens"
+import { formatMention, parseMentions, type MentionKind } from "@tock/protocol"
+import { mentionSpec, skillList, viewOf } from "./mention"
 
 /** Everything the composer's editor needs, in one chunk the composer loads after first paint (TipTap and ProseMirror stay out of the initial JS). */
 export { Editor } from "@tiptap/core"
@@ -16,49 +14,96 @@ export { Fragment, Slice } from "@tiptap/pm/model"
 export { CodeHighlight } from "./code-highlight"
 export { convertCodeFenceOnEnter, exitCodeBlockOnClosingFence, linkSelection, RichTextExtensions, splitOrLiftListItem } from "./rich-text"
 
-const SVG = "http://www.w3.org/2000/svg svg"
+export interface MentionAttrs {
+  readonly kind: MentionKind | "link"
+  readonly value: string
+  readonly label: string
+}
 
-const icons: Record<Exclude<TokenAttrs["kind"], "link" | "file">, `${IconName}:duotone`> = { thread: "chat-circle:duotone", command: "lightning:duotone", skill: "sparkle:duotone", plugin: "sparkle:duotone" }
+const wire = (attrs: MentionAttrs) => (attrs.kind === "link" ? attrs.value : formatMention(attrs.kind, attrs.value))
 
 /**
- * An inline chip in the draft (TDS PxChips "Tokens"): one atom, so it moves and deletes as a unit. Same markup as a sent
- * chip (chip.tsx): the 14px slot, then the label; every kind but a command opens the shared hover card.
+ * A chip in the draft (TDS ChipSystem): one atom with the same markup as a sent chip, so it moves and deletes as a
+ * unit. It copies, saves and sends as its wire text (t3code serializes mentions the same way).
  */
-export const Token = Node.create({
-  name: "token",
+export const Mention = Node.create({
+  name: "mention",
   group: "inline",
   inline: true,
   atom: true,
   selectable: true,
   draggable: false,
-  addAttributes: () => ({ kind: { default: "thread" }, id: { default: "" }, label: { default: "" } }),
-  parseHTML: () => [{ tag: "span[data-token]", getAttrs: (el) => ({ kind: el.dataset.kind, id: el.dataset.id, label: el.textContent ?? "" }) }],
-  renderHTML: ({ node, HTMLAttributes }) => {
-    const attrs = node.attrs as TokenAttrs
-    const host = attrs.kind === "link" ? (attrs.label.split("/")[0] ?? "") : ""
-    const slot =
-      attrs.kind === "link"
-        ? ["span", { class: "tds-chip-slot", "aria-hidden": "true" }, [SVG, { class: "tds-icon tds-link-fav-glyph" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(host), alt: "", draggable: "false", decoding: "async", "data-host": host }]]
-        : ["span", { class: "tds-chip-slot", "aria-hidden": "true" }, [SVG, { class: "tds-icon" }, ["use", { href: `#i-${attrs.kind === "file" ? `${fileChip(attrs.label).icon}:duotone` : icons[attrs.kind]}` }]]]
-    const card = attrs.kind === "command" ? {} : { "data-card": attrs.kind, "data-card-id": attrs.id, "data-card-label": attrs.label }
-    return [
-      "span",
-      mergeAttributes(HTMLAttributes, { "data-token": "", "data-kind": attrs.kind, "data-id": attrs.id, ...card, class: attrs.kind === "link" ? "tds-chip tds-link-token" : "tds-chip", contenteditable: "false", style: `--tds-chip-accent: var(--tds-chip-${attrs.kind})` }),
-      slot,
-      ["span", { class: "tds-chip-label" }, attrs.kind === "command" ? `/${attrs.label}` : attrs.label],
-    ]
-  },
-  renderText: ({ node }) => tokenText(node.attrs as TokenAttrs),
-  renderMarkdown: (node) => tokenText(node.attrs as TokenAttrs),
+  addAttributes: () => ({ kind: { default: "helper" }, value: { default: "" }, label: { default: "" } }),
+  parseHTML: () => [{ tag: "[data-mention]:not(code)", getAttrs: (el) => ({ kind: el.dataset.kind, value: el.dataset.value, label: el.querySelector(".tds-mention-label")?.textContent ?? el.textContent ?? "" }) }],
+  renderHTML: ({ node }) => mentionSpec((node.attrs as MentionAttrs).kind, (node.attrs as MentionAttrs).value, (node.attrs as MentionAttrs).label) as never,
+  renderText: ({ node }) => wire(node.attrs as MentionAttrs),
+  renderMarkdown: (node) => wire(node.attrs as MentionAttrs),
 })
 
-/** The first Backspace after a token selects it; the second deletes it. */
-export function selectTokenBefore(view: EditorView): boolean {
-  const { selection } = view.state
+/**
+ * The editor rebuilds chips from their wire text, so a restored draft, an edit, a paste or an undo of plain text gets
+ * its chips back. A mention turns into a chip once whitespace (or the end of the line, away from the caret) follows
+ * it (a paste, an edit or a restored draft may also end on one); a /word becomes a skill chip only when that skill is
+ * installed, so a path stays a path.
+ */
+export const MentionSource = Extension.create({
+  name: "mentionSource",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction(transactions, _, state) {
+          const type = state.schema.nodes.mention
+          const code = state.schema.marks.code
+          if (!type || !transactions.some((tr) => tr.docChanged)) return null
+          const tr = state.tr
+          const bulk = transactions.some((tr) => tr.steps.some((step) => ((step as unknown as { slice?: { content: { size: number } } }).slice?.content.size ?? 0) > 1))
+          const caret = state.selection.empty && !bulk ? state.selection.from : -1
+          const skills = new Set(skillList().map((skill) => skill.name))
+          state.doc.descendants((node, pos) => {
+            if (!node.isTextblock) return true
+            if (node.type.spec.code) return false
+            node.forEach((child, offset) => {
+              if (!child.isText || !child.text || (code && code.isInSet(child.marks))) return
+              const start = pos + 1 + offset
+              for (const mention of parseMentions(child.text)) {
+                const from = start + mention.start
+                const to = start + mention.end
+                const next = child.text[mention.end]
+                if (next === undefined && to === caret) continue
+                if (next !== undefined && !/\s/.test(next)) continue
+                if (mention.kind === "skill" && !skills.has(mention.value)) continue
+                tr.replaceWith(tr.mapping.map(from), tr.mapping.map(to), type.create({ kind: mention.kind, value: mention.value, label: viewOf(mention.kind, mention.value).label }))
+              }
+            })
+            return false
+          })
+          return tr.docChanged ? tr : null
+        },
+      }),
+    ]
+  },
+})
+
+const isMention = (node: { type: { name: string } } | null | undefined) => node?.type.name === "mention"
+
+/**
+ * Backspace next to a chip: the first press selects it (it brightens, no outline), the second deletes the whole chip
+ * with the space after it. Never letter by letter. A caret after the chip's trailing space counts as next to it.
+ */
+export function backspaceMention(view: EditorView): boolean {
+  const { selection, doc } = view.state
+  if (selection instanceof NodeSelection && isMention(selection.node)) {
+    const end = doc.textBetween(selection.to, Math.min(selection.to + 1, doc.content.size), "", "") === " " ? selection.to + 1 : selection.to
+    view.dispatch(view.state.tr.delete(selection.from, end))
+    return true
+  }
   if (!selection.empty) return false
   const before = selection.$from.nodeBefore
-  if (before?.type.name !== "token") return false
-  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, selection.from - before.nodeSize)))
+  let at = selection.from
+  if (before?.isText && before.text === " " && isMention(doc.resolve(at - 1).nodeBefore)) at -= 1
+  else if (!isMention(before)) return false
+  const chip = doc.resolve(at).nodeBefore!
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(doc, at - chip.nodeSize)))
   return true
 }
 

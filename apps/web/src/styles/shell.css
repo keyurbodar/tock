@@ -73,7 +73,6 @@
 }
 
 @layer components {
-  .tds-inline-code { padding: 0 var(--tds-space-4); border-radius: var(--tds-radius-kbd); background: var(--tds-code-inline); font-family: var(--tds-font-mono); font-size: .92em }
   .tds-bubble[data-heading] { font-weight: var(--tds-weight-semibold) }
   .tds-list { margin: 0; padding-left: var(--tds-space-18); white-space: normal; & > li:not(:first-child) { margin-top: var(--tds-space-3) } }
   .tds-code + .tds-bubble, .tds-bubble + .tds-code { margin-top: var(--tds-space-6) }
@@ -327,8 +326,6 @@
   .tds-suggest .tds-menu-item { cursor: pointer }
   .tds-suggest-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .tds-suggest-hint { flex: none; font-size: var(--tds-type-caption-size); color: var(--tds-text-faint) }
-  .tds-input .tds-chip { cursor: default; user-select: none }
-  .tds-input .tds-chip.ProseMirror-selectednode { box-shadow: inset 0 0 0 var(--tds-size-focus-width) var(--tds-chip-accent); background: color-mix(in oklab, var(--tds-chip-accent) 22%, transparent) }
   .tds-held {
     display: flex; align-items: center; gap: var(--tds-space-8); width: fit-content; max-width: 100%; margin: 0 auto var(--tds-space-8); padding: var(--tds-space-6) var(--tds-space-6) var(--tds-space-6) var(--tds-space-12);
     border-radius: var(--tds-radius-pill); background: var(--tds-over-fill); box-shadow: var(--tds-over-shadow);

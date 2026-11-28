@@ -11,7 +11,8 @@ import { Virtualizer } from "virtua/solid"
 import type { Item, Step } from "./items"
 import { stepLabel, summarize, type Plan, type StepLabel } from "./steps"
 import { AskButtons } from "./ask"
-import { Chip, fileChip } from "./chip"
+import { fileKind } from "./file-kind"
+import { MentionChip } from "./mention"
 import { askOf } from "./items"
 import { elapsed } from "../lib/time"
 import { now } from "../lib/clock"
@@ -78,7 +79,7 @@ function Label(props: { label: StepLabel; live?: boolean }) {
         {(object) => (
           <Show when={FILE.test(object())} fallback={<b class="tds-step-object"> {object()}</b>}>
             {" "}
-            <Chip {...fileChip(object())} label={object()} class="tds-ws-file" title={object()} />
+            <MentionChip view={{ look: "file", kind: "file", value: object(), label: object(), lead: { type: "icon", icon: fileKind(object()).icon } }} card={false} class="tds-ws-file" title={object()} />
           </Show>
         )}
       </Show>

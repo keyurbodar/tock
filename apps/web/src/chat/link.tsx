@@ -4,7 +4,7 @@ import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSe
 import { Icon } from "@tock/ui/icon"
 import { animate, dur } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
-import { Chip, ChipSlot } from "./chip"
+import { MentionChip, viewOf } from "./mention"
 
 export const webHost = (href: string | undefined): string | null => {
   if (!href) return null
@@ -83,28 +83,6 @@ function Favicon(props: { host: string }) {
   )
 }
 
-/** The link's hover card (TG-34): favicon, page title, site and the full URL, from the same resolver as the chip. */
-export function LinkCardBody(props: { href: string; host: string }) {
-  const preview = () => linkPreview(props.href)
-  const site = () => preview()?.site ?? props.host.replace(/^www\./, "")
-  return (
-    <>
-      <span class="tds-chip-card-head">
-        <ChipSlot>
-          <FaviconMarks host={props.host} />
-        </ChipSlot>
-        <b class="tds-chip-card-title" data-loading={preview() === undefined ? "" : undefined}>
-          {preview()?.title ?? site()}
-        </b>
-      </span>
-      <Show when={preview()?.title}>
-        <span class="tds-chip-card-site">{site()}</span>
-      </Show>
-      <span class="tds-chip-card-url">{props.href}</span>
-    </>
-  )
-}
-
 const LEAD = /^https?:\/\//i
 const lead = (text: string) => LEAD.exec(text)?.[0].length ?? (Array.from(text.slice(0, 2))[0]?.length ?? 0)
 
@@ -131,15 +109,16 @@ export function isAddressLabel(label: string | null, href: string) {
 }
 
 /**
- * An external link in prose, after T3Code's MarkdownExternalLink. An address is a link chip (the shared chip, its slot
- * holding the favicon); words keep their flow with the favicon glued to the first characters. Both open the shared card.
+ * An external link in prose, after T3Code's MarkdownExternalLink. An address is a link token (TDS ChipSystem: words, not
+ * a pill, with its favicon and a dotted underline); words keep their flow with the favicon glued to the first characters.
+ * Both open the shared mention card.
  */
 export function ExternalLink(props: { href: string; host: string; text: string | null; chip: boolean; children?: JSX.Element }) {
   return (
     <Show
       when={props.chip && props.text}
       fallback={
-        <a class="tds-link" data-link="web" data-shape="words" data-card="link" data-card-id={props.href} href={props.href} target="_blank" rel="noopener noreferrer">
+        <a class="tds-link" data-link="web" data-shape="words" data-mention="" data-kind="link" data-value={props.href} href={props.href} target="_blank" rel="noopener noreferrer">
           <Show
             when={props.text}
             fallback={
@@ -162,7 +141,7 @@ export function ExternalLink(props: { href: string; host: string; text: string |
         </a>
       }
     >
-      {(text) => <Chip kind="link" label={text()} href={props.href} slot={<FaviconMarks host={props.host} />} card={{ kind: "link", id: props.href }} attrs={{ "data-link": "web", "data-shape": "chip" }} />}
+      <MentionChip view={viewOf("link", props.href)} />
     </Show>
   )
 }

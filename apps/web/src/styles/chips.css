@@ -1,78 +1,145 @@
+/* Chips and tokens (TDS ChipSystem, Keyur's prototype). One shape for everything you can drop into a message: 20px tall
+   on a 20px line, so a chip never moves the line; radius 6; padding 4 left, 6 right; 1px air each side; a 14px lead
+   slot; Allo 14/20 at 430 (skills 470, code 12.5 mono), top-aligned so baselines meet. Fill is the kind's hue at 14%,
+   22% on hover, 34% with white text when selected for delete. A link is words, not a pill. */
 @layer components {
-  /* Ported from t3code ContextChip: inline-flex items-center aligned to Geist text metrics without shifting line-height. */
-  /* Chips, Duet's link pill: a soft tint of the chip's own accent, a 5px corner, regular weight, the icon at the cap
-     height, sitting on the text baseline without changing the line's height. Same in the composer and in sent bubbles. */
-  .tds-chip {
-    --tds-chip-ink: color-mix(in oklab, var(--tds-chip-accent) 70%, var(--tds-text-tx));
-    display: inline-flex; align-items: center; gap: 0.28em; max-width: 100%; box-sizing: border-box;
-    margin-block: -0.12em; padding: 0.06em 0.36em; border-radius: var(--tds-radius-link); vertical-align: baseline;
-    background: color-mix(in oklab, var(--tds-chip-accent) 13%, transparent); color: var(--tds-chip-ink);
-    font-size: inherit; font-weight: var(--tds-weight-regular); line-height: inherit; text-decoration: none; white-space: nowrap; cursor: pointer;
-    transition: background-color var(--tds-dur-fast) var(--tds-ease-out), color var(--tds-dur-fast) var(--tds-ease-out);
+  /* Attachment cards and tray tiles tint from their file type (color.chip); a file with no type tints as a file. */
+  :root { --tds-chip-accent: var(--tds-chip-file) }
+
+  :is(.tds-mention, .tds-mention-card, .tds-mention-lead) {
+    --h: var(--tds-mention-file);
+    &[data-k="helper"] { --h: var(--tds-mention-helper) }
+    &[data-k="person"] { --h: var(--tds-mention-person) }
+    &[data-k="channel"] { --h: var(--tds-mention-channel) }
+    &[data-k="skill"] { --h: var(--tds-mention-skill) }
+    &[data-k="folder"] { --h: var(--tds-mention-folder) }
+    &[data-k="image"] { --h: var(--tds-mention-image) }
+    &[data-k="app"] { --h: var(--tds-mention-app) }
+    &[data-k="task"] { --h: var(--tds-mention-task) }
+    &[data-k="date"] { --h: var(--tds-mention-date) }
+    &[data-k="code"] { --h: var(--tds-mention-code) }
+    &[data-k="link"] { --h: var(--tds-mention-link) }
   }
-  html[data-kbd] .tds-chip:focus-visible { outline: var(--tds-size-focus-width) solid currentColor; outline-offset: calc(var(--tds-size-focus-width) * -1) }
-  .tds-chip-label {
-    display: block; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap;
-    text-decoration: underline transparent; text-decoration-thickness: 1px; text-underline-offset: 0.2em;
-    transition: text-decoration-color var(--tds-dur-fast) var(--tds-ease-out);
+
+  .tds-mention {
+    display: inline-flex; align-items: center; gap: var(--tds-size-mention-gap); box-sizing: border-box;
+    height: var(--tds-size-mention); max-width: 100%; margin: 0 var(--tds-size-mention-air);
+    padding: 0 var(--tds-size-mention-pad-end) 0 var(--tds-size-mention-pad-start);
+    border-radius: var(--tds-radius-mention); vertical-align: top;
+    font-family: var(--tds-font-sans); font-size: var(--tds-type-mention-size); line-height: var(--tds-type-mention-lh); font-weight: var(--tds-weight-regular);
+    white-space: nowrap; text-decoration: none; cursor: default; user-select: none;
+    background: color-mix(in srgb, var(--h) 14%, transparent); color: var(--h);
+    transition: background-color var(--tds-dur-mention-hover) var(--tds-ease-react-pop), color var(--tds-dur-mention-hover) var(--tds-ease-react-pop);
+    &[data-k="skill"] { background: var(--tds-mention-neutral); font-weight: var(--tds-weight-medium) }
+    &[data-k="app"] { background: var(--tds-mention-neutral-app) }
+    &[data-k="image"] { padding-left: calc(var(--tds-size-mention-pad-start) - var(--tds-size-mention-air)) }
+    &[data-k="code"] {
+      padding: 0 var(--tds-size-mention-pad-end); background: var(--tds-mention-code-fill);
+      font-family: var(--tds-font-mono); font-size: var(--tds-type-mention-code-size); white-space: pre-wrap; box-decoration-break: clone; -webkit-box-decoration-break: clone;
+      height: auto; min-height: var(--tds-size-mention); user-select: text; cursor: text
+    }
+    &[data-gone] { --h: var(--tds-mention-gone); background: var(--tds-mention-gone-fill); & .tds-mention-label { text-decoration: line-through; text-decoration-color: var(--tds-mention-gone-line) } }
+    &[data-loading] { color: transparent; background: linear-gradient(90deg, var(--tds-mention-skel-a), var(--tds-mention-skel-b), var(--tds-mention-skel-a)); background-size: 200% 100%; animation: tds-shimmer var(--tds-dur-loop) linear infinite; & > * { opacity: 0 } }
   }
+  a.tds-mention { cursor: pointer }
+  .tds-mention-label { min-width: 0; overflow: hidden; text-overflow: ellipsis }
   @media (hover: hover) and (pointer: fine) {
-    .tds-chip:hover { background: color-mix(in oklab, var(--tds-chip-accent) 22%, transparent); color: color-mix(in oklab, var(--tds-chip-accent) 55%, var(--tds-text-tx)) }
+    .tds-mention:hover { background: color-mix(in srgb, var(--h) 22%, transparent) }
+    .tds-mention:is([data-k="skill"], [data-k="app"]):hover { background: var(--tds-mention-neutral-hover) }
+    .tds-mention[data-k="code"]:hover { background: var(--tds-mention-code-hover) }
+    .tds-mention[data-gone]:hover { background: var(--tds-mention-gone-fill) }
   }
-  @media (prefers-reduced-motion: reduce) { .tds-chip, .tds-chip-label { transition: none } }
-  .tds-chip[data-state="invalid"] { --tds-chip-accent: var(--tds-text-faint); color: var(--tds-text-faint); & .tds-chip-label { text-decoration: line-through } }
-  .tds-chip-icon { display: block; flex: none; width: 0.9em; height: 0.9em }
-  /* A chip picked in the editor (ProseMirror node selection) brightens instead of drawing a ring. */
-  .ProseMirror .tds-chip.ProseMirror-selectednode, .ProseMirror-selectednode > .tds-chip { outline: none; background: color-mix(in oklab, var(--tds-chip-accent) 28%, transparent) }
+  /* Selected for delete (the first Backspace): brighter, white text, no outline. */
+  .ProseMirror .tds-mention.ProseMirror-selectednode { outline: none; background: color-mix(in srgb, var(--h) 34%, transparent); color: var(--tds-mention-ink-on) }
+  .ProseMirror .tds-mention:is([data-k="skill"], [data-k="app"]).ProseMirror-selectednode { background: var(--tds-mention-neutral-sel) }
+  .ProseMirror .tds-mention-link.ProseMirror-selectednode { outline: none; color: var(--tds-mention-ink-on); background-image: linear-gradient(var(--tds-mention-link-line), var(--tds-mention-link-line)); background-size: 100% var(--tds-space-1) }
   .ProseMirror .ProseMirror-selectednode { outline: none }
-  .tds-chip-action {
-    display: inline-flex; align-items: center; justify-content: center; flex: none; margin-left: 0.14em; width: 1em; height: 1em;
-    border-radius: var(--tds-radius-kbd); color: inherit; opacity: 0.7;
-    transition: var(--tds-press-transition), opacity var(--tds-dur-fast) var(--tds-ease-out), background-color var(--tds-dur-fast) var(--tds-ease-out);
-    & .tds-chip-icon { width: 0.85em; height: 0.85em }
-  }
-  @media (hover: hover) and (pointer: fine) { .tds-chip-action:hover { opacity: 1; background: color-mix(in oklab, var(--tds-chip-accent) 22%, transparent) } }
-  .tds-bubble[data-side="me"] .tds-chip { --tds-chip-ink: var(--tds-duet-mine-text); background: var(--tds-overlay-hover) }
 
-  .tds-chip-slot, .tds-link-fav {
-    position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-    width: 1em; height: 1em; align-self: center;
-    & > svg, & > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: var(--tds-radius-favicon) }
+  /* In your bubble every kind keeps its name but loses most colour, so the rose bubble stays one calm block. */
+  .tds-bubble[data-side="me"] .tds-mention { background: var(--tds-mention-mine-fill); color: color-mix(in srgb, var(--h) 70%, var(--tds-mention-ink-on)) }
+  .tds-bubble[data-side="me"] .tds-mention[data-k="code"] { background: var(--tds-mention-mine-code); color: var(--tds-mention-mine-code-text) }
+  @media (hover: hover) and (pointer: fine) {
+    .tds-bubble[data-side="me"] .tds-mention:hover { background: var(--tds-mention-mine-hover) }
+  }
+
+  /* The 14px lead: a 12px line icon, a 14px avatar or thumb, or an app's 12px mark. */
+  .tds-mention-slot { display: grid; place-items: center; flex: none; width: var(--tds-size-mention-slot); height: var(--tds-size-mention-slot) }
+  .tds-mention-icon { display: block; width: var(--tds-size-mention-icon); height: var(--tds-size-mention-icon) }
+  .tds-mention-slot[data-lead="mark"] .tds-mention-icon { width: var(--tds-size-mention-mark); height: var(--tds-size-mention-mark); border-radius: var(--tds-radius-mention-mark) }
+  .tds-mention-avatar {
+    border-radius: var(--tds-radius-pill); background: var(--h); color: var(--tds-mention-avatar-ink);
+    font-size: var(--tds-type-mention-avatar-size); line-height: 1; font-weight: var(--tds-type-mention-avatar-weight);
+  }
+  .tds-bubble[data-side="me"] .tds-mention-avatar { background: color-mix(in srgb, var(--h) 70%, var(--tds-mention-ink-on)) }
+  .tds-mention-thumb { border-radius: var(--tds-radius-mention-thumb); object-fit: cover }
+  .tds-mention-slash { font-size: var(--tds-size-mention-icon); line-height: 1; opacity: .8 } /* lint-tokens-ignore */
+  .tds-mention-favicon, .tds-mention-link .tds-mention-slot {
+    position: relative; border-radius: var(--tds-radius-favicon); overflow: hidden;
+    & > svg, & > img { position: absolute; inset: 0; display: block; width: 100%; height: 100% }
     & > img { opacity: 0; object-fit: contain }
-    & > .tds-link-fav-glyph { opacity: 0.72 }
+    & > .tds-link-fav-glyph { opacity: .72 } /* lint-tokens-ignore */
   }
 
-  .tds-link {
-    color: var(--tds-text-tx); border-radius: var(--tds-radius-kbd);
-    text-decoration: underline transparent; text-decoration-thickness: 1px; text-underline-offset: 0.2em;
-    transition: color var(--tds-dur-fast) var(--tds-ease-out), text-decoration-color var(--tds-dur-fast) var(--tds-ease-out);
+  /* A link is words: its favicon and a dotted rose underline that turns solid on hover. */
+  .tds-mention-link {
+    display: inline-flex; align-items: center; gap: var(--tds-space-5); height: var(--tds-size-mention); vertical-align: top;
+    white-space: nowrap; color: var(--tds-text-tx); text-decoration: none; cursor: pointer; user-select: none;
+    background-image: radial-gradient(circle, var(--tds-mention-link-dot) 1px, transparent 1.2px); background-size: var(--tds-space-4) var(--tds-space-2); background-repeat: repeat-x; background-position: 0 calc(100% - var(--tds-space-1));
+    transition: color var(--tds-dur-mention-hover) var(--tds-ease-react-pop);
   }
   @media (hover: hover) and (pointer: fine) {
-    .tds-link:hover { color: var(--tds-text-rose-tint); text-decoration-color: currentColor }
-    .tds-bubble[data-side="me"] .tds-link:hover { color: inherit }
+    .tds-mention-link:hover { color: var(--tds-mention-ink-on); background-image: linear-gradient(var(--tds-mention-link-line), var(--tds-mention-link-line)); background-size: 100% var(--tds-space-1) }
   }
-  html[data-kbd] .tds-link:focus-visible { outline: var(--tds-size-focus-width) solid var(--tds-accent-rose); outline-offset: var(--tds-space-1) }
-  .tds-bubble[data-side="me"] .tds-link { color: inherit }
-  .tds-link-lead { white-space: nowrap }
-  .tds-link-break { overflow-wrap: anywhere }
-  .tds-link-fav { margin-inline-end: 0.24em; vertical-align: -0.14em }
+  .tds-bubble[data-side="me"] .tds-mention-link { color: inherit }
+  html[data-kbd] :is(.tds-mention, .tds-mention-link):focus-visible { outline: var(--tds-size-focus-width) solid var(--tds-accent-rose); outline-offset: var(--tds-space-1) }
 
-  .tds-input .tds-chip { cursor: default; user-select: none }
+  /* The suggestion menu: each row leads with the kind's own glyph, the typed part brightened. */
+  .tds-mention-lead { display: inline-grid; place-items: center; padding: 0; margin: 0; background: none; color: var(--h) }
+  .tds-mention-option mark { background: none; color: var(--tds-mention-ink-on); font-weight: var(--tds-weight-medium) }
 
-  .tds-chip-card {
-    position: fixed; top: 0; left: 0; z-index: var(--tds-z-lay); display: flex; flex-direction: column; gap: var(--tds-space-6);
-    width: max-content; max-width: min(var(--tds-size-chip-card), calc(100vw - var(--tds-size-card-edge) * 2)); padding: var(--tds-space-12);
-    border-radius: var(--tds-radius-card-sm); background: var(--tds-over-fill); box-shadow: var(--tds-over-shadow);
-    font-size: var(--tds-type-caption-size); color: var(--tds-text-muted); opacity: 0;
+  /* The hover card, t3-style: 300 wide, radius 12, on the menu surface. */
+  .tds-mention-card {
+    position: fixed; z-index: var(--tds-z-lay); box-sizing: border-box; width: var(--tds-size-mention-card); padding: var(--tds-space-12);
+    border-radius: var(--tds-radius-mention-card); background: var(--tds-over-fill); box-shadow: var(--tds-mention-card-shadow);
+    font-size: var(--tds-type-mention-card-size); line-height: var(--tds-type-mention-card-lh); color: var(--tds-duet-t2);
+    transform-origin: var(--origin) 100%;
+    &[data-below] { transform-origin: var(--origin) 0 }
   }
-  .tds-chip-card-head { display: flex; align-items: center; gap: var(--tds-space-8); min-width: 0; color: color-mix(in oklab, var(--tds-chip-accent, var(--tds-text-tx)) 82%, var(--tds-text-tx)) }
-  .tds-chip-card-title {
-    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: var(--tds-type-menu-size); font-weight: var(--tds-weight-semibold); color: var(--tds-text-tx);
-    &[data-loading] { color: var(--tds-text-faint) }
+  .tds-mention-card-head { display: flex; align-items: center; gap: var(--tds-space-9); min-width: 0 }
+  .tds-mention-card-icon {
+    display: grid; place-items: center; flex: none; width: var(--tds-size-mention-card-icon); height: var(--tds-size-mention-card-icon);
+    border-radius: var(--tds-radius-mention-card-icon); background: color-mix(in srgb, var(--h) 16%, transparent); color: var(--h);
+    font-size: var(--tds-type-mention-card-sub-size); font-weight: var(--tds-weight-medium);
+    &[data-round] { border-radius: var(--tds-radius-pill) }
+    & .tds-mention-slot { width: var(--tds-size-mention-card-glyph); height: var(--tds-size-mention-card-glyph) }
+    & .tds-mention-icon { width: var(--tds-size-mention-card-glyph); height: var(--tds-size-mention-card-glyph) }
   }
-  .tds-chip-card-site { color: var(--tds-text-tx2) }
-  .tds-chip-card-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tds-text-faint) }
-  .tds-chip-card-line { color: var(--tds-text-faint) }
-  .tds-thread-card-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--tds-text-tx2) }
+  .tds-mention-card-names { display: flex; flex-direction: column; min-width: 0 }
+  .tds-mention-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tds-type-mention-card-title-size); line-height: var(--tds-type-mention-card-title-lh); font-weight: var(--tds-weight-medium); color: var(--tds-duet-t1) }
+  .tds-mention-card-sub { margin-top: var(--tds-space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tds-type-mention-card-sub-size); line-height: var(--tds-type-mention-card-sub-lh); color: var(--tds-duet-t2) }
+  .tds-mention-card-body { margin-top: var(--tds-space-10); overflow-wrap: anywhere }
+  .tds-mention-card-image { display: block; width: 100%; height: var(--tds-size-thumb-h); border-radius: var(--tds-radius-code); object-fit: cover }
+  .tds-mention-card-pre {
+    margin: var(--tds-space-10) 0 0; padding: var(--tds-space-8) var(--tds-space-10); border-radius: var(--tds-radius-code); overflow: hidden;
+    background: var(--tds-mention-card-pre); color: var(--tds-mention-card-pre-text);
+    font-family: var(--tds-font-mono); font-size: var(--tds-type-mention-card-pre-size); line-height: var(--tds-type-mention-card-pre-lh); white-space: pre;
+  }
+  .tds-mention-card-actions { display: flex; gap: var(--tds-space-6); margin-top: var(--tds-space-12) }
+  .tds-mention-card-action {
+    display: inline-flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-mention-card-action); padding: 0 var(--tds-space-9);
+    border-radius: var(--tds-radius-mention-card-action); background: var(--tds-mention-card-act); color: var(--tds-duet-t1); font-size: var(--tds-type-mention-card-sub-size);
+    & kbd { font: inherit; color: var(--tds-duet-t3) }
+  }
+  .tds-mention-orb { display: inline-block; width: var(--tds-size-mention-orb); height: var(--tds-size-mention-orb); margin-right: var(--tds-space-6); border-radius: var(--tds-radius-pill); background: var(--tds-mention-task); vertical-align: var(--tds-space-1) }
+
+  /* Backticked code in the draft is the code chip too, so the draft reads like the bubble it becomes. */
+  .tds-input :not(pre) > code {
+    padding: 0 var(--tds-size-mention-pad-end); margin: 0 var(--tds-size-mention-air); border-radius: var(--tds-radius-mention);
+    background: var(--tds-mention-code-fill); color: var(--tds-mention-code);
+    font-family: var(--tds-font-mono); font-size: var(--tds-type-mention-code-size); line-height: var(--tds-type-mention-lh);
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  }
+
+  /* The work log names files with the same chip, without a card. */
+  .tds-ws-file { max-width: 100% }
 }
