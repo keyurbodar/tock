@@ -25,7 +25,7 @@
   .tds-media-tile { box-shadow: none; transition: translate var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-swap) var(--tds-ease-out), scale var(--tds-dur-swap) var(--tds-ease-out), filter var(--tds-dur-swap) var(--tds-ease-out) }
   .tds-media-tile img, .tds-media-tile video { transition: filter var(--tds-dur-hover) var(--tds-ease-out) }
   @media (hover: hover) and (pointer: fine) {
-    .tds-media-tile:hover { box-shadow: none; translate: 0 calc(var(--tds-space-2) * -1) }
+    .tds-media-tile:hover { box-shadow: none }
     .tds-media-tile:hover :is(img, video) { filter: brightness(1.06) }
   }
 

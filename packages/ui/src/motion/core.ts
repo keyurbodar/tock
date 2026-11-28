@@ -96,7 +96,7 @@ export const enter = {
     animate(el, [{ opacity: 0, translate: "0 -14px", scale: PRESS }, { opacity: 1, translate: "0 0", scale: 1 }], { duration: dur.toast, easing: ease.sheet }),
   message: (el: Element) =>
     animate(el, [{ opacity: 0, translate: "0 10px", scale: 0.97, filter: blur(m.blur.exit) }, { opacity: 1, translate: "0 0", scale: 1, filter: clear }], { duration: dur.swap, easing: ease.out }),
-  dialog: (el: Element) => animate(el, [{ opacity: 0, scale: PRESS }, { opacity: 1, scale: 1 }], dur.layout),
+  dialog: (el: Element) => animate(el, [{ opacity: 0, scale: 0.98 }, { opacity: 1, scale: 1 }], dur.layout),
   attachment: (el: Element) =>
     animate(el, [{ opacity: 0, scale: 0.95 }, { opacity: 1, scale: 1 }], { duration: dur.swap, easing: ease.out }),
   pane: (el: Element) =>

@@ -104,3 +104,8 @@ html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[
 
 /* Keyboard-initiated (instant.ts): right after a shortcut key nothing transitions, so what it opens or closes snaps. */
 html[data-instant], html[data-instant] *, html[data-instant] *::before, html[data-instant] *::after { transition: none !important }
+
+/* A disabled control never presses (better-motion): the global guard beats every component's :active scale. */
+:is(:disabled, [aria-disabled="true"], [data-disabled]):active { scale: none !important }
+/* Scroll boxes never chain their overscroll into the page or the chat behind them (better-ui). */
+[data-edge-fade] { overscroll-behavior: contain }

@@ -56,7 +56,7 @@
     position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: grid; place-items: center; width: var(--tds-size-lightbox-nav); height: var(--tds-size-lightbox-nav);
     border-radius: var(--tds-radius-pill); background: var(--tds-glass-fill); box-shadow: var(--tds-glass-shadow); color: var(--tds-text-tx); transition: scale var(--tds-dur-hover) var(--tds-ease-out);
   }
-  @media (hover: hover) and (pointer: fine) { .tds-media-tile:hover .tds-media-play { scale: 1.08 } }
+  @media (hover: hover) and (pointer: fine) { .tds-media-tile:hover .tds-media-play { opacity: 1 } }
   .tds-media-badge { position: absolute; right: var(--tds-space-6); bottom: var(--tds-space-6); display: flex; align-items: center; height: var(--tds-space-18); padding: 0 var(--tds-space-6); border-radius: var(--tds-radius-pill); background: var(--tds-overlay-veil); font-size: var(--tds-type-label-size); color: var(--tds-text-tx) }
 
   .tds-file-wide { position: relative; display: flex; align-items: center; width: var(--tds-size-agent-file); max-width: 100%; border-radius: var(--tds-radius-card-sm); background: var(--tds-surface-card); box-shadow: var(--tds-ring-card) }
