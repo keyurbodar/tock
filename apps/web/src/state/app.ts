@@ -189,6 +189,24 @@ export async function boot() {
   socket.start()
 }
 
+/**
+ * Like T3Code keeping thread details synced in its store: once the list is in, the most recent chats load in the
+ * background on idle, one at a time, so a first visit paints from memory instead of waiting on the server.
+ */
+let prefetched = false
+function prefetchRecent() {
+  if (prefetched) return
+  prefetched = true
+  const ids = app.sessions.filter((session) => !session.meta.archived && !app.threads[session.id]).slice(0, tokens.limit["prefetch-chats"]).map((session) => session.id)
+  const next = () => {
+    const id = ids.shift()
+    if (!id) return
+    const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, tokens.motion.duration.instant))
+    idle(() => void preload(id).finally(next))
+  }
+  next()
+}
+
 export async function refreshSessions() {
   try {
     const asked = Date.now()
@@ -201,6 +219,7 @@ export async function refreshSessions() {
     })
     for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
     void idb.put("sessions", "list", sessions)
+    prefetchRecent()
   } catch {
     return
   }

@@ -42,5 +42,6 @@
 /* ⌘K layer: always mounted (palette.tsx), shown by a visibility flip so opening renders nothing. */
 @layer components {
   .tds-palette-layer { position: fixed; inset: 0; z-index: var(--tds-z-centre) }
-  .tds-palette-layer:not([data-open]) { visibility: hidden; pointer-events: none }
+  /* Closed, the sheet is skipped entirely (no style, layout or paint for its rows), so keeping it mounted costs nothing. */
+  .tds-palette-layer:not([data-open]) { visibility: hidden; pointer-events: none; content-visibility: hidden }
 }

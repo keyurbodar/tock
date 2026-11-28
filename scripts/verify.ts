@@ -983,7 +983,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
       ab("mouse", "up")
       return until(() => js<number[]>("return window.__press"), (s) => s.length > 8, "press release samples on " + sel, 2000)
     }
-    for (const sel of [".tds-header-button[aria-label='Search in chat']", ".tds-header-button[aria-label='Share']", ".tds-rail-button[data-tip='Files']"]) {
+    for (const sel of [".tds-header-button[aria-label='Search in channel']", ".tds-header-button[aria-label='Share']", ".tds-rail-button[data-tip='Files']"]) {
       const s = samples(sel)
       if (sel.includes("Search")) ab("press", "Escape")
       const eased = s.filter((v) => v > 0.961 && v < 0.999).length
@@ -2316,7 +2316,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(actions.length === 2 && actions[0] === "Share:#i-export" && actions[1]!.startsWith("Search in chat:"), `LockedDark header: Share (export) then Search (got ${actions.join(", ")})`)
     ab("click", "button[aria-label='Share']")
     until(() => js<boolean>("return document.body.innerText.includes('Link copied')"), Boolean, "the link copied toast")
-    ab("click", "button[aria-label='Search in chat']")
+    ab("click", "button[aria-label='Search in channel']")
     until(() => exists(".tds-find input"), Boolean, "the find bar")
     const word = js<string>("return (document.querySelector('.tds-bubble[data-side=agent]')?.textContent ?? '').trim().split(/\\s+/).find((w) => /^[a-z]{5,}$/i.test(w)) ?? ''")
     check(word, "no word to search for")
@@ -3128,7 +3128,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   keys() {
     seeded()
-    ab("eval", "document.querySelector(\"button[aria-label='Search in chat']\").focus()")
+    ab("eval", "document.querySelector(\"button[aria-label='Search in channel']\").focus()")
     ab("press", "Space")
     until(() => exists(".tds-find input"), Boolean, "Space on a focused button opens the find bar")
     check(!js<boolean>("return document.activeElement?.closest('.ProseMirror') !== null && document.activeElement?.closest('.ProseMirror') !== undefined"), "Space did not jump focus to the composer")
@@ -3763,7 +3763,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => js<number>("const s = document.querySelector('.tds-transcript'); return Math.round(s.scrollHeight - s.scrollTop - s.clientHeight)"), (g) => g <= 140, "the long chat to open at the end")
     until(() => js<number>("return document.querySelectorAll('.tds-column .tds-bubble').length"), (n) => n >= 600, "the rest of the chat to mount in idle slices after it opens", 10000)
     check(js<number>("const s = document.querySelector('.tds-transcript'); return Math.round(s.scrollHeight - s.scrollTop - s.clientHeight)") <= 140, "mounting older messages in the background keeps the chat pinned at its end")
-    ab("click", "button[aria-label='Search in chat']")
+    ab("click", "button[aria-label='Search in channel']")
     until(() => js<number>("return document.querySelectorAll('.tds-column .tds-bubble').length"), (n) => n >= 500, "find to mount the whole chat so it can search every message")
     ab("press", "Escape")
     shot("longchat")

@@ -297,3 +297,9 @@
 /* The drag width lives on the aside only: not inherited, so a drag frame never re-styles the sidebar's children (Emil:
    never update a parent CSS variable during a drag). The inner box gets its width inline. */
 @property --sb-w { syntax: "<length>"; inherits: false; initial-value: 260px; }
+
+/* Off-screen roster rows skip style, layout and paint (and their animated icons) until they scroll near the view,
+   keeping their size so the list never jumps. */
+@layer components {
+  .tds-roster .tds-row-wrap { content-visibility: auto; contain-intrinsic-size: auto var(--tds-size-row) }
+}
