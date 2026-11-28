@@ -38,6 +38,8 @@ export const sources: readonly Source[] = [
 
 /** Off by the instant rule (2026-11-28): direct surfaces appear and leave at once. */
 const GROW = false
+/** Surfaces you only look at (peek on hover) keep their grow: nothing waits on them, so motion never delays an action. */
+const watched = (el: Element) => el.matches(".tds-peek")
 
 const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
@@ -59,7 +61,7 @@ const toward = (a: DOMRect, b: DOMRect) => {
 export function growFrom(surface: HTMLElement, trigger: Element | DOMRect, kind: Kind = "menu") {
   // The instant rule: menus, popovers, peek and panes are direct responses and appear at once (Claude). Kept as the
   // single switch so a surface that needs to grow again opts back in here.
-  if (reduce() || keyboardInitiated() || !GROW) return
+  if (reduce() || keyboardInitiated() || (!GROW && !watched(surface))) return
   const a = trigger instanceof DOMRect ? trigger : trigger.getBoundingClientRect()
   const b = surface.getBoundingClientRect()
   if (!a.width || !b.width) return
@@ -129,7 +131,7 @@ export function backdropTo(holder: string, amount: number) {
 
 /** The reverse of growFrom for a surface that already left the DOM: a frozen copy at its last box shrinks back into the trigger. */
 export function shrinkInto(copy: HTMLElement, box: DOMRect, trigger: DOMRect, display = "block", kind: Kind = "menu") {
-  if (reduce() || keyboardInitiated() || !GROW || !box.width) return
+  if (reduce() || keyboardInitiated() || (!GROW && !watched(copy)) || !box.width) return
   copy.removeAttribute("hidden")
   copy.setAttribute("data-ghost", "")
   copy.setAttribute("data-moving", "")

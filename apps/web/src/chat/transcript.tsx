@@ -55,7 +55,7 @@ const SAMPLE: readonly Item[] = [
   { kind: "text", key: "text", text: "Here is a first pass at the week, with the three things worth a look today.", streaming: false, at: null },
 ]
 
-export function Transcript(props: { state: ThreadState | undefined; sessionId: string }) {
+export function Transcript(props: { state: ThreadState | undefined; sessionId: string; kept?: boolean }) {
   let scroller!: HTMLDivElement
   let column!: HTMLDivElement
   let following = true
@@ -243,7 +243,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   )
   return (
     <>
-    <div ref={scroller} class="tds-transcript tds-scroll" data-away={away() ? "" : undefined} data-ready={ready() ? "" : undefined} onContextMenu={openLinkMenu} onScroll={onScroll}>
+    <div ref={scroller} class="tds-transcript tds-scroll" data-kept={props.kept ? "" : undefined} inert={props.kept} aria-hidden={props.kept ? "true" : undefined} data-away={away() ? "" : undefined} data-ready={ready() ? "" : undefined} onContextMenu={openLinkMenu} onScroll={onScroll}>
       <Skeleton
         fill
         id={`transcript:${props.sessionId}`}

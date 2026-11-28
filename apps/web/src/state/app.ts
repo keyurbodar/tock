@@ -263,7 +263,7 @@ export async function preload(sessionId: string) {
 /** Opens a chat: marks it read, and makes it the one chat this socket streams. */
 export async function subscribe(sessionId: string) {
   if (app.sessions.find((session) => session.id === sessionId)?.meta.unread) queueMicrotask(() => void updateThread(sessionId, { unread: false }))
-  // Never wait on IndexedDB before asking the server (it cost ~470ms per open): both start now, and the cache only
+  // Never wait on IndexedDB before asking the server (it cost about half a second per open): both start now, and the cache only
   // paints if it lands first (warm writes only into an empty thread).
   void warm(sessionId)
   try {

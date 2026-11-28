@@ -95,7 +95,7 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
   /** A reply has settled once its words have finished revealing, so the chips never come up under a sentence still being written. */
   const afterReveal = (show: () => void) => {
     cancelAnimationFrame(frame)
-    const tick = () => (document.querySelector(".tds-transcript :is(.tds-word-wait, .tds-word)") ? (frame = requestAnimationFrame(tick)) : show())
+    const tick = () => (document.querySelector(".tds-transcript:not([data-kept]) :is(.tds-word-wait, .tds-word)") ? (frame = requestAnimationFrame(tick)) : show())
     tick()
   }
   const widths = () => [...(row?.querySelectorAll<HTMLElement>(CHIPS) ?? [])].map((el) => el.getBoundingClientRect().width)

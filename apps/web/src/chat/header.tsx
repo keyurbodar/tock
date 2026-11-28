@@ -105,7 +105,7 @@ function Finder(props: { onClose: () => void }) {
   let input!: HTMLInputElement
   queueMicrotask(() => dispatchEvent(new Event("tds-transcript-all")))
   const paint = (q: string, index: number) => {
-    const root = document.querySelector(".tds-transcript .tds-column")
+    const root = document.querySelector(".tds-transcript:not([data-kept]) .tds-column")
     const all = new Highlight()
     const current = new Highlight()
     ranges = []

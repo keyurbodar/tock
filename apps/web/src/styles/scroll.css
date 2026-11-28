@@ -46,3 +46,8 @@
 @layer utilities {
   .tds-column .tds-worklog { --raise-sheen: var(--tds-raise-sheen-1); --raise-shadow: var(--tds-raise-shadow-1) }
 }
+
+/* Keep-alive (thread.tsx): a kept chat stays laid out with its scroll position but is not painted or reachable. */
+@layer components {
+  .tds-transcript[data-kept] { visibility: hidden; pointer-events: none; content-visibility: hidden }
+}

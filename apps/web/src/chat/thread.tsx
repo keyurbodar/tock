@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Icon } from "@tock/ui/icon"
 import { morphInto } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
@@ -37,6 +37,13 @@ export function Thread() {
     () => morphInto(main),
   )
   const state = () => app.threads[params.id]
+  const [kept, setKept] = createSignal<string[]>([])
+  createEffect(
+    () => params.id,
+    (id) => {
+      setKept((list) => [id, ...list.filter((other) => other !== id && app.threads[other])].slice(0, tokens.limit["threads-mounted"]))
+    },
+  )
   const session = createMemo(() => app.sessions.find((s) => s.id === params.id))
   createEffect(
     () => titleOf(session()),
@@ -81,9 +88,17 @@ export function Thread() {
     >
       <Header title={titleOf(session())} glyph={session() || (state()?.entries.length ?? 0) > 0 ? glyphFor(params.id) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />
       <Show when={state()?.phase !== "ready" || state()!.entries.length > 0 || state()!.pending.length > 0} fallback={<div class="tds-transcript grid"><Empty art="hi" /></div>}>
-        <Boundary surface="transcript">
-          <Transcript state={state()} sessionId={params.id} />
-        </Boundary>
+        {/* Keep-alive: the last few chats you opened stay mounted (hidden, inert) with their scroll position, so going
+            back to one is a visibility flip instead of rebuilding its whole history. New chats mount once. */}
+        <For each={kept()} keyed={(id) => id}>
+          {(id) => (
+            <Show when={id() === params.id || (app.threads[id()]?.entries.length ?? 0) > 0}>
+              <Boundary surface="transcript">
+                <Transcript state={app.threads[id()]} sessionId={id()} kept={id() !== params.id} />
+              </Boundary>
+            </Show>
+          )}
+        </For>
       </Show>
       <ChipCards />
       <Boundary surface="composer">

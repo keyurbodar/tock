@@ -214,7 +214,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const reserve = new ResizeObserver(([entry]) => {
     if (field && "sheet" in field.dataset) return
     const section = wrap.parentElement
-    const scroller = section?.querySelector<HTMLElement>(".tds-transcript")
+    const scroller = section?.querySelector<HTMLElement>(".tds-transcript:not([data-kept])")
     const pinned = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= tokens.size["column-bottom"]
     section?.style.setProperty("--composer-reserve", `${Math.ceil(entry!.borderBoxSize[0]!.blockSize)}px`)
     if (pinned) scroller.scrollTop = scroller.scrollHeight
@@ -255,7 +255,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     sheetDrive = drive(el, {
       preset: "glide",
       tracks: [
-        recede(() => wrap.parentElement?.querySelector(".tds-transcript")),
+        recede(() => wrap.parentElement?.querySelector(".tds-transcript:not([data-kept])")),
         { el: () => veil, at: (p) => ({ opacity: String(Math.min(1, Math.max(0, p))) }) },
         { el: () => field, at: (p) => ({ clipPath: "inset(" + below(p) + "px 0 0 0 round " + corner + ")" }) },
         { el: () => [...field.children], at: (p) => ({ translate: "0 " + ((1 - Math.min(1, Math.max(0, p))) * (span + lift)).toFixed(2) + "px" }) },
