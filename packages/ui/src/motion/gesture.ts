@@ -42,8 +42,11 @@ export function scrub(el: HTMLElement, opts: ScrubOptions) {
     const projected = p + (v * g.project) / distance
     opts.onRelease(projected > g.commit, v)
   }
+  let pointer = -1
   const down = (e: PointerEvent) => {
-    if (e.button !== 0) return
+    // One finger drives a drag: a second touch while it is held is ignored, so it can never jump the surface.
+    if (e.button !== 0 || start) return
+    pointer = e.pointerId
     el.removeEventListener("click", swallow, true)
     measure()
     follow(true)
@@ -52,7 +55,7 @@ export function scrub(el: HTMLElement, opts: ScrubOptions) {
     last = { a: along(e), t: e.timeStamp, v: 0 }
   }
   const move = (e: PointerEvent) => {
-    if (!start) return
+    if (!start || e.pointerId !== pointer) return
     const da = along(e) - start.a
     const dc = across(e) - start.c
     if (locked === undefined) {
@@ -66,7 +69,7 @@ export function scrub(el: HTMLElement, opts: ScrubOptions) {
     progress(start.p + da / distance)
   }
   const up = (e: PointerEvent) => {
-    if (!start) return
+    if (!start || e.pointerId !== pointer) return
     const was = start
     start = undefined
     follow(false)

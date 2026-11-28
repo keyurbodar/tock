@@ -19,13 +19,14 @@
 
 @layer components {
   .tds-dialog { background: var(--tds-over-fill); box-shadow: var(--tds-over-shadow) }
+  /* ⌘K is opened and closed many times a day: it appears and leaves at once, like Raycast (Emil: no animation, ever). */
   .tds-palette {
     padding: var(--tds-space-4);
     transform-origin: 50% 0%;
-    transition: opacity var(--tds-dur-backdrop-in) var(--tds-ease-out), scale var(--tds-dur-backdrop-in) var(--tds-ease-out), translate var(--tds-dur-backdrop-in) var(--tds-ease-out);
-    &[data-starting-style] { opacity: 0; scale: var(--tds-press); translate: -50% calc(var(--tds-space-6) * -1) }
-    &[data-ending-style] { opacity: 0; scale: var(--tds-press-row); translate: -50% calc(var(--tds-space-4) * -1); transition-duration: var(--tds-dur-exit-small); transition-timing-function: var(--tds-ease-out) }
+    transition: none;
   }
+  .tds-scrim.tds-palette-scrim { transition: none }
+
   .tds-move { z-index: var(--tds-z-stack); padding: var(--tds-space-4); border-radius: var(--tds-radius-palette) }
   .tds-move-item { border-radius: var(--tds-radius-menu-item) }
   @media (prefers-reduced-motion: reduce) { .tds-palette { transition: none } }

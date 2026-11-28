@@ -370,7 +370,7 @@ export function Sidebar() {
 
   return (
     <aside class="tds-sidebar" style={{ "--sb-w": `${sidebarWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
-      <div class="tds-sidebar-inner">
+      <div class="tds-sidebar-inner" style={{ width: `${sidebarWidth()}px` }}>
         <div class="tds-sbt">
           <button type="button" class="tds-ib" aria-label="Close sidebar" aria-expanded="true" data-tip="" data-tip-side="right" onClick={() => toggleSidebar(false)}>
             <Icon name="sidebar-simple" size="bar" />

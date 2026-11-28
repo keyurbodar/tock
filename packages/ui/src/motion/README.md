@@ -137,6 +137,20 @@ tile size), and never put a tween between the pointer and the layout. Labels tha
 (mask) instead of ending in an ellipsis, so they change smoothly with the width instead of jumping character by
 character.
 
+## Emil's rules, enforced (2026-11-28)
+
+- **Keyboard-initiated actions never animate.** `installKeyboardInstant()` holds `html[data-instant]` for a beat after any
+  shortcut (⌘/Ctrl/Alt, Esc, keys pressed outside a text field): transitions are off and `animate()` snaps. Typing in the
+  composer is not a shortcut. The ⌘K palette has no open or close animation at all.
+- **No ease-in.** The `curve.in` token is gone, so `var(--tds-ease-in)` fails the token lint and `curve.in` fails typecheck.
+  Enter/exit use `out` = cubic-bezier(.23,1,.32,1); on-screen moves use `std` = cubic-bezier(.77,0,.175,1).
+- **Under 300ms** for UI; sheets, drawers and toasts are the only longer ones.
+- **Nothing scales from below .9**; press is .97; no bounce outside gestures.
+- **Never write a CSS variable on a parent during a drag**: write the element's own property (the backdrop scrim's
+  opacity, the sidebar's width).
+- **One pointer drives a drag**; extra touches are ignored (`scrub`).
+- **Blur stays at or under 20px.**
+
 ## Edge fade: scroll boxes
 Every box that scrolls fades the edges its content continues past, and only those: at the top of a list there is no top fade. The `edge-fade` lint (scripts/lint/edge.ts) fails on any apps/web CSS rule that sets `overflow(-x|-y): auto|scroll` unless its selector carries `[data-edge-fade]`.
 ```tsx

@@ -1,6 +1,6 @@
 @layer components {
   .tds-composer-row { display: flex; align-items: flex-end; gap: var(--tds-space-8) }
-  .tds-field { transition: height var(--tds-dur-layout) var(--tds-ease-std), border-radius var(--tds-dur-layout) var(--tds-ease-std), background-color var(--tds-dur-hover) var(--tds-ease-out), box-shadow var(--tds-dur-hover) var(--tds-ease-out) }
+  .tds-field { transition: border-radius var(--tds-dur-layout) var(--tds-ease-std), background-color var(--tds-dur-hover) var(--tds-ease-out), box-shadow var(--tds-dur-hover) var(--tds-ease-out) }
   .tds-field-body { padding-left: var(--tds-space-18) }
   .tds-composer-wrap :focus:not(:focus-visible) { outline: none }
 

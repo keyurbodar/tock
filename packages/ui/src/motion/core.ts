@@ -1,4 +1,5 @@
 import { tokens } from "@tock/tokens"
+import { keyboardInitiated } from "./instant"
 
 const m = tokens.motion
 export const ease = m.curve
@@ -71,6 +72,7 @@ export function animate(el: Element | null | undefined, frames: Keyframe[], opts
   if (!el) return
   const { essential, ...o }: Options = typeof opts === "number" ? { duration: opts } : { ...opts }
   o.easing ??= ease.out
+  if (keyboardInitiated() && !essential) return el.animate(frames.length ? [frames.at(-1)!, frames.at(-1)!] : frames, { duration: 0, fill: o.fill ?? "auto", pseudoElement: o.pseudoElement })
   if (prefersReducedMotion() && !essential) {
     const from = frames[0]?.opacity ?? 1
     const to = frames.at(-1)?.opacity ?? 1
@@ -96,17 +98,17 @@ export const enter = {
     animate(el, [{ opacity: 0, translate: "0 10px", scale: 0.97, filter: blur(m.blur.exit) }, { opacity: 1, translate: "0 0", scale: 1, filter: clear }], { duration: dur.swap, easing: ease.out }),
   dialog: (el: Element) => animate(el, [{ opacity: 0, scale: PRESS }, { opacity: 1, scale: 1 }], dur.layout),
   attachment: (el: Element) =>
-    animate(el, [{ opacity: 0, scale: 0.8, filter: blur(m.blur.enter) }, { opacity: 1, scale: 1, filter: clear }], { ...springEasing("soft") }),
+    animate(el, [{ opacity: 0, scale: 0.95 }, { opacity: 1, scale: 1 }], { duration: dur.swap, easing: ease.out }),
   pane: (el: Element) =>
     animate(el, [{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], dur.swap),
 }
 
 export const exit = {
-  menu: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["exit-small"], easing: ease.in, fill: "forwards" }),
+  menu: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["exit-small"], easing: ease.out, fill: "forwards" }),
   toast: (el: Element, swiped = false) =>
-    animate(el, [{ opacity: 1 }, { opacity: 0, translate: swiped ? "120% 0" : "0 -6px" }], { duration: swiped ? 220 : dur.exit, easing: ease.in, fill: "forwards" }),
-  dialog: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0, scale: 0.98 }], { duration: dur.tooltip, easing: ease.in, fill: "forwards" }),
-  pane: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: ease.in, fill: "forwards" }),
+    animate(el, [{ opacity: 1 }, { opacity: 0, translate: swiped ? "120% 0" : "0 -6px" }], { duration: swiped ? 220 : dur.exit, easing: ease.out, fill: "forwards" }),
+  dialog: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0, scale: 0.98 }], { duration: dur.tooltip, easing: ease.out, fill: "forwards" }),
+  pane: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: ease.out, fill: "forwards" }),
   /** Follow-ups (Keyur's rec-b): the row just fades, in about four frames, as the picked prompt lands in the composer. */
   followup: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["followup-leave"], easing: ease.out, fill: "forwards" }),
 }
@@ -158,7 +160,7 @@ export const dock = {
   },
   out: (el: HTMLElement) => {
     el.style.overflow = "hidden"
-    return animate(el, [{ height: `${el.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: dur["exit-small"], easing: ease.in, fill: "forwards", essential: true })
+    return animate(el, [{ height: `${el.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: dur["exit-small"], easing: ease.out, fill: "forwards", essential: true })
   },
 }
 

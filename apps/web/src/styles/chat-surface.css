@@ -25,7 +25,7 @@
   }
   .tds-header-status[data-on] { padding-left: var(--tds-space-4) }
   .tds-header-orb {
-    display: grid; place-items: center; flex: none; width: 0; height: var(--tds-size-orb-header); opacity: 0; scale: .6;
+    display: grid; place-items: center; flex: none; width: 0; height: var(--tds-size-orb-header); opacity: 0; scale: .9;
     transition: opacity var(--tds-dur-mid) var(--tds-ease-duet), scale var(--tds-dur-mid) var(--tds-ease-duet);
   }
   .tds-header-status[data-on] .tds-header-orb { width: var(--tds-size-orb-header); opacity: 1; scale: 1 }

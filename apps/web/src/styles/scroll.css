@@ -1,6 +1,6 @@
 @layer components {
   .tds-transcript { overflow-anchor: auto }
-  .tds-worklog { transition: height var(--tds-dur-spring) var(--tds-ease-out) }
+  .tds-worklog { transition: height var(--tds-dur-panel) var(--tds-ease-out) }
   .tds-ws-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--tds-dur-layout) var(--tds-ease-std) }
   .tds-ws-fold[data-open] { grid-template-rows: 1fr; transition: grid-template-rows var(--tds-dur-spring) var(--tds-ease-out) }
   .tds-ws-clip { min-height: 0; overflow: hidden; display: flow-root }

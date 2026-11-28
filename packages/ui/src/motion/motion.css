@@ -53,12 +53,12 @@
     background: var(--tds-backdrop-scrim); opacity: 0; transition: opacity var(--tds-dur-panel) var(--tds-ease-out);
   }
   :root[data-backdrop] .tds-backdrop-scrim { opacity: 1 }
-  :root[data-backdrop-p]:not([data-backdrop]) .tds-backdrop-scrim { transition: none; opacity: var(--backdrop-p) }
+  :root[data-backdrop-p]:not([data-backdrop]) .tds-backdrop-scrim { transition: none }
   /* Recede (sheets on a progress, e.g. the notification centre): the app scales back a touch behind the open surface; popovers only get the scrim. Transform only, on a layer promoted just for the
      open, so the compositor moves it without repainting; the dim comes from the scrim, never a filter. */
   [data-backdrop-layer] { transform-origin: 50% 50%; transition: scale var(--tds-dur-panel) var(--tds-ease-sheet) }
   :root[data-backdrop-p] [data-backdrop-layer] { will-change: transform }
-  :root[data-backdrop-p]:not([data-backdrop]) [data-backdrop-layer] { transition: none; scale: calc(1 - (1 - var(--tds-backdrop-scale)) * var(--backdrop-p)) }
+  :root[data-backdrop-p]:not([data-backdrop]) [data-backdrop-layer] { transition: none }
   @media (prefers-reduced-motion: reduce) { [data-backdrop-layer] { scale: none !important } }
 }
 
@@ -101,3 +101,6 @@
 /* Live resize (resize.ts): while a pane edge or the window is dragged, every transition and animation stops so layout
    follows the pointer 1:1. Anything that tweens on a size change would otherwise restart each frame and judder. */
 html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[data-resizing] *::after { transition: none !important }
+
+/* Keyboard-initiated (instant.ts): right after a shortcut key nothing transitions, so what it opens or closes snaps. */
+html[data-instant], html[data-instant] *, html[data-instant] *::before, html[data-instant] *::after { transition: none !important }

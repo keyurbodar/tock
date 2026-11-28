@@ -62,7 +62,7 @@ function land(circle: HTMLElement, id: string) {
     animate(ghost, [{ transform: "none" }, { transform: `translate(${dx}px, ${dy}px)` }], { duration: ms["pin-flight"], easing: tokens.motion.curve.sheet, fill: "forwards" }).onfinish = () => {
       ghost.remove()
       circle.style.opacity = ""
-      animate(circle, [{ scale: ".8" }, { scale: "1.08" }, { scale: "1" }], { duration: ms["pin-bounce"], easing: tokens.motion.curve.out })
+      animate(circle, [{ scale: ".95", opacity: 0 }, { scale: "1", opacity: 1 }], { duration: ms.swap, easing: tokens.motion.curve.out })
     }
   })
 }
@@ -100,7 +100,7 @@ export function Pins(props: { show: boolean }) {
   const navigate = useNavigate()
   const params = useParams<{ id?: string }>()
   const out = (session: Session, el: HTMLElement) => {
-    animate(el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.6)" }], { duration: ms.exit, easing: tokens.motion.curve.in, fill: "forwards" }).onfinish = () => unpin(session)
+    animate(el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.95)" }], { duration: ms.exit, easing: tokens.motion.curve.out, fill: "forwards" }).onfinish = () => unpin(session)
   }
   return (
     <>

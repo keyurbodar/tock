@@ -109,13 +109,16 @@ export function backdropTo(holder: string, amount: number) {
   scrim()
   const root = document.documentElement
   const deepest = Math.max(0, ...amounts.values())
+  // The scrim's own opacity is written, never a variable on :root: a root variable re-styles the whole document on
+  // every frame of a sheet scrub (Emil: never update a parent CSS variable during a drag).
+  const scrimEl = document.querySelector<HTMLElement>(".tds-backdrop-scrim")
   if (deepest <= 0.001) {
     delete root.dataset.backdropP
-    root.style.removeProperty("--backdrop-p")
+    scrimEl?.style.removeProperty("opacity")
     return
   }
   root.dataset.backdropP = ""
-  root.style.setProperty("--backdrop-p", deepest.toFixed(4))
+  if (scrimEl) scrimEl.style.opacity = deepest.toFixed(4)
 }
 
 /** The reverse of growFrom for a surface that already left the DOM: a frozen copy at its last box shrinks back into the trigger. */
@@ -140,7 +143,7 @@ export function shrinkInto(copy: HTMLElement, box: DOMRect, trigger: DOMRect, di
           { opacity: 1, offset: 0.4 },
           { transform: trigger.width ? toward(trigger, box) : "scale(" + m.enter.popover.scale + ")", opacity: 0, filter: "blur(" + m.blur.enter + ")" },
         ]
-  copy.animate(frames, { duration: m.exit[kind], easing: m.curve.in, fill: "forwards" }).onfinish = () => copy.remove()
+  copy.animate(frames, { duration: m.exit[kind], easing: m.curve.out, fill: "forwards" }).onfinish = () => copy.remove()
 }
 
 export function installGrow(root: Document = document) {

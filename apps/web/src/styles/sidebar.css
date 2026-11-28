@@ -29,7 +29,7 @@
   }
   .tds-sidebar[data-collapsed] { width: 0; opacity: 0 }
   /* the contents keep their width while the sidebar narrows, so nothing inside reflows mid-slide */
-  .tds-sidebar-inner { position: relative; display: flex; flex-direction: column; width: var(--sb-w, var(--tds-size-sidebar)); height: 100%; contain: layout paint }
+  .tds-sidebar-inner { position: relative; display: flex; flex-direction: column; height: 100%; contain: layout paint }
 
   .tds-ib {
     position: relative; display: grid; place-items: center; flex: none; width: var(--tds-size-icon-button); height: var(--tds-size-icon-button);
@@ -293,3 +293,7 @@
   [data-narrow] .tds-sidebar-inner { width: 100% }
   [data-narrow] .tds-sidebar .tds-sbt > .tds-ib:first-child { visibility: hidden }
 }
+
+/* The drag width lives on the aside only: not inherited, so a drag frame never re-styles the sidebar's children (Emil:
+   never update a parent CSS variable during a drag). The inner box gets its width inline. */
+@property --sb-w { syntax: "<length>"; inherits: false; initial-value: 260px; }
