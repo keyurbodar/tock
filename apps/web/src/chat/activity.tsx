@@ -318,7 +318,14 @@ export function WorkLog(props: { work: Work | undefined; anchor: HTMLElement | u
     const pick = want > 0 && want <= below ? "down" : above > below ? "up" : "down"
     if (want > 0) side ??= pick
     const up = (side ?? pick) === "up"
-    const room = Math.min(...mine.filter((r) => r.bottom > box.top && r.top < box.bottom && r.left > at.left).map((r) => r.left - at.left - tokens.size["worklog-anchor"]), tokens.size["worklog-pane"])
+    // The pane spans the column so nothing half-shows beneath it; it only stops short of your own bubbles that sit beside
+    // it vertically, so it never covers what you wrote.
+    const column = props.anchor.closest(".tds-column")?.getBoundingClientRect()
+    const span = column ? column.right - at.left : tokens.size["worklog-pane"]
+    const reach = Math.max(want, untrack(limit) || 0)
+    const top = up ? at.top - tokens.size["worklog-anchor"] - reach : at.bottom
+    const bottom = up ? at.top : at.bottom + tokens.size["worklog-anchor"] + reach
+    const room = Math.min(...mine.filter((r) => r.bottom > top && r.top < bottom && r.left > at.left).map((r) => r.left - at.left - tokens.size["worklog-anchor"]), span)
     const edge = up ? box.bottom - at.top + tokens.size["worklog-anchor"] : at.bottom - box.top + tokens.size["worklog-anchor"]
     if (base === undefined || want <= 0) base = edge
     const shift = up ? base - edge : edge - base

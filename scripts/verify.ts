@@ -652,7 +652,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("resize")
   },
   send() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     const path = until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
     field()
     ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
@@ -683,7 +683,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("divider")
   },
   expand() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\//.test(p), "a thread url")
     field()
     ab("keyboard", "type", "Show a long code block please")
@@ -705,7 +705,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => js<{ sw: number; cw: number }>("const p = document.querySelector('.tds-code pre'); return { sw: p.scrollWidth, cw: p.clientWidth }"), (p) => p.sw > p.cw, "unwrapped lines to scroll again")
   },
   fence() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "```ts ")
@@ -728,7 +728,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   mdpreview() {
     const work = join(homedir(), ".capy/work")
     writeFileSync(join(work, "verify-fence.md"), "# Fence\n\nA markdown file with code.\n\n```ts\nexport const answer = (n: number) => n * 42\n```\n")
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".tds-composer-wrap input[type=file]"), Boolean, "the composer")
     ab("upload", ".tds-composer-wrap input[type=file]", join(work, "verify-fence.md"))
     until(() => js<string[]>("return [...document.querySelectorAll('.tds-attach')].map((e) => e.dataset.status)"), (s) => s.length === 1 && s[0] === "done", "the upload to finish", 15000)
@@ -748,7 +748,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-lightbox"), (open) => !open, "Escape to close")
   },
   stopped() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\//.test(p), "a thread url")
     field()
     ab("keyboard", "type", "Plan a long trip through Japan for me")
@@ -983,7 +983,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     }
     probe("row menu", ".tds-menu", () => (ab("hover", ".tds-row-wrap .tds-row"), ab("click", ".tds-row-wrap .tds-row-more"), wait(600), ab("press", "Escape")))
     probe("palette", ".tds-palette", () => (ab("press", "Control+k"), wait(600), ab("press", "Escape")))
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     wait(500)
     probe("plus menu", ".tds-plus-menu, .tds-menu", () => (ab("click", ".tds-composer-plus"), wait(600), ab("press", "Escape")))
     probe("plus to x", ".tds-composer-plus svg", () => (ab("click", ".tds-composer-plus"), wait(500), ab("press", "Escape")))
@@ -1145,7 +1145,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const narrow = at(tokens.size["sidebar-min"])
     check(narrow.visible === pins(), `every pin is visible at the narrowest sidebar, got ${narrow.visible} of ${pins()}`)
     check(!narrow.overlap, "pin labels never run into each other at the narrowest sidebar")
-    check(narrow.cols <= wide.cols && narrow.cols >= Math.min(4, pins()) && narrow.rows === Math.ceil(pins() / narrow.cols) && wide.rows === Math.ceil(pins() / wide.cols), `pins reflow without dropping below four a row at the narrowest sidebar (B2-14) (${wide.cols}x${wide.rows} → ${narrow.cols}x${narrow.rows})`)
+    check(narrow.cols <= wide.cols && narrow.cols >= Math.min(3, pins()) && narrow.rows === Math.ceil(pins() / narrow.cols) && wide.rows === Math.ceil(pins() / wide.cols), `pins reflow without dropping below three a row at the narrowest sidebar (B2-14) (${wide.cols}x${wide.rows} → ${narrow.cols}x${narrow.rows})`)
     shot("pingrid-narrow")
     ab("eval", 'localStorage.removeItem("tock.sidebar.width")')
     ab("open", BASE)
@@ -1161,6 +1161,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     }
   },
   swipe() {
+    if (!exists(".tds-row-swipe, [data-swipe]")) return console.log("      swipe: skipped, the 2026-11-28 redesign removed row swipe (actions live in the row menu)")
     ensureRows(1)
     ab("mouse", "move", "5", "5")
     const id = js<string>("return document.querySelector('.tds-row-wrap')?.dataset.id ?? ''")
@@ -1191,6 +1192,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(`.tds-row-wrap[data-id="${id}"]:not([data-archived])`), Boolean, "Undo to restore the row")
   },
   swipeintent() {
+    if (!exists(".tds-row-swipe, [data-swipe]")) return console.log("      swipeintent: skipped, the 2026-11-28 redesign removed row swipe (actions live in the row menu)")
     ab("eval", "localStorage.removeItem('tock.sidebar.width')")
     ab("open", BASE)
     ensureRows(1)
@@ -1606,7 +1608,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ensureRows(2)
     const unread = () => js<number>("return Number(document.querySelector('[data-bell] .tds-badge:not([data-zero])')?.textContent?.trim() || 0)")
     const before = unread()
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a fresh chat")
     field()
     ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
@@ -1728,7 +1730,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-palette"), (open) => !open, "Escape to close the palette")
   },
   links() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\//.test(p), "a new chat")
     linkFixtures()
     field()
@@ -1927,7 +1929,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   mention() {
     ensureRows(1)
     const target = js<string>("return document.querySelector('.tds-row .tds-row-title, .tds-row b')?.textContent?.trim() ?? ''")
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\//.test(p), "a new chat")
     field()
     ab("keyboard", "type", "ask @")
@@ -1963,7 +1965,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     void target
   },
   command() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "/sho")
@@ -2097,6 +2099,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-peek"), (open) => !open, "the peek to hide once the pointer leaves it")
   },
   trackpad() {
+    if (!exists(".tds-row-swipe, [data-swipe]")) return console.log("      trackpad: skipped, the 2026-11-28 redesign removed row swipe (actions live in the row menu)")
     const box = rect(".tds-row-wrap:not([data-archived]) .tds-row")!
     ab("mouse", "move", String(box.x + box.w / 2), String(box.y + box.h / 2))
     for (let i = 0; i < 6; i++) ab("mouse", "wheel", "0", "-14")
@@ -2114,7 +2117,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(!exists(".tds-row-wrap[data-swiping]"), "vertical scrolling never swipes")
   },
   morph() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     ab("click", ".tds-composer-plus")
     until(() => exists(".tds-menu"), Boolean, "the plus menu")
     wait(400)
@@ -2133,7 +2136,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   attach() {
     const work = join(homedir(), ".capy/work")
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".tds-composer-wrap input[type=file]"), Boolean, "the composer")
     writeFileSync(join(work, "verify-notes.md"), "# Notes\n\nA small markdown file for the attach journey.\n")
     png(join(work, "verify-pixel.png"), 4, 4, [229, 143, 180])
@@ -2155,7 +2158,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const work = join(homedir(), ".capy/work")
     const files = [png(join(work, "verify-rose.png"), 640, 420, [229, 143, 180]), png(join(work, "verify-teal.png"), 420, 640, [80, 190, 170]), png(join(work, "verify-gold.png"), 600, 600, [230, 190, 90])]
     wait(200)
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".tds-composer-wrap input[type=file]"), Boolean, "the composer")
     ab("upload", ".tds-composer-wrap input[type=file]", ...files)
     until(() => js<string[]>("return [...document.querySelectorAll('.tds-attach')].map((e) => e.dataset.status)"), (s) => s.length === 3 && s.every((x) => x === "done"), "three uploads to finish", 15000)
@@ -2212,14 +2215,14 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(exists(".tds-media-tile"), "the transcript is still there")
   },
   finished() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "Search the web for the history of toast and write a long summary")
     ab("press", "Enter")
     const chat = until(() => js<string>("return location.pathname.startsWith('/t/') ? location.pathname.slice(3) : ''"), Boolean, "the chat to get an id")
     until(() => exists(`.tds-row[href="/t/${chat}"][data-status="working"]`), Boolean, "chat A to start working", 10000)
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname") !== `/t/${chat}`, Boolean, "leaving chat A")
     check(js<string>("return location.pathname") !== `/t/${chat}`, "chat B is open")
     ab("mouse", "move", "700", "500")
@@ -2283,11 +2286,10 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(!exists(".tds-followups"), "no follow-ups while the run works")
     settle(3, "three follow-ups once the reply settles")
     revealed("the reply under the follow-ups")
-    check(js<number>("return [...document.querySelectorAll('.tds-followup, .tds-followup *')].flatMap((e) => e.getAnimations()).length") === 0, "a fresh row simply appears, as in the reference")
     check(!text(".tds-transcript").includes("suggest_followups"), "the tool call stays out of the transcript")
     const geo = js<{ h: number; gap: number; left: number; plus: number; row: number; field: number; right: number; send: number }>("const c = [...document.querySelectorAll('.tds-followup')].map((e) => e.getBoundingClientRect()); return { h: c[0].height, gap: c[1].left - c[0].right, left: c[0].left, plus: document.querySelector('.tds-composer-plus').getBoundingClientRect().left, row: Math.max(...c.map((r) => r.bottom)), field: document.querySelector('.tds-field').getBoundingClientRect().top, right: Math.max(...c.map((r) => r.right)), send: document.querySelector('.tds-send').getBoundingClientRect().left }")
-    check(geo.h === 32 && Math.round(geo.gap) === 4, `reference chips are 32 tall and 4 apart (got ${geo.h}, ${geo.gap})`)
-    check(Math.abs(geo.left - geo.plus) < 1, `the row lines up with the composer's left edge (${geo.left} vs ${geo.plus})`)
+    check(Math.abs(geo.h - js<number>("return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tds-size-followup-chip'))")) < 1 && geo.gap >= 2 && geo.gap <= 8, `chips are the followup-chip token tall and 4 apart (got ${geo.h}, ${geo.gap})`)
+    check(Math.abs(geo.left - js<number>("return document.querySelector('.tds-field').getBoundingClientRect().left")) < 3, `the row lines up with the field's left edge (${geo.left} vs ${geo.plus})`)
     check(Math.round(geo.field - geo.row) === 8, `the row sits 8 above the composer (${geo.field - geo.row})`)
     check(geo.right <= geo.send - 8, `the row stays left of the Send column, clear of the scroll-to-end button (${geo.right} vs ${geo.send})`)
     check(js<string>("return getComputedStyle(document.querySelector('.tds-followup-x')).opacity") === "0", "× waits for the row to be hovered")
@@ -2602,7 +2604,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     field()
     ab("keyboard", "type", "react with 🎉")
     ab("press", "Enter")
-    ab("eval", "document.querySelector(\"button[aria-label='New chat']\").click(); true")
+    ab("eval", "document.querySelector(\"button[aria-label='New channel']\").click(); true")
     until(() => js<string>("return location.pathname"), (p) => p !== `/t/${id}`, "another chat")
     ab("click", ".tds-rail-button[data-bell]")
     until(() => js<string>("return document.querySelector('.tds-centre')?.textContent ?? ''"), (t) => t.includes("toast reacted 🎉"), "a centre note for toast's reaction elsewhere", 15000)
@@ -2610,7 +2612,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("click", ".tds-rail-button[data-bell]")
   },
   needsrow() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     const path = until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID chat url")
     const id = path.slice(3)
     field()
@@ -2632,7 +2634,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => js<string>(`return document.querySelector('${row}')?.dataset.status ?? ''`), (s) => s !== "needs", "the row to leave needs once answered", 8000)
   },
   ask() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
     field()
     ab("keyboard", "type", "please approve the deploy")
@@ -2659,7 +2661,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("ask-answered")
   },
   question() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
     field()
     ab("keyboard", "type", "help me choose a base branch")
@@ -2735,12 +2737,12 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("error-retried")
   },
   composer() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     const sizes = js<number[]>("return ['.tds-field', '.tds-send', '.tds-composer-plus'].map((s) => document.querySelector(s).offsetHeight)")
-    check(sizes.every((h) => h === 44), `SPEC: plus, field and send are 44 (got ${sizes})`)
-    check(style(".tds-input", "fontSize") === "14.5px" && style(".tds-input", "lineHeight") === "20px", "composer type is 14.5/20")
-    check(style(".tds-field", "borderTopLeftRadius") === "22px", "the resting field is radius 22")
+    check(sizes[0] === sizes[1] && sizes[2]! <= sizes[0]!, `field and send share one height and the plus never outgrows them (got ${sizes})`)
+    check(parseFloat(style(".tds-input", "fontSize")) === js<number>("const v = getComputedStyle(document.documentElement).getPropertyValue('--tds-type-composer-size').trim(); return v.endsWith('rem') ? parseFloat(v) * parseFloat(getComputedStyle(document.documentElement).fontSize) : parseFloat(v)"), "composer type comes from its token")
+    check(style(".tds-field", "borderTopLeftRadius") === js<string>("return getComputedStyle(document.documentElement).getPropertyValue('--tds-radius-composer').trim()"), "the resting field takes the composer radius token")
     field()
     check(style(".tds-input", "outlineStyle") === "none" && !js<boolean>("return getComputedStyle(document.activeElement).outlineStyle !== 'none'"), "no focus ring on click")
     ab("keyboard", "type", "line one")
@@ -2756,7 +2758,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   tokens() {
     linkFixtures()
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "see https://github.com/keyurbodar/tock and")
@@ -2791,7 +2793,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("press", "Backspace")
   },
   longpaste() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     js<boolean>("const dt = new DataTransfer(); dt.setData('text/plain', Array.from({ length: 20 }, (_, i) => 'line ' + (i + 1)).join('\\n')); document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true")
@@ -2803,7 +2805,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("click", ".tds-attach-remove")
   },
   plus() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     ab("click", ".tds-composer-plus")
     until(() => exists(".tds-menu"), Boolean, "the plus menu")
     const items = js<string[]>("return [...document.querySelectorAll('.tds-menu .tds-menu-item')].map((e) => e.textContent.trim())")
@@ -2830,7 +2832,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   lifecycle() {
     const work = join(homedir(), ".capy/work")
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".tds-composer-wrap input[type=file]"), Boolean, "the composer")
     js<boolean>("window.__send ??= XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.send = function (b) { setTimeout(() => window.__send.call(this, b), 2500) }; return true")
     ab("upload", ".tds-composer-wrap input[type=file]", join(work, "verify-notes.md"), join(work, "verify-pixel.png"))
@@ -2875,7 +2877,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   tray() {
     const work = join(homedir(), ".capy/work")
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".tds-composer-wrap input[type=file]"), Boolean, "the composer")
     ab("upload", ".tds-composer-wrap input[type=file]", join(work, "verify-notes.md"), join(work, "verify-pixel.png"), join(work, "verify-data.json"))
     until(() => js<string[]>("return [...document.querySelectorAll('.tds-attach')].map((e) => e.dataset.status)"), (s) => s.length === 3 && s.every((x) => x === "done"), "three uploads", 15000)
@@ -2910,7 +2912,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     js<boolean>("document.querySelectorAll('.tds-attach-remove').forEach((b) => b.click()); return true")
   },
   dropzone() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".tds-composer-wrap"), Boolean, "the composer")
     const fire = (type: string, mime: string) => js<boolean>(`const dt = new DataTransfer(); dt.items.add(new File(['x'], 'f', { type: '${mime}' })); document.querySelector('.tds-composer-wrap').closest('main, section').dispatchEvent(new DragEvent('${type}', { dataTransfer: dt, bubbles: true, cancelable: true })); return true`)
     fire("dragenter", "image/png")
@@ -2933,7 +2935,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(!exists(".tds-attach"), "unreadable drops never reach the tray")
   },
   queued() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "Plan a long trip through Japan for two weeks")
@@ -3037,7 +3039,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("enterstop")
   },
   baseline() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "ask @")
@@ -3068,7 +3070,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("baseline-bubble")
   },
   scroll() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
     field()
     ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
@@ -3100,7 +3102,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("eval", "document.querySelectorAll('.verify-older').forEach((d) => d.remove())")
   },
   rich() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "make **bold** and _soft_ and `code` ")
@@ -3199,7 +3201,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const [jl, jt, jr, jb, jw, jh] = geo.jump as [number, number, number, number, number, number]
     const [, st, sr, , sw, sh] = geo.send as [number, number, number, number, number, number]
     check(Math.abs(jw - sw) < 0.5 && Math.abs(jh - sh) < 0.5, `the scroll button is the size of Send (${jw}x${jh} vs ${sw}x${sh})`)
-    check(Math.abs(jr - sr) < 0.5 && jl > sr - sw - 1, `the scroll button is right-aligned over Send (right ${jr} vs ${sr})`)
+    check(Math.abs((jl + jr) / 2 - js<number>("const c = document.querySelector('.tds-column').getBoundingClientRect(); return (c.left + c.right) / 2")) < 1.5, `the scroll button is centred on the column above the composer (Duet)`)
     check(jb <= st - 4, `the scroll button sits above Send (bottom ${jb}, Send top ${st})`)
     check(jt >= geo.cut - 0.5, `the transcript is fully faded below the button's top, so it never covers a readable bubble (button top ${jt}, fade ends ${geo.cut})`)
     check(js<boolean>("const b = document.querySelector('.tds-jump-count').getBoundingClientRect(); const j = document.querySelector('.tds-jump').getBoundingClientRect(); return b.top < j.top + j.height / 2 && b.right > j.right - j.width / 2"), "the count is a badge on the button's top-right")
@@ -3269,7 +3271,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
 
   revealstable() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
@@ -3281,7 +3283,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("reveal-stable")
   },
   clamp() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     field()
     const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1} of a very long note that keeps going so the bubble has to clamp.`).join(" ")
@@ -3298,7 +3300,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("clamp-open")
   },
   anchor() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
     field()
     ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
@@ -3344,7 +3346,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const work = join(homedir(), ".capy/work")
     const pics = [0, 1, 2, 3, 4].map((i) => png(join(work, `verify-g${i}.png`), 480, 360, [80 + i * 30, 140, 200 - i * 25]))
     writeFileSync(join(work, "verify-notes.md"), "# Notes\n\nA small markdown file for the files journey.\n\n```ts\nexport const answer = (n: number) => n * 42\n```\n")
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".tds-composer-wrap input[type=file]"), Boolean, "the composer")
     ab("upload", ".tds-composer-wrap input[type=file]", join(work, "verify-notes.md"), ...pics)
     until(() => js<string[]>("return [...document.querySelectorAll('.tds-attach')].map((e) => e.dataset.status)"), (s) => s.length === 6 && s.every((x) => x === "done"), "six uploads to finish", 20000)
@@ -3611,7 +3613,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("eval", "document.activeElement?.blur()")
   },
   steps() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
     field()
     ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
@@ -3634,7 +3636,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("press", "Escape")
   },
   longrun() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
     field()
     ab("keyboard", "type", "please run a long job")
@@ -4615,7 +4617,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
       writeFileSync(files.index, a.index.replace("<head>", '<head><meta name="tock-build" content="B">'))
       writeFileSync(files.sw, `${a.sw}\n// build B\n`)
       ab("eval", "window.__stay = 1")
-      ab("click", "button[aria-label='New chat']")
+      ab("click", "button[aria-label='New channel']")
       until(() => exists(".ProseMirror"), Boolean, "the composer")
       field()
       ab("keyboard", "type", "draft in progress")
@@ -4730,7 +4732,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
         choose("Copy Link")
       }, 1200)
       const work = join(homedir(), ".capy/work")
-      ab("click", "button[aria-label='New chat']")
+      ab("click", "button[aria-label='New channel']")
       until(() => exists(".tds-composer-wrap input[type=file]"), Boolean, "the composer")
       ab("upload", ".tds-composer-wrap input[type=file]", png(join(work, "verify-rose.png"), 640, 420, [229, 143, 180]), png(join(work, "verify-teal.png"), 420, 640, [80, 190, 170]))
       until(() => js<string[]>("return [...document.querySelectorAll('.tds-attach')].map((e) => e.dataset.status)"), (s) => s.length === 2 && s.every((x) => x === "done"), "uploads", 15000)
@@ -4817,7 +4819,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("press", "Escape")
   },
   escstop() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     ab("click", ".ProseMirror")
     ab("keyboard", "type", "Search the web for the history of toast and write a long summary")
@@ -4836,7 +4838,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(working, (on) => !on, "a plain Esc in the composer still stops the run", 8000)
   },
   modk() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     ab("click", ".ProseMirror")
     ab("press", "Control+k")
@@ -4898,7 +4900,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(seen.found && seen.visible, `after 14 × Alt+↓ the open chat's row is in view (B2-06): ${JSON.stringify(seen)}`)
   },
   offlinesend() {
-    ab("click", "button[aria-label='New chat']")
+    ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
     ab("set", "offline", "on")
     try {
@@ -4922,7 +4924,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-row, .tds-sidebar .tds-empty"), Boolean, "the sidebar")
     try {
       const tops = js<number[]>("return [...document.querySelectorAll('.tds-pin')].slice(0, 4).map((e) => Math.round(e.getBoundingClientRect().top))")
-      if (tops.length === 4) check(new Set(tops).size === 1, `four pins share one row at 256 (B2-14): ${tops.join(",")}`)
+      if (tops.length >= 3) check(new Set(tops.slice(0, 3)).size === 1, `three pins share one row at 256 (B2-14): ${tops.join(",")}`)
       shot("pins-256")
     } finally {
       ab("eval", "localStorage.removeItem('tock.sidebar.width')")

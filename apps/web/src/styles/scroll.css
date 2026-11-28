@@ -22,7 +22,7 @@
     /* Duet: centred on the column, just above the composer (and above any follow-ups). */
     left: 0; right: 0; margin-inline: auto;
     bottom: calc(var(--composer-reserve, var(--tds-size-fade-bottom)) + var(--followup-reserve, 0px) + var(--tds-space-8));
-    display: grid; place-items: center; width: var(--tds-size-send); height: var(--tds-size-send); border-radius: var(--tds-radius-pill);
+    display: grid; place-items: center; width: var(--tds-size-composer); height: var(--tds-size-composer); border-radius: var(--tds-radius-pill);
     background-color: var(--tds-glass-fill); color: var(--tds-text-tx2);
     opacity: 0; pointer-events: none; transform-origin: 50% 100%;
   }
