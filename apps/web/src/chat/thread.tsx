@@ -38,10 +38,23 @@ export function Thread() {
   )
   const state = () => app.threads[params.id]
   const [kept, setKept] = createSignal<string[]>([])
+  let recent: string[] = []
   createEffect(
     () => params.id,
     (id) => {
-      setKept((list) => [id, ...list.filter((other) => other !== id && app.threads[other])].slice(0, tokens.limit["threads-mounted"]))
+      // Stable order: a kept chat's DOM never moves (moving a whole transcript re-lays it out). Recency lives apart and
+      // only decides which chat leaves when a new one needs a slot.
+      recent = [id, ...recent.filter((other) => other !== id)]
+      setKept((list) => {
+        const live = list.filter((other) => app.threads[other] || other === id)
+        if (live.includes(id)) return live
+        const next = [...live, id]
+        while (next.length > tokens.limit["threads-mounted"]) {
+          const drop = [...next].sort((a, b) => recent.indexOf(b) - recent.indexOf(a))[0]!
+          next.splice(next.indexOf(drop), 1)
+        }
+        return next
+      })
     },
   )
   const session = createMemo(() => app.sessions.find((s) => s.id === params.id))
