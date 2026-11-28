@@ -246,7 +246,8 @@ async function warm(sessionId: string) {
  */
 export async function preload(sessionId: string) {
   const known = app.threads[sessionId]?.phase === "ready"
-  await warm(sessionId)
+  // The local cache and the server are asked at once: the cache only fills the view if the server hasn't yet.
+  void warm(sessionId)
   if (known) return
   try {
     const entries = await socket.request<readonly EntryRecord[]>("session.messages", { sessionId })
@@ -262,7 +263,9 @@ export async function preload(sessionId: string) {
 /** Opens a chat: marks it read, and makes it the one chat this socket streams. */
 export async function subscribe(sessionId: string) {
   if (app.sessions.find((session) => session.id === sessionId)?.meta.unread) queueMicrotask(() => void updateThread(sessionId, { unread: false }))
-  await warm(sessionId)
+  // Never wait on IndexedDB before asking the server (it cost ~470ms per open): both start now, and the cache only
+  // paints if it lands first (warm writes only into an empty thread).
+  void warm(sessionId)
   try {
     const result = await socket.request<{ messages: readonly EntryRecord[]; thinking?: Record<string, number>; queued?: QueuedSend[]; reactions?: ReactionsByRef; comments?: CommentsByRef }>("chat.subscribe", { sessionId })
     loadReactions(sessionId, result.reactions, result.comments)
