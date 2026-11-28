@@ -81,20 +81,22 @@
 
   /* The material layer. Every floating surface takes exactly one of these; lint-tokens rejects backdrop-filter anywhere else
      and any overlay content element without one. Components may override fill and shadow, never the blur. */
-  .tds-over, .tds-glass, .tds-veil-glass, .tds-backdrop { -webkit-backdrop-filter: var(--material); backdrop-filter: var(--material) }
-  .tds-over { --material: blur(var(--tds-over-blur)) saturate(var(--tds-over-saturate)); background: var(--tds-over-fill); box-shadow: var(--tds-over-shadow) }
+  /* Live blur is reserved for small glass pills. Full-screen layers (palette, dialog and sheet backdrops, the stack veil,
+     the drop target) and opaque panels use a fake blur: a deep tinted dim with no backdrop-filter. A full-viewport
+     backdrop-filter is re-sampled by the GPU on open and on every frame behind it, which is what made ⌘K feel slow;
+     an opaque panel (.tds-over is 97% fill) never showed its blur anyway. */
+  .tds-glass { -webkit-backdrop-filter: var(--material); backdrop-filter: var(--material) }
+  .tds-over { background: var(--tds-over-fill); box-shadow: var(--tds-over-shadow) }
   .tds-glass { --material: blur(var(--tds-pill-blur)) saturate(var(--tds-pill-saturate)) }
-  .tds-veil-glass { --material: blur(var(--tds-veil-blur)) saturate(var(--tds-veil-saturate)) }
+  .tds-veil-glass { background-color: var(--tds-duet-fake-blur) }
   /* Backdrop: the blurred scrim behind modal surfaces (palette, dialogs, drawers, sheets, lightbox). The blur is static; only the layer's opacity animates. */
   /* Written out rather than through --material: Safari has dropped a prefixed backdrop-filter that resolves through a
      custom property holding a whole filter list, which left the palette and the drop shell as a flat dim. */
-  .tds-backdrop {
-    --material: blur(var(--tds-backdrop-blur)) saturate(var(--tds-backdrop-saturate)); background: var(--tds-backdrop-scrim);
-    -webkit-backdrop-filter: blur(var(--tds-backdrop-blur)) saturate(var(--tds-backdrop-saturate)); backdrop-filter: blur(var(--tds-backdrop-blur)) saturate(var(--tds-backdrop-saturate));
-  }
+  .tds-backdrop { background: var(--tds-duet-fake-blur) }
+
   /* Static blur: a glass surface in flight (grow, drive, drag) drops the live blur and takes it back at rest, so the
      backdrop is sampled once instead of every frame. The fill alone carries the surface while it moves. */
-  :is(.tds-over, .tds-glass, .tds-veil-glass)[data-moving] { -webkit-backdrop-filter: none; backdrop-filter: none }
+  .tds-glass[data-moving] { -webkit-backdrop-filter: none; backdrop-filter: none }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .tds-over { background: var(--tds-surface-main) } }
 
   .tds-dialog {

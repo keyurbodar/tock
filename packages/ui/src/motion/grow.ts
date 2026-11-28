@@ -1,3 +1,4 @@
+import { keyboardInitiated } from "./instant"
 import { tokens } from "@tock/tokens"
 import { afterLayout } from "./core"
 
@@ -27,7 +28,7 @@ const opener = (surface: HTMLElement) =>
 export const sources: readonly Source[] = [
   { surface: ".tds-plus-menu", trigger: () => document.querySelector(".tds-composer-plus") },
   { surface: ".tds-menu", trigger: opener },
-  { surface: ".tds-palette", trigger: () => document.querySelector(".tds-search"), ghost: true, backdrop: true, kind: "popover" },
+  // No ⌘K palette here: opened and closed many times a day, it appears and leaves at once (Raycast; Emil).
   { surface: ".tds-peek", trigger: () => document.querySelector(".tds-row-wrap:hover, .tds-pin:hover"), ghost: true, kind: "popover" },
   { surface: ".tds-react-bar", trigger: () => document.querySelector('.tds-msg-action[aria-expanded="true"]'), kind: "popover" },
   { surface: ".tds-attach-preview", trigger: () => document.querySelector(".tds-attach:hover"), kind: "popover" },
@@ -53,7 +54,7 @@ const toward = (a: DOMRect, b: DOMRect) => {
 
 /** Grow a surface out of a trigger: it starts at the trigger's centre and size, blurred, and settles into place. */
 export function growFrom(surface: HTMLElement, trigger: Element | DOMRect, kind: Kind = "menu") {
-  if (reduce()) return
+  if (reduce() || keyboardInitiated()) return
   const a = trigger instanceof DOMRect ? trigger : trigger.getBoundingClientRect()
   const b = surface.getBoundingClientRect()
   if (!a.width || !b.width) return
@@ -123,7 +124,7 @@ export function backdropTo(holder: string, amount: number) {
 
 /** The reverse of growFrom for a surface that already left the DOM: a frozen copy at its last box shrinks back into the trigger. */
 export function shrinkInto(copy: HTMLElement, box: DOMRect, trigger: DOMRect, display = "block", kind: Kind = "menu") {
-  if (reduce() || !box.width) return
+  if (reduce() || keyboardInitiated() || !box.width) return
   copy.removeAttribute("hidden")
   copy.setAttribute("data-ghost", "")
   copy.setAttribute("data-moving", "")

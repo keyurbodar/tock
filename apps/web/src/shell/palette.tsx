@@ -1,5 +1,5 @@
 import { formatForDisplay } from "@tanstack/solid-hotkeys"
-import { createSignal, For, Show, untrack } from "solid-js"
+import { createEffect, createSignal, For, Show, untrack } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { dismissLayers } from "./layers"
 import { useNavigate } from "@solidjs/router"
@@ -57,7 +57,21 @@ export function Palette() {
     if (!untrack(open)) dismissLayers()
     setOpen((current) => !current)
   })
-  const sessions = () => app.sessions.filter((session) => !session.meta.archived)
+  // The palette opens in the first frame with the recent chats; the rest mount in small batches on the frames after, so
+  // ⌘K never waits on rendering every chat (110 rows with animated icons were one long task before the sheet appeared).
+  const [shown, setShown] = createSignal<number>(tokens.limit["palette-first"])
+  createEffect(open, (isOpen: boolean) => {
+    setShown(tokens.limit["palette-first"])
+    if (!isOpen) return
+    const more = () => {
+      if (!untrack(open)) return
+      const total = app.sessions.length
+      setShown((n) => Math.min(total, n + tokens.limit["palette-batch"]))
+      if (untrack(shown) < total) requestAnimationFrame(more)
+    }
+    requestAnimationFrame(() => requestAnimationFrame(more))
+  })
+  const sessions = () => app.sessions.filter((session) => !session.meta.archived).slice(0, shown())
   return (
     <Dialog modal="trap-focus" open={open()} onOpenChange={(next) => setOpen(next)}>
       <DialogBackdrop class="tds-scrim tds-palette-scrim tds-backdrop" />
