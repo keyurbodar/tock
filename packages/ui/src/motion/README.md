@@ -122,6 +122,20 @@ scrub(grip, { axis: "y", direction: -1, area: field, distance: () => travel(), f
 ## Measure: batched layout reads
 Use it when something must be placed from measured geometry (a JS fallback for CSS anchor positioning, a popover beside its trigger). measure(read, write) queues the read; every read queued in a frame runs in one requestAnimationFrame, then every write, so N callers cost one layout and never force a reflow. The reactions rail and pills use it where anchor-name is unsupported.
 
+## Live resize: nothing animates while a size is being dragged
+
+A pane edge or the window being dragged is a live resize. Pane edges call `beginResize(owner)` on pointerdown and the
+returned stop on release; `installLiveResize()` (main.tsx) does the same for window resizes. While any is held,
+`html[data-resizing]` is set and:
+
+- every CSS transition stops app-wide (motion.css), so layout follows the pointer 1:1;
+- `watchLayout` snaps instead of gliding (a glide started every frame of a drag restarts every frame: that is the judder);
+- code that would morph on a size change checks `resizing()` first, and waits for the `tds-resize-end` event.
+
+Grids of tiles inside resizable panes keep a fixed tile size during the drag and only change how many fit per row
+(pins.tsx `flow()`); they re-share the row on `tds-resize-end`. Never size tiles with `1fr` tracks that stretch on
+every pixel of a drag, since labels then re-truncate each frame.
+
 ## Edge fade: scroll boxes
 Every box that scrolls fades the edges its content continues past, and only those: at the top of a list there is no top fade. The `edge-fade` lint (scripts/lint/edge.ts) fails on any apps/web CSS rule that sets `overflow(-x|-y): auto|scroll` unless its selector carries `[data-edge-fade]`.
 ```tsx

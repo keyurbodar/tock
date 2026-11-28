@@ -97,3 +97,7 @@
   .tds-tip[data-side=right] { translate: var(--x) calc(var(--y) - 50%); transform-origin: 0 50% }
   .tds-tip[data-side=left] { translate: calc(var(--x) - 100%) calc(var(--y) - 50%); transform-origin: 100% 50% }
 }
+
+/* Live resize (resize.ts): while a pane edge or the window is dragged, every transition and animation stops so layout
+   follows the pointer 1:1. Anything that tweens on a size change would otherwise restart each frame and judder. */
+html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[data-resizing] *::after { transition: none !important }

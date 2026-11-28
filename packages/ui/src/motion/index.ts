@@ -13,6 +13,7 @@
  * Text/Icon  TextMorph (roll|morph|calm|swap), MorphIcon     text, number and glyph morphs
  * Edge       edgeFade, installEdgeFade                      scroll-edge mask fade, only where content continues past an edge
  * Skeleton   Skeleton                                        skullet placeholder drawn from a sample through the real components, revealed in place
+ * Resize     beginResize, installLiveResize, resizing        a live resize (pane edge, window) holds html[data-resizing]: nothing animates, layout follows 1:1
  * Scrollbar  installScrollbar                                one thin overlay thumb on the box you scroll or hover; native bars hidden
  * Tooltip    installTooltips + data-tip                       names icon-only controls: delayed on hover, instant on focus and between neighbours
  * Material   raise                                           shade classes (tds-raise-1/2/3) beside tds-over / tds-glass
@@ -29,6 +30,7 @@ export { edgeFade, installEdgeFade, type EdgeAxis } from "./edge"
 export { Skeleton } from "./skeleton"
 export { installTooltips } from "./tooltip"
 export { installScrollbar } from "./scrollbar"
+export { beginResize, installLiveResize, resizing } from "./resize"
 export { TextMorph, type TextMode } from "../text-morph"
 export { MorphIcon, type GlyphName, type MorphIconName } from "../morph-icon"
 

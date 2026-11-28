@@ -1,4 +1,5 @@
 import { tokens } from "@tock/tokens"
+import { resizing } from "./resize"
 
 /**
  * Layout morph for a container: whenever its children are added, removed or reflowed (resize, column change), every
@@ -21,10 +22,12 @@ export function watchLayout(box: HTMLElement, item: string, key: (el: HTMLElemen
     for (const el of items()) at.set(key(el), within(el))
   }
   const move = () => {
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches
+    // During a live resize every item snaps: a glide started each frame of a drag restarts each frame (the jitter).
+    const snap = matchMedia("(prefers-reduced-motion: reduce)").matches || resizing()
     for (const el of items()) {
       const was = at.get(key(el))
-      if (!was || reduce) continue
+      if (snap) for (const running of el.getAnimations()) if ((running as CSSAnimation).animationName === undefined && "translate" in ((running.effect as KeyframeEffect).getKeyframes()[0] ?? {})) running.cancel()
+      if (!was || snap) continue
       const now = shift(el)
       const slot = within(el)
       const dx = was.x + now.x - slot.x
@@ -36,7 +39,8 @@ export function watchLayout(box: HTMLElement, item: string, key: (el: HTMLElemen
     read()
   }
   const added = new MutationObserver(move)
-  const resized = new ResizeObserver(() => (box.isConnected ? move() : stop()))
+  // A size change alone (the pane widening) only re-reads positions; items glide when they come, go or are moved.
+  const resized = new ResizeObserver(() => (box.isConnected ? read() : stop()))
   const stop = () => (added.disconnect(), resized.disconnect())
   read()
   added.observe(box, { childList: true, subtree: true })

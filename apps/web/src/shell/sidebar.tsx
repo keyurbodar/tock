@@ -1,3 +1,4 @@
+import { beginResize } from "@tock/ui/motion"
 import { Empty } from "../chat/empty"
 import { animate, lockAxis, Skeleton } from "@tock/ui/motion"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
@@ -81,6 +82,7 @@ function ResizeHandle() {
   let from = 0
   let base = 0
   let last = 0
+  let release = () => {}
   const commit = (w: number) => {
     last = w
     setSidebarWidth(w)
@@ -103,7 +105,7 @@ function ResizeHandle() {
         base = untrack(sidebarWidth)
         last = base
         setDragging(true)
-        document.documentElement.setAttribute("data-resizing", "")
+        release = beginResize("sidebar")
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
       onPointerMove={(e) => {
@@ -113,10 +115,10 @@ function ResizeHandle() {
       onPointerUp={() => {
         if (!untrack(dragging)) return
         setDragging(false)
-        document.documentElement.removeAttribute("data-resizing")
+        release()
         localStorage.setItem(WIDTH_KEY, String(last))
       }}
-      onPointerCancel={() => (setDragging(false), document.documentElement.removeAttribute("data-resizing"))}
+      onPointerCancel={() => (setDragging(false), release())}
       onDblClick={() => (commit(tokens.size.sidebar), localStorage.setItem(WIDTH_KEY, String(tokens.size.sidebar)))}
       onKeyDown={(e) => {
         const step = e.shiftKey ? 40 : 8

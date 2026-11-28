@@ -1,6 +1,6 @@
 import "./styles/app.css"
 import { render } from "@solidjs/web"
-import { installEdgeFade, installFluidHover, installGrow, installScrollbar, installTooltips } from "@tock/ui/motion"
+import { installEdgeFade, installFluidHover, installGrow, installLiveResize, installScrollbar, installTooltips } from "@tock/ui/motion"
 import { App } from "./app"
 import { reportVitals } from "./lib/vitals"
 import { trackModality } from "./lib/modality"
@@ -13,5 +13,6 @@ installGrow()
 installEdgeFade()
 installTooltips()
 installScrollbar()
+installLiveResize()
 reportVitals()
 if (import.meta.env.PROD) installServiceWorker()

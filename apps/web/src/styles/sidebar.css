@@ -64,7 +64,7 @@
 
   /* pinned channels as tiles; open tints with the icon's own colour, 17% at rest and 22% on hover */
   .tds-pins {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tds-size-pin-tile-min), 1fr)); gap: var(--tds-space-8); flex: none; margin: var(--tds-space-8) var(--tds-space-10) 0;
+    display: grid; grid-template-columns: repeat(var(--pin-cols, 3), var(--pin-w, minmax(0, 1fr))); justify-content: start; gap: var(--tds-space-8); flex: none; margin: var(--tds-space-8) var(--tds-space-10) 0;
     border-radius: var(--tds-radius-tile); transition: background-color var(--tds-dur-fast) var(--tds-ease-duet), box-shadow var(--tds-dur-fast) var(--tds-ease-duet);
   }
   .tds-pins[data-drop] { background: var(--tds-accent-rose-6); box-shadow: inset 0 0 0 1px var(--tds-accent-rose-28) }
