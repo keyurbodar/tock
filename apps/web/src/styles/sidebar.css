@@ -64,7 +64,7 @@
 
   /* pinned channels as tiles; open tints with the icon's own colour, 17% at rest and 22% on hover */
   .tds-pins {
-    display: grid; grid-template-columns: repeat(var(--pin-cols, 3), var(--pin-w, minmax(0, 1fr))); justify-content: start; gap: var(--tds-space-8); flex: none; margin: var(--tds-space-8) var(--tds-space-10) 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tds-size-pin-tile-min), 1fr)); gap: var(--tds-space-8); flex: none; margin: var(--tds-space-8) var(--tds-space-10) 0;
     border-radius: var(--tds-radius-tile); transition: background-color var(--tds-dur-fast) var(--tds-ease-duet), box-shadow var(--tds-dur-fast) var(--tds-ease-duet);
   }
   .tds-pins[data-drop] { background: var(--tds-accent-rose-6); box-shadow: inset 0 0 0 1px var(--tds-accent-rose-28) }
@@ -82,8 +82,11 @@
   }
   .tds-pin-circle { position: relative; display: grid; place-items: center; width: var(--tds-icon-tile); height: var(--tds-icon-tile) }
   .tds-pin-status { position: absolute; right: calc(var(--tds-space-4) * -1); bottom: calc(var(--tds-space-4) * -1) }
+  /* A label that does not fit fades out at the tile's edge instead of ending in an ellipsis: as the sidebar is dragged the
+     width changes every frame, and a fade changes with it smoothly where "…" would jump between characters. */
   .tds-pin-label {
-    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    width: 100%; overflow: hidden; white-space: nowrap; text-align: center;
+    mask-image: linear-gradient(to right, black calc(100% - var(--tds-space-12)), transparent);
     font-size: var(--tds-type-tile-size); line-height: var(--tds-type-tile-lh); letter-spacing: var(--tds-type-tile-tracking); color: var(--tds-duet-t2);
     transition: var(--tds-press-transition), color var(--tds-dur-fast) var(--tds-ease-duet);
   }

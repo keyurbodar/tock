@@ -132,9 +132,10 @@ returned stop on release; `installLiveResize()` (main.tsx) does the same for win
 - `watchLayout` snaps instead of gliding (a glide started every frame of a drag restarts every frame: that is the judder);
 - code that would morph on a size change checks `resizing()` first, and waits for the `tds-resize-end` event.
 
-Grids of tiles inside resizable panes keep a fixed tile size during the drag and only change how many fit per row
-(pins.tsx `flow()`); they re-share the row on `tds-resize-end`. Never size tiles with `1fr` tracks that stretch on
-every pixel of a drag, since labels then re-truncate each frame.
+Layout inside a resizable pane reacts in the same frame: let CSS reflow it (pins use an auto-fill grid with a minimum
+tile size), and never put a tween between the pointer and the layout. Labels that may not fit fade at their edge
+(mask) instead of ending in an ellipsis, so they change smoothly with the width instead of jumping character by
+character.
 
 ## Edge fade: scroll boxes
 Every box that scrolls fades the edges its content continues past, and only those: at the top of a list there is no top fade. The `edge-fade` lint (scripts/lint/edge.ts) fails on any apps/web CSS rule that sets `overflow(-x|-y): auto|scroll` unless its selector carries `[data-edge-fade]`.

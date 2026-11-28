@@ -4,7 +4,7 @@ import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, 
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { tokens } from "@tock/tokens"
-import { animate, resizing, watchLayout } from "@tock/ui/motion"
+import { animate, watchLayout } from "@tock/ui/motion"
 import { glyphFor } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
 import { app, pinnedSessions, titleOf, updateThread, type Session } from "../state/app"
@@ -31,39 +31,18 @@ const reserved = () => Number(localStorage.getItem(PINS_HEIGHT)) || 0
 
 /** The pins wrap into as many columns as the sidebar fits; when pins come, go or the columns change, every tile glides from where it was. */
 function flow(box: HTMLElement) {
-  const layout = watchLayout(box, ".tds-pin")
-  // Tiles are a fixed width that only changes in steps: the grid fits as many columns of at least size.pin-tile-min as
-  // the sidebar holds and the tiles share the row once. While the sidebar edge (or the window) is being dragged the
-  // tiles keep that width and stay put, the spare room only grows or shrinks at the end of the row, and they re-share
-  // it when the drag ends. Nothing stretches or re-truncates per frame, and a column change snaps (watchLayout).
-  const fit = (fill: boolean) => {
-    const width = box.clientWidth
-    if (!width) return
-    const gap = parseFloat(getComputedStyle(box).columnGap) || 0
-    const current = parseFloat(box.style.getPropertyValue("--pin-w")) || 0
-    // At rest the row is shared out; mid-drag the tile size is frozen and only the number per row changes.
-    const tile = fill || !current ? tokens.size["pin-tile-min"] : current
-    const cols = Math.max(1, Math.floor((width + gap) / (tile + gap)))
-    const size = fill || !current ? Math.floor((width - gap * (cols - 1)) / cols) : current
-    const changed = box.dataset.cols !== String(cols)
-    if (!changed && size === current) return
-    box.dataset.cols = String(cols)
-    box.style.setProperty("--pin-cols", String(cols))
-    box.style.setProperty("--pin-w", size + "px")
-    if (changed) layout.move()
-  }
-  const columns = new ResizeObserver(() => {
+  // The grid itself (sidebar.css) fits as many columns of at least size.pin-tile-min as the sidebar holds and shares the
+  // row live, so a drag of the sidebar edge reflows the tiles instantly, in the same frame. watchLayout only glides
+  // tiles when pins come, go or are reordered, and never during a live resize, so nothing chases the pointer.
+  watchLayout(box, ".tds-pin")
+  const height = new ResizeObserver(() => {
     if (!box.isConnected) {
       if (app.sessionsLoaded && pinnedSessions().length === 0) localStorage.removeItem(PINS_HEIGHT)
-      removeEventListener("tds-resize-end", settle)
-      return columns.disconnect()
+      return height.disconnect()
     }
     if (box.querySelector(".tds-pin")) localStorage.setItem(PINS_HEIGHT, String(box.offsetHeight))
-    fit(!resizing())
   })
-  const settle = () => fit(true)
-  addEventListener("tds-resize-end", settle)
-  columns.observe(box)
+  height.observe(box)
 }
 
 /** The glyph leaves the row and lands in its circle on the sheet curve, then the circle settles .8 → 1.08 → 1, as TDS px2 pin(). */
