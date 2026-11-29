@@ -159,9 +159,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     removeEventListener("touchend", release)
     document.removeEventListener("selectionchange", onSelect)
   })
+  /**
+   * Growth while you follow always glides (follow snaps only jumps past follow-snap). Snapping at rest closed the gap the
+   * glide still trailed when a reply ended in one frame: the jump Keyur saw at the very end of a stream.
+   */
   const grow = new ResizeObserver(() => {
-    if (following && isWorking(untrack(() => props.state))) follow()
-    else if (following) toEnd()
+    if (following) follow()
     else setAway(distance() > tokens.size["column-bottom"])
   })
   /** Show more and Show less hold the reader's place: the bubble they opened stays put instead of the chat chasing its end, unless a reply is streaming there. */

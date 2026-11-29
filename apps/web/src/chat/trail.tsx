@@ -436,7 +436,7 @@ function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => v
           onTouchStart={release}
           onScroll={() => {
             setScrolled(body.scrollTop > 0)
-            if (body.scrollHeight - body.scrollTop - body.clientHeight <= tokens.size["pane-stick"]) setStuck(true)
+            setStuck(body.scrollHeight - body.scrollTop - body.clientHeight <= tokens.size["pane-stick"])
           }}
         >
           <div ref={list} class="tds-pane-list">{props.children}</div>
