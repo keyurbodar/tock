@@ -1,6 +1,5 @@
 /* Keyframes: the only place @keyframes may live (lint: primitives). */
 @keyframes tds-shimmer { from { background-position: 100% 0 } to { background-position: 0 0 } }
-@keyframes tds-grid-shimmer { from { background-position: 100% 0 } 55%, to { background-position: 0 0 } }
 @keyframes tds-spin { to { rotate: 360deg } }
 @keyframes tds-spin-turn { to { transform: rotate(360deg) } }
 @keyframes tds-dot { 0%, 70%, 100% { opacity: .35; translate: 0 } 35% { opacity: 1; translate: 0 calc(var(--tds-space-2) * -1) } }
@@ -115,7 +114,7 @@ html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[
 /* Cheap on purpose: one flat :not() list matched against each element, never a descendant or :has() walk (the first
    version re-checked ancestors for every element and cost ~90% of every style recalc). Animated parts inside a kept
    surface carry its prefix (tds-toast-*, tds-peek-*, tds-react-*, tds-chip-*). */
-*:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], .tds-worklog, .tds-sb-thumb, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"]), *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], .tds-worklog, .tds-sb-thumb, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::before, *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], .tds-worklog, .tds-sb-thumb, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::after { transition: none !important }
+*:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], .tds-sb-thumb, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"]), *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], .tds-sb-thumb, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::before, *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], .tds-sb-thumb, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::after { transition: none !important }
 /* No press squish: a press is answered by what it does, at once. */
 :active, :active::before { scale: none !important }
 /* Icon swaps on a press finish in one frame (they settle on animationend, so they keep a 1ms run). */

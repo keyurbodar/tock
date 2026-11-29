@@ -7,13 +7,18 @@ import type {
   ToolCallBlock,
   ToolResultMessage,
   ToolSlot,
+  StepsById,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
 import { tokens } from "@tock/tokens"
-import { isPlan, planOf, type Plan } from "./steps"
 
+/**
+ * One step of a turn. `key` is the step's stable id (the tool call's id, or "<message timestamp>:<block index>" for a
+ * thought), the same while the message streams and once it is stored, so a row never remounts when its message lands.
+ * Times come from the server's step record, falling back to the message's own timestamp for history recorded before it.
+ */
 export type Step =
-  | { readonly kind: "thinking"; readonly key: string; readonly text: string; readonly active: boolean; readonly at: number | null; readonly ms: number | undefined }
+  | { readonly kind: "thinking"; readonly key: string; readonly text: string; readonly active: boolean; readonly startedAt: number | null; readonly endedAt: number | null }
   | {
       readonly kind: "tool"
       readonly key: string
@@ -22,7 +27,8 @@ export type Step =
       readonly status: "running" | "done" | "failed" | "cancelled"
       /** Output the tool is printing while it runs. */
       readonly output: string | undefined
-      readonly at: number | null
+      readonly startedAt: number | null
+      readonly endedAt: number | null
     }
 
 export type Item =
@@ -33,7 +39,6 @@ export type Item =
       readonly kind: "work"
       readonly key: string
       readonly steps: readonly Step[]
-      readonly plan: Plan | undefined
       readonly active: boolean
       readonly startedAt: number | null
       readonly endedAt: number | null
@@ -132,7 +137,6 @@ interface Work {
   kind: "work"
   key: string
   steps: Step[]
-  plan: Plan | undefined
   active: boolean
   startedAt: number | null
   endedAt: number | null
@@ -165,7 +169,7 @@ export function buildItems(
   pending: readonly { readonly text: string; readonly status?: string }[],
   online = true,
   now = Date.now(),
-  thinking: Readonly<Record<string, number>> = {},
+  steps: StepsById = {},
 ): Item[] {
   const items: (Exclude<Item, { kind: "work" }> | Work)[] = []
   let lastAt: number | null = null
@@ -192,7 +196,7 @@ export function buildItems(
   let turnKey = "work:start"
   const work = (): Work => {
     if (turn) return turn
-    turn = { kind: "work", key: turnKey, steps: [], plan: undefined, active: false, startedAt: turnStart, endedAt: null }
+    turn = { kind: "work", key: turnKey, steps: [], active: false, startedAt: turnStart, endedAt: null }
     items.splice(turnAt, 0, turn)
     return turn
   }
@@ -214,7 +218,9 @@ export function buildItems(
         if (block.thinking.trim() === "") return
         const group = work()
         const active = streaming && index === message.content.length - 1
-        group.steps.push({ kind: "thinking", key: blockKey, text: block.thinking, active, at: message.timestamp ?? null, ms: message.timestamp === undefined ? undefined : thinking[`${message.timestamp}:${index}`] })
+        const id = `${message.timestamp ?? key}:${index}`
+        const record = steps[id]
+        group.steps.push({ kind: "thinking", key: id, text: block.thinking, active, startedAt: record?.startedAt ?? message.timestamp ?? null, endedAt: active ? null : (record?.endedAt ?? null) })
         group.active ||= active
         return
       }
@@ -224,15 +230,13 @@ export function buildItems(
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : aborted.has(block.id)
       if (block.name === FOLLOWUPS_TOOL) return
       const group = work()
-      if (isPlan(block)) {
-        group.plan = planOf(block) ?? group.plan
-        return
-      }
+      const record = steps[block.id]
       group.steps.push({
         output: unfinished ? slot?.output : undefined,
-        at: message.timestamp ?? null,
+        startedAt: record?.startedAt ?? message.timestamp ?? null,
+        endedAt: unfinished ? null : (record?.endedAt ?? result?.timestamp ?? null),
         kind: "tool",
-        key: blockKey,
+        key: block.id,
         call: block,
         result,
         status: unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done",

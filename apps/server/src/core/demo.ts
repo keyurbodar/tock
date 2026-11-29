@@ -65,8 +65,6 @@ const STORY = [REPLY, REPLY.replace("Here's what I found, and the change is smal
 /** One paragraph long enough to fold behind Show more. */
 const SPRAWL = Array.from({ length: 24 }, (_, i) => `Point ${i + 1}: the retry path waits for the token refresh before it sends the request again, so nothing races the login.`).join(" ")
 
-const PLAN = ["Check what I already know", "Test it in the sandbox", "Write up the answer"]
-
 const scripted: FauxResponseFactory = (context) => {
   const lastUser = context.messages.findLastIndex((m) => m.role === "user")
   const asked = textOf(context.messages[lastUser]).trim()
@@ -75,7 +73,6 @@ const scripted: FauxResponseFactory = (context) => {
   if (/fail once/i.test(asked)) return fauxAssistantMessage(fauxText("Back on track: this time the model answered."))
   const done = new Set(context.messages.slice(lastUser + 1).flatMap((m) => (m.role === "toolResult" ? [m.toolName] : [])))
   const answered = context.messages.slice(lastUser + 1).find((m) => m.role === "toolResult" && m.toolName === "ask_owner")
-  const plans = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult" && m.toolName === "update_plan").length
   if (/long job/i.test(asked)) {
     const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length
     if (ran >= 30) return fauxAssistantMessage(fauxText("The long job finished: 30 steps, nothing failed."))
@@ -116,7 +113,6 @@ const scripted: FauxResponseFactory = (context) => {
   if (!done.size && (approval || question))
     return fauxAssistantMessage([
       fauxThinking(approval ? "This touches production, so I want the owner's go-ahead before I run anything." : "There are two reasonable ways to do this; the owner should pick."),
-      fauxToolCall("update_plan", { steps: PLAN, current: 0 }),
       approval
         ? fauxToolCall("ask_owner", { kind: "approval", question: "Deploy the fix to production?", summary: "Ships fix/login-loop to the tock worker; takes about a minute and can be rolled back." })
         : fauxToolCall("ask_owner", { kind: "question", question: "Which branch should I base the fix on?", options: ["main", "release/2.4", "fix/login-loop"] }),
@@ -137,20 +133,17 @@ const scripted: FauxResponseFactory = (context) => {
     if (asked.length < 12) return fauxAssistantMessage(fauxText(`On it. Tell me a little more about ${asked ? `"${asked}"` : "what you need"} and I'll start.`))
     return fauxAssistantMessage([
       fauxThinking(`Reading the request: ${asked.slice(0, 120)}. I'll check what I already know first, then test the idea in the sandbox before I answer, so the reply rests on something I ran rather than a guess.`),
-      fauxToolCall("update_plan", { steps: PLAN, current: 0 }),
       fauxToolCall("memory_search", { query: asked.slice(0, 80) }),
     ], { stopReason: "toolUse" })
   }
   if (!done.has("codemode"))
     return fauxAssistantMessage([
       fauxThinking("Memory came back with the earlier notes. Checking the timing in the sandbox before I change anything, the slowest run is the one that matters."),
-      fauxToolCall("update_plan", { steps: PLAN, current: 1 }),
       fauxToolCall("codemode", { code: "const runs = [120, 140, 95, 210]\nreturn { slowest: Math.max(...runs), mean: runs.reduce((a, b) => a + b) / runs.length }" }),
     ], { stopReason: "toolUse" })
-  if (plans < 3)
+  if (!done.has("suggest_followups"))
     return fauxAssistantMessage(
       [
-        fauxToolCall("update_plan", { steps: PLAN, current: 2 }),
         fauxToolCall("suggest_followups", {
           suggestions: /weather/i.test(asked)
             ? [

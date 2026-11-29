@@ -9,7 +9,7 @@ import { growFrom, watchLayout, animate, spring, scrub, backdrop, TextMorph, Mor
 Timing always comes from tokens: `tokens.motion.duration.*` (CSS `--tds-dur-*`), `tokens.motion.curve.*` (`--tds-ease-*`), `tokens.motion.spring.{snappy,soft,text,press,glide}`, `tokens.motion.gesture.*`, and material `--tds-raise-*` and `--tds-backdrop-*`.
 
 ## Morph: container → container (shared element)
-Use it when a surface opens from something on screen: a menu from its button, the palette from the search field, the peek from its row, the work log from its activity line.
+Use it when a surface opens from something on screen: a menu from its button, the palette from the search field, the peek from its row.
 - **Declarative.** Add one line to `sources` in `grow.ts`: `{ surface: ".tds-x", trigger: () => document.querySelector(".tds-x-button"), ghost: true, backdrop: true }`. `installGrow()` (already called in main.tsx) grows the surface from its trigger when it mounts, or when it gains `data-open`. Set `ghost: true` if the surface unmounts at once; a frozen copy then shrinks back into the trigger. Set `backdrop: true` to make the app recede behind it.
 - **Imperative.** `growFrom(surface, triggerOrRect)` returns the Animation. It is interruptible: calling it again mid-flight starts from the current frame. `shrinkInto(copy, box, triggerRect)` is the reverse.
 - The first frame is held invisible until the grow starts, so a surface never flashes at full size.
@@ -30,7 +30,7 @@ Timing lives in `motion.enter` / `motion.exit` (tokens.json); `sources` entries 
 | popover | peek, palette, attachment preview, tooltips | scale `enter.popover.scale` (.96) → 1 + opacity, `enter.popover.duration` (140ms), `curve.out`, origin on the trigger side, no blur | reverse to .96 + fade in place, `exit.popover` (90ms) |
 | menu | plus menu, row/thread menus | grow out of the trigger (shared element, blur in), `enter.menu` (220ms), `curve.sheet` | shrink back into the trigger, `exit.menu` (130ms) |
 | dialog | shortcuts, dialogs | as menu, `enter.dialog` (240ms) | `exit.dialog` (150ms) |
-| sheet | notification centre, composer sheet, work log pane | `drive()` spring (velocity-keeping, scrubbable) | same spring, `pop-close` preset |
+| sheet | notification centre, composer sheet | `drive()` spring (velocity-keeping, scrubbable) | same spring, `pop-close` preset |
 
 Exits are always faster than enters. A glass surface in flight carries `data-moving`, which drops its live backdrop blur until it rests (static blur), and the Backdrop is a single scrim fading opacity, never a blur or scale of the app.
 
@@ -98,8 +98,7 @@ scrub(grip, { axis: "y", direction: -1, area: field, distance: () => travel(), f
 | chat/transcript.tsx | jump pill "3 new" | roll |
 | chat/activity.tsx | "Worked for 2s" on a finished turn | calm |
 | chat/activity.tsx | plan title | morph |
-| chat/activity.tsx | work log "Working for / Worked for" | morph |
-| chat/activity.tsx | work log live timer | swap |
+| chat/trail.tsx | work log live timer | swap |
 | chat/activity.tsx | plan progress "3 of 5" | calm |
 | chat/composer.tsx | attachment line: upload progress "0.4 MB of 1.2 MB", reading, meta, error | swap |
 | chat/composer.tsx | "Sending when … finishes" | calm |
@@ -146,7 +145,7 @@ bubbles, streaming, reactions, toasts, follow-ups, work-log rows arriving, the c
 
 How it is enforced, so new UI follows it without thinking:
 - CSS: motion.css turns every transition off except an allowlist (.tds-bubble, .tds-toast(s), .tds-followup(s), .tds-ws,
-  .tds-worklog, the stream, reactions, chips, the scrollbar thumb, skeletons). Add to that one list, nowhere else.
+  work-log rows arriving ([class*="tds-ws"]), the stream, reactions, chips, the scrollbar thumb, skeletons). Add to that one list, nowhere else.
 - `:active` never scales.
 - `animate()` snaps when a press or a shortcut caused it, unless the call passes `joy: true` (enter.message and
   enter.toast do).
@@ -192,18 +191,17 @@ Use it for anything that shows a placeholder while data loads: sidebar rows, the
 - `fill` makes the host and its panes fill a sized slot (scrollers, virtual lists); `inline` sizes to its text (titles).
 - Bones use `--skullet-base` / `--skullet-highlight` from TDS overlays (motion.css). The `skeleton` journey proves key elements move less than 1px between first paint and loaded data.
 
-## Orb: status grid
-Use it for every status mark: header, activity line and work log, notifications, session stack, palette, peek, sidebar rows and pins. Never draw a status dot or ship an orb image.
+## Orb: status marks
+Use it for every status mark: header, notifications, session stack, palette, peek, sidebar rows, pins, and the work log's failed or waiting rows (the activity line itself stays text only). Never draw a status dot or ship an orb image.
 ```tsx
 import { Orb, type OrbStatus, type OrbSize } from "@tock/ui/orb"
-<Orb status="working" />                                  // row size: a 12px 3×3 grid (size.orb-grid, dot size.orb-grid-dot), trails a row's preview line
-<Orb status="needs" size="corner" class="tds-pin-status" /> // pin corner: the grid on a 16px dark plate (size.orb-corner, -corner-grid, -corner-dot); place it on the tile's bottom-right
+<Orb status="working" />                                  // row size: a 12px SVG mark (size.orb-sm)
+<Orb status="needs" size="corner" class="tds-pin-status" /> // pin corner: the mark on a 16px plate (size.orb-corner); place it on the tile's bottom-right
 <Orb status="failed" label="Failed" />                     // decorative (aria-hidden) unless you pass a label
 ```
-- `status`: `working` (blue, a dot orbits the ring), `thinking` (purple, a diagonal wave), `needs` (yellow, the centre holds while corners and edges breathe in turn), `failed` (red, an X that dims slowly), `done` (green, rests lit with a slow shine). Colours are `--tds-status-*`; loop lengths are `motion.duration.orb-*`.
-- Pure CSS: nine `<i>` dots animate opacity and scale only, staggered by grid position, so no script runs per frame. Keyframes `tds-orb-*` live in motion.css.
-- Reduced motion stops every dot on a distinct still pattern per state (ring, diagonal, plus, X, full), so state never relies on colour alone.
-- The `orb` journey (`bun scripts/verify.ts orb`) checks the grid, tint, sizes, animated properties and the reduced-motion stills on the /__motion card.
+- `status`: `working` (blue) and `thinking` (violet) are a quarter arc turning on a faint track, `needs` an amber ring holding a dot, `failed` a red disc with a cross, `done` a green disc with a check (CDS). Colours are `--tds-status-*`.
+- Only the arc moves: one `rotate` animation (`tds-spin`, `duration.spin`), composited. Reduced motion stops it; every state still differs by shape, never by colour alone.
+- The `orb` journey checks shape, tint, sizes and that only working/thinking animate, on the /__motion card.
 
 ## Material: Raise
 `tds-raise-1` (fields, chips, cards), `tds-raise-2` (buttons, selected states, pin circles) and `tds-raise-3` (panes and floating cards) add a top highlight, a gradient sheen and a small plus a large shadow. When a state adds a ring, set `--tds-raise-ring` rather than `box-shadow`. Glass overlays keep `tds-over` and `tds-glass`. `tds-raise-glass` is the round composer buttons' material (send and stop, plus, scroll to end): a soft top highlight, an inner rim and a darker foot over the button's own fill, so a solid fill reads as a glass bead. `raise` exports the class names.

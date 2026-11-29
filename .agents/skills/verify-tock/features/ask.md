@@ -1,7 +1,7 @@
 # Needs-you asks (ask_owner)
 
 ## Sub-features
-Approval card (Approve / Deny keys) and question card (option keys) in the transcript, folding into an answered line; ask row in the work log with the amber needs orb and pill buttons; activity line in needs state shows the question.
+Approval card (Approve / Deny keys) and question card (option keys) in the transcript, folding into an answered line; ask row in the open live work log with the amber needs mark and pill buttons; activity line in needs state shows the question.
 
 ## How to get to it (user POV)
 Send a prompt containing "approve" (approval) or "question"/"choose" (options) to the demo model.

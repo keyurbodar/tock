@@ -23,7 +23,7 @@
 
   .tds-wa {
     display: flex; flex-wrap: wrap; gap: var(--tds-space-8);
-    margin: var(--tds-space-4) var(--tds-space-10) var(--tds-space-10) calc(var(--tds-space-10) + var(--tds-size-worklog-slot) + var(--tds-space-8));
+    margin: var(--tds-space-2) 0 var(--tds-space-8);
     animation: tds-ask-in var(--tds-dur-layout) var(--tds-ease-out) both;
   }
   .tds-wbtn {

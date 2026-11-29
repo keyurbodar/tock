@@ -30,7 +30,7 @@ import { constantTimeEqual } from "./core/auth.js";
 import { parseClientFrame } from "./core/schemas.js";
 import { allowedSpec, buildModels, chatModelSpec, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
 import { nameChannel } from "./core/namer.js";
-import { ThinkingSpans } from "./core/thinking.js";
+import { StepLog } from "./core/steps.js";
 import { latestUserRef, Reactions } from "./core/reactions.js";
 import { Comments } from "./core/comments.js";
 import { fileParts, MAIN_THREAD_ID, splitMentions, type Mention, type ReactionActor, type ThreadMeta } from "@tock/protocol";
@@ -81,7 +81,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly naming = new Set<string>();
   private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk }>();
   private readonly threads: ThreadIds;
-  private readonly thinking: ThinkingSpans;
+  private readonly steps: StepLog;
   private readonly reactions: Reactions;
   private readonly comments: Comments;
 
@@ -138,7 +138,7 @@ export class TockDO extends DurableObject<Env> {
     super(ctx, env);
     ensureSchema(ctx.storage.sql, env.DEFAULT_TIMEZONE ?? "UTC");
     this.threads = new ThreadIds(ctx.storage.sql);
-    this.thinking = new ThinkingSpans(ctx.storage.sql);
+    this.steps = new StepLog(ctx.storage.sql);
     this.reactions = new Reactions(ctx.storage.sql);
     this.comments = new Comments(ctx.storage.sql);
     this.threads.thread(ROOT_SESSION);
@@ -307,7 +307,7 @@ export class TockDO extends DurableObject<Env> {
         );
         this.announceRun(sessionId, call.value);
         if (this.queuedSessions.has(sessionId)) await this.announceQueue(sessionId);
-        this.trackThinking(sessionId, call.value);
+        this.trackSteps(sessionId, call.value);
       } else {
         this.broadcastSession(sessionId, "session.error", { sessionId, error: String(call.error) });
       }
@@ -340,12 +340,11 @@ export class TockDO extends DurableObject<Env> {
     return queued;
   }
 
-  private trackThinking(sessionId: string, value: unknown): void {
+  private trackSteps(sessionId: string, value: unknown): void {
     const docs = (value as { docs?: Record<string, unknown> } | undefined)?.docs;
     if (!docs || !("pi.live" in docs)) return;
-    const live = docs["pi.live"] as { generation?: { message?: { timestamp?: number; content?: { type: string }[] } } } | undefined;
-    for (const span of this.thinking.observe(sessionId, live?.generation?.message))
-      this.broadcastSession(sessionId, "session.thinking", { sessionId, key: span.key, ms: span.ms }, false);
+    const changed = this.steps.observe(sessionId, docs["pi.live"] as Parameters<StepLog["observe"]>[1]);
+    if (changed.length) this.broadcastSession(sessionId, "session.steps", { sessionId, steps: changed }, false);
   }
 
   /** Every socket hears when a chat starts or stops working, not only the one watching it, so other tabs and the notification centre stay true. */
@@ -485,7 +484,7 @@ export class TockDO extends DurableObject<Env> {
           messages: await this.harness.session(sessionId).messages(),
           ask: this.pendingAsks.get(sessionId)?.ask,
           queued: await this.queuedSends(sessionId),
-          thinking: this.thinking.list(sessionId),
+          steps: this.steps.list(sessionId),
           reactions: this.reactions.list(sessionId),
           comments: this.comments.list(sessionId),
         };

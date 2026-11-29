@@ -1,0 +1,60 @@
+@layer components {
+  /* The work log, inline the way CDS draws a turn (frames COQLn0vuOt, fF8t516PXn): a text-only "Worked for" line, then one
+     plain row per step: the verb muted, the object brighter, the time faint, a mark only when it needs a look. Nothing
+     here transitions on a press: rows and bodies open in the frame you click (the instant rule). Only rows arriving
+     while a turn streams fade in, which motion.css keeps for [class*="tds-ws"]. */
+  .tds-trail { display: flex; flex-direction: column; align-self: stretch; margin-top: var(--tds-space-14) }
+  .tds-trail + :is(.tds-bubble, .tds-code) { margin-top: var(--tds-space-10) }
+
+  .tds-act { display: flex; align-self: flex-start; align-items: center; min-height: var(--tds-size-act) }
+  .tds-act-button {
+    display: flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-act); color: var(--tds-text-muted);
+    font-size: var(--tds-type-act-size); line-height: var(--tds-type-act-lh); letter-spacing: var(--tds-type-act-tracking);
+  }
+  .tds-act-text { white-space: nowrap; max-width: var(--tds-size-act-text); overflow: hidden; text-overflow: ellipsis }
+  .tds-act[data-state="failed"] .tds-act-text { color: color-mix(in srgb, var(--tds-status-failed) 78%, var(--tds-text-muted)) }
+  .tds-act-caret { display: grid; place-items: center; flex: none; color: var(--tds-text-faint); rotate: -90deg }
+  .tds-act-button[aria-expanded="true"] .tds-act-caret { rotate: none }
+  @media (hover: hover) and (pointer: fine) { .tds-act-button:hover :is(.tds-act-text:not([data-shimmer]), .tds-act-caret) { color: var(--tds-text-tx) } }
+
+  .tds-ws-list { display: flex; flex-direction: column }
+  .tds-ws-list[data-arrive] > .tds-ws { @starting-style { opacity: 0; translate: 0 var(--tds-space-4) } transition: opacity var(--tds-dur-layout) var(--tds-ease-out), translate var(--tds-dur-layout) var(--tds-ease-out) }
+  .tds-ws { display: flex; flex-direction: column; min-width: 0 }
+  .tds-ws-line {
+    display: flex; align-items: center; gap: var(--tds-space-6); align-self: flex-start; max-width: 100%; min-height: var(--tds-size-act);
+    text-align: left; font-size: var(--tds-type-step-size); line-height: var(--tds-type-step-lh); letter-spacing: var(--tds-type-step-tracking); color: var(--tds-text-muted);
+  }
+  .tds-ws-line[aria-disabled] { cursor: default }
+  .tds-ws-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .tds-step-verb { color: var(--tds-text-muted) }
+  .tds-step-object { color: var(--tds-text-tx2) }
+  .tds-ws[data-kind="group"] > .tds-ws-line .tds-ws-label { color: var(--tds-text-tx2) }
+  .tds-ws-dur, .tds-ws-note { flex: none; color: var(--tds-text-faint) }
+  .tds-ws-caret { display: grid; place-items: center; flex: none; color: var(--tds-text-faint); rotate: -90deg; opacity: 0 }
+  .tds-ws[data-open] > .tds-ws-line .tds-ws-caret { rotate: none; opacity: 1 }
+  .tds-ws[data-status="failed"] .tds-step-verb { color: color-mix(in srgb, var(--tds-status-failed) 78%, var(--tds-text-muted)) }
+  @media (hover: hover) and (pointer: fine) {
+    .tds-ws-line:not([aria-disabled]):hover :is(.tds-step-verb, .tds-ws-label:not([data-shimmer])) { color: var(--tds-text-tx) }
+    .tds-ws-line:hover .tds-ws-caret { opacity: 1 }
+  }
+  .tds-ws[data-nested] > .tds-ws-line { padding-left: var(--tds-space-14) }
+
+  .tds-ws-thought {
+    margin: var(--tds-space-2) 0 var(--tds-space-8) var(--tds-space-4); padding: var(--tds-space-2) 0 var(--tds-space-2) var(--tds-space-14);
+    box-shadow: inset 1.5px 0 0 var(--tds-overlay-thought-rule); font-size: var(--tds-type-step-size); line-height: var(--tds-type-secondary-lh); color: var(--tds-text-muted); user-select: text;
+  }
+  .tds-ws-thought p { margin: 0 }
+  .tds-ws-thought p:not(:first-child) { margin-top: var(--tds-space-8) }
+
+  .tds-ws-card { margin: var(--tds-space-2) 0 var(--tds-space-8); border-radius: var(--tds-radius-field); background: var(--tds-surface-main); box-shadow: 0 0 0 .5px var(--tds-overlay-worklog-rule); overflow: hidden }
+  .tds-ws-pre[data-edge-fade] {
+    margin: 0; padding: var(--tds-space-10) var(--tds-space-12) 0; max-height: var(--tds-size-worklog-out); overflow: auto; overscroll-behavior: contain;
+    font-family: var(--tds-font-mono); font-size: var(--tds-type-code-size); line-height: var(--tds-type-code-lh); color: var(--tds-text-title); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  }
+  .tds-ws-pre[data-command]::before { content: "$ "; color: var(--tds-text-faint) }
+  .tds-ws-out[data-edge-fade] { color: var(--tds-text-tx2) }
+  .tds-ws-pre[data-bad][data-edge-fade] { color: color-mix(in srgb, var(--tds-status-failed) 80%, var(--tds-text-title)) }
+  .tds-ws-foot { display: flex; justify-content: space-between; padding: var(--tds-space-6) var(--tds-space-12) var(--tds-space-8); font-size: var(--tds-type-caption-size); color: var(--tds-text-faint) }
+  .tds-ws-foot [data-bad] { color: var(--tds-status-failed) }
+  .tds-ws-group { display: flex; flex-direction: column }
+}

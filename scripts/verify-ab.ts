@@ -76,7 +76,7 @@ try {
     const filterBtn = document.querySelector('button[aria-label*="Filter channels"], button[aria-label*="filter"]');
     const tockIcons = document.querySelectorAll('tock-icon').length;
     const tockSvgs = document.querySelectorAll('tock-icon svg').length;
-    const canvases = [...document.querySelectorAll('.tds-grid canvas')].map(c => ({ w: c.width, h: c.height }));
+    const marks = document.querySelectorAll('.tds-orb svg').length;
     return JSON.stringify({
       fontFamily: html.fontFamily,
       smoothing: html.getPropertyValue('-webkit-font-smoothing'),
@@ -85,7 +85,7 @@ try {
       filterAriaLabel: filterBtn?.getAttribute('aria-label') ?? null,
       tockIcons,
       tockSvgs,
-      canvases,
+      marks,
       title: document.title,
       url: location.href,
     });
@@ -127,7 +127,7 @@ try {
   ab("press", "Escape")
   await Bun.sleep(200)
 
-  // Test motion demo page if available to verify StatusGrid HiDPI canvases & followups
+  // Test motion demo page if available to verify status marks & followups
   ab("open", `${targetUrl}/dev/motion`)
   await Bun.sleep(800)
   const motionCheck = evalJs<{ grids: { w: number; h: number }[]; count: number }>(`(() => {

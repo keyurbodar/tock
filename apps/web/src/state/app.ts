@@ -1,6 +1,6 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import type { CommentsByRef, ConversationView, EntryRecord, LiveState, QueuedSend, ReactionsByRef, SessionSummary, ThreadMeta } from "@tock/protocol"
+import type { CommentsByRef, ConversationView, EntryRecord, LiveState, QueuedSend, ReactionsByRef, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
@@ -22,8 +22,8 @@ export interface ThreadState {
   live: LiveState | null
   pending: readonly Pending[]
   error: string | null
-  /** Real reasoning times from the server: "<assistant message timestamp>:<block index>" -> ms. */
-  thinking: Readonly<Record<string, number>>
+  /** The server's step record (start, end, status) by step id: a tool call's id or "<message timestamp>:<block index>". */
+  steps: StepsById
   /** The entries came from the server this session, not only from the IndexedDB cache of an earlier visit. */
   fresh: boolean
   /** The read cursor as it stood when this chat was opened unread: replies after it sit under the "N new" divider until you send. */
@@ -48,7 +48,7 @@ interface AppState {
   threads: Record<string, ThreadState>
 }
 
-const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, thinking: {}, fresh: false, readFrom: null })
+const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, steps: {}, fresh: false, readFrom: null })
 
 export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], threads: {} })
 
@@ -121,9 +121,21 @@ socket.onState((connection) => {
  * hidden until the reveal reaches them, so applying them a step later never shows.
  */
 const deltas: { sessionId: string; value: ConversationView }[] = []
+const stepQueue: { sessionId: string; steps: StepRecord[] }[] = []
 let appliedAt = 0
+let flushing = false
+/** Live updates land together once per frame (t3code's batching): deltas and step records in one store write each. */
+function scheduleFlush() {
+  if (flushing) return
+  flushing = true
+  if (document.hidden) queueMicrotask(applyDeltas)
+  else setTimeout(() => requestAnimationFrame(applyDeltas), Math.max(0, appliedAt + tokens.motion.duration["word-step"] - performance.now()))
+}
 function applyDeltas() {
+  flushing = false
   appliedAt = performance.now()
+  for (const { sessionId, steps } of stepQueue.splice(0))
+    thread(sessionId, (state) => void (state.steps = { ...state.steps, ...Object.fromEntries(steps.map((step) => [step.id, step])) }))
   for (const { sessionId, value: view } of deltas.splice(0)) {
     const doc = view.docs[LIVE_DOC]
     const live = isRecord(doc) ? (doc as LiveState) : null
@@ -195,10 +207,7 @@ socket.onEvent(({ event, payload }) => {
   if (!isRecord(payload) || typeof payload.sessionId !== "string") return
   const sessionId = payload.sessionId
   if (event === "session.delta" && isRecord(payload.value)) {
-    if (deltas.length === 0) {
-      if (document.hidden) queueMicrotask(applyDeltas)
-      else setTimeout(() => requestAnimationFrame(applyDeltas), Math.max(0, appliedAt + tokens.motion.duration["word-step"] - performance.now()))
-    }
+    scheduleFlush()
     deltas.push({ sessionId, value: payload.value as unknown as ConversationView })
     return
   }
@@ -212,9 +221,9 @@ socket.onEvent(({ event, payload }) => {
     needsNote(sessionId, titleOf(app.sessions.find((session) => session.id === sessionId)), needs)
     return
   }
-  if (event === "session.thinking" && typeof payload.key === "string" && typeof payload.ms === "number") {
-    const { key, ms } = payload
-    return thread(sessionId, (state) => void (state.thinking = { ...state.thinking, [key]: ms }))
+  if (event === "session.steps" && Array.isArray(payload.steps)) {
+    stepQueue.push({ sessionId, steps: payload.steps as StepRecord[] })
+    return scheduleFlush()
   }
   if (event === "session.status" && typeof payload.busy === "boolean") {
     const busy = payload.busy
@@ -344,12 +353,12 @@ export async function subscribe(sessionId: string) {
   // paints if it lands first (warm writes only into an empty thread).
   void warm(sessionId)
   try {
-    const result = await socket.request<{ messages: readonly EntryRecord[]; thinking?: Record<string, number>; queued?: QueuedSend[]; reactions?: ReactionsByRef; comments?: CommentsByRef }>("chat.subscribe", { sessionId })
+    const result = await socket.request<{ messages: readonly EntryRecord[]; steps?: StepsById; queued?: QueuedSend[]; reactions?: ReactionsByRef; comments?: CommentsByRef }>("chat.subscribe", { sessionId })
     loadReactions(sessionId, result.reactions, result.comments)
     thread(sessionId, (state) => {
       withEntries(sessionId, state, result.messages)
       state.pending = settleQueue(state.pending, result.queued ?? [])
-      state.thinking = { ...state.thinking, ...result.thinking }
+      state.steps = { ...state.steps, ...result.steps }
       state.phase = "ready"
     })
     markRead(sessionId)

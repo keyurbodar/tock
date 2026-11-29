@@ -6,7 +6,7 @@ import { MorphIcon, TextMorph } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
 import { buildItems, type Item } from "./items"
 import { Markdown } from "./markdown"
-import { Activity, Typing, WorkLog, type Work } from "./activity"
+import { Trail, Typing, type Work } from "./trail"
 import { AskCard } from "./ask"
 import { Message } from "./reactions"
 import { splitFiles } from "./attachments"
@@ -53,7 +53,7 @@ const WAVE = `M0 6${"q7.5 -6 15 0t15 0".repeat(20)}`
 const SAMPLE: readonly Item[] = [
   { kind: "divider", key: "divider", text: "Today" },
   { kind: "user", key: "user", text: "Plan the week ahead with me", images: [], at: null },
-  { kind: "work", key: "work", steps: [], plan: undefined, active: false, startedAt: 0, endedAt: 2000 },
+  { kind: "work", key: "work", steps: [], active: false, startedAt: 0, endedAt: 2000 },
   { kind: "text", key: "text", text: "Here is a first pass at the week, with the three things worth a look today.", streaming: false, at: null },
 ]
 
@@ -104,9 +104,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     toEnd()
   })
   onCleanup(() => grow.disconnect())
-  const [open, setOpen] = createSignal<{ key: string; anchor: HTMLElement }>()
-  const toggle = (key: string, anchor: HTMLElement) => setOpen((current) => (current?.key === key ? undefined : { key, anchor }))
-  const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.thinking) : []))
+  const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.steps) : []))
   /** Every message's text by its ref, for replies: what a quote of the whole message says, and whether a quote's source is still here. */
   const refs = createMemo(() => new Map(built().flatMap((item) => (item.kind === "user" || item.kind === "text") && item.ref ? [[item.ref, item.kind === "user" ? (parseQuote(splitFiles(item.text).text)?.body ?? splitFiles(item.text).text) : item.text] as const] : [])))
   const groupOf = (item: Item) => (item.kind === "text" ? item.key.replace(/:\d+$/, "") : item.kind === "user" ? item.key : undefined)
@@ -214,7 +212,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         </Message>
       </Match>
       <Match when={item().kind === "work"}>
-        <Activity work={item() as Work} open={open()?.key === item().key} onToggle={(anchor) => toggle(item().key, anchor)} />
+        <Trail work={item() as Work} sessionId={props.sessionId} />
       </Match>
       <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
         {(ask) => <AskCard sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
@@ -279,9 +277,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </button>
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu onCopied={(href) => toast("Link copied", { description: shortUrl(href), id: "copy", duration: tokens.motion.toast.copy })} />
-    <Show when={open()}>
-      {(current) => <WorkLog work={items().find((item): item is Work => item.kind === "work" && item.key === current().key)} anchor={current().anchor} sessionId={props.sessionId} onClose={() => setOpen(undefined)} />}
-    </Show>
     </>
   )
 }

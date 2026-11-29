@@ -42,11 +42,19 @@
   .tds-swap > .tds-swap-b, .tds-swap[data-on] > .tds-swap-a { opacity: 0; scale: .25; filter: blur(var(--tds-blur-swap)) }
   .tds-swap[data-on] > .tds-swap-b { opacity: 1; scale: 1; filter: none }
 
-  /* Orb: a status grid in a fixed slot (the canvas snaps to whole device pixels, so it centres rather than stretches). */
-  .tds-orb { flex: none; display: grid; place-items: center; pointer-events: none; user-select: none }
-  .tds-orb[data-size="corner"] { width: var(--tds-size-orb-corner); height: var(--tds-size-orb-corner); border-radius: var(--tds-radius-kbd); background: var(--tds-surface-side) }
-  .tds-grid { flex: none; display: grid; place-items: center; overflow: visible; pointer-events: none }
-  .tds-grid > canvas { display: block; flex: none }
+  /* Orb: the CDS status mark, one 12px SVG per state. Only the working/thinking arc moves (a turn, composited). */
+  .tds-orb { flex: none; display: grid; place-items: center; width: var(--tds-size-orb-sm); height: var(--tds-size-orb-sm); pointer-events: none; user-select: none; color: var(--tds-status-done) }
+  .tds-orb > svg { width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+  .tds-orb[data-status="working"] { color: var(--tds-status-working) }
+  .tds-orb[data-status="thinking"] { color: var(--tds-status-thinking) }
+  .tds-orb[data-status="needs"] { color: var(--tds-status-needs) }
+  .tds-orb[data-status="failed"] { color: var(--tds-status-failed) }
+  .tds-orb-track { opacity: .25 }
+  .tds-orb-arc { transform-origin: 50% 50%; animation: tds-spin var(--tds-dur-spin) linear infinite }
+  .tds-orb-dot, .tds-orb-disc { fill: currentColor; stroke: none }
+  .tds-orb-glyph { stroke: var(--tds-surface-main); stroke-width: 1.4 }
+  .tds-orb[data-size="corner"] { width: var(--tds-size-orb-corner); height: var(--tds-size-orb-corner); padding: var(--tds-space-2); border-radius: var(--tds-radius-kbd); background: var(--tds-surface-side) }
+  @media (prefers-reduced-motion: reduce) { .tds-orb-arc { animation: none } }
 
   .tds-morph-text { display: inline-block; white-space: nowrap; font-variant-numeric: tabular-nums }
   .tds-morph-text[data-was] { position: relative }

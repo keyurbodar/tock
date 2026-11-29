@@ -1,24 +1,7 @@
-import type { IconName } from "@tock/ui/icon"
 import type { ToolCallBlock } from "@tock/protocol"
 
-/** Kinds of step from TDS CxKinds: each has one glyph and one hue, and the row reads as a sentence. */
+/** What a step does, so a row reads as a sentence. */
 export type Kind = "think" | "read" | "search" | "run" | "write" | "ask" | "split" | "connect" | "msg" | "browse" | "memory" | "app" | "schedule"
-
-export const kinds: Record<Kind, { readonly icon: IconName; readonly hue: string }> = {
-  think: { icon: "brain", hue: "var(--color-hue-violet)" },
-  read: { icon: "file-text", hue: "var(--color-hue-blue)" },
-  search: { icon: "globe", hue: "var(--color-hue-sand)" },
-  run: { icon: "terminal-window", hue: "var(--color-hue-sage)" },
-  write: { icon: "pencil-simple", hue: "var(--color-hue-rose)" },
-  ask: { icon: "hand", hue: "var(--tds-status-needs)" },
-  split: { icon: "git-branch", hue: "var(--color-hue-split)" },
-  connect: { icon: "plugs-connected", hue: "var(--color-hue-blue)" },
-  msg: { icon: "paper-plane-tilt", hue: "var(--color-hue-blue)" },
-  browse: { icon: "browser", hue: "var(--color-hue-blue)" },
-  memory: { icon: "bookmark-simple", hue: "var(--color-hue-rose)" },
-  app: { icon: "plug", hue: "var(--color-hue-sage)" },
-  schedule: { icon: "clock", hue: "var(--color-hue-sand)" },
-}
 
 export interface StepLabel {
   readonly kind: Kind
@@ -101,18 +84,4 @@ export function summarize(calls: readonly ToolCallBlock[]): string {
   if (rest > 0) clauses.push(plural.select(rest) === "one" ? "performed 1 other action" : `performed ${rest} other actions`)
   const lower = clauses.map((clause, index) => (index === 0 ? clause : clause.charAt(0).toLowerCase() + clause.slice(1)))
   return lower.length > 1 ? `${lower.slice(0, -1).join(", ")} and ${lower.at(-1)}` : (lower[0] ?? "")
-}
-
-export interface Plan {
-  readonly steps: readonly string[]
-  readonly current: number
-}
-
-export const isPlan = (call: ToolCallBlock) => call.name === "update_plan"
-
-export function planOf(call: ToolCallBlock): Plan | undefined {
-  const steps = call.arguments.steps
-  if (!Array.isArray(steps) || !steps.every((step) => typeof step === "string")) return undefined
-  const current = typeof call.arguments.current === "number" ? call.arguments.current : 0
-  return { steps, current: Math.max(0, Math.min(steps.length, Math.floor(current))) }
 }

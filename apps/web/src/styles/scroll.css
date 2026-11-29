@@ -1,22 +1,5 @@
 @layer components {
   .tds-transcript { overflow-anchor: auto }
-  .tds-worklog { transition: height var(--tds-dur-panel) var(--tds-ease-out) }
-  .tds-ws-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--tds-dur-layout) var(--tds-ease-std) }
-  .tds-ws-fold[data-open] { grid-template-rows: 1fr; transition: grid-template-rows var(--tds-dur-panel) var(--tds-ease-out) }
-  .tds-ws-clip { min-height: 0; overflow: hidden; display: flow-root }
-  .tds-ws-fold .tds-ws-body { opacity: 0; filter: blur(var(--tds-blur-enter)); transition-property: opacity, filter; transition-duration: var(--tds-dur-layout), var(--tds-dur-layout); transition-timing-function: var(--tds-ease-std), var(--tds-ease-std) }
-  .tds-ws-fold[data-open] .tds-ws-body { opacity: 1; filter: none; transition-property: opacity, filter; transition-duration: var(--tds-dur-exit-small), var(--tds-dur-exit-small); transition-timing-function: var(--tds-ease-out), var(--tds-ease-out) }
-  .tds-ws-caret { transition: rotate var(--tds-dur-panel) var(--tds-ease-out) }
-  .tds-worklog[data-ready] .tds-ws { @starting-style { opacity: 0; filter: blur(var(--tds-blur-enter)); translate: 0 var(--tds-space-6) } transition: opacity var(--tds-dur-layout) var(--tds-ease-out), filter var(--tds-dur-layout) var(--tds-ease-out), translate var(--tds-dur-panel) var(--tds-ease-out) }
-  .tds-worklog-body { flex: 1 1 auto; overflow-anchor: none }
-  .tds-worklog-content { display: flow-root }
-  .tds-worklog { --tds-raise-ring: var(--tds-ring-card) }
-  .tds-worklog[data-down] { transform-origin: var(--tds-space-20) 0 }
-  .tds-worklog .tds-worklog-head { height: var(--tds-size-worklog-head); padding: 0 var(--tds-space-8) 0 var(--tds-space-12); gap: var(--tds-space-8) }
-  .tds-worklog .tds-worklog-body { padding: var(--tds-space-6) var(--tds-space-6) var(--tds-space-8) }
-  .tds-worklog .tds-ws-line { min-height: var(--tds-size-worklog-row); padding: var(--tds-space-4) var(--tds-space-6); column-gap: var(--tds-space-6) }
-  .tds-worklog .tds-plan { padding: var(--tds-space-2) var(--tds-space-6) var(--tds-space-8); margin-bottom: var(--tds-space-6) }
-  .tds-ws-clip > .tds-ws-body[data-edge-fade] { max-height: var(--tds-size-worklog-out); overflow-y: auto; overscroll-behavior: contain }
   .tds-jump {
     position: absolute; z-index: 1;
     /* Duet: centred on the column, just above the composer (and above any follow-ups). */
@@ -44,7 +27,6 @@
 @property --jump-clear { syntax: "<length>"; inherits: false; initial-value: 0px; }
 
 @layer utilities {
-  .tds-column .tds-worklog { --raise-sheen: var(--tds-raise-sheen-1); --raise-shadow: var(--tds-raise-shadow-1) }
 }
 
 /* Keep-alive (thread.tsx): a kept chat stays laid out with its scroll position but is not painted or reachable. */

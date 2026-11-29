@@ -103,7 +103,6 @@ const FileReadParams = obj({ id: str() });
 const FileWriteParams = obj({ name: str(), content: str(), mime: opt(str()) });
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
 const ReactParams = obj({ emoji: str({ minLength: 1, maxLength: 32 }), ref: opt(str()) });
-const UpdatePlanParams = obj({ steps: arr(str()), current: num() });
 const SuggestFollowupsParams = obj({
   suggestions: arr(obj({ emoji: str(), label: str(), prompt: str() })),
 });
@@ -327,18 +326,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const updatePlanTool = defineTool({
-    name: "update_plan",
-    description:
-      "Show the owner your plan for this turn as a short checklist (2 to 6 plain steps). Call it once before multi-step work and again whenever you move to the next step; `current` is the zero-based index of the step you are on, or steps.length when everything is done.",
-    parameters: UpdatePlanParams,
-    replay: "safe",
-    async execute(args) {
-      const current = Math.max(0, Math.min(args.steps.length, Math.floor(args.current)));
-      return { output: [{ type: "text", text: JSON.stringify({ steps: args.steps, current }) }] };
-    },
-  });
-
   const reactTool = defineTool({
     name: "react",
     description:
@@ -533,7 +520,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     routineUpsertTool as unknown as ToolRegistration,
     routineListTool as unknown as ToolRegistration,
     routineDeleteTool as unknown as ToolRegistration,
-    updatePlanTool as unknown as ToolRegistration,
     suggestFollowupsTool as unknown as ToolRegistration,
     askOwnerTool as unknown as ToolRegistration,
     reactTool as unknown as ToolRegistration,

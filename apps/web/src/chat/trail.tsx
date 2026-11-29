@@ -1,0 +1,303 @@
+import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import { Icon } from "@tock/ui/icon"
+import { Orb } from "@tock/ui/orb"
+import { TextMorph } from "@tock/ui/text-morph"
+import type { Item, Step } from "./items"
+import { askOf } from "./items"
+import { stepLabel, summarize, type StepLabel } from "./steps"
+import { AskButtons } from "./ask"
+import { fileKind } from "./file-kind"
+import { MentionChip } from "./mention"
+import { elapsed } from "../lib/time"
+import { now } from "../lib/clock"
+
+export type Work = Extract<Item, { kind: "work" }>
+type Tool = Extract<Step, { kind: "tool" }>
+type Status = "running" | "done" | "failed" | "cancelled" | "needs"
+
+const FILE = /^[\w.@/-]+\.[a-z0-9]{1,8}$/i
+const pad = (n: number) => String(n).padStart(2, "0")
+/** The exact wall-clock time a step started, the only thing its hover tip says. */
+const clock = (at: number | null) => {
+  if (at === null) return undefined
+  const d = new Date(at)
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+const spent = (ms: number | undefined) => (ms === undefined ? "" : ms < 100 ? "0.1s" : ms < 10_000 ? `${Math.round(ms / 100) / 10}s` : elapsed(ms))
+const msOf = (step: Step) => (step.startedAt !== null && step.endedAt !== null ? step.endedAt - step.startedAt : undefined)
+const asking = (step: Step | undefined) => step?.kind === "tool" && step.call.name === "ask_owner" && !step.result && step.status !== "cancelled"
+const statusOf = (step: Step): Status => (asking(step) ? "needs" : step.kind === "thinking" ? (step.active ? "running" : "done") : step.status)
+const labelOf = (step: Step): StepLabel => (step.kind === "thinking" ? { kind: "think", verb: "Thought", live: "Thinking" } : stepLabel(step.call))
+const resultText = (step: Tool) => (step.result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n").trim()
+const inputOf = (step: Tool) => {
+  const args = step.call.arguments
+  const source = args.code ?? args.command
+  if (typeof source === "string") return { text: source.trim(), command: true }
+  return Object.keys(args).length ? { text: JSON.stringify(args, null, 2), command: false } : undefined
+}
+const needs = (work: Work) => asking(work.steps.at(-1))
+const failed = (work: Work) => !work.active && work.steps.length > 0 && statusOf(work.steps.at(-1)!) === "failed"
+const took = (work: Work, at: number) => elapsed((work.active ? at : (work.endedAt ?? at)) - (work.startedAt ?? at))
+
+export function Typing() {
+  return (
+    <div class="tds-typing" role="status" aria-label="toast is typing">
+      <i />
+      <i />
+      <i />
+    </div>
+  )
+}
+
+function Label(props: { label: StepLabel }) {
+  return (
+    <>
+      <span class="tds-step-verb">{props.label.verb}</span>
+      <Show when={props.label.object}>
+        {(object) => (
+          <Show when={FILE.test(object())} fallback={<span class="tds-step-object"> {object()}</span>}>
+            {" "}
+            <MentionChip view={{ look: "file", kind: "file", value: object(), label: object(), lead: { type: "icon", icon: fileKind(object()).icon } }} card={false} class="tds-ws-file" title={object()} />
+          </Show>
+        )}
+      </Show>
+    </>
+  )
+}
+
+/** The trailing status mark: CDS only marks what needs a look (failed, waiting on you); running reads from the shimmer. */
+function Mark(props: { status: Status }) {
+  return (
+    <Switch>
+      <Match when={props.status === "failed"}>
+        <Orb status="failed" />
+      </Match>
+      <Match when={props.status === "needs"}>
+        <Orb status="needs" />
+      </Match>
+      <Match when={props.status === "cancelled"}>
+        <span class="tds-ws-note">stopped</span>
+      </Match>
+    </Switch>
+  )
+}
+
+/** A CDS step row: the sentence, its time, a mark when it needs a look, and a caret when there is more. Opens in place, in the same frame. */
+function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?: boolean }) {
+  const [open, setOpen] = createSignal(false)
+  const status = () => statusOf(props.step)
+  const running = () => props.live && status() === "running"
+  const label = createMemo((): StepLabel => {
+    const base = labelOf(props.step)
+    if (props.step.kind !== "thinking") return base
+    const time = spent(msOf(props.step))
+    return { ...base, verb: time ? `Thought for ${time}` : "Thought" }
+  })
+  const time = () => (props.step.kind === "tool" && status() !== "running" ? spent(msOf(props.step)) : "")
+  const body = createMemo(() => {
+    const step = props.step
+    if (step.kind === "thinking") return step.text.trim() ? ({ kind: "think", text: step.text.trim() } as const) : undefined
+    const output = step.status === "running" ? (step.output ?? "").trim() : resultText(step)
+    const input = inputOf(step)
+    return input || output ? ({ kind: "io", input, output, bad: step.status === "failed" } as const) : undefined
+  })
+  const thought = () => {
+    const shown = body()
+    return shown?.kind === "think" ? shown.text : undefined
+  }
+  const io = () => {
+    const shown = body()
+    return shown?.kind === "io" ? shown : undefined
+  }
+  return (
+    <div class="tds-ws" data-key={props.step.key} data-kind={props.step.kind} data-status={status()} data-ms={msOf(props.step)} data-nested={props.nested ? "" : undefined} data-open={open() ? "" : undefined}>
+      <button
+        type="button"
+        class="tds-ws-line"
+        data-tip={clock(props.step.startedAt)}
+        data-tip-side="left"
+        aria-disabled={body() ? undefined : "true"}
+        aria-expanded={body() ? (open() ? "true" : "false") : undefined}
+        onClick={() => body() && setOpen((on) => !on)}
+      >
+        <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>
+          <Show when={!running()} fallback={label().live}>
+            <Label label={label()} />
+          </Show>
+        </span>
+        <Show when={time()}>{(text) => <span class="tds-ws-dur num">{text()}</span>}</Show>
+        <Mark status={status()} />
+        <Show when={body()}>
+          <span class="tds-ws-caret">
+            <Icon name="caret-down" size="chip" />
+          </span>
+        </Show>
+      </button>
+      <Show when={status() === "needs" && props.step.kind === "tool" ? props.step.call : undefined}>
+        {(call) => <AskButtons sessionId={props.sessionId} ask={askOf(call())} />}
+      </Show>
+      <Show when={open() && body()}>
+        <Switch>
+          <Match when={thought()}>
+            <div class="tds-ws-thought">
+              <For each={thought()!.split(/\n{2,}/)} keyed={false}>
+                {(para) => <p>{para()}</p>}
+              </For>
+            </div>
+          </Match>
+          <Match when={io()}>
+            <div class="tds-ws-card">
+              <Show when={io()?.input}>
+                <pre class="tds-ws-pre" data-edge-fade="y" data-command={io()?.input?.command ? "" : undefined}>
+                  {io()?.input?.text}
+                </pre>
+              </Show>
+              <Show when={io()?.output}>
+                <pre class="tds-ws-pre tds-ws-out" data-edge-fade="y" data-bad={io()?.bad ? "" : undefined}>
+                  {io()?.output}
+                </pre>
+              </Show>
+              <div class="tds-ws-foot">
+                <span data-bad={io()?.bad ? "" : undefined}>{status() === "running" ? "running" : io()?.bad ? "failed" : status() === "cancelled" ? "stopped" : "done"}</span>
+                <span class="num">{time()}</span>
+              </div>
+            </div>
+          </Match>
+        </Switch>
+      </Show>
+    </div>
+  )
+}
+
+/** Consecutive tool calls fold into one sentence ("Read AGENTS.md, wrote notes.md and ran code"); open it to see each call. */
+function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.Element }) {
+  const [open, setOpen] = createSignal(false)
+  const label = createMemo(() => summarize(props.steps.flatMap((step) => (step.kind === "tool" ? [step.call] : []))))
+  const running = () => props.live && props.steps.some((step) => statusOf(step) === "running")
+  const live = () => {
+    const step = props.steps.findLast((s) => statusOf(s) === "running")
+    return step ? labelOf(step).live : label()
+  }
+  const status = (): Status => (props.steps.some((step) => statusOf(step) === "failed") ? "failed" : "done")
+  const time = () => {
+    const first = props.steps[0]?.startedAt ?? null
+    const last = props.steps.at(-1)?.endedAt ?? null
+    return running() || first === null || last === null ? "" : spent(last - first)
+  }
+  return (
+    <div class="tds-ws" data-key={`g:${props.steps[0]?.key}`} data-kind="group" data-status={running() ? "running" : status()} data-open={open() ? "" : undefined}>
+      <button type="button" class="tds-ws-line" data-tip={clock(props.steps[0]?.startedAt ?? null)} data-tip-side="left" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen((on) => !on)}>
+        <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>{running() ? live() : label()}</span>
+        <Show when={time()}>{(text) => <span class="tds-ws-dur num">{text()}</span>}</Show>
+        <Mark status={running() ? "running" : status()} />
+        <span class="tds-ws-caret">
+          <Icon name="caret-down" size="chip" />
+        </span>
+      </button>
+      <Show when={open()}>
+        <div class="tds-ws-group">{props.children}</div>
+      </Show>
+    </div>
+  )
+}
+
+type Row = { readonly kind: "step" | "group"; readonly key: string }
+
+/**
+ * The work log, inline under the turn the way CDS draws it: a text-only "Worked for" line and, while it runs or once
+ * you open it, one row per step. Rows key on the step's stable id, so streaming only appends (earlier rows never
+ * re-render), and opening anything mounts it in the same frame with no tween.
+ */
+export function Trail(props: { work: Work; sessionId: string }) {
+  const [chosen, setChosen] = createSignal<boolean>()
+  const open = () => chosen() ?? props.work.active
+  const [arrive, setArrive] = createSignal(false)
+  const state = () => (needs(props.work) ? "needs" : props.work.active ? "live" : failed(props.work) ? "failed" : "done")
+  const headline = () => {
+    const step = props.work.steps.at(-1)
+    if (step?.kind === "tool" && needs(props.work)) return askOf(step.call).question || labelOf(step).live
+    return undefined
+  }
+  const rows = new Map<string, Row>()
+  const row = (kind: Row["kind"], key: string) => {
+    const known = rows.get(key) ?? { kind, key }
+    rows.set(key, known)
+    return known
+  }
+  const grouped = createMemo(() => {
+    const groups = new Map<string, Step[]>()
+    const order: Row[] = []
+    let run: Step[] = []
+    const flush = () => {
+      if (run.length > 1) {
+        const key = `g:${run[0]!.key}`
+        groups.set(key, run)
+        order.push(row("group", key))
+      } else for (const step of run) order.push(row("step", step.key))
+      run = []
+    }
+    for (const step of props.work.steps) {
+      if (step.kind === "tool" && !asking(step) && !props.work.active) {
+        run.push(step)
+        continue
+      }
+      flush()
+      order.push(row("step", step.key))
+    }
+    flush()
+    return { groups, order }
+  })
+  const byKey = createMemo(() => new Map(props.work.steps.map((step) => [step.key, step])))
+  const last = () => props.work.steps.at(-1)?.key
+  const stepRow = (key: string, nested?: boolean) => (
+    <Show when={byKey().get(key)}>{(step) => <StepRow step={step()} nested={nested} sessionId={props.sessionId} live={props.work.active && key === last()} />}</Show>
+  )
+  return (
+    <div class="tds-trail" data-state={state()}>
+      <div class="tds-act" data-state={state()}>
+        <button
+          type="button"
+          class="tds-act-button"
+          aria-expanded={open() ? "true" : "false"}
+          aria-label={open() ? "Hide the work log" : "Show the work log"}
+          onClick={() => {
+            setArrive(false)
+            setChosen(!untrack(open))
+            requestAnimationFrame(() => setArrive(true))
+          }}
+        >
+          <span class="tds-act-text" data-shimmer={state() === "live" ? "" : undefined}>
+            <Show when={headline()} fallback={<>{props.work.active ? "Working for " : state() === "failed" ? "Failed after " : "Worked for "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}>
+              {headline()}
+            </Show>
+          </span>
+          <span class="tds-act-caret">
+            <Icon name="caret-down" size="chip" />
+          </span>
+        </button>
+      </div>
+      <Show when={open() && props.work.steps.length > 0}>
+        <div class="tds-ws-list" ref={() => requestAnimationFrame(() => setArrive(true))} data-arrive={arrive() ? "" : undefined}>
+          <For each={grouped().order} keyed={(item) => item.key}>
+            {(item) => {
+              const current = untrack(item)
+              if (current.kind === "step") return stepRow(current.key)
+              return (
+                <Show when={grouped().groups.get(current.key)}>
+                  {(members) => (
+                    <GroupRow steps={members()} live={props.work.active}>
+                      <For each={members()} keyed={(step) => step.key}>
+                        {(step) => stepRow(untrack(step).key, true)}
+                      </For>
+                    </GroupRow>
+                  )}
+                </Show>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
+    </div>
+  )
+}

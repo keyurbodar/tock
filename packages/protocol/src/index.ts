@@ -104,6 +104,21 @@ export interface ToolSlot {
   readonly output?: string
 }
 
+/**
+ * One step of a turn's work log, recorded by the server as it happens and replayed as-is for history. Keyed by `id`:
+ * a tool call's id, or "<assistant message timestamp>:<block index>" for a thinking block. `status` is the step's
+ * lifecycle; whether a finished tool call failed is its result's `isError`.
+ */
+export interface StepRecord {
+  readonly id: string
+  readonly kind: "thinking" | "tool"
+  readonly startedAt: number
+  readonly endedAt?: number
+  readonly status: "running" | "done" | "cancelled"
+}
+
+export type StepsById = Readonly<Record<string, StepRecord>>
+
 export interface LiveState {
   readonly run?: { readonly taskId: string; readonly turns: number }
   readonly generation?: {
