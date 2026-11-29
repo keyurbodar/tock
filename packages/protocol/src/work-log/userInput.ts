@@ -26,7 +26,7 @@ export function getQuestionAnswerPreview(result: ToolResultMessage | undefined):
     } catch {
       // Some tools wrote raw line breaks inside the JSON string; read those too.
       try {
-        parsed = JSON.parse(parsed.replace(/\r?\n/g, "\\n"))
+        parsed = JSON.parse((parsed as string).replace(/\r?\n/g, "\\n"))
       } catch {
         break
       }
