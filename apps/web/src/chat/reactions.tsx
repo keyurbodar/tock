@@ -156,7 +156,8 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     const top = at.top - box.top
     const beside = top + at.height / 2 - h / 2
     if (props.side === "agent")
-      setSpot(box.right - at.right >= w + gap ? { x: at.right - box.left + gap, y: beside, mode: "side" } : { x: at.right - box.left - w - gap, y: top - h / 2, mode: "corner" })
+      // A wide unit (a card, a code block) keeps the rail just above its top-right corner, never over its title.
+      setSpot(box.right - at.right >= w + gap ? { x: at.right - box.left + gap, y: beside, mode: "side" } : { x: at.right - box.left - w, y: top - h - gap / 2, mode: "corner" })
     else setSpot(at.left - box.left >= w + gap ? { x: at.left - box.left - w - gap, y: beside, mode: "side" } : { x: at.left - box.left + gap, y: top - h / 2, mode: "corner" })
   }
   const busy = () => untrack(open) !== undefined || untrack(held)

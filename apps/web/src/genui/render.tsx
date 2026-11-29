@@ -1,4 +1,5 @@
-import { createContext, createEffect, createMemo, createSignal, createStore, Errored, For, onCleanup, reconcile, Show, untrack, useContext, type Accessor } from "solid-js"
+import { createContext, createEffect, createMemo, createSignal, createStore, Errored, For, onCleanup, onSettled, reconcile, Show, untrack, useContext, type Accessor } from "solid-js"
+import { fit } from "@tock/ui/motion"
 import { Dynamic, type JSX } from "@solidjs/web"
 import {
   createDirectiveRegistry,
@@ -46,6 +47,8 @@ export interface ElementProps {
   readonly set: (prop: string, value: unknown) => void
   /** Writes a state path directly (a checklist keeping its ticks at statePath). */
   readonly write: (path: string, value: unknown) => void
+  /** Sends a follow-up as the owner (Choices, Visual's tock.send). */
+  readonly send: (text: string) => void
   readonly live: boolean
 }
 
@@ -166,6 +169,7 @@ function Element(props: { id: string }) {
                 bound={bound}
                 set={set}
                 write={(path: string, value: unknown) => ctx.store.set(path, value)}
+                send={(text: string) => ctx.host.send(text)}
                 live={ctx.live()}
               >
                 {children()}
@@ -242,12 +246,20 @@ export function GenUI(props: { source: string; live: boolean; host: Host }) {
     },
   )
   const ctx: Ctx = { spec, store, version, host: props.host, live: () => props.live }
+  let clip: HTMLDivElement | undefined
+  let inner: HTMLDivElement | undefined
+  let sized: ReturnType<typeof fit> | undefined
+  onSettled(() => void (clip && inner && (sized = fit(clip, inner))))
+  onCleanup(() => sized?.stop())
   return (
     <GenCtx value={ctx}>
-      <div class="tds-gen" data-live={props.live ? "" : undefined}>
-        <Show when={spec.root && spec.elements[spec.root]}>
-          <Element id={spec.root} />
-        </Show>
+      {/* The card glides to every new height (a tab, a toggle, a section opening), never snaps. */}
+      <div ref={(el) => (clip = el)} class="tds-fit">
+        <div ref={(el) => (inner = el)} class="tds-gen" data-live={props.live ? "" : undefined}>
+          <Show when={spec.root && spec.elements[spec.root]}>
+            <Element id={spec.root} />
+          </Show>
+        </div>
       </div>
     </GenCtx>
   )

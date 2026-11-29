@@ -38,6 +38,8 @@ for (const [k, val] of Object.entries(t.color.code)) { v(`code-${k}`, val); colo
 for (const [k, val] of Object.entries(t.color.hue)) { v(`hue-${k}`, val); color(`hue-${k}`, `hue-${k}`) }
 for (const [k, val] of Object.entries(t.color.chip)) { v(`chip-${k}`, val); color(`chip-${k}`, `chip-${k}`) }
 for (const [k, val] of Object.entries(t.color.mention)) { v(`mention-${k}`, val); color(`mention-${k}`, `mention-${k}`) }
+// The vibrant series generative UI draws with (zeron's vivid accents on Tock's dark).
+for (const [k, val] of Object.entries(t.color.viz)) { v(`viz-${k}`, val); color(`viz-${k}`, `viz-${k}`) }
 th("color-transparent", "transparent")
 th("color-current", "currentColor")
 

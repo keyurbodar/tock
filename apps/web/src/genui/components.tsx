@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { Visual } from "./visual"
 import type { JSX } from "@solidjs/web"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { TextMorph } from "@tock/ui/text-morph"
@@ -50,7 +51,7 @@ const Grid = (p: P) => (
   </div>
 )
 const Card = (p: P) => (
-  <section class="tds-gen-card" data-tone={str(p.props.tone) || undefined}>
+  <section class="tds-gen-card" data-tone={str(p.props.tone) || undefined} data-accent={str(p.props.accent) || undefined}>
     <Show when={p.props.title || p.props.aside}>
       <header class="tds-gen-card-head">
         <div class="tds-gen-card-titles">
@@ -120,7 +121,7 @@ const Callout = (p: P) => (
   </aside>
 )
 const Metric = (p: P) => (
-  <div class="tds-gen-metric">
+  <div class="tds-gen-metric" data-accent={str(p.props.accent) || undefined}>
     <span class="tds-gen-metric-label">{str(p.props.label)}</span>
     <span class="tds-gen-metric-value num">
       <TextMorph value={str(p.props.value)} mode="roll" />
@@ -128,6 +129,9 @@ const Metric = (p: P) => (
         <span class="tds-gen-metric-unit">{str(p.props.unit)}</span>
       </Show>
     </span>
+    <Show when={Array.isArray(p.props.spark) && (p.props.spark as unknown[]).length > 1}>
+      <Spark values={(p.props.spark as unknown[]).map(num)} />
+    </Show>
     <Show when={p.props.delta || p.props.hint}>
       <span class="tds-gen-metric-foot" data-trend={str(p.props.trend) || undefined}>
         {str(p.props.delta)}
@@ -244,47 +248,104 @@ const Timeline = (p: P) => (
   </ol>
 )
 
+/** The series in order: a card's accent first, then the rest of the vibrant palette. */
+const SERIES = ["violet", "cyan", "emerald", "amber", "rose", "sky", "fuchsia", "lime"] as const
+const seriesVar = (i: number, accent?: unknown) => (typeof accent === "string" && (SERIES as readonly string[]).includes(accent) ? "var(--tds-viz-" + accent + ")" : "var(--gx-s" + (i % 8) + ")")
+
+/** Bars, vertical for short labels and horizontal for long ones; hovering a bar lifts it and shows its value. */
 const BarChart = (p: P) => {
-  const data = () => (p.props.data as { label: string; value: number }[] | undefined) ?? []
+  const data = () => (p.props.data as { label: string; value: number; accent?: string | null }[] | undefined) ?? []
   const max = () => Math.max(1, ...data().map((d) => num(d.value)))
+  const horizontal = () => !!p.props.horizontal || data().some((d) => d.label.length > 10) || data().length > 8
+  const [hot, setHot] = createSignal<number>()
   return (
-    <div class="tds-gen-bars" data-horizontal={p.props.horizontal ? "" : undefined} role="img" aria-label={data().map((d) => d.label + " " + d.value + str(p.props.unit)).join(", ")}>
+    <div class="tds-gen-bars" data-horizontal={horizontal() ? "" : undefined} role="img" aria-label={data().map((d) => d.label + " " + d.value + str(p.props.unit)).join(", ")} onPointerLeave={() => setHot(undefined)}>
       <For each={data()} keyed={(d) => d.label}>
-        {(d) => (
-          <div class="tds-gen-bar">
-            <span class="tds-gen-bar-label">{d().label}</span>
-            <span class="tds-gen-bar-track">
-              <i style={{ "--share": String(num(d().value) / max()) }} />
-            </span>
+        {(d, i) => (
+          <div class="tds-gen-bar" data-hot={hot() === i() ? "" : undefined} data-dim={hot() !== undefined && hot() !== i() ? "" : undefined} onPointerEnter={() => setHot(i())} style={{ "--share": String(num(d().value) / max()), "--bar": p.props.colorful || d().accent ? seriesVar(i(), d().accent) : "var(--acc)" }}>
             <span class="tds-gen-bar-value num">{fmt(num(d().value))}{str(p.props.unit)}</span>
+            <span class="tds-gen-bar-track"><i /></span>
+            <span class="tds-gen-bar-label">{d().label}</span>
           </div>
         )}
       </For>
     </div>
   )
 }
-const W = 320
-const H = 120
+
+const W = 600
+const H = 168
+/** Lines with an optional area fill; the pointer reads off every series at the nearest label (a crosshair). */
 const LineChart = (p: P) => {
-  const series = () => (p.props.series as { name: string; values: number[] }[] | undefined) ?? []
+  const series = () => (p.props.series as { name: string; values: number[]; accent?: string | null }[] | undefined) ?? []
   const labels = () => (p.props.labels as string[] | undefined) ?? []
   const all = () => series().flatMap((s) => s.values.map(num))
   const lo = () => Math.min(0, ...all())
-  const hi = () => Math.max(1, ...all())
-  const x = (i: number, n: number) => (n <= 1 ? W / 2 : (i / (n - 1)) * W)
+  const hi = () => Math.max(1, ...all()) * 1.08
+  const n = () => Math.max(labels().length, ...series().map((s) => s.values.length), 1)
+  const x = (i: number) => (n() <= 1 ? W / 2 : (i / (n() - 1)) * W)
   const y = (v: number) => H - ((v - lo()) / (hi() - lo() || 1)) * H
-  const path = (values: number[]) => values.map((v, i) => (i ? "L" : "M") + x(i, values.length).toFixed(1) + " " + y(num(v)).toFixed(1)).join(" ")
+  const line = (values: number[]) => values.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(num(v)).toFixed(1)).join(" ")
+  const area = (values: number[]) => line(values) + " L" + x(values.length - 1).toFixed(1) + " " + H + " L0 " + H + " Z"
+  const [at, setAt] = createSignal<number>()
+  let svg!: SVGSVGElement
+  const read = (event: PointerEvent) => {
+    const box = svg.getBoundingClientRect()
+    const share = (event.clientX - box.left) / box.width
+    setAt(Math.max(0, Math.min(n() - 1, Math.round(share * (n() - 1)))))
+  }
+  const grid = () => [0.25, 0.5, 0.75].map((f) => H * f)
   return (
-    <figure class="tds-gen-line">
-      <svg viewBox={"-4 -4 " + (W + 8) + " " + (H + 8)} preserveAspectRatio="none" role="img" aria-label={series().map((s) => s.name).join(", ")}>
-        <line class="tds-gen-axis" x1="0" x2={W} y1={y(0)} y2={y(0)} />
-        <For each={series()} keyed={(s) => s.name}>
-          {(s, i) => <path class="tds-gen-line-path" data-i={i()} d={path(s().values)} pathLength="1" />}
-        </For>
-      </svg>
+    <figure class="tds-gen-line" onPointerLeave={() => setAt(undefined)}>
+      <div class="tds-gen-line-plot">
+        <svg ref={svg} viewBox={"0 -6 " + W + " " + (H + 12)} preserveAspectRatio="none" role="img" aria-label={series().map((s) => s.name).join(", ")} onPointerMove={read} onPointerDown={read}>
+          <defs>
+            <For each={series()} keyed={(s) => s.name}>
+              {(s, i) => (
+                <linearGradient id={"gx-fill-" + i()} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0" stop-color={seriesVar(i(), s().accent)} stop-opacity=".32" />
+                  <stop offset="1" stop-color={seriesVar(i(), s().accent)} stop-opacity="0" />
+                </linearGradient>
+              )}
+            </For>
+          </defs>
+          <For each={grid()} keyed={false}>{(g) => <line class="tds-gen-grid" x1="0" x2={W} y1={g()} y2={g()} />}</For>
+          <line class="tds-gen-axis" x1="0" x2={W} y1={H} y2={H} />
+          <For each={series()} keyed={(s) => s.name}>
+            {(s, i) => (
+              <>
+                <Show when={p.props.area !== false && (p.props.area || series().length === 1)}>
+                  <path class="tds-gen-line-area" d={area(s().values)} fill={"url(#gx-fill-" + i() + ")"} />
+                </Show>
+                <path class="tds-gen-line-path" d={line(s().values)} pathLength="1" style={{ stroke: seriesVar(i(), s().accent) }} />
+              </>
+            )}
+          </For>
+          <Show when={at() !== undefined}>
+            <line class="tds-gen-cross" x1={x(at()!)} x2={x(at()!)} y1="0" y2={H} />
+          </Show>
+        </svg>
+        <Show when={at() !== undefined}>
+          <For each={series()} keyed={(s) => s.name}>
+            {(s, i) => <i class="tds-gen-dot" style={{ left: (x(at()!) / W) * 100 + "%", top: (y(num(s().values[at()!] ?? 0)) / (H + 12)) * 100 + "%", background: seriesVar(i(), s().accent) }} />}
+          </For>
+          <div class="tds-gen-tip" style={{ left: (x(at()!) / W) * 100 + "%" }} data-end={at()! > n() / 2 ? "" : undefined}>
+            <b>{labels()[at()!] ?? ""}</b>
+            <For each={series()} keyed={(s) => s.name}>
+              {(s, i) => (
+                <span>
+                  <i style={{ background: seriesVar(i(), s().accent) }} />
+                  {series().length > 1 ? s().name + " " : ""}
+                  <span class="num">{fmt(num(s().values[at()!] ?? 0))}{str(p.props.unit)}</span>
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
+      </div>
       <figcaption>
         <span class="tds-gen-line-x">
-          <For each={labels().length > 6 ? [labels()[0]!, labels()[labels().length - 1]!] : labels()} keyed={false}>
+          <For each={labels().length > 7 ? [labels()[0]!, labels()[Math.floor(labels().length / 2)]!, labels()[labels().length - 1]!] : labels()} keyed={false}>
             {(label) => <span>{label()}</span>}
           </For>
         </span>
@@ -292,8 +353,8 @@ const LineChart = (p: P) => {
           <span class="tds-gen-legend">
             <For each={series()} keyed={(s) => s.name}>
               {(s, i) => (
-                <span data-i={i()}>
-                  <i />
+                <span>
+                  <i style={{ background: seriesVar(i(), s().accent) }} />
                   {s().name}
                 </span>
               )}
@@ -304,6 +365,7 @@ const LineChart = (p: P) => {
     </figure>
   )
 }
+/** Parts of a whole; the slice you hover thickens and the centre reads it out. */
 const DonutChart = (p: P) => {
   const data = () => (p.props.data as { label: string; value: number }[] | undefined) ?? []
   const total = () => data().reduce((sum, d) => sum + Math.max(0, num(d.value)), 0) || 1
@@ -316,23 +378,33 @@ const DonutChart = (p: P) => {
       return arc
     })
   })
+  const [hot, setHot] = createSignal<number>()
   const R = 15.915
+  const centre = () => {
+    const h = hot()
+    if (h === undefined) return { big: str(p.props.center) || fmt(total()) + str(p.props.unit), small: "Total" }
+    const a = arcs()[h]!
+    return { big: Math.round(a.share * 100) + "%", small: a.label }
+  }
   return (
-    <div class="tds-gen-donut">
-      <svg viewBox="0 0 42 42" role="img" aria-label={data().map((d) => d.label + " " + d.value).join(", ")}>
-        <circle class="tds-gen-donut-track" cx="21" cy="21" r={R} />
-        <For each={arcs()} keyed={(a) => a.label}>
-          {(a) => <circle class="tds-gen-donut-arc" data-i={a().i % 6} cx="21" cy="21" r={R} stroke-dasharray={(a().share * 100).toFixed(2) + " " + (100 - a().share * 100).toFixed(2)} stroke-dashoffset={(25 - a().start * 100).toFixed(2)} />}
-        </For>
-        <Show when={p.props.center}>
-          <text x="21" y="22.5" class="tds-gen-donut-center">{str(p.props.center)}</text>
-        </Show>
-      </svg>
+    <div class="tds-gen-donut" onPointerLeave={() => setHot(undefined)}>
+      <div class="tds-gen-donut-ring">
+        <svg viewBox="0 0 42 42" role="img" aria-label={data().map((d) => d.label + " " + d.value).join(", ")}>
+          <circle class="tds-gen-donut-track" cx="21" cy="21" r={R} />
+          <For each={arcs()} keyed={(a) => a.label}>
+            {(a) => <circle class="tds-gen-donut-arc" data-hot={hot() === a().i ? "" : undefined} data-dim={hot() !== undefined && hot() !== a().i ? "" : undefined} style={{ stroke: seriesVar(a().i) }} cx="21" cy="21" r={R} stroke-dasharray={Math.max(0, a().share * 100 - 0.6).toFixed(2) + " " + (100 - Math.max(0, a().share * 100 - 0.6)).toFixed(2)} stroke-dashoffset={(25 - a().start * 100).toFixed(2)} onPointerEnter={() => setHot(a().i)} />}
+          </For>
+        </svg>
+        <div class="tds-gen-donut-centre">
+          <b class="num"><TextMorph value={centre().big} mode="calm" /></b>
+          <span><TextMorph value={centre().small} mode="calm" /></span>
+        </div>
+      </div>
       <ul class="tds-gen-legend" data-column="">
         <For each={arcs()} keyed={(a) => a.label}>
           {(a) => (
-            <li data-i={a().i % 6}>
-              <i />
+            <li data-hot={hot() === a().i ? "" : undefined} onPointerEnter={() => setHot(a().i)}>
+              <i style={{ background: seriesVar(a().i) }} />
               <span>{a().label}</span>
               <span class="num">{fmt(a().value)}{str(p.props.unit)}</span>
             </li>
@@ -342,16 +414,17 @@ const DonutChart = (p: P) => {
     </div>
   )
 }
-const Sparkline = (p: P) => {
-  const values = () => ((p.props.values as number[] | undefined) ?? []).map(num)
+const Sparkline = (p: P) => <Spark values={((p.props.values as number[] | undefined) ?? []).map(num)} />
+function Spark(props: { values: number[] }) {
   const d = () => {
-    const v = values()
+    const v = props.values
     const lo = Math.min(...v)
     const hi = Math.max(...v)
     return v.map((n, i) => (i ? "L" : "M") + ((i / Math.max(1, v.length - 1)) * 60).toFixed(1) + " " + (16 - ((n - lo) / (hi - lo || 1)) * 16).toFixed(1)).join(" ")
   }
   return (
-    <svg class="tds-gen-spark" data-tone={str(p.props.tone) || undefined} viewBox="-1 -1 62 18" aria-hidden="true">
+    <svg class="tds-gen-spark" viewBox="-1 -2 62 20" preserveAspectRatio="none" aria-hidden="true">
+      <path class="tds-gen-spark-area" d={d() + " L60 18 L0 18 Z"} />
       <path d={d()} />
     </svg>
   )
@@ -368,7 +441,7 @@ const Button = (p: P) => {
       data-done={done() ? "" : undefined}
       disabled={!p.bound("press")}
       onClick={(event) => {
-        // The button answers on itself: a squash, and a send turns to a check (the message is on its way).
+        // The button answers on itself: a squash, and its icon turns to a check (the message is on its way).
         ack.yes(event.currentTarget)
         p.emit("press", event.currentTarget)
         setDone(true)
@@ -382,33 +455,164 @@ const Button = (p: P) => {
     </button>
   )
 }
-const Tabs = (p: P) => (
-  <div class="tds-gen-tabs" role="tablist">
-    <For each={(p.props.tabs as { value: string; label: string }[] | undefined) ?? []} keyed={(t) => t.value}>
-      {(tab) => (
-        <button type="button" role="tab" class="tds-press" aria-selected={p.props.value === tab().value ? "true" : "false"} onClick={(event) => (p.set("value", tab().value), p.emit("change", event.currentTarget))}>
-          {tab().label}
-        </button>
-      )}
-    </For>
-  </div>
-)
+/** A segmented switch whose highlight slides to the tab you pick (measured, transform only). */
+const Tabs = (p: P) => {
+  let box!: HTMLDivElement
+  const [ind, setInd] = createSignal({ x: 0, w: 0 })
+  const tabs = () => (p.props.tabs as { value: string; label: string }[] | undefined) ?? []
+  const place = () => {
+    const on = box?.querySelector<HTMLElement>("[aria-selected=true]")
+    if (on) setInd({ x: on.offsetLeft, w: on.offsetWidth })
+  }
+  createEffect(() => [p.props.value, tabs().length] as const, () => void requestAnimationFrame(place))
+  return (
+    <div ref={box} class="tds-gen-tabs" role="tablist" style={{ "--x": ind().x + "px", "--w": ind().w + "px" }} data-ready={ind().w ? "" : undefined}>
+      <i class="tds-gen-tabs-pill" aria-hidden="true" />
+      <For each={tabs()} keyed={(t) => t.value}>
+        {(tab) => (
+          <button type="button" role="tab" class="tds-press" aria-selected={p.props.value === tab().value ? "true" : "false"} onClick={(event) => (p.set("value", tab().value), p.emit("change", event.currentTarget))}>
+            {tab().label}
+          </button>
+        )}
+      </For>
+    </div>
+  )
+}
 const Toggle = (p: P) => (
   <label class="tds-gen-toggle">
     <span>{str(p.props.label)}</span>
     <input type="checkbox" role="switch" checked={!!p.props.checked} onChange={(event) => (p.set("checked", event.currentTarget.checked), p.emit("change", event.currentTarget))} />
   </label>
 )
-const Slider = (p: P) => (
-  <label class="tds-gen-slider">
-    <span class="tds-gen-slider-head">
+/** A real slider: a thick track filled with the card's colour, a thumb with a value bubble while you drag; a native range on top keeps keyboard and screen readers. */
+const Slider = (p: P) => {
+  const min = () => num(p.props.min)
+  const max = () => num(p.props.max) || 100
+  const value = () => num(p.props.value ?? p.props.min)
+  const share = () => Math.max(0, Math.min(1, (value() - min()) / (max() - min() || 1)))
+  const [dragging, setDragging] = createSignal(false)
+  return (
+    <div class="tds-gen-slider" data-dragging={dragging() ? "" : undefined} style={{ "--p": String(share()) }}>
+      <div class="tds-gen-slider-head">
+        <span>{str(p.props.label)}</span>
+        <span class="tds-gen-slider-value num">
+          <TextMorph value={fmt(value())} mode="roll" />
+          <span class="tds-gen-unit">{str(p.props.unit)}</span>
+        </span>
+      </div>
+      <div class="tds-gen-slider-rail">
+        <i class="tds-gen-slider-fill" />
+        <i class="tds-gen-slider-thumb">
+          <span class="tds-gen-slider-bubble num">{fmt(value())}{str(p.props.unit)}</span>
+        </i>
+        <input
+          type="range"
+          aria-label={str(p.props.label)}
+          min={min()}
+          max={max()}
+          step={num(p.props.step) || 1}
+          value={value()}
+          onPointerDown={() => setDragging(true)}
+          onPointerUp={() => setDragging(false)}
+          onPointerCancel={() => setDragging(false)}
+          onInput={(event) => p.set("value", Number(event.currentTarget.value))}
+          onChange={(event) => (setDragging(false), p.emit("change", event.currentTarget))}
+        />
+      </div>
+      <div class="tds-gen-slider-ends num">
+        <span>{fmt(min())}</span>
+        <span>{fmt(max())}</span>
+      </div>
+    </div>
+  )
+}
+/** Synara's compare block: options side by side, the recommended one lit in its colour. */
+const Compare = (p: P) => (
+  <div class="tds-gen-compare">
+    <For each={(p.props.options as { name: string; tag?: string | null; price?: string | null; pros?: string[] | null; cons?: string[] | null; pick?: boolean | null; accent?: string | null }[] | undefined) ?? []} keyed={(o) => o.name}>
+      {(o, i) => (
+        <section class="tds-gen-option" data-pick={o().pick ? "" : undefined} style={{ "--acc": o().accent ? seriesVar(i(), o().accent) : o().pick ? "var(--acc)" : seriesVar(i() + 1) }}>
+          <header>
+            <b dir="auto">{o().name}</b>
+            <Show when={o().pick}>
+              <span class="tds-gen-pick">Pick</span>
+            </Show>
+          </header>
+          <Show when={o().tag || o().price}>
+            <div class="tds-gen-option-meta">
+              <span>{o().tag ?? ""}</span>
+              <span class="num">{o().price ?? ""}</span>
+            </div>
+          </Show>
+          <ul>
+            <For each={o().pros ?? []} keyed={false}>{(t) => <li data-kind="pro"><Icon name="check" size="chip" /><span dir="auto">{t()}</span></li>}</For>
+            <For each={o().cons ?? []} keyed={false}>{(t) => <li data-kind="con"><Icon name="minus" size="chip" /><span dir="auto">{t()}</span></li>}</For>
+          </ul>
+        </section>
+      )}
+    </For>
+  </div>
+)
+/** Synara's choices: cards to pick from. One pick sends at once; with multiple, tick several and send once. */
+const Choices = (p: P) => {
+  const options = () => (p.props.options as { label: string; description?: string | null; send: string }[] | undefined) ?? []
+  const [picked, setPicked] = createSignal<readonly string[]>([])
+  const [sent, setSent] = createSignal(false)
+  const go = (texts: readonly string[], el: Element) => {
+    if (!texts.length || sent()) return
+    ack.yes(el)
+    setSent(true)
+    p.send(texts.join("\n"))
+  }
+  return (
+    <div class="tds-gen-choices" data-sent={sent() ? "" : undefined}>
+      <Show when={p.props.question}>
+        <b class="tds-gen-choices-q" dir="auto">{str(p.props.question)}</b>
+      </Show>
+      <div class="tds-gen-choices-grid">
+        <For each={options()} keyed={(o) => o.label}>
+          {(o, i) => (
+            <button
+              type="button"
+              class="tds-gen-choice tds-press"
+              style={{ "--acc": seriesVar(i()) }}
+              aria-pressed={picked().includes(o().send) ? "true" : "false"}
+              disabled={sent()}
+              onClick={(event) => (p.props.multiple ? setPicked((all) => (all.includes(o().send) ? all.filter((x) => x !== o().send) : [...all, o().send])) : go([o().send], event.currentTarget))}
+            >
+              <span class="tds-gen-choice-dot" />
+              <span class="tds-gen-choice-text">
+                <b dir="auto">{o().label}</b>
+                <Show when={o().description}>
+                  <span dir="auto">{o().description}</span>
+                </Show>
+              </span>
+            </button>
+          )}
+        </For>
+      </div>
+      <Show when={p.props.multiple}>
+        <button type="button" class="tds-gen-button tds-press" data-variant="primary" disabled={!picked().length || sent()} onClick={(event) => go(picked(), event.currentTarget)}>
+          <span>{sent() ? "Sent" : "Send " + (picked().length || "")}</span>
+          <Icon name={sent() ? "check" : "arrow-right"} size="chip" />
+        </button>
+      </Show>
+    </div>
+  )
+}
+const Select = (p: P) => (
+  <label class="tds-gen-field">
+    <Show when={p.props.label}>
       <span>{str(p.props.label)}</span>
-      <span class="num">
-        <TextMorph value={fmt(num(p.props.value ?? p.props.min))} mode="roll" />
-        {str(p.props.unit)}
-      </span>
+    </Show>
+    <span class="tds-gen-select">
+      <select value={str(p.props.value)} onChange={(event) => (p.set("value", event.currentTarget.value), p.emit("change", event.currentTarget))}>
+        <For each={(p.props.options as { value: string; label: string }[] | undefined) ?? []} keyed={(o) => o.value}>
+          {(option) => <option value={option().value}>{option().label}</option>}
+        </For>
+      </select>
+      <Icon name="caret-down" size="chip" />
     </span>
-    <input type="range" min={num(p.props.min)} max={num(p.props.max)} step={num(p.props.step) || 1} value={num(p.props.value ?? p.props.min)} onInput={(event) => p.set("value", Number(event.currentTarget.value))} onChange={(event) => p.emit("change", event.currentTarget)} />
   </label>
 )
 const Input = (p: P) => (
@@ -417,18 +621,6 @@ const Input = (p: P) => (
       <span>{str(p.props.label)}</span>
     </Show>
     <input type="text" aria-label={str(p.props.label) || str(p.props.placeholder)} placeholder={str(p.props.placeholder)} value={str(p.props.value)} onInput={(event) => p.set("value", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && p.emit("submit", event.currentTarget)} />
-  </label>
-)
-const Select = (p: P) => (
-  <label class="tds-gen-field">
-    <Show when={p.props.label}>
-      <span>{str(p.props.label)}</span>
-    </Show>
-    <select value={str(p.props.value)} onChange={(event) => (p.set("value", event.currentTarget.value), p.emit("change", event.currentTarget))}>
-      <For each={(p.props.options as { value: string; label: string }[] | undefined) ?? []} keyed={(o) => o.value}>
-        {(option) => <option value={option().value}>{option().label}</option>}
-      </For>
-    </select>
   </label>
 )
 const Image = (p: P) => {
@@ -450,5 +642,5 @@ const Image = (p: P) => {
 }
 
 export const registry: Record<string, (props: P) => JSX.Element> = {
-  Stack, Grid, Card, Section, Divider, Heading, Text, Badge, Callout, Metric, KeyValue, Table, List, Checklist, Progress, Timeline, BarChart, LineChart, DonutChart, Sparkline, Button, Tabs, Toggle, Slider, Input, Select, Image,
+  Stack, Grid, Card, Section, Divider, Heading, Text, Badge, Callout, Metric, KeyValue, Table, List, Checklist, Progress, Timeline, BarChart, LineChart, DonutChart, Sparkline, Button, Tabs, Toggle, Slider, Input, Select, Image, Compare, Choices, Visual,
 }

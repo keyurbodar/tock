@@ -47,27 +47,29 @@ export const genuiSchema = defineSchema(
 
 const tone = z.enum(["default", "muted", "strong", "accent", "positive", "negative", "warning"]).nullable()
 const gap = z.enum(["xs", "sm", "md", "lg"]).nullable()
+/** The vibrant series every card draws from; accent sets one card's colour (numbers, bars, controls). */
+const accent = z.enum(["violet", "cyan", "emerald", "amber", "rose", "sky", "fuchsia", "lime"]).nullable()
 
 export const genuiCatalog = defineCatalog(genuiSchema, {
   components: {
     Stack: { props: z.object({ direction: z.enum(["vertical", "horizontal"]).nullable(), gap, align: z.enum(["start", "center", "end", "stretch", "between"]).nullable(), wrap: z.boolean().nullable() }), slots: ["default"], description: "Lays children out in a column (default) or a row." },
     Grid: { props: z.object({ columns: z.number().int().min(1).max(4).nullable(), gap }), slots: ["default"], description: "Equal columns that wrap to fewer on narrow screens. Use for metric rows and side-by-side cards." },
-    Card: { props: z.object({ title: z.string().nullable(), subtitle: z.string().nullable(), aside: z.string().nullable(), tone: z.enum(["default", "raised", "accent"]).nullable() }), slots: ["default"], description: "A rounded surface. aside is a short muted label on the right of the title (a tag, a date, a status)." },
+    Card: { props: z.object({ title: z.string().nullable(), subtitle: z.string().nullable(), aside: z.string().nullable(), tone: z.enum(["default", "raised", "accent"]).nullable(), accent }), slots: ["default"], description: "A rounded surface. aside is a short muted label on the right of the title (a tag, a date, a status). accent picks the card's colour from the vibrant series; children inherit it." },
     Section: { props: z.object({ title: z.string(), aside: z.string().nullable(), collapsible: z.boolean().nullable(), open: z.boolean().nullable() }), slots: ["default"], description: "A titled group inside a card or the root. Collapsible sections start open unless open is false." },
     Divider: { props: z.object({}), slots: [], description: "A hairline between groups." },
     Heading: { props: z.object({ text: z.string(), level: z.number().int().min(1).max(3).nullable() }), slots: [], description: "A heading; level 1 is the largest." },
     Text: { props: z.object({ text: z.string(), tone, size: z.enum(["sm", "md", "lg"]).nullable() }), slots: [], description: "A paragraph or a short line. Supports **bold**, *italic* and `code`." },
     Badge: { props: z.object({ label: z.string(), tone }), slots: [], description: "A small pill label." },
     Callout: { props: z.object({ title: z.string().nullable(), text: z.string(), tone: z.enum(["info", "success", "warning", "danger"]).nullable() }), slots: [], description: "A highlighted note, tip or warning." },
-    Metric: { props: z.object({ label: z.string(), value: z.union([z.string(), z.number()]), unit: z.string().nullable(), delta: z.string().nullable(), trend: z.enum(["up", "down", "flat"]).nullable(), hint: z.string().nullable() }), slots: [], description: "One headline figure with its label, e.g. Calories ~2,400. Put several in a Grid." },
+    Metric: { props: z.object({ label: z.string(), value: z.union([z.string(), z.number()]), unit: z.string().nullable(), delta: z.string().nullable(), trend: z.enum(["up", "down", "flat"]).nullable(), hint: z.string().nullable(), accent, spark: z.array(z.number()).nullable() }), slots: [], description: "One headline figure with its label, e.g. Calories ~2,400. Put several in a Grid. spark draws a tiny trend under it; accent colours it." },
     KeyValue: { props: z.object({ rows: z.array(z.object({ label: z.string(), value: z.union([z.string(), z.number()]) })) }), slots: [], description: "Aligned label and value rows, e.g. Breakfast: 4 eggs, toast. Labels muted on the left." },
     Table: { props: z.object({ columns: z.array(z.object({ key: z.string(), label: z.string(), align: z.enum(["start", "end"]).nullable() })), rows: z.array(z.record(z.string(), z.union([z.string(), z.number()]))) }), slots: [], description: "A table. Numbers align end." },
     List: { props: z.object({ items: z.array(z.string()), ordered: z.boolean().nullable() }), slots: [], description: "A bulleted or numbered list." },
     Checklist: { props: z.object({ items: z.array(z.object({ id: z.string(), label: z.string(), done: z.boolean().nullable() })), statePath: z.string().nullable() }), slots: [], description: "Checkable items. With statePath, ticks are kept in state at that path (an object of id to boolean)." },
     Progress: { props: z.object({ label: z.string().nullable(), value: z.number(), max: z.number().nullable(), tone }), slots: [], description: "A progress bar." },
     Timeline: { props: z.object({ items: z.array(z.object({ time: z.string().nullable(), title: z.string(), text: z.string().nullable() })) }), slots: [], description: "Ordered events or steps with times." },
-    BarChart: { props: z.object({ data: z.array(z.object({ label: z.string(), value: z.number() })), unit: z.string().nullable(), horizontal: z.boolean().nullable() }), slots: [], description: "Bars for comparing a few values. horizontal for long labels." },
-    LineChart: { props: z.object({ labels: z.array(z.string()), series: z.array(z.object({ name: z.string(), values: z.array(z.number()) })), unit: z.string().nullable() }), slots: [], description: "Lines over ordered labels (days, months). Up to 3 series." },
+    BarChart: { props: z.object({ data: z.array(z.object({ label: z.string(), value: z.number(), accent })), unit: z.string().nullable(), horizontal: z.boolean().nullable(), colorful: z.boolean().nullable() }), slots: [], description: "Bars for comparing values; hovering shows each value. horizontal for long labels; colorful gives each bar its own series colour." },
+    LineChart: { props: z.object({ labels: z.array(z.string()), series: z.array(z.object({ name: z.string(), values: z.array(z.number()), accent })), unit: z.string().nullable(), area: z.boolean().nullable() }), slots: [], description: "Lines over ordered labels (days, months), up to 4 series, with a crosshair readout on hover. area fills under a single series." },
     DonutChart: { props: z.object({ data: z.array(z.object({ label: z.string(), value: z.number() })), unit: z.string().nullable(), center: z.string().nullable() }), slots: [], description: "Parts of a whole, 2 to 6 slices." },
     Sparkline: { props: z.object({ values: z.array(z.number()), tone }), slots: [], description: "A tiny trend line beside a metric." },
     Button: { props: z.object({ label: z.string(), variant: z.enum(["primary", "secondary", "ghost"]).nullable(), icon: z.enum(["arrow", "send", "copy", "link", "plus", "check"]).nullable() }), slots: [], description: "A button. Bind on.press to an action. For a next step, use the send action with the exact message to send." },
@@ -76,6 +78,9 @@ export const genuiCatalog = defineCatalog(genuiSchema, {
     Slider: { props: z.object({ label: z.string(), min: z.number(), max: z.number(), step: z.number().nullable(), value: z.number().nullable(), unit: z.string().nullable() }), slots: [], description: "A range input. Bind value with $bindState and compute other props from it with $math or $format." },
     Input: { props: z.object({ label: z.string().nullable(), placeholder: z.string().nullable(), value: z.string().nullable() }), slots: [], description: "A one-line text field. Bind value with $bindState." },
     Select: { props: z.object({ label: z.string().nullable(), options: z.array(z.object({ value: z.string(), label: z.string() })), value: z.string().nullable() }), slots: [], description: "A dropdown. Bind value with $bindState." },
+    Compare: { props: z.object({ options: z.array(z.object({ name: z.string(), tag: z.string().nullable(), price: z.string().nullable(), pros: z.array(z.string()).nullable(), cons: z.array(z.string()).nullable(), pick: z.boolean().nullable(), accent })) }), slots: [], description: "Two to four options side by side: name, an optional tag and price, pros and cons. pick marks the recommendation." },
+    Choices: { props: z.object({ question: z.string().nullable(), options: z.array(z.object({ label: z.string(), description: z.string().nullable(), send: z.string() })), multiple: z.boolean().nullable() }), slots: [], description: "Cards the owner picks from; picking sends that option's send text as their message (with multiple, they tick several and send once)." },
+    Visual: { props: z.object({ title: z.string().nullable(), html: z.string(), height: z.number().nullable() }), slots: [], description: "A custom interactive visual as one self-contained HTML document (inline CSS and JS, canvas or SVG, no network). Use it only when the catalog cannot express the idea (simulations, custom charts, live recomputation, generative art). It runs in a sandbox; style with the CSS variables --accent, --series-1 to --series-8, --text, --muted, --surface, --rule, --font. Call tock.send(text) to send a follow-up as the owner. The frame sizes itself to the document." },
     Image: { props: z.object({ src: z.string(), alt: z.string(), caption: z.string().nullable() }), slots: [], description: "An image from an https URL or a file the owner shared (tock-file:<id>)." },
   },
   actions: {
@@ -102,7 +107,8 @@ export function genuiPrompt() {
       "Write one to three sentences first, then the spec fence. After the fence you may add one short closing line.",
       "Keep it compact: one card or a few, real content, no placeholder text. Prefer Metric rows on top, then the details.",
       "Every button must do something real: send a specific follow-up message, copy text, or open a link. Never invent other actions.",
-      "Use the owner's language and numbers. Never output HTML.",
+      "Use the owner's language and numbers. Never output raw HTML outside a Visual's html prop.",
+      "Make it vivid and alive: give each card an accent, colour charts, prefer interactive controls (Tabs, Slider, Toggle, Choices) when the owner would want to explore, and bind them to state so the card reacts in place.",
     ],
   }))
 }
