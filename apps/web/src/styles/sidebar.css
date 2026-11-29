@@ -24,10 +24,12 @@
   /* Duet sidebar: 276 wide on the page ground, no divider. Strip 52, agent row 42, pinned tiles, "Channels", 30 rows, footer 70. */
   .tds-sidebar {
     position: relative; flex: none; width: var(--sb-w, var(--tds-size-sidebar)); min-height: 0; overflow: hidden;
-    background: var(--tds-duet-bg); box-shadow: inset calc(var(--tds-size-hairline) * -1) 0 0 var(--tds-duet-divider);
+    background: var(--tds-duet-bg); box-shadow: inset calc(var(--tds-size-hairline) * -1) 0 0 var(--sb-edge, transparent);
     transition: width var(--tds-dur-mid) var(--tds-ease-duet), opacity var(--tds-dur-mid) var(--tds-ease-duet); /* lint-tokens-ignore: Duet slides the sidebar by width; the inner keeps its width so only the chat reflows */
   }
   .tds-sidebar[data-collapsed] { width: 0; opacity: 0 }
+  /* Duet: the edge is drawn only while the pointer is over the sidebar (or resizing it), so at rest the list and the chat share one ground. */
+  @media (hover: hover) and (pointer: fine) { .tds-sidebar:hover { --sb-edge: var(--tds-duet-line) } }
   /* the contents keep their width while the sidebar narrows, so nothing inside reflows mid-slide */
   .tds-sidebar-inner { position: relative; display: flex; flex-direction: column; height: 100%; contain: layout paint }
 
@@ -106,7 +108,7 @@
   .tds-chs { position: relative; flex: 1; min-height: 0; padding-top: var(--tds-space-2) }
   .tds-roster[data-edge-fade] { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--tds-space-10) var(--tds-space-16) }
   .tds-roster[data-edge-fade] > * { flex: none }
-  .tds-row-wrap { position: relative; border-radius: var(--tds-radius-row); touch-action: pan-y }
+  .tds-row-wrap { position: relative; border-radius: var(--tds-radius-row); touch-action: pan-y; scroll-margin-block: var(--tds-size-edge-fade) }
   .tds-row {
     position: relative; display: flex; align-items: center; gap: var(--tds-space-7); height: var(--tds-size-row); padding: 0 var(--tds-space-10) 0 var(--tds-space-8);
     border-radius: var(--tds-radius-row); color: var(--tds-duet-t-row); text-decoration: none; outline-offset: calc(var(--tds-size-focus-width) * -1);
@@ -183,7 +185,7 @@
   .tds-archive-caret { color: var(--tds-duet-t3); flex: none }
 
   .tds-me {
-    display: flex; align-items: center; gap: var(--tds-space-12); flex: none; border-top: var(--tds-size-hairline) solid var(--tds-duet-divider); height: var(--tds-size-footer); padding: 0 var(--tds-space-12) 0 var(--tds-space-22);
+    display: flex; align-items: center; gap: var(--tds-space-12); flex: none; height: var(--tds-size-footer); padding: 0 var(--tds-space-12) 0 var(--tds-space-22);
     font-size: var(--tds-type-body-size); color: var(--tds-duet-t1);
     & > b { font-weight: var(--tds-weight-medium) }
   }
