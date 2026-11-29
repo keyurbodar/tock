@@ -11,10 +11,9 @@ import { AskCard } from "./ask"
 import { Message } from "./reactions"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
-import { LinkMenu, openLinkMenu, shortUrl } from "./link"
+import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
-import { toast } from "../shell/toasts"
 import { app, isWorking, send, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
@@ -354,7 +353,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       <span class="tds-jump-count num"><TextMorph value={unseen() ? String(unseen()) : ""} mode="roll" /></span>
     </button>
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
-    <LinkMenu onCopied={(href) => toast("Link copied", { description: shortUrl(href), id: "copy", duration: tokens.motion.toast.copy })} />
+    <LinkMenu />
     </>
   )
 }

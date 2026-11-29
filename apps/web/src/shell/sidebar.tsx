@@ -18,7 +18,7 @@ import { pressable } from "../lib/keys"
 import { app, newThreadId, titleOf, updateThread, type Session } from "../state/app"
 import { dirOf } from "../lib/dir"
 import { minute } from "../lib/clock"
-import { archive, doomed, markRead, pin, remove, renaming, selected, setRenaming, setSelected, takeEntering, threadMenu, ThreadMenu } from "./thread-menu"
+import { archive, doomed, lingering, markRead, pin, remove, renaming, selected, setRenaming, setSelected, takeEntering, threadMenu, ThreadMenu } from "./thread-menu"
 import { dropping, Pins, setDropping } from "./pins"
 import { hidePeek, Peek, peekEnter, peekLeave, peekToggle } from "./peek"
 import { ToastRow } from "./session-stack"
@@ -169,6 +169,7 @@ const orbOf = (session: Session) => {
 
 function Row(props: { session: Session; selected: boolean; multi: boolean; current: string | undefined; navigate: (to: string) => void }) {
   const glyph = () => glyphOf(props.session)
+  const linger = () => lingering().get(props.session.id)
   let row!: HTMLAnchorElement
   let icon!: HTMLSpanElement
   let start: { x: number; y: number; id: number; mouse: boolean } | undefined
@@ -215,6 +216,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       }}
       class="tds-row-wrap"
       data-id={props.session.id}
+      data-lingering={linger() ? "" : undefined}
       data-archived={props.session.meta.archived ? "" : undefined}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -304,6 +306,37 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} class="tds-row-more" aria-label={`Actions for ${titleOf(props.session)}`}>
         <Icon name="dots-three" size="channel" />
       </MenuTrigger>
+      <Show when={linger()}>
+        {(strip) => (
+          <div class="tds-row-undo" role="group" aria-label={strip().label} data-failed={strip().failed ? "" : undefined}>
+            <span class="tds-row-undo-text">
+              <Show when={strip().busy}>
+                <span class="tds-spinner" />
+              </Show>
+              <TextMorph value={strip().label} mode="calm" />
+            </span>
+            <Show when={strip().undo}>
+              {(undo) => (
+                <button type="button" class="tds-row-undo-act tds-press" onClick={() => undo()()}>
+                  Undo
+                </button>
+              )}
+            </Show>
+            <Show when={strip().confirm}>
+              {(ask) => (
+                <>
+                  <button type="button" class="tds-row-undo-act tds-press" onClick={() => ask().no()}>
+                    Cancel
+                  </button>
+                  <button type="button" class="tds-row-undo-act tds-press" data-danger="" onClick={() => ask().yes()}>
+                    Delete
+                  </button>
+                </>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
     </div>
   )
 }
@@ -315,7 +348,8 @@ export function Sidebar() {
   const [archiveOpen, setArchiveOpen] = createSignal(false)
   const filterActive = () => filtering()
 
-  const visible = createMemo(() => app.sessions.filter((s) => !doomed().includes(s.id) && !((s.meta.snoozedUntil ?? 0) > minute())))
+  // A row with an Undo strip stays where it was until the strip folds away, whatever its state already says.
+  const visible = createMemo(() => app.sessions.filter((s) => lingering().has(s.id) || (!doomed().includes(s.id) && !((s.meta.snoozedUntil ?? 0) > minute()))))
   const entries = createMemo<Entry[]>(() => {
     const v = channelView()
     const since = v.activity === "all" ? 0 : new Date().setHours(0, 0, 0, 0) - (v.activity === "today" ? 0 : v.activity === "week" ? 6 : 29) * DAY
@@ -331,7 +365,7 @@ export function Sidebar() {
     }
     const order = (list: Session[]) => (v.sort === "name" ? [...list].sort((a, b) => titleOf(a).localeCompare(titleOf(b))) : list)
     const list = order(visible().filter((s) => (!s.meta.pinned || s.meta.archived) && matches(s)))
-    const live = list.filter((s) => !s.meta.archived)
+    const live = list.filter((s) => !s.meta.archived || lingering().has(s.id))
     let rows: Entry[]
     if (v.group === "none") rows = live.map(rowEntry)
     else {
@@ -342,7 +376,7 @@ export function Sidebar() {
       rows = [...buckets.entries()].sort(([a], [b]) => rank.indexOf(a) - rank.indexOf(b)).flatMap(([label, items]) => [groupEntry(label === "Idle" ? "Done" : label), ...items.map(rowEntry)])
     }
     if (!v.archived) return rows
-    const archived = list.filter((s) => s.meta.archived)
+    const archived = list.filter((s) => s.meta.archived && !lingering().has(s.id))
     if (archived.length === 0) return archiveOpen() && !filterActive() ? [...rows, archiveEntry(0), ARCHIVE_EMPTY] : rows
     return [...rows, archiveEntry(archived.length), ...(archiveOpen() ? archived.map(rowEntry) : [])]
   })

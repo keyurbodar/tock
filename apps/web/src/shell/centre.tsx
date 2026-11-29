@@ -9,6 +9,7 @@ import { shortTime } from "../lib/time"
 import { Empty } from "../chat/empty"
 import { minute } from "../lib/clock"
 import { tokens } from "@tock/tokens"
+import { createAck } from "../lib/ack"
 
 const [open, setOpen] = createSignal(false)
 export { open as centreOpen, setOpen as setCentreOpen }
@@ -54,6 +55,8 @@ function Stack(props: { group: Group; start: number; onOpen: (note: Note) => voi
 /** TDS px2 Centre: slides out from behind the rail, Needs you first, then one section per day (Today, Yesterday, the date). */
 export function Centre() {
   const navigate = useNavigate()
+  const [pushed, ackPush] = createAck()
+  const [cleared, ackRead] = createAck()
   let panel!: HTMLElement
   let sheet: ReturnType<typeof drive> | undefined
   createEffect(open, (next) => sheet?.to(next ? 1 : 0))
@@ -103,12 +106,30 @@ export function Centre() {
       <div class="tds-centre-head">
         <b>Notifications</b>
         <Show when={canOfferPush()}>
-          <button type="button" class="tds-centre-read" onClick={() => void enablePush()}>
-            Turn On Alerts
+          <button
+            type="button"
+            class="tds-centre-read"
+            data-ack={pushed()}
+            onClick={(event) => {
+              const button = event.currentTarget
+              const answer = () => (Notification.permission === "granted" ? ackPush(button, "yes", "Alerts on") : ackPush(button, "no", "Couldn’t turn on alerts"))
+              void Promise.resolve(enablePush()).then(answer, answer)
+            }}
+          >
+            <TextMorph value={pushed() === "yes" ? "Alerts On" : pushed() === "no" ? "Couldn’t Turn On" : "Turn On Alerts"} mode="calm" />
           </button>
         </Show>
-        <button type="button" class="tds-centre-read" disabled={unreadNotes() === 0} onClick={markAllRead}>
-          Mark All Read
+        <button
+          type="button"
+          class="tds-centre-read"
+          data-ack={cleared()}
+          disabled={unreadNotes() === 0 && !cleared()}
+          onClick={(event) => {
+            markAllRead()
+            ackRead(event.currentTarget, "yes", "All notifications read")
+          }}
+        >
+          <TextMorph value={cleared() ? "All Read" : "Mark All Read"} mode="calm" />
         </button>
       </div>
       <div class="tds-centre-body tds-scroll" data-edge-fade="y">

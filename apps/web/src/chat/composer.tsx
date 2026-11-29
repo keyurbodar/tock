@@ -7,13 +7,13 @@ import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { tokens } from "@tock/tokens"
-import { prefersReducedMotion, animate, drive, recede, scrub, growFrom, watchLayout } from "@tock/ui/motion"
+import { ack, prefersReducedMotion, animate, drive, recede, scrub, growFrom, watchLayout } from "@tock/ui/motion"
 import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } from "./mention"
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { pressable } from "../lib/keys"
 import { app, fileList, newThreadId, titleOf } from "../state/app"
-import { toast } from "../shell/toasts"
+import { announce } from "../shell/announce"
 import { setShortcutsOpen } from "../shell/shortcuts"
 import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
 import type { MentionAttrs } from "./editor-kit"
@@ -34,7 +34,20 @@ const messageCount = (n: number) => `${n} ${plural.select(n) === "one" ? "messag
 
 type Attachments = ReturnType<typeof createAttachments>
 
-/** Refused files never reach the tray: the composer shakes and a toast says why (TDS px3 reject). */
+/**
+ * The composer says what went wrong in itself (Keyur: no toast for what you just did): a line docked inside its box,
+ * under the field you were using, that rolls in, holds long enough to read and goes. Screen readers hear it.
+ */
+const [note, setNote] = createSignal<{ text: string; tone: "failed" | "mono" }>()
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+export function noteComposer(text: string, tone: "failed" | "mono" = "failed") {
+  setNote({ text, tone })
+  announce(text)
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => setNote(undefined), tone === "failed" ? tokens.motion.toast.error : tokens.motion.toast.default)
+}
+
+/** Refused files never reach the tray: the composer shakes and says why in itself (TDS px3 reject). */
 export function refuse(rejected: readonly Rejection[]) {
   if (rejected.length === 0) return
   if (!prefersReducedMotion())
@@ -42,7 +55,8 @@ export function refuse(rejected: readonly Rejection[]) {
       [{ translate: "0" }, { translate: "calc(var(--tds-space-6) * -1) 0" }, { translate: "var(--tds-space-6) 0" }, { translate: "calc(var(--tds-space-3) * -1) 0" }, { translate: "0" }],
       { duration: tokens.motion.duration.shake, easing: tokens.motion.curve.std },
     )
-  for (const reason of rejected) toast(reason.title, { description: reason.hint, tone: "failed", icon: "prohibit", duration: tokens.motion.toast.error })
+  const first = rejected[0]!
+  noteComposer(rejected.length > 1 ? `${first.title}, and ${rejected.length - 1} more. ${first.hint}` : `${first.title}. ${first.hint}`)
 }
 
 export const attach = (attachments: Attachments, files: Iterable<File>, from?: DOMRect) => refuse(attachments.add(files, from))
@@ -358,10 +372,19 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   /** T3Code's held send: a send while files upload or read waits for them, then goes on its own; editing or Esc cancels it. */
   const submit = () => {
     if (!editor) return
-    if ((!text() && props.attachments.items().length === 0) || tooLong()) return
+    if ((!text() && props.attachments.items().length === 0) || tooLong()) {
+      // Nothing to send (or too long): the button says no on itself instead of doing nothing.
+      const send = wrap.querySelector(".tds-send")
+      if (send) ack.no(send)
+      return
+    }
     const broken = untrack(failed)
     if (broken.length > 0) {
-      toast(broken.length > 1 ? `Fix or remove ${broken.length} files` : `Fix or remove ${broken[0]!.name}`, { description: "Then send again", tone: "failed", icon: "warning-circle", duration: tokens.motion.toast.error })
+      // The send refuses on itself (a shake) and the broken chips shake with it; the reason docks in the composer.
+      const send = wrap.querySelector(".tds-send")
+      if (send) ack.no(send)
+      wrap.querySelectorAll(".tds-attach[data-status='failed'], .tds-attach[data-failed]").forEach((chip) => ack.no(chip))
+      noteComposer(broken.length > 1 ? `Fix or remove ${broken.length} files, then send again` : `Fix or remove ${broken[0]!.name}, then send again`)
       return
     }
     const waiting = untrack(pending)
@@ -462,7 +485,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const lines = value.split("\n").length
     if (lines <= tokens.limit["paste-lines"]) return false
     add([new File([value], "Pasted text.txt", { type: "text/plain" })])
-    toast("Long text became a file", { description: `${lines} lines, so your message stays readable`, tone: "mono", icon: "text-align-left" })
+    noteComposer(`${lines} pasted lines became a file, so your message stays readable`, "mono")
     return true
   }
 
@@ -719,7 +742,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         const shot = await screenshot()
         if (shot) add([shot])
       } catch (error) {
-        if ((error as DOMException).name !== "NotAllowedError") toast("Couldn’t take a screenshot", { description: "Your browser didn’t share the screen", tone: "failed", icon: "warning-circle" })
+        if ((error as DOMException).name !== "NotAllowedError") {
+          const plusButton = wrap.querySelector(".tds-composer-plus")
+          if (plusButton) ack.no(plusButton)
+          noteComposer("Couldn’t take a screenshot: your browser didn’t share the screen")
+        }
       }
       return editor?.commands.focus("end")
     }
@@ -822,6 +849,13 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <p class="tds-composer-alert" role="alert">
           <TextMorph value={(length() - tokens.limit["prompt-chars"]).toLocaleString()} mode="swap" /> characters over the limit. Attach long text as a file instead.
         </p>
+      </Show>
+      <Show when={note()}>
+        {(current) => (
+          <p class="tds-composer-alert" data-tone={current().tone} role="status">
+            <TextMorph value={current().text} mode="calm" />
+          </p>
+        )}
       </Show>
       <QuotePreview sessionId={props.draftKey} />
       <form class="tds-composer-row" onSubmit={(e) => (e.preventDefault(), submit())}>

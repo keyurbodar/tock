@@ -3,19 +3,12 @@ import { createSignal, Show } from "solid-js"
 import { afterLayout, animate } from "@tock/ui/motion"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/solid/menu"
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@ui-sdk/solid/alert-dialog"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { tokens } from "@tock/tokens"
 import { app, deleteThread, pinThread, titleOf, updateThread, type Session } from "../state/app"
-import { isToastOpen, toast, updateToast } from "./toasts"
+import { ackOn } from "../lib/ack"
+import { announce } from "./announce"
 
 export const threadMenu = createMenuController<Session>()
 
@@ -95,12 +88,62 @@ export function leaveList(ids: readonly string[], then: () => void) {
   for (const wrap of wraps) animate(wrap, [{ opacity: 1 }, { opacity: 0 }], { duration: exit, easing: tokens.motion.curve.out, fill: "forwards" }).onfinish = () => --left || done()
 }
 
+/**
+ * In-place Undo (Keyur: no toast for the click you just made). A row you archive, delete or snooze stays in its slot as
+ * a slim strip that says what happened ("Archived") with Undo beside it, for the undo window; then it folds away and
+ * the rows below glide up. Undo turns the strip back into the row where it was. Cmd+Z undoes the newest strip.
+ */
+export interface Linger {
+  readonly label: string
+  readonly at: number
+  readonly undo?: () => void
+  /** Delete forever asks in place: the strip offers Delete and Cancel instead of Undo. */
+  readonly confirm?: { readonly yes: () => void; readonly no: () => void }
+  readonly busy?: boolean
+  readonly failed?: boolean
+}
+export const [lingering, setLingering] = createSignal<ReadonlyMap<string, Linger>>(new Map())
+const lingerTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const setLinger = (id: string, value: Linger | undefined) =>
+  setLingering((all) => {
+    const next = new Map(all)
+    if (value) next.set(id, value)
+    else next.delete(id)
+    return next
+  })
+function linger(id: string, value: Omit<Linger, "at">, ms: number | undefined, done?: () => void) {
+  clearTimeout(lingerTimers.get(id))
+  setLinger(id, { ...value, at: performance.now() })
+  announce(value.label + (value.undo ? ". Press Command Z to undo." : ""))
+  if (ms !== undefined) lingerTimers.set(id, setTimeout(() => release(id, done), ms))
+}
+/** The undo window ran out: the strip folds away (leaveList) and the act becomes final. */
+function release(id: string, done?: () => void) {
+  clearTimeout(lingerTimers.get(id))
+  lingerTimers.delete(id)
+  leaveList([id], () => (setLinger(id, undefined), done?.()))
+}
+/** Undo: the strip becomes the row again, in its slot, and squashes once so you see which. */
+function restore(id: string) {
+  clearTimeout(lingerTimers.get(id))
+  lingerTimers.delete(id)
+  setLinger(id, undefined)
+  requestAnimationFrame(() => ackOn(wrapOf(id), "Restored"))
+}
+export function undoNewestRow(): boolean {
+  const newest = [...lingering().entries()].filter(([, value]) => value.undo).sort(([, a], [, b]) => b.at - a.at)[0]
+  if (!newest) return false
+  newest[1].undo!()
+  return true
+}
+
 export function pin(session: Session, from?: { rect: DOMRect; glyph: string }) {
   const icon = from ? undefined : wrapOf(session.id)?.querySelector(".tds-row-icon")
   const source = from ?? (icon ? { rect: icon.getBoundingClientRect(), glyph: icon.innerHTML } : undefined)
   if (source) flight = { id: session.id, from: source.rect, glyph: source.glyph }
+  // The glyph flying into the pinned strip is the confirmation; nothing else appears.
   leaveList([session.id], () => void pinThread(session.id))
-  toast("Pinned", { description: titleOf(session), tone: "rose", icon: "push-pin" })
+  announce("Pinned " + titleOf(session))
 }
 
 export function unpin(session: Session) {
@@ -112,59 +155,43 @@ const leave = (ids: readonly string[], current: string | undefined, navigate: Go
   if (current && ids.includes(current)) navigate("/")
 }
 
-const archivedBatch = new Set<string>()
-
 export function archive(sessions: readonly Session[], current: string | undefined, navigate: Go) {
   const ids = sessions.map((session) => session.id)
   leave(ids, current, navigate)
-  leaveList(ids, () => ids.forEach((id) => void updateThread(id, { archived: true })))
-  if (!isToastOpen("archive")) archivedBatch.clear()
-  ids.forEach((thread) => archivedBatch.add(thread))
-  const batch = [...archivedBatch]
-  const many = batch.length > 1
-  toast(many ? `Archived ${batch.length} chats` : "Archived", {
-    id: "archive",
-    description: many ? "Undo brings them all back" : titleOf(sessions[0]),
-    tone: "mono",
-    icon: "archive",
-    duration: tokens.motion.toast.undo,
-    action: {
-      label: "Undo",
-      run: () => {
-        archivedBatch.clear()
-        markEntering(batch)
-        batch.forEach((thread) => void updateThread(thread, { archived: false }))
-        updateToast("archive", many ? `Restored ${batch.length} chats` : "Restored", { description: many ? undefined : titleOf(sessions[0]), icon: "arrow-counter-clockwise" })
-      },
-    },
-  })
+  for (const id of ids) {
+    void updateThread(id, { archived: true })
+    linger(id, { label: "Archived", undo: () => (void updateThread(id, { archived: false }), restore(id)) }, tokens.motion.toast.undo)
+  }
 }
 
 export function remove(sessions: readonly Session[], current: string | undefined, navigate: Go) {
   const ids = sessions.map((session) => session.id)
   leave(ids, current, navigate)
-  leaveList(ids, () => setDoomed((list) => [...list, ...ids]))
-  const many = ids.length > 1
-  const timer = setTimeout(() => {
-    const still = ids.filter((thread) => doomed().includes(thread))
-    setDoomed((list) => list.filter((thread) => !ids.includes(thread)))
-    still.forEach((thread) => void deleteThread(thread))
-  }, tokens.motion.toast.delete)
-  const id = toast(many ? `Deleted ${ids.length} chats` : "Deleted", {
-    description: many ? "You have 10 seconds to undo" : titleOf(sessions[0]),
-    tone: "failed",
-    icon: "trash",
-    duration: tokens.motion.toast.delete,
-    action: {
-      label: "Undo",
-      run: () => {
-        clearTimeout(timer)
-        markEntering(ids)
-        setDoomed((list) => list.filter((thread) => !ids.includes(thread)))
-        updateToast(id, "Restored", { description: many ? `${ids.length} chats are back` : titleOf(sessions[0]), icon: "arrow-counter-clockwise" })
+  setDoomed((list) => [...list, ...ids])
+  const finish = (id: string) => {
+    if (!doomed().includes(id)) return
+    setDoomed((list) => list.filter((thread) => thread !== id))
+    void deleteThread(id)
+  }
+  for (const id of ids)
+    linger(id, { label: "Deleted", undo: () => (setDoomed((list) => list.filter((thread) => thread !== id)), restore(id)) }, tokens.motion.toast.delete, () => finish(id))
+}
+
+/** Delete forever confirms in its own row (no dialog): "Delete forever?" with Delete and Cancel, then it goes. */
+export function askForever(session: Session) {
+  const id = session.id
+  const cancel = () => restore(id)
+  const yes = () => {
+    linger(id, { label: "Deleting…", busy: true }, undefined)
+    void Promise.resolve(deleteThread(id)).then(
+      () => release(id),
+      () => {
+        linger(id, { label: "Couldn’t delete", failed: true }, tokens.motion.toast.error)
+        requestAnimationFrame(() => ackOn(wrapOf(id), "Couldn’t delete " + titleOf(session), "no"))
       },
-    },
-  })
+    )
+  }
+  linger(id, { label: "Delete forever?", confirm: { yes, no: cancel } }, tokens.motion.toast.delete, undefined)
 }
 
 export const markRead = (sessions: readonly Session[]) => sessions.forEach((session) => void updateThread(session.id, { unread: false }))
@@ -203,13 +230,8 @@ export function snooze(session: Session, which: string, current: string | undefi
   const pick = snoozes[which]
   if (!pick) return
   leave([session.id], current, navigate)
-  leaveList([session.id], () => void updateThread(session.id, { snoozedUntil: pick.until() }))
-  const id = toast(`Snoozed ${pick.label}`, {
-    description: titleOf(session),
-    tone: "needs",
-    icon: "bell-slash",
-    action: { label: "Undo", run: () => (markEntering([session.id]), void updateThread(session.id, { snoozedUntil: null }), updateToast(id, "Back in the list", { description: titleOf(session), icon: "arrow-counter-clockwise" })) },
-  })
+  void updateThread(session.id, { snoozedUntil: pick.until() })
+  linger(session.id, { label: "Snoozed " + pick.label, undo: () => (void updateThread(session.id, { snoozedUntil: null }), restore(session.id)) }, tokens.motion.toast.undo)
 }
 
 /** Rename, pin, unread, archive and copy link: shared by the row menu, swipes and the keyboard shortcuts. */
@@ -223,7 +245,11 @@ export function threadAction(action: string, session: Session, current: string |
   if (action.startsWith("snooze:")) snooze(session, action.slice("snooze:".length), current, navigate)
   if (action === "link") {
     const url = `${location.origin}/t/${session.id}`
-    void navigator.clipboard.writeText(url).then(() => toast("Link copied", { description: url.replace(/^https?:\/\//, ""), id: "copy", duration: tokens.motion.toast.copy }))
+    // The row whose link it is says so (a ring and a squash), not a toast in the corner.
+    void navigator.clipboard.writeText(url).then(
+      () => ackOn(wrapOf(session.id), "Link copied"),
+      () => ackOn(wrapOf(session.id), "Couldn’t copy the link", "no"),
+    )
   }
 }
 
@@ -257,7 +283,6 @@ const chosen = () => app.sessions.filter((session) => selected().includes(sessio
 export function ThreadMenu() {
   const navigate = useNavigate()
   const params = useParams<{ id?: string }>()
-  const [forever, setForever] = createSignal<Session>()
 
   const run = (action: string) => {
     const session = threadMenu.getPayload()
@@ -265,16 +290,8 @@ export function ThreadMenu() {
     if (action === "bulk:archive") return archive(chosen(), params.id, navigate), setSelected([])
     if (action === "bulk:read") return markRead(chosen()), setSelected([])
     if (action === "bulk:delete") return remove(chosen(), params.id, navigate), setSelected([])
-    if (action === "forever") return setForever(session)
+    if (action === "forever") return askForever(session)
     threadAction(action, session, params.id, navigate)
-  }
-
-  const confirmForever = (session: Session) => {
-    const id = toast("Deleting chat…", { description: titleOf(session), tone: "failed", icon: "spin", hold: true })
-    void Promise.resolve(deleteThread(session.id)).then(
-      () => updateToast(id, "Chat deleted forever", { description: titleOf(session), tone: "failed", icon: "trash" }),
-      () => updateToast(id, "Couldn’t delete", { description: titleOf(session), tone: "failed", icon: "warning-circle", duration: tokens.motion.toast.error }),
-    )
   }
 
   return (
@@ -301,7 +318,7 @@ export function ThreadMenu() {
                       <>
                         <Item value="archive" icon="arrow-counter-clockwise" label="Unarchive" />
                         <MenuSeparator class="tds-menu-sep" />
-                        <Item value="forever" icon="trash" label="Delete Forever…" danger />
+                        <Item value="forever" icon="trash" label="Delete Forever" danger />
                       </>
                     }
                   >
@@ -336,28 +353,6 @@ export function ThreadMenu() {
         </MenuContent>
       </Menu>
 
-      <AlertDialog
-        open={forever() !== undefined}
-        onOpenChange={(open, details) => {
-          if (open) return
-          const session = forever()
-          setForever(undefined)
-          if (session && details.returnValue === "confirm") confirmForever(session)
-        }}
-      >
-        <AlertDialogBackdrop class="tds-scrim tds-backdrop" />
-        <AlertDialogContent class="tds-dialog tds-over">
-          <img src="/brand/toast-mascot-36.svg" alt="" class="tds-dialog-mascot" draggable={false} />
-          <AlertDialogTitle class="tds-dialog-title">Delete “{titleOf(forever())}” forever?</AlertDialogTitle>
-          <AlertDialogDescription class="tds-dialog-text">Its messages and files go too. You can’t undo this.</AlertDialogDescription>
-          <div class="tds-dialog-actions">
-            <AlertDialogClose class="tds-button tds-press">Cancel</AlertDialogClose>
-            <AlertDialogClose value="confirm" class="tds-button tds-press" data-danger="">
-              Delete
-            </AlertDialogClose>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   )
 }

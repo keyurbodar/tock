@@ -1,7 +1,10 @@
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon } from "@ui-sdk/solid/menu"
 import { Icon, type IconName } from "@tock/ui/icon"
-import { dock, enter, flash, scrollBehavior } from "@tock/ui/motion"
+import { ack, dock, enter, flash, scrollBehavior } from "@tock/ui/motion"
+import { TextMorph } from "@tock/ui/text-morph"
+import { ackOn } from "../lib/ack"
+import { announce } from "../shell/announce"
 import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } from "./quote"
 import { MorphIcon } from "@tock/ui/morph-icon"
@@ -184,7 +187,8 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     const was = untrack(picked)
     const header = document.querySelector(".tds-header-band")?.getBoundingClientRect().bottom ?? 0
     const below = box.top - tokens.size["reply-gap"] - tokens.size["select-bar"] < header
-    setPicked({ ref: from.dataset.ref!, text, left: box.left + box.width / 2, top: below ? box.bottom + tokens.size["reply-gap"] : box.top - tokens.size["reply-gap"], below })
+    // Below the selection it still never tucks under the header: a selection scrolled up behind it puts the pair just under.
+    setPicked({ ref: from.dataset.ref!, text, left: box.left + box.width / 2, top: below ? Math.max(box.bottom, header) + tokens.size["reply-gap"] : box.top - tokens.size["reply-gap"], below })
     if (!was) requestAnimationFrame(() => bar && enter.menu(bar))
   }
 
@@ -247,10 +251,19 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     getSelection()?.removeAllRanges()
   }
 
-  const copySelection = (text: string) => {
-    void navigator.clipboard.writeText(text)
-    getSelection()?.removeAllRanges()
-    setPicked(undefined)
+  // Copy morphs into a check and "Copied" on the bar itself, holds a beat so you see it, then the bar goes.
+  const [copied, setCopied] = createSignal(false)
+  const copySelection = (text: string, button: Element) => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      ack.yes(button)
+      announce("Copied")
+      setTimeout(() => {
+        setCopied(false)
+        getSelection()?.removeAllRanges()
+        setPicked(undefined)
+      }, tokens.motion.duration["ack-settle"])
+    })
   }
 
   const run = (action: string) => {
@@ -258,7 +271,14 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     if (!payload) return
     if (action === "reply") reply(props.sessionId, whole(payload.ref, target?.dataset.ref === payload.ref ? target : undefined))
     if (action === "quote") reply(props.sessionId, { ref: payload.ref, text: payload.selected, kind: target?.dataset.kind === "code" ? "code" : "text", partial: true })
-    if (action === "copy") void navigator.clipboard.writeText(payload.selected || (props.text(payload.ref) ?? ""))
+    // The bubble you opened the menu on says it was copied; nothing appears anywhere else.
+    if (action === "copy") {
+      const from = target?.dataset.ref === payload.ref ? target : bubblesOf(payload.ref)[0]
+      void navigator.clipboard.writeText(payload.selected || (props.text(payload.ref) ?? "")).then(
+        () => ackOn(from, payload.selected ? "Selection copied" : "Message copied"),
+        () => ackOn(from, "Couldn’t copy", "no"),
+      )
+    }
   }
 
   return (
@@ -282,9 +302,11 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
               <Icon name="arrow-bend-up-left" size="chip" />
               <span>Reply</span>
             </button>
-            <button type="button" class="tds-press tds-select-action" onClick={() => copySelection(at().text)}>
-              <Icon name="copy" size="chip" />
-              <span>Copy</span>
+            <button type="button" class="tds-press tds-select-action" data-ack={copied() ? "yes" : undefined} onClick={(event) => copySelection(at().text, event.currentTarget)}>
+              <MorphIcon name={copied() ? "check" : "copy"} size="chip" />
+              <span>
+                <TextMorph value={copied() ? "Copied" : "Copy"} mode="calm" />
+              </span>
             </button>
           </div>
         )}

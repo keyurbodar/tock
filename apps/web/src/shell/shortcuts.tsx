@@ -6,6 +6,7 @@ import { abort, app, isWorking, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
 import { hidePeek, peeking } from "./peek"
 import { undoNewest } from "./toasts"
+import { undoNewestRow } from "./thread-menu"
 import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
 
 const overlayOpen = () => document.querySelector("[role=dialog], [role=menu], [role=listbox], .tds-centre[data-open], .tds-stack[data-open]") !== null
@@ -61,7 +62,7 @@ export function Shortcuts() {
   })
   createHotkey(appHotkeys["toast.undo"], (event) => {
     if (typing(event.target) || event.shiftKey) return
-    if (undoNewest()) event.preventDefault()
+    if (undoNewestRow() || undoNewest()) event.preventDefault()
   })
   createHotkey(appHotkeys["help.shortcuts"], (event) => {
     if (typing(event.target) || event.metaKey || event.ctrlKey) return

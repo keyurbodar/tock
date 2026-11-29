@@ -3,7 +3,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/soli
 import { Icon } from "@tock/ui/icon"
 import { app, titleOf, updateThread } from "../state/app"
 import { moving, setMoving } from "./thread-menu"
-import { toast } from "./toasts"
+import { ackOn } from "../lib/ack"
 
 interface Choice {
   readonly key: string
@@ -29,8 +29,9 @@ export function MoveDialog() {
     const session = moving()
     if (!choice || !session) return
     void updateThread(session.id, { folder: choice.name })
-    toast(`Moved to ${choice.name}`, { description: titleOf(session), icon: "folder-simple" })
     close()
+    // The chat's own row answers once the picker has gone, instead of a toast.
+    requestAnimationFrame(() => ackOn(document.querySelector(`.tds-row-wrap[data-id="${session.id}"]`), `Moved ${titleOf(session)} to ${choice.name}`))
   }
   return (
     <Dialog open={moving() !== undefined} onOpenChange={(next) => !next && close()}>

@@ -127,6 +127,25 @@
   .tds-row-mark:empty { display: none }
   .tds-unread { display: block; width: var(--tds-size-unread); height: var(--tds-size-unread); border-radius: var(--tds-radius-pill); background: var(--tds-duet-unread) }
   .tds-row-wrap[data-archived] .tds-row { color: var(--tds-duet-t3) }
+  /* In-place Undo: the row's own slot says what happened, with Undo (or Delete and Cancel) beside it, then folds away. */
+  .tds-row { transition: opacity var(--tds-dur-hover) var(--tds-ease-out) }
+  .tds-row-wrap[data-lingering] > :is(.tds-row, .tds-row-more) { opacity: 0; pointer-events: none }
+  .tds-row-undo {
+    position: absolute; inset: 0; display: flex; align-items: center; gap: var(--tds-space-4); padding: 0 var(--tds-space-4) 0 var(--tds-space-12);
+    border-radius: var(--tds-radius-row); background: var(--tds-overlay-fill-10); color: var(--tds-text-muted);
+    font-size: var(--tds-type-row-size); line-height: var(--tds-type-row-lh);
+    @starting-style { opacity: 0 }
+    transition: opacity var(--tds-dur-hover) var(--tds-ease-out);
+    &[data-failed] { color: var(--tds-status-failed) }
+  }
+  .tds-row-undo-text { display: flex; flex: 1; align-items: center; gap: var(--tds-space-6); min-width: 0; overflow: hidden; white-space: nowrap }
+  .tds-row-undo-act {
+    flex: none; height: var(--tds-size-toast-action); padding: 0 var(--tds-space-8); border-radius: var(--tds-radius-row);
+    font-size: var(--tds-type-meta-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx);
+    transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out);
+    &[data-danger] { color: var(--tds-status-failed) }
+  }
+  @media (hover: hover) and (pointer: fine) { .tds-row-undo-act:hover { background: var(--tds-overlay-fill-10) } }
   .tds-row-more {
     position: absolute; right: var(--tds-space-4); top: 50%; translate: 0 -50%; display: grid; place-items: center;
     width: var(--tds-size-section-button); height: var(--tds-size-section-button); border-radius: var(--tds-radius-button);

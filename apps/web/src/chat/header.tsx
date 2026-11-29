@@ -12,7 +12,8 @@ import { app } from "../state/app"
 import { visibleTimeout } from "../lib/socket"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
-import { anchoredToast } from "../shell/toasts"
+import { MorphIcon } from "@tock/ui/morph-icon"
+import { createAck } from "../lib/ack"
 import { threadMenu } from "../shell/thread-menu"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
@@ -22,9 +23,15 @@ const LABEL: Record<OrbStatus, string> = STATUS_LABEL
 
 export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
   const [finding, setFinding] = createSignal(false)
+  // Share copies the link and says so on itself: the icon becomes a check and its name becomes "Link copied".
+  const [shared, ack] = createAck()
   const share = async (from: Element) => {
-    await navigator.clipboard.writeText(location.href)
-    anchoredToast(from, "Link copied")
+    try {
+      await navigator.clipboard.writeText(location.href)
+      ack(from, "yes", "Link copied")
+    } catch {
+      ack(from, "no", "Couldn’t copy the link")
+    }
   }
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
@@ -81,8 +88,8 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
           <button type="button" class="tds-ib" aria-label="Search in channel" data-tip="" data-tip-side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
             <Icon name="magnifying-glass" size="bar" />
           </button>
-          <button type="button" class="tds-ib" aria-label="Share" data-tip="" data-tip-side="bottom" onClick={(event) => void share(event.currentTarget)}>
-            <Icon name="export" size="bar" />
+          <button type="button" class="tds-ib" aria-label={shared() === "yes" ? "Link copied" : shared() === "no" ? "Couldn’t copy" : "Share"} data-tip="" data-tip-side="bottom" data-ack={shared()} onClick={(event) => void share(event.currentTarget)}>
+            <MorphIcon name={shared() === "yes" ? "check" : "export"} size="bar" />
           </button>
         </div>
       </header>

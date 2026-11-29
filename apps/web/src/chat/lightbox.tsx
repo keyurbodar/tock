@@ -2,12 +2,13 @@ import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { TextMorph } from "@tock/ui/text-morph"
 import { Icon } from "@tock/ui/icon"
 import { tokens } from "@tock/tokens"
-import { afterLayout, animate, prefersReducedMotion } from "@tock/ui/motion"
+import { animate, prefersReducedMotion } from "@tock/ui/motion"
 import { render } from "@solidjs/web"
 import { fileUrl, formatSize, isImage } from "./attachments"
 import { FileBody, type View } from "./previews"
 import { previewDelimiter, previewKind, renderedMode, type PreviewKind, type RenderedMode } from "./preview-kind"
-import { toast } from "../shell/toasts"
+import { MorphIcon } from "@tock/ui/morph-icon"
+import { createAck } from "../lib/ack"
 import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox-state"
 
 const d = tokens.motion.duration
@@ -434,28 +435,34 @@ function Viewer(props: { opening: Opening }) {
   const whenIdleOpen = (fn: () => void) => setTimeout(fn, d["lightbox-open"])
 
   const item = () => items[index()]!
-  const download = () => {
+  // Download and Copy answer on their own buttons ("Saved", "Copied" with a check), not with a toast behind the viewer.
+  const [downloaded, ackDownload] = createAck()
+  const [copied, ackCopy] = createAck()
+  const download = (button: Element) => {
     const current = untrack(item)
     const link = document.createElement("a")
     link.href = fileUrl(current.id)
     link.download = current.name
     link.click()
-    toast("Saved to Downloads", { description: current.name, icon: "download-simple", id: "lightbox-download", duration: tokens.motion.toast.copy })
+    ackDownload(button, "yes", "Saved " + current.name + " to Downloads")
   }
-  const copy = async () => {
+  const copy = async (button: Element) => {
     const current = untrack(item)
     const read = untrack(texts)[current.id]
-    if (read) {
-      await navigator.clipboard.writeText(read.text).catch(() => undefined)
-      return toast("Copied", { description: current.name, id: "lightbox-copy", duration: tokens.motion.toast.copy })
-    }
     try {
-      const blob = await (await fetch(fileUrl(current.id))).blob()
-      await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
+      if (read) await navigator.clipboard.writeText(read.text)
+      else {
+        try {
+          const blob = await (await fetch(fileUrl(current.id))).blob()
+          await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
+        } catch {
+          await navigator.clipboard.writeText(new URL(fileUrl(current.id), location.href).href)
+        }
+      }
+      ackCopy(button, "yes", "Copied " + current.name)
     } catch {
-      await navigator.clipboard.writeText(new URL(fileUrl(current.id), location.href).href).catch(() => undefined)
+      ackCopy(button, "no", "Couldn’t copy " + current.name)
     }
-    toast("Copied", { description: current.name, id: "lightbox-copy", duration: tokens.motion.toast.copy })
   }
 
   /** The Preview / Source toggle and its labels, for the kinds t3code renders: Markdown, Mermaid, HTML, CSV/TSV and notebooks. */
@@ -511,13 +518,13 @@ function Viewer(props: { opening: Opening }) {
           </div>
           )}
         </Show>
-        <button type="button" class="tds-lightbox-button tds-over" data-action="download" aria-label="Download" onClick={() => download()}>
-          <Icon name="download-simple" size="menu" />
-          <span>Download</span>
+        <button type="button" class="tds-lightbox-button tds-over" data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
+          <MorphIcon name={downloaded() ? "check" : "download-simple"} size="menu" />
+          <span><TextMorph value={downloaded() ? "Saved" : "Download"} mode="calm" /></span>
         </button>
-        <button type="button" class="tds-lightbox-button tds-over" data-action="copy" aria-label="Copy" title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={() => void copy()}>
-          <Icon name="copy" size="menu" />
-          <span>Copy</span>
+        <button type="button" class="tds-lightbox-button tds-over" data-action="copy" data-ack={copied()} aria-label={copied() === "yes" ? "Copied" : "Copy"} title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={(event) => void copy(event.currentTarget)}>
+          <MorphIcon name={copied() === "yes" ? "check" : "copy"} size="menu" />
+          <span><TextMorph value={copied() === "yes" ? "Copied" : copied() === "no" ? "Couldn’t copy" : "Copy"} mode="calm" /></span>
         </button>
         <button type="button" class="tds-lightbox-button tds-over" data-action="close" aria-label="Close" onClick={() => close()}>
           <Icon name="x" size="menu" />

@@ -5,6 +5,7 @@ import { Icon } from "@tock/ui/icon"
 import { animate, dur } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
 import { MentionChip, viewOf } from "./mention"
+import { ackOn } from "../lib/ack"
 
 export const webHost = (href: string | undefined): string | null => {
   if (!href) return null
@@ -147,6 +148,7 @@ export function ExternalLink(props: { href: string; host: string; text: string |
 }
 
 const linkMenu = createMenuController<string>()
+let menuFrom: Element | undefined
 
 const items = [
   { value: "open", icon: "arrow-square-out", label: "Open Link" },
@@ -154,12 +156,13 @@ const items = [
 ] as const
 
 /** Right-click on a link in chat opens Open and Copy, as T3Code's external link context menu; plain clicks still navigate. */
-export function LinkMenu(props: { onCopied: (href: string) => void }) {
+export function LinkMenu() {
   const run = (action: string) => {
     const href = linkMenu.getPayload()
     if (!href) return
     if (action === "open") open(href, "_blank", "noopener,noreferrer")
-    if (action === "copy") void navigator.clipboard.writeText(href).then(() => props.onCopied(href))
+    // The link you right-clicked says it was copied, where you are looking; no toast in the corner.
+    if (action === "copy") void navigator.clipboard.writeText(href).then(() => ackOn(menuFrom, "Link copied"), () => ackOn(menuFrom, "Couldn’t copy the link", "no"))
   }
   return (
     <Menu controller={linkMenu} onAction={(value) => run(String(value))}>
@@ -189,6 +192,7 @@ export function openLinkMenu(event: MouseEvent) {
   const anchor = (event.target as Element | null)?.closest?.("a[data-link=web]") as HTMLAnchorElement | null
   if (!anchor || event.shiftKey) return
   event.preventDefault()
+  menuFrom = anchor
   const at = DOMRect.fromRect({ x: event.clientX, y: event.clientY, width: 0, height: 0 })
   void linkMenu.open({ payload: anchor.href, anchor: { getBoundingClientRect: () => at } as Element })
 }

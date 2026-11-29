@@ -136,6 +136,21 @@ export function swapFollowup(chip: HTMLElement, from: number, to: number, parts:
 }
 
 /**
+ * Feedback on the control itself, instead of a toast or a note somewhere else (Keyur: "a shock response directly over
+ * whatever the user is pressing"). Both are a few frames, transform only, and keep under reduced motion as a colour or
+ * label change alone (the caller morphs the label or icon; these only add the physical answer).
+ * - yes: it took. A short squash and settle, the press answered.
+ * - no: it refused. A small sideways shake, the way a wrong password field says no.
+ */
+export const ack = {
+  yes: (el: Element) => animate(el, [{ scale: 1 }, { scale: tokens.motion["ack-squash"] }, { scale: 1 }], { duration: dur["ack-yes"], easing: ease.out, joy: true }),
+  no: (el: Element) => {
+    const x = tokens.size["ack-shake"]
+    return animate(el, [{ translate: "0 0" }, { translate: `${-x}px 0` }, { translate: `${x}px 0` }, { translate: `${-x / 2}px 0` }, { translate: "0 0" }], { duration: dur["ack-no"], easing: ease.std, essential: true })
+  },
+}
+
+/**
  * Highlight: a message the reader was sent to (a quote's source). Telegram's way: no ring, no lift. The whole message row
  * takes a soft accent band that reaches across the column, holds for a beat so the eye lands, then dissolves. The band is
  * the row's ::before (reactions.css), so the bubble itself never moves. Colour only, so it stays under reduced motion.
