@@ -1,3 +1,4 @@
+import type { NoteInput } from "./core/notes.js";
 import type { TockDO } from "./do.js";
 
 export interface Env {
@@ -281,6 +282,10 @@ export type ClientFrame =
       label?: string;
     }
   | { id: string; type: "push.list"; endpoint?: string }
+  | { id: string; type: "notes.list" }
+  | { id: string; type: "notes.put"; notes: NoteInput[] }
+  | { id: string; type: "notes.read"; chat?: string; all?: boolean }
+  | { id: string; type: "notes.drop"; ids: string[] }
   | { id: string; type: "push.unsubscribe"; endpoint: string }
   | { id: string; type: "memory.get" }
   | { id: string; type: "memory.search"; query: string; limit?: number }

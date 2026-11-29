@@ -1,3 +1,4 @@
+import { NoteStore } from "./core/notes.js";
 import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
@@ -69,6 +70,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
+  private readonly notes: NoteStore;
   private readonly models: Models;
   private readonly credentials: CredentialStore;
   private readonly activeWatches = new Map<string, ConversationWatch>();
@@ -150,6 +152,7 @@ export class TockDO extends DurableObject<Env> {
     this.files = new FileStore(ctx.storage.sql, env.FILES);
     this.skills = new SkillStore(ctx.storage.sql, this.guards);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
+    this.notes = new NoteStore(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.vault, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY,
       privateKey: env.VAPID_PRIVATE_KEY,
@@ -655,6 +658,21 @@ export class TockDO extends DurableObject<Env> {
         return this.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
       case "push.list":
         return { devices: this.push.listDevices(frame.endpoint) };
+      case "notes.list":
+        return this.notes.list();
+      case "notes.put": {
+        const changed = this.notes.put(frame.notes);
+        if (changed.length) this.broadcast("notes.sync", { put: changed }, false);
+        return { changed: changed.length };
+      }
+      case "notes.read":
+        this.notes.read(frame);
+        this.broadcast("notes.sync", { read: { chat: frame.chat ?? null, all: frame.all === true } }, false);
+        return { ok: true };
+      case "notes.drop":
+        this.notes.drop(frame.ids);
+        this.broadcast("notes.sync", { drop: frame.ids }, false);
+        return { ok: true };
       case "push.unsubscribe":
         return { deleted: this.push.unsubscribe(frame.endpoint) };
       case "memory.get":
@@ -1188,9 +1206,12 @@ export class TockDO extends DurableObject<Env> {
       this.broadcast("notification.queued", queued);
       return { delivered: false, queued: true, urgency };
     }
-    this.broadcast("notification.push", { title, body, urgency, ts: Date.now(), ...(sessionId ? { sessionId } : {}) });
+    const ts = Date.now();
+    // Kept on the server too, so a note raised while no browser is open is waiting in the centre when one opens.
+    this.notes.put([{ id: `push:${ts}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: ts }]);
+    this.broadcast("notification.push", { title, body, urgency, ts, ...(sessionId ? { sessionId } : {}) });
     if (this.ctx.getWebSockets().length === 0) {
-      await this.push.deliverOffline(title, body, urgency);
+      await this.push.deliverOffline(title, body, urgency, sessionId);
     }
     return { delivered: true, queued: false, urgency };
   }

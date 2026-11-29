@@ -6,12 +6,13 @@ const encoder = new TextEncoder();
 const RECORD_SIZE = 4096;
 const PAYLOAD_LIMIT = 3993;
 
-export function fitPushPayload(title: string, body: string): Uint8Array {
+/** The push message the service worker shows: title, body, and the path a tap opens. */
+export function fitPushPayload(title: string, body: string, url = "/"): Uint8Array {
   const ts = Date.now();
   let t = Array.from(title).slice(0, 200);
   let b = Array.from(body).slice(0, 1500);
   for (;;) {
-    const bytes = encoder.encode(JSON.stringify({ title: t.join(""), body: b.join(""), ts }));
+    const bytes = encoder.encode(JSON.stringify({ title: t.join(""), body: b.join(""), ts, url }));
     if (bytes.length <= PAYLOAD_LIMIT) return bytes;
     if (b.length > 0) b = b.slice(0, Math.floor(b.length * 0.8));
     else t = t.slice(0, Math.floor(t.length * 0.8));
@@ -312,7 +313,8 @@ export class PushNotifier {
   async deliverOffline(
     title: string,
     body: string,
-    urgency: NotificationUrgency = "normal"
+    urgency: NotificationUrgency = "normal",
+    sessionId?: string
   ): Promise<{ sent: number; failed: number }> {
     let sent = 0;
     let failed = 0;
@@ -364,7 +366,7 @@ export class PushNotifier {
     }
 
     if (this.vapid.publicKey && this.vapid.privateKey) {
-      const payloadBytes = fitPushPayload(title, body);
+      const payloadBytes = fitPushPayload(title, body, sessionId ? `/t/${sessionId}` : "/");
       for (const sub of this.listSubscriptions()) {
         const check = this.guards.recordSubrequest(1);
         if (!check.allowed) break;

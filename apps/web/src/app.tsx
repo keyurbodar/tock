@@ -1,3 +1,4 @@
+import { initPush } from "./lib/push"
 import { createEffect, createSignal, Show, untrack } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { opening } from "./chat/lightbox-state"
@@ -51,6 +52,7 @@ export function App() {
   injectIconSprite()
   void boot()
   void loadNotes()
+  void initPush()
   return (
     <HotkeysProvider appHotkeys={appHotkeys} defaultOptions={{ hotkey: { ignoreDefaultPrevented: true } }}>
       <Router>{(props) => <Shell>{props.children}</Shell>}</Router>

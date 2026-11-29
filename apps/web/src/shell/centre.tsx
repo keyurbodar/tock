@@ -1,3 +1,4 @@
+import { canOfferPush, enablePush } from "../lib/push"
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { backdropTo, drive, scrub } from "@tock/ui/motion"
 import { TextMorph } from "@tock/ui/text-morph"
@@ -101,6 +102,11 @@ export function Centre() {
     <aside ref={bind} class="tds-centre tds-over" data-open={open() ? "" : undefined} aria-label="Notifications" aria-hidden={open() ? undefined : "true"} inert={!open()}>
       <div class="tds-centre-head">
         <b>Notifications</b>
+        <Show when={canOfferPush()}>
+          <button type="button" class="tds-centre-read" onClick={() => void enablePush()}>
+            Turn On Alerts
+          </button>
+        </Show>
         <button type="button" class="tds-centre-read" disabled={unreadNotes() === 0} onClick={markAllRead}>
           Mark All Read
         </button>

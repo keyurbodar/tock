@@ -185,11 +185,11 @@ socket.onEvent(({ event, payload }) => {
     return markRead(threadId)
   }
   if (event === "notification.push" && isRecord(payload) && typeof payload.title === "string") {
-    return addNote({ chat: typeof payload.sessionId === "string" ? payload.sessionId : undefined, tone: payload.urgency === "urgent" ? "needs" : "done", title: payload.title, body: typeof payload.body === "string" ? payload.body : "" })
+    return addNote({ id: `push:${String(payload.ts ?? Date.now())}`, chat: typeof payload.sessionId === "string" ? payload.sessionId : undefined, tone: payload.urgency === "urgent" ? "needs" : "done", title: payload.title, body: typeof payload.body === "string" ? payload.body : "" })
   }
   if (event === "notification.digest" && isRecord(payload) && Array.isArray(payload.items)) {
-    for (const item of payload.items)
-      if (isRecord(item) && typeof item.title === "string") addNote({ chat: undefined, tone: item.urgency === "urgent" ? "needs" : "done", title: item.title, body: typeof item.body === "string" ? item.body : "" })
+    for (const [index, item] of payload.items.entries())
+      if (isRecord(item) && typeof item.title === "string") addNote({ id: `digest:${String(payload.ts ?? "")}:${index}`, chat: undefined, tone: item.urgency === "urgent" ? "needs" : "done", title: item.title, body: typeof item.body === "string" ? item.body : "" })
     return
   }
   if (!isRecord(payload) || typeof payload.sessionId !== "string") return
@@ -290,7 +290,7 @@ function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
   const session = app.sessions.find((item) => item.id === sessionId)
   const title = titleOf(session)
   const body = failure ? (failure.detail ?? failure.reason) : plainText(session?.preview ?? "") || "Finished"
-  addNote({ chat: sessionId, tone: failure ? "failed" : "done", title, body })
+  addNote({ id: `turn:${sessionId}:${session?.updatedAt ?? Date.now()}`, chat: sessionId, tone: failure ? "failed" : "done", title, body })
   if (!failure && location.pathname !== `/t/${sessionId}`) finishedElsewhere(sessionId, title, body)
 }
 

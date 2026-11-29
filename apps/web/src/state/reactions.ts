@@ -106,5 +106,5 @@ socket.onEvent(({ event, payload }) => {
     if (known) Object.assign(known, { reaction: latest })
   })
   if (by !== "toast" || !on || (!document.hidden && location.pathname === `/t/${sessionId}`)) return
-  addNote({ chat: sessionId, tone: "done", title: titleOf(app.sessions.find((session) => session.id === sessionId)), body: latest ? reactionLine(latest) : `toast reacted ${payload.emoji}` })
+  addNote({ id: `react:${sessionId}:${latest ? `${latest.by}:${latest.emoji}:${latest.excerpt}` : String(payload.emoji)}`, chat: sessionId, tone: "done", title: titleOf(app.sessions.find((session) => session.id === sessionId)), body: latest ? reactionLine(latest) : `toast reacted ${payload.emoji}` })
 })

@@ -240,6 +240,19 @@ const MIGRATIONS: readonly Migration[] = [
     addColumnIfMissing(sql, "tock_threads", "reply_at", "INTEGER NOT NULL DEFAULT 0");
     sql.exec("UPDATE tock_threads SET title_source = 'user' WHERE title IS NOT NULL AND title_source IS NULL");
   },
+  // The notification centre's notes, on the server so every browser shares one list and read state.
+  (sql) => {
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_notes (
+      id TEXT PRIMARY KEY,
+      chat TEXT,
+      tone TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      read INTEGER NOT NULL DEFAULT 0
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_notes_at ON tock_notes(at DESC)`);
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

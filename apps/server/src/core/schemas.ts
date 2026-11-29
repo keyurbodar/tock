@@ -280,6 +280,24 @@ const clientFrameSchema = union([
     label: opt(str({ maxLength: 80 })),
   }),
   obj({ id: str({ minLength: 1 }), type: lit("push.list"), endpoint: opt(str({ minLength: 1 })) }),
+  obj({ id: str({ minLength: 1 }), type: lit("notes.list") }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("notes.put"),
+    notes: arr(
+      obj({
+        id: str({ minLength: 1, maxLength: 200 }),
+        chat: nullable(str({ maxLength: 80 })),
+        tone: union([lit("needs"), lit("done"), lit("failed")]),
+        title: str({ maxLength: 300 }),
+        body: str({ maxLength: 4000 }),
+        at: opt(int()),
+      }),
+      { maxItems: 50 },
+    ),
+  }),
+  obj({ id: str({ minLength: 1 }), type: lit("notes.read"), chat: opt(str({ minLength: 1 })), all: opt(bool()) }),
+  obj({ id: str({ minLength: 1 }), type: lit("notes.drop"), ids: arr(str({ minLength: 1, maxLength: 200 }), { maxItems: 50 }) }),
   obj({
     id: str({ minLength: 1 }),
     type: lit("push.unsubscribe"),

@@ -84,3 +84,35 @@ self.addEventListener("fetch", (event) => {
     )
   }
 })
+
+/* Web push from the Durable Object (no tab was open): show it, and a tap focuses Tock on that chat or opens it. */
+self.addEventListener("push", (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    data = { title: "toast", body: event.data ? event.data.text() : "" }
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "toast", {
+      body: data.body || "",
+      icon: "/brand/toast-mascot-36.svg",
+      badge: "/brand/toast-mascot-36.svg",
+      tag: data.url || "tock",
+      data: { url: data.url || "/" },
+    }),
+  )
+})
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close()
+  const url = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin).href
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((client) => client.url.startsWith(self.location.origin))
+      if (open) return open.navigate(url).then((client) => (client || open).focus())
+      return self.clients.openWindow(url)
+    }),
+  )
+})
+
