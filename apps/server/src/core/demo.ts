@@ -109,6 +109,7 @@ const scripted: FauxResponseFactory = (context) => {
         questions: [
           { question: "Which branch should I base the fix on?", options: ["main", "release/2.4", "fix/login-loop"] },
           { question: "Should I open a pull request when it passes?", options: ["Yes, open it", "No, just push"] },
+          { question: "Who should review it?", options: ["Ana", "Ben", "Chloe"], multiple: true },
         ],
       }),
     ], { stopReason: "toolUse" })

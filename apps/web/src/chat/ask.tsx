@@ -9,12 +9,18 @@ import { answerAsk, app } from "../state/app"
 /** A cached transcript can show an ask that was answered since; its keys wait for the server before they appear. */
 const live = (sessionId: string) => app.threads[sessionId]?.fresh === true
 
-const choicesOf = (ask: Ask, answer: string) =>
-  ask.questions.length > 1 ? answer.split("\n").map((line, index) => line.slice((ask.questions[index]?.question.length ?? -2) + 2) || line).join(", ") : answer
-
-const sentence = (ask: Ask, answer: string) => {
-  if (ask.kind === "question") return { lead: "You chose", object: choicesOf(ask, answer) }
-  return answer === "Approve" ? { lead: "You approved", object: ask.question.replace(/\?$/, "") } : { lead: "You declined", object: ask.question.replace(/\?$/, "") }
+/**
+ * A multi-question answer is one "question: answer" line per question (what the model reads). The card reads it back
+ * into pairs, so the answered view can show each question with its answer instead of the raw lines.
+ */
+export const pairsOf = (ask: Ask, answer: string): { question: string; answer: string }[] => {
+  if (ask.kind !== "question") return [{ question: ask.question, answer }]
+  if (ask.questions.length <= 1) return [{ question: ask.questions[0]?.question ?? ask.question, answer }]
+  const lines = answer.split("\n")
+  return ask.questions.map((q, i) => {
+    const line = lines[i] ?? ""
+    return { question: q.question, answer: line.startsWith(q.question + ": ") ? line.slice(q.question.length + 2) : line }
+  })
 }
 
 const typing = (target: EventTarget | null) => {
@@ -23,19 +29,30 @@ const typing = (target: EventTarget | null) => {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
 }
 
-/** TDS sessions-approval-and-updates .ap and KcQuestions: a card that asks (numbered keys, 1/2/3 then Enter, stepped questions), then folds into one answered line that keeps Undo until the answer is sent. */
+/**
+ * The ask, ported from t3code's pending user input and Synara's async input card into Tock's card:
+ * - Options as numbered keys (1 to 4, then Enter); a question that allows several shows them as toggles and Continue.
+ * - Any question also takes a typed answer ("Something else…"), Enter to send it.
+ * - Several questions step through one card, with Back (and the left arrow) to change an earlier answer.
+ * - Answered, it folds in place: one line for one question ("You chose …"), or Synara's chip, "3 questions · Answered",
+ *   that opens each question with its answer under it. Undo stays until the answer is sent.
+ */
 export function AskCard(props: { sessionId: string; ask: Ask; answer: string | undefined; pending: boolean }) {
   const [chosen, setChosen] = createSignal<string>()
   const [folding, setFolding] = createSignal(false)
   const [height, setHeight] = createSignal<number>()
   const [step, setStep] = createSignal(0)
   const [picked, setPicked] = createSignal<number>()
+  const [ticks, setTicks] = createSignal<readonly string[]>([])
+  const [other, setOther] = createSignal("")
   const [held, setHeld] = createSignal(false)
-  const answers: string[] = []
+  const [answers, setAnswers] = createSignal<readonly string[]>([])
   let timer: ReturnType<typeof setTimeout> | undefined
   let card!: HTMLDivElement
+  let field: HTMLInputElement | undefined
   const answer = () => props.answer ?? chosen()
-  const current = () => props.ask.questions[step()] ?? props.ask.questions[0]!
+  const many = () => props.ask.kind === "question" && props.ask.questions.length > 1
+  const current = () => props.ask.questions[step()] ?? props.ask.questions[0] ?? { question: props.ask.question, options: props.ask.options, multiple: false }
   const options = () => (props.ask.kind === "approval" ? props.ask.options : current().options)
   const flush = () => {
     if (timer === undefined) return
@@ -45,17 +62,7 @@ export function AskCard(props: { sessionId: string; ask: Ask; answer: string | u
     const value = chosen()
     if (value !== undefined) void answerAsk(props.sessionId, value)
   }
-  const choose = (option: string) => {
-    if (chosen() || folding() || !props.pending) return
-    if (props.ask.kind === "question" && props.ask.questions.length > 1) {
-      answers[step()] = `${current().question}: ${option}`
-      if (step() < props.ask.questions.length - 1) {
-        setPicked(undefined)
-        setStep(step() + 1)
-        return
-      }
-    }
-    const value = props.ask.kind === "question" && props.ask.questions.length > 1 ? answers.join("\n") : option
+  const fold = (value: string) => {
     setHeight(card.offsetHeight)
     setFolding(true)
     requestAnimationFrame(() => setHeight(tokens.size["ask-done"]))
@@ -65,33 +72,63 @@ export function AskCard(props: { sessionId: string; ask: Ask; answer: string | u
       timer = setTimeout(flush, tokens.motion.duration["ask-undo"])
     }, tokens.motion.duration.layout)
   }
+  /** One question answered (an option, several, or typed): the next question, or the fold. */
+  const settle = (value: string) => {
+    if (chosen() || folding() || !props.pending || !value.trim()) return
+    const index = step()
+    const next = [...answers()]
+    next[index] = many() ? current().question + ": " + value.trim() : value.trim()
+    setAnswers(next)
+    setPicked(undefined)
+    setTicks([])
+    setOther("")
+    if (many() && index < props.ask.questions.length - 1) return void setStep(index + 1)
+    fold(many() ? next.join("\n") : next[0]!)
+  }
+  const choose = (option: string) => {
+    if (current().multiple && props.ask.kind === "question") return void setTicks((all) => (all.includes(option) ? all.filter((o) => o !== option) : [...all, option]))
+    settle(option)
+  }
+  const back = () => {
+    if (step() === 0) return
+    setStep(step() - 1)
+    setPicked(undefined)
+    setTicks([])
+    setOther("")
+  }
   const undo = () => {
     clearTimeout(timer)
     timer = undefined
-    answers.length = 0
+    setAnswers([])
     setHeld(false)
     setStep(0)
     setPicked(undefined)
+    setTicks([])
+    setOther("")
     setHeight(undefined)
     setFolding(false)
     setChosen(undefined)
   }
   {
-    const onKey = (event: KeyboardEvent) => untrack(() => {
-      if (props.ask.kind !== "question" || answer() || folding() || !props.pending || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return
-      const digit = Number(event.key)
-      if (Number.isInteger(digit) && digit >= 1 && digit <= options().length) {
-        event.preventDefault()
-        setPicked(digit - 1)
-        return
-      }
-      const index = picked()
-      if (event.key === "Enter" && index !== undefined) {
-        event.preventDefault()
-        event.stopPropagation()
-        choose(options()[index]!)
-      }
-    })
+    const onKey = (event: KeyboardEvent) =>
+      untrack(() => {
+        if (props.ask.kind !== "question" || answer() || folding() || !props.pending || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return
+        const digit = Number(event.key)
+        if (Number.isInteger(digit) && digit >= 1 && digit <= options().length) {
+          event.preventDefault()
+          if (current().multiple) return choose(options()[digit - 1]!)
+          setPicked(digit - 1)
+          return
+        }
+        if (event.key === "ArrowLeft" && step() > 0) return void (event.preventDefault(), back())
+        const index = picked()
+        if (event.key === "Enter" && (index !== undefined || ticks().length)) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (current().multiple) settle(ticks().join(", "))
+          else choose(options()[index!]!)
+        }
+      })
     window.addEventListener("keydown", onKey, true)
     onCleanup(() => window.removeEventListener("keydown", onKey, true))
   }
@@ -99,41 +136,25 @@ export function AskCard(props: { sessionId: string; ask: Ask; answer: string | u
   return (
     <Show
       when={!answer() && props.pending && live(props.sessionId)}
-      fallback={
-        <Show when={answer()}>
-          {(value) => (
-            <div class="tds-ask-done" data-answer={value()}>
-              <span class="tds-ask-check" data-tone={value() === "Deny" ? "no" : "yes"}>
-                <Icon name={value() === "Deny" ? "x" : "check"} size="chip" />
-              </span>
-              <span>
-                {sentence(props.ask, value()).lead} <b>{sentence(props.ask, value()).object}</b>
-              </span>
-              <Show when={held()}>
-                <button type="button" class="tds-undo" onClick={() => undo()}>
-                  Undo
-                </button>
-              </Show>
-            </div>
-          )}
-        </Show>
-      }
+      fallback={<Show when={answer()}>{(value) => <Answered ask={props.ask} value={value()} held={held()} onUndo={undo} />}</Show>}
     >
-      <div ref={(el) => ((card = el), announce(`Needs you: ${untrack(() => props.ask.question)}`))} class="tds-ask" data-kind={props.ask.kind} data-folding={folding() ? "" : undefined} style={height() === undefined ? undefined : { height: `${height()}px` }}>
+      <div ref={(el) => ((card = el), announce("Needs you: " + untrack(() => props.ask.question)))} class="tds-ask" data-kind={props.ask.kind} data-folding={folding() ? "" : undefined} style={height() === undefined ? undefined : { height: height() + "px" }}>
         <div class="tds-ask-in">
           <div class="tds-ask-k">
             <Icon name="hand" size="menu" />
             {props.ask.kind === "approval" ? "Needs your approval" : "Needs your answer"}
-            <Show when={props.ask.questions.length > 1}>
+            <Show when={many()}>
               <span class="tds-ask-step">
-                <TextMorph value={`${step() + 1} of ${props.ask.questions.length}`} mode="roll" />
+                <TextMorph value={step() + 1 + " of " + props.ask.questions.length} mode="roll" />
                 <span class="tds-ask-dots">
-                  <For each={props.ask.questions} keyed={false}>{(_, index) => <i data-on={index === step() ? "" : undefined} />}</For>
+                  <For each={props.ask.questions} keyed={false}>{(_, index) => <i data-on={index === step() ? "" : undefined} data-done={answers()[index] !== undefined && index !== step() ? "" : undefined} />}</For>
                 </span>
               </span>
             </Show>
           </div>
-          <div class="tds-ask-q">{props.ask.kind === "question" ? current().question : props.ask.question}</div>
+          <div class="tds-ask-q">
+            <TextMorph value={props.ask.kind === "question" ? current().question : props.ask.question} mode="calm" />
+          </div>
           <Show when={props.ask.summary}>{(summary) => <div class="tds-ask-pre">{summary()}</div>}</Show>
           <Show
             when={props.ask.kind === "question"}
@@ -141,7 +162,7 @@ export function AskCard(props: { sessionId: string; ask: Ask; answer: string | u
               <div class="tds-ask-ks">
                 <For each={props.ask.options.toReversed()} keyed={false}>
                   {(option) => (
-                    <button type="button" class={`tds-key${option() === "Approve" ? " tds-key-cream" : ""}`} data-option={option()} onClick={() => choose(option())}>
+                    <button type="button" class={"tds-key" + (option() === "Approve" ? " tds-key-cream" : "")} data-option={option()} onClick={() => choose(option())}>
                       {option()}
                     </button>
                   )}
@@ -149,20 +170,124 @@ export function AskCard(props: { sessionId: string; ask: Ask; answer: string | u
               </div>
             }
           >
-            <div class="tds-ask-opts">
+            <div class="tds-ask-opts" role={current().multiple ? "group" : undefined}>
               <For each={options()} keyed={false}>
                 {(option, index) => (
-                  <button type="button" class="tds-key tds-ask-opt" data-option={option()} data-on={picked() === index ? "" : undefined} onClick={() => choose(option())}>
-                    <span class="tds-ask-num">{index + 1}</span>
+                  <button
+                    type="button"
+                    class="tds-key tds-ask-opt"
+                    data-option={option()}
+                    data-on={picked() === index || ticks().includes(option()) ? "" : undefined}
+                    aria-pressed={current().multiple ? (ticks().includes(option()) ? "true" : "false") : undefined}
+                    onClick={() => choose(option())}
+                  >
+                    <span class="tds-ask-num">
+                      <Show when={current().multiple && ticks().includes(option())} fallback={index + 1}>
+                        <Icon name="check" size="chip" />
+                      </Show>
+                    </span>
                     {option()}
                   </button>
                 )}
               </For>
+              <form
+                class="tds-ask-other"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  settle(other())
+                }}
+              >
+                <input ref={field} type="text" value={other()} onInput={(event) => setOther(event.currentTarget.value)} placeholder="Something else…" aria-label="Type your own answer" />
+                <Show when={other().trim()}>
+                  <button type="submit" class="tds-ask-send tds-press" aria-label="Send answer">
+                    <Icon name="arrow-up" size="chip" />
+                  </button>
+                </Show>
+              </form>
             </div>
+            <Show when={step() > 0 || current().multiple}>
+              <div class="tds-ask-nav">
+                <Show when={step() > 0}>
+                  <button type="button" class="tds-ask-back tds-press" onClick={back}>
+                    <Icon name="caret-left" size="chip" />
+                    Back
+                  </button>
+                </Show>
+                <Show when={current().multiple}>
+                  <button type="button" class="tds-key tds-key-cream tds-ask-continue" disabled={ticks().length === 0} onClick={() => settle(ticks().join(", "))}>
+                    {many() && step() < props.ask.questions.length - 1 ? "Continue" : "Send"}
+                  </button>
+                </Show>
+              </div>
+            </Show>
           </Show>
         </div>
       </div>
     </Show>
+  )
+}
+
+/**
+ * The answered ask, Synara's way: one question folds to "You chose X" (or "You approved …"); several fold to a chip,
+ * "3 questions · Answered", that opens each question with its answer under it, muted. Never the raw "Q: A" lines.
+ */
+function Answered(props: { ask: Ask; value: string; held: boolean; onUndo: () => void }) {
+  const [open, setOpen] = createSignal(false)
+  const pairs = () => pairsOf(props.ask, props.value)
+  const denied = () => props.ask.kind === "approval" && props.value === "Deny"
+  return (
+    <div class="tds-ask-done" data-answer={props.value} data-open={open() ? "" : undefined}>
+      <Show
+        when={pairs().length > 1}
+        fallback={
+          <div class="tds-ask-line">
+            <span class="tds-ask-check" data-tone={denied() ? "no" : "yes"}>
+              <Icon name={denied() ? "x" : "check"} size="chip" />
+            </span>
+            <span>
+              <Show when={props.ask.kind === "approval"} fallback={<>You chose <b>{props.value}</b></>}>
+                {denied() ? "You declined " : "You approved "}
+                <b>{props.ask.question.replace(/\?$/, "")}</b>
+              </Show>
+            </span>
+            <Show when={props.held}>
+              <button type="button" class="tds-undo" onClick={() => props.onUndo()}>
+                Undo
+              </button>
+            </Show>
+          </div>
+        }
+      >
+        <div class="tds-ask-line">
+          <button type="button" class="tds-ask-chip tds-press" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen((now) => !now)}>
+            <Icon name="question" size="chip" />
+            {pairs().length} questions
+            <span class="tds-ask-chip-done">
+              <Icon name="check" size="chip" />
+              Answered
+            </span>
+            <Icon name={open() ? "caret-up" : "caret-down"} size="chip" />
+          </button>
+          <Show when={props.held}>
+            <button type="button" class="tds-undo" onClick={() => props.onUndo()}>
+              Undo
+            </button>
+          </Show>
+        </div>
+        <Show when={open()}>
+          <dl class="tds-ask-pairs">
+            <For each={pairs()} keyed={false}>
+              {(pair) => (
+                <div>
+                  <dt dir="auto">{pair().question}</dt>
+                  <dd dir="auto">{pair().answer}</dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </Show>
+      </Show>
+    </div>
   )
 }
 

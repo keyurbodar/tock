@@ -12,11 +12,42 @@
   .tds-ask-pre { margin: 0; padding: var(--tds-space-10) var(--tds-space-12); border-radius: var(--tds-radius-field); background: var(--tds-surface-key); color: var(--tds-text-tx2); font-size: var(--tds-type-caption-size); white-space: pre-wrap; user-select: text }
   .tds-ask .tds-key { height: var(--tds-size-ask-key); border-radius: var(--tds-radius-ask-key) }
   .tds-ask-ks { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--tds-space-8); margin-top: var(--tds-space-12) }
+  /* Typed answer and multi-select (t3code, Synara): a quiet field under the options; Back and Continue under that. */
+  .tds-ask-other { position: relative; display: flex; align-items: center; margin-top: var(--tds-space-2) }
+  .tds-ask-other input {
+    flex: 1; min-width: 0; height: var(--tds-size-ask-key); padding: 0 var(--tds-space-36) 0 var(--tds-space-12); border-radius: var(--tds-radius-ask-key);
+    background: transparent; color: var(--tds-text-tx); font-size: var(--tds-type-body-size); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-hairline);
+    &::placeholder { color: var(--tds-text-placeholder) }
+    &:focus { box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-duet-edge-focus); outline: none }
+  }
+  .tds-ask-send { position: absolute; right: var(--tds-space-4); display: grid; place-items: center; width: var(--tds-size-react-button); height: var(--tds-size-react-button); border-radius: var(--tds-radius-pill); background: var(--tds-text-tx); color: var(--tds-surface-main); transition: var(--tds-press-transition) }
+  .tds-ask-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--tds-space-8); margin-top: var(--tds-space-12) }
+  .tds-ask-back { display: inline-flex; align-items: center; gap: var(--tds-space-4); height: var(--tds-size-react-button); padding: 0 var(--tds-space-8); border-radius: var(--tds-radius-button); color: var(--tds-text-muted); font-size: var(--tds-type-menu-size); transition: var(--tds-press-transition), color var(--tds-dur-hover) var(--tds-ease-out) }
+  @media (hover: hover) and (pointer: fine) { .tds-ask-back:hover { color: var(--tds-text-tx) } }
+  .tds-ask-continue { margin-inline-start: auto; &:disabled { opacity: .45 } }
+  .tds-ask-dots i[data-done] { background: var(--tds-status-done) }
   .tds-ask-done {
-    align-self: flex-start; display: flex; align-items: center; gap: var(--tds-space-10); min-height: var(--tds-size-ask-done); margin-top: var(--tds-space-14);
+    align-self: flex-start; display: flex; flex-direction: column; gap: var(--tds-space-8); margin-top: var(--tds-space-14);
     padding: 0 var(--tds-space-4); font-size: var(--tds-type-body-size); color: var(--tds-text-muted);
     animation: tds-ask-in var(--tds-dur-swap) var(--tds-ease-out) both;
   }
+  .tds-ask-line { display: flex; align-items: center; gap: var(--tds-space-10); min-height: var(--tds-size-ask-done) }
+  /* Synara's answered chip: "3 questions · Answered", opening each question with its answer. */
+  .tds-ask-chip {
+    display: inline-flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-act); padding: 0 var(--tds-space-10);
+    border-radius: var(--tds-radius-pill); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-hairline); color: var(--tds-text-muted);
+    font-size: var(--tds-type-menu-size); transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out), color var(--tds-dur-hover) var(--tds-ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) { .tds-ask-chip:hover { background: var(--tds-overlay-fill-8); color: var(--tds-text-tx) } }
+  .tds-ask-chip-done { display: inline-flex; align-items: center; gap: var(--tds-space-4); color: var(--tds-status-done) }
+  .tds-ask-pairs {
+    display: flex; flex-direction: column; gap: var(--tds-space-10); width: min(100%, var(--tds-size-ask-card)); margin: 0; padding: var(--tds-space-12) var(--tds-space-14);
+    border-radius: var(--tds-radius-card); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-hairline);
+    @starting-style { opacity: 0; translate: 0 calc(var(--tds-space-4) * -1) }
+    transition: opacity var(--tds-dur-hover) var(--tds-ease-out), translate var(--tds-dur-hover) var(--tds-ease-out);
+  }
+  .tds-ask-pairs dt { font-weight: var(--tds-weight-medium); color: var(--tds-text-tx) }
+  .tds-ask-pairs dd { margin: var(--tds-space-2) 0 0; color: var(--tds-text-muted); white-space: pre-wrap }
   .tds-ask-done b { color: var(--tds-text-tx2); font-weight: var(--tds-weight-medium) }
   .tds-ask-check { display: grid; place-items: center; flex: none; width: var(--tds-size-ask-check); height: var(--tds-size-ask-check); border-radius: var(--tds-radius-pill); background: var(--tds-wash-done-16); color: var(--tds-status-done) }
   .tds-ask-check[data-tone="no"] { background: var(--tds-wash-mono); color: var(--tds-text-tx2) }

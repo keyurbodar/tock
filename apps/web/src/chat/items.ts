@@ -55,7 +55,7 @@ export interface Ask {
   readonly question: string
   readonly summary: string | undefined
   readonly options: readonly string[]
-  readonly questions: readonly { readonly question: string; readonly options: readonly string[] }[]
+  readonly questions: readonly { readonly question: string; readonly options: readonly string[]; readonly multiple: boolean }[]
 }
 
 export const askOf = (call: ToolCallBlock): Ask => {
@@ -64,7 +64,7 @@ export const askOf = (call: ToolCallBlock): Ask => {
   const asked = Array.isArray(args.questions)
     ? args.questions.flatMap((entry: unknown) =>
         typeof entry === "object" && entry !== null && "question" in entry && typeof entry.question === "string" && "options" in entry && strings(entry.options).length
-          ? [{ question: entry.question, options: strings(entry.options) }]
+          ? [{ question: entry.question, options: strings(entry.options), multiple: "multiple" in entry && entry.multiple === true }]
           : [],
       )
     : []
@@ -76,7 +76,7 @@ export const askOf = (call: ToolCallBlock): Ask => {
     question,
     summary: typeof args.summary === "string" ? args.summary : undefined,
     options: kind === "approval" ? ["Approve", "Deny"] : options,
-    questions: kind === "approval" ? [] : asked.length ? asked : [{ question, options }],
+    questions: kind === "approval" ? [] : asked.length ? asked : [{ question, options, multiple: args.multiple === true }],
   }
 }
 
