@@ -41,6 +41,6 @@ describe("presentStep", () => {
 describe("summarize", () => {
   it("builds a group sentence from its steps, the two biggest kinds first-come and the rest counted", () => {
     expect(summarize([call("memory_search", { query: "a" }), call("memory_search", { query: "b" }), call("codemode")])).toBe("Searched memory 2 times and ran code")
-    expect(summarize([call("file_read"), call("file_read"), call("http_request"), call("codemode")])).toBe("Read 2 files, fetched and performed 1 other action")
+    expect(summarize([call("file_read"), call("file_read"), call("http_request"), call("codemode")])).toBe("Read 2 files, ran code and performed 1 other action")
   })
 })
