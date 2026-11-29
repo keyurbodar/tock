@@ -132,6 +132,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => props.state?.pending.at(-1)?.id,
     (sent) => void (sent && setSeen(undefined)),
   )
+  /** Opening an unread chat starts the divider at the server's read cursor: the replies after it are the "N new". */
+  createEffect(
+    () => (props.state?.fresh ? props.state.readFrom : null),
+    (from) => {
+      if (from === null || from === undefined || untrack(seen)) return
+      setSeen(new Set(untrack(built).flatMap((item) => ((item.kind === "user" || item.kind === "text") && (item.at === null || item.at <= from) ? (groupOf(item) ?? []) : []))))
+    },
+  )
   const items = createMemo(() => {
     const all = built()
     const known = seen()

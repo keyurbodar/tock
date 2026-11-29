@@ -17,7 +17,8 @@
     "@earendil-works/pi-schema": "~1.6.0",
     "@modelcontextprotocol/client": "2.4.0",
     "agents": "^0.34.0",
-    "@tock/protocol": "workspace:*"
+    "@tock/protocol": "workspace:*",
+    "@tock/tokens": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.1",

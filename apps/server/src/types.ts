@@ -9,6 +9,10 @@ export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEV_ALLOW_ANON?: string;
+  /** Default chat model as provider/id; unset means opencode-go/deepseek-v4.1-flash (tock/demo only under DEV_ALLOW_ANON). */
+  TOCK_MODEL?: string;
+  /** Seeded on boot into the vault as llm:opencode-go when that credential is absent. */
+  OPENCODE_API_KEY?: string;
   DEFAULT_TIMEZONE?: string;
   AI_GATEWAY_URL?: string;
   EMAIL_DOMAIN?: string;
@@ -192,9 +196,11 @@ export type ClientFrame =
   | { id: string; type: "comment.add"; sessionId?: string; ref: string; text: string }
   | { id: string; type: "comment.delete"; sessionId?: string; commentId: string }
   | { id: string; type: "session.list" }
+  | { id: string; type: "owner.get" }
   | { id: string; type: "session.create"; title?: string }
   | { id: string; type: "thread.update"; threadId: string; title?: string | null; pinned?: boolean; archived?: boolean; unread?: boolean; folder?: string | null; snoozedUntil?: number | null }
   | { id: string; type: "thread.delete"; threadId: string }
+  | { id: string; type: "thread.read"; threadId: string; at: number }
   | { id: string; type: "session.messages"; sessionId?: string }
   | { id: string; type: "settings.get" }
   | { id: string; type: "settings.update"; patch: Partial<Omit<OwnerSettings, "updatedAt">> }

@@ -11,7 +11,7 @@ import { Orb } from "@tock/ui/orb"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { tokens } from "@tock/tokens"
 import { TextMorph } from "@tock/ui/text-morph"
-import { glyphFor } from "../lib/glyph"
+import { glyphOf } from "../lib/glyph"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 import { ChannelFilterButton, channelView, filtering } from "./channel-filter"
 import { pressable } from "../lib/keys"
@@ -168,7 +168,7 @@ const orbOf = (session: Session) => {
 }
 
 function Row(props: { session: Session; selected: boolean; multi: boolean; current: string | undefined; navigate: (to: string) => void }) {
-  const glyph = () => glyphFor(props.session.id)
+  const glyph = () => glyphOf(props.session)
   let row!: HTMLAnchorElement
   let icon!: HTMLSpanElement
   let start: { x: number; y: number; id: number; mouse: boolean } | undefined
@@ -454,8 +454,8 @@ export function Sidebar() {
         </div>
 
         <footer class="tds-me">
-          <span class="tds-me-initial" aria-hidden="true">Y</span>
-          <b>You</b>
+          <span class="tds-me-initial" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
+          <b title={app.owner?.email}>{app.owner?.name ?? ""}</b>
           <span class="flex-1" />
           <button type="button" class="tds-ib" data-size="me" aria-label="Keyboard shortcuts" data-tip="" data-tip-side="top" onClick={() => setShortcutsOpen(true)}>
             <Icon name="keyboard" size="bar" />

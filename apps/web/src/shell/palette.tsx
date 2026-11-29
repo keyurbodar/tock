@@ -10,7 +10,7 @@ import { TockIcon } from "@tock/ui/tock-icon"
 import { Orb } from "@tock/ui/orb"
 import { tokens } from "@tock/tokens"
 import { app, newThreadId, plainText, titleOf } from "../state/app"
-import { glyphFor } from "../lib/glyph"
+import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
 import { shortTime } from "../lib/time"
 import { minute } from "../lib/clock"
@@ -140,8 +140,8 @@ export function Palette() {
                       class="tds-palette-item"
                       data-hit={hit() === `chat:${session().id}` ? "" : undefined}
                     >
-                      <span class={`tds-palette-icon ${glyphFor(session().id).hue}`}>
-                        <TockIcon name={glyphFor(session().id).icon} color={glyphFor(session().id).tone} size={tokens.icon.channel} />
+                      <span class={`tds-palette-icon ${glyphOf(session()).hue}`}>
+                        <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={tokens.icon.channel} />
                       </span>
                       <span class="tds-palette-title" dir={dirOf(titleOf(session()))}>{titleOf(session())}</span>
                       <span class="tds-palette-trail num">

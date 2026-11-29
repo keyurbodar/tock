@@ -10,7 +10,7 @@ import { attach, Composer, fillComposer } from "./composer"
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
-import { glyphFor } from "../lib/glyph"
+import { glyphOf } from "../lib/glyph"
 import { Empty } from "./empty"
 import type { OrbStatus } from "@tock/ui/orb"
 import { Transcript } from "./transcript"
@@ -99,7 +99,7 @@ export function Thread() {
         attach(attachments, [...(e.dataTransfer?.files ?? [])], new DOMRect(e.clientX, e.clientY, 1, 1))
       }}
     >
-      <Header title={params.id === MAIN_THREAD_ID ? "toast" : titleOf(session())} glyph={params.id !== MAIN_THREAD_ID && (session() || (state()?.entries.length ?? 0) > 0) ? glyphFor(params.id) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />
+      <Header title={params.id === MAIN_THREAD_ID ? "toast" : titleOf(session())} glyph={params.id !== MAIN_THREAD_ID && (session() || (state()?.entries.length ?? 0) > 0) ? glyphOf(session() ?? { id: params.id }) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />
       <Show when={state()?.phase !== "ready" || state()!.entries.length > 0 || state()!.pending.length > 0} fallback={<div class="tds-transcript grid"><Empty art="hi" /></div>}>
         {/* Keep-alive: the last few chats you opened stay mounted (hidden, inert) with their scroll position, so going
             back to one is a visibility flip instead of rebuilding its whole history. New chats mount once. */}

@@ -1585,6 +1585,36 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("typography")
     ab("mouse", "move", "900", "450")
   },
+  naming() {
+    const id = fresh()
+    say("Book me a flight to Lisbon for the design conference next week")
+    const row = `.tds-row-wrap[data-id="${id}"]`
+    const title = () => js<string>(`return document.querySelector('${row} .tds-row-title')?.textContent.trim() ?? ''`)
+    const icon = () => js<string>(`return document.querySelector('${row} [name]')?.getAttribute('name') ?? ''`)
+    until(icon, (name) => name === "airplane-tilt", "the server's channel icon over the socket")
+    const named = until(title, (t) => t.length > 0 && t.split(" ").length <= 5 && t.length <= 28, "a server title of at most five words")
+    check(named !== "Book me a flight to Lisbon for the design conference next week", "the title is the namer's, not the whole message")
+    settled()
+    shot("naming")
+    check(text(".tds-header").includes(named), `the header shows the server title (${text(".tds-header")})`)
+    ab("open", BASE)
+    until(() => exists(row), Boolean, "the named row after reload")
+    check(icon() === "airplane-tilt" && title() === named, "title and icon persist across a reload")
+    check(js<string>(`return document.querySelector('.tds-row-wrap')?.dataset.id ?? ''`) === id, "the named chat is the newest row")
+    openRow()
+    choose("Rename…")
+    until(() => js<boolean>("return document.activeElement?.classList.contains('tds-row-rename') ?? false"), Boolean, "the rename field to focus")
+    ab("press", "Control+a")
+    ab("keyboard", "type", "Lisbon by hand")
+    ab("press", "Enter")
+    until(title, (t) => t === "Lisbon by hand", "the owner's rename")
+    ab("open", `${BASE}/t/${id}`)
+    until(() => exists(".tds-input"), Boolean, "the chat to reopen")
+    say("and a hotel near the venue")
+    settled()
+    until(title, (t) => t === "Lisbon by hand", "the rename to survive another turn")
+    check(icon() === "airplane-tilt", "the glyph stays the server's")
+  },
   rename() {
     ensureRows(1)
     const before = js<string>("return document.querySelector('.tds-row-wrap .tds-row-title').textContent.trim()")
@@ -2083,7 +2113,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("mouse", "move", "700", "500")
     until(() => exists(`.tds-row[href="/t/${chat}"]:not([data-status="working"])`), Boolean, "chat A to finish", 60000)
     js<boolean>(`window.__flew = false; new MutationObserver((_, o) => { if (document.querySelector('.tds-flight-dot[data-chat="${chat}"]')) { window.__flew = true; o.disconnect() } }).observe(document.body, { childList: true }); return true`)
-    const title = until(() => js<string>(`return [...document.querySelectorAll('.tds-toast .tds-toast-title')].map((t) => t.textContent).join('|')`), (t) => t.includes("history of toast"), "chat A's finished toast")
+    const title = until(() => js<string>(`return [...document.querySelectorAll('.tds-toast .tds-toast-title')].map((t) => t.textContent).join('|')`), (t) => t !== "" && t.includes(text(`.tds-row[href="/t/${chat}"] .tds-row-title`).trim()), "chat A's finished toast, titled with the server's name for it")
     shot("finished-toast")
     until(() => exists(`.tds-row[href="/t/${chat}"][data-unread]`), Boolean, "chat A's row to turn unread")
     wait(800)
@@ -5047,7 +5077,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
 }
 
-const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "showmore", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
+const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "naming", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "showmore", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
 /**
  * Journeys that drive a dev-only hook (a /src import, the /__motion route, sessionStorage fault or seed switches) or
  * that need a production build (the service worker). They are skipped by name, explicitly, wherever they can't run.

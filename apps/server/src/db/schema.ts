@@ -232,6 +232,14 @@ const MIGRATIONS: readonly Migration[] = [
     addColumnIfMissing(sql, "tock_threads", "folder", "TEXT");
     addColumnIfMissing(sql, "tock_threads", "snoozed_until", "INTEGER");
   },
+  (sql) => {
+    addColumnIfMissing(sql, "tock_threads", "icon", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "tone", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "title_source", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "read_at", "INTEGER NOT NULL DEFAULT 0");
+    addColumnIfMissing(sql, "tock_threads", "reply_at", "INTEGER NOT NULL DEFAULT 0");
+    sql.exec("UPDATE tock_threads SET title_source = 'user' WHERE title IS NOT NULL AND title_source IS NULL");
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

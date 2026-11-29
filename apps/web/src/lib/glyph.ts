@@ -1,16 +1,37 @@
 import type { IconName } from "@tock/ui/icon"
+import type { ChannelTone, ThreadMeta } from "@tock/protocol"
 
-/** A channel's icon, its text hue class, and the matching Tock palette key for its animated duet icon. */
-const glyphs: readonly { icon: IconName; hue: string; tone: string }[] = [
-  { icon: "code", hue: "text-hue-blue", tone: "sky" },
-  { icon: "calendar-check", hue: "text-hue-rose", tone: "rose" },
-  { icon: "chart-line-up", hue: "text-hue-sage", tone: "sage" },
-  { icon: "hash", hue: "text-hue-violet", tone: "lilac" },
-  { icon: "globe", hue: "text-hue-sand", tone: "sand" },
-  { icon: "broom", hue: "text-hue-butter", tone: "ochre" },
-  { icon: "currency-dollar", hue: "text-hue-teal", tone: "teal" },
-  { icon: "airplane-tilt", hue: "text-hue-sky", tone: "slate" },
-  { icon: "palette", hue: "text-hue-pink", tone: "plum" },
+/** Each Tock tone's text hue class. */
+const HUE: Record<ChannelTone, string> = {
+  sky: "text-hue-blue",
+  rose: "text-hue-rose",
+  sage: "text-hue-sage",
+  lilac: "text-hue-violet",
+  sand: "text-hue-sand",
+  ochre: "text-hue-butter",
+  teal: "text-hue-teal",
+  slate: "text-hue-sky",
+  plum: "text-hue-pink",
+}
+
+/** Placeholder glyphs while the server's namer has not answered yet. */
+const glyphs: readonly { icon: IconName; tone: ChannelTone }[] = [
+  { icon: "code", tone: "sky" },
+  { icon: "calendar-check", tone: "rose" },
+  { icon: "chart-line-up", tone: "sage" },
+  { icon: "hash", tone: "lilac" },
+  { icon: "globe", tone: "sand" },
+  { icon: "broom", tone: "ochre" },
+  { icon: "currency-dollar", tone: "teal" },
+  { icon: "airplane-tilt", tone: "slate" },
+  { icon: "palette", tone: "plum" },
 ]
 
-export const glyphFor = (id: string) => glyphs[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % glyphs.length]!
+const withHue = (glyph: { icon: string; tone: ChannelTone }) => ({ icon: glyph.icon as IconName, tone: glyph.tone as string, hue: HUE[glyph.tone] })
+
+/** A channel's icon, its text hue class, and the matching Tock palette key for its animated duet icon: a hash of the id, only as a placeholder. */
+export const glyphFor = (id: string) => withHue(glyphs[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % glyphs.length]!)
+
+/** The glyph the server picked for this chat (icon and tone from the shared catalog), or the placeholder until it arrives. */
+export const glyphOf = (session: { readonly id: string; readonly meta?: Pick<ThreadMeta, "icon" | "tone"> }) =>
+  session.meta?.icon && session.meta.tone ? withHue({ icon: session.meta.icon, tone: session.meta.tone }) : glyphFor(session.id)

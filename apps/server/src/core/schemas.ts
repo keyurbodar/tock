@@ -173,6 +173,7 @@ const clientFrameSchema = union([
     commentId: str({ minLength: 1, maxLength: 64 }),
   }),
   obj({ id: str({ minLength: 1 }), type: lit("session.list") }),
+  obj({ id: str({ minLength: 1 }), type: lit("owner.get") }),
   obj({ id: str({ minLength: 1 }), type: lit("session.create"), title: opt(str()) }),
   obj({
     id: str({ minLength: 1 }),
@@ -186,6 +187,7 @@ const clientFrameSchema = union([
     snoozedUntil: opt(nullable(int({ minimum: 0 }))),
   }),
   obj({ id: str({ minLength: 1 }), type: lit("thread.delete"), threadId: str({ minLength: 1 }) }),
+  obj({ id: str({ minLength: 1 }), type: lit("thread.read"), threadId: str({ minLength: 1 }), at: int({ minimum: 0 }) }),
   obj({
     id: str({ minLength: 1 }),
     type: lit("session.messages"),

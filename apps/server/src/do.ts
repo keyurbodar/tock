@@ -27,13 +27,13 @@ import { FileStore } from "./core/files.js";
 import { SkillStore } from "./core/skills.js";
 import { constantTimeEqual } from "./core/auth.js";
 import { parseClientFrame } from "./core/schemas.js";
-import { buildModels, parseModelSpec, resolveModel } from "./core/models.js";
+import { allowedSpec, buildModels, chatModelSpec, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
+import { nameChannel } from "./core/namer.js";
 import { ThinkingSpans } from "./core/thinking.js";
 import { latestUserRef, Reactions } from "./core/reactions.js";
 import { Comments } from "./core/comments.js";
-import { fileParts, type Mention, type ReactionActor } from "@tock/protocol";
+import { fileParts, MAIN_THREAD_ID, splitMentions, type Mention, type ReactionActor, type ThreadMeta } from "@tock/protocol";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./core/tools.js";
-import { DEMO_MODEL } from "./core/demo.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
 import type {
   NotificationUrgency, NotifyResult, QueuedNotificationRecord,
@@ -76,6 +76,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly queuedSessions = new Set<string>();
   private readonly lastUserQuery = new Map<string, string>();
   private readonly backgroundSessions = new Set<string>();
+  private readonly naming = new Set<string>();
   private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk }>();
   private readonly threads: ThreadIds;
   private readonly thinking: ThinkingSpans;
@@ -154,7 +155,7 @@ export class TockDO extends DurableObject<Env> {
       privateKey: env.VAPID_PRIVATE_KEY,
       subject: env.VAPID_SUBJECT,
     });
-    const built = buildModels(this.vault);
+    const built = buildModels(this.vault, env);
     this.models = built.models;
     this.credentials = built.credentials;
     this.djs = new DjsRuntime(ctx.storage.sql, {
@@ -170,8 +171,16 @@ export class TockDO extends DurableObject<Env> {
   }
 
   async onStart(): Promise<void> {
+    await this.seedCredentials();
     await this.routines.syncBuiltins(this.settingsStore.get());
     await this.reattachSocketWatches();
+  }
+
+  /** OPENCODE_API_KEY (a Cloudflare secret) becomes the vault credential llm:opencode-go on boot, unless one is already set. */
+  private async seedCredentials(): Promise<void> {
+    const key = this.env.OPENCODE_API_KEY?.trim();
+    if (!key || (await this.credentials.read(OPENCODE_PROVIDER))) return;
+    await this.credentials.modify(OPENCODE_PROVIDER, async () => ({ type: "api_key", key }));
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -346,6 +355,62 @@ export class TockDO extends DurableObject<Env> {
     if (busy) this.runningSessions.add(sessionId);
     else this.runningSessions.delete(sessionId);
     this.broadcast("session.status", { sessionId, busy, failure: busy ? undefined : live?.runFailure }, false);
+    if (!busy) void this.settleTurn(sessionId, live?.runFailure).catch(() => undefined);
+  }
+
+  /** Is any open socket showing this chat right now? */
+  private viewed(sessionId: string): boolean {
+    return this.ctx.getWebSockets().some((ws) => (ws.deserializeAttachment() as WsAttachment | null)?.sessionId === sessionId);
+  }
+
+  /**
+   * A turn ended: the reply's timestamp moves the chat's reply mark, so it reads unread until a client that shows it
+   * reports the read cursor past it. With no client open at all, the owner hears about it through push.
+   */
+  private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
+    if (failure?.reason === "aborted") return;
+    const entries = await this.harness.session(sessionId).messages();
+    const reply = entries.flatMap((entry) => entry.model ?? []).findLast((message) => message.role === "assistant");
+    const at = typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
+    const threadId = this.threads.thread(sessionId);
+    const meta = this.threads.replied(threadId, at);
+    if (meta) this.broadcastMeta(threadId, meta);
+    if (this.viewed(sessionId) || this.ctx.getWebSockets().length > 0 || this.backgroundSessions.has(sessionId)) return;
+    const summary = summarizeEntries(entries);
+    await this.notifyOwner(meta?.title || summary.title || "Tock", failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished", failure ? "urgent" : "normal");
+  }
+
+  /** Every tab hears a chat's metadata change (rename, glyph, read cursor), so they stay in step. Never persisted. */
+  private broadcastMeta(threadId: string, meta: ThreadMeta): void {
+    this.broadcast("thread.meta", { threadId, meta }, false);
+  }
+
+  /**
+   * Names a chat from its first message, once, off the reply's path: one small structured call on the chat's own model,
+   * the keyword classifier when that fails, times out, or the chat runs on a scripted (faux) model such as the demo. Never overwrites the owner's rename.
+   */
+  private async nameThread(sessionId: string, text: string, spec: string): Promise<void> {
+    const threadId = this.threads.thread(sessionId);
+    if (threadId === MAIN_THREAD_ID || this.threads.named(threadId) || this.naming.has(threadId)) return;
+    this.naming.add(threadId);
+    try {
+      const resolved = resolveModel(this.models, spec, this.env);
+      const model = resolved && !String(resolved.api).startsWith("faux") ? resolved : undefined;
+      const plain = splitMentions(text).map((part) => (typeof part === "string" ? part : part.kind === "file" ? fileParts(part.value).name : part.kind === "channel" ? "" : part.value)).join("");
+      const named = await nameChannel(
+        plain,
+        model
+          ? async (systemPrompt, prompt, signal) => {
+              const reply = await this.models.completeSimple(model, { systemPrompt, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] }, { sessionId: `tock-name-${sessionId}`, signal });
+              return reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+            }
+          : null,
+      );
+      const meta = this.threads.name(threadId, named);
+      if (meta) this.broadcastMeta(threadId, meta);
+    } finally {
+      this.naming.delete(threadId);
+    }
   }
 
   private async resolveThread(frame: ClientFrame): Promise<{ frame: ClientFrame; draft?: string }> {
@@ -465,6 +530,7 @@ export class TockDO extends DurableObject<Env> {
         });
         await this.scheduler.set(300, "consolidateMemory", { sessionId }, { idempotent: true });
         this.broadcastSession(sessionId, "chat.accepted", receipt, false);
+        void this.nameThread(sessionId, frame.text, chatModelSpec(this.env, frame.model ?? this.settingsStore.get().model)).catch(() => undefined);
         return { ...receipt, queued: await this.announceQueue(sessionId) };
       }
       case "chat.abort": {
@@ -479,6 +545,11 @@ export class TockDO extends DurableObject<Env> {
       }
       case "session.list":
         return await this.listSessionSummaries();
+      case "owner.get": {
+        const email = (ws.deserializeAttachment() as WsAttachment | null)?.owner ?? "owner";
+        const local = email.split("@")[0] || email;
+        return { email, name: local.charAt(0).toUpperCase() + local.slice(1) };
+      }
       case "session.create": {
         const session = await this.harness.sessions.create();
         await this.syncSessionModel(session.id);
@@ -486,7 +557,14 @@ export class TockDO extends DurableObject<Env> {
       }
       case "thread.update": {
         const { id: _id, type: _type, threadId, ...patch } = frame;
-        return { threadId, meta: this.threads.update(threadId, patch) };
+        const meta = this.threads.update(threadId, patch);
+        this.broadcastMeta(threadId, meta);
+        return { threadId, meta };
+      }
+      case "thread.read": {
+        const meta = this.threads.read(frame.threadId, frame.at);
+        if (meta) this.broadcastMeta(frame.threadId, meta);
+        return { threadId: frame.threadId, meta: meta ?? this.threads.meta(frame.threadId) ?? null };
       }
       case "thread.delete":
         return { deleted: this.threads.remove(frame.threadId) };
@@ -613,7 +691,7 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private async syncSessionModel(sessionId: string): Promise<void> {
-    const parsed = parseModelSpec(this.settingsStore.get().model ?? DEMO_MODEL);
+    const parsed = parseModelSpec(chatModelSpec(this.env, this.settingsStore.get().model));
     if (!parsed) return;
     await this.harness.session(sessionId).setModel(parsed);
   }
@@ -696,7 +774,7 @@ export class TockDO extends DurableObject<Env> {
   }> {
     await this.lifecycle.start();
     const conv = await this.harness.conversation(sessionId);
-    const parsedModel = opts.model ? parseModelSpec(opts.model) : undefined;
+    const parsedModel = opts.model ? parseModelSpec(allowedSpec(this.env, opts.model)) : undefined;
     if (opts.model && !parsedModel) {
       throw new Error("invalid_model_spec");
     }
@@ -735,6 +813,9 @@ export class TockDO extends DurableObject<Env> {
 
   async updateSettings(patch: Partial<Omit<OwnerSettings, "updatedAt">>): Promise<OwnerSettings> {
     await this.lifecycle.start();
+    for (const key of ["model", "backgroundModel", "fallbackModel"] as const) {
+      if (patch[key] && !allowedSpec(this.env, patch[key])) throw new Error("invalid_model_spec");
+    }
     const updated = this.settingsStore.update(patch);
     if (patch.model) {
       const parsed = parseModelSpec(patch.model);
@@ -917,7 +998,7 @@ export class TockDO extends DurableObject<Env> {
     }
     const res = await this.harness.prompt(text, { session: sessionId });
     if (res.status !== "done" && (res.reason === "model_error" || res.reason === "no_model")) {
-      const fallback = parseModelSpec(this.settingsStore.get().fallbackModel);
+      const fallback = parseModelSpec(allowedSpec(this.env, this.settingsStore.get().fallbackModel));
       if (fallback && this.settingsStore.get().fallbackModel !== opts?.model) {
         const session = this.harness.session(sessionId);
         await session.setModel(fallback);
@@ -1032,7 +1113,7 @@ export class TockDO extends DurableObject<Env> {
     }
 
     const bgModel = parseModelSpec(
-      this.settingsStore.get().backgroundModel || this.settingsStore.get().model,
+      chatModelSpec(this.env, this.settingsStore.get().backgroundModel || this.settingsStore.get().model),
     );
     if (bgModel) {
       await this.harness.session(ROOT_SESSION).setModel(bgModel);
@@ -1063,7 +1144,8 @@ export class TockDO extends DurableObject<Env> {
     const entries = await this.harness.messages({ session: sessionId });
     if (entries.length === 0) return;
     const cfg = this.settingsStore.get();
-    const model = resolveModel(this.models, cfg.backgroundModel || cfg.model, this.env);
+    const spec = chatModelSpec(this.env, cfg.backgroundModel || cfg.model);
+    const model = usesDemo(spec) ? undefined : resolveModel(this.models, spec, this.env);
     if (model) {
       const transcriptText = entries
         .slice(-20)

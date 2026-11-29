@@ -138,13 +138,40 @@ export interface QueuedSend {
   readonly text: string
 }
 
+/** Every icon the client can draw as a channel glyph (the vendored Tock icons); the namer picks from these only. */
+export const CHANNEL_ICONS = [
+  "code", "calendar-check", "chart-line-up", "hash", "globe", "broom", "currency-dollar", "airplane-tilt", "palette",
+  "sparkle", "git-pull-request", "flask", "note-pencil", "cloud-rain", "calendar-blank", "magnifying-glass", "bug",
+  "rocket-launch", "lightbulb", "chat-circle", "list-checks", "file-text", "image", "pencil-simple", "check-circle",
+  "lightning", "arrow-clockwise", "play", "map-trifold", "suitcase-rolling", "chart-bar", "envelope-simple", "lock-simple",
+  "trash", "wrench", "question", "book-open", "terminal-window", "shopping-cart", "heart", "star", "clock", "users",
+] as const
+export type ChannelIcon = (typeof CHANNEL_ICONS)[number]
+
+/** The Tock palette a channel glyph is tinted with. */
+export const CHANNEL_TONES = ["sky", "rose", "sage", "lilac", "sand", "ochre", "teal", "slate", "plum"] as const
+export type ChannelTone = (typeof CHANNEL_TONES)[number]
+
+export const isChannelIcon = (value: unknown): value is ChannelIcon => typeof value === "string" && (CHANNEL_ICONS as readonly string[]).includes(value)
+export const isChannelTone = (value: unknown): value is ChannelTone => typeof value === "string" && (CHANNEL_TONES as readonly string[]).includes(value)
+
+/** Who set a chat's title: the namer from the first message, or the owner (whose rename always wins). */
+export type TitleSource = "auto" | "user"
+
 export interface ThreadMeta {
+  /** The channel glyph the server picked for this chat, null until the namer has run. */
+  readonly icon: ChannelIcon | null
+  readonly tone: ChannelTone | null
+  readonly titleSource: TitleSource | null
+  /** Read cursor: timestamp of the newest message the owner has seen in this chat (0 when never opened). */
+  readonly readAt: number
   readonly pinned: boolean
   /** Epoch ms the chat was pinned at, null when it is not pinned. Orders the pins strip, newest first. */
   readonly pinnedAt: number | null
   readonly folder: string | null
   readonly snoozedUntil: number | null
   readonly archived: boolean
+  /** Derived on the server: an assistant message newer than readAt, or the owner marked it unread. */
   readonly unread: boolean
   readonly title: string | null
 }

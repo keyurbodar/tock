@@ -5,7 +5,7 @@ import { Orb, type OrbStatus } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
 import { MenuTrigger } from "@ui-sdk/solid/menu"
 import { useNavigate, useParams } from "@solidjs/router"
-import { glyphFor } from "../lib/glyph"
+import { glyphOf } from "../lib/glyph"
 import { Skeleton, scrollBehavior } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
 import { app } from "../state/app"
@@ -20,7 +20,7 @@ import { unfold } from "./fold"
 
 const LABEL: Record<OrbStatus, string> = STATUS_LABEL
 
-export function Header(props: { title: string; glyph: ReturnType<typeof glyphFor> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
+export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
   const [finding, setFinding] = createSignal(false)
   const share = async () => {
     await navigator.clipboard.writeText(location.href)
@@ -38,7 +38,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphFor
   const params = useParams<{ id?: string }>()
   const navigate = useNavigate()
   const session = () => app.sessions.find((s) => s.id === params.id)
-  const glyph = () => props.glyph ?? (params.id ? glyphFor(params.id) : undefined)
+  const glyph = () => props.glyph ?? (params.id ? glyphOf(session() ?? { id: params.id }) : undefined)
   const status = () => (props.status && props.status !== "done" ? props.status : undefined)
   const [shown, setShown] = createSignal<OrbStatus>()
   createEffect(status, (now) => void (now && setShown(now)))

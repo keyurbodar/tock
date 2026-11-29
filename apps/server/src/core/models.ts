@@ -9,7 +9,35 @@ import type {
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Env } from "../types.js";
 import type { Vault } from "./vault.js";
-import { installDemoModel } from "./demo.js";
+import { DEMO_MODEL, installDemoModel } from "./demo.js";
+
+/** The real model a chat runs on when neither TOCK_MODEL nor the owner's settings name one. */
+export const DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash";
+
+/** The provider the boot seed writes OPENCODE_API_KEY under (vault secret `llm:opencode-go`). */
+export const OPENCODE_PROVIDER = "opencode-go";
+
+type ModelEnv = Pick<Env, "DEV_ALLOW_ANON" | "TOCK_MODEL">;
+
+/** The dev flag (apps/server/.dev.vars, never deployed) is the only thing that unlocks the demo model and fixtures. */
+export const isDev = (env: Pick<Env, "DEV_ALLOW_ANON">): boolean => env.DEV_ALLOW_ANON === "1";
+
+const isDemoSpec = (spec: string): boolean => parseModelSpec(spec)?.provider === parseModelSpec(DEMO_MODEL)!.provider;
+
+/** A spec this deployment may run: well formed, and never the scripted demo outside dev. */
+export const allowedSpec = (env: ModelEnv, spec: string | null | undefined): string | null => {
+  const trimmed = spec?.trim();
+  if (!trimmed || !parseModelSpec(trimmed)) return null;
+  return isDemoSpec(trimmed) && !isDev(env) ? null : trimmed;
+};
+
+/** The deployment's default: TOCK_MODEL, else the real default. Dev without TOCK_MODEL keeps the scripted demo so verify journeys stay deterministic. */
+export const defaultModelSpec = (env: ModelEnv): string => allowedSpec(env, env.TOCK_MODEL) ?? (isDev(env) ? DEMO_MODEL : DEFAULT_MODEL);
+
+/** The model a chat runs on: the owner's pick when this deployment allows it, else the default. */
+export const chatModelSpec = (env: ModelEnv, chosen: string | null | undefined): string => allowedSpec(env, chosen) ?? defaultModelSpec(env);
+
+export const usesDemo = (spec: string): boolean => isDemoSpec(spec);
 
 const CREDENTIAL_PREFIX = "llm:";
 
@@ -51,10 +79,10 @@ export function createVaultCredentialStore(vault: Vault): CredentialStore {
   };
 }
 
-export function buildModels(vault: Vault): { models: Models; credentials: CredentialStore } {
+export function buildModels(vault: Vault, env: Pick<Env, "DEV_ALLOW_ANON">): { models: Models; credentials: CredentialStore } {
   const credentials = createVaultCredentialStore(vault);
   const models = builtinModels({ credentials });
-  installDemoModel(models);
+  if (isDev(env)) installDemoModel(models);
   return { models, credentials };
 }
 

@@ -6,7 +6,7 @@ import { TockIcon } from "@tock/ui/tock-icon"
 import { Orb } from "@tock/ui/orb"
 import { tokens } from "@tock/tokens"
 import { animate, morphFrom } from "@tock/ui/motion"
-import { glyphFor } from "../lib/glyph"
+import { glyphOf } from "../lib/glyph"
 import { shortTime } from "../lib/time"
 import { minute } from "../lib/clock"
 import { peekLines, titleOf, type PeekLine, type Session } from "../state/app"
@@ -161,8 +161,8 @@ export function Peek() {
           >
             <div class="tds-peek-body">
             <div class="tds-peek-head">
-              <span class={`tds-row-icon ${glyphFor(peek().session.id).hue}`}>
-                <TockIcon name={glyphFor(peek().session.id).icon} color={glyphFor(peek().session.id).tone} size={tokens.icon.channel} />
+              <span class={`tds-row-icon ${glyphOf(peek().session).hue}`}>
+                <TockIcon name={glyphOf(peek().session).icon} color={glyphOf(peek().session).tone} size={tokens.icon.channel} />
               </span>
               <b>{titleOf(peek().session)}</b>
               <Show when={peek().session.busy} fallback={<em class="num">{shortTime(peek().session.updatedAt, minute())}</em>}>

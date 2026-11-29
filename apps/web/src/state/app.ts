@@ -26,6 +26,8 @@ export interface ThreadState {
   thinking: Readonly<Record<string, number>>
   /** The entries came from the server this session, not only from the IndexedDB cache of an earlier visit. */
   fresh: boolean
+  /** The read cursor as it stood when this chat was opened unread: replies after it sit under the "N new" divider until you send. */
+  readFrom: number | null
 }
 
 export interface Session extends SessionSummary {
@@ -33,20 +35,22 @@ export interface Session extends SessionSummary {
   readonly meta: ThreadMeta
 }
 
-const noMeta: ThreadMeta = { title: null, pinned: false, pinnedAt: null, archived: false, unread: false, folder: null, snoozedUntil: null }
+const noMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, unread: false, folder: null, snoozedUntil: null }
 
 const ordered = (sessions: Session[]) => sessions.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 
 interface AppState {
+  /** Who is signed in, from the server's auth (Cloudflare Access email, or the dev owner). */
+  owner: { email: string; name: string } | null
   connection: ConnectionState
   sessionsLoaded: boolean
   sessions: Session[]
   threads: Record<string, ThreadState>
 }
 
-const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, thinking: {}, fresh: false })
+const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, thinking: {}, fresh: false, readFrom: null })
 
-export const [app, setApp] = createStore<AppState>({ connection: "connecting", sessionsLoaded: false, sessions: [], threads: {} })
+export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], threads: {} })
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
@@ -101,6 +105,11 @@ socket.onState((connection) => {
   })
   if (connection !== "open") return
   void refreshSessions()
+  if (!app.owner)
+    void socket
+      .request<{ email: string; name: string }>("owner.get")
+      .then((owner) => setApp((s) => void (s.owner = owner)))
+      .catch(() => undefined)
   const open = openChat()
   const waiting = Object.keys(app.threads).filter((sessionId) => sessionId !== open && app.threads[sessionId]!.pending.length > 0)
   void Promise.all([...(open ? [subscribe(open)] : []), ...waiting.map(reload)]).then(flushOutbox)
@@ -126,6 +135,7 @@ function applyDeltas() {
       if (failure) state.error = failure
     })
     if (view.before !== undefined || live?.run === undefined) void reload(sessionId)
+    markRead(sessionId)
     setApp((s) => {
       const known = s.sessions.find((session) => session.id === sessionId)
       if (known) Object.assign(known, { busy: live?.run !== undefined })
@@ -134,7 +144,46 @@ function applyDeltas() {
   }
 }
 
+/** Merges server metadata into a known chat (rename, glyph, read cursor); an unknown chat means the list is stale. */
+function setMeta(threadId: string, meta: Partial<ThreadMeta>) {
+  if (!app.sessions.some((session) => session.id === threadId)) return void refreshSessions()
+  setApp((s) => {
+    const target = s.sessions.find((session) => session.id === threadId) as { meta: ThreadMeta } | undefined
+    if (target) target.meta = { ...noMeta, ...snapshot(target.meta), ...meta }
+  })
+  void idb.put("sessions", "list", snapshot(app.sessions))
+}
+
+const newestAt = (entries: readonly EntryRecord[]) =>
+  entries.reduce((latest, entry) => (entry.model ?? []).reduce((at, message) => Math.max(at, message.timestamp ?? 0), latest), 0)
+
+/**
+ * The open, visible chat reports how far you have read: the newest message timestamp it shows. The server keeps the
+ * one cursor every tab, the sidebar dot and notifications derive from, and only ever moves it forward.
+ */
+function markRead(sessionId: string) {
+  if (document.hidden || openChat() !== sessionId) return
+  const session = app.sessions.find((item) => item.id === sessionId)
+  const at = newestAt(app.threads[sessionId]?.entries ?? [])
+  if (!session || at === 0 || (!session.meta.unread && at <= session.meta.readAt)) return
+  setMeta(sessionId, { unread: false, readAt: Math.max(session.meta.readAt, at) })
+  void socket
+    .request<{ meta: ThreadMeta | null }>("thread.read", { threadId: sessionId, at })
+    .then((result) => result.meta && setMeta(sessionId, result.meta))
+    .catch(() => undefined)
+}
+
+document.addEventListener("visibilitychange", () => {
+  const open = openChat()
+  if (open) markRead(open)
+})
+
 socket.onEvent(({ event, payload }) => {
+  if (event === "thread.meta" && isRecord(payload) && typeof payload.threadId === "string" && isRecord(payload.meta)) {
+    const threadId = payload.threadId
+    setMeta(threadId, payload.meta as Partial<ThreadMeta>)
+    return markRead(threadId)
+  }
   if (event === "notification.push" && isRecord(payload) && typeof payload.title === "string") {
     return addNote({ chat: undefined, tone: payload.urgency === "urgent" ? "needs" : "done", title: payload.title, body: typeof payload.body === "string" ? payload.body : "" })
   }
@@ -237,13 +286,14 @@ function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
   const title = titleOf(session)
   const body = failure ? (failure.detail ?? failure.reason) : plainText(session?.preview ?? "") || "Finished"
   addNote({ chat: sessionId, tone: failure ? "failed" : "done", title, body })
-  if (!failure && location.pathname !== `/t/${sessionId}`) finishedElsewhere(sessionId, title, body, () => void updateThread(sessionId, { unread: true }))
+  if (!failure && location.pathname !== `/t/${sessionId}`) finishedElsewhere(sessionId, title, body)
 }
 
 async function reload(sessionId: string) {
   try {
     const entries = await socket.request<readonly EntryRecord[]>("session.messages", { sessionId })
     thread(sessionId, (state) => withEntries(sessionId, state, entries))
+    markRead(sessionId)
   } catch {
     return
   }
@@ -283,7 +333,8 @@ export async function preload(sessionId: string) {
 
 /** Opens a chat: marks it read, and makes it the one chat this socket streams. */
 export async function subscribe(sessionId: string) {
-  if (app.sessions.find((session) => session.id === sessionId)?.meta.unread) queueMicrotask(() => void updateThread(sessionId, { unread: false }))
+  const meta = app.sessions.find((session) => session.id === sessionId)?.meta
+  thread(sessionId, (state) => void (state.readFrom = meta?.unread && meta.readAt > 0 ? meta.readAt : null))
   // Never wait on IndexedDB before asking the server (it cost about half a second per open): both start now, and the cache only
   // paints if it lands first (warm writes only into an empty thread).
   void warm(sessionId)
@@ -296,6 +347,7 @@ export async function subscribe(sessionId: string) {
       state.thinking = { ...state.thinking, ...result.thinking }
       state.phase = "ready"
     })
+    markRead(sessionId)
   } catch (cause) {
     if (cause instanceof Error && "code" in cause && cause.code === "disconnected") return
     thread(sessionId, (state) => void (state.phase = "missing"))
@@ -308,6 +360,7 @@ export async function send(sessionId: string, text: string) {
     state.phase = "ready"
     state.pending = [...state.pending, item]
     state.error = null
+    state.readFrom = null
   })
   const known = app.sessions.find((session) => session.id === sessionId)
   upsertSession({
