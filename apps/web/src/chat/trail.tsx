@@ -90,6 +90,8 @@ function Mark(props: { status: Status }) {
 function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?: boolean }) {
   const [open, setOpen] = createSignal(false)
   const status = () => statusOf(props.step)
+  const thinkingLive = () => props.step.kind === "thinking" && props.live && status() === "running"
+  const shown = () => open() || thinkingLive()
   const running = () => props.live && status() === "running"
   /** The step's sentence and detail from its own call and result (presentStep in @tock/protocol, t3code's approach). */
   const presented = createMemo(() => (props.step.kind === "tool" ? presentStep(props.step.call, props.step.result, status()) : undefined))
@@ -122,8 +124,7 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
       <button
         type="button"
         class="tds-ws-line"
-        data-tip={clock(props.step.startedAt)}
-        data-tip-side="left"
+        data-time={clock(props.step.startedAt)}
         aria-disabled={body() ? undefined : "true"}
         aria-expanded={body() ? (open() ? "true" : "false") : undefined}
         onClick={(e) => {
@@ -147,10 +148,14 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
       <Show when={status() === "needs" && props.step.kind === "tool" ? props.step.call : undefined}>
         {(call) => <AskButtons sessionId={props.sessionId} ask={askOf(call())} />}
       </Show>
-      <Show when={open() && body()}>
+      <Show when={shown() && body()}>
         <Switch>
           <Match when={thought()}>
-            <div class="tds-ws-thought">
+            <div class="tds-ws-thought" data-edge-fade="y" data-live={thinkingLive() ? "" : undefined} ref={(el) => {
+              const keep = new MutationObserver(() => thinkingLive() && (el.scrollTop = el.scrollHeight))
+              keep.observe(el, { childList: true, subtree: true, characterData: true })
+              onCleanup(() => keep.disconnect())
+            }}>
               <For each={thought()!.split(/\n{2,}/)} keyed={false}>
                 {(para) => <p>{para()}</p>}
               </For>
@@ -197,7 +202,7 @@ function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.
   }
   return (
     <div class="tds-ws" data-key={`g:${props.steps[0]?.key}`} data-kind="group" data-status={running() ? "running" : status()} data-open={open() ? "" : undefined}>
-      <button type="button" class="tds-ws-line" data-tip={clock(props.steps[0]?.startedAt ?? null)} data-tip-side="left" aria-expanded={open() ? "true" : "false"} onClick={(e) => (e.currentTarget.dispatchEvent(new Event("tds-instant", { bubbles: true })), setOpen((on) => !on))}>
+      <button type="button" class="tds-ws-line" data-time={clock(props.steps[0]?.startedAt ?? null)} aria-expanded={open() ? "true" : "false"} onClick={(e) => (e.currentTarget.dispatchEvent(new Event("tds-instant", { bubbles: true })), setOpen((on) => !on))}>
         <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}><TextMorph value={running() ? live() : label()} mode="morph" /></span>
         <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
         <Mark status={running() ? "running" : status()} />
@@ -227,7 +232,28 @@ export function Trail(props: { work: Work; sessionId: string }) {
     () => props.work.active,
     (active) => void (active && setWatched(true)),
   )
-  const open = () => chosen() ?? watched()
+  // Floating (Keyur): the pane opens when you ask for it and floats over the turn instead of pushing the reply down.
+  const open = () => chosen() ?? false
+  void watched
+  // The sheet floats over the chat (Keyur's reference): the chat column's width, from under the header to just above the
+  // composer, fixed while the chat scrolls under it. Placed from the column's box when it opens and on resize.
+  const [frame, setFrame] = createSignal({ top: 0, left: 0, width: 0, max: 0 })
+  let host!: HTMLDivElement
+  const place = () => {
+    const column = (host.closest(".tds-column") ?? host).getBoundingClientRect()
+    const top = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? 0) + tokens.size["pane-gap"]
+    const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - tokens.size["pane-gap"]
+    setFrame({ top, left: column.left, width: column.width, max: Math.max(tokens.size["pane-row"] * 4, floor - top) })
+  }
+  addEventListener("resize", () => untrack(open) && place())
+  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && setChosen(false)
+  const escape = (e: KeyboardEvent) => e.key === "Escape" && untrack(open) && (e.stopPropagation(), setChosen(false))
+  createEffect(open, (on) => {
+    if (!on) return
+    document.addEventListener("pointerdown", outside, true)
+    document.addEventListener("keydown", escape, true)
+    return () => (document.removeEventListener("pointerdown", outside, true), document.removeEventListener("keydown", escape, true))
+  })
   const [arrive, setArrive] = createSignal(false)
   const state = () => (needs(props.work) ? "needs" : props.work.active ? "live" : failed(props.work) ? "failed" : "done")
   const headline = () => {
@@ -270,7 +296,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
     <Show when={byKey().get(key)}>{(step) => <StepRow step={step()} nested={nested} sessionId={props.sessionId} live={props.work.active && key === last()} />}</Show>
   )
   return (
-    <div class="tds-trail" data-state={state()} data-open={open() && props.work.steps.length > 0 ? "" : undefined}>
+    <div ref={host} class="tds-trail" data-state={state()} data-open={open() && props.work.steps.length > 0 ? "" : undefined}>
       <div class="tds-act" data-state={state()}>
         <button
           type="button"
@@ -279,6 +305,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
           aria-label={open() ? "Hide the work log" : "Show the work log"}
           onClick={() => {
             setArrive(false)
+            if (!untrack(open)) place()
             setChosen(!untrack(open))
             requestAnimationFrame(() => setArrive(true))
           }}
@@ -294,7 +321,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
         </button>
       </div>
       <Show when={open() && props.work.steps.length > 0}>
-        <PaneBody>
+        <PaneBody frame={frame()} onClose={() => setChosen(false)}>
         <div class="tds-ws-list" ref={() => requestAnimationFrame(() => setArrive(true))} data-arrive={arrive() ? "" : undefined}>
           <For each={grouped().order} keyed={(item) => item.key}>
             {(item) => {
@@ -326,7 +353,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
  * edge fades painted over it (data-edge-overlay, never a mask on the scroller). It keeps the newest step in view only
  * while you are at its end: a wheel, touch or press inside it hands it to you until you scroll back to the end.
  */
-function PaneBody(props: { children: JSX.Element }) {
+function PaneBody(props: { children: JSX.Element; frame: { top: number; left: number; width: number; max: number }; onClose: () => void }) {
   let body!: HTMLDivElement
   let list!: HTMLDivElement
   let stick = true
@@ -337,19 +364,21 @@ function PaneBody(props: { children: JSX.Element }) {
   /** A row opened or closed by a press lands in the same frame (the instant rule), even when the press came from script or a key. */
   const instant = () => sized?.instant()
   onSettled(() => {
-    sized = fit(body, list, { max: () => tokens.size["pane-max"] })
+    sized = fit(body, list, { max: () => props.frame.max - tokens.size["pane-chrome"] })
     follow.observe(list)
     body.addEventListener("tds-instant", instant)
   })
   onCleanup(() => (sized?.stop(), follow.disconnect()))
   const release = () => void (stick = false)
   return (
-    <div class="tds-pane-view">
+    <div class="tds-pane-view tds-over" role="dialog" aria-label="Work log" style={{ top: `${props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }}>
+      <button type="button" class="tds-ib tds-pane-close" aria-label="Close the work log" onClick={() => props.onClose()}>
+        <Icon name="x" size="menu" />
+      </button>
       <div
         ref={body}
         class="tds-pane-body"
         data-edge-fade="y"
-        data-edge-overlay=""
         onWheel={(e) => e.deltaY < 0 && release()}
         onTouchStart={release}
         onPointerDown={release}

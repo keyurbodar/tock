@@ -17,30 +17,23 @@
   .tds-act-button[aria-expanded="true"] .tds-act-caret { rotate: none }
   @media (hover: hover) and (pointer: fine) { .tds-act-button:hover :is(.tds-act-text:not([data-shimmer]), .tds-act-caret) { color: var(--tds-text-tx) } }
 
-  /* The work-log pane (CDS work-group panel): open, the activity line becomes the head of a raised card that floats in
-     the turn's own flow, so it is anchored to its turn and pushes the reply down instead of covering it. Closed, the
-     line is text only (no fill, no mark). The same placement holds on narrow and mobile layouts: the card spans the
-     column, and past size.pane-max it scrolls inside itself, so it never takes the screen from the reply. */
-  .tds-trail[data-open] {
-    align-self: stretch; padding: 0 var(--tds-space-6) var(--tds-space-6); border-radius: var(--tds-radius-card);
-    background-color: var(--tds-surface-card);
+  /* The work-log pane floats (Keyur's reference): a glass sheet over the chat column, from under the header to above the
+     composer, with a close button; the chat keeps only its one activity line, so nothing in the transcript grows. Inside, Devin's structure: a thin rule down the left,
+     one muted line per step, the step's start time in the gutter on hover, capped at size.pane-max and scrolling inside
+     itself with its edges faded by the scroller's own mask (a small glass box, so a painted fade would show). */
+  .tds-pane-view {
+    position: fixed; z-index: var(--tds-z-lay); padding: var(--tds-space-36) var(--tds-space-16) var(--tds-space-16) 0;
+    border-radius: var(--tds-radius-card);
   }
-  .tds-trail[data-open] > .tds-act { padding-left: var(--tds-space-6) }
-  .tds-pane-view { position: relative }
-  .tds-pane-view::before, .tds-pane-view::after {
-    content: ""; position: absolute; inset-inline: 0; z-index: 1; pointer-events: none;
-    background: linear-gradient(var(--fade-dir, to bottom), var(--tds-surface-card), transparent);
-  }
-  .tds-pane-view::before { top: 0; height: min(var(--edge-t, 0px), var(--tds-size-edge-fade)) }
-  .tds-pane-view::after { bottom: 0; height: min(var(--edge-b, 0px), var(--tds-size-edge-fade)); --fade-dir: to top }
-  .tds-pane-body[data-edge-fade] { max-height: var(--tds-size-pane-max); overflow-y: hidden; overscroll-behavior: contain }
+  .tds-pane-close { position: absolute; top: var(--tds-space-8); right: var(--tds-space-8) }
+  .tds-pane-body[data-edge-fade] { overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none }
   .tds-pane-body[data-edge-fade][data-capped] { overflow-y: auto }
   .tds-pane-list { display: flow-root }
-  .tds-ws-list { display: flex; flex-direction: column; padding: 0 var(--tds-space-6) }
+  .tds-ws-list { display: flex; flex-direction: column; margin-left: var(--tds-size-pane-gutter); padding-left: var(--tds-space-14); box-shadow: inset var(--tds-size-hairline) 0 0 var(--tds-overlay-thought-rule) }
   .tds-ws-list[data-arrive] > .tds-ws { @starting-style { opacity: 0; translate: 0 var(--tds-space-4) } transition: opacity var(--tds-dur-layout) var(--tds-ease-out), translate var(--tds-dur-layout) var(--tds-ease-out) }
   .tds-ws { display: flex; flex-direction: column; min-width: 0 }
   .tds-ws-line {
-    display: flex; align-items: center; gap: var(--tds-space-6); align-self: flex-start; max-width: 100%; min-height: var(--tds-size-act);
+    position: relative; display: flex; align-items: center; gap: var(--tds-space-6); align-self: flex-start; max-width: 100%; min-height: var(--tds-size-pane-row);
     text-align: left; font-size: var(--tds-type-step-size); line-height: var(--tds-type-step-lh); letter-spacing: var(--tds-type-step-tracking); color: var(--tds-text-muted);
   }
   .tds-ws-line[aria-disabled] { cursor: default }
@@ -77,4 +70,13 @@
   .tds-ws-foot { display: flex; justify-content: space-between; padding: var(--tds-space-6) var(--tds-space-12) var(--tds-space-8); font-size: var(--tds-type-caption-size); color: var(--tds-text-faint) }
   .tds-ws-foot [data-bad] { color: var(--tds-status-failed) }
   .tds-ws-group { display: flex; flex-direction: column }
+
+  /* The step's start time sits in the gutter, left of the rule, while you point at it (Devin). */
+  .tds-ws-line::before {
+    content: attr(data-time); position: absolute; right: calc(100% + var(--tds-space-14) + var(--tds-space-10)); opacity: 0; pointer-events: none;
+    font-size: var(--tds-type-caption-size); font-variant-numeric: tabular-nums; color: var(--tds-text-faint); white-space: nowrap;
+  }
+  @media (hover: hover) and (pointer: fine) { .tds-ws-line:hover::before { opacity: 1 } }
+  /* Thinking while it runs: a capped block that scrolls itself, newest line in view, instead of growing the pane. */
+  .tds-ws-thought[data-edge-fade] { max-height: var(--tds-size-thought-max); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
 }
