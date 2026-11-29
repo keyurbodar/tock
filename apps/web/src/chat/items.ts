@@ -170,6 +170,7 @@ export function buildItems(
   online = true,
   now = Date.now(),
   steps: StepsById = {},
+  parting: AssistantMessage | null = null,
 ): Item[] {
   const items: (Exclude<Item, { kind: "work" }> | Work)[] = []
   let lastAt: number | null = null
@@ -278,6 +279,7 @@ export function buildItems(
     })
   }
   if (live?.generation?.message) assistant(live.generation.message, "live", true)
+  else if (parting) assistant(parting, "live", false)
   const current = turn as Work | undefined
   if (running && current) current.active = true
   if (running && !current && items.at(-1)?.kind !== "text") items.splice(turnAt, 0, { kind: "typing", key: "typing" })

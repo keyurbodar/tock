@@ -1,6 +1,6 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import type { CommentsByRef, ConversationView, EntryRecord, LiveState, QueuedSend, ReactionsByRef, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
+import type { AssistantMessage, CommentsByRef, ConversationView, EntryRecord, LiveState, QueuedSend, ReactionsByRef, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
@@ -28,7 +28,16 @@ export interface ThreadState {
   fresh: boolean
   /** The read cursor as it stood when this chat was opened unread: replies after it sit under the "N new" divider until you send. */
   readFrom: number | null
+  /**
+   * The reply that just finished streaming, kept on screen until its saved copy is in entries. The server can clear the
+   * live reply a few frames before the history holding it arrives; without this the whole turn vanished for those
+   * frames, the chat got shorter, and everything jumped down and back at the very end of a reply.
+   */
+  parting: AssistantMessage | null
 }
+
+const saved = (entries: readonly EntryRecord[], message: AssistantMessage) =>
+  message.timestamp !== undefined && entries.some((entry) => (entry.model ?? []).some((m) => m.role === "assistant" && m.timestamp === message.timestamp))
 
 export interface Session extends SessionSummary {
   readonly busy: boolean
@@ -48,7 +57,7 @@ interface AppState {
   threads: Record<string, ThreadState>
 }
 
-const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, steps: {}, fresh: false, readFrom: null })
+const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, steps: {}, fresh: false, readFrom: null, parting: null })
 
 export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], threads: {} })
 
@@ -65,6 +74,7 @@ function thread(sessionId: string, update: (state: ThreadState) => void) {
 function withEntries(sessionId: string, state: ThreadState, entries: readonly EntryRecord[]) {
   state.entries = entries
   state.fresh = true
+  if (state.parting && saved(entries, state.parting)) state.parting = null
   state.pending = state.pending.filter((item) => item.status !== "placed")
   if (state.live?.run === undefined) void idb.put("threads", sessionId, entries)
 }
@@ -139,8 +149,11 @@ function applyDeltas() {
     const doc = view.docs[LIVE_DOC]
     const live = isRecord(doc) ? (doc as LiveState) : null
     thread(sessionId, (state) => {
+      const leaving = state.live?.generation?.message
       state.live = live
       if (view.before === undefined) withEntries(sessionId, state, view.entries)
+      if (live?.generation?.message) state.parting = null
+      else if (leaving && !saved(state.entries, leaving)) state.parting = leaving
       state.phase = "ready"
       const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (live.runFailure.detail ?? live.runFailure.reason) : undefined
       if (failure) state.error = failure
@@ -305,7 +318,11 @@ function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
 async function reload(sessionId: string) {
   try {
     const entries = await socket.request<readonly EntryRecord[]>("session.messages", { sessionId })
-    thread(sessionId, (state) => withEntries(sessionId, state, entries))
+    thread(sessionId, (state) => {
+      withEntries(sessionId, state, entries)
+      // The run is over and these are the server's entries: a reply that never got saved (stopped empty) stops showing.
+      if (!state.live?.generation) state.parting = null
+    })
     markRead(sessionId)
   } catch {
     return

@@ -180,7 +180,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     toEnd()
   })
   onCleanup(() => grow.disconnect())
-  const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.steps) : []))
+  const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.steps, props.state.parting) : []))
   /** Every message's text by its ref, for replies: what a quote of the whole message says, and whether a quote's source is still here. */
   const refs = createMemo(() => new Map(built().flatMap((item) => (item.kind === "user" || item.kind === "text") && item.ref ? [[item.ref, item.kind === "user" ? (parseQuote(splitFiles(item.text).text)?.body ?? splitFiles(item.text).text) : item.text] as const] : [])))
   const groupOf = (item: Item) => (item.kind === "text" ? item.key.replace(/:\d+$/, "") : item.kind === "user" ? item.key : undefined)
