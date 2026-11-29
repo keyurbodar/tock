@@ -1,6 +1,6 @@
 import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import { afterLayout, enter, exit, scrollBehavior, Skeleton } from "@tock/ui/motion"
+import { ack, afterLayout, enter, exit, scrollBehavior, Skeleton } from "@tock/ui/motion"
 import { Icon } from "@tock/ui/icon"
 import { MorphIcon, TextMorph } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
@@ -323,9 +323,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             </span>
             <Show when={error().retry}>
               {(text) => (
-                <button type="button" class="tds-wbtn tds-alert-retry" data-primary="" onClick={() => void send(props.sessionId, text())}>
-                  Retry
-                </button>
+                <RetryButton onRetry={() => send(props.sessionId, text())} />
               )}
             </Show>
           </div>
@@ -359,5 +357,29 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>
+  )
+}
+
+/** Retry answers on itself: it rolls to Retrying with a spinner while the send goes out (the card leaves when the run restarts). */
+function RetryButton(props: { onRetry: () => Promise<unknown> | unknown }) {
+  const [busy, setBusy] = createSignal(false)
+  return (
+    <button
+      type="button"
+      class="tds-wbtn tds-alert-retry"
+      data-primary=""
+      aria-busy={busy() ? "true" : undefined}
+      onClick={(event) => {
+        if (busy()) return
+        setBusy(true)
+        ack.yes(event.currentTarget)
+        void Promise.resolve(props.onRetry()).catch(() => setBusy(false))
+      }}
+    >
+      <Show when={busy()}>
+        <span class="tds-spinner" />
+      </Show>
+      <TextMorph value={busy() ? "Retrying" : "Retry"} mode="calm" />
+    </button>
   )
 }

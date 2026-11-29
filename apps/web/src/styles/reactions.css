@@ -2,10 +2,8 @@
    one disc per author on the unit's top outer corner. Calm Duet surfaces: raised fill, no hairlines. */
 @layer components {
   .tds-msg { position: relative; display: flex; flex-direction: column }
-  /* ackOn: the thing a closed menu was about answers (Keyur: feedback where you are, no toast). A soft accent ring for
-     the hold, rose when it took, the failed tint when it didn't; it fades out as the attribute goes. */
-  [data-acked] { outline: var(--tds-space-2) solid color-mix(in oklab, var(--tds-accent-rose) 55%, transparent); outline-offset: var(--tds-space-2); transition: outline-color var(--tds-dur-hover) var(--tds-ease-out) }
-  [data-acked="no"] { outline-color: color-mix(in oklab, var(--tds-status-failed) 60%, transparent) }
+  /* ackOn: the row a closed menu was about gives one soft squash (no ring; Keyur found the ring sloppy). Copies answer
+     in the menu item itself (DoneItem). */
   /* Jump target (motion/core flash): a soft band across the whole column behind the row, Telegram style. */
   .tds-msg[data-jump] { isolation: isolate }
   .tds-msg[data-jump]::before { content: ""; position: absolute; inset: calc(var(--tds-space-1) * -1) calc(var(--tds-space-6) * -1); border-radius: var(--tds-radius-card); background: var(--tds-accent-quote-flash); opacity: 0; pointer-events: none; z-index: -1 }

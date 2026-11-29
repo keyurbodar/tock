@@ -29,13 +29,16 @@
   :is(.tds-gen-stack, .tds-gen-grid)[data-gap="lg"] { gap: var(--tds-space-20) }
   .tds-gen-grid { display: grid; gap: var(--tds-space-10); grid-template-columns: repeat(auto-fit, minmax(min(100%, calc((100% - (var(--cols) - 1) * var(--tds-space-10)) / var(--cols))), 1fr)) }
 
-  /* The card: a quiet panel with a hairline and a faint wash of its accent from the top corner. */
+  /* The card (Keyur: transparent reads best): no fill by default, only a hairline and the faintest wash of its accent
+     from the top corner, so the chat shows through; tone "panel" (or "raised") fills it when a group needs a surface. */
   .tds-gen-card {
-    position: relative; display: flex; flex-direction: column; gap: var(--tds-space-12); min-width: 0; padding: var(--tds-space-16) var(--tds-space-18);
-    border-radius: var(--tds-radius-card); background: radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--acc) 10%, transparent), transparent 60%), var(--tds-viz-panel);
+    position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--tds-space-12); min-width: 0; padding: var(--tds-space-16) var(--tds-space-18);
+    border-radius: var(--tds-radius-card); background: radial-gradient(120% 80% at 0% 0%, color-mix(in oklab, var(--acc) 7%, transparent), transparent 55%);
     box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-viz-rule);
   }
-  .tds-gen-card[data-tone="raised"] { background: var(--tds-viz-panel-hi) }
+  .tds-gen-card:is([data-tone="raised"], [data-tone="panel"]) { background: radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--acc) 10%, transparent), transparent 60%), var(--tds-viz-panel) }
+  /* A dithered wash (dither-kit's DitherGradient) of the accent from the top, behind the content, when asked for. */
+  .tds-gen-card[data-dither]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--wash) repeat-x top / var(--tds-space-16) calc(var(--tds-space-16) * 8); image-rendering: pixelated; opacity: .22; pointer-events: none; mask-image: linear-gradient(180deg, black, transparent 70%) }
   .tds-gen-card[data-tone="accent"] { background: radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--acc) 22%, transparent), transparent 70%), var(--tds-viz-panel); box-shadow: inset 0 0 0 var(--tds-size-hairline) color-mix(in oklab, var(--acc) 40%, transparent) }
   .tds-gen-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--tds-space-10) }
   .tds-gen-card-titles { min-width: 0 }
@@ -127,6 +130,15 @@
   .tds-gen-bars[data-horizontal] .tds-gen-bar-track { order: 1; width: auto; height: var(--tds-space-10); border-radius: var(--tds-radius-pill); background: var(--tds-viz-rule); flex: none }
   .tds-gen-bars[data-horizontal] .tds-gen-bar-track i { border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklab, var(--bar) 60%, transparent), var(--bar)); transform-origin: left; scale: var(--share) 1; @starting-style { scale: 0 1 } }
   .tds-gen-bars[data-horizontal] .tds-gen-bar-value { order: 2; position: static; opacity: 1 }
+  /* Dithered fills (dither-kit): the texture's cells stay 2px square; bloom adds a soft glow in the bar's colour. */
+  .tds-gen-bars[data-fill] .tds-gen-bar-track i { background-color: transparent; background-size: var(--tds-space-16) 100%; background-repeat: repeat-x; image-rendering: pixelated; border-radius: 0 }
+  .tds-gen-bars[data-fill][data-horizontal] .tds-gen-bar-track i { background-size: 100% var(--tds-space-16); background-repeat: repeat-y }
+  /* Dotted and hatched are tiles, not ramps: they repeat both ways at their 2px cell. */
+  .tds-gen-bars:is([data-fill="dotted"], [data-fill="hatched"]) .tds-gen-bar-track i { background-size: var(--tds-space-16) var(--tds-space-16); background-repeat: repeat; scale: none; clip-path: inset(calc((1 - var(--share)) * 100%) 0 0 0); transition: clip-path var(--tds-dur-layout) var(--tds-ease-out); @starting-style { clip-path: inset(100% 0 0 0) } }
+  .tds-gen-bars:is([data-fill="dotted"], [data-fill="hatched"])[data-horizontal] .tds-gen-bar-track i { background-size: var(--tds-space-16) var(--tds-space-16); background-repeat: repeat; clip-path: inset(0 calc((1 - var(--share)) * 100%) 0 0); @starting-style { clip-path: inset(0 100% 0 0) } }
+  .tds-gen-bars[data-fill] .tds-gen-bar-track i:not([style*="background-image"]) { background-image: none; background-color: var(--bar) }
+  .tds-gen-bars[data-bloom] .tds-gen-bar-track i { filter: drop-shadow(0 0 var(--tds-space-8) color-mix(in oklab, var(--bar) 55%, transparent)) }
+  .tds-gen-line-plot[data-bloom] .tds-gen-line-path { filter: drop-shadow(0 0 var(--tds-space-6) currentColor) }
   .tds-gen-line { margin: 0; display: flex; flex-direction: column; gap: var(--tds-space-8) }
   .tds-gen-line-plot { position: relative; height: var(--tds-size-viz-chart) }
   .tds-gen-line svg { width: 100%; height: 100%; overflow: visible; touch-action: pan-y }

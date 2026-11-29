@@ -2,6 +2,7 @@ import { createSignal, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import type { ElementProps } from "./render"
+import { DITHER_SOURCE } from "./dither"
 
 /**
  * A custom visual: one self-contained HTML document the model wrote, for what the catalog cannot say (a simulation, a
@@ -47,7 +48,7 @@ const BASE = "html{color-scheme:dark;padding:8px;background:transparent}body{mar
 const BRIDGE = "(function(){var post=function(m){parent.postMessage(Object.assign({gx:1},m),'*')};var last=0;var size=function(){var h=Math.ceil(document.documentElement.getBoundingClientRect().height);if(Math.abs(h-last)>1){last=h;post({type:'size',h:h})}};new ResizeObserver(size).observe(document.documentElement);addEventListener('load',size);window.tock={send:function(t){post({type:'send',text:String(t)})},open:function(u){post({type:'open',url:String(u)})}};addEventListener('error',function(e){post({type:'error',message:String(e.message)})})})();"
 
 const documentOf = (html: string, host: Element | null) => {
-  const head = "<meta http-equiv=\"Content-Security-Policy\" content=\"" + POLICY + "\"><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"dark\"><style>" + theme(host) + BASE + "</style><script>" + BRIDGE + "</" + "script>"
+  const head = "<meta http-equiv=\"Content-Security-Policy\" content=\"" + POLICY + "\"><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"dark\"><style>" + theme(host) + BASE + "</style><script>" + BRIDGE + DITHER_SOURCE + "</" + "script>"
   const body = html.replace(/^\s*<!doctype[^>]*>/i, "")
   return "<!doctype html><html><head>" + head + "</head><body>" + body.replace(/<\/?(html|head|body)[^>]*>/gi, "") + "</body></html>"
 }

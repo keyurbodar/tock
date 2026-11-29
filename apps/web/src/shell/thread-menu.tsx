@@ -8,6 +8,7 @@ import { Icon, type IconName } from "@tock/ui/icon"
 import { tokens } from "@tock/tokens"
 import { app, deleteThread, pinThread, titleOf, updateThread, type Session } from "../state/app"
 import { ackOn } from "../lib/ack"
+import { DoneItem } from "../chat/done-item"
 import { announce } from "./announce"
 
 export const threadMenu = createMenuController<Session>()
@@ -341,7 +342,7 @@ export function ThreadMenu() {
                       </MenuSubContent>
                     </MenuSub>
                     <Item value="move" icon="folder-simple" label="Move to…" />
-                    <Item value="link" icon="link-simple" label="Copy Link" />
+                    <DoneItem value="link" icon="link-simple" label="Copy Link" done="Link copied" failed="Couldn’t copy" run={() => navigator.clipboard.writeText(`${location.origin}/t/${session().id}`)} close={() => void threadMenu.close()} />
                     <MenuSeparator class="tds-menu-sep" />
                     <Item value="archive" icon="archive" label="Archive" keys={keyText(["chat.archive"])} />
                     <Item value="delete" icon="trash" label="Delete" danger />

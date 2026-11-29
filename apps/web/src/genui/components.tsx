@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { Visual } from "./visual"
+import { resolve, texture, type Fill } from "./dither"
 import type { JSX } from "@solidjs/web"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { TextMorph } from "@tock/ui/text-morph"
@@ -51,7 +52,7 @@ const Grid = (p: P) => (
   </div>
 )
 const Card = (p: P) => (
-  <section class="tds-gen-card" data-tone={str(p.props.tone) || undefined} data-accent={str(p.props.accent) || undefined}>
+  <section class="tds-gen-card" data-tone={str(p.props.tone) || undefined} data-accent={str(p.props.accent) || undefined} data-dither={p.props.dither ? "" : undefined} ref={(el) => p.props.dither && requestAnimationFrame(() => el.style.setProperty("--wash", "url(" + texture(resolve("var(--acc)", el), "dither", false, 64) + ")"))}>
     <Show when={p.props.title || p.props.aside}>
       <header class="tds-gen-card-head">
         <div class="tds-gen-card-titles">
@@ -250,6 +251,8 @@ const Timeline = (p: P) => (
 
 /** The series in order: a card's accent first, then the rest of the vibrant palette. */
 const SERIES = ["violet", "cyan", "emerald", "amber", "rose", "sky", "fuchsia", "lime"] as const
+/** A dithered fill (dither-kit), when the card asks for one: dither, dotted or hatched. */
+const fillOf = (value: unknown): Fill | undefined => (value === "dither" || value === "dotted" || value === "hatched" ? value : undefined)
 const seriesVar = (i: number, accent?: unknown) => (typeof accent === "string" && (SERIES as readonly string[]).includes(accent) ? "var(--tds-viz-" + accent + ")" : "var(--gx-s" + (i % 8) + ")")
 
 /** Bars, vertical for short labels and horizontal for long ones; hovering a bar lifts it and shows its value. */
@@ -258,13 +261,21 @@ const BarChart = (p: P) => {
   const max = () => Math.max(1, ...data().map((d) => num(d.value)))
   const horizontal = () => !!p.props.horizontal || data().some((d) => d.label.length > 10) || data().length > 8
   const [hot, setHot] = createSignal<number>()
+  let host!: HTMLDivElement
+  const [ready, setReady] = createSignal(false)
+  onSettled(() => void setReady(true))
+  const tex = (color: string) => {
+    const kind = fillOf(p.props.fill)
+    if (!kind || !ready()) return undefined
+    return "url(" + texture(resolve(color, host), kind, horizontal(), horizontal() ? 120 : 84) + ")"
+  }
   return (
-    <div class="tds-gen-bars" data-horizontal={horizontal() ? "" : undefined} role="img" aria-label={data().map((d) => d.label + " " + d.value + str(p.props.unit)).join(", ")} onPointerLeave={() => setHot(undefined)}>
+    <div ref={host} class="tds-gen-bars" data-fill={fillOf(p.props.fill)} data-bloom={p.props.bloom ? "" : undefined} data-horizontal={horizontal() ? "" : undefined} role="img" aria-label={data().map((d) => d.label + " " + d.value + str(p.props.unit)).join(", ")} onPointerLeave={() => setHot(undefined)}>
       <For each={data()} keyed={(d) => d.label}>
         {(d, i) => (
           <div class="tds-gen-bar" data-hot={hot() === i() ? "" : undefined} data-dim={hot() !== undefined && hot() !== i() ? "" : undefined} onPointerEnter={() => setHot(i())} style={{ "--share": String(num(d().value) / max()), "--bar": p.props.colorful || d().accent ? seriesVar(i(), d().accent) : "var(--acc)" }}>
             <span class="tds-gen-bar-value num">{fmt(num(d().value))}{str(p.props.unit)}</span>
-            <span class="tds-gen-bar-track"><i /></span>
+            <span class="tds-gen-bar-track"><i style={{ "background-image": tex(p.props.colorful || d().accent ? seriesVar(i(), d().accent) : "var(--acc)") }} /></span>
             <span class="tds-gen-bar-label">{d().label}</span>
           </div>
         )}
@@ -289,6 +300,10 @@ const LineChart = (p: P) => {
   const area = (values: number[]) => line(values) + " L" + x(values.length - 1).toFixed(1) + " " + H + " L0 " + H + " Z"
   const [at, setAt] = createSignal<number>()
   let svg!: SVGSVGElement
+  let plot!: HTMLDivElement
+  const uid = Math.random().toString(36).slice(2, 7)
+  const [ready, setReady] = createSignal(false)
+  onSettled(() => void setReady(true))
   const read = (event: PointerEvent) => {
     const box = svg.getBoundingClientRect()
     const share = (event.clientX - box.left) / box.width
@@ -297,15 +312,22 @@ const LineChart = (p: P) => {
   const grid = () => [0.25, 0.5, 0.75].map((f) => H * f)
   return (
     <figure class="tds-gen-line" onPointerLeave={() => setAt(undefined)}>
-      <div class="tds-gen-line-plot">
+      <div ref={plot} class="tds-gen-line-plot" data-bloom={p.props.bloom ? "" : undefined}>
         <svg ref={svg} viewBox={"0 -6 " + W + " " + (H + 12)} preserveAspectRatio="none" role="img" aria-label={series().map((s) => s.name).join(", ")} onPointerMove={read} onPointerDown={read}>
           <defs>
             <For each={series()} keyed={(s) => s.name}>
               {(s, i) => (
+                <>
+                <Show when={fillOf(p.props.fill) && ready()} fallback={<></>}>
+                  <pattern id={"gx-tex-" + uid + "-" + i()} patternUnits="userSpaceOnUse" width="16" height={fillOf(p.props.fill) === "dither" ? H : 16}>
+                    <image href={texture(resolve(seriesVar(i(), s().accent), plot), fillOf(p.props.fill)!, false, 84)} width="16" height={fillOf(p.props.fill) === "dither" ? H : 16} preserveAspectRatio="none" style={{ "image-rendering": "pixelated" }} />
+                  </pattern>
+                </Show>
                 <linearGradient id={"gx-fill-" + i()} x1="0" x2="0" y1="0" y2="1">
                   <stop offset="0" stop-color={seriesVar(i(), s().accent)} stop-opacity=".32" />
                   <stop offset="1" stop-color={seriesVar(i(), s().accent)} stop-opacity="0" />
                 </linearGradient>
+                </>
               )}
             </For>
           </defs>
@@ -314,10 +336,10 @@ const LineChart = (p: P) => {
           <For each={series()} keyed={(s) => s.name}>
             {(s, i) => (
               <>
-                <Show when={p.props.area !== false && (p.props.area || series().length === 1)}>
-                  <path class="tds-gen-line-area" d={area(s().values)} fill={"url(#gx-fill-" + i() + ")"} />
+                <Show when={p.props.area !== false && (p.props.area || series().length === 1 || !!fillOf(p.props.fill))}>
+                  <path class="tds-gen-line-area" data-fill={fillOf(p.props.fill)} d={area(s().values)} fill={fillOf(p.props.fill) && ready() ? "url(#gx-tex-" + uid + "-" + i() + ")" : "url(#gx-fill-" + i() + ")"} />
                 </Show>
-                <path class="tds-gen-line-path" d={line(s().values)} pathLength="1" style={{ stroke: seriesVar(i(), s().accent) }} />
+                <path class="tds-gen-line-path" d={line(s().values)} pathLength="1" style={{ stroke: seriesVar(i(), s().accent), color: seriesVar(i(), s().accent) }} />
               </>
             )}
           </For>

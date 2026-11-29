@@ -1,6 +1,8 @@
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { Portal, type JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
+import { MorphIcon } from "@tock/ui/morph-icon"
+import { createAck } from "../lib/ack"
 import { animate } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
 import { badgesOf, settledSince, setReaction } from "../state/reactions"
@@ -23,6 +25,8 @@ export interface ReplyTarget {
 export const [replyHandler, setReplyHandler] = createSignal<((target: ReplyTarget) => void) | undefined>()
 /** Opens the message menu (Reply, Copy) under the rail's More button; ReplyActions owns the menu and sets this. */
 export const [menuHandler, setMenuHandler] = createSignal<((ref: string, anchor: HTMLElement) => void) | undefined>()
+/** Copies a message's text; ReplyActions knows the text and sets this. */
+export const [copyHandler, setCopyHandler] = createSignal<((ref: string) => Promise<void>) | undefined>()
 
 const dayOf = (at: number) => new Date(at).toDateString()
 /** The rail's stamp, as Duet writes it: "Today 1:03 PM", "Yesterday 9:12 AM", "Nov 24 6:40 PM". */
@@ -66,6 +70,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
   const [active, setActive] = createSignal<Unit>()
   const [spot, setSpot] = createSignal<{ x: number; y: number; mode: "side" | "corner" }>()
   const [held, setHeld] = createSignal(false)
+  const [copied, ackCopy] = createAck()
   /** The rail glides only from one unit of a message to the next; it appears in place. */
   const [glide, setGlide] = createSignal(false)
   const [open, setOpen] = createSignal<{ anchor: HTMLButtonElement; unit: Unit }>()
@@ -245,6 +250,27 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
             {(reply) => (
               <button type="button" class="tds-msg-action tds-press" aria-label="Reply" data-tip="" data-tip-side="top" onClick={() => reply()({ ref: props.target!, side: props.side, text: props.text })}>
                 <Icon name="arrow-bend-up-left" size="menu" />
+              </button>
+            )}
+          </Show>
+          <Show when={copyHandler()}>
+            {(copy) => (
+              <button
+                type="button"
+                class="tds-msg-action tds-press"
+                aria-label={copied() ? "Copied" : "Copy"}
+                data-tip=""
+                data-tip-side="top"
+                onClick={(event) => {
+                  // One press copies the bubble you are on; the icon morphs to a check right here.
+                  const button = event.currentTarget
+                  void Promise.resolve(copy()(messageRef((untrack(active) ?? mainUnit())?.ref ?? props.target!))).then(
+                    () => ackCopy(button, "yes", "Copied"),
+                    () => ackCopy(button, "no", "Could not copy"),
+                  )
+                }}
+              >
+                <MorphIcon name={copied() === "yes" ? "check" : "copy"} size="menu" />
               </button>
             )}
           </Show>

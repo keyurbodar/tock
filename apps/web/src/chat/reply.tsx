@@ -3,13 +3,13 @@ import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon } from 
 import { Icon, type IconName } from "@tock/ui/icon"
 import { ack, dock, enter, flash, scrollBehavior } from "@tock/ui/motion"
 import { TextMorph } from "@tock/ui/text-morph"
-import { ackOn } from "../lib/ack"
+import { DoneItem } from "./done-item"
 import { announce } from "../shell/announce"
 import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } from "./quote"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { plainText } from "../state/app"
-import { setMenuHandler, setReplyHandler, type ReplyTarget } from "./reactions"
+import { setCopyHandler, setMenuHandler, setReplyHandler, type ReplyTarget } from "./reactions"
 import { unfold } from "./fold"
 
 const focusComposer = () => document.querySelector<HTMLElement>(".tds-composer-wrap .ProseMirror")?.focus()
@@ -204,6 +204,8 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     }),
   )
   onCleanup(() => setMenuHandler(undefined))
+  onSettled(() => void setCopyHandler(() => (ref: string) => navigator.clipboard.writeText(props.text(ref) ?? "")))
+  onCleanup(() => setCopyHandler(undefined))
 
   const onContextMenu = (event: MouseEvent) => {
     if (event.defaultPrevented || event.shiftKey || (event.target as Element).closest?.("a[data-link=web]")) return
@@ -271,14 +273,7 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     if (!payload) return
     if (action === "reply") reply(props.sessionId, whole(payload.ref, target?.dataset.ref === payload.ref ? target : undefined))
     if (action === "quote") reply(props.sessionId, { ref: payload.ref, text: payload.selected, kind: target?.dataset.kind === "code" ? "code" : "text", partial: true })
-    // The bubble you opened the menu on says it was copied; nothing appears anywhere else.
-    if (action === "copy") {
-      const from = target?.dataset.ref === payload.ref ? target : bubblesOf(payload.ref)[0]
-      void navigator.clipboard.writeText(payload.selected || (props.text(payload.ref) ?? "")).then(
-        () => ackOn(from, payload.selected ? "Selection copied" : "Message copied"),
-        () => ackOn(from, "Couldn’t copy", "no"),
-      )
-    }
+
   }
 
   return (
@@ -316,12 +311,28 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
           {(state) => (
             <For each={menuItems(state.payload?.selected ?? "")} keyed={(item) => item.value}>
               {(item) => (
-                <MenuItem value={item().value} class="tds-menu-item">
-                  <MenuItemIcon class="tds-menu-icon">
-                    <Icon name={item().icon} size="menu" />
-                  </MenuItemIcon>
-                  {item().label}
-                </MenuItem>
+                <Show
+                  when={item().value === "copy"}
+                  fallback={
+                    <MenuItem value={item().value} class="tds-menu-item">
+                      <MenuItemIcon class="tds-menu-icon">
+                        <Icon name={item().icon} size="menu" />
+                      </MenuItemIcon>
+                      {item().label}
+                    </MenuItem>
+                  }
+                >
+                  {/* Copy answers in the menu itself: Copy text rolls to Copied with a check, then the menu closes. */}
+                  <DoneItem
+                    value="copy"
+                    icon="copy"
+                    label={item().label}
+                    done="Copied"
+                    failed="Couldn’t copy"
+                    run={() => navigator.clipboard.writeText(state.payload?.selected || (props.text(state.payload?.ref ?? "") ?? ""))}
+                    close={() => void menu.close()}
+                  />
+                </Show>
               )}
             </For>
           )}

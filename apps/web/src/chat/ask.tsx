@@ -207,6 +207,8 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
   const [step, setStep] = createSignal(0)
   const [picked, setPicked] = createSignal<number>()
   const [ticks, setTicks] = createSignal<readonly string[]>([])
+  /** The option you pressed stays lit while the card folds, so the answer is visibly the one you chose. */
+  const [chosenOption, setChosenOption] = createSignal<string>()
   const [other, setOther] = createSignal("")
   const [held, setHeld] = createSignal(false)
   const [answers, setAnswers] = createSignal<readonly string[]>([])
@@ -249,6 +251,7 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
     fold(many() ? next.join("\n") : next[0]!)
   }
   const choose = (option: string) => {
+    setChosenOption(option)
     if (current().multiple && props.ask.kind === "question") return void setTicks((all) => (all.includes(option) ? all.filter((o) => o !== option) : [...all, option]))
     settle(option)
   }
@@ -340,7 +343,7 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
                     type="button"
                     class="tds-key tds-ask-opt"
                     data-option={option()}
-                    data-on={picked() === index || ticks().includes(option()) ? "" : undefined}
+                    data-on={picked() === index || ticks().includes(option()) || chosenOption() === option() ? "" : undefined}
                     aria-pressed={current().multiple ? (ticks().includes(option()) ? "true" : "false") : undefined}
                     onClick={() => choose(option())}
                   >
