@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./work-log/*": "./src/work-log/*.ts"
+    "./work-log/*": "./src/work-log/*.ts",
+    "./genui/*": "./src/genui/*.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"

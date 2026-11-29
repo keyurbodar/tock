@@ -1868,6 +1868,22 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("press", "Escape")
     until(() => exists(".tds-keys"), (open) => !open, "the shortcuts dialog to close")
   },
+  genui() {
+    // Generative UI (json-render): a spec fence renders as a composed card; tabs switch it in place; a button sends.
+    journeys.send!()
+    ab("click", ".tds-composer-wrap .ProseMirror")
+    ab("keyboard", "type", "Show me a meal plan")
+    ab("press", "Enter")
+    until(() => js<number>("return document.querySelectorAll('.tds-gen .tds-gen-metric').length"), (n) => n === 3, "three metrics from the spec")
+    until(() => js<string>("return document.querySelector('.tds-gen .tds-gen-card-title')?.textContent ?? ''"), (t) => t === "Monday", "the Monday card")
+    check(!exists(".tds-gen ~ .tds-code, .tds-code[data-language='spec']"), "the spec fence never shows as code")
+    shot("genui-card")
+    js<boolean>("const t = [...document.querySelectorAll('.tds-gen-tabs button')].find((b) => b.textContent.trim() === 'Tuesday'); t?.click(); return !!t")
+    until(() => js<string>("return document.querySelector('.tds-gen .tds-gen-card-title')?.textContent ?? ''"), (t) => t === "Tuesday", "the tab to switch the card in place")
+    until(() => exists(".tds-send:not([data-stop])"), Boolean, "the reply to finish")
+    js<boolean>("const b = [...document.querySelectorAll('.tds-gen-button')].find((x) => x.textContent.includes('Make it leaner')); b?.click(); return !!b")
+    until(() => js<string>("return [...document.querySelectorAll('.tds-msg[data-side=me]')].map((b) => b.textContent).join('|')"), (t) => t.includes("Make this plan leaner"), "the button to send its follow-up")
+  },
   toasts() {
     // In place (Keyur): archiving leaves the row in its slot as "Archived · Undo"; Undo brings the row back there.
     ensureRows(1)

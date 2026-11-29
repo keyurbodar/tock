@@ -23,7 +23,8 @@ const rows = readdirSync(join(DIST, "assets"))
   .sort((a, b) => b.gz - a.gz)
 
 const initialJs = rows.filter((row) => row.initial && row.file.endsWith(".js")).reduce((sum, row) => sum + row.gz, 0)
-const css = rows.filter((row) => row.file.endsWith(".css")).reduce((sum, row) => sum + row.gz, 0)
+// The CSS budget is what the first paint waits for; a lazy chunk's CSS (generative UI) loads with its chunk.
+const css = rows.filter((row) => row.initial && row.file.endsWith(".css")).reduce((sum, row) => sum + row.gz, 0)
 /** Decoders that load only when a file needs them (a HEIC photo, a PDF) carry their own wasm or worker and are exempt from the lazy budget. */
 const ON_DEMAND = /^(heic-to|pdf)/
 const EDITOR = /^editor-kit/

@@ -10,6 +10,7 @@
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
+    "@json-render/core": "0.23.2",
     "@solid-primitives/event-listener": "3.0.0",
     "@solidjs/router": "2.0.1",
     "@solidjs/web": "2.0.4",
