@@ -24,7 +24,7 @@ const line = [
 ]
 // Selected state (the rail) and solid glyphs: `name:fill`.
 const fill = ["chat-circle", "folder-simple", "bell", "play"]
-// Duet: the light line over its filled region, which takes currentColor at reduced opacity. `name:duotone`.
+// Duet: the regular line (the text stroke, as in Duet) over its filled region; hand-drawn strokes keep their light line, which takes currentColor at reduced opacity. `name:duotone`.
 const duet = [
   "chat-circle", "lightning", "sparkle", "file-text", "image", "file-pdf", "file-doc", "file-xls", "file-ppt", "file-zip", "file-code", "file-audio",
   "file-video", "code", "calendar-check", "chart-line-up", "hash", "globe", "broom", "currency-dollar", "airplane-tilt", "palette",
@@ -79,7 +79,7 @@ const symbol = (id: string, body: string) => `<symbol id="i-${id}" viewBox="0 0 
 const symbols = [
   ...line.map((n) => symbol(n, part(n, "regular"))),
   ...fill.map((n) => symbol(`${n}:fill`, part(n, "fill"))),
-  ...duet.map((n) => symbol(`${n}:duotone`, part(n, "region") + part(n, "light"))),
+  ...duet.map((n) => symbol(`${n}:duotone`, part(n, "region") + (lib[n]?.regular ?? part(n, "light")))),
 ]
 const union = (names: string[]) => names.map((n) => JSON.stringify(n)).join(" | ")
 const sprite = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${symbols.join("")}</svg>`

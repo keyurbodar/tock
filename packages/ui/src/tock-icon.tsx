@@ -36,7 +36,7 @@ export function TockIcon(props: { name: string; size: number; variant?: TockVari
   const el = document.createElement("tock-icon") as HTMLElement & { _quiet?: boolean; render?: () => void }
   el.setAttribute("aria-hidden", "true")
   el.setAttribute("data-motion", "")
-  el.setAttribute("weight", "light")
+  el.setAttribute("weight", "regular")
   let was: boolean | undefined
   createEffect(
     () => [props.name, props.variant ?? "duet", props.size, props.color ?? "auto", props.class ?? ""] as const,

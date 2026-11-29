@@ -24,9 +24,9 @@ await import(resolve(from))
 const out: Record<string, unknown> = {}
 for (const name of tockNames) {
   if (!g.TOCK_ICON_DATA[name]) throw new Error(`no Tock icon "${name}"`)
-  // Only the light weight renders here (duet lines); glass needs bold when its fill is "bold".
+  // Only the regular weight renders here (duet lines match the text stroke); glass needs bold when its fill is "bold".
   const icon = g.TOCK_ICON_DATA[name] as { w: Record<string, string[]>; f: unknown }
-  out[name] = { ...icon, w: { light: icon.w.light, ...(icon.f === "bold" ? { bold: icon.w.bold } : {}) } }
+  out[name] = { ...icon, w: { regular: icon.w.regular, ...(icon.f === "bold" ? { bold: icon.w.bold } : {}) } }
 }
 await writeFile(
   new URL("../vendor/tock-icons/data.js", import.meta.url),
