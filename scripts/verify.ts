@@ -212,6 +212,11 @@ function revealed(where: string) {
   check(stuck.length === 0, where + ": every word is visible once streaming ends; still hidden or fading: " + JSON.stringify(stuck))
 }
 /** Waits for the run to finish: an agent reply on screen and no Stop button. */
+/** Opens the latest turn's work log if it is folded (a turn you watched run is already open). */
+const openTrail = () => {
+  steady(".tds-act-button")
+  if (js<string>("return [...document.querySelectorAll('.tds-act-button')].at(-1)?.getAttribute('aria-expanded') ?? ''") !== "true") ab("click", ".tds-act-button")
+}
 /** The composer editor, once its chunk has loaded over the static shell. */
 const field = () => (until(() => exists(".ProseMirror"), Boolean, "the composer editor"), ab("click", ".ProseMirror"))
 const settled = () => until(() => exists(".tds-bubble[data-side='agent']") && !exists("button[aria-label='Stop'], .tds-send[data-stop]") && js<string>("return document.querySelector('.tds-act')?.dataset.state ?? 'done'") === "done", Boolean, "the run to finish", 20000)
@@ -819,7 +824,9 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-act-button"), Boolean, "an activity line", 15000)
     check(transparent(style(".tds-act-button", "backgroundColor")), "the activity line must have no background")
     check(js<number>("return document.querySelectorAll('.tds-act .tds-orb, .tds-act canvas, .tds-grid').length") === 0, "the activity line is text only: no status mark, no grid")
-    check(!exists(".tds-trail .tds-ws"), "a finished turn rests collapsed to its Worked for line")
+    ab("eval", "location.reload()")
+    until(() => exists(".tds-act-button"), Boolean, "the chat after a reload", 15000)
+    check(!exists(".tds-trail .tds-ws"), "a finished turn from history rests collapsed to its Worked for line")
     steady(".tds-act-button")
     js<boolean>("window.__same = null; const b = document.querySelector('.tds-act-button'); b.click(); queueMicrotask(() => queueMicrotask(() => (window.__same = document.querySelectorAll('.tds-trail .tds-ws').length))); return true")
     until(() => js<number | null>("return window.__same"), (n) => n !== null, "the toggle to settle")
@@ -1064,8 +1071,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     wait(500)
     probe("work log open and close", ".tds-trail", () => (ab("click", ".tds-act-button"), wait(700), ab("click", ".tds-act-button")))
     wait(400)
-    steady(".tds-act-button")
-    ab("click", ".tds-act-button")
+    openTrail()
     until(() => exists(".tds-trail .tds-ws-line:not([aria-disabled])"), Boolean, "the work log rows")
     wait(500)
     probe("work log expand", ".tds-trail", () => (ab("click", ".tds-trail .tds-ws-line:not([aria-disabled])"), wait(600)))
@@ -3165,6 +3171,33 @@ const journeys: Record<string, () => void | Promise<void>> = {
     }
   },
 
+  streamfollow() {
+    fresh()
+    field()
+    ab("keyboard", "type", "Stream a long answer")
+    ab("press", "Enter")
+    until(() => js<number>("const s = document.querySelector('.tds-transcript'); return s.scrollHeight - s.clientHeight"), (n) => n > 300, "a reply taller than the view", 20000)
+    check(exists("button[aria-label='Stop']"), "still streaming when the reader takes over")
+    const at = () => js<{ top: number; gap: number }>("const s = document.querySelector('.tds-transcript'); return { top: Math.round(s.scrollTop), gap: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight) }")
+    const box = rect(".tds-transcript")!
+    ab("mouse", "move", String(box.x + box.w / 2), String(box.y + box.h / 2))
+    ab("mouse", "wheel", "-240")
+    wait(150)
+    const held = at()
+    wait(900)
+    const later = at()
+    check(Math.abs(later.top - held.top) <= 1, "after a wheel up, streaming never moves the reader (" + held.top + " -> " + later.top + ")")
+    check(later.gap > held.gap || !exists("button[aria-label='Stop']"), "the reply keeps growing below the reader")
+    ab("eval", "const s = document.querySelector('.tds-transcript'); s.scrollTop = s.scrollHeight")
+    wait(100)
+    const back = at()
+    if (exists("button[aria-label='Stop']")) {
+      wait(500)
+      check(at().gap <= 48, "back at the end, following resumes (gap " + at().gap + ")")
+    }
+    check(back.gap <= 48, "the reader reached the end themselves (gap " + back.gap + ")")
+    settled()
+  },
   revealstable() {
     ab("click", "button[aria-label='New channel']")
     until(() => exists(".ProseMirror"), Boolean, "the composer")
@@ -3272,8 +3305,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("press", "Enter")
     until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the run to finish", 20000)
     wait(400)
-    steady(".tds-act-button")
-    ab("click", ".tds-act-button")
+    openTrail()
     until(() => exists(".tds-trail .tds-ws-line:not([aria-disabled])"), Boolean, "an expandable work log row")
     const line = () => js<number>("return Math.round(document.querySelector('.tds-act-button').getBoundingClientRect().top)")
     const tall = () => js<number>("return Math.round(document.querySelector('.tds-trail').getBoundingClientRect().height)")
@@ -3578,9 +3610,11 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const live = js<{ open: string; rows: number }>("return { open: document.querySelector('.tds-act-button').getAttribute('aria-expanded'), rows: document.querySelectorAll('.tds-trail .tds-ws').length }")
     check(live.open === "true" && live.rows >= 1, "while it works the steps show inline under the turn (" + JSON.stringify(live) + ")")
     until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the run to finish", 20000)
-    check(!exists(".tds-trail .tds-ws"), "once the reply lands the trail folds to its Worked for line")
-    steady(".tds-act-button")
-    ab("click", ".tds-act-button")
+    check(exists(".tds-trail .tds-ws"), "a trail you watched run stays open when the reply lands, so nothing jumps")
+    ab("eval", "location.reload()")
+    until(() => exists(".tds-act-button"), Boolean, "the chat after a reload", 15000)
+    check(!exists(".tds-trail .tds-ws"), "from history the trail opens folded to its Worked for line")
+    openTrail()
     until(() => exists(".tds-trail .tds-ws"), Boolean, "the work log rows")
     const rows = js<{ h: number; text: string; dur: string }[]>("return [...document.querySelectorAll('.tds-trail .tds-ws > .tds-ws-line')].map((l) => ({ h: Math.round(l.getBoundingClientRect().height), text: l.querySelector('.tds-ws-label').textContent.trim(), dur: l.querySelector('.tds-ws-dur')?.textContent ?? '' }))")
     check(rows.length >= 3 && rows.every((r) => r.h === 32), "CDS rows: one 32px text line each (" + rows.map((r) => r.h).join(",") + ")")
@@ -3602,8 +3636,9 @@ const journeys: Record<string, () => void | Promise<void>> = {
     js<boolean>("window.__remounts = 0; const list = document.querySelector('.tds-ws-list'); window.__first = list.firstElementChild; new MutationObserver((m) => { for (const r of m) for (const n of r.removedNodes) if (n.nodeType === 1 && n.classList.contains('tds-ws')) window.__remounts++ }).observe(list, { childList: true }); return true")
     until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the long run to finish", 60000)
     check(js<number>("return window.__remounts") === 0, "streaming only appended rows: none was removed and re-added (" + js<number>("return window.__remounts") + ")")
-    steady(".tds-act-button")
-    ab("click", ".tds-act-button")
+    ab("eval", "location.reload()")
+    until(() => exists(".tds-act-button"), Boolean, "the chat after a reload", 15000)
+    openTrail()
     until(() => exists(".tds-trail .tds-ws"), Boolean, "the work log rows")
     const summary = js<string>("return document.querySelector('.tds-trail .tds-ws[data-kind=group] .tds-ws-label')?.textContent ?? ''")
     check(/searched memory \d+ times/i.test(summary), "a finished run of tool calls folds into one sentence, got: " + summary)
@@ -3809,8 +3844,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   thoughts() {
     seeded()
-    steady(".tds-act-button")
-    ab("click", ".tds-act-button")
+    openTrail()
     until(() => exists(".tds-trail .tds-ws[data-kind='thinking']"), Boolean, "a thought row")
     const label = js<string>("return document.querySelector(\".tds-trail .tds-ws[data-kind='thinking'] .tds-ws-label\").textContent.trim()")
     check(/^Thought for \d+(\.\d+)?s$/.test(label), "a finished thought reads 'Thought for Ns', got: " + label)
@@ -4715,8 +4749,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   toolio() {
     seeded()
-    steady(".tds-act-button")
-    ab("click", ".tds-act-button")
+    openTrail()
     until(() => exists(".tds-trail .tds-ws[data-kind=tool] > .tds-ws-line:not([aria-disabled])"), Boolean, "a tool row")
     ab("eval", "[...document.querySelectorAll('.tds-trail .tds-ws[data-kind=tool] > .tds-ws-line')].find((l) => /Ran code/.test(l.textContent)).click()")
     until(() => exists(".tds-trail .tds-ws[data-open] .tds-ws-card .tds-ws-out"), Boolean, "the expanded tool row")
@@ -5009,7 +5042,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
 }
 
-const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "naming", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "showmore", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
+const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "naming", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "showmore", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "streamfollow", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
 /**
  * Journeys that drive a dev-only hook (a /src import, the /__motion route, sessionStorage fault or seed switches) or
  * that need a production build (the service worker). They are skipped by name, explicitly, wherever they can't run.

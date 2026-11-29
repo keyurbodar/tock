@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
@@ -205,13 +205,19 @@ function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.
 type Row = { readonly kind: "step" | "group"; readonly key: string }
 
 /**
- * The work log, inline under the turn the way CDS draws it: a text-only "Worked for" line and, while it runs or once
- * you open it, one row per step. Rows key on the step's stable id, so streaming only appends (earlier rows never
+ * The work log, inline under the turn the way CDS draws it: a text-only "Worked for" line and, for a turn you watched
+ * run or once you open it, one row per step. Rows key on the step's stable id, so streaming only appends (earlier rows never
  * re-render), and opening anything mounts it in the same frame with no tween.
  */
 export function Trail(props: { work: Work; sessionId: string }) {
   const [chosen, setChosen] = createSignal<boolean>()
-  const open = () => chosen() ?? props.work.active
+  /** A trail you watched run stays open when its turn lands (folding it then would pull the reply up under you); history opens folded. */
+  const [watched, setWatched] = createSignal(untrack(() => props.work.active))
+  createEffect(
+    () => props.work.active,
+    (active) => void (active && setWatched(true)),
+  )
+  const open = () => chosen() ?? watched()
   const [arrive, setArrive] = createSignal(false)
   const state = () => (needs(props.work) ? "needs" : props.work.active ? "live" : failed(props.work) ? "failed" : "done")
   const headline = () => {
@@ -238,7 +244,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
       run = []
     }
     for (const step of props.work.steps) {
-      if (step.kind === "tool" && !asking(step) && !props.work.active) {
+      if (step.kind === "tool" && !asking(step) && !watched()) {
         run.push(step)
         continue
       }
