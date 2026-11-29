@@ -62,6 +62,24 @@ export function refuse(rejected: readonly Rejection[]) {
 export const attach = (attachments: Attachments, files: Iterable<File>, from?: DOMRect) => refuse(attachments.add(files, from))
 
 /** Puts text in the composer, replacing the draft, focused with the caret at the end (a picked follow-up). */
+/** What you sent in a chat, newest first, without repeats (quoted replies keep only your words). */
+const sentPrompts = (sessionId: string): string[] => {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const entries = app.threads[sessionId]?.entries ?? []
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const model = entries[i]!.model ?? []
+    for (let j = model.length - 1; j >= 0; j--) {
+      const message = model[j]!
+      if (message.role !== "user") continue
+      const raw = typeof message.content === "string" ? message.content : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
+      const text = raw.replace(/^> \[[^\n]*\]\(tock-quote:[^)]*\)\s*/, "").trim()
+      if (text && !seen.has(text)) (seen.add(text), out.push(text))
+    }
+  }
+  return out
+}
+
 export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tds-composer-fill", { detail: text }))
 
 function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; onRetry: () => void; onOpen: (el: HTMLElement) => void; onPointerDown: (event: PointerEvent, el: HTMLElement) => void; onHover: (el: HTMLElement | null) => void }) {
@@ -228,6 +246,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let picker!: HTMLInputElement
   createHotkey(appHotkeys["composer.attach"], () => picker.click())
   let wrap!: HTMLDivElement
+  /** Prompt history (t3code): -1 is the draft; 0 the newest message you sent here. */
+  let recall = -1
+  let stash = ""
+  let recalled = ""
+  let recalling = false
   /** The column pads to the composer's live height; a transcript pinned at its end follows in the same frame (its own observer would run a frame late). */
   const reserve = new ResizeObserver(([entry]) => {
     if (field && "sheet" in field.dataset) return
@@ -644,6 +667,28 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         },
         attributes: { class: "tds-input", role: "textbox", "aria-multiline": "true", "aria-label": "Message toast", enterkeyhint: "send" },
         handleKeyDown: (view, event) => {
+          // t3code's prompt history: Up in an empty composer (or while stepping through history) brings back what you
+          // sent in this chat, newest first; Down steps forward and past the newest back to the draft you had.
+          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !untrack(trigger)) {
+            const sent = untrack(() => sentPrompts(props.draftKey))
+            const browsing = recall >= 0
+            const atEdge = event.key === "ArrowUp" ? view.state.selection.from <= 1 : view.state.selection.to >= view.state.doc.content.size - 1
+            // While stepping through history nothing has been typed (typing leaves it), so Up and Down keep stepping.
+            if (sent.length && (browsing || (atEdge && event.key === "ArrowUp" && editor?.isEmpty))) {
+              const next = event.key === "ArrowUp" ? Math.min(recall + 1, sent.length - 1) : recall - 1
+              if (next === recall) return false
+              event.preventDefault()
+              if (recall < 0) stash = editor?.getMarkdown() ?? ""
+              recall = next
+              const text = next < 0 ? stash : sent[next]!
+              // The update this fires runs inside run(), so the text it should recognise is set first.
+              recalling = true
+              editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run()
+              recalling = false
+              recalled = editor?.getMarkdown() ?? text
+              return true
+            }
+          }
           const list = untrack(suggestions)
           if (untrack(trigger) && list.length > 0) {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -682,6 +727,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       },
       onSelectionUpdate: watchTrigger,
       onUpdate: ({ editor: next, transaction }) => {
+        // Typing leaves history; the update our own recall made (it can land a tick later) does not.
+        if (recall >= 0 && !recalling && next.getMarkdown() !== recalled) recall = -1
         if (transaction.docChanged && linkTyped(next.view)) return
         if (untrack(held)) setHeld(false)
         sync()
