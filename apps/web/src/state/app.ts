@@ -122,18 +122,17 @@ socket.onState((connection) => {
  */
 const deltas: { sessionId: string; value: ConversationView }[] = []
 const stepQueue: { sessionId: string; steps: StepRecord[] }[] = []
-let appliedAt = 0
 let flushing = false
 /** Live updates land together once per frame (t3code's batching): deltas and step records in one store write each. */
 function scheduleFlush() {
   if (flushing) return
   flushing = true
   if (document.hidden) queueMicrotask(applyDeltas)
-  else setTimeout(() => requestAnimationFrame(applyDeltas), Math.max(0, appliedAt + tokens.motion.duration["word-step"] - performance.now()))
+  // t3code: one store write per frame, no extra wait, so a token reaches the reveal on the very next frame.
+  else requestAnimationFrame(applyDeltas)
 }
 function applyDeltas() {
   flushing = false
-  appliedAt = performance.now()
   for (const { sessionId, steps } of stepQueue.splice(0))
     thread(sessionId, (state) => void (state.steps = { ...state.steps, ...Object.fromEntries(steps.map((step) => [step.id, step])) }))
   for (const { sessionId, value: view } of deltas.splice(0)) {

@@ -206,11 +206,14 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
     over?.setAttribute("data-hover", "")
     row.toggleAttribute("data-hover", event.type === "pointerover" || row.contains(event.relatedTarget as Node | null))
   }
+  // The row's room is held from the first turn on, so suggestions landing after a reply (or leaving on the next send)
+  // never shift the whole chat by a row: once a reply has rendered it stays exactly where it is.
   createEffect(
-    () => !!key(),
-    (shown) => {
+    () => !!key() || props.working,
+    (busy) => {
+      if (!busy) return
       const host = row?.parentElement ?? document.querySelector<HTMLElement>("[data-pane=thread]")
-      host?.style.setProperty("--followup-reserve", shown ? `${tokens.size["followup-chip"] + tokens.space[12]}px` : "0px")
+      host?.style.setProperty("--followup-reserve", `${tokens.size["followup-chip"] + tokens.space[12]}px`)
     },
   )
   onCleanup(() => document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", "0px"))

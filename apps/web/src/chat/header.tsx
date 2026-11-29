@@ -1,7 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
-import { Orb, type OrbStatus } from "@tock/ui/orb"
+import type { OrbStatus } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
 import { MenuTrigger } from "@ui-sdk/solid/menu"
 import { useNavigate, useParams } from "@solidjs/router"
@@ -40,8 +40,6 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const session = () => app.sessions.find((s) => s.id === params.id)
   const glyph = () => props.glyph ?? (params.id ? glyphOf(session() ?? { id: params.id }) : undefined)
   const status = () => (props.status && props.status !== "done" ? props.status : undefined)
-  const [shown, setShown] = createSignal<OrbStatus>()
-  createEffect(status, (now) => void (now && setShown(now)))
   const title = () => (
     <>
       <span class={`tds-ttl-icon ${glyph()?.hue ?? ""}`} aria-hidden="true">
@@ -73,12 +71,8 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
               </MenuTrigger>
             )}
           </Show>
-          <span class="tds-header-status" data-on={status() ? "" : undefined} role="status">
-            <span class="tds-header-orb">
-              <Show when={shown()}>{(s) => <Orb status={s()} />}</Show>
-            </span>
-            <TextMorph value={status() ? LABEL[status()!] : ""} mode="calm" />
-          </span>
+          {/* Duet's bar: the channel's icon, name and menu only. Run status lives on the turn's activity line and the sidebar row. */}
+          <span class="sr-only" role="status">{status() ? LABEL[status()!] : ""}</span>
         </div>
         <div class="tds-header-actions" data-finding={finding() ? "" : undefined}>
           <Show when={finding()}>

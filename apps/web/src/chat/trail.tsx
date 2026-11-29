@@ -1,14 +1,13 @@
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import type { JSX } from "@solidjs/web"
+import { Portal, type JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
 import { fit, type Fit } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
 import type { Item, Step } from "./items"
-import { askOf } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
-import { AskButtons } from "./ask"
+import { liveThoughtLine } from "@tock/protocol"
 import { fileKind } from "./file-kind"
 import { MentionChip } from "./mention"
 import { elapsed } from "../lib/time"
@@ -38,6 +37,8 @@ const inputOf = (step: Tool) => {
   if (typeof source === "string") return { text: source.trim(), command: true }
   return Object.keys(args).length ? { text: JSON.stringify(args, null, 2), command: false } : undefined
 }
+/** What a command step ran, for telling a repeat apart from a different command. */
+const commandOf = (step: Step) => (step.kind === "tool" ? String(step.call.arguments.command ?? step.call.arguments.code ?? step.call.name) : "")
 const needs = (work: Work) => asking(work.steps.at(-1))
 const failed = (work: Work) => !work.active && work.steps.length > 0 && statusOf(work.steps.at(-1)!) === "failed"
 const took = (work: Work, at: number) => elapsed((work.active ? at : (work.endedAt ?? at)) - (work.startedAt ?? at))
@@ -91,7 +92,9 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
   const [open, setOpen] = createSignal(false)
   const status = () => statusOf(props.step)
   const thinkingLive = () => props.step.kind === "thinking" && props.live && status() === "running"
-  const shown = () => open() || thinkingLive()
+  const shown = () => open()
+  /** While it thinks, the row shows its latest sentence beside the verb, one line, never growing (Keyur's board, "Thinking streams a line"). */
+  const gist = () => (thinkingLive() && props.step.kind === "thinking" ? liveThoughtLine(props.step.text) : "")
   const running = () => props.live && status() === "running"
   /** The step's sentence and detail from its own call and result (presentStep in @tock/protocol, t3code's approach). */
   const presented = createMemo(() => (props.step.kind === "tool" ? presentStep(props.step.call, props.step.result, status()) : undefined))
@@ -129,13 +132,17 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
         aria-expanded={body() ? (open() ? "true" : "false") : undefined}
         onClick={(e) => {
           if (!body()) return
-          e.currentTarget.dispatchEvent(new Event("tds-instant", { bubbles: true }))
+          const line = e.currentTarget
+          line.dispatchEvent(new Event("tds-instant", { bubbles: true }))
           setOpen((on) => !on)
+          // An opened row is pulled into view inside the pane (Keyur's board): only as far as it takes to show all of it.
+          if (untrack(open)) requestAnimationFrame(() => line.closest(".tds-ws")?.scrollIntoView({ block: "nearest" }))
         }}
       >
         <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>
           <Label label={label()} live={running()} />
         </span>
+        <Show when={gist()}>{(line) => <span class="tds-ws-gist">{line()}</span>}</Show>
         <Show when={presented()?.detail}>{(detail) => <span class="tds-ws-detail"><TextMorph value={detail()} mode="calm" /></span>}</Show>
         <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
         <Mark status={status()} />
@@ -145,9 +152,6 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
           </span>
         </Show>
       </button>
-      <Show when={status() === "needs" && props.step.kind === "tool" ? props.step.call : undefined}>
-        {(call) => <AskButtons sessionId={props.sessionId} ask={askOf(call())} />}
-      </Show>
       <Show when={shown() && body()}>
         <Switch>
           <Match when={thought()}>
@@ -180,7 +184,15 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
 /** Consecutive tool calls fold into one sentence ("Read AGENTS.md, wrote notes.md and ran code"); open it to see each call. */
 function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.Element }) {
   const [open, setOpen] = createSignal(false)
-  const label = createMemo(() => summarize(props.steps.flatMap((step) => (step.kind === "tool" ? [step.call] : []))))
+  const label = createMemo(() => {
+    const first = props.steps[0]
+    // The same command again counts up instead of adding a row (Keyur's board, "The same command counts up").
+    if (first && labelOf(first).kind === "run" && props.steps.every((step) => commandOf(step) === commandOf(first))) {
+      const base = labelOf(first)
+      return `${base.verb}${base.object ? ` ${base.object}` : ""} ×${props.steps.length}`
+    }
+    return summarize(props.steps.flatMap((step) => (step.kind === "tool" ? [step.call] : [])))
+  })
   const running = () => props.live && props.steps.some((step) => statusOf(step) === "running")
   const live = () => {
     const step = props.steps.findLast((s) => statusOf(s) === "running")
@@ -193,7 +205,7 @@ function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.
     return running() || first === null || last === null ? "" : spent(last - first)
   }
   return (
-    <div class="tds-ws" data-key={`g:${props.steps[0]?.key}`} data-kind="group" data-status={running() ? "running" : status()} data-open={open() ? "" : undefined}>
+    <div class="tds-ws" data-key={`g:${props.steps[0]?.key}`} data-fold="" data-kind="group" data-status={running() ? "running" : status()} data-open={open() ? "" : undefined}>
       <button type="button" class="tds-ws-line" data-time={clock(props.steps[0]?.startedAt ?? null)} aria-expanded={open() ? "true" : "false"} onClick={(e) => (e.currentTarget.dispatchEvent(new Event("tds-instant", { bubbles: true })), setOpen((on) => !on))}>
         <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}><TextMorph value={running() ? live() : label()} mode="morph" /></span>
         <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
@@ -226,28 +238,28 @@ export function Trail(props: { work: Work; sessionId: string }) {
   )
   // Floating (Keyur): the pane opens when you ask for it and floats over the turn instead of pushing the reply down.
   // It also opens by itself when a step needs your answer, so a question is never hidden behind the line.
-  const open = () => chosen() ?? needs(props.work)
+  const open = () => chosen() ?? false
   void watched
   // The sheet floats over the chat (Keyur's reference): the chat column's width, from under the header to just above the
   // composer, fixed while the chat scrolls under it. Placed from the column's box when it opens and on resize.
-  const [frame, setFrame] = createSignal({ top: 0, left: 0, width: 0, max: 0, up: true })
+  const [frame, setFrame] = createSignal<Frame>({ top: 0, left: 0, width: 0, max: 0, up: true })
   let host!: HTMLDivElement
   const place = () => {
-    // It never covers its own activity line (that line closes it): the sheet takes the larger side of the line, between
-    // the header and the composer.
+    // Option A of Keyur's pane board: the pane grows out of its "Worked for" line, upward when there is more room above
+    // (its bottom stays on the line), else downward (its top stays on the line). The chat column's width, capped by the
+    // header above and the composer below.
     const column = (host.closest(".tds-column") ?? host).getBoundingClientRect()
     const line = (host.querySelector(".tds-act") ?? host).getBoundingClientRect()
     const gap = tokens.size["pane-gap"]
     const roof = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? 0) + gap
     const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - gap
-    const above = line.top - gap - roof
-    const below = floor - (line.bottom + gap)
-    const top = above >= below ? roof : line.bottom + gap
-    const room = above >= below ? above : below
-    setFrame({ top, left: column.left, width: column.width, max: Math.max(tokens.size["pane-row"] * 4, room), up: above >= below })
+    const up = line.bottom - roof >= floor - line.top
+    const room = up ? line.bottom - roof : floor - line.top
+    setFrame({ top: up ? line.bottom : line.top, left: column.left, width: column.width, max: Math.max(tokens.size["pane-row"] * 4, room), up })
   }
   addEventListener("resize", () => untrack(open) && place())
-  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && setChosen(false)
+  let pane: HTMLElement | undefined
+  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && !pane?.contains(e.target as Node) && setChosen(false)
   const escape = (e: KeyboardEvent) => e.key === "Escape" && untrack(open) && (e.stopPropagation(), setChosen(false))
   createEffect(open, (on) => {
     if (!on) return
@@ -260,12 +272,15 @@ export function Trail(props: { work: Work; sessionId: string }) {
   const state = () => (needs(props.work) ? "needs" : props.work.active ? "live" : failed(props.work) ? "failed" : "done")
   const headline = () => {
     const step = props.work.steps.at(-1)
-    if (step?.kind === "tool" && needs(props.work)) return askOf(step.call).question || labelOf(step).live
+    if (step?.kind === "tool" && needs(props.work)) return "Needs you"
     return undefined
   }
   const rows = new Map<string, Row>()
+  // A run keeps its first step's key whether it shows one step or a folded group, so a read joining the read before it
+  // turns that row into "Read 2 files" in place (Keyur's board, "Reads fold into one line") instead of replacing it.
   const row = (kind: Row["kind"], key: string) => {
-    const known = rows.get(key) ?? { kind, key }
+    const old = rows.get(key)
+    const known = old && old.kind === kind ? old : { kind, key }
     rows.set(key, known)
     return known
   }
@@ -275,14 +290,24 @@ export function Trail(props: { work: Work; sessionId: string }) {
     let run: Step[] = []
     const flush = () => {
       if (run.length > 1) {
-        const key = `g:${run[0]!.key}`
+        const key = run[0]!.key
         groups.set(key, run)
         order.push(row("group", key))
       } else for (const step of run) order.push(row("step", step.key))
       run = []
     }
     for (const step of props.work.steps) {
-      if (step.kind === "tool" && !asking(step) && !watched()) {
+      // Same-kind reads, searches and fetches fold into one counting row; a command only folds with the very same
+      // command run again ("Ran pnpm test ×3"), so different commands always stay their own rows.
+      const kind = step.kind === "tool" && !asking(step) ? labelOf(step).kind : undefined
+      const head = run[0]
+      const joins = (a: Step, b: Step) => labelOf(a).kind === labelOf(b).kind && (labelOf(b).kind !== "run" || commandOf(a) === commandOf(b))
+      if (kind && (!head || joins(head, step))) {
+        run.push(step)
+        continue
+      }
+      if (kind) {
+        flush()
         run.push(step)
         continue
       }
@@ -323,14 +348,19 @@ export function Trail(props: { work: Work; sessionId: string }) {
         </button>
       </div>
       <Show when={open() && props.work.steps.length > 0}>
-        <PaneBody frame={frame()} onClose={() => setChosen(false)}>
+        <PaneBody
+          frame={frame()}
+          ref={(el) => (pane = el)}
+          onClose={() => setChosen(false)}
+          title={<>{props.work.active ? "Working for " : state() === "failed" ? "Failed after " : "Worked for "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}
+          summary={summarize(props.work.steps.flatMap((step) => (step.kind === "tool" ? [step.call] : [])))}
+          live={props.work.active}
+        >
         <div class="tds-ws-list" ref={() => requestAnimationFrame(() => setArrive(true))} data-arrive={arrive() ? "" : undefined}>
           <For each={grouped().order} keyed={(item) => item.key}>
-            {(item) => {
-              const current = untrack(item)
-              if (current.kind === "step") return stepRow(current.key)
-              return (
-                <Show when={grouped().groups.get(current.key)}>
+            {(item) => (
+              <div class="tds-wrow">
+                <Show when={item().kind === "group" ? grouped().groups.get(item().key) : undefined} fallback={stepRow(item().key)}>
                   {(members) => (
                     <GroupRow steps={members()} live={props.work.active}>
                       <For each={members()} keyed={(step) => step.key}>
@@ -339,8 +369,8 @@ export function Trail(props: { work: Work; sessionId: string }) {
                     </GroupRow>
                   )}
                 </Show>
-              )
-            }}
+              </div>
+            )}
           </For>
         </div>
         </PaneBody>
@@ -355,13 +385,22 @@ export function Trail(props: { work: Work; sessionId: string }) {
  * edge fades painted over it (data-edge-overlay, never a mask on the scroller). It keeps the newest step in view only
  * while you are at its end: a wheel, touch or press inside it hands it to you until you scroll back to the end.
  */
-function PaneBody(props: { children: JSX.Element; frame: { top: number; left: number; width: number; max: number; up: boolean }; onClose: () => void }) {
+type Frame = { top: number; left: number; width: number; max: number; up: boolean }
+
+/**
+ * The floating pane (Option A of Keyur's board), portaled over the chat so nothing in the transcript can paint over it.
+ * It has no height of its own: its body follows its rows every frame (fit), up to the room the line leaves, and past that
+ * scrolls inside with soft edges. The header names the run and gains a hairline once you scroll. While the run is live
+ * it stays pinned to the newest step; scroll up and it leaves you there, with a Latest pill to come back.
+ */
+function PaneBody(props: { children: JSX.Element; frame: Frame; ref: (el: HTMLElement) => void; onClose: () => void; title: JSX.Element; summary: string; live: boolean }) {
   let body!: HTMLDivElement
   let list!: HTMLDivElement
-  let stick = true
   let sized: Fit | undefined
+  const [stuck, setStuck] = createSignal(true)
+  const [scrolled, setScrolled] = createSignal(false)
   const follow = new ResizeObserver(() => {
-    if (stick && body.hasAttribute("data-capped")) body.scrollTop = body.scrollHeight
+    if (untrack(stuck) && body.hasAttribute("data-capped")) body.scrollTop = body.scrollHeight
   })
   /** A row opened or closed by a press lands in the same frame (the instant rule), even when the press came from script or a key. */
   const instant = () => sized?.instant()
@@ -371,26 +410,46 @@ function PaneBody(props: { children: JSX.Element; frame: { top: number; left: nu
     body.addEventListener("tds-instant", instant)
   })
   onCleanup(() => (sized?.stop(), follow.disconnect()))
-  const release = () => void (stick = false)
+  const release = () => setStuck(false)
+  const latest = () => {
+    setStuck(true)
+    body.scrollTop = body.scrollHeight
+  }
+  const place = () =>
+    props.frame.up
+      ? { bottom: `${innerHeight - props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }
+      : { top: `${props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }
   return (
-    <div class="tds-pane-view tds-over" role="dialog" aria-label="Work log" style={props.frame.up ? { bottom: `${innerHeight - props.frame.top - props.frame.max}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` } : { top: `${props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }}>
-      <button type="button" class="tds-ib tds-pane-close" aria-label="Close the work log" onClick={() => props.onClose()}>
-        <Icon name="x" size="menu" />
-      </button>
-      <div
-        ref={body}
-        class="tds-pane-body"
-        data-edge-fade="y"
-        onWheel={(e) => e.deltaY < 0 && release()}
-        onTouchStart={release}
-        onPointerDown={release}
-        onScroll={() => {
-          if (body.scrollHeight - body.scrollTop - body.clientHeight <= tokens.size["pane-stick"]) stick = true
-        }}
-      >
-        <div ref={list} class="tds-pane-list">{props.children}</div>
+    <Portal>
+      <div ref={props.ref} class="tds-pane-view tds-over" role="dialog" aria-label="Work log" data-up={props.frame.up ? "" : undefined} data-scrolled={scrolled() ? "" : undefined} style={place()}>
+        <div class="tds-pane-head">
+          <span class="tds-pane-title">{props.title}</span>
+          <span class="tds-pane-summary">{props.summary}</span>
+          <button type="button" class="tds-ib tds-pane-close" aria-label="Close the work log" onClick={() => props.onClose()}>
+            <Icon name="x" size="menu" />
+          </button>
+        </div>
+        <div
+          ref={body}
+          class="tds-pane-body"
+          data-edge-fade="y"
+          onWheel={(e) => e.deltaY < 0 && release()}
+          onTouchStart={release}
+          onScroll={() => {
+            setScrolled(body.scrollTop > 0)
+            if (body.scrollHeight - body.scrollTop - body.clientHeight <= tokens.size["pane-stick"]) setStuck(true)
+          }}
+        >
+          <div ref={list} class="tds-pane-list">{props.children}</div>
+        </div>
+        <Show when={props.live && !stuck()}>
+          <button type="button" class="tds-pane-latest tds-glass" onClick={latest}>
+            Latest
+            <Icon name="arrow-down" size="chip" />
+          </button>
+        </Show>
       </div>
-    </div>
+    </Portal>
   )
 }
 

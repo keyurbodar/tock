@@ -80,7 +80,7 @@
 
 @layer components {
   .tds-transcript {
-    position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; /* lint-tokens-ignore: the chat fades through .tds-fade, an overlay, so scrolling never repaints under a mask */
+    position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; isolation: isolate; /* lint-tokens-ignore: the chat fades through .tds-fade, an overlay, so scrolling never repaints under a mask */
   }
 
   .tds-bubble[data-side="me"] { position: relative }

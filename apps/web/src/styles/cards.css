@@ -8,7 +8,8 @@
   .tds-ask-dots i { width: var(--tds-size-ask-step-dot); height: var(--tds-size-ask-step-dot); border-radius: var(--tds-radius-pill); background: var(--tds-wash-mono) }
   .tds-ask-dots i[data-on] { background: var(--tds-accent-rose) }
   .tds-ask-opts { display: flex; flex-direction: column; gap: var(--tds-space-8); margin-top: var(--tds-space-14) }
-  .tds-ask .tds-ask-opt { justify-content: flex-start; gap: var(--tds-space-10); width: 100%; height: var(--tds-size-ask-option); padding-inline: var(--tds-space-10) var(--tds-space-14) }
+  /* A long option wraps inside its own key, left-aligned beside its number, instead of spilling out of a fixed height. */
+  .tds-ask .tds-ask-opt { justify-content: flex-start; gap: var(--tds-space-10); width: 100%; height: auto; min-height: var(--tds-size-ask-option); padding: var(--tds-space-8) var(--tds-space-14) var(--tds-space-8) var(--tds-space-10); text-align: left; white-space: normal }
   .tds-ask-opt[data-on] { box-shadow: inset 0 0 0 1.5px var(--tds-accent-rose), var(--tds-key-shadow) }
   .tds-ask-num {
     display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tds-size-key); height: var(--tds-size-key);
