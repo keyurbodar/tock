@@ -1,72 +1,44 @@
 import { createFold } from "./fold"
-import { createEffect, createMemo, For, Match, onCleanup, Switch, untrack } from "solid-js"
+import { createEffect, createMemo, For, getOwner, Match, onCleanup, Switch, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from "marked"
 import { parseMentions, type MentionKind } from "@tock/protocol"
 import { tokens } from "@tock/tokens"
 import { Icon } from "@tock/ui/icon"
-import { animate } from "@tock/ui/motion"
+import { fit } from "@tock/ui/motion"
 import { Mention, skillList, skillsLoaded } from "./mention"
 import { CodeBlock } from "./code"
 import { Attachments, type SentFile } from "./files"
 import { ExternalLink, isAddressLabel, shortUrl, webHost } from "./link"
 import { createReveal } from "./stream"
+import { blockTree, createLive, cut, decode, inlineTree, mend, type Atoms } from "./live"
 
-/** Hands out word numbers in reading order, so each streamed word keeps its own fade across re-renders. */
-interface Words {
-  next(): number
-  delay(i: number): string | undefined
-  hidden(i: number): boolean
-  /** A word laid out but not yet shown; the reveal flips it in place when its turn comes, so a reveal step never re-renders. */
-  wait(el: HTMLElement, i: number): void
-  /** Every span given a reveal class, so the end of the reveal can leave each one plain text. */
-  track(el: HTMLElement): void
-}
-
-/** A word whose fade has finished is plain text again. */
-const settle = (el: HTMLElement) => {
-  const plain = () => el.removeAttribute("class")
-  el.addEventListener("animationend", plain, { once: true })
-  el.addEventListener("animationcancel", plain, { once: true })
-}
-
-function words(text: string, clock: Words | undefined): JSX.Element {
-  if (!clock) return text
-  return text.split(/(\s+)/).map((part) => {
-    if (part === "" || /^\s+$/.test(part)) return part
-    const i = clock.next()
-    if (clock.hidden(i)) return <span ref={(el) => (clock.wait(el, i), clock.track(el))} class="tds-word-wait">{part}</span>
-    const delay = clock.delay(i)
-    return delay ? <span ref={(el) => (settle(el), clock.track(el))} class="tds-word" style={{ "animation-delay": delay }}>{part}</span> : part
-  })
-}
-
-function inline(tokens: readonly Token[] | undefined, clock?: Words): JSX.Element[] {
+function inline(tokens: readonly Token[] | undefined): JSX.Element[] {
   return (tokens ?? []).map((token): JSX.Element => {
     switch (token.type) {
       case "strong":
-        return <strong>{inline(token.tokens, clock)}</strong>
+        return <strong>{inline(token.tokens)}</strong>
       case "em":
-        return <em>{inline(token.tokens, clock)}</em>
+        return <em>{inline(token.tokens)}</em>
       case "del":
-        return <del>{inline(token.tokens, clock)}</del>
+        return <del>{inline(token.tokens)}</del>
       case "codespan":
         return <Mention kind="code" value={decode(token.text)} />
       case "mention": {
         const { kind, value } = token as unknown as { kind: MentionKind; value: string }
-        if (kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === value)) return words(token.raw, clock)
+        if (kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === value)) return token.raw
         return <Mention kind={kind} value={value} />
       }
       case "br":
         return <br />
       case "link":
-        return <Reference href={token.href} text={token.text} raw={token.raw}>{inline(token.tokens, clock)}</Reference>
+        return <Reference href={token.href} text={token.text} raw={token.raw}>{inline(token.tokens)}</Reference>
       case "text":
-        return "tokens" in token && token.tokens ? inline(token.tokens, clock) : words(decode(token.text), clock)
+        return "tokens" in token && token.tokens ? inline(token.tokens) : decode(token.text)
       case "html":
-        return words(decode(token.text.replace(/<[^>]*>/g, "")), clock)
+        return decode(token.text.replace(/<[^>]*>/g, ""))
       default:
-        return "text" in token ? words(decode(String(token.text)), clock) : token.raw
+        return "text" in token ? decode(String(token.text)) : token.raw
     }
   })
 }
@@ -90,8 +62,6 @@ export function Reference(props: { href: string; text: string; raw: string; chil
   return <ExternalLink href={props.href} host={host} chip={chip} text={chip ? shortUrl(props.href) : label}>{props.children}</ExternalLink>
 }
 
-const entities: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" }
-const decode = (text: string) => text.replace(/&(amp|lt|gt|quot|#39);/g, (match) => entities[match] ?? match)
 
 /** As T3Code isClosedCodeFence: a block is done only when its closing fence has arrived, not when the stream pauses. */
 export function isClosedFence(raw: string, code: string): boolean {
@@ -126,28 +96,28 @@ function filesOnly(token: Token): SentFile[] | null {
 }
 
 /** Block content inside a bubble, as T3Code ChatMarkdown: nested lists, quotes, tables, rules and task items keep their structure. */
-function blocks(list: readonly Token[], clock?: Words): JSX.Element[] {
+function blocks(list: readonly Token[]): JSX.Element[] {
   return list.map((token): JSX.Element => {
     switch (token.type) {
       case "space":
         return null
       case "paragraph":
-        return <p>{inline(token.tokens, clock)}</p>
+        return <p>{inline(token.tokens)}</p>
       case "heading":
-        return <p class="tds-md-heading">{inline(token.tokens, clock)}</p>
+        return <p class="tds-md-heading">{inline(token.tokens)}</p>
       case "text":
-        return "tokens" in token && token.tokens ? inline(token.tokens, clock) : words(decode(token.text), clock)
+        return "tokens" in token && token.tokens ? inline(token.tokens) : decode(token.text)
       case "code":
         return <CodeCard token={token as Tokens.Code} />
       case "blockquote":
-        return <blockquote class="tds-quote">{blocks(token.tokens ?? [], clock)}</blockquote>
+        return <blockquote class="tds-quote">{blocks(token.tokens ?? [])}</blockquote>
       case "hr":
         return <hr class="tds-rule" />
       case "list": {
         const items = (token as Tokens.List).items.map((item) => (
           <li data-task={item.task ? "" : undefined}>
             {item.task ? <span class="tds-task" data-checked={item.checked ? "" : undefined} role="img" aria-label={item.checked ? "Done" : "To do"}>{item.checked ? <Icon name="check" size="chip" /> : null}</span> : null}
-            {blocks(item.tokens.filter((part) => part.type !== "checkbox"), clock)}
+            {blocks(item.tokens.filter((part) => part.type !== "checkbox"))}
           </li>
         ))
         const start = (token as Tokens.List).start
@@ -159,49 +129,70 @@ function blocks(list: readonly Token[], clock?: Words): JSX.Element[] {
           <div class="tds-table" data-edge-fade="x">
             <table>
               <thead>
-                <tr>{table.header.map((cell, i) => <th data-align={table.align[i] ?? undefined}>{inline(cell.tokens, clock)}</th>)}</tr>
+                <tr>{table.header.map((cell, i) => <th data-align={table.align[i] ?? undefined}>{inline(cell.tokens)}</th>)}</tr>
               </thead>
               <tbody>
-                {table.rows.map((row) => <tr>{row.map((cell, i) => <td data-align={table.align[i] ?? undefined}>{inline(cell.tokens, clock)}</td>)}</tr>)}
+                {table.rows.map((row) => <tr>{row.map((cell, i) => <td data-align={table.align[i] ?? undefined}>{inline(cell.tokens)}</td>)}</tr>)}
               </tbody>
             </table>
           </div>
         )
       }
       case "html":
-        return words(decode(token.text.replace(/<[^>]*>/g, "")), clock)
+        return decode(token.text.replace(/<[^>]*>/g, ""))
       default:
-        return words(decode(token.raw), clock)
+        return decode(token.raw)
     }
   })
 }
 
-/** The open block of a streaming reply only grows: its tallest height so far is its floor until the stream ends (released with data-open). */
-const raised = new Map<HTMLElement, number>()
-/** Floors are written on the next frame, with that frame's other writes, so the observers after this one still read a clean layout. */
-const raise = () => {
-  for (const [el, height] of raised) if (height > parseFloat(el.style.getPropertyValue("--stream-floor") || "0")) el.style.setProperty("--stream-floor", `${height}px`)
-  raised.clear()
+const atoms: Atoms = {
+  mention: (kind, value, raw) => (kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === value) ? raw : <Mention kind={kind as MentionKind} value={value} />),
+  link: (token, children) => <Reference href={token.href} text={token.text} raw={token.raw}>{children()}</Reference>,
+  code: (token) => <CodeCard token={token} />,
+  inline: (list) => inline(list),
 }
-const floors = new ResizeObserver((entries) => {
-  for (const { target, borderBoxSize } of entries) {
-    const el = target as HTMLElement
-    if (el.dataset.open === undefined) continue
-    if (raised.size === 0) requestAnimationFrame(raise)
-    raised.set(el, borderBoxSize[0]?.blockSize ?? 0)
-  }
-})
+
+/**
+ * The body of a bubble that streamed in front of you: the revealed words only, appended in place (live.tsx), inside a
+ * box whose height glides to each new line (fit) instead of snapping a line at a time.
+ */
+function LiveFlow(props: { token: Token; count: number; inline: boolean }) {
+  let clip!: HTMLDivElement
+  let flow!: HTMLDivElement
+  let live: ReturnType<typeof createLive> | undefined
+  let sized: ReturnType<typeof fit> | undefined
+  /** A bubble that mounts with words already shown (the live reply swapping to its saved copy, a chat switched back to) shows them at rest; only one that starts empty grows and fades in. */
+  const fresh = untrack(() => props.count) <= 0
+  let shown = false
+  const owner = getOwner()
+  createEffect(
+    () => mend(cut(props.token.raw.trim(), props.count)),
+    (text) => {
+      live ??= createLive(flow, owner)
+      sized ??= fit(clip, flow, fresh ? { from: 0 } : {})
+      const list = text ? md.lexer(text).filter((token) => token.type !== "space") : []
+      const first = list[0]
+      const tree = props.inline && list.length === 1 && first && (first.type === "paragraph" || first.type === "heading") ? inlineTree((first as Tokens.Paragraph).tokens, atoms) : blockTree(list, atoms)
+      live.show(tree, fresh || shown)
+      shown = true
+    },
+  )
+  onCleanup(() => (live?.dispose(), sized?.stop()))
+  return (
+    <div ref={clip} class="tds-fit">
+      <div ref={flow} class="tds-flow" />
+    </div>
+  )
+}
 
 /** Blocks speak for the agent only in a reply; inside your own bubble they take no side, so selectors for agent bubbles never match your message's paragraphs. */
-function Block(props: { token: Token; clock?: () => Words | undefined; nested?: boolean; open: boolean; wait: boolean; hold?: (bubble: HTMLElement) => void; address?: string; index: number; live: boolean }) {
+function Block(props: { token: Token; count: number; flow: boolean; nested?: boolean; open: boolean; address?: string; index: number; live: boolean }) {
   const side = () => (props.nested ? undefined : "agent")
-  const { wait, hold, nested } = untrack(() => ({ wait: props.wait, hold: props.hold, nested: props.nested }))
+  const nested = untrack(() => props.nested)
   const fold = nested ? undefined : createFold(() => (props.address ? `${props.address}:${props.index}` : undefined), () => props.live, () => props.token.raw.trim())
-  const bubble = (el: HTMLElement) => {
-    fold?.attach(el)
-    floors.observe(el)
-    if (wait) (el.dataset.wait = ""), hold?.(el)
-  }
+  const bubble = (el: HTMLElement) => fold?.attach(el)
+  const wait = () => (props.flow && props.count <= 0 ? "" : undefined)
   return (
     <Switch fallback={<div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>{props.token.raw.trim()}{fold?.more()}</div>}>
       <Match when={props.token.type === "code"}>
@@ -217,8 +208,8 @@ function Block(props: { token: Token; clock?: () => Words | undefined; nested?: 
         )}
       </Match>
       <Match when={props.token.type === "paragraph" || props.token.type === "heading"}>
-        <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-heading={props.token.type === "heading" ? "" : undefined} data-level={props.token.type === "heading" ? (props.token as Tokens.Heading).depth : undefined}>
-          {inline((props.token as Tokens.Paragraph).tokens, props.clock?.())}
+        <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()} data-heading={props.token.type === "heading" ? "" : undefined} data-level={props.token.type === "heading" ? (props.token as Tokens.Heading).depth : undefined}>
+          {props.flow ? <LiveFlow token={props.token} count={props.count} inline /> : inline((props.token as Tokens.Paragraph).tokens)}
           {fold?.more()}
         </div>
       </Match>
@@ -226,8 +217,8 @@ function Block(props: { token: Token; clock?: () => Words | undefined; nested?: 
         <hr class="tds-rule" />
       </Match>
       <Match when={props.token.type === "list" || props.token.type === "blockquote" || props.token.type === "table" || props.token.type === "html"}>
-        <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>
-          {blocks([props.token], props.clock?.())}
+        <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()}>
+          {props.flow ? <LiveFlow token={props.token} count={props.count} inline={false} /> : blocks([props.token])}
           {fold?.more()}
         </div>
       </Match>
@@ -286,11 +277,16 @@ function lexBlocks(text: string, open: boolean): Token[] {
   })
 }
 
-/** A reply. While it streams, words arrive one at a time and each fades in softly; a reveal step flips waiting words in place, and the open block only grows. */
+/**
+ * A reply. While it streams, the reveal releases words a group at a time and each bubble appends just those words
+ * (live.tsx); earlier blocks and earlier words are never rebuilt. A reply that was already finished when it mounted
+ * renders as plain markdown.
+ */
 export function Markdown(props: { text: string; streaming?: boolean; nested?: boolean; /** The message's ref: every bubble of it carries data-ref, so replies can find, quote and flash it. */ address?: string }) {
   const reveal = createReveal(() => props.text, () => props.streaming ?? false)
+  const flow = untrack(() => (props.streaming ?? false) || reveal.revealing())
   const blocks = createMemo(() => (props.streaming ? lexBlocks(props.text.replace(PARTIAL, "").replace(PARTIAL_ROW, ""), true) : lexBlocks(props.text, false)))
-  /** Word numbers restart for every render pass; blocks render in order, so block i counts after the blocks before it. */
+  /** Block i's words start after the blocks before it, in the reveal's word count. */
   const offsets = createMemo(() => {
     let total = 0
     return blocks().map((token) => {
@@ -299,57 +295,9 @@ export function Markdown(props: { text: string; streaming?: boolean; nested?: bo
       return start
     })
   })
-  /** Laid-out words still waiting for their turn. A reveal step only flips these in place: nothing re-renders, so nothing reflows. */
-  const waiting = new Map<number, HTMLElement>()
-  createEffect(reveal.shown, (count) => {
-    for (const [i, el] of waiting) {
-      if (i >= count) continue
-      waiting.delete(i)
-      settle(el)
-      el.className = "tds-word"
-      const box = el.closest<HTMLElement>("[data-wait]")
-      if (!box) continue
-      delete box.dataset.wait
-      animate(box, [{ opacity: 0 }, { opacity: 1 }], tokens.motion.duration.word)
-    }
-  })
-  /**
-   * Once the reply has stopped streaming and the reveal has reached its last word, every word is plain text and every
-   * held bubble shows, whatever happened to an individual span on the way (a flip it missed while detached, a fade the
-   * browser cancelled): the end state never depends on each word's own events.
-   */
-  const tracked = new Set<HTMLElement>()
-  const held = new Set<HTMLElement>()
-  createEffect(
-    () => !reveal.revealing() && !(props.streaming ?? false),
-    (done) => {
-      if (!done) return
-      const timer = setTimeout(() => {
-        for (const el of tracked) el.removeAttribute("class")
-        for (const bubble of held) delete bubble.dataset.wait
-        tracked.clear()
-        held.clear()
-        waiting.clear()
-      }, tokens.motion.duration.word)
-      return () => clearTimeout(timer)
-    },
-  )
-  onCleanup(() => (waiting.clear(), tracked.clear(), held.clear()))
-  const live = () => untrack(() => reveal.revealing() || (props.streaming ?? false))
-  const clockFor = (index: number): Words | undefined => {
-    if (!live()) return undefined
-    let i = offsets()[index] ?? 0
-    return {
-      next: () => i++,
-      delay: reveal.delay,
-      hidden: (n) => untrack(() => reveal.hidden(n)),
-      wait: (el, n) => void waiting.set(n, el),
-      track: (el) => void tracked.add(el),
-    }
-  }
   return (
     <For each={blocks()} keyed={false}>
-      {(token, index) => <Block token={token()} clock={() => clockFor(index)} nested={props.nested} open={(props.streaming ?? false) && index === blocks().length - 1} wait={live() && untrack(() => reveal.hidden(offsets()[index] ?? 0))} hold={(bubble) => void held.add(bubble)} address={props.address} index={index} live={props.streaming ?? false} />}
+      {(token, index) => <Block token={token()} count={flow ? reveal.shown() - (offsets()[index] ?? 0) : Number.POSITIVE_INFINITY} flow={flow} nested={props.nested} open={(props.streaming ?? false) && index === blocks().length - 1} address={props.address} index={index} live={props.streaming ?? false} />}
     </For>
   )
 }

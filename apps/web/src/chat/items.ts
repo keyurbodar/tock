@@ -211,7 +211,7 @@ export function buildItems(
     message.content.forEach((block, index) => {
       const blockKey = `${key}:${index}`
       if (block.type === "text") {
-        if (block.text.trim() !== "") items.push({ kind: "text", key: blockKey, ref: streaming ? undefined : blockKey, text: block.text, streaming, at: message.timestamp ?? null })
+        if (block.text.trim() !== "") items.push({ kind: "text", key: message.timestamp ? `text:${message.timestamp}:${index}` : blockKey, ref: streaming ? undefined : blockKey, text: block.text, streaming, at: message.timestamp ?? null })
         return
       }
       if (block.type === "thinking") {

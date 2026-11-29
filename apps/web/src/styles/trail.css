@@ -17,7 +17,26 @@
   .tds-act-button[aria-expanded="true"] .tds-act-caret { rotate: none }
   @media (hover: hover) and (pointer: fine) { .tds-act-button:hover :is(.tds-act-text:not([data-shimmer]), .tds-act-caret) { color: var(--tds-text-tx) } }
 
-  .tds-ws-list { display: flex; flex-direction: column }
+  /* The work-log pane (CDS work-group panel): open, the activity line becomes the head of a raised card that floats in
+     the turn's own flow, so it is anchored to its turn and pushes the reply down instead of covering it. Closed, the
+     line is text only (no fill, no mark). The same placement holds on narrow and mobile layouts: the card spans the
+     column, and past size.pane-max it scrolls inside itself, so it never takes the screen from the reply. */
+  .tds-trail[data-open] {
+    align-self: stretch; padding: 0 var(--tds-space-6) var(--tds-space-6); border-radius: var(--tds-radius-card);
+    background-color: var(--tds-surface-card);
+  }
+  .tds-trail[data-open] > .tds-act { padding-left: var(--tds-space-6) }
+  .tds-pane-view { position: relative }
+  .tds-pane-view::before, .tds-pane-view::after {
+    content: ""; position: absolute; inset-inline: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(var(--fade-dir, to bottom), var(--tds-surface-card), transparent);
+  }
+  .tds-pane-view::before { top: 0; height: min(var(--edge-t, 0px), var(--tds-size-edge-fade)) }
+  .tds-pane-view::after { bottom: 0; height: min(var(--edge-b, 0px), var(--tds-size-edge-fade)); --fade-dir: to top }
+  .tds-pane-body[data-edge-fade] { max-height: var(--tds-size-pane-max); overflow-y: hidden; overscroll-behavior: contain }
+  .tds-pane-body[data-edge-fade][data-capped] { overflow-y: auto }
+  .tds-pane-list { display: flow-root }
+  .tds-ws-list { display: flex; flex-direction: column; padding: 0 var(--tds-space-6) }
   .tds-ws-list[data-arrive] > .tds-ws { @starting-style { opacity: 0; translate: 0 var(--tds-space-4) } transition: opacity var(--tds-dur-layout) var(--tds-ease-out), translate var(--tds-dur-layout) var(--tds-ease-out) }
   .tds-ws { display: flex; flex-direction: column; min-width: 0 }
   .tds-ws-line {

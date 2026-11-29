@@ -289,7 +289,7 @@
 }
 
 @layer components {
-  .tds-word { animation: tds-word var(--tds-dur-word) var(--tds-ease-out) both }
+  .tds-word { animation: tds-word var(--tds-dur-word) var(--tds-ease-word) both }
   @media (prefers-reduced-motion: reduce) { .tds-word { animation-name: tds-word-fade }  }
 }
 

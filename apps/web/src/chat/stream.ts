@@ -3,7 +3,6 @@ import { tokens } from "@tock/tokens"
 
 interface Progress {
   count: number
-  readonly times: number[]
 }
 
 /** Live replies change their key when the run commits them, so progress is remembered by the text's opening, for at most limit.stream-kept replies. */
@@ -19,8 +18,8 @@ function remember(key: string, progress: Progress) {
 const keyOf = (text: string) => text.slice(0, tokens.limit["stream-key"])
 
 /**
- * Streamed text, revealed in word groups. Every word that has arrived already takes its final space; the reveal only
- * fades words in (opacity only), so the text block's height is final the moment text lands.
+ * Streamed text, revealed in word groups. Only revealed words are laid out (live.tsx appends each group as one span that
+ * fades in, opacity only), and the bubble's height glides to each new line (fit), so arriving text never jumps a line.
  * Words land a group at a time (motion.stream.group, the ClaudeDevs "Now" cadence): a few words every beat, the newest
  * group dimmed and settling, never a typewriter and never a whole chunk. The pace adapts to the backlog and the
  * remainder drains fast once the stream ends. When the backlog passes stream-burst words (a long reply arriving in
@@ -30,7 +29,7 @@ const keyOf = (text: string) => text.slice(0, tokens.limit["stream-key"])
 export function createReveal(text: () => string, live: () => boolean) {
   const initial = untrack(text)
   const saved = remembered.get(keyOf(initial))
-  const progress: Progress = saved ?? { count: untrack(live) ? 0 : Number.POSITIVE_INFINITY, times: [] }
+  const progress: Progress = saved ?? { count: untrack(live) ? 0 : Number.POSITIVE_INFINITY }
   const [count, setCount] = createSignal(progress.count)
   // Word ends, recomputed only when the text changes (not on every reveal step).
   const ends = createMemo(() => Array.from(text().matchAll(/\S+/g), (match) => match.index + match[0].length))
@@ -74,8 +73,6 @@ export function createReveal(text: () => string, live: () => boolean) {
       }
     }
     if (take > 0) {
-      const at = performance.now()
-      for (let i = Math.max(shown, shown + take - tokens.limit["stream-tail"] * 2); i < shown + take; i++) progress.times[i] = at
       progress.count = shown + take
       remember(keyOf(text()), progress)
       setCount(progress.count)
@@ -94,17 +91,8 @@ export function createReveal(text: () => string, live: () => boolean) {
   })
 
   return {
-    /** Word i is laid out from the moment it arrives but stays invisible until the reveal reaches it, so layout never changes as words appear. */
-    hidden: (i: number) => i >= count(),
-    /** How many words are revealed so far. */
+    /** How many words are revealed so far (Infinity once a finished reply mounts). */
     shown: count,
-    /** How far into its fade word i is, as a negative delay, so re-rendering never restarts a word. */
-    delay: (i: number) => {
-      const at = progress.times[i]
-      if (at === undefined) return undefined
-      const age = performance.now() - at
-      return age < tokens.motion.duration.word ? `${-Math.round(age)}ms` : undefined
-    },
     revealing: () => count() !== Number.POSITIVE_INFINITY && Math.min(count(), ends().length) < ends().length,
   }
 }

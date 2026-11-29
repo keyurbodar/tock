@@ -50,6 +50,17 @@ Use it for an element appearing or leaving in place.
 ## Spring
 `spring(el, frames, "snappy" | "soft" | "text" | "press" | "glide")` runs a token spring as a `linear()` easing on the compositor. `springEasing(name)` returns `{ easing, duration }` for your own `animate` call. Use springs for movement and scale; use `curve.out` with a duration for colour and opacity.
 
+## Fit: a box that glides to its content's height
+Use it when something grows or shrinks because content arrived, not because someone pressed: the streaming bubble (each new line) and the work-log pane (steps arriving, finishing). Like a dynamic island, the frame follows its content.
+```ts
+const sized = fit(clip, content, { max: () => tokens.size["pane-max"], from: 0 })   // clip takes the height, content is measured
+sized.instant()                                                                        // before a press changes the content: lands in the same frame
+```
+- A ResizeObserver on `content` gives the target (after layout, so it never forces one). One shared rAF loop moves every live box toward its target with an exponential approach (`motion.fit.tau`, 65ms, from the ClaudeDevs "Now" glide: ~40% of a line in the first 33ms, settled in ~200ms). It only writes, and a new target mid-flight continues from where the box is.
+- Every step dispatches a bubbling `tds-fit` event with the change in px. The transcript moves its scrollTop by exactly that much while you follow the end, so the newest line keeps a steady distance above the composer and nothing below the box jumps.
+- `max` caps the height; past it, `clip` scrolls (give it `overflow-y: auto` and an edge-fade overlay).
+- A press or shortcut (`instant()`, or `inputInitiated()`), reduced motion and a live resize land at once: the instant rule.
+
 ## Drive: one progress, interruptible
 Use it when one expand/collapse moves several things at once (a sheet, its content, the backdrop) or when a gesture can hand off to a spring. `drive(el, { preset: "expressive" })` plays a 0..1 `--p` (a registered `<number>` property) on the element from a real spring that keeps its velocity. Each leg is solved in closed form and runs as one WAAPI animation whose `linear()` easing is the spring, so no script runs per frame. `tracks: [{ el, at: (p) => keyframe }]` move other elements on the same curve; keep `at` linear in p and stick to transform, opacity and filter so they run on the compositor. `backdrop: "holder"` fades the shared scrim as a track. `to(1, "pop-open")` opens, `to(0, "pop-close")` closes, and calling `to` mid-flight turns around without a jump. During a drag, call `set(p)`; on release, call `to(open ? 1 : 0, preset, velocity)`. Key the CSS off `--p`: `scale: calc(.96 + var(--p) * .04); filter: blur(calc((1 - var(--p)) * var(--tds-blur-enter)))`. Presets come from `motion.spring.{expressive,pop-open,pop-close,highlight,…}` (expandable-bottom-tabs values; see renders/TOCK-3/motion-research.md).
 

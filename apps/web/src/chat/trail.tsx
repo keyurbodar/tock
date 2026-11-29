@@ -1,8 +1,10 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
+import { fit, type Fit } from "@tock/ui/motion"
+import { tokens } from "@tock/tokens"
 import type { Item, Step } from "./items"
 import { askOf } from "./items"
 import { stepLabel, summarize, type StepLabel } from "./steps"
@@ -50,11 +52,12 @@ export function Typing() {
   )
 }
 
-function Label(props: { label: StepLabel }) {
+/** One label that morphs (torph) from what the step is doing ("Searching memory for rain") to what it did ("Searched memory for"), its object following once it is done. */
+function Label(props: { label: StepLabel; live?: boolean }) {
   return (
     <>
-      <span class="tds-step-verb">{props.label.verb}</span>
-      <Show when={props.label.object}>
+      <span class="tds-step-verb"><TextMorph value={props.live ? props.label.live : props.label.verb} mode="morph" /></span>
+      <Show when={!props.live && props.label.object}>
         {(object) => (
           <Show when={FILE.test(object())} fallback={<span class="tds-step-object"> {object()}</span>}>
             {" "}
@@ -119,14 +122,16 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
         data-tip-side="left"
         aria-disabled={body() ? undefined : "true"}
         aria-expanded={body() ? (open() ? "true" : "false") : undefined}
-        onClick={() => body() && setOpen((on) => !on)}
+        onClick={(e) => {
+          if (!body()) return
+          e.currentTarget.dispatchEvent(new Event("tds-instant", { bubbles: true }))
+          setOpen((on) => !on)
+        }}
       >
         <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>
-          <Show when={!running()} fallback={label().live}>
-            <Label label={label()} />
-          </Show>
+          <Label label={label()} live={running()} />
         </span>
-        <Show when={time()}>{(text) => <span class="tds-ws-dur num">{text()}</span>}</Show>
+        <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
         <Mark status={status()} />
         <Show when={body()}>
           <span class="tds-ws-caret">
@@ -187,9 +192,9 @@ function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.
   }
   return (
     <div class="tds-ws" data-key={`g:${props.steps[0]?.key}`} data-kind="group" data-status={running() ? "running" : status()} data-open={open() ? "" : undefined}>
-      <button type="button" class="tds-ws-line" data-tip={clock(props.steps[0]?.startedAt ?? null)} data-tip-side="left" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen((on) => !on)}>
-        <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>{running() ? live() : label()}</span>
-        <Show when={time()}>{(text) => <span class="tds-ws-dur num">{text()}</span>}</Show>
+      <button type="button" class="tds-ws-line" data-tip={clock(props.steps[0]?.startedAt ?? null)} data-tip-side="left" aria-expanded={open() ? "true" : "false"} onClick={(e) => (e.currentTarget.dispatchEvent(new Event("tds-instant", { bubbles: true })), setOpen((on) => !on))}>
+        <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}><TextMorph value={running() ? live() : label()} mode="morph" /></span>
+        <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
         <Mark status={running() ? "running" : status()} />
         <span class="tds-ws-caret">
           <Icon name="caret-down" size="chip" />
@@ -260,7 +265,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
     <Show when={byKey().get(key)}>{(step) => <StepRow step={step()} nested={nested} sessionId={props.sessionId} live={props.work.active && key === last()} />}</Show>
   )
   return (
-    <div class="tds-trail" data-state={state()}>
+    <div class="tds-trail" data-state={state()} data-open={open() && props.work.steps.length > 0 ? "" : undefined}>
       <div class="tds-act" data-state={state()}>
         <button
           type="button"
@@ -284,6 +289,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
         </button>
       </div>
       <Show when={open() && props.work.steps.length > 0}>
+        <PaneBody>
         <div class="tds-ws-list" ref={() => requestAnimationFrame(() => setArrive(true))} data-arrive={arrive() ? "" : undefined}>
           <For each={grouped().order} keyed={(item) => item.key}>
             {(item) => {
@@ -303,7 +309,51 @@ export function Trail(props: { work: Work; sessionId: string }) {
             }}
           </For>
         </div>
+        </PaneBody>
       </Show>
+    </div>
+  )
+}
+
+/**
+ * The pane's body. Its frame fits its rows (fit: steps arriving, finishing or opening grow and shrink it as a short glide,
+ * and whatever a press opened lands in the same frame), up to size.pane-max; past that it scrolls inside itself with its
+ * edge fades painted over it (data-edge-overlay, never a mask on the scroller). It keeps the newest step in view only
+ * while you are at its end: a wheel, touch or press inside it hands it to you until you scroll back to the end.
+ */
+function PaneBody(props: { children: JSX.Element }) {
+  let body!: HTMLDivElement
+  let list!: HTMLDivElement
+  let stick = true
+  let sized: Fit | undefined
+  const follow = new ResizeObserver(() => {
+    if (stick && body.hasAttribute("data-capped")) body.scrollTop = body.scrollHeight
+  })
+  /** A row opened or closed by a press lands in the same frame (the instant rule), even when the press came from script or a key. */
+  const instant = () => sized?.instant()
+  onSettled(() => {
+    sized = fit(body, list, { max: () => tokens.size["pane-max"] })
+    follow.observe(list)
+    body.addEventListener("tds-instant", instant)
+  })
+  onCleanup(() => (sized?.stop(), follow.disconnect()))
+  const release = () => void (stick = false)
+  return (
+    <div class="tds-pane-view">
+      <div
+        ref={body}
+        class="tds-pane-body"
+        data-edge-fade="y"
+        data-edge-overlay=""
+        onWheel={(e) => e.deltaY < 0 && release()}
+        onTouchStart={release}
+        onPointerDown={release}
+        onScroll={() => {
+          if (body.scrollHeight - body.scrollTop - body.clientHeight <= tokens.size["pane-stick"]) stick = true
+        }}
+      >
+        <div ref={list} class="tds-pane-list">{props.children}</div>
+      </div>
     </div>
   )
 }

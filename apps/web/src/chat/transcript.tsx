@@ -117,6 +117,17 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const follow = () => {
     if (!glide) glide = requestAnimationFrame(step)
   }
+  /**
+   * A box that glides to its content's height (fit: the streaming bubble, the work-log pane) reports each frame's change;
+   * while you follow the end, the chat moves by exactly that much in the same frame, so the newest line holds a steady
+   * distance above the composer and nothing below it ever jumps.
+   */
+  const onFit = (e: Event) => {
+    if (!following || held) return
+    ours = scroller.scrollTop + (e as CustomEvent<number>).detail
+    scroller.scrollTop = ours
+    baseline = { top: ours, height: baseline.height }
+  }
   onCleanup(() => cancelAnimationFrame(glide))
   /** The reader takes over the moment they wheel, touch, press, drag or select in the chat; following resumes only when they come back to the end themselves. */
   const takeOver = () => {
@@ -159,6 +170,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   onSettled(() => {
     scroller.addEventListener("tds-hold", hold)
+    scroller.addEventListener("tds-fit", onFit)
     // border-box: the column's bottom padding is the composer and follow-up reserve; when it grows (chips arrive, the
     // composer gets taller) the chat must keep following the end, and a content-box observer never sees padding change.
     grow.observe(column, { box: "border-box" })

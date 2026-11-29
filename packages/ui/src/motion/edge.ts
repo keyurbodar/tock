@@ -35,7 +35,8 @@ function flush() {
     const key = edges.join(" ")
     if (key === box.last) return
     box.last = key
-    const s = box.el.style
+    // An overlay box (data-edge-overlay) never masks its scroller: the distances land on its parent, which paints the fades over it.
+    const s = (box.el.hasAttribute("data-edge-overlay") ? (box.el.parentElement ?? box.el) : box.el).style
     s.setProperty("--edge-t", edges[0] + "px")
     s.setProperty("--edge-b", edges[1] + "px")
     s.setProperty("--edge-l", edges[2] + "px")

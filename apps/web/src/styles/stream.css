@@ -1,4 +1,8 @@
 @layer components {
-  .tds-bubble[data-open] { contain: layout paint; min-height: var(--stream-floor, 0) }
-  .tds-bubble[data-wait] { visibility: hidden }
+  .tds-bubble[data-open] { contain: layout paint }
+  .tds-bubble[data-wait] { display: none }
+  /* A streaming bubble's body: the box (fit) takes a height that glides to each new line and clips what is past it; the flow is measured. */
+  .tds-fit { overflow: clip }
+  .tds-flow { display: flow-root }
+  .tds-atom { display: contents }
 }
