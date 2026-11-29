@@ -20,7 +20,7 @@ const keyOf = (text: string) => text.slice(0, tokens.limit["stream-key"])
 /**
  * Streamed text, revealed in word groups. Only revealed words are laid out (live.tsx appends each group as one span that
  * fades in, opacity only), and the bubble's height glides to each new line (fit), so arriving text never jumps a line.
- * Words land a group at a time (motion.stream.group, the ClaudeDevs "Now" cadence): a few words every beat, the newest
+ * Words land at Synara's adaptive pace (see tick), each commit a group that blurs in (motion.css tds-word); the newest
  * group dimmed and settling, never a typewriter and never a whole chunk. The pace adapts to the backlog and the
  * remainder drains fast once the stream ends. When the backlog passes stream-burst words (a long reply arriving in
  * bulk), everything but the last few words lands at once and only that tail fades in, so big outputs never crawl.
@@ -35,7 +35,6 @@ export function createReveal(text: () => string, live: () => boolean) {
   const ends = createMemo(() => Array.from(text().matchAll(/\S+/g), (match) => match.index + match[0].length))
   let frame = 0
   let last = 0
-  let carry = 0
   const S = tokens.motion.stream
 
   /**
@@ -44,15 +43,22 @@ export function createReveal(text: () => string, live: () => boolean) {
    * catches up within a fraction of a second instead of crawling. A backlog past `stream-burst` words lands at once
    * except a short tail that still fades. Words are always whole; nothing ever streams character by character.
    */
+  // Synara's reveal (useSmoothStreamedText): a float position that drains the backlog over drain ms, its speed low-pass
+  // filtered (lerp) so bursts from the network never read as lurches, committed at most every emit ms (each commit is one
+  // span that blurs in), whole words only, and the last words of a burst never held back.
+  let pos = progress.count
+  let velocity = 0
+  let lastEmit = 0
   const tick = (now: number) => {
     frame = 0
-    const dt = last ? Math.min(now - last, 64) : 16
+    const dt = last ? Math.min(now - last, 50) / 1000 : 0
     last = now
     const all = ends()
-    const shown = Math.min(progress.count, all.length)
-    const backlog = all.length - shown
+    const target = all.length
+    if (!Number.isFinite(pos) || pos > target) pos = Math.min(progress.count, target)
+    const backlog = target - pos
     if (backlog <= 0) {
-      carry = 0
+      velocity = 0
       if (!live()) {
         remembered.delete(keyOf(text()))
         last = 0
@@ -61,21 +67,18 @@ export function createReveal(text: () => string, live: () => boolean) {
       frame = requestAnimationFrame(tick)
       return
     }
-    let take = 0
-    if (backlog > tokens.limit["stream-burst"]) take = backlog - tokens.limit["stream-tail"]
-    else {
-      const rate = Math.max(S["words-per-second"], (backlog * 1000) / (live() ? S.drain : S["drain-end"]))
-      carry += (rate * dt) / 1000
-      const group = live() ? Math.min(S.group, backlog) : 1
-      if (carry >= group) {
-        take = Math.min(backlog, Math.floor(carry / group) * group)
-        carry -= take
-      }
-    }
-    if (take > 0) {
-      progress.count = shown + take
+    if (backlog > tokens.limit["stream-burst"]) pos = target - tokens.limit["stream-tail"]
+    const want = Math.min(S["max-words-per-second"], Math.max(S["words-per-second"], (backlog * 1000) / (live() ? S.drain : S["drain-end"])))
+    velocity += (want - velocity) * S.lerp
+    pos = Math.min(target, pos + velocity * dt)
+    if (target - pos < 0.001) pos = target
+    const next = Math.floor(pos)
+    const shown = Math.min(progress.count, target)
+    if (next > shown && (next >= target || lastEmit === 0 || now - lastEmit >= S.emit)) {
+      lastEmit = now
+      progress.count = next
       remember(keyOf(text()), progress)
-      setCount(progress.count)
+      setCount(next)
     }
     frame = requestAnimationFrame(tick)
   }

@@ -3206,7 +3206,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const end = js<{ removed: number; shifts: number }>("window.__endObs.disconnect(); window.__endPo.disconnect(); return window.__end")
     console.log("      streamend: " + JSON.stringify(end))
     check(end.removed === 0, "no reply bubble is unmounted or rebuilt across the end of the stream (" + end.removed + ")")
-    const settledShifts = (end as unknown as { sources: string[] }).sources.filter((s) => !s.includes("214 tests pass") && !s.includes("open the pull request") && s.includes("tds-bubble"))
+    const settledShifts = (end as unknown as { sources: string[] }).sources.filter((s) => !s.includes("214 tests pass") && !s.includes("Want me to open") && s.includes("tds-bubble"))
     check(settledShifts.length === 0, "no settled bubble shifts across the end of the stream: " + JSON.stringify(settledShifts))
     shot("streamend")
   },
