@@ -119,6 +119,9 @@ export function visualRuntime(cfg: VisualConfig) {
       reflectors.set(el, (next) => ((value = String(next)), place()))
       pill.style.transition = "none"
       requestAnimationFrame(() => (place(), requestAnimationFrame(() => (pill.style.transition = ""))))
+      // The app's fonts arrive as data URLs a moment after the first layout, and a resize reflows the row: re-measure.
+      void doc.fonts?.ready.then(place)
+      new ResizeObserver(place).observe(el)
     },
     "app-select"(el) {
       const name = nameOf(el)
