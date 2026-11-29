@@ -1,5 +1,5 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { createStore, reconcile, snapshot } from "solid-js"
+import { createSignal, createStore, reconcile, snapshot } from "solid-js"
 import type { CommentsByRef, ConversationView, EntryRecord, LiveState, QueuedSend, ReactionsByRef, SessionSummary, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
@@ -603,3 +603,19 @@ if (import.meta.env.DEV || import.meta.env.VITE_TOCK_SEED)
 /** A run is live, or a send is on its way. A send held while offline isn't work yet: the chat stays idle until the server takes it. */
 export const isWorking = (state: ThreadState | undefined) =>
   state !== undefined && (state.live?.run !== undefined || state.pending.some((item) => item.status !== "sending" || app.connection === "open"))
+
+/** A file the owner has, as the server lists it (file.list). */
+export interface FileRow { readonly id: string; readonly name: string; readonly sessionId: string | null; readonly createdAt: number }
+const [fileRows, setFileRows] = createSignal<readonly FileRow[]>([])
+let filesAt = -Infinity
+/** Every file the owner has, newest first, for the @ menu: fetched when the menu asks, at most once per files-stale window. */
+export function fileList(): readonly FileRow[] {
+  if (performance.now() - filesAt > tokens.motion.duration["files-stale"]) {
+    filesAt = performance.now()
+    void socket.request<FileRow[]>("file.list").then(
+      (rows) => setFileRows(() => [...rows].sort((a, b) => b.createdAt - a.createdAt)),
+      () => (filesAt = -Infinity),
+    )
+  }
+  return fileRows()
+}

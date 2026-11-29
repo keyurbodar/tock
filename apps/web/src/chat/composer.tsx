@@ -12,7 +12,7 @@ import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } fr
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { pressable } from "../lib/keys"
-import { app, newThreadId, titleOf } from "../state/app"
+import { app, fileList, newThreadId, titleOf } from "../state/app"
 import { toast } from "../shell/toasts"
 import { setShortcutsOpen } from "../shell/shortcuts"
 import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
@@ -175,7 +175,6 @@ const apps = [
 const drafts = new Map<string, JSONContent>()
 const typing = (e: KeyboardEvent) => e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey
 const editable = (el: Element | null) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)
-const FILE_LINK = /\[([^\]\n]+)\]\(tock-file:([\w-]+)\)/g
 const URL_ONLY = /^https?:\/\/\S+$/
 const STRUCTURED_HTML = /<(table|h[1-6]|ul|ol|blockquote|pre|hr)[\s>]/i
 const MARKDOWN = /(^|\n)(#{1,6} |[-*+] |\d+\. |> |```|---)|~~[^~\n]+~~|\*\*[^*\n]+\*\*|(^|\s)_[^_\n]+_(\s|$)|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)/
@@ -412,13 +411,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         .slice(0, limit)
         .map((session) => item("channel", session.id, statusOf(session) === "idle" ? messageCount(session.messageCount) : STATUS_LABEL[statusOf(session)]))
     }
-    const files = new Map<string, string>()
-    const thread = app.threads[props.draftKey]
-    const scan = (value: unknown): void => {
-      if (typeof value === "string") for (const match of value.matchAll(FILE_LINK)) files.set(match[2]!, match[1]!)
-      else if (value && typeof value === "object") for (const child of Object.values(value)) scan(child)
-    }
-    untrack(() => scan([thread?.entries, thread?.pending]))
+    // The owner's real files from the server, this chat's first, then newest.
+    const files = untrack(fileList)
+      .filter((file) => hit(file.name))
+      .sort((a, b) => Number(b.sessionId === props.draftKey) - Number(a.sessionId === props.draftKey))
+      .map((file) => [file.id, file.name] as const)
     return [
       ...Object.keys(HELPERS).filter(hit).map((key) => item("helper", key, "helper")),
       ...[...files].filter(([, name]) => hit(name)).slice(0, limit).map(([id, name]) => item("file", `${id}/${name}`, extension(name).toLowerCase())),
