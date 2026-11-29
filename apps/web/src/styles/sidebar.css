@@ -55,7 +55,7 @@
     transition: background-color var(--tds-dur-fast) var(--tds-ease-duet), scale var(--tds-dur-fast) var(--tds-ease-duet);
   }
   @media (hover: hover) and (pointer: fine) { .tds-toast-row:hover { background: var(--tds-duet-hover) } }
-  .tds-toast-row[data-press], .tds-toast-row[aria-expanded="true"] { background: var(--tds-duet-select) }
+  .tds-toast-row[data-press], .tds-toast-row[aria-expanded="true"], .tds-toast-row[data-selected] { background: var(--tds-duet-select) }
   .tds-toast-row[data-press] { scale: var(--tds-press-row) }
   .tds-toast-avatar { width: var(--tds-size-avatar); height: var(--tds-size-avatar); flex: none; border-radius: var(--tds-radius-avatar) }
   .tds-toast-name { flex: none }

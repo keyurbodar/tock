@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
-import { useNavigate } from "@solidjs/router"
+import { useLocation, useNavigate } from "@solidjs/router"
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import { backdrop } from "@tock/ui/motion"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { Orb } from "@tock/ui/orb"
@@ -21,12 +22,15 @@ const edge = tokens.size["edge-fade"]
 const IDLE = "here when you need me"
 
 /**
- * The agent row (Duet .ag): mascot 28, "toast" 16/400 and a status only while something runs. Holding it fans out the session
+ * The agent row (Duet .ag): mascot 28, "toast" 16/400 and a status only while something runs. A tap opens the main toast chat,
+ * as Duet's "Claude" row does. Holding it fans out the session
  * stack (px4 Stack) over the shared backdrop (the app scales back, blurs and dims). The stack scrolls when there are
  * more chats than fit, fades at the edge that has more, and scrolls itself while you hold near that edge.
  */
 export function ToastRow(props: { show: boolean }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const home = () => navigate(`/t/${MAIN_THREAD_ID}`)
   const [open, setOpen] = createSignal(false)
   const [hot, setHot] = createSignal<string>()
   const [pressed, setPressed] = createSignal(false)
@@ -38,7 +42,7 @@ export function ToastRow(props: { show: boolean }) {
   let pointerY = 0
   let frame = 0
 
-  const live = createMemo(() => app.sessions.filter((session) => !session.meta.archived).slice(0, tokens.limit["stack-max"]))
+  const live = createMemo(() => app.sessions.filter((session) => !session.meta.archived && session.id !== MAIN_THREAD_ID).slice(0, tokens.limit["stack-max"]))
   const line = createMemo(() => {
     const count = (status: Status) => live().filter((session) => statusOf(session) === status).length
     const parts = [
@@ -109,6 +113,8 @@ export function ToastRow(props: { show: boolean }) {
           class="tds-toast-row"
           aria-label={`toast, ${line()}`}
           data-press={pressed() ? "" : undefined}
+          data-selected={location.pathname === `/t/${MAIN_THREAD_ID}` ? "" : undefined}
+          onClick={(e) => e.detail === 0 && home()}
           aria-haspopup="dialog"
           aria-expanded={open() ? "true" : "false"}
           onPointerDown={(e) => {
@@ -128,7 +134,7 @@ export function ToastRow(props: { show: boolean }) {
           onPointerUp={() => {
             setPressed(false)
             cancelAnimationFrame(frame)
-            if (hold) return clearTimeout(hold), (hold = undefined), openStack()
+            if (hold) return clearTimeout(hold), (hold = undefined), home()
             if (dragging) (dragging = false), close(hot())
           }}
           onPointerCancel={() => (setPressed(false), clearTimeout(hold), (hold = undefined), cancelAnimationFrame(frame))}

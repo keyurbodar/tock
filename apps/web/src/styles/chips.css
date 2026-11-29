@@ -6,7 +6,7 @@
   /* Attachment cards and tray tiles tint from their file type (color.chip); a file with no type tints as a file. */
   :root { --tds-chip-accent: var(--tds-chip-file) }
 
-  :is(.tds-mention, .tds-mention-card, .tds-mention-lead) {
+  :is(.tds-mention, .tds-mention-lead) {
     --h: var(--tds-mention-file);
     &[data-k="helper"] { --h: var(--tds-mention-helper) }
     &[data-k="person"] { --h: var(--tds-mention-person) }
@@ -98,38 +98,6 @@
   .tds-mention-option mark { background: none; color: var(--tds-mention-ink-on); font-weight: var(--tds-weight-medium) }
 
   /* The hover card, t3-style: 300 wide, radius 12, on the menu surface. */
-  .tds-mention-card {
-    position: fixed; z-index: var(--tds-z-lay); box-sizing: border-box; width: var(--tds-size-mention-card); padding: var(--tds-space-12);
-    border-radius: var(--tds-radius-mention-card); background: var(--tds-over-fill); box-shadow: var(--tds-mention-card-shadow);
-    font-size: var(--tds-type-mention-card-size); line-height: var(--tds-type-mention-card-lh); color: var(--tds-duet-t2);
-    transform-origin: var(--origin) 100%;
-    &[data-below] { transform-origin: var(--origin) 0 }
-  }
-  .tds-mention-card-head { display: flex; align-items: center; gap: var(--tds-space-9); min-width: 0 }
-  .tds-mention-card-icon {
-    display: grid; place-items: center; flex: none; width: var(--tds-size-mention-card-icon); height: var(--tds-size-mention-card-icon);
-    border-radius: var(--tds-radius-mention-card-icon); background: color-mix(in srgb, var(--h) 16%, transparent); color: var(--h);
-    font-size: var(--tds-type-mention-card-sub-size); font-weight: var(--tds-weight-medium);
-    &[data-round] { border-radius: var(--tds-radius-pill) }
-    & .tds-mention-slot { width: var(--tds-size-mention-card-glyph); height: var(--tds-size-mention-card-glyph) }
-    & .tds-mention-icon { width: var(--tds-size-mention-card-glyph); height: var(--tds-size-mention-card-glyph) }
-  }
-  .tds-mention-card-names { display: flex; flex-direction: column; min-width: 0 }
-  .tds-mention-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tds-type-mention-card-title-size); line-height: var(--tds-type-mention-card-title-lh); font-weight: var(--tds-weight-medium); color: var(--tds-duet-t1) }
-  .tds-mention-card-sub { margin-top: var(--tds-space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tds-type-mention-card-sub-size); line-height: var(--tds-type-mention-card-sub-lh); color: var(--tds-duet-t2) }
-  .tds-mention-card-body { margin-top: var(--tds-space-10); overflow-wrap: anywhere }
-  .tds-mention-card-image { display: block; width: 100%; height: var(--tds-size-thumb-h); border-radius: var(--tds-radius-code); object-fit: cover }
-  .tds-mention-card-pre {
-    margin: var(--tds-space-10) 0 0; padding: var(--tds-space-8) var(--tds-space-10); border-radius: var(--tds-radius-code); overflow: hidden;
-    background: var(--tds-mention-card-pre); color: var(--tds-mention-card-pre-text);
-    font-family: var(--tds-font-mono); font-size: var(--tds-type-mention-card-pre-size); line-height: var(--tds-type-mention-card-pre-lh); white-space: pre;
-  }
-  .tds-mention-card-actions { display: flex; gap: var(--tds-space-6); margin-top: var(--tds-space-12) }
-  .tds-mention-card-action {
-    display: inline-flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-mention-card-action); padding: 0 var(--tds-space-9);
-    border-radius: var(--tds-radius-mention-card-action); background: var(--tds-mention-card-act); color: var(--tds-duet-t1); font-size: var(--tds-type-mention-card-sub-size);
-    & kbd { font: inherit; color: var(--tds-duet-t3) }
-  }
   .tds-mention-orb { display: inline-block; width: var(--tds-size-mention-orb); height: var(--tds-size-mention-orb); margin-right: var(--tds-space-6); border-radius: var(--tds-radius-pill); background: var(--tds-mention-task); vertical-align: var(--tds-space-1) }
 
   /* Backticked code in the draft is the code chip too, so the draft reads like the bubble it becomes. */

@@ -1,3 +1,4 @@
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createStore, reconcile, snapshot } from "solid-js"
 import type { CommentsByRef, ConversationView, EntryRecord, LiveState, QueuedSend, ReactionsByRef, SessionSummary, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
@@ -529,7 +530,7 @@ export const plainText = (text: string) => {
   return words || [...text.matchAll(FILE_LINK)].map((match) => match[1]).join(", ")
 }
 
-export const titleOf = (session: Session | undefined) => session?.meta?.title || plainText(session?.title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "") || "New chat"
+export const titleOf = (session: Session | undefined) => (session?.id === MAIN_THREAD_ID ? "toast" : undefined) || session?.meta?.title || plainText(session?.title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "") || "New chat"
 
 /** Dev-only: repeats a thread's real entries `copies` times in place, so the perf journey can load a transcript of hundreds of messages without a server round trip per message. */
 if (import.meta.env.DEV || import.meta.env.VITE_TOCK_SEED)

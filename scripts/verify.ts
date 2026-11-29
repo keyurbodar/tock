@@ -1804,10 +1804,10 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(js<string>(`return document.querySelector(${JSON.stringify(link)}).getAttribute('href')`) === "https://github.com/keyurbodar/tock", "the link keeps the full URL")
     check(js<string>(`return document.querySelector(${JSON.stringify(link)}).dataset.shape`) === "chip", "a bare URL is a chip")
     ab("hover", link)
-    until(() => text(".tds-mention-card[data-k='link'] .tds-mention-card-title"), (t) => t.includes("keyurbodar/tock"), "the link card after hover intent")
+    until(() => text(".tds-tip[data-open]"), (t) => t === "https://github.com/keyurbodar/tock", "the link's full address in the shared tooltip after a rest")
     shot("links-hover")
     ab("mouse", "move", "5", "5")
-    until(() => exists(".tds-mention-card"), (open) => !open, "the link card to leave", 2500)
+    until(() => exists(".tds-tip[data-open]"), (open) => !open, "the tooltip to leave", 2500)
     const at = rect(link)!
     ab("mouse", "move", String(at.x + at.w / 2), String(at.y + at.h / 2))
     ab("mouse", "down", "right")
@@ -2450,7 +2450,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("press", "Control+z")
     until(() => exists(chip), Boolean, "undo to bring the chip back")
   },
-  /** Paste and edit rebuild chips from wire text; a pasted URL is a link; the hover card opens after a rest, swaps at once, and lingers a beat. */
+  /** Paste and edit rebuild chips from wire text; a pasted URL is a link; the shared tooltip opens after a rest and swaps at once. */
   chippaste() {
     ab("eval", "fetch('/api/skills', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'verify-skill', description: 'Checks the chips', bodyMd: 'Say hi.' }) }).then((r) => r.status)")
     ensureRows(1)
@@ -2469,28 +2469,24 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const chip = ".tds-bubble[data-side='me'] .tds-mention[data-k='channel']"
     until(() => exists(chip), Boolean, "the sent channel chip")
     steady(chip)
-    ab("eval", "window.__card = []; const t0 = performance.now(); new MutationObserver(() => { const c = document.querySelector('.tds-mention-card'); const last = window.__card.at(-1); if (!!c !== last?.open || (c && c.dataset.k !== last?.k)) window.__card.push({ t: performance.now() - t0, open: !!c, k: c?.dataset.k }) }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-k'] }); window.__t0 = t0; true")
+    // t3code's shared tooltip: one text bubble for every chip, after a rest; with one open the next opens at once.
+    ab("eval", "window.__t0 = performance.now(); window.__tips = []; new MutationObserver(() => { const c = document.querySelector('.tds-tip'); window.__tips.push({ t: performance.now() - window.__t0, open: !!c?.hasAttribute('data-open'), text: c?.textContent ?? '' }) }).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true }); true")
     const t = () => js<number>("return performance.now() - window.__t0")
     const start = t()
     ab("hover", chip)
-    until(() => exists(".tds-mention-card"), Boolean, "the card after a rest")
-    const opened = js<{ t: number }[]>("return window.__card").find((e) => (e as { open: boolean }).open)!.t - start
-    check(opened >= tokens.motion.mention.open - 60 && opened < tokens.motion.mention.open + 400, `the card waits ~${tokens.motion.mention.open}ms of rest (${Math.round(opened)}ms)`)
-    check(text(".tds-mention-card .tds-mention-card-sub").startsWith("Channel"), "the channel card says what it is")
-    check(exists(".tds-mention-card .tds-mention-card-action"), "the card offers one action")
-    const w = js<{ w: number; r: string }>("const c = document.querySelector('.tds-mention-card'); return { w: c.offsetWidth, r: getComputedStyle(c).borderRadius }")
-    check(w.w === tokens.size["mention-card"] && w.r === "12px", `the card is 300 wide, radius 12 (${JSON.stringify(w)})`)
-    shot("chips-card")
+    until(() => exists(".tds-tip[data-open]"), Boolean, "the tooltip after a rest")
+    const opened = js<{ t: number; open: boolean }[]>("return window.__tips").find((e) => e.open)!.t - start
+    const delay = tokens.motion.duration["tooltip-delay"]
+    check(opened >= delay - 60 && opened < delay + 400, `the tooltip waits ~${delay}ms of rest (${Math.round(opened)}ms)`)
+    check(!exists(".tds-mention-card"), "no hover card: chips use the shared tooltip")
+    shot("chips-tip")
     const swapAt = t()
     ab("hover", ".tds-bubble[data-side='me'] .tds-mention[data-k='helper']")
-    until(() => js<string>("return document.querySelector('.tds-mention-card')?.dataset.k ?? ''"), (k) => k === "helper", "the next chip's card")
-    const swap = js<{ t: number; k?: string }[]>("return window.__card").find((e) => e.k === "helper")!.t - swapAt
-    check(swap < 250, `with a card open the next chip opens at once (${Math.round(swap)}ms)`)
+    until(() => text(".tds-tip[data-open]"), (x) => x === "Your agent, in every chat", "the helper chip's tooltip")
+    const swap = js<{ t: number; text: string }[]>("return window.__tips").find((e) => e.text === "Your agent, in every chat")!.t - swapAt
+    check(swap < 250, `with a tooltip open the next chip's opens at once (${Math.round(swap)}ms)`)
     ab("mouse", "move", "5", "450")
-    until(() => exists(".tds-mention-card"), (open) => !open, "the card to leave")
-    const log = js<{ t: number; open: boolean }[]>("return window.__card")
-    const closed = log.at(-1)!.t - log.at(-2)!.t
-    check(closed > 0, "the card closes after its grace")
+    until(() => exists(".tds-tip[data-open]"), (open) => !open, "the tooltip to leave")
     void id
   },
   needsrow() {

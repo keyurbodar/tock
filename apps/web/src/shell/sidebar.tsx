@@ -1,3 +1,4 @@
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import { beginResize } from "@tock/ui/motion"
 import { Empty } from "../chat/empty"
 import { animate, lockAxis, Skeleton } from "@tock/ui/motion"
@@ -319,6 +320,7 @@ export function Sidebar() {
     const v = channelView()
     const since = v.activity === "all" ? 0 : new Date().setHours(0, 0, 0, 0) - (v.activity === "today" ? 0 : v.activity === "week" ? 6 : 29) * DAY
     const matches = (s: Session) => {
+      if (s.id === MAIN_THREAD_ID) return false
       const st = statusOf(s)
       if (v.status === "unread" && !s.meta.unread) return false
       if (v.status === "working" && st !== "working") return false

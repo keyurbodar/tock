@@ -1,3 +1,4 @@
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import { formatForDisplay } from "@tanstack/solid-hotkeys"
 import { createEffect, createSignal, For, Show, untrack } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -88,7 +89,7 @@ export function Palette() {
     }
     if (layer.contains(document.activeElement)) (returnTo?.isConnected ? returnTo : document.body).focus?.()
   })
-  const sessions = () => app.sessions.filter((session) => !session.meta.archived).slice(0, shown())
+  const sessions = () => app.sessions.filter((session) => !session.meta.archived && session.id !== MAIN_THREAD_ID).slice(0, shown())
   return (
     <div
       ref={layer}
