@@ -185,7 +185,7 @@ socket.onEvent(({ event, payload }) => {
     return markRead(threadId)
   }
   if (event === "notification.push" && isRecord(payload) && typeof payload.title === "string") {
-    return addNote({ chat: undefined, tone: payload.urgency === "urgent" ? "needs" : "done", title: payload.title, body: typeof payload.body === "string" ? payload.body : "" })
+    return addNote({ chat: typeof payload.sessionId === "string" ? payload.sessionId : undefined, tone: payload.urgency === "urgent" ? "needs" : "done", title: payload.title, body: typeof payload.body === "string" ? payload.body : "" })
   }
   if (!isRecord(payload) || typeof payload.sessionId !== "string") return
   const sessionId = payload.sessionId

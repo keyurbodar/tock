@@ -39,7 +39,7 @@ export interface TockToolsDeps {
   djs: DjsRuntime;
   getLastUserQuery: (conversationId: string) => string;
   isBackgroundSession: (conversationId: string) => boolean;
-  notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
+  notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
   react: (sessionId: string, emoji: string, ref?: string) => Promise<{ ref: string | null; changed: boolean; on: boolean }>;
@@ -390,8 +390,8 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     name: "notify_owner",
     description: "Send a proactive alert to the owner (live WebSocket + Web Push / webhook). Respects quiet hours: low/normal alerts queue for morning digest while urgent breaks through immediately.",
     parameters: NotifyOwnerParams,
-    async execute(args) {
-      const res = await deps.notifyOwner(args.title, args.body, args.urgency ?? "normal");
+    async execute(args, api) {
+      const res = await deps.notifyOwner(args.title, args.body, args.urgency ?? "normal", String(api.conversationId));
       return { output: [{ type: "text", text: JSON.stringify(res) }] };
     }
   });

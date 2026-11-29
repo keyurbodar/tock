@@ -116,7 +116,7 @@ export class TockDO extends DurableObject<Env> {
         djs: this.djs,
         getLastUserQuery: (convId) => this.lastUserQuery.get(convId) ?? "",
         isBackgroundSession: (convId) => this.backgroundSessions.has(convId),
-        notifyOwner: (title, body, urgency) => this.notifyOwner(title, body, urgency),
+        notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
         scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
         react: (sessionId, emoji, ref) => this.react(sessionId, emoji, "toast", true, ref),
@@ -377,7 +377,7 @@ export class TockDO extends DurableObject<Env> {
     if (meta) this.broadcastMeta(threadId, meta);
     if (this.viewed(sessionId) || this.ctx.getWebSockets().length > 0 || this.backgroundSessions.has(sessionId)) return;
     const summary = summarizeEntries(entries);
-    await this.notifyOwner(meta?.title || summary.title || "Tock", failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished", failure ? "urgent" : "normal");
+    await this.notifyOwner(meta?.title || summary.title || "Tock", failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished", failure ? "urgent" : "normal", sessionId);
   }
 
   /** Every tab hears a chat's metadata change (rename, glyph, read cursor), so they stay in step. Never persisted. */
@@ -1178,7 +1178,8 @@ export class TockDO extends DurableObject<Env> {
   private async notifyOwner(
     title: string,
     body: string,
-    urgency: NotificationUrgency = "normal"
+    urgency: NotificationUrgency = "normal",
+    sessionId?: string,
   ): Promise<NotifyResult> {
     const cfg = this.settingsStore.get();
     const inQuiet = isWithinQuietHours(new Date(), cfg.timezone, cfg.quietHoursStart, cfg.quietHoursEnd);
@@ -1187,7 +1188,7 @@ export class TockDO extends DurableObject<Env> {
       this.broadcast("notification.queued", queued);
       return { delivered: false, queued: true, urgency };
     }
-    this.broadcast("notification.push", { title, body, urgency, ts: Date.now() });
+    this.broadcast("notification.push", { title, body, urgency, ts: Date.now(), ...(sessionId ? { sessionId } : {}) });
     if (this.ctx.getWebSockets().length === 0) {
       await this.push.deliverOffline(title, body, urgency);
     }
