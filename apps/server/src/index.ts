@@ -232,13 +232,17 @@ export default {
       }
     }
 
-    if (url.pathname.startsWith("/api/files/") && request.method === "GET") {
+    if (url.pathname.startsWith("/api/files/") && (request.method === "GET" || request.method === "HEAD")) {
       const fileId = decodeURIComponent(url.pathname.slice("/api/files/".length));
       const found = await stub.getFile(fileId);
       if (!found) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
-      return new Response(found.bytes, {
+      // HEAD answers the viewer's size chip without the bytes. A file never changes under its id, so the browser keeps
+      // it: the card, the viewer and every reload after read it from cache instead of the network.
+      return new Response(request.method === "HEAD" ? null : found.bytes, {
         headers: {
           "content-type": found.meta.mime,
+          "content-length": String(found.bytes.byteLength),
+          "cache-control": "private, max-age=31536000, immutable",
           "x-file-size": String(found.bytes.byteLength),
           "content-disposition": inlineDisposition(found.meta.name),
           "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",

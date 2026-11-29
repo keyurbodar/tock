@@ -73,7 +73,27 @@ function Viewer(props: { opening: Opening }) {
     blobs.set(item.id, made)
     return made
   }
-  for (const item of items) void load(item)
+  /**
+   * A picture's size chip comes from a HEAD request, not its bytes: opening used to download every file in the set as a
+   * blob at once (each image twice, beside its picture element), and that queue held back the picture you had just clicked.
+   */
+  const sizeOf = (item: LightboxItem) => {
+    if (untrack(sizes)[item.id] !== undefined || blobs.has(item.id)) return
+    const url = new URL(fileUrl(item.id), location.href).href
+    // The card already downloaded it: the browser knows its size without asking again.
+    const timing = performance.getEntriesByName(url).at(-1) as PerformanceResourceTiming | undefined
+    if (timing?.decodedBodySize) return void setSizes((all) => ({ ...all, [item.id]: timing.decodedBodySize }))
+    void fetch(fileUrl(item.id), { method: "HEAD" }).then(
+      (response) => {
+        setFound((all) => ({ ...all, [item.id]: response.ok }))
+        const bytes = Number(response.headers.get("content-length"))
+        if (bytes > 0) setSizes((all) => ({ ...all, [item.id]: bytes }))
+        // A server that answers HEAD without a length: read the bytes once, after the open has played.
+        else if (response.ok) setTimeout(() => void load(item), d["lightbox-open"])
+      },
+      () => undefined,
+    )
+  }
 
   const current = () => stage.lastElementChild as HTMLElement | null
   const zoomable = () => current() instanceof HTMLImageElement
@@ -114,8 +134,7 @@ function Viewer(props: { opening: Opening }) {
    * A picture smaller than the minimum box grows to it (crisp pixels when it is tiny), and a strip too thin to read
    * keeps its short side and scrolls along its long one instead of shrinking to a sliver.
    */
-  const fitSmall = (img: HTMLImageElement) => {
-    const { naturalWidth: w, naturalHeight: h } = img
+  const fitSmall = (img: HTMLImageElement, w = img.naturalWidth, h = img.naturalHeight) => {
     if (!w || !h) return
     const gutter = tokens.size["lightbox-nav-x"] + tokens.size["lightbox-nav"]
     const boxW = Math.min(tokens.size["lightbox-w"], innerWidth - gutter * 2)
@@ -156,11 +175,21 @@ function Viewer(props: { opening: Opening }) {
       img.alt = item.name
       img.draggable = false
       img.className = "tds-lightbox-picture"
-      img.onerror = () => fail(item)
-      void img.decode().then(() => {
+      // Paint it in the frame it is first composited in: the bytes are already in the cache from the card.
+      img.decoding = "sync"
+      // Whether the file is there decides the message ("unavailable" or "not a valid image"), so ask before saying.
+      img.onerror = () =>
+        void fetch(fileUrl(item.id), { method: "HEAD" }).then(
+          (response) => (setFound((all) => ({ ...all, [item.id]: response.ok })), fail(item)),
+          () => fail(item),
+        )
+      const known = () => {
         setDims((all) => ({ ...all, [item.id]: img.naturalWidth.toLocaleString() + " × " + img.naturalHeight.toLocaleString() }))
         fitSmall(img)
-      }, () => undefined)
+      }
+      if (img.complete && img.naturalWidth) known()
+      else img.addEventListener("load", known, { once: true })
+      void sizeOf(item)
       return img
     }
     const doc = document.createElement("div")
@@ -349,24 +378,60 @@ function Viewer(props: { opening: Opening }) {
     zoomTo(untrack(zoom) > 1 ? 1 : limit["zoom-toggle"], { x: event.clientX, y: event.clientY })
   }
 
+  /**
+   * Opening is instant: the picture grows out of the card in the very next frame. It no longer waits for a full decode
+   * (the card's bytes are cached, so it paints in that frame), nor for a ResizeObserver to report its box; the card's
+   * own natural size gives the picture its box before its bytes are read again.
+   */
   const mount = (el: HTMLDivElement) => {
     root = el
-    requestAnimationFrame(async () => {
+    requestAnimationFrame(() => {
       const img = picture(items[start]!)
+      const thumb = from instanceof HTMLImageElement ? from : from.querySelector("img")
+      if (img instanceof HTMLImageElement && !img.naturalWidth && thumb?.naturalWidth) {
+        img.width = thumb.naturalWidth
+        img.height = thumb.naturalHeight
+        fitSmall(img, thumb.naturalWidth, thumb.naturalHeight)
+      }
       stage.append(img)
-      preload(items[start + 1])
-      preload(items[start - 1])
-      if (img instanceof HTMLImageElement) await img.decode().catch(() => undefined)
-      afterLayout(img, () => {
-        const start = flip(from.getBoundingClientRect(), img.getBoundingClientRect())
+      let grown = false
+      const grow = () => {
+        if (grown) return true
+        const box = img.getBoundingClientRect()
+        if (!box.width || !box.height) return false
+        grown = true
+        const begin = flip(from.getBoundingClientRect(), box)
         root.focus({ preventScroll: true })
         from.style.visibility = "hidden"
-        animate(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: d.swap, fill: "forwards" })
-        animate(img, [{ transform: start, transformOrigin: "0 0", borderRadius: px(tokens.radius["lightbox-from"]) }, { transform: "none", transformOrigin: "0 0", borderRadius: px(tokens.radius.lightbox) }], { duration: d["lightbox-open"], easing: ease.sheet })
-        setTimeout(() => setReady(true), prefersReducedMotion() ? 0 : d.menu)
-      })
+        animate(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: d["lightbox-open"], easing: ease.sheet, fill: "forwards" })
+        animate(img, [{ transform: begin, transformOrigin: "0 0", borderRadius: px(tokens.radius["lightbox-from"]) }, { transform: "none", transformOrigin: "0 0", borderRadius: px(tokens.radius.lightbox) }], { duration: d["lightbox-open"], easing: ease.sheet })
+        setReady(true)
+        return true
+      }
+      // Anything with no size yet (a picture not cached, a document still loading) grows the moment it has one; one that
+      // fails opens on its failure message instead of never opening.
+      if (!grow()) {
+        const watch = new ResizeObserver(() => grow() && watch.disconnect())
+        watch.observe(img)
+        mounted.push(() => watch.disconnect())
+        img.addEventListener(
+          "error",
+          () => {
+            if (grown) return
+            grown = true
+            watch.disconnect()
+            root.focus({ preventScroll: true })
+            animate(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: d["lightbox-open"], easing: ease.sheet, fill: "forwards" })
+            setReady(true)
+          },
+          { once: true },
+        )
+      }
+      whenIdleOpen(() => (preload(items[start + 1]), preload(items[start - 1])))
     })
   }
+  /** Neighbours warm after the open has played, so they never compete with the picture you clicked. */
+  const whenIdleOpen = (fn: () => void) => setTimeout(fn, d["lightbox-open"])
 
   const item = () => items[index()]!
   const download = () => {

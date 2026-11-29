@@ -3,7 +3,8 @@ import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
-import { fit, type Fit } from "@tock/ui/motion"
+import { animate, fit, prefersReducedMotion, type Fit } from "@tock/ui/motion"
+import { Portal } from "@solidjs/web"
 import { tokens } from "@tock/tokens"
 import type { Item, Step } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
@@ -243,27 +244,27 @@ export function Trail(props: { work: Work; sessionId: string }) {
   void watched
   // The sheet floats over the chat (Keyur's reference): the chat column's width, from under the header to just above the
   // composer, fixed while the chat scrolls under it. Placed from the column's box when it opens and on resize.
-  const [frame, setFrame] = createSignal<Frame>({ top: 0, left: 0, width: 0, max: 0, up: true })
+  const [frame, setFrame] = createSignal<Frame>({ top: 0, right: 0, max: 0, wide: 0 })
   let host!: HTMLDivElement
+  let pane: HTMLDivElement | undefined
+  /**
+   * Docked on the right of the chat (Keyur): under the header, clear of the composer, its right edge a gutter in from the
+   * chat's. It sizes to what it holds: as wide as its longest row (between pane-min and pane-width, never wider than
+   * the chat leaves), as tall as its rows up to the room there is, then it scrolls. Docked, it never follows the chat as
+   * it scrolls, so nothing lags behind a frame.
+   */
   const place = () => {
-    // Option A of Keyur's pane board: the pane grows out of its "Worked for" line, upward when there is more room above
-    // (its bottom stays on the line), else downward (its top stays on the line). The chat column's width, capped by the
-    // header above and the composer below.
-    const column = (host.closest(".tds-column") ?? host).getBoundingClientRect()
-    const line = (host.querySelector(".tds-act") ?? host).getBoundingClientRect()
+    const main = (host.closest("[data-pane=thread]") ?? document.body).getBoundingClientRect()
     const gap = tokens.size["pane-gap"]
-    const roof = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? 0) + gap
+    const roof = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? main.top) + gap
     const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - gap
-    // Upward first, like the board: it covers what came before the turn, never the reply under the line. Down only when
-    // the line sits so high that the pane would not fit four rows above it.
-    const up = line.bottom - roof >= tokens.size["pane-row"] * 4 + tokens.size["pane-chrome"]
-    const room = up ? line.bottom - roof : floor - line.top
-    const next = { top: Math.round(up ? line.bottom : line.top), left: Math.round(column.left), width: Math.round(column.width), max: Math.round(Math.max(tokens.size["pane-row"] * 4, room)), up }
+    const inset = tokens.size["pane-inset"]
+    const next = { top: Math.round(roof), right: Math.round(innerWidth - main.right + inset), max: Math.round(Math.max(tokens.size["pane-row"] * 4 + tokens.size["pane-chrome"], floor - roof)), wide: Math.round(Math.min(tokens.size["pane-width"], main.width - inset * 2)) }
     const cur = untrack(frame)
-    if (cur.top !== next.top || cur.left !== next.left || cur.width !== next.width || cur.max !== next.max || cur.up !== next.up) setFrame(next)
+    if (cur.top !== next.top || cur.right !== next.right || cur.max !== next.max || cur.wide !== next.wide) setFrame(next)
   }
   addEventListener("resize", () => untrack(open) && place())
-  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && setChosen(false)
+  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && !pane?.contains(e.target as Node) && !(e.target as Element).closest?.(".tds-menu, [role=menu]") && setChosen(false)
   const escape = (e: KeyboardEvent) => e.key === "Escape" && untrack(open) && (e.stopPropagation(), setChosen(false))
   createEffect(open, (on) => {
     if (!on) return
@@ -352,7 +353,10 @@ export function Trail(props: { work: Work; sessionId: string }) {
         </button>
       </div>
       <Show when={open() && props.work.steps.length > 0}>
+        <Portal>
         <PaneBody
+          ref={(el) => (pane = el)}
+          from={() => host.querySelector(".tds-act-button")}
           frame={frame()}
           onClose={() => setChosen(false)}
           title={<>{props.work.active ? "Working for " : state() === "failed" ? "Failed after " : "Worked for "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}
@@ -377,6 +381,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
           </For>
         </div>
         </PaneBody>
+        </Portal>
       </Show>
     </div>
   )
@@ -388,7 +393,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
  * edge fades painted over it (data-edge-overlay, never a mask on the scroller). It keeps the newest step in view only
  * while you are at its end: a wheel, touch or press inside it hands it to you until you scroll back to the end.
  */
-type Frame = { top: number; left: number; width: number; max: number; up: boolean }
+type Frame = { top: number; right: number; max: number; wide: number }
 
 /**
  * The floating pane (Option A of Keyur's board), portaled over the chat so nothing in the transcript can paint over it.
@@ -396,7 +401,7 @@ type Frame = { top: number; left: number; width: number; max: number; up: boolea
  * scrolls inside with soft edges. The header names the run and gains a hairline once you scroll. While the run is live
  * it stays pinned to the newest step; scroll up and it leaves you there, with a Latest pill to come back.
  */
-function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => void; title: JSX.Element; summary: string; live: boolean }) {
+function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => void; title: JSX.Element; summary: string; live: boolean; ref: (el: HTMLDivElement) => void; from: () => Element | null }) {
   let body!: HTMLDivElement
   let list!: HTMLDivElement
   let sized: Fit | undefined
@@ -420,7 +425,25 @@ function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => v
   }
   return (
     <>
-      <div class="tds-pane-view tds-over" role="dialog" aria-label="Work log" data-up={props.frame.up ? "" : undefined} data-scrolled={scrolled() ? "" : undefined}>
+      <div
+        ref={(el) => {
+          props.ref(el)
+          // It grows out of its "Worked for" line into the dock: a FLIP from the line's box, in the frame it opens.
+          requestAnimationFrame(() => {
+            const line = props.from()?.getBoundingClientRect()
+            if (!line || prefersReducedMotion()) return
+            const box = el.getBoundingClientRect()
+            const sx = Math.max(line.width / box.width, tokens.motion["pane-from"])
+            const sy = Math.max(line.height / box.height, tokens.motion["pane-from"])
+            animate(el, [{ transformOrigin: "0 0", transform: "translate(" + (line.left - box.left) + "px, " + (line.top - box.top) + "px) scale(" + sx + ", " + sy + ")", opacity: 0 }, { transformOrigin: "0 0", transform: "none", opacity: 1 }], { duration: tokens.motion.duration["pane-open"], easing: tokens.motion.curve.sheet })
+          })
+        }}
+        class="tds-pane-view tds-over"
+        role="dialog"
+        aria-label="Work log"
+        data-scrolled={scrolled() ? "" : undefined}
+        style={{ top: props.frame.top + "px", right: props.frame.right + "px", "max-width": props.frame.wide + "px", "max-height": props.frame.max + "px" }}
+      >
         <div class="tds-pane-head">
           <span class="tds-pane-title">{props.title}</span>
           <span class="tds-pane-summary">{props.summary}</span>

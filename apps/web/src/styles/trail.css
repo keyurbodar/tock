@@ -24,11 +24,14 @@
   /* The pane lives in its turn's own box, anchored on the line (bottom on it when it opens up, top on it when down), so
      the chat scrolls it natively with the turn: nothing follows it frame by frame, nothing lags or jitters. */
   .tds-trail { position: relative }
+  /* Docked on the right (Keyur): fixed under the header, as wide as its longest row between pane-min and the chat's
+     room, as tall as its rows up to the room there is. Width changes (a long row arriving) glide instead of jumping. */
   .tds-pane-view {
-    position: absolute; inset-inline: 0; top: 0; z-index: var(--tds-z-lay); display: flex; flex-direction: column; min-height: 0;
+    position: fixed; z-index: var(--tds-z-lay); display: flex; flex-direction: column; min-height: 0;
+    width: fit-content; min-width: min(var(--tds-size-pane-min), 100%);
     border-radius: var(--tds-radius-card); overflow: hidden;
+    interpolate-size: allow-keywords; transition: width var(--tds-dur-layout) var(--tds-ease-out); /* lint-tokens-ignore: one width glide on a docked panel, not per frame */
   }
-  .tds-pane-view[data-up] { top: auto; bottom: 0 }
   .tds-pane-head {
     display: flex; align-items: center; gap: var(--tds-space-8); flex: none; height: var(--tds-size-pane-head); padding: 0 var(--tds-space-8) 0 var(--tds-space-16);
     font-size: var(--tds-type-step-size); line-height: var(--tds-type-step-lh); box-shadow: 0 var(--tds-size-hairline) 0 transparent;
@@ -36,7 +39,8 @@
   }
   .tds-pane-view[data-scrolled] .tds-pane-head { box-shadow: 0 var(--tds-size-hairline) 0 var(--tds-overlay-hairline) }
   .tds-pane-title { flex: none; color: var(--tds-text-tx); white-space: nowrap }
-  .tds-pane-summary { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tds-text-muted) }
+  /* The summary takes what the rows leave: it never widens the pane by itself (no intrinsic width). */
+  .tds-pane-summary { flex: 1; min-width: 0; contain: inline-size; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tds-text-muted) }
   .tds-pane-close { flex: none }
   .tds-pane-body[data-edge-fade] { padding: 0 var(--tds-space-16); overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none }
   .tds-pane-body[data-edge-fade][data-capped] { overflow-y: auto }
