@@ -8,6 +8,7 @@ import { buildItems, type Item } from "./items"
 import { Markdown } from "./markdown"
 import { Trail, Typing, type Work } from "./trail"
 import { AskCard } from "./ask"
+import { ToolCard } from "./cards"
 import { Message } from "./reactions"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
@@ -291,6 +292,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
       <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
         {(ask) => <AskCard sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
+      </Match>
+      <Match when={item().kind === "card" && (item() as Extract<Item, { kind: "card" }>)}>
+        {(card) => <ToolCard sessionId={props.sessionId} card={card().card} />}
       </Match>
       <Match when={item().kind === "typing"}>
         <Typing />

@@ -6,7 +6,7 @@ import { TextMorph } from "@tock/ui/text-morph"
 import { animate, fit, prefersReducedMotion, type Fit } from "@tock/ui/motion"
 import { Portal } from "@solidjs/web"
 import { tokens } from "@tock/tokens"
-import type { Item, Step } from "./items"
+import { ASK_TOOLS, type Item, type Step } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
 import { createReveal } from "./stream"
 import { fileKind } from "./file-kind"
@@ -28,7 +28,7 @@ const clock = (at: number | null) => {
 }
 const spent = (ms: number | undefined) => (ms === undefined ? "" : ms < 100 ? "0.1s" : ms < 10_000 ? `${Math.round(ms / 100) / 10}s` : elapsed(ms))
 const msOf = (step: Step) => (step.startedAt !== null && step.endedAt !== null ? step.endedAt - step.startedAt : undefined)
-const asking = (step: Step | undefined) => step?.kind === "tool" && step.call.name === "ask_owner" && !step.result && step.status !== "cancelled"
+const asking = (step: Step | undefined) => step?.kind === "tool" && ASK_TOOLS.has(step.call.name) && !step.result && step.status !== "cancelled"
 const statusOf = (step: Step): Status => (asking(step) ? "needs" : step.kind === "thinking" ? (step.active ? "running" : "done") : step.status)
 const labelOf = (step: Step): StepLabel => (step.kind === "thinking" ? { kind: "think", verb: "Thought", live: "Thinking", failed: "Thought", stopped: "Stopped thinking" } : stepLabel(step.call))
 const resultText = (step: Tool) => (step.result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n").trim()

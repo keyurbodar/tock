@@ -44,6 +44,9 @@ const say = (inProgress: string, completed: string, gerund: string): Record<Tool
 })
 
 export const TOOL_SENTENCES: Readonly<Record<string, ToolSentence>> = {
+  request_secret: { kind: "ask", action: "other", status: { inProgress: "Waiting for a secret", completed: "Got[ {object}]", failed: "Couldn't get the secret", declined: "You didn't share it", stopped: "Stopped waiting for the secret" }, object: (args) => text(args.name) },
+  request_feedback: { kind: "ask", action: "other", status: { inProgress: "Waiting for your feedback", completed: "Asked for feedback", failed: "Couldn't ask for feedback", declined: "You skipped it", stopped: "Stopped waiting for feedback" }, object: (args) => text(args.question) },
+  propose_plan: { kind: "write", action: "other", status: { inProgress: "Writing a plan", completed: "Proposed a plan[ {object}]", failed: "Couldn't show the plan", declined: "Plan declined", stopped: "Stopped the plan" }, object: (args) => text(args.title) },
   ask_owner: { kind: "ask", action: "other", status: { inProgress: "Waiting on you", completed: "Asked you[ {object}]", failed: "Couldn't ask you", declined: "You declined", stopped: "Stopped waiting on you" }, object: (args) => text(args.question) },
   memory_search: { kind: "memory", action: "search", status: say("Searching memory[ for {object}]", "Searched memory[ for {object}]", "searching memory"), object: (args) => text(args.query), counted: (n) => `Searched memory ${n} times` },
   memory_save: { kind: "memory", action: "edit", status: say("Saving to memory", "Saved to memory", "saving to memory"), counted: (n) => `Saved ${n} memories` },

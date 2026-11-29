@@ -1868,6 +1868,37 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("press", "Escape")
     until(() => exists(".tds-keys"), (open) => !open, "the shortcuts dialog to close")
   },
+  cards() {
+    // Tool cards and asks ported from t3code and Synara: plan, routine, reminder, secret, feedback.
+    const ask = (words: string) => {
+      fresh()
+      field()
+      ab("keyboard", "type", words)
+      ab("press", "Enter")
+    }
+    ask("Please propose a plan")
+    until(() => js<number>("return document.querySelectorAll('.tds-tcard[data-type=plan] .tds-tcard-steps li').length"), (n) => n === 4, "the plan card with its steps")
+    js<boolean>("const b = [...document.querySelectorAll('.tds-tcard-act')].find((x) => x.textContent.includes('Copy')); b?.click(); return !!b")
+    until(() => js<string>("return [...document.querySelectorAll('.tds-tcard-act')].map((x) => x.textContent).join('|')"), (t) => t.includes("Copied"), "Copy to answer on itself")
+    ask("set up a routine for me")
+    until(() => exists(".tds-tcard[data-type=routine]"), Boolean, "the routine card")
+    js<boolean>("document.querySelector('.tds-tcard[data-type=routine] .tds-tcard-act').click(); return true")
+    until(() => js<string>("return document.querySelector('.tds-tcard[data-type=routine] .tds-tcard-aside')?.textContent ?? ''"), (t) => t.includes("Paused"), "Pause on the card itself")
+    ask("check back later on the deploy")
+    until(() => text(".tds-tline[data-type=reminder]"), (t) => t.includes("Checking back"), "the reminder line")
+    ask("You need my api key")
+    until(() => exists(".tds-ask[data-kind=secret] input[type=password]"), Boolean, "the masked secret field")
+    js<boolean>("const i = document.querySelector('.tds-ask-secret-field input'); i.focus(); return true")
+    ab("keyboard", "type", "sk-journey-secret")
+    ab("press", "Enter")
+    until(() => text(".tds-ask-done"), (t) => t.includes("Saved WEATHER_API_KEY"), "the secret saved to the vault")
+    check(!js<boolean>("return document.body.innerText.includes('sk-journey-secret')"), "the secret never shows in the chat")
+    ask("rate my work please")
+    until(() => exists(".tds-ask[data-kind=feedback]"), Boolean, "the feedback card")
+    js<boolean>("[...document.querySelectorAll('.tds-ask-opt')].find((b) => b.textContent.includes('Good'))?.click(); return true")
+    js<boolean>("document.querySelector('.tds-ask-continue').click(); return true")
+    until(() => text(".tds-ask-done"), (t) => t.includes("You said Good"), "the feedback answered in place")
+  },
   genui() {
     // Generative UI (json-render): a spec fence renders as a composed card; tabs switch it in place; a button sends.
     journeys.send!()

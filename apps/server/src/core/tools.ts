@@ -49,7 +49,7 @@ export interface TockToolsDeps {
 }
 
 export interface OwnerAsk {
-  kind: "approval" | "question";
+  kind: "approval" | "question" | "secret" | "feedback";
   question: string;
   summary?: string;
   options: string[];
@@ -82,6 +82,9 @@ const RoutineUpsertParams = obj({
   enabled: opt(bool()),
 });
 const RoutineDeleteParams = obj({ id: str() });
+const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
+const RequestFeedbackParams = obj({ question: str() });
+const ProposePlanParams = obj({ title: str(), steps: arr(str()), notes: opt(str()) });
 const EmptyParams = obj({});
 const NotifyOwnerParams = obj({
   title: str(),
@@ -376,6 +379,58 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
+  /**
+   * Ask the owner for a secret (an API key, a token) through a masked field in the chat. The value goes straight from
+   * the field into the encrypted vault, bound to the https origin it is for; it never passes through the chat or the
+   * model. The run resumes with the name to use as {{secret:NAME}} in http_request.
+   */
+  const requestSecretTool = defineTool({
+    name: "request_secret",
+    description:
+      "Ask the owner for a secret value (API key, token) through a masked field. The value is stored in the encrypted vault, bound to origin, and never shown to you; use it as {{secret:NAME}} in http_request to that origin. Pass name (UPPER_SNAKE), purpose (one line: what it unlocks) and origin (the https origin it will be sent to). Resumes with stored or declined.",
+    parameters: RequestSecretParams,
+    async execute(args, api, context) {
+      const sessionId = String(api.conversationId);
+      const state = await api.readSignal(OwnerAnswer, "answer", context);
+      if (state?.kind === "value") {
+        deps.onAsk(sessionId, api.taskId, null);
+        const stored = state.value.answer === "stored";
+        return { output: [{ type: "text", text: JSON.stringify(stored ? { stored: true, use: "{{secret:" + args.name + "}}", origin: args.origin } : { stored: false, reason: "the owner declined" }) }] };
+      }
+      deps.onAsk(sessionId, api.taskId, { kind: "secret", question: args.purpose, summary: args.origin, options: [args.name] });
+      return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
+    },
+  });
+
+  /** Ask the owner how something went: thumbs up or down and an optional line, in the chat. Resumes with their answer. */
+  const requestFeedbackTool = defineTool({
+    name: "request_feedback",
+    description:
+      "Ask the owner for quick feedback on something you just did (a draft, a plan, a result): they answer with thumbs up or down and an optional comment. Use sparingly, at natural checkpoints.",
+    parameters: RequestFeedbackParams,
+    async execute(args, api, context) {
+      const sessionId = String(api.conversationId);
+      const state = await api.readSignal(OwnerAnswer, "answer", context);
+      if (state?.kind === "value") {
+        deps.onAsk(sessionId, api.taskId, null);
+        return { output: [{ type: "text", text: JSON.stringify({ feedback: state.value.answer }) }] };
+      }
+      deps.onAsk(sessionId, api.taskId, { kind: "feedback", question: args.question, options: ["Good", "Needs work"] });
+      return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
+    },
+  });
+
+  /** A plan shown as a card the owner can approve (Implement sends "Go ahead with the plan"), copy or download. */
+  const proposePlanTool = defineTool({
+    name: "propose_plan",
+    description:
+      "Show the owner a plan before doing a multi-step job: a title, ordered steps (one line each) and optional notes. It renders as a card with Implement, Copy and Download. Do not start the work until they reply.",
+    parameters: ProposePlanParams,
+    async execute(args) {
+      return { output: [{ type: "text", text: JSON.stringify({ shown: true, steps: args.steps.length }) }] };
+    },
+  });
+
   const notifyOwnerTool = defineTool({
     name: "notify_owner",
     description: "Send a proactive alert to the owner (live WebSocket + Web Push / webhook). Respects quiet hours: low/normal alerts queue for morning digest while urgent breaks through immediately.",
@@ -525,6 +580,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     routineDeleteTool as unknown as ToolRegistration,
     suggestFollowupsTool as unknown as ToolRegistration,
     askOwnerTool as unknown as ToolRegistration,
+    requestSecretTool as unknown as ToolRegistration,
+    requestFeedbackTool as unknown as ToolRegistration,
+    proposePlanTool as unknown as ToolRegistration,
     reactTool as unknown as ToolRegistration,
     notifyOwnerTool as unknown as ToolRegistration,
     mcpListTool as unknown as ToolRegistration,

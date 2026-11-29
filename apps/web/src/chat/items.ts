@@ -49,17 +49,31 @@ export type Item =
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
   | { readonly kind: "ask"; readonly key: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
+  /** A card a tool leaves in the chat (ported from t3code and Synara): a plan, a routine, a reminder, a helper's run. */
+  | { readonly kind: "card"; readonly key: string; readonly card: Card }
+
+export type Card =
+  | { readonly type: "plan"; readonly title: string; readonly steps: readonly string[]; readonly notes: string | undefined }
+  | { readonly type: "routine"; readonly routine: Readonly<Record<string, unknown>>; readonly name: string; readonly schedule: string; readonly scheduleType: string; readonly prompt: string; readonly enabled: boolean }
+  | { readonly type: "reminder"; readonly note: string; readonly at: number }
+  | { readonly type: "subagent"; readonly task: string; readonly status: "running" | "done" | "failed" | "cancelled"; readonly result: string | undefined; readonly startedAt: number | null; readonly endedAt: number | null }
 
 export interface Ask {
-  readonly kind: "approval" | "question"
+  readonly kind: "approval" | "question" | "secret" | "feedback"
   readonly question: string
   readonly summary: string | undefined
   readonly options: readonly string[]
   readonly questions: readonly { readonly question: string; readonly options: readonly string[]; readonly multiple: boolean }[]
 }
 
+/** The tools that pause for the owner and show a card for it. */
+export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"])
+
 export const askOf = (call: ToolCallBlock): Ask => {
   const args = call.arguments
+  const s = (value: unknown) => (typeof value === "string" ? value : "")
+  if (call.name === "request_secret") return { kind: "secret", question: s(args.purpose), summary: s(args.origin) || undefined, options: [s(args.name) || "SECRET"], questions: [] }
+  if (call.name === "request_feedback") return { kind: "feedback", question: s(args.question), summary: undefined, options: ["Good", "Needs work"], questions: [] }
   const strings = (value: unknown) => (Array.isArray(value) ? value.filter((option): option is string => typeof option === "string").slice(0, 4) : [])
   const asked = Array.isArray(args.questions)
     ? args.questions.flatMap((entry: unknown) =>
@@ -95,17 +109,52 @@ export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: st
 export const hasPendingAsk = (entries: readonly EntryRecord[]) => {
   const messages = entries.flatMap((entry) => entry.model ?? [])
   const answered = new Set(messages.flatMap((message) => (message.role === "toolResult" ? [message.toolCallId] : [])))
-  return messages.some((message) => message.role === "assistant" && message.stopReason !== "aborted" && message.content.some((block) => block.type === "toolCall" && block.name === "ask_owner" && !answered.has(block.id)))
+  return messages.some((message) => message.role === "assistant" && message.stopReason !== "aborted" && message.content.some((block) => block.type === "toolCall" && ASK_TOOLS.has(block.name) && !answered.has(block.id)))
 }
 
 export const answerOf = (result: ToolResultMessage | undefined): string | undefined => {
   const text = (result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
   try {
     const parsed: unknown = JSON.parse(text)
-    return typeof parsed === "object" && parsed !== null && "answer" in parsed && typeof parsed.answer === "string" ? parsed.answer : undefined
+    if (typeof parsed !== "object" || parsed === null) return undefined
+    if ("answer" in parsed && typeof parsed.answer === "string") return parsed.answer
+    // request_feedback and request_secret answer in their own words.
+    if ("feedback" in parsed && typeof parsed.feedback === "string") return parsed.feedback
+    if ("stored" in parsed) return parsed.stored === true ? "stored" : "declined"
+    return undefined
   } catch {
     return undefined
   }
+}
+
+const resultText = (result: ToolResultMessage | undefined) => (result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
+const parseResult = (result: ToolResultMessage | undefined): Record<string, unknown> | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(resultText(result))
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The card a tool call leaves in the chat, if it is one that does. */
+export function cardOf(call: ToolCallBlock, result: ToolResultMessage | undefined, status: "running" | "done" | "failed" | "cancelled", startedAt: number | null, endedAt: number | null): Card | undefined {
+  const args = call.arguments
+  const s = (value: unknown) => (typeof value === "string" ? value : "")
+  if (call.name === "propose_plan") {
+    const steps = Array.isArray(args.steps) ? args.steps.filter((step): step is string => typeof step === "string") : []
+    return steps.length ? { type: "plan", title: s(args.title) || "Plan", steps, notes: s(args.notes) || undefined } : undefined
+  }
+  if (call.name === "routine_upsert" && status === "done" && !result?.isError) {
+    const saved = parseResult(result) ?? (args as Record<string, unknown>)
+    return { type: "routine", routine: saved, name: s(saved.name) || s(args.name), schedule: s(saved.schedule) || s(args.schedule), scheduleType: s(saved.scheduleType) || s(args.scheduleType), prompt: s(saved.prompt) || s(args.prompt), enabled: saved.enabled !== false && saved.enabled !== 0 }
+  }
+  if (call.name === "schedule_followup" && status === "done" && !result?.isError) {
+    const delay = typeof args.delaySeconds === "number" ? args.delaySeconds : 0
+    return { type: "reminder", note: s(args.note), at: (endedAt ?? startedAt ?? Date.now()) + delay * 1000 }
+  }
+  if (call.name === "spawn_subagent") return { type: "subagent", task: s(args.task), status, result: status === "running" ? undefined : resultText(result) || undefined, startedAt, endedAt }
+  return undefined
 }
 
 const HOUR = 3_600_000
@@ -243,7 +292,11 @@ export function buildItems(
         status: unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done",
       })
       group.active ||= unfinished
-      if (block.name === "ask_owner" && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
+      if (ASK_TOOLS.has(block.name) && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
+      if (!streaming) {
+        const card = cardOf(block, result, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done", record?.startedAt ?? message.timestamp ?? null, unfinished ? null : (record?.endedAt ?? result?.timestamp ?? null))
+        if (card) items.push({ kind: "card", key: `${blockKey}:card`, card })
+      }
     })
     const open = turn as Work | undefined
     // A message's timestamp is when it started, so a turn of one message read "Worked for 0s": the turn ends at the latest
