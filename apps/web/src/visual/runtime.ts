@@ -521,9 +521,16 @@ export function visualRuntime(cfg: VisualConfig) {
   const color = (i: number) => getComputedStyle(doc.documentElement).getPropertyValue("--chart-" + ((((i % 8) + 8) % 8) + 1)).trim()
   const insets = { top: 8, right: 8, bottom: 22, left: 36 }
 
+  /** A chart slot from whatever an agent passes: 1 to 8, a 0-based index, or var(--chart-n). */
+  const slotOf = (given: unknown) => {
+    const named = /--chart-(\d)/.exec(String(given))?.[1]
+    const n = Math.round(Number(named ?? given))
+    return Number.isFinite(n) ? (((Math.max(1, n) - 1) % 8) + 8) % 8 + 1 : 1
+  }
   /** An SVG fill for dither: an ordered-dither tile of a chart slot at one of nine densities, defined once per frame. */
   let defs: SVGDefsElement | undefined
-  const ditherFill = (slot = 1, density = 0.5, cell = 2) => {
+  const ditherFill = (given: unknown = 1, density = 0.5, cell = 2) => {
+    const slot = slotOf(given)
     const level = Math.max(0, Math.min(8, Math.round(density * 8)))
     const id = "vx-dither-" + slot + "-" + level + "-" + cell
     if (!doc.getElementById(id)) {
@@ -562,7 +569,7 @@ export function visualRuntime(cfg: VisualConfig) {
     open: (url: string) => post({ type: "open", url: String(url) }),
     ditherFill,
     dither(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, slot = 1, density: number | ((u: number, v: number) => number) = 0.5, cell = 2) {
-      ctx.fillStyle = color(slot - 1)
+      ctx.fillStyle = color(slotOf(slot) - 1)
       for (let py = 0; py < h; py += cell)
         for (let px = 0; px < w; px += cell) {
           const d = typeof density === "function" ? density(px / w, py / h) : density
