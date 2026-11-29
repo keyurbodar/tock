@@ -245,7 +245,9 @@ export function buildItems(
       if (block.name === "ask_owner" && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
     })
     const open = turn as Work | undefined
-    if (open && message.timestamp) open.endedAt = message.timestamp
+    // A message's timestamp is when it started, so a turn of one message read "Worked for 0s": the turn ends at the latest
+    // of its messages and its recorded steps.
+    if (open && message.timestamp) open.endedAt = Math.max(open.endedAt ?? 0, message.timestamp, ...open.steps.map((step) => step.endedAt ?? 0))
     if (!streaming && message.stopReason === "aborted") items.push({ kind: "caption", key: `${key}:stopped`, text: "Stopped", side: "agent" })
     if (!streaming && message.stopReason === "error" && message.errorMessage)
       items.push({ kind: "error", key: `${key}:error`, title: "The model returned an error", detail: message.errorMessage, retry: asked })

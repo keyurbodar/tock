@@ -56,6 +56,7 @@ export function createReveal(text: () => string, live: () => boolean) {
     const all = ends()
     const target = all.length
     if (!Number.isFinite(pos) || pos > target) pos = Math.min(progress.count, target)
+
     const backlog = target - pos
     if (backlog <= 0) {
       velocity = 0

@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import { Portal, type JSX } from "@solidjs/web"
+import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
@@ -7,7 +7,7 @@ import { fit, type Fit } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
 import type { Item, Step } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
-import { liveThoughtLine } from "@tock/protocol"
+import { createReveal } from "./stream"
 import { fileKind } from "./file-kind"
 import { MentionChip } from "./mention"
 import { elapsed } from "../lib/time"
@@ -93,8 +93,7 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
   const status = () => statusOf(props.step)
   const thinkingLive = () => props.step.kind === "thinking" && props.live && status() === "running"
   const shown = () => open()
-  /** While it thinks, the row shows its latest sentence beside the verb, one line, never growing (Keyur's board, "Thinking streams a line"). */
-  const gist = () => (thinkingLive() && props.step.kind === "thinking" ? liveThoughtLine(props.step.text) : "")
+
   const running = () => props.live && status() === "running"
   /** The step's sentence and detail from its own call and result (presentStep in @tock/protocol, t3code's approach). */
   const presented = createMemo(() => (props.step.kind === "tool" ? presentStep(props.step.call, props.step.result, status()) : undefined))
@@ -142,7 +141,6 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
         <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>
           <Label label={label()} live={running()} />
         </span>
-        <Show when={gist()}>{(line) => <span class="tds-ws-gist">{line()}</span>}</Show>
         <Show when={presented()?.detail}>{(detail) => <span class="tds-ws-detail"><TextMorph value={detail()} mode="calm" /></span>}</Show>
         <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
         <Mark status={status()} />
@@ -152,6 +150,9 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
           </span>
         </Show>
       </button>
+      <Show when={thinkingLive() && props.step.kind === "thinking" ? props.step : undefined}>
+        {(step) => <ThoughtLive text={step().text} live={thinkingLive()} />}
+      </Show>
       <Show when={shown() && body()}>
         <Switch>
           <Match when={thought()}>
@@ -253,13 +254,16 @@ export function Trail(props: { work: Work; sessionId: string }) {
     const gap = tokens.size["pane-gap"]
     const roof = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? 0) + gap
     const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - gap
-    const up = line.bottom - roof >= floor - line.top
+    // Upward first, like the board: it covers what came before the turn, never the reply under the line. Down only when
+    // the line sits so high that the pane would not fit four rows above it.
+    const up = line.bottom - roof >= tokens.size["pane-row"] * 4 + tokens.size["pane-chrome"]
     const room = up ? line.bottom - roof : floor - line.top
-    setFrame({ top: up ? line.bottom : line.top, left: column.left, width: column.width, max: Math.max(tokens.size["pane-row"] * 4, room), up })
+    const next = { top: Math.round(up ? line.bottom : line.top), left: Math.round(column.left), width: Math.round(column.width), max: Math.round(Math.max(tokens.size["pane-row"] * 4, room)), up }
+    const cur = untrack(frame)
+    if (cur.top !== next.top || cur.left !== next.left || cur.width !== next.width || cur.max !== next.max || cur.up !== next.up) setFrame(next)
   }
   addEventListener("resize", () => untrack(open) && place())
-  let pane: HTMLElement | undefined
-  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && !pane?.contains(e.target as Node) && setChosen(false)
+  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && setChosen(false)
   const escape = (e: KeyboardEvent) => e.key === "Escape" && untrack(open) && (e.stopPropagation(), setChosen(false))
   createEffect(open, (on) => {
     if (!on) return
@@ -350,7 +354,6 @@ export function Trail(props: { work: Work; sessionId: string }) {
       <Show when={open() && props.work.steps.length > 0}>
         <PaneBody
           frame={frame()}
-          ref={(el) => (pane = el)}
           onClose={() => setChosen(false)}
           title={<>{props.work.active ? "Working for " : state() === "failed" ? "Failed after " : "Worked for "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}
           summary={summarize(props.work.steps.flatMap((step) => (step.kind === "tool" ? [step.call] : [])))}
@@ -393,7 +396,7 @@ type Frame = { top: number; left: number; width: number; max: number; up: boolea
  * scrolls inside with soft edges. The header names the run and gains a hairline once you scroll. While the run is live
  * it stays pinned to the newest step; scroll up and it leaves you there, with a Latest pill to come back.
  */
-function PaneBody(props: { children: JSX.Element; frame: Frame; ref: (el: HTMLElement) => void; onClose: () => void; title: JSX.Element; summary: string; live: boolean }) {
+function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => void; title: JSX.Element; summary: string; live: boolean }) {
   let body!: HTMLDivElement
   let list!: HTMLDivElement
   let sized: Fit | undefined
@@ -415,13 +418,9 @@ function PaneBody(props: { children: JSX.Element; frame: Frame; ref: (el: HTMLEl
     setStuck(true)
     body.scrollTop = body.scrollHeight
   }
-  const place = () =>
-    props.frame.up
-      ? { bottom: `${innerHeight - props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }
-      : { top: `${props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }
   return (
-    <Portal>
-      <div ref={props.ref} class="tds-pane-view tds-over" role="dialog" aria-label="Work log" data-up={props.frame.up ? "" : undefined} data-scrolled={scrolled() ? "" : undefined} style={place()}>
+    <>
+      <div class="tds-pane-view tds-over" role="dialog" aria-label="Work log" data-up={props.frame.up ? "" : undefined} data-scrolled={scrolled() ? "" : undefined}>
         <div class="tds-pane-head">
           <span class="tds-pane-title">{props.title}</span>
           <span class="tds-pane-summary">{props.summary}</span>
@@ -449,7 +448,7 @@ function PaneBody(props: { children: JSX.Element; frame: Frame; ref: (el: HTMLEl
           </button>
         </Show>
       </div>
-    </Portal>
+    </>
   )
 }
 
@@ -473,4 +472,30 @@ function Thought(props: { text: string; live: boolean }) {
       </For>
     </div>
   )
+}
+
+/**
+ * Thinking while it runs, streamed exactly like a reply: the same reveal (Synara's pacing) releases word groups that
+ * blur in (tds-word), appended once and never rebuilt, in a short window that keeps its newest line in view and fades
+ * its top edge. It never grows the pane past its cap; when the thought ends the row reads "Thought for Ns".
+ */
+function ThoughtLive(props: { text: string; live: boolean }) {
+  let box!: HTMLDivElement
+  let shown = 0
+  const reveal = createReveal(() => props.text, () => props.live)
+  const words = createMemo(() => props.text.match(/\S+\s*/g) ?? [])
+  createEffect(
+    () => Math.min(reveal.shown(), words().length),
+    (count) => {
+      const n = Number.isFinite(count) ? count : words().length
+      if (!box || n <= shown) return
+      const span = document.createElement("span")
+      span.className = "tds-word"
+      span.textContent = words().slice(shown, n).join("")
+      box.append(span)
+      shown = n
+      box.scrollTop = box.scrollHeight
+    },
+  )
+  return <div ref={box} class="tds-ws-stream" data-edge-fade="y" aria-live="off" />
 }

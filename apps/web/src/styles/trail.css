@@ -21,10 +21,14 @@
      (up when there is room above, else down). Header: the run and its one-sentence summary, a close; a hairline under it
      once you scroll. Rows are one line, 14 on 30, on a quiet rail; groups fold in place on a nested rail. The body has no
      height of its own (fit follows the rows each frame), caps at the room the line leaves, then scrolls with soft edges. */
+  /* The pane lives in its turn's own box, anchored on the line (bottom on it when it opens up, top on it when down), so
+     the chat scrolls it natively with the turn: nothing follows it frame by frame, nothing lags or jitters. */
+  .tds-trail { position: relative }
   .tds-pane-view {
-    position: fixed; z-index: var(--tds-z-lay); display: flex; flex-direction: column; min-height: 0;
+    position: absolute; inset-inline: 0; top: 0; z-index: var(--tds-z-lay); display: flex; flex-direction: column; min-height: 0;
     border-radius: var(--tds-radius-card); overflow: hidden;
   }
+  .tds-pane-view[data-up] { top: auto; bottom: 0 }
   .tds-pane-head {
     display: flex; align-items: center; gap: var(--tds-space-8); flex: none; height: var(--tds-size-pane-head); padding: 0 var(--tds-space-8) 0 var(--tds-space-16);
     font-size: var(--tds-type-step-size); line-height: var(--tds-type-step-lh); box-shadow: 0 var(--tds-size-hairline) 0 transparent;
@@ -105,5 +109,10 @@
     animation: tds-run-pulse var(--tds-dur-shimmer) var(--tds-ease-out) infinite;
   }
   @media (prefers-reduced-motion: reduce) { .tds-ws-state[data-running]::before { animation: none } }
+  /* Live thinking: a three-line window that glides to its newest line; word groups blur in like a reply's. */
+  .tds-ws-stream[data-edge-fade] {
+    max-height: var(--tds-size-thought-live); overflow: hidden; scroll-behavior: smooth; margin: 0 0 var(--tds-space-6) var(--tds-space-4);
+    padding-left: var(--tds-space-12); box-shadow: inset 1.5px 0 0 var(--tds-overlay-thought-rule);
+    font-size: var(--tds-type-step-size); line-height: var(--tds-type-secondary-lh); color: var(--tds-text-faint); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
 }
-

@@ -41,4 +41,10 @@
 
   .tds-lightbox-md { max-width: var(--tds-size-code-card); margin: 0 auto; display: flex; flex-direction: column; gap: var(--tds-space-6); text-align: start }
   .tds-lightbox-md .tds-code { width: 100% }
+  /* Synara's file-reference header: the file's icon and name, its folder dimmed and cut first, its line range. */
+  .tds-code-title { display: inline-flex; align-items: center; gap: var(--tds-space-6); min-width: 0; overflow: hidden }
+  .tds-code-file-icon { flex: none; color: var(--tds-text-muted) }
+  .tds-code-file { flex: none; color: var(--tds-text-tx); white-space: nowrap }
+  .tds-code-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tds-text-muted) }
+  .tds-code-lines { flex: none; color: var(--tds-text-faint) }
 }

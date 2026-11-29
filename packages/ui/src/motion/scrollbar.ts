@@ -36,10 +36,26 @@ const scrolls = (el: Element, axis: Axis) => {
 function scroller(node: EventTarget | null): HTMLElement | undefined {
   let el: Element | null = node instanceof Element ? node : node instanceof Node ? node.parentElement : null
   while (el && el !== document.body && el !== document.documentElement) {
-    if (el instanceof HTMLElement && (scrolls(el, "y") || scrolls(el, "x"))) return el.closest("[data-no-scrollbar]") ? undefined : el
+    if (el instanceof HTMLElement && (scrolls(el, "y") || scrolls(el, "x")) && !el.closest("[data-no-scrollbar]") && visible(el)) return el
     el = el.parentElement
   }
   return undefined
+}
+
+/**
+ * A box only gets a thumb when all of it is on screen inside the boxes that clip it. A code block or a step's output
+ * half-hidden inside a scrolled pane would otherwise draw its thumb outside that pane (the stray lines Keyur saw); the
+ * thumb goes to the box around it instead, whose edges you can see.
+ */
+function visible(el: HTMLElement) {
+  const box = el.getBoundingClientRect()
+  for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+    const style = getComputedStyle(up)
+    if (style.overflowX === "visible" && style.overflowY === "visible") continue
+    const clip = up.getBoundingClientRect()
+    if (box.top < clip.top - 1 || box.bottom > clip.bottom + 1 || box.left < clip.left - 1 || box.right > clip.right + 1) return false
+  }
+  return true
 }
 
 function ensure() {
@@ -73,7 +89,7 @@ function place() {
   frame = 0
   const el = active
   if (!el || !layer) return
-  if (!el.isConnected) return hide(true)
+  if (!el.isConnected || !visible(el)) return hide(true)
   const origin = layer.getBoundingClientRect()
   const box = el.getBoundingClientRect()
   const inset = size["scrollbar-inset"]
