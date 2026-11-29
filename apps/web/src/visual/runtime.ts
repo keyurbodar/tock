@@ -1,0 +1,565 @@
+/**
+ * The runtime inside a visual's sandboxed frame. The host owns everything around the drawing: the title row, even
+ * spacing, the nine controls (app-tabs, app-select, app-slider, app-toggle, app-input, app-button, app-stat, app-table,
+ * app-legend), hover (series dimming and one tooltip per label), tweened redraws and the bridge out. visualRuntime is
+ * serialised into the frame, so it must stay self-contained: no imports, no closures over module scope.
+ */
+
+/** Values the host hands the frame: the title row and the motion timings from tokens. */
+export interface VisualConfig {
+  readonly title: string
+  readonly expandable: boolean
+  readonly tween: number
+  readonly draw: number
+  readonly fade: number
+}
+
+/** The frame's base sheet. Only theme variables: the host sets them from Tock's tokens on :root. */
+export const VISUAL_CSS = "*,*::before,*::after{box-sizing:border-box}html{color-scheme:dark;background:transparent;-webkit-text-size-adjust:100%}body{margin:0;padding:2px 0 4px;background:transparent;color:var(--text);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}body>*+*{margin-top:16px}body>*{max-width:100%}body>:is(app-select,app-input){display:block}body>:is(app-toggle,app-button){display:flex;width:max-content}body>app-stat{display:flex}svg,canvas,img{display:block;max-width:100%}svg{overflow:visible;font-family:var(--font);touch-action:pan-y}svg text{font-family:var(--mono)}svg text:not([fill]){fill:var(--faint)}svg text:not([font-size]){font-size:11px}p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}h1,h2,h3,h4{margin:0;font-weight:500;font-size:13px;color:var(--text)}div:has(>app-select,>app-slider,>app-toggle,>app-input,>app-button,>app-stat,>app-tabs){display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px}div:has(>app-stat){gap:12px 32px}div>app-slider{flex:1 1 200px;min-width:160px}.vx-head{display:flex;align-items:center;gap:12px;min-height:28px}.vx-title{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-expand{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;opacity:0;transition:opacity var(--dur) var(--ease),background-color var(--dur) var(--ease)}body:hover .vx-expand,.vx-expand:focus-visible{opacity:1}.vx-expand:hover{background:var(--surface);color:var(--text)}button{font:inherit;color:inherit}:focus{outline:none}:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}.vx-label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px}app-tabs{position:relative;display:inline-flex;gap:2px;flex:none}.vx-head app-tabs{margin-left:auto}.vx-pill{position:absolute;top:0;left:0;height:100%;border-radius:6px;background:var(--surface);transition:transform var(--dur) var(--ease),width var(--dur) var(--ease)}.vx-tab{position:relative;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12.5px;cursor:pointer;transition:color var(--dur) var(--ease)}.vx-tab[aria-selected=true]{color:var(--text)}.vx-tab:hover{color:var(--text)}app-select{position:relative;display:inline-block}.vx-trigger{color:var(--text);display:inline-flex;align-items:center;gap:8px;height:28px;min-width:128px;padding:0 8px 0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease)}.vx-trigger span{flex:1;text-align:left}.vx-trigger svg,.vx-item svg{flex:none;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.vx-trigger svg{color:var(--faint)}.vx-trigger:hover,.vx-trigger[aria-expanded=true]{background:var(--surface-hi)}.vx-menu{position:absolute;z-index:5;left:0;top:calc(100% + 4px);min-width:100%;padding:4px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--border);transform-origin:top left}.vx-menu[data-up]{top:auto;bottom:calc(100% + 4px);transform-origin:bottom left}.vx-item{display:flex;align-items:center;gap:16px;width:100%;height:28px;padding:0 8px 0 10px;border:0;border-radius:5px;background:transparent;font-size:12.5px;text-align:left;white-space:nowrap;cursor:pointer}.vx-item span{flex:1}.vx-item[data-active]{background:var(--surface-hi)}.vx-item svg{visibility:hidden}.vx-item[aria-selected=true] svg{visibility:visible}app-slider{display:block;width:100%}.vx-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.vx-row .vx-label{margin-bottom:8px}.vx-num{color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}.vx-track{position:relative;height:14px}.vx-rail,.vx-fill{position:absolute;top:6px;left:0;height:2px;border-radius:1px}.vx-rail{right:0;background:var(--border)}.vx-fill{background:var(--text)}.vx-thumb{position:absolute;top:1px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--text);pointer-events:none;transition:transform var(--dur) var(--ease)}.vx-track:active .vx-thumb{transform:scale(1.15)}.vx-track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}app-toggle{display:inline-flex}.vx-switch{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0;border:0;background:transparent;font-size:12.5px;cursor:pointer}.vx-knob{position:relative;width:28px;height:16px;border-radius:8px;background:var(--border);transition:background-color var(--dur) var(--ease)}.vx-knob::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text);transition:transform var(--dur) var(--ease)}.vx-switch[aria-checked=true] .vx-knob{background:var(--accent)}.vx-switch[aria-checked=true] .vx-knob::after{transform:translateX(12px)}app-input{display:inline-block}.vx-field{height:28px;width:120px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);color:var(--text);font:12.5px var(--font);font-variant-numeric:tabular-nums}.vx-field::placeholder{color:var(--faint)}.vx-field:hover{background:var(--surface-hi)}app-button{display:inline-flex}.vx-button{height:28px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease),transform var(--dur) var(--ease)}.vx-button:hover{background:var(--surface-hi)}.vx-button:active{transform:scale(.97)}.vx-button[data-variant=primary]{background:var(--text);color:var(--bg)}app-stat{display:inline-flex;flex-direction:column;gap:2px;min-width:72px}.vx-stat-label{color:var(--muted);font-size:12px}.vx-stat-value{color:var(--text);font-size:20px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vx-stat-delta{font-size:12px;font-variant-numeric:tabular-nums}.vx-stat-delta[data-tone=up]{color:var(--positive)}.vx-stat-delta[data-tone=down]{color:var(--negative)}.vx-stat-note{color:var(--faint);font-size:11.5px}app-table{display:block;overflow-x:auto}app-table table{width:100%;border-collapse:collapse;font-size:12.5px}app-table th{height:28px;padding:0 12px 0 0;color:var(--faint);font-weight:400;font-size:11.5px;text-align:left;border-bottom:1px solid var(--border)}app-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--grid);white-space:nowrap}app-table tr:last-child td{border-bottom:0}app-table [data-align=end]{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}app-table tbody tr{transition:background-color var(--dur) var(--ease)}app-table tbody tr:hover{background:var(--grid)}app-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}.vx-key{display:inline-flex;align-items:center;gap:6px;cursor:default}.vx-swatch{width:8px;height:8px;border-radius:2px}[data-series],[data-label]{transition:opacity var(--dur) var(--ease),fill-opacity var(--dur) var(--ease),stroke-width var(--dur) var(--ease)}.vx-off{opacity:.3}:is(rect,path[fill-opacity]).vx-off{opacity:.6}[data-hot]{fill-opacity:.9}circle[data-hot]{r:4px;stroke:var(--bg);stroke-width:2;fill-opacity:1}.vx-guide{stroke:var(--border);stroke-width:1;pointer-events:none}.vx-tip{position:fixed;z-index:9;left:0;top:0;min-width:96px;max-width:240px;padding:6px 8px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--border);font-size:12px;pointer-events:none;opacity:0;transition:opacity var(--dur) var(--ease)}.vx-tip[data-on]{opacity:1}.vx-tip b{display:block;margin-bottom:2px;color:var(--text);font-weight:500}.vx-tip div{display:flex;align-items:center;gap:6px;color:var(--muted)}.vx-tip div i{width:8px;height:8px;border-radius:2px;flex:none}.vx-tip div span{flex:1}.vx-tip div em{color:var(--text);font-style:normal;font-variant-numeric:tabular-nums}@media (prefers-reduced-motion:reduce){*{transition:none!important}}"
+
+export function visualRuntime(cfg: VisualConfig) {
+  type Listener = (state: Record<string, unknown>, name: string) => void
+  type Opt = { value: string; label: string }
+  const doc = document
+  const state: Record<string, unknown> = {}
+  const listeners: Listener[] = []
+  const reflectors = new WeakMap<Element, (value: unknown) => void>()
+  const built = new WeakSet<Element>()
+  const post = (message: Record<string, unknown>) => parent.postMessage(Object.assign({ vx: 1 }, message), "*")
+  const report = (error: unknown) => post({ type: "error", message: String(error instanceof Error ? error.message : error) })
+  const json = (raw: string | null, fallback: unknown): unknown => {
+    if (!raw) return fallback
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return fallback
+    }
+  }
+  const optionsOf = (el: Element): Opt[] =>
+    (json(el.getAttribute("options"), []) as unknown[]).map((o) =>
+      typeof o === "object" && o !== null ? { value: String((o as Record<string, unknown>).value), label: String((o as Record<string, unknown>).label ?? (o as Record<string, unknown>).value) } : { value: String(o), label: String(o) },
+    )
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
+    const el = doc.createElement(tag)
+    if (cls) el.className = cls
+    if (text !== undefined) el.textContent = text
+    return el
+  }
+  const nameOf = (el: Element) => el.getAttribute("name") ?? ""
+  const chevron = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>'
+  const tick = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="m2.5 6.25 2.25 2.25L9.5 3.5"/></svg>'
+
+  /** A control changed: store it, sync every other control with that name, and tell the visual. */
+  const emit = (name: string, value: unknown, from?: Element) => {
+    state[name] = value
+    post({ type: "state", state: JSON.parse(JSON.stringify(state)) as unknown })
+    for (const el of doc.querySelectorAll("[name]")) if (el !== from && nameOf(el) === name) reflectors.get(el)?.(value)
+    for (const listener of listeners)
+      try {
+        listener(state, name)
+      } catch (error) {
+        report(error)
+      }
+  }
+
+  const format = (value: number, kind: string | null, step: number) => {
+    const digits = step > 0 && step < 1 ? Math.min(4, String(step).split(".")[1]?.length ?? 0) : 0
+    if (kind === "percent") return (Math.abs(value) <= 1 ? value * 100 : value).toFixed(Math.max(0, digits - 2)) + "%"
+    if (kind === "currency") return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: Math.abs(value) >= 10000 ? "compact" : "standard", maximumFractionDigits: digits || 0 }).format(value)
+    if (kind === "compact") return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value)
+    return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  }
+  const labelled = (el: Element, control: HTMLElement) => {
+    const label = el.getAttribute("label")
+    el.textContent = ""
+    if (label) el.append(make("span", "vx-label", label))
+    el.append(control)
+  }
+
+  const builders: Record<string, (el: HTMLElement) => void> = {
+    "app-tabs"(el) {
+      const name = nameOf(el)
+      const options = optionsOf(el)
+      let value = el.getAttribute("value") ?? options[0]?.value ?? ""
+      state[name] = value
+      el.textContent = ""
+      el.setAttribute("role", "tablist")
+      const pill = make("i", "vx-pill")
+      el.append(pill)
+      const buttons = options.map((option) => {
+        const button = make("button", "vx-tab", option.label)
+        button.type = "button"
+        button.setAttribute("role", "tab")
+        button.dataset.value = option.value
+        button.onclick = () => choose(option.value)
+        button.onkeydown = (event) => {
+          const at = options.findIndex((o) => o.value === value)
+          const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
+          if (!step) return
+          event.preventDefault()
+          const next = options[(at + step + options.length) % options.length]!
+          choose(next.value)
+          buttons.find((b) => b.dataset.value === next.value)?.focus()
+        }
+        el.append(button)
+        return button
+      })
+      const place = () => {
+        const on = buttons.find((b) => b.dataset.value === value)
+        for (const b of buttons) b.setAttribute("aria-selected", String(b === on))
+        pill.style.width = (on?.offsetWidth ?? 0) + "px"
+        pill.style.transform = "translateX(" + (on?.offsetLeft ?? 0) + "px)"
+      }
+      const choose = (next: string) => {
+        if (next === value) return
+        value = next
+        place()
+        emit(name, value, el)
+      }
+      reflectors.set(el, (next) => ((value = String(next)), place()))
+      pill.style.transition = "none"
+      requestAnimationFrame(() => (place(), requestAnimationFrame(() => (pill.style.transition = ""))))
+    },
+    "app-select"(el) {
+      const name = nameOf(el)
+      const options = optionsOf(el)
+      let value = el.getAttribute("value") ?? options[0]?.value ?? ""
+      state[name] = value
+      const trigger = make("button", "vx-trigger")
+      trigger.type = "button"
+      trigger.setAttribute("aria-haspopup", "listbox")
+      trigger.setAttribute("aria-expanded", "false")
+      const text = make("span")
+      trigger.append(text)
+      trigger.insertAdjacentHTML("beforeend", chevron)
+      const wrap = make("div")
+      wrap.style.position = "relative"
+      wrap.style.display = "inline-block"
+      wrap.append(trigger)
+      labelled(el, wrap)
+      let menu: HTMLElement | undefined
+      let active = 0
+      const show = () => (text.textContent = options.find((o) => o.value === value)?.label ?? value)
+      const close = () => {
+        if (!menu) return
+        menu.remove()
+        menu = undefined
+        trigger.setAttribute("aria-expanded", "false")
+        doc.body.style.paddingBottom = ""
+        removeEventListener("pointerdown", outside, true)
+      }
+      const outside = (event: Event) => !wrap.contains(event.target as Node) && close()
+      const mark = () => menu?.querySelectorAll<HTMLElement>(".vx-item").forEach((item, i) => item.toggleAttribute("data-active", i === active))
+      const pick = (option: Opt) => {
+        close()
+        trigger.focus()
+        if (option.value === value) return
+        value = option.value
+        show()
+        emit(name, value, el)
+      }
+      const open = () => {
+        if (menu) return close()
+        menu = make("div", "vx-menu")
+        menu.setAttribute("role", "listbox")
+        active = Math.max(0, options.findIndex((o) => o.value === value))
+        options.forEach((option, i) => {
+          const item = make("button", "vx-item")
+          item.type = "button"
+          item.setAttribute("role", "option")
+          item.setAttribute("aria-selected", String(option.value === value))
+          item.append(make("span", undefined, option.label))
+          item.insertAdjacentHTML("beforeend", tick)
+          item.onpointerenter = () => ((active = i), mark())
+          item.onclick = () => pick(option)
+          menu!.append(item)
+        })
+        wrap.append(menu)
+        trigger.setAttribute("aria-expanded", "true")
+        mark()
+        const box = menu.getBoundingClientRect()
+        const room = doc.documentElement.clientHeight - box.bottom - 8
+        if (room < 0 && wrap.getBoundingClientRect().top - box.height - 8 > 0) menu.setAttribute("data-up", "")
+        else if (room < 0) doc.body.style.paddingBottom = -room + 8 + "px"
+        menu.animate([{ opacity: 0, transform: "scale(.97)" }, { opacity: 1, transform: "none" }], { duration: cfg.fade, easing: "ease-out" }) // lint-tokens-ignore: the frame has no motion library
+        addEventListener("pointerdown", outside, true)
+      }
+      trigger.onclick = open
+      trigger.onkeydown = (event) => {
+        if (!menu && (event.key === "ArrowDown" || event.key === "ArrowUp")) return event.preventDefault(), open()
+        if (!menu) return
+        if (event.key === "Escape") return event.preventDefault(), event.stopPropagation(), close()
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault()
+          active = (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length
+          mark()
+        }
+        if (event.key === "Enter" || event.key === " ") event.preventDefault(), pick(options[active]!)
+      }
+      reflectors.set(el, (next) => ((value = String(next)), show()))
+      show()
+    },
+    "app-slider"(el) {
+      const name = nameOf(el)
+      const min = Number(el.getAttribute("min") ?? 0)
+      const max = Number(el.getAttribute("max") ?? 100)
+      const step = Number(el.getAttribute("step") ?? ((max - min) / 100 >= 1 ? 1 : (max - min) / 100))
+      const kind = el.getAttribute("format")
+      let value = Number(el.getAttribute("value") ?? min)
+      state[name] = value
+      el.textContent = ""
+      const row = make("div", "vx-row")
+      row.append(make("span", "vx-label", el.getAttribute("label") ?? ""))
+      const readout = make("span", "vx-num")
+      row.append(readout)
+      const track = make("div", "vx-track")
+      const fill = make("i", "vx-fill")
+      const thumb = make("i", "vx-thumb")
+      const input = make("input")
+      input.type = "range"
+      input.min = String(min)
+      input.max = String(max)
+      input.step = String(step)
+      input.value = String(value)
+      input.setAttribute("aria-label", el.getAttribute("label") ?? name)
+      track.append(make("i", "vx-rail"), fill, thumb, input)
+      el.append(row, track)
+      const show = () => {
+        const at = max === min ? 0 : ((value - min) / (max - min)) * 100
+        fill.style.width = at + "%"
+        thumb.style.left = at + "%"
+        readout.textContent = format(value, kind, step)
+      }
+      input.oninput = () => {
+        value = Number(input.value)
+        show()
+        emit(name, value, el)
+      }
+      reflectors.set(el, (next) => ((value = Number(next)), (input.value = String(value)), show()))
+      show()
+    },
+    "app-toggle"(el) {
+      const name = nameOf(el)
+      let on = el.hasAttribute("checked") && el.getAttribute("checked") !== "false"
+      state[name] = on
+      el.textContent = ""
+      const button = make("button", "vx-switch")
+      button.type = "button"
+      button.setAttribute("role", "switch")
+      button.append(make("i", "vx-knob"), make("span", undefined, el.getAttribute("label") ?? ""))
+      const show = () => button.setAttribute("aria-checked", String(on))
+      button.onclick = () => ((on = !on), show(), emit(name, on, el))
+      el.append(button)
+      reflectors.set(el, (next) => ((on = Boolean(next)), show()))
+      show()
+    },
+    "app-input"(el) {
+      const name = nameOf(el)
+      const numeric = el.getAttribute("type") === "number"
+      const input = make("input", "vx-field")
+      input.type = numeric ? "number" : "text"
+      input.value = el.getAttribute("value") ?? ""
+      input.placeholder = el.getAttribute("placeholder") ?? ""
+      input.setAttribute("aria-label", el.getAttribute("label") ?? name)
+      const read = () => (numeric ? (input.value === "" ? null : Number(input.value)) : input.value)
+      state[name] = read()
+      input.oninput = () => emit(name, read(), el)
+      labelled(el, input)
+      reflectors.set(el, (next) => (input.value = next === null || next === undefined ? "" : String(next)))
+    },
+    "app-button"(el) {
+      const name = nameOf(el)
+      const button = make("button", "vx-button", el.getAttribute("label") ?? name)
+      button.type = "button"
+      button.dataset.variant = el.getAttribute("variant") ?? "secondary"
+      let presses = 0
+      state[name] = presses
+      button.onclick = () => emit(name, ++presses, el)
+      el.textContent = ""
+      el.append(button)
+    },
+    "app-stat"(el) {
+      el.textContent = ""
+      el.append(make("span", "vx-stat-label", el.getAttribute("label") ?? ""), make("span", "vx-stat-value", el.getAttribute("value") ?? ""))
+      const delta = el.getAttribute("delta")
+      if (delta) {
+        const d = make("span", "vx-stat-delta", delta)
+        d.dataset.tone = /^[-−]/.test(delta.trim()) ? "down" : /^\+|^[0-9]/.test(delta.trim()) && !/^0(\.0+)?%?$/.test(delta.trim()) ? "up" : "flat"
+        el.append(d)
+      }
+      const note = el.getAttribute("note")
+      if (note) el.append(make("span", "vx-stat-note", note))
+    },
+    "app-table"(el) {
+      type Column = { key: string; label: string; align: string }
+      const columns: Column[] = (json(el.getAttribute("columns"), []) as unknown[]).map((c, i) =>
+        typeof c === "object" && c !== null ? { key: String((c as Record<string, unknown>).key ?? i), label: String((c as Record<string, unknown>).label ?? (c as Record<string, unknown>).key ?? ""), align: String((c as Record<string, unknown>).align ?? "") } : { key: String(i), label: String(c), align: "" },
+      )
+      const rows = json(el.getAttribute("rows"), []) as unknown[]
+      const cell = (row: unknown, column: Column, i: number): unknown => (Array.isArray(row) ? row[i] : typeof row === "object" && row !== null ? (row as Record<string, unknown>)[column.key] : row)
+      const numeric = columns.map((column, i) => column.align === "end" || (i > 0 && column.align !== "start" && rows.length > 0 && rows.every((row) => typeof cell(row, column, i) === "number" || /^[-+$€£]?[\d.,]+[%kKmMbB]?$/.test(String(cell(row, column, i) ?? "")))))
+      const table = make("table")
+      const head = table.createTHead().insertRow()
+      columns.forEach((column, i) => {
+        const th = make("th", undefined, column.label)
+        if (numeric[i]) th.dataset.align = "end"
+        head.append(th)
+      })
+      const body = table.createTBody()
+      for (const row of rows) {
+        const tr = body.insertRow()
+        columns.forEach((column, i) => {
+          const td = tr.insertCell()
+          const value = cell(row, column, i)
+          td.textContent = typeof value === "number" ? value.toLocaleString("en-US") : String(value ?? "")
+          if (numeric[i]) td.dataset.align = "end"
+        })
+      }
+      el.textContent = ""
+      el.append(table)
+    },
+    "app-legend"(el) {
+      const items = json(el.getAttribute("items"), []) as { label?: unknown; color?: unknown }[]
+      el.textContent = ""
+      for (const item of items) {
+        const key = make("span", "vx-key")
+        const swatch = make("i", "vx-swatch")
+        swatch.style.background = "var(--chart-" + (Number(item.color) || 1) + ")"
+        key.append(swatch, make("span", undefined, String(item.label ?? "")))
+        key.onpointerenter = () => focusSeries(String(item.label ?? ""), doc)
+        key.onpointerleave = () => clear()
+        el.append(key)
+      }
+    },
+  }
+
+  const OBSERVED = ["label", "value", "delta", "note", "options", "rows", "columns", "items", "checked", "min", "max", "step", "format", "variant"]
+  for (const tag of Object.keys(builders))
+    customElements.define(
+      tag,
+      class extends HTMLElement {
+        static get observedAttributes() {
+          return OBSERVED
+        }
+        connectedCallback() {
+          if (built.has(this)) return
+          built.add(this)
+          try {
+            builders[tag]!(this)
+          } catch (error) {
+            report(error)
+          }
+        }
+        attributeChangedCallback(attr: string, was: string | null, now: string | null) {
+          if (!built.has(this) || was === now) return
+          const reflect = reflectors.get(this)
+          if (attr === "value" && reflect && tag !== "app-stat") return reflect(tag === "app-slider" ? Number(now) : now)
+          if (attr === "checked" && reflect) return reflect(now !== null && now !== "false")
+          builders[tag]!(this)
+          if (tag === "app-stat" && attr === "value") this.querySelector(".vx-stat-value")?.animate([{ opacity: 0.35, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: cfg.fade, easing: "ease-out" }) // lint-tokens-ignore: the frame has no motion library
+        }
+      },
+    )
+
+  // Tweened redraws: shapes matched by id or data-key glide from their last drawn numbers to the new ones.
+  const NUM = /-?\d*\.?\d+(?:e[-+]?\d+)?/gi
+  const TWEENED = ["x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "d", "points", "opacity", "fill-opacity", "stroke-opacity", "transform"]
+  const drawn = new WeakSet<Element>()
+  const keyOf = (el: Element) => el.getAttribute("data-key") || el.id
+  const ease = (t: number) => 1 - Math.pow(1 - t, 3)
+  const render = (target: Element | string, markup: string) => {
+    const svg = typeof target === "string" ? doc.querySelector(target) : target
+    if (!svg) return report("visual.render: no element " + String(target))
+    const before = new Map<string, Record<string, string>>()
+    for (const el of svg.querySelectorAll("[id],[data-key]")) {
+      const record: Record<string, string> = {}
+      for (const attr of TWEENED) {
+        const value = el.getAttribute(attr)
+        if (value !== null) record[attr] = value
+      }
+      before.set(keyOf(el), record)
+    }
+    const first = !drawn.has(svg)
+    svg.innerHTML = markup
+    drawn.add(svg)
+    clear()
+    if (first) {
+      svg.animate([{ clipPath: "inset(0 100% 0 0)", opacity: 0.4 }, { clipPath: "inset(0 0 0 0)", opacity: 1 }], { duration: cfg.draw, easing: "cubic-bezier(.2,.7,.2,1)" }) // lint-tokens-ignore: runs inside the frame
+      return
+    }
+    for (const el of svg.querySelectorAll("[id],[data-key]")) {
+      const old = before.get(keyOf(el))
+      if (!old) {
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: cfg.fade, easing: "ease-out" }) // lint-tokens-ignore: the frame has no motion library
+        continue
+      }
+      const moves: { attr: string; to: string; from: number[]; end: number[] }[] = []
+      for (const attr of Object.keys(old)) {
+        const to = el.getAttribute(attr)
+        const was = old[attr]!
+        if (to === null || to === was) continue
+        const from = (was.match(NUM) ?? []).map(Number)
+        const end = (to.match(NUM) ?? []).map(Number)
+        if (from.length !== end.length || was.replace(NUM, "#") !== to.replace(NUM, "#")) continue
+        moves.push({ attr, to, from, end })
+      }
+      if (!moves.length) continue
+      const start = performance.now()
+      const step = (now: number) => {
+        const t = Math.min(1, (now - start) / cfg.tween)
+        const k = ease(t)
+        for (const move of moves) {
+          let i = 0
+          el.setAttribute(move.attr, t >= 1 ? move.to : move.to.replace(NUM, () => String(Math.round((move.from[i]! + (move.end[i]! - move.from[i]!) * k) * 100) / 100) + (i++, "")))
+        }
+        if (t < 1 && el.isConnected) requestAnimationFrame(step)
+      }
+      step(start)
+    }
+  }
+
+  // Hover: a tagged mark dims the other series and shows every value that shares its label in one tooltip.
+  const tip = make("div", "vx-tip")
+  let guide: SVGLineElement | undefined
+  let hovered: string | null = null
+  const clear = () => {
+    if (hovered !== null) post({ type: "hover", label: (hovered = null) })
+    for (const el of doc.querySelectorAll("[data-hot]")) el.removeAttribute("data-hot")
+    for (const el of doc.querySelectorAll(".vx-off")) el.classList.remove("vx-off")
+    tip.removeAttribute("data-on")
+    guide?.remove()
+    guide = undefined
+  }
+  const focusSeries = (series: string | null, scope: ParentNode) => {
+    for (const el of scope.querySelectorAll("[data-series]")) el.classList.toggle("vx-off", series !== null && el.getAttribute("data-series") !== series)
+  }
+  const swatchOf = (el: Element) => {
+    const style = getComputedStyle(el)
+    return style.stroke && style.stroke !== "none" && !el.matches("rect,circle:not([r='0'])") ? style.stroke : style.fill && style.fill !== "none" ? style.fill : style.stroke
+  }
+  const centreX = (el: Element) => {
+    const box = el.getBoundingClientRect()
+    return box.left + box.width / 2
+  }
+  const point = (event: PointerEvent) => {
+    const target = event.target instanceof Element ? event.target : null
+    const svg = target?.closest("svg") ?? null
+    let hit = target?.closest("[data-label],[data-series]") ?? null
+    let scrub = false
+    if (svg && !hit?.hasAttribute("data-label")) {
+      const marks = [...svg.querySelectorAll("[data-label]")].filter((m) => !m.matches("rect") || m.getBoundingClientRect().width < 24)
+      if (marks.length > 1) {
+        let best = marks[0]!
+        let gap = Infinity
+        for (const mark of marks) {
+          const d = Math.abs(centreX(mark) - event.clientX)
+          if (d < gap) (gap = d), (best = mark)
+        }
+        const spread = Math.abs(centreX(marks[marks.length - 1]!) - centreX(marks[0]!)) / Math.max(1, marks.length - 1)
+        if (gap <= Math.max(24, spread)) (hit = best), (scrub = true)
+      }
+    }
+    if (!hit) return clear()
+    const label = hit.getAttribute("data-label")
+    const series = scrub ? null : hit.getAttribute("data-series")
+    const scope: ParentNode = svg ?? doc
+    clear()
+    focusSeries(series, scope)
+    if (label === null) return
+    const group = [...scope.querySelectorAll("[data-label]")].filter((m) => m.getAttribute("data-label") === label)
+    for (const el of scrub ? group : [hit]) el.setAttribute("data-hot", "")
+    if (scrub && svg) {
+      const box = svg.getBoundingClientRect()
+      const scale = svg.viewBox.baseVal && svg.viewBox.baseVal.width ? svg.viewBox.baseVal.width / box.width : 1
+      const x = (centreX(hit) - box.left) * scale
+      guide = doc.createElementNS("http://www.w3.org/2000/svg", "line")
+      guide.setAttribute("class", "vx-guide")
+      guide.setAttribute("x1", String(x))
+      guide.setAttribute("x2", String(x))
+      guide.setAttribute("y1", String(insets.top))
+      guide.setAttribute("y2", String((svg.viewBox.baseVal?.height || box.height) - insets.bottom))
+      svg.insertBefore(guide, svg.firstChild)
+    }
+    tip.textContent = ""
+    tip.append(make("b", undefined, label))
+    for (const el of series === null ? group : group.filter((m) => !m.hasAttribute("data-series") || m.getAttribute("data-series") === series)) {
+      const row = make("div")
+      const swatch = make("i")
+      swatch.style.background = swatchOf(el)
+      const value = el.getAttribute("data-value")
+      row.append(swatch, make("span", undefined, el.getAttribute("data-series") ?? ""), make("em", undefined, value ?? ""))
+      tip.append(row)
+    }
+    tip.setAttribute("data-on", "")
+    if (hovered !== label) post({ type: "hover", label: (hovered = label) })
+    const room = doc.documentElement.clientWidth
+    const w = tip.offsetWidth
+    const h = tip.offsetHeight
+    const x = event.clientX + 14 + w > room ? event.clientX - 14 - w : event.clientX + 14
+    const y = event.clientY - h - 12 < 0 ? event.clientY + 16 : event.clientY - h - 12
+    tip.style.transform = "translate(" + Math.max(0, x) + "px," + y + "px)"
+  }
+  addEventListener("pointermove", point)
+  addEventListener("pointerdown", (event) => (event as PointerEvent).pointerType !== "mouse" && point(event as PointerEvent))
+  doc.addEventListener("pointerleave", clear)
+  addEventListener("blur", clear)
+
+  // Ordered dither (dither-kit's Bayer 8x8), only for visuals the owner asked to dither.
+  const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21]
+  const color = (i: number) => getComputedStyle(doc.documentElement).getPropertyValue("--chart-" + ((((i % 8) + 8) % 8) + 1)).trim()
+  const insets = { top: 8, right: 8, bottom: 22, left: 36 }
+
+  const api = {
+    state,
+    get: (name: string) => (name in state ? state[name] : undefined),
+    set: (name: string, value: unknown) => emit(name, value),
+    on: (event: string, listener: Listener) => void (event === "change" && listeners.push(listener)),
+    render,
+    inset: () => ({ ...insets }),
+    color,
+    send: (text: string) => post({ type: "send", text: String(text) }),
+    open: (url: string) => post({ type: "open", url: String(url) }),
+    dither(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, slot = 1, density: number | ((u: number, v: number) => number) = 0.5, cell = 2) {
+      ctx.fillStyle = color(slot - 1)
+      for (let py = 0; py < h; py += cell)
+        for (let px = 0; px < w; px += cell) {
+          const d = typeof density === "function" ? density(px / w, py / h) : density
+          if (BAYER[((py / cell) % 8) * 8 + ((px / cell) % 8)]! / 64 < d) ctx.fillRect(x + px, y + py, cell, cell)
+        }
+    },
+  }
+  Object.assign(window, { visual: api })
+
+  addEventListener("error", (event) => report((event as ErrorEvent).message))
+  addEventListener("message", (event) => {
+    const data = event.data as { vx?: number; type?: string; css?: string } | null
+    if (event.source !== parent || !data || data.vx !== 1 || data.type !== "theme" || !data.css) return
+    const sheet = doc.getElementById("vx-theme")
+    if (sheet) sheet.textContent = data.css
+    dispatchEvent(new Event("themechange"))
+  })
+
+  doc.addEventListener("DOMContentLoaded", () => {
+    const head = make("header", "vx-head")
+    head.append(make("div", "vx-title", cfg.title))
+    const first = doc.body.firstElementChild
+    if (first?.tagName === "APP-TABS") head.append(first)
+    if (cfg.expandable) {
+      const expand = make("button", "vx-expand")
+      expand.type = "button"
+      expand.setAttribute("aria-label", "Expand")
+      expand.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5h3.5V5M5 10.5H1.5V7M10.5 1.5 7 5M1.5 10.5 5 7"/></svg>'
+      expand.onclick = () => post({ type: "expand" })
+      head.append(expand)
+    }
+    doc.body.prepend(head)
+    doc.body.append(tip)
+    let last = 0
+    const size = () => {
+      const h = Math.ceil(doc.documentElement.getBoundingClientRect().height)
+      if (Math.abs(h - last) > 1) (last = h), post({ type: "size", h })
+    }
+    new ResizeObserver(size).observe(doc.documentElement)
+    size()
+  })
+}

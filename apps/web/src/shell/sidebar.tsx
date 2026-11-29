@@ -31,7 +31,7 @@ import { setShortcutsOpen } from "./shortcuts"
 import { centreOpen, setCentreOpen } from "./centre"
 import { unreadNotes } from "../state/notes"
 
-type Entry = { kind: "row"; session: Session } | { kind: "archive"; count: number } | { kind: "archive-empty" } | { kind: "group"; label: string }
+type Entry = { kind: "row"; session: Session } | { kind: "archive" } | { kind: "archive-empty" } | { kind: "group"; label: string }
 
 const groupEntries = new Map<string, Entry>()
 const groupEntry = (label: string): Entry => {
@@ -56,12 +56,8 @@ const rowEntry = (session: Session): Entry => {
   return entry
 }
 const ARCHIVE_EMPTY: Entry = { kind: "archive-empty" }
-const archiveEntries = new Map<number, Entry>()
-const archiveEntry = (count: number): Entry => {
-  let entry = archiveEntries.get(count)
-  if (!entry) archiveEntries.set(count, (entry = { kind: "archive", count }))
-  return entry
-}
+/** One head for the archive: the count beside it rolls in place instead of the head remounting for each new count. */
+const ARCHIVE_HEAD: Entry = { kind: "archive" }
 
 const OPEN_KEY = "tock.sidebar.open"
 const [sidebarOpen, setOpen] = createSignal(localStorage.getItem(OPEN_KEY) !== "0")
@@ -350,7 +346,7 @@ export function Sidebar() {
 
   // A row with an Undo strip stays where it was until the strip folds away, whatever its state already says.
   const visible = createMemo(() => app.sessions.filter((s) => lingering().has(s.id) || (!doomed().includes(s.id) && !((s.meta.snoozedUntil ?? 0) > minute()))))
-  const entries = createMemo<Entry[]>(() => {
+  const listed = createMemo(() => {
     const v = channelView()
     const since = v.activity === "all" ? 0 : new Date().setHours(0, 0, 0, 0) - (v.activity === "today" ? 0 : v.activity === "week" ? 6 : 29) * DAY
     const matches = (s: Session) => {
@@ -363,8 +359,13 @@ export function Sidebar() {
       if (since && (s.updatedAt ?? 0) < since) return false
       return true
     }
+    return visible().filter((s) => (!s.meta.pinned || s.meta.archived) && matches(s))
+  })
+  const archivedCount = createMemo(() => listed().filter((s) => s.meta.archived && !lingering().has(s.id)).length)
+  const entries = createMemo<Entry[]>(() => {
+    const v = channelView()
     const order = (list: Session[]) => (v.sort === "name" ? [...list].sort((a, b) => titleOf(a).localeCompare(titleOf(b))) : list)
-    const list = order(visible().filter((s) => (!s.meta.pinned || s.meta.archived) && matches(s)))
+    const list = order(listed())
     const live = list.filter((s) => !s.meta.archived || lingering().has(s.id))
     let rows: Entry[]
     if (v.group === "none") rows = live.map(rowEntry)
@@ -377,8 +378,8 @@ export function Sidebar() {
     }
     if (!v.archived) return rows
     const archived = list.filter((s) => s.meta.archived && !lingering().has(s.id))
-    if (archived.length === 0) return archiveOpen() && !filterActive() ? [...rows, archiveEntry(0), ARCHIVE_EMPTY] : rows
-    return [...rows, archiveEntry(archived.length), ...(archiveOpen() ? archived.map(rowEntry) : [])]
+    if (archived.length === 0) return archiveOpen() && !filterActive() ? [...rows, ARCHIVE_HEAD, ARCHIVE_EMPTY] : rows
+    return [...rows, ARCHIVE_HEAD, ...(archiveOpen() ? archived.map(rowEntry) : [])]
   })
 
   let shownFor: string | undefined
@@ -388,6 +389,38 @@ export function Sidebar() {
       if (id === shownFor || index < 0) return
       shownFor = id
       requestAnimationFrame(() => roster?.querySelector(`[data-id="${CSS.escape(id ?? "")}"]`)?.scrollIntoView({ block: "nearest" }))
+    },
+  )
+
+  // Reorder glide: when new activity lifts a chat, the rows that moved glide from where they were drawn to their new slot,
+  // so the eye follows the chat that rose. Where a row was is derived from the previous order and today's row heights
+  // (heights never depend on order), so nothing is cached between changes and nothing goes stale. Only rows in view move.
+  const keyOf = (entry: Entry) => (entry.kind === "row" ? entry.session.id : entry.kind === "group" ? `group:${entry.label}` : entry.kind)
+  let drawnOrder: string[] = []
+  createEffect(
+    () => entries().map(keyOf),
+    (order: string[]) => {
+      const before = drawnOrder
+      drawnOrder = order
+      const children = roster ? ([...roster.children] as HTMLElement[]) : []
+      if (!before.length || children.length !== order.length || before.join() === order.join()) return
+      const height = new Map<string, number>()
+      children.forEach((el, i) => height.set(order[i]!, (children[i + 1]?.offsetTop ?? el.offsetTop + el.offsetHeight) - el.offsetTop))
+      const was = new Map<string, number>()
+      let y = children[0]!.offsetTop
+      for (const key of before) {
+        if (!height.has(key)) continue
+        was.set(key, y)
+        y += height.get(key)!
+      }
+      const top = roster.scrollTop
+      const bottom = top + roster.clientHeight
+      children.forEach((el, i) => {
+        const from = was.get(order[i]!)
+        const at = el.offsetTop
+        if (from === undefined || Math.abs(from - at) < 1 || (at + el.offsetHeight < top && from + el.offsetHeight < top) || (at > bottom && from > bottom)) return
+        animate(el, [{ translate: `0 ${from - at}px` }, { translate: "0 0" }], { duration: tokens.motion.duration.layout, easing: tokens.motion.curve.sheet })
+      })
     },
   )
 
@@ -456,7 +489,9 @@ export function Sidebar() {
                           <button type="button" class="tds-archive-head" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
                             <Icon name="archive" size="chip" class="tds-archive-icon" />
                             <span>Archived</span>
-                            <span class="tds-archive-count num">{entry.count}</span>
+                            <span class="tds-archive-count num">
+                              <TextMorph value={archivedCount()} mode="roll" />
+                            </span>
                             <MorphIcon name={archiveOpen() ? "chevron-down" : "chevron-right"} size="chip" class="tds-archive-caret" />
                           </button>
                         )

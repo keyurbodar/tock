@@ -8,7 +8,6 @@ import { Icon } from "@tock/ui/icon"
 import { fit } from "@tock/ui/motion"
 import { Mention, skillList, skillsLoaded } from "./mention"
 import { CodeBlock } from "./code"
-import { GENUI_FENCE, GenUIBlock } from "./genui-block"
 import { MermaidBlock } from "./diagram"
 import { Attachments, type SentFile } from "./files"
 import { ExternalLink, isAddressLabel, shortUrl, webHost } from "./link"
@@ -82,8 +81,6 @@ export function isClosedFence(raw: string, code: string): boolean {
 /** A fence still streaming grows a whole line at a time: its unfinished last line waits for its newline, so code never types out character by character. */
 function CodeCard(props: { token: Tokens.Code; live?: boolean }) {
   const open = () => !isClosedFence(props.token.raw, props.token.text)
-  // A "spec" fence is generative UI (json-render): drawn as a card, line by line as its patches arrive.
-  if (untrack(() => props.token.lang) === GENUI_FENCE) return <GenUIBlock source={props.token.text} live={(props.live ?? false) && open()} />
   if (untrack(() => props.token.lang) === "mermaid") return <MermaidBlock code={props.token.text} open={(props.live ?? false) && open()} />
   const code = () => (props.live && open() ? props.token.text.slice(0, Math.max(0, props.token.text.lastIndexOf("\n"))) : props.token.text)
   return <CodeBlock code={code()} lang={props.token.lang} open={open()} />

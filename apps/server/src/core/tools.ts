@@ -1,5 +1,5 @@
 import { formatMention, parseMentions, type Mention } from "@tock/protocol";
-import { genuiPrompt } from "@tock/protocol/genui/catalog";
+import { validateVisual, visualPrompt } from "@tock/protocol/visual/contract";
 import {
   defineExtension,
   defineSignal,
@@ -85,6 +85,7 @@ const RoutineDeleteParams = obj({ id: str() });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
 const RequestFeedbackParams = obj({ question: str() });
 const ProposePlanParams = obj({ title: str(), steps: arr(str()), notes: opt(str()) });
+const ShowVisualParams = obj({ title: str(), html: str() });
 const EmptyParams = obj({});
 const NotifyOwnerParams = obj({
   title: str(),
@@ -431,6 +432,22 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
+  /**
+   * A visual inline in the chat (the contract in @tock/protocol/visual/contract). It is checked before it is shown: a
+   * loose colour, a gradient, a raw control or a network call comes back as a list of problems for the model to fix.
+   */
+  const showVisualTool = defineTool({
+    name: "show_visual",
+    description:
+      "Show an interactive visual inline above your reply: a chart, diagram, simulation or small explorable model drawn with SVG or canvas, using only the app's theme variables and its nine components (see Visuals). The html is checked before it shows; when the call fails, fix every listed problem and call again.",
+    parameters: ShowVisualParams,
+    async execute(args) {
+      const problems = validateVisual(args.title, args.html);
+      if (problems.length) return { output: [{ type: "text", text: "Not shown. Fix every problem and call show_visual again:\n- " + problems.join("\n- ") }], isError: true };
+      return { output: [{ type: "text", text: JSON.stringify({ shown: true }) }] };
+    },
+  });
+
   const notifyOwnerTool = defineTool({
     name: "notify_owner",
     description: "Send a proactive alert to the owner (live WebSocket + Web Push / webhook). Respects quiet hours: low/normal alerts queue for morning digest while urgent breaks through immediately.",
@@ -583,6 +600,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     requestSecretTool as unknown as ToolRegistration,
     requestFeedbackTool as unknown as ToolRegistration,
     proposePlanTool as unknown as ToolRegistration,
+    showVisualTool as unknown as ToolRegistration,
     reactTool as unknown as ToolRegistration,
     notifyOwnerTool as unknown as ToolRegistration,
     mcpListTool as unknown as ToolRegistration,
@@ -628,7 +646,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     sections.push(
       "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
     );
-    sections.push(genuiPrompt());
+    sections.push(visualPrompt());
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
     const quietStr = cfg.quietHoursStart && cfg.quietHoursEnd ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}` : "off";
     sections.push(

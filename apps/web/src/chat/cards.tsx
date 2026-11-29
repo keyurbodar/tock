@@ -8,6 +8,7 @@ import { send } from "../state/app"
 import { createAck } from "../lib/ack"
 import { elapsed } from "../lib/time"
 import type { Card } from "./items"
+import { VisualBlock } from "./visual-block"
 
 /**
  * Cards a tool leaves in the chat, ported from t3code (ProposedPlanCard) and Synara (AutomationCreatedCard,
@@ -19,6 +20,9 @@ export function ToolCard(props: { sessionId: string; card: Card }) {
       <Show when={props.card.type === "plan" && (props.card as Extract<Card, { type: "plan" }>)}>{(card) => <PlanCard sessionId={props.sessionId} card={card()} />}</Show>
       <Show when={props.card.type === "routine" && (props.card as Extract<Card, { type: "routine" }>)}>{(card) => <RoutineCard card={card()} />}</Show>
       <Show when={props.card.type === "reminder" && (props.card as Extract<Card, { type: "reminder" }>)}>{(card) => <ReminderCard card={card()} />}</Show>
+      <Show when={props.card.type === "visual" && (props.card as Extract<Card, { type: "visual" }>)}>
+        {(card) => <VisualBlock title={card().title} html={card().html} live={card().live} onSend={(text) => void send(props.sessionId, text)} />}
+      </Show>
       <Show when={props.card.type === "subagent" && (props.card as Extract<Card, { type: "subagent" }>)}>{(card) => <SubagentCard card={card()} />}</Show>
     </>
   )
@@ -36,7 +40,9 @@ function PlanCard(props: { sessionId: string; card: Extract<Card, { type: "plan"
       <header class="tds-tcard-head">
         <span class="tds-tcard-glyph"><Icon name="list-checks" size="chip" /></span>
         <b class="tds-tcard-title" dir="auto">{props.card.title}</b>
-        <span class="tds-tcard-aside num">{props.card.steps.length} steps</span>
+        <span class="tds-tcard-aside num">
+          <TextMorph value={`${props.card.steps.length} steps`} mode="roll" />
+        </span>
       </header>
       <ol class="tds-tcard-steps">
         <For each={props.card.steps} keyed={false}>{(step) => <li dir="auto">{step()}</li>}</For>
