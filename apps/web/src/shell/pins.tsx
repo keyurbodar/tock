@@ -7,7 +7,7 @@ import { tokens } from "@tock/tokens"
 import { animate, watchLayout } from "@tock/ui/motion"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
-import { app, pinnedSessions, titleOf, updateThread, type Session } from "../state/app"
+import { app, pinnedSessions, preload, titleOf, updateThread, type Session } from "../state/app"
 import { takeFlight, unpin } from "./thread-menu"
 import { hidePeek, peekEnter, peekLeave } from "./peek"
 import { Orb } from "@tock/ui/orb"
@@ -124,7 +124,7 @@ export function Pins(props: { show: boolean }) {
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="tds-pin-slot">
-                <button type="button" class={`tds-pin ${glyphOf(session()).hue}`} onPointerEnter={(e) => peekEnter(untrack(session), e.currentTarget, "side")} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
+                <button type="button" class={`tds-pin ${glyphOf(session()).hue}`} onPointerEnter={(e) => (peekEnter(untrack(session), e.currentTarget, "side"), void preload(untrack(session).id))} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
                   <i class="tds-pin-circle" ref={(el) => land(el, session().id)}>
                     <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={tokens.icon.tile} selected={params.id === session().id} />
                     <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="tds-pin-status" />}</Show>

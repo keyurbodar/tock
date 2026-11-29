@@ -9,6 +9,7 @@ import { shortTime } from "../lib/time"
 import { Empty } from "../chat/empty"
 import { minute } from "../lib/clock"
 import { tokens } from "@tock/tokens"
+import { preload } from "../state/app"
 import { createAck } from "../lib/ack"
 
 const [open, setOpen] = createSignal(false)
@@ -16,7 +17,7 @@ export { open as centreOpen, setOpen as setCentreOpen }
 
 function Card(props: { note: Note; tone: Tone; index: number; onOpen: () => void }) {
   return (
-    <button type="button" class="tds-note" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onClick={() => props.onOpen()}>
+    <button type="button" class="tds-note" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
       <span class="tds-note-tint" data-tone={props.tone}>
         <Orb status={props.tone} />
       </span>
