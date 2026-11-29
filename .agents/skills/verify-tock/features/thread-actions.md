@@ -18,3 +18,7 @@ One quiet line at the top right: a 16px tone glyph, the title, the description m
 - `toaststack`: grouped "Archived 2 chats" merges, a second toast stacks, hover expands without overlap, Esc dismisses newest first, a swipe dismisses.
 - `toastclose`: relaunches the browser with a fine hovering pointer (headless reports hover: none, where the close always shows), then proves the close's size, place, hover/focus reveal and click/Enter, hover and focus pausing past the timer, slow drag vs flick, and the collapsed peek vs expanded stack.
 
+
+## naming
+
+The first message of a chat gets a server-picked title (at most limit.channel-title-words words and limit.channel-title-chars characters) and an icon and tone from the shared catalog (CHANNEL_ICONS, CHANNEL_TONES in @tock/protocol), pushed as thread.meta over the socket; with the demo model the keyword classifier picks airplane-tilt for a flight. The journey checks the row and header update live, persist across a reload, and that an owner rename survives a later turn.

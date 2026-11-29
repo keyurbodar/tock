@@ -50,7 +50,7 @@ function Stack(props: { group: Group; start: number; onOpen: (note: Note) => voi
   )
 }
 
-/** TDS px2 Centre: slides out from behind the rail, Needs you first, then Today. */
+/** TDS px2 Centre: slides out from behind the rail, Needs you first, then one section per day (Today, Yesterday, the date). */
 export function Centre() {
   const navigate = useNavigate()
   let panel!: HTMLElement
@@ -118,12 +118,16 @@ export function Centre() {
               {(group, index) => <Stack group={group()} start={offset(sections().needs, index())} onOpen={go} />}
             </For>
           </Show>
-          <Show when={sections().today.length > 0}>
-            <div class="tds-centre-sec">Today</div>
-            <For each={sections().today} keyed={(group) => group.key}>
-              {(group, index) => <Stack group={group()} start={offset(sections().today, index())} onOpen={go} />}
-            </For>
-          </Show>
+          <For each={sections().days} keyed={(day) => day.label}>
+            {(day) => (
+              <>
+                <div class="tds-centre-sec">{day().label}</div>
+                <For each={day().groups} keyed={(group) => group.key}>
+                  {(group, index) => <Stack group={group()} start={offset(day().groups, index())} onOpen={go} />}
+                </For>
+              </>
+            )}
+          </For>
         </Show>
       </div>
     </aside>

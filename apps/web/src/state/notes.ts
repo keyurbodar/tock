@@ -1,5 +1,6 @@
 import { createStore, snapshot } from "solid-js"
 import { idb } from "../lib/idb"
+import { dayLabel } from "../lib/time"
 
 export type Tone = "needs" | "done" | "failed"
 
@@ -62,13 +63,18 @@ export interface Group {
   readonly notes: readonly Note[]
 }
 
-/** Newest first, one card per chat; a chat waiting on you is filed under "Needs you" even if older notes say done. */
-export function groups(): { needs: Group[]; today: Group[] } {
+/** Newest first, one card per chat; a chat waiting on you is filed under "Needs you" even if older notes say done; the rest under the day of their newest note. */
+export function groups(): { needs: Group[]; days: { label: string; groups: Group[] }[] } {
   const byKey = new Map<string, Note[]>()
   for (const note of notes.list) {
     const key = note.chat ?? note.id
     byKey.set(key, [...(byKey.get(key) ?? []), note])
   }
   const all = [...byKey].map(([key, list]): Group => ({ key, tone: list[0]!.tone, notes: list }))
-  return { needs: all.filter((group) => group.tone === "needs"), today: all.filter((group) => group.tone !== "needs") }
+  const days = new Map<string, Group[]>()
+  for (const group of all.filter((group) => group.tone !== "needs")) {
+    const label = dayLabel(group.notes[0]!.at)
+    days.set(label, [...(days.get(label) ?? []), group])
+  }
+  return { needs: all.filter((group) => group.tone === "needs"), days: [...days].map(([label, list]) => ({ label, groups: list })) }
 }

@@ -14,6 +14,14 @@ export function shortTime(at: number | null | undefined, now = Date.now()): stri
   return monthDay.format(at)
 }
 
+/** A day heading in the reader's own timezone: Today, Yesterday, then the weekday and date. */
+export function dayLabel(at: number, now = Date.now()): string {
+  const day = (t: number) => new Date(t).toDateString()
+  if (day(at) === day(now)) return "Today"
+  if (day(at) === day(now - DAY)) return "Yesterday"
+  return new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
+}
+
 export function elapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000))
   if (s < 60) return `${s}s`
