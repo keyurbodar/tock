@@ -21,7 +21,7 @@
     overflow: visible;
     transition: rotate var(--tds-dur-swap) var(--tds-ease-sheet);
   }
-  .tds-morph[data-spin] { animation: tds-spin-turn var(--tds-dur-spin) linear infinite }
+  .tds-morph[data-spin] { animation: tds-spin-turn var(--tds-dur-spin) var(--tds-ease-spin) infinite }
   .tds-morph line {
     transition-property: opacity;
     transition-duration: var(--tds-dur-swap);
@@ -53,7 +53,7 @@
   .tds-orb[data-status="needs"] { color: var(--tds-status-needs) }
   .tds-orb[data-status="failed"] { color: var(--tds-status-failed) }
   .tds-orb-track { opacity: .25 }
-  .tds-orb-arc { transform-origin: 50% 50%; animation: tds-spin var(--tds-dur-spin) linear infinite }
+  .tds-orb-arc { transform-origin: 50% 50%; animation: tds-spin var(--tds-dur-spin) var(--tds-ease-spin) infinite }
   .tds-orb-dot, .tds-orb-disc { fill: currentColor; stroke: none }
   .tds-orb-glyph { stroke: var(--tds-surface-main); stroke-width: 1.4 }
   .tds-orb[data-size="corner"] { width: var(--tds-size-orb-corner); height: var(--tds-size-orb-corner); padding: var(--tds-space-2); border-radius: var(--tds-radius-kbd); background: var(--tds-surface-side) }

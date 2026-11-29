@@ -151,15 +151,7 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
       <Show when={shown() && body()}>
         <Switch>
           <Match when={thought()}>
-            <div class="tds-ws-thought" data-edge-fade="y" data-live={thinkingLive() ? "" : undefined} ref={(el) => {
-              const keep = new MutationObserver(() => thinkingLive() && (el.scrollTop = el.scrollHeight))
-              keep.observe(el, { childList: true, subtree: true, characterData: true })
-              onCleanup(() => keep.disconnect())
-            }}>
-              <For each={thought()!.split(/\n{2,}/)} keyed={false}>
-                {(para) => <p>{para()}</p>}
-              </For>
-            </div>
+            <Thought text={thought()!} live={thinkingLive()} />
           </Match>
           <Match when={io()}>
             <div class="tds-ws-card">
@@ -174,7 +166,7 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
                 </pre>
               </Show>
               <div class="tds-ws-foot">
-                <span data-bad={io()?.bad ? "" : undefined}>{status() === "running" ? "running" : io()?.bad ? "failed" : status() === "cancelled" ? "stopped" : "done"}</span>
+                <span class="tds-ws-state" data-running={status() === "running" ? "" : undefined} data-bad={io()?.bad ? "" : undefined}>{status() === "running" ? "running" : io()?.bad ? "failed" : status() === "cancelled" ? "stopped" : "done"}</span>
                 <span class="num">{time()}</span>
               </div>
             </div>
@@ -233,23 +225,33 @@ export function Trail(props: { work: Work; sessionId: string }) {
     (active) => void (active && setWatched(true)),
   )
   // Floating (Keyur): the pane opens when you ask for it and floats over the turn instead of pushing the reply down.
-  const open = () => chosen() ?? false
+  // It also opens by itself when a step needs your answer, so a question is never hidden behind the line.
+  const open = () => chosen() ?? needs(props.work)
   void watched
   // The sheet floats over the chat (Keyur's reference): the chat column's width, from under the header to just above the
   // composer, fixed while the chat scrolls under it. Placed from the column's box when it opens and on resize.
-  const [frame, setFrame] = createSignal({ top: 0, left: 0, width: 0, max: 0 })
+  const [frame, setFrame] = createSignal({ top: 0, left: 0, width: 0, max: 0, up: true })
   let host!: HTMLDivElement
   const place = () => {
+    // It never covers its own activity line (that line closes it): the sheet takes the larger side of the line, between
+    // the header and the composer.
     const column = (host.closest(".tds-column") ?? host).getBoundingClientRect()
-    const top = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? 0) + tokens.size["pane-gap"]
-    const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - tokens.size["pane-gap"]
-    setFrame({ top, left: column.left, width: column.width, max: Math.max(tokens.size["pane-row"] * 4, floor - top) })
+    const line = (host.querySelector(".tds-act") ?? host).getBoundingClientRect()
+    const gap = tokens.size["pane-gap"]
+    const roof = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? 0) + gap
+    const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - gap
+    const above = line.top - gap - roof
+    const below = floor - (line.bottom + gap)
+    const top = above >= below ? roof : line.bottom + gap
+    const room = above >= below ? above : below
+    setFrame({ top, left: column.left, width: column.width, max: Math.max(tokens.size["pane-row"] * 4, room), up: above >= below })
   }
   addEventListener("resize", () => untrack(open) && place())
   const outside = (e: PointerEvent) => !host.contains(e.target as Node) && setChosen(false)
   const escape = (e: KeyboardEvent) => e.key === "Escape" && untrack(open) && (e.stopPropagation(), setChosen(false))
   createEffect(open, (on) => {
     if (!on) return
+    place()
     document.addEventListener("pointerdown", outside, true)
     document.addEventListener("keydown", escape, true)
     return () => (document.removeEventListener("pointerdown", outside, true), document.removeEventListener("keydown", escape, true))
@@ -353,7 +355,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
  * edge fades painted over it (data-edge-overlay, never a mask on the scroller). It keeps the newest step in view only
  * while you are at its end: a wheel, touch or press inside it hands it to you until you scroll back to the end.
  */
-function PaneBody(props: { children: JSX.Element; frame: { top: number; left: number; width: number; max: number }; onClose: () => void }) {
+function PaneBody(props: { children: JSX.Element; frame: { top: number; left: number; width: number; max: number; up: boolean }; onClose: () => void }) {
   let body!: HTMLDivElement
   let list!: HTMLDivElement
   let stick = true
@@ -371,7 +373,7 @@ function PaneBody(props: { children: JSX.Element; frame: { top: number; left: nu
   onCleanup(() => (sized?.stop(), follow.disconnect()))
   const release = () => void (stick = false)
   return (
-    <div class="tds-pane-view tds-over" role="dialog" aria-label="Work log" style={{ top: `${props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }}>
+    <div class="tds-pane-view tds-over" role="dialog" aria-label="Work log" style={props.frame.up ? { bottom: `${innerHeight - props.frame.top - props.frame.max}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` } : { top: `${props.frame.top}px`, left: `${props.frame.left}px`, width: `${props.frame.width}px` }}>
       <button type="button" class="tds-ib tds-pane-close" aria-label="Close the work log" onClick={() => props.onClose()}>
         <Icon name="x" size="menu" />
       </button>
@@ -388,6 +390,28 @@ function PaneBody(props: { children: JSX.Element; frame: { top: number; left: nu
       >
         <div ref={list} class="tds-pane-list">{props.children}</div>
       </div>
+    </div>
+  )
+}
+
+/** A thought's prose: capped while it runs, scrolling itself so its newest line stays in view (a reader who scrolls it up keeps their place). */
+function Thought(props: { text: string; live: boolean }) {
+  let box!: HTMLDivElement
+  let stick = true
+  const keep = new MutationObserver(() => props.live && stick && (box.scrollTop = box.scrollHeight))
+  onSettled(() => keep.observe(box, { childList: true, subtree: true, characterData: true }))
+  onCleanup(() => keep.disconnect())
+  return (
+    <div
+      ref={box}
+      class="tds-ws-thought"
+      data-edge-fade="y"
+      data-live={props.live ? "" : undefined}
+      onScroll={() => (stick = box.scrollHeight - box.scrollTop - box.clientHeight <= tokens.size["pane-stick"])}
+    >
+      <For each={props.text.split(/\n{2,}/)} keyed={false}>
+        {(para) => <p>{para()}</p>}
+      </For>
     </div>
   )
 }

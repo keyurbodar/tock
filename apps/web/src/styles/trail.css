@@ -79,4 +79,12 @@
   @media (hover: hover) and (pointer: fine) { .tds-ws-line:hover::before { opacity: 1 } }
   /* Thinking while it runs: a capped block that scrolls itself, newest line in view, instead of growing the pane. */
   .tds-ws-thought[data-edge-fade] { max-height: var(--tds-size-thought-max); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
+  /* A running command pulses (Synara's terminal-running-indicator): a dot that breathes beside "running". */
+  .tds-ws-state[data-running] { display: inline-flex; align-items: center; gap: var(--tds-space-6) }
+  .tds-ws-state[data-running]::before {
+    content: ""; width: var(--tds-size-unread); height: var(--tds-size-unread); border-radius: var(--tds-radius-pill); background: currentColor;
+    animation: tds-run-pulse var(--tds-dur-shimmer) var(--tds-ease-out) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) { .tds-ws-state[data-running]::before { animation: none } }
 }
+

@@ -1,6 +1,6 @@
 import "./styles/app.css"
 import { render } from "@solidjs/web"
-import { installEdgeFade, installGrow, installKeyboardInstant, installLiveResize, installScrollbar, installTooltips } from "@tock/ui/motion"
+import { installAnimationSync, installEdgeFade, installGrow, installKeyboardInstant, installLiveResize, installScrollbar, installTooltips } from "@tock/ui/motion"
 import { App } from "./app"
 import { reportVitals } from "./lib/vitals"
 import { trackModality } from "./lib/modality"
@@ -11,6 +11,7 @@ render(() => <App />, document.getElementById("app")!)
 installGrow()
 installEdgeFade()
 installTooltips()
+installAnimationSync()
 installScrollbar()
 installLiveResize()
 installKeyboardInstant()
