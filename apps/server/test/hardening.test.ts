@@ -51,7 +51,7 @@ describe("tock production hardening", () => {
       ensureSchema(sql);
       ensureSchema(sql);
       const settings = sql.exec("SELECT proactive_heartbeat, morning_brief_time FROM tock_settings").one();
-      expect(settings.proactive_heartbeat).toBe(1);
+      expect(settings.proactive_heartbeat).toBe(0);
       expect(settings.morning_brief_time).toBe("08:00");
       expect(sql.exec("SELECT * FROM tock_notification_queue").toArray()).toEqual([]);
     });

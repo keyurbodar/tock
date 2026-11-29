@@ -205,7 +205,7 @@ const MIGRATIONS: readonly Migration[] = [
     addColumnIfMissing(sql, "tock_mcp_servers", "last_error", "TEXT");
   },
   (sql) => {
-    addColumnIfMissing(sql, "tock_settings", "proactive_heartbeat", "INTEGER NOT NULL DEFAULT 1");
+    addColumnIfMissing(sql, "tock_settings", "proactive_heartbeat", "INTEGER NOT NULL DEFAULT 0");
     addColumnIfMissing(sql, "tock_settings", "quiet_hours_start", "TEXT");
     addColumnIfMissing(sql, "tock_settings", "quiet_hours_end", "TEXT");
     addColumnIfMissing(sql, "tock_settings", "morning_brief_time", "TEXT DEFAULT '08:00'");

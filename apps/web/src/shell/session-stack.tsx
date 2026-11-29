@@ -7,7 +7,7 @@ import { TockIcon } from "@tock/ui/tock-icon"
 import { Orb } from "@tock/ui/orb"
 import { tokens } from "@tock/tokens"
 import { TextMorph } from "@tock/ui/text-morph"
-import { glyphFor } from "../lib/glyph"
+import { glyphOf } from "../lib/glyph"
 import { STATUS_LABEL, statusOf, type ChatStatus } from "../lib/status"
 import { shortTime } from "../lib/time"
 import { minute } from "../lib/clock"
@@ -179,8 +179,8 @@ export function ToastRow(props: { show: boolean }) {
                     onPointerEnter={() => !dragging && setHot(session().id)}
                     onClick={() => close(session().id)}
                   >
-                    <span class={`tds-stack-icon ${glyphFor(session().id).hue}`}>
-                      <TockIcon name={glyphFor(session().id).icon} color={glyphFor(session().id).tone} size={tokens.icon.tile} />
+                    <span class={`tds-stack-icon ${glyphOf(session()).hue}`}>
+                      <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={tokens.icon.tile} />
                     </span>
                     <span class="tds-stack-text">
                       <b title={titleOf(session())}>{titleOf(session())}</b>

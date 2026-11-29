@@ -36,7 +36,7 @@ export class SettingsStore {
       backgroundModel: row.background_model ? String(row.background_model) : null,
       fallbackModel: row.fallback_model ? String(row.fallback_model) : null,
       timezone: String(row.timezone ?? "UTC"),
-      proactiveHeartbeat: Number(row.proactive_heartbeat ?? 1) === 1,
+      proactiveHeartbeat: Number(row.proactive_heartbeat ?? 0) === 1,
       quietHoursStart: row.quiet_hours_start ? String(row.quiet_hours_start) : null,
       quietHoursEnd: row.quiet_hours_end ? String(row.quiet_hours_end) : null,
       morningBriefTime: row.morning_brief_time ? String(row.morning_brief_time) : null,
