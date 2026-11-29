@@ -107,8 +107,11 @@ export function isClosedFence(raw: string, code: string): boolean {
   )
 }
 
-function CodeCard(props: { token: Tokens.Code }) {
-  return <CodeBlock code={props.token.text} lang={props.token.lang} open={!isClosedFence(props.token.raw, props.token.text)} />
+/** A fence still streaming grows a whole line at a time: its unfinished last line waits for its newline, so code never types out character by character. */
+function CodeCard(props: { token: Tokens.Code; live?: boolean }) {
+  const open = () => !isClosedFence(props.token.raw, props.token.text)
+  const code = () => (props.live && open() ? props.token.text.slice(0, Math.max(0, props.token.text.lastIndexOf("\n"))) : props.token.text)
+  return <CodeBlock code={code()} lang={props.token.lang} open={open()} />
 }
 
 /** A paragraph that is only file links is an attachment group, not prose: the agent returned files. */
@@ -203,7 +206,7 @@ function Block(props: { token: Token; clock?: () => Words | undefined; nested?: 
     <Switch fallback={<div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>{props.token.raw.trim()}{fold?.more()}</div>}>
       <Match when={props.token.type === "code"}>
         <div class="tds-ref" data-ref={props.address} data-kind="code">
-          <CodeCard token={props.token as Tokens.Code} />
+          <CodeCard token={props.token as Tokens.Code} live={props.live} />
         </div>
       </Match>
       <Match when={filesOnly(props.token)}>
@@ -255,6 +258,8 @@ const mentionToken: TokenizerAndRendererExtension = {
 const md = new Marked({ gfm: true, breaks: true, extensions: [mentionToken] })
 /** A streaming reply's last line while it is only markdown syntax (a lone bullet, a quote mark, a half fence): held back until it says what block it opens, so it never flashes as text and then turns into a list or code block. */
 const PARTIAL = /\n?[ \t]*([-*+>#|]|\d+[.)]|`{1,2}|~{1,2})[ \t]*$/
+/** A table row still streaming waits for its newline, so a table grows a whole row at a time. */
+const PARTIAL_ROW = /\n[ \t]*\|[^\n]*$/
 function lexBlocks(text: string, open: boolean): Token[] {
   const parts: string[] = []
   let fence: string | undefined
@@ -284,7 +289,7 @@ function lexBlocks(text: string, open: boolean): Token[] {
 /** A reply. While it streams, words arrive one at a time and each fades in softly; a reveal step flips waiting words in place, and the open block only grows. */
 export function Markdown(props: { text: string; streaming?: boolean; nested?: boolean; /** The message's ref: every bubble of it carries data-ref, so replies can find, quote and flash it. */ address?: string }) {
   const reveal = createReveal(() => props.text, () => props.streaming ?? false)
-  const blocks = createMemo(() => (props.streaming ? lexBlocks(props.text.replace(PARTIAL, ""), true) : lexBlocks(props.text, false)))
+  const blocks = createMemo(() => (props.streaming ? lexBlocks(props.text.replace(PARTIAL, "").replace(PARTIAL_ROW, ""), true) : lexBlocks(props.text, false)))
   /** Word numbers restart for every render pass; blocks render in order, so block i counts after the blocks before it. */
   const offsets = createMemo(() => {
     let total = 0

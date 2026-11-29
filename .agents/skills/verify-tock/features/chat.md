@@ -13,3 +13,5 @@ Press the pencil, type in the composer, press Enter. Click "Worked for …" unde
 
 ## Gotchas
 Only turns that call tools get an activity line; the faux model's first reply in a fresh Durable Object does.
+
+Streaming: replies reveal in word groups (motion.stream.group words a beat, the newest group dimmed and settling over duration.word), code fences grow a whole line at a time and tables a whole row at a time, and one rAF glide (motion.stream.follow) keeps the newest line in view only while you sit at the end. Wheeling up, touching, pressing or selecting in the chat hands it to you until you come back to the end yourself. `bun scripts/verify.ts streamsmooth streamfollow revealstable`.

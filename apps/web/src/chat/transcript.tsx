@@ -61,6 +61,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   let scroller!: HTMLDivElement
   let column!: HTMLDivElement
   let following = true
+  let held = false
   let baseline = { top: 0, height: 0 }
   const [away, setAway] = createSignal(false)
   /** Entrances play only for what arrives after a chat's first paint, so opening or switching chats shows the history at rest. */
@@ -74,7 +75,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     scroller.scrollTo({ top: height, behavior: smooth ? scrollBehavior() : "instant" })
     baseline = { top, height }
   }
+  /** The scrollTop the follow glide last wrote: its own scroll events skip the reader-intent checks and their layout reads. */
+  let ours = -1
   const onScroll = () => {
+    if (ours >= 0 && Math.abs(scroller.scrollTop - ours) < 1) {
+      ours = -1
+      return
+    }
+    ours = -1
     if (scroller.scrollTop < tokens.limit["transcript-edge"] && untrack(depth) < untrack(items).length) {
       const pinnedTop = scroller.scrollTop < 1
       const fromEnd = pinnedTop ? scroller.scrollHeight : 0
@@ -84,12 +92,65 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const next = { top: scroller.scrollTop, height: scroller.scrollHeight }
     const upward = next.height >= baseline.height && next.top < baseline.top - 1
     baseline = next
-    if (upward) following = false
-    if (distance() <= tokens.size["column-bottom"]) following = true
+    if (upward) takeOver()
+    if (!held && distance() <= tokens.size["column-bottom"]) following = true
     setAway(!following && distance() > tokens.size["column-bottom"])
   }
+  /**
+   * The one scroll owner while a reply grows (t3code's follow, ClaudeDevs "Now"): each frame glides scrollTop a share of
+   * the way to the end (motion.stream.follow), so the newest line rises steadily instead of jumping a line per chunk. A
+   * jump bigger than follow-snap (a sent message, a whole block at once) lands at once. It only runs while a reply is
+   * streaming and you are following; anything that grows the chat at rest (follow-ups, the composer) still snaps.
+   */
+  let glide = 0
+  const step = () => {
+    glide = 0
+    if (!following) return
+    const gap = distance()
+    if (gap <= 1) return
+    if (gap > tokens.motion.stream["follow-snap"]) return toEnd()
+    ours = scroller.scrollTop + Math.max(1, Math.round(gap * tokens.motion.stream.follow))
+    scroller.scrollTop = ours
+    baseline = { top: ours, height: baseline.height }
+    glide = requestAnimationFrame(step)
+  }
+  const follow = () => {
+    if (!glide) glide = requestAnimationFrame(step)
+  }
+  onCleanup(() => cancelAnimationFrame(glide))
+  /** The reader takes over the moment they wheel, touch, press, drag or select in the chat; following resumes only when they come back to the end themselves. */
+  const takeOver = () => {
+    following = false
+    cancelAnimationFrame(glide)
+    glide = 0
+  }
+  const press = () => {
+    held = true
+    takeOver()
+  }
+  const release = () => {
+    if (!held) return
+    held = false
+    const selected = document.getSelection()
+    if (distance() <= tokens.size["column-bottom"] && (!selected || selected.isCollapsed || !scroller.contains(selected.anchorNode))) following = true
+  }
+  const onSelect = () => {
+    const selected = document.getSelection()
+    if (selected && !selected.isCollapsed && scroller.contains(selected.anchorNode)) takeOver()
+  }
+  addEventListener("pointerup", release)
+  addEventListener("pointercancel", release)
+  addEventListener("touchend", release)
+  document.addEventListener("selectionchange", onSelect)
+  onCleanup(() => {
+    removeEventListener("pointerup", release)
+    removeEventListener("pointercancel", release)
+    removeEventListener("touchend", release)
+    document.removeEventListener("selectionchange", onSelect)
+  })
   const grow = new ResizeObserver(() => {
-    if (following) toEnd()
+    if (following && isWorking(untrack(() => props.state))) follow()
+    else if (following) toEnd()
     else setAway(distance() > tokens.size["column-bottom"])
   })
   /** Show more and Show less hold the reader's place: the bubble they opened stays put instead of the chat chasing its end, unless a reply is streaming there. */
@@ -256,7 +317,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   )
   return (
     <>
-    <div ref={scroller} class="tds-transcript tds-scroll" data-kept={props.kept ? "" : undefined} inert={props.kept} aria-hidden={props.kept ? "true" : undefined} data-away={away() ? "" : undefined} data-ready={ready() ? "" : undefined} onContextMenu={openLinkMenu} onScroll={onScroll}>
+    <div ref={scroller} class="tds-transcript tds-scroll" data-kept={props.kept ? "" : undefined} inert={props.kept} aria-hidden={props.kept ? "true" : undefined} data-away={away() ? "" : undefined} data-ready={ready() ? "" : undefined} onContextMenu={openLinkMenu} onScroll={onScroll} onWheel={(e) => e.deltaY < 0 && takeOver()} onPointerDown={press} onTouchStart={press}>
       <Skeleton
         fill
         id={`transcript:${props.sessionId}`}

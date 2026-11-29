@@ -19,12 +19,13 @@ function remember(key: string, progress: Progress) {
 const keyOf = (text: string) => text.slice(0, tokens.limit["stream-key"])
 
 /**
- * Streamed text, revealed a word at a time. Every word that has arrived already takes its final space; the reveal only
+ * Streamed text, revealed in word groups. Every word that has arrived already takes its final space; the reveal only
  * fades words in (opacity only), so the text block's height is final the moment text lands.
- * Words are revealed one at a time (TDS motion.stream): words arrive at a steady pace and catch up when the model
- * runs ahead. When the backlog passes stream-burst words (a long reply arriving in bulk), everything but the last few
- * words lands at once and only that tail fades in, so big outputs never crawl. Text that was already finished when it
- * mounted shows at once.
+ * Words land a group at a time (motion.stream.group, the ClaudeDevs "Now" cadence): a few words every beat, the newest
+ * group dimmed and settling, never a typewriter and never a whole chunk. The pace adapts to the backlog and the
+ * remainder drains fast once the stream ends. When the backlog passes stream-burst words (a long reply arriving in
+ * bulk), everything but the last few words lands at once and only that tail fades in, so big outputs never crawl.
+ * Text that was already finished when it mounted shows at once.
  */
 export function createReveal(text: () => string, live: () => boolean) {
   const initial = untrack(text)
@@ -61,13 +62,16 @@ export function createReveal(text: () => string, live: () => boolean) {
       frame = requestAnimationFrame(tick)
       return
     }
-    let take: number
+    let take = 0
     if (backlog > tokens.limit["stream-burst"]) take = backlog - tokens.limit["stream-tail"]
     else {
-      const rate = Math.max(S["words-per-second"], (backlog * 1000) / S.drain)
+      const rate = Math.max(S["words-per-second"], (backlog * 1000) / (live() ? S.drain : S["drain-end"]))
       carry += (rate * dt) / 1000
-      take = Math.min(backlog, Math.floor(carry))
-      carry -= take
+      const group = live() ? Math.min(S.group, backlog) : 1
+      if (carry >= group) {
+        take = Math.min(backlog, Math.floor(carry / group) * group)
+        carry -= take
+      }
     }
     if (take > 0) {
       const at = performance.now()
