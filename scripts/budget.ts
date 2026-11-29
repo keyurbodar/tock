@@ -10,7 +10,9 @@ import { gzipSync } from "node:zlib"
 const DIST = join(import.meta.dir, "../apps/web/dist")
 const KB = 1024
 /** Today's numbers with a little headroom; lower them as ui-sdk and marked move behind import() (target: initial JS under 150 KB gz). The editor chunk (TipTap, ProseMirror) loads right after first paint under the composer's static shell, so it has its own budget. */
-const BUDGET = { initialJs: 340 * KB, css: 38 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// CSS 38 → 40 KB (Nov 29): in-place feedback (undo strips, ack rings, t3 toasts) replaced layers with states on the
+// controls themselves; Keyur is fine with a little more size for a faster, smoother app.
+const BUDGET = { initialJs: 340 * KB, css: 40 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))
