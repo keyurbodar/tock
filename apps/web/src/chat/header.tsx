@@ -54,7 +54,10 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
       </span>
       <span class="tds-header-title" dir={dirOf(props.title)}>
         <Skeleton inline id={props.shape} label="Loading channel name" loading={props.loading === true} sample={() => <span>Planning the week</span>}>
-          <span>{props.title}</span>
+          {/* Switching chats morphs the title from the last one instead of swapping it (Keyur's navigation morphs). */}
+          <span>
+            <TextMorph value={props.title} mode="calm" />
+          </span>
         </Skeleton>
       </span>
     </>
