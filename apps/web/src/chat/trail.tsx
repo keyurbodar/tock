@@ -7,7 +7,7 @@ import { fit, type Fit } from "@tock/ui/motion"
 import { tokens } from "@tock/tokens"
 import type { Item, Step } from "./items"
 import { askOf } from "./items"
-import { stepLabel, summarize, type StepLabel } from "./steps"
+import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
 import { AskButtons } from "./ask"
 import { fileKind } from "./file-kind"
 import { MentionChip } from "./mention"
@@ -30,7 +30,7 @@ const spent = (ms: number | undefined) => (ms === undefined ? "" : ms < 100 ? "0
 const msOf = (step: Step) => (step.startedAt !== null && step.endedAt !== null ? step.endedAt - step.startedAt : undefined)
 const asking = (step: Step | undefined) => step?.kind === "tool" && step.call.name === "ask_owner" && !step.result && step.status !== "cancelled"
 const statusOf = (step: Step): Status => (asking(step) ? "needs" : step.kind === "thinking" ? (step.active ? "running" : "done") : step.status)
-const labelOf = (step: Step): StepLabel => (step.kind === "thinking" ? { kind: "think", verb: "Thought", live: "Thinking" } : stepLabel(step.call))
+const labelOf = (step: Step): StepLabel => (step.kind === "thinking" ? { kind: "think", verb: "Thought", live: "Thinking", failed: "Thought", stopped: "Stopped thinking" } : stepLabel(step.call))
 const resultText = (step: Tool) => (step.result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n").trim()
 const inputOf = (step: Tool) => {
   const args = step.call.arguments
@@ -91,8 +91,12 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
   const [open, setOpen] = createSignal(false)
   const status = () => statusOf(props.step)
   const running = () => props.live && status() === "running"
+  /** The step's sentence and detail from its own call and result (presentStep in @tock/protocol, t3code's approach). */
+  const presented = createMemo(() => (props.step.kind === "tool" ? presentStep(props.step.call, props.step.result, status()) : undefined))
   const label = createMemo((): StepLabel => {
     const base = labelOf(props.step)
+    const shown = presented()
+    if (shown && (status() === "failed" || status() === "cancelled")) return { ...base, verb: shown.sentence, object: undefined }
     if (props.step.kind !== "thinking") return base
     const time = spent(msOf(props.step))
     return { ...base, verb: time ? `Thought for ${time}` : "Thought" }
@@ -131,6 +135,7 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
         <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>
           <Label label={label()} live={running()} />
         </span>
+        <Show when={presented()?.detail}>{(detail) => <span class="tds-ws-detail"><TextMorph value={detail()} mode="calm" /></span>}</Show>
         <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
         <Mark status={status()} />
         <Show when={body()}>

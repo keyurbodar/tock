@@ -1,5 +1,5 @@
 import { createFold } from "./fold"
-import { createEffect, createMemo, For, getOwner, Match, onCleanup, Switch, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, getOwner, Match, onCleanup, onSettled, Switch, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from "marked"
 import { parseMentions, type MentionKind } from "@tock/protocol"
@@ -157,7 +157,7 @@ const atoms: Atoms = {
  * The body of a bubble that streamed in front of you: the revealed words only, appended in place (live.tsx), inside a
  * box whose height glides to each new line (fit) instead of snapping a line at a time.
  */
-function LiveFlow(props: { token: Token; count: number; inline: boolean }) {
+function LiveFlow(props: { token: Token; count: number; inline: boolean; onMove?: (moving: boolean) => void }) {
   let clip!: HTMLDivElement
   let flow!: HTMLDivElement
   let live: ReturnType<typeof createLive> | undefined
@@ -170,7 +170,7 @@ function LiveFlow(props: { token: Token; count: number; inline: boolean }) {
     () => mend(cut(props.token.raw.trim(), props.count)),
     (text) => {
       live ??= createLive(flow, owner)
-      sized ??= fit(clip, flow, fresh ? { from: 0 } : {})
+      sized ??= fit(clip, flow, { from: fresh ? 0 : undefined, onMove: (on) => props.onMove?.(on) })
       const list = text ? md.lexer(text).filter((token) => token.type !== "space") : []
       const first = list[0]
       const tree = props.inline && list.length === 1 && first && (first.type === "paragraph" || first.type === "heading") ? inlineTree((first as Tokens.Paragraph).tokens, atoms) : blockTree(list, atoms)
@@ -186,8 +186,23 @@ function LiveFlow(props: { token: Token; count: number; inline: boolean }) {
   )
 }
 
+/** A block of a streaming reply that is not text (a code card): it waits for the reveal to reach it, then grows in with fit like a bubble does, a line at a time, so nothing below it is pushed in jumps. */
+function Grow(props: { fresh: boolean; onMove?: (moving: boolean) => void; children: JSX.Element }) {
+  let clip!: HTMLDivElement
+  let content!: HTMLDivElement
+  let sized: ReturnType<typeof fit> | undefined
+  const fresh = untrack(() => props.fresh)
+  onSettled(() => void (sized = fit(clip, content, { from: fresh ? 0 : undefined, onMove: (on) => props.onMove?.(on) })))
+  onCleanup(() => sized?.stop())
+  return (
+    <div ref={clip} class="tds-fit">
+      <div ref={content} class="tds-flow">{props.children}</div>
+    </div>
+  )
+}
+
 /** Blocks speak for the agent only in a reply; inside your own bubble they take no side, so selectors for agent bubbles never match your message's paragraphs. */
-function Block(props: { token: Token; count: number; flow: boolean; nested?: boolean; open: boolean; address?: string; index: number; live: boolean }) {
+function Block(props: { token: Token; count: number; flow: boolean; nested?: boolean; open: boolean; address?: string; index: number; live: boolean; onMove?: (moving: boolean) => void }) {
   const side = () => (props.nested ? undefined : "agent")
   const nested = untrack(() => props.nested)
   const fold = nested ? undefined : createFold(() => (props.address ? `${props.address}:${props.index}` : undefined), () => props.live, () => props.token.raw.trim())
@@ -196,8 +211,14 @@ function Block(props: { token: Token; count: number; flow: boolean; nested?: boo
   return (
     <Switch fallback={<div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>{props.token.raw.trim()}{fold?.more()}</div>}>
       <Match when={props.token.type === "code"}>
-        <div class="tds-ref" data-ref={props.address} data-kind="code">
-          <CodeCard token={props.token as Tokens.Code} live={props.live} />
+        <div class="tds-ref" data-ref={props.address} data-kind="code" data-wait={props.flow && props.count < 0 ? "" : undefined}>
+          {props.flow ? (
+            <Grow fresh={untrack(() => props.count) < 0} onMove={(on) => props.onMove?.(on)}>
+              <CodeCard token={props.token as Tokens.Code} live={props.live} />
+            </Grow>
+          ) : (
+            <CodeCard token={props.token as Tokens.Code} live={props.live} />
+          )}
         </div>
       </Match>
       <Match when={filesOnly(props.token)}>
@@ -209,7 +230,7 @@ function Block(props: { token: Token; count: number; flow: boolean; nested?: boo
       </Match>
       <Match when={props.token.type === "paragraph" || props.token.type === "heading"}>
         <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()} data-heading={props.token.type === "heading" ? "" : undefined} data-level={props.token.type === "heading" ? (props.token as Tokens.Heading).depth : undefined}>
-          {props.flow ? <LiveFlow token={props.token} count={props.count} inline /> : inline((props.token as Tokens.Paragraph).tokens)}
+          {props.flow ? <LiveFlow token={props.token} count={props.count} inline onMove={(on) => props.onMove?.(on)} /> : inline((props.token as Tokens.Paragraph).tokens)}
           {fold?.more()}
         </div>
       </Match>
@@ -218,7 +239,7 @@ function Block(props: { token: Token; count: number; flow: boolean; nested?: boo
       </Match>
       <Match when={props.token.type === "list" || props.token.type === "blockquote" || props.token.type === "table" || props.token.type === "html"}>
         <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()}>
-          {props.flow ? <LiveFlow token={props.token} count={props.count} inline={false} /> : blocks([props.token])}
+          {props.flow ? <LiveFlow token={props.token} count={props.count} inline={false} onMove={(on) => props.onMove?.(on)} /> : blocks([props.token])}
           {fold?.more()}
         </div>
       </Match>
@@ -295,9 +316,40 @@ export function Markdown(props: { text: string; streaming?: boolean; nested?: bo
       return start
     })
   })
+  /**
+   * A block starts only once every block above it has finished gliding to its height, so nothing that is already on
+   * screen is ever pushed down mid-glide (the reveal keeps counting meanwhile, so the next block opens with a group).
+   */
+  const [moving, setMoving] = createSignal<ReadonlySet<number>>(new Set())
+  const started = new Set<number>()
+  const onMove = (index: number, on: boolean) =>
+    setMoving((now) => {
+      if (now.has(index) === on) return now
+      const next = new Set(now)
+      if (on) next.add(index)
+      else next.delete(index)
+      return next
+    })
+  /** A block becomes due on one frame and starts on the next if nothing above it began moving in between (a code card's last line lands with the same delta that opens the block under it). */
+  const [due, setDue] = createSignal(0)
+  const waiting = new Set<number>()
+  const count = (index: number) => {
+    if (!flow) return Number.POSITIVE_INFINITY
+    const n = reveal.shown() - (offsets()[index] ?? 0)
+    if (started.has(index) || n < 0) return n
+    due()
+    for (const above of moving()) if (above < index) return -1
+    if (!waiting.has(index)) {
+      waiting.add(index)
+      requestAnimationFrame(() => requestAnimationFrame(() => setDue((d) => d + 1)))
+      return -1
+    }
+    started.add(index)
+    return n
+  }
   return (
     <For each={blocks()} keyed={false}>
-      {(token, index) => <Block token={token()} count={flow ? reveal.shown() - (offsets()[index] ?? 0) : Number.POSITIVE_INFINITY} flow={flow} nested={props.nested} open={(props.streaming ?? false) && index === blocks().length - 1} address={props.address} index={index} live={props.streaming ?? false} />}
+      {(token, index) => <Block token={token()} count={count(index)} onMove={(on) => onMove(index, on)} flow={flow} nested={props.nested} open={(props.streaming ?? false) && index === blocks().length - 1} address={props.address} index={index} live={props.streaming ?? false} />}
     </For>
   )
 }

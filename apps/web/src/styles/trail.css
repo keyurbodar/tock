@@ -49,6 +49,7 @@
   .tds-step-object { color: var(--tds-text-tx2) }
   .tds-ws[data-kind="group"] > .tds-ws-line .tds-ws-label { color: var(--tds-text-tx2) }
   .tds-ws-dur, .tds-ws-note { flex: none; color: var(--tds-text-faint) }
+  .tds-ws-detail { flex: none; max-width: var(--tds-size-act-text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tds-text-faint) }
   .tds-ws-caret { display: grid; place-items: center; flex: none; color: var(--tds-text-faint); rotate: -90deg; opacity: 0 }
   .tds-ws[data-open] > .tds-ws-line .tds-ws-caret { rotate: none; opacity: 1 }
   .tds-ws[data-status="failed"] .tds-step-verb { color: color-mix(in srgb, var(--tds-status-failed) 78%, var(--tds-text-muted)) }

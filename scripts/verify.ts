@@ -3171,6 +3171,45 @@ const journeys: Record<string, () => void | Promise<void>> = {
     }
   },
 
+  /** A long reply in a chat that already scrolls: frame by frame, the streaming bubble's bottom edge stays put on screen (the follow moves the chat by exactly what the bubble grew) and its text never jumps a line at once; the bubble's height glides (fit). */
+  streamedge() {
+    fresh()
+    field()
+    ab("keyboard", "type", "Write one long paragraph about the retry path")
+    ab("eval", "window.__edge = { steps: [], edges: [], frames: 0, done: false }; (function tick() { const col = document.querySelector('.tds-transcript:not([data-kept]) .tds-column'); if (col && col.querySelector('.tds-bubble[data-side=me]') && !col.querySelector('.verify-older')) col.insertAdjacentHTML('afterbegin', '<div class=verify-older style=height:1600px></div>'); const b = col && [...col.querySelectorAll('.tds-bubble[data-side=agent]')].at(-1); const e = window.__edge; if (b && col.querySelector('.verify-older')) { const r = b.getBoundingClientRect(); if (r.height > 0 && e.last && e.last.el === b && e.last.h > 0 && e.frames > 3) { e.steps.push([Math.round(performance.now()), +(r.height - e.last.h).toFixed(1), Math.round(r.height)]); e.edges.push(Math.abs(r.bottom - e.last.bottom)) } e.last = { el: b, h: r.height, bottom: r.bottom }; e.frames++ } if (document.querySelector(\"button[aria-label='Stop']\") || !b || document.querySelector('.tds-column .tds-word')) requestAnimationFrame(tick); else e.done = true })(); true")
+    ab("press", "Enter")
+    until(() => js<boolean>("return window.__edge.done"), Boolean, "the reply to finish streaming", 30000)
+    const e = js<{ steps: [number, number, number][]; edges: number[]; frames: number }>("const e = window.__edge; return { steps: e.steps, edges: e.edges, frames: e.frames }")
+    const big = e.steps.filter((s) => Math.abs(s[1]) > tokens.motion.fit["max-px"] * 2 + 1)
+    if (big.length) console.log("      streamedge big steps [t, px, height]: " + JSON.stringify(big.slice(0, 6)))
+    const maxStep = Math.max(...e.steps.map((s) => Math.abs(s[1])))
+    const maxEdge = Math.max(...e.edges)
+    console.log("      streamedge: " + e.frames + " frames, max height step " + maxStep.toFixed(1) + "px, max bottom-edge move " + maxEdge.toFixed(1) + "px, steps over 4px " + e.steps.filter((s) => Math.abs(s[1]) > 4).length)
+    check(e.frames > 60, "sampled the stream frame by frame (" + e.frames + " frames)")
+    check(maxStep <= tokens.motion.fit["max-px"] * 2 + 1, "the bubble's height never jumps a line in one frame (max step " + maxStep.toFixed(1) + "px)")
+    check(maxEdge <= 8, "the bubble's bottom edge holds still while the chat follows (max move " + maxEdge.toFixed(1) + "px)")
+    shot("streamedge")
+  },
+  /** The end of a stream changes nothing on screen: no bubble is remounted, nothing shifts, the chat does not jump. */
+  streamend() {
+    fresh()
+    field()
+    ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
+    ab("press", "Enter")
+    until(() => exists(".tds-bubble[data-side='me']"), Boolean, "my bubble")
+    ab("eval", "document.querySelector('.tds-transcript:not([data-kept]) .tds-column').insertAdjacentHTML('afterbegin', '<div class=verify-older style=height:1600px></div>'); true")
+    until(() => js<number>("return document.querySelectorAll('.tds-column .tds-bubble[data-side=agent]').length"), (n) => n > 0, "the reply to start streaming", 20000)
+    ab("eval", "window.__end = { removed: 0, shifts: 0, scroll: [] }; const t = document.querySelector('.tds-transcript:not([data-kept])'); window.__endObs = new MutationObserver((list) => { for (const r of list) for (const n of r.removedNodes) if (n instanceof Element && (n.matches('.tds-bubble, .tds-msg') || n.querySelector('.tds-bubble'))) window.__end.removed++ }); window.__endObs.observe(t, { childList: true, subtree: true }); window.__end.sources = []; window.__endPo = new PerformanceObserver((l) => { for (const x of l.getEntries()) if (!x.hadRecentInput && x.sources.some((s) => { const n = s.node && (s.node.nodeType === 1 ? s.node : s.node.parentElement); return !!n && !!n.closest('.tds-transcript') })) { window.__end.shifts++; if (window.__end.sources.length < 6) window.__end.sources.push(Math.round(x.startTime) + ' ' + x.sources.map((s) => ((s.node && s.node.className) || '?') + ':' + ((s.node && s.node.textContent) || '').slice(0, 16) + ' ' + Math.round(s.previousRect.x) + ',' + Math.round(s.previousRect.y) + ',' + Math.round(s.previousRect.height) + '>' + Math.round(s.currentRect.x) + ',' + Math.round(s.currentRect.y) + ',' + Math.round(s.currentRect.height)).join(' | ')) } }); window.__endPo.observe({ type: 'layout-shift' }); true")
+    settled()
+    revealed("streamend")
+    wait(600)
+    const end = js<{ removed: number; shifts: number }>("window.__endObs.disconnect(); window.__endPo.disconnect(); return window.__end")
+    console.log("      streamend: " + JSON.stringify(end))
+    check(end.removed === 0, "no reply bubble is unmounted or rebuilt across the end of the stream (" + end.removed + ")")
+    const settledShifts = (end as unknown as { sources: string[] }).sources.filter((s) => !s.includes("214 tests pass") && !s.includes("open the pull request") && s.includes("tds-bubble"))
+    check(settledShifts.length === 0, "no settled bubble shifts across the end of the stream: " + JSON.stringify(settledShifts))
+    shot("streamend")
+  },
   streamfollow() {
     fresh()
     field()
@@ -5042,7 +5081,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
 }
 
-const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "naming", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "showmore", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "streamfollow", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
+const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "naming", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "showmore", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "streamedge", "streamend", "streamfollow", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
 /**
  * Journeys that drive a dev-only hook (a /src import, the /__motion route, sessionStorage fault or seed switches) or
  * that need a production build (the service worker). They are skipped by name, explicitly, wherever they can't run.

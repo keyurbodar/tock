@@ -103,8 +103,10 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
     paint(untrack(state))
     observer.observe(node)
   }
+  /** A reply that streamed in front of you ends open without growing a Show less row under it (the end of a stream changes nothing on screen); it folds like any other once it mounts again. */
+  const streamedOpen = untrack(live)
   const more = (): JSX.Element => (
-    <Show when={state() !== undefined}>
+    <Show when={state() !== undefined && !(streamedOpen && open())}>
       <button type="button" class="tds-more" aria-controls={id} aria-expanded={open() ? "true" : "false"} aria-label={open() ? "Show less" : "Show more"} onClick={(event) => toggle(event)} />
     </Show>
   )
