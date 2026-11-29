@@ -1,4 +1,5 @@
 import { app } from "../state/app"
+import { layerOpen } from "./layers"
 
 /** How long nobody has typed or pointed before a waiting update may reload a visible tab. */
 const QUIET_MS = 30_000
@@ -9,7 +10,7 @@ let waiting = false
 
 const busy = () =>
   Boolean(document.querySelector(".ProseMirror")?.textContent?.trim()) ||
-  Boolean(document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], .tds-row-rename, .tds-pin-rename')) ||
+  layerOpen('[role="dialog"], [role="menu"], [role="listbox"], .tds-row-rename, .tds-pin-rename') ||
   Object.values(app.threads).some((thread) => (thread?.pending.length ?? 0) > 0 || thread?.live?.run !== undefined)
 
 /**

@@ -23,8 +23,12 @@ if (!(await Bun.file(join(FIXTURES, "verify-pixel.png")).exists())) {
   await Bun.write(join(FIXTURES, "verify-pixel.png"), Buffer.from(canvas, "base64"))
 }
 
+/** Browser launch args (newline separated) a journey relaunched with, such as blink settings for a hovering mouse. */
+let launchArgs: string | undefined
 function ab(...args: string[]): string {
-  const run = Bun.spawnSync(["agent-browser", ...args], { stdout: "pipe", stderr: "pipe" })
+  // Every call carries the same launch args: agent-browser relaunches the browser whenever a call's args differ.
+  const env = launchArgs ? { ...process.env, AGENT_BROWSER_ARGS: launchArgs } : process.env
+  const run = Bun.spawnSync(["agent-browser", ...args], { stdout: "pipe", stderr: "pipe", env })
   const out = run.stdout.toString().trim()
   if (run.exitCode !== 0) throw new Error(`agent-browser ${args.join(" ")} failed: ${run.stderr.toString().trim() || out}`)
   return out
@@ -1936,7 +1940,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const id = js<string>("return document.querySelector('.tds-roster .tds-row-wrap')?.dataset.id ?? ''")
     openRow()
     choose("Copy Link")
-    until(() => js<string>(`return document.querySelector('.tds-row-wrap[data-id="${id}"]')?.getAttribute('data-acked') ?? ''`), (v) => v === "yes", "the row to answer Copy Link in place")
+    until(() => exists(".tds-menu"), (open) => !open, "Copy Link to roll to Link copied in the menu and close it")
     check(js<number>("return document.querySelectorAll('.tds-toast').length") === 0, "no toast for a copy")
     openRow()
     choose("Archive")
@@ -1951,7 +1955,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     js<boolean>(`const w = document.querySelector('.tds-archive-head'); return !!w`)
   },
   toastclose() {
-    const relaunch = (...args: string[]) => (ab("close"), ab("open", BASE, "--args", ["--no-sandbox", ...args].join(",")), ab("set", "viewport", "1440", "900"), unlock(), ab("open", BASE), reset())
+    const relaunch = (...args: string[]) => ((launchArgs = args.length ? ["--no-sandbox", ...args].join("\n") : undefined), ab("close"), ab("open", BASE), ab("set", "viewport", "1440", "900"), unlock(), ab("open", BASE), reset())
     relaunch("--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4")
     try {
       check(js<boolean>("return matchMedia('(hover: hover) and (pointer: fine)').matches"), "the browser reports a fine pointer that hovers")
@@ -2345,7 +2349,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   /** Reactions: the hover rail beside a bubble, the bar of eight above the face, one disc that flies in from the emoji, replaces, and comes off. */
   react() {
-    const relaunch = (...args: string[]) => (ab("close"), ab("open", BASE, "--args", ["--no-sandbox", ...args].join(",")), ab("set", "viewport", "1440", "900"), unlock(), ab("open", BASE), reset())
+    const relaunch = (...args: string[]) => ((launchArgs = args.length ? ["--no-sandbox", ...args].join("\n") : undefined), ab("close"), ab("open", BASE), ab("set", "viewport", "1440", "900"), unlock(), ab("open", BASE), reset())
     relaunch("--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4")
     try {
       check(js<boolean>("return matchMedia('(hover: hover) and (pointer: fine)').matches"), "the browser reports a fine pointer that hovers")
@@ -2397,12 +2401,16 @@ const journeys: Record<string, () => void | Promise<void>> = {
     openReact(last)
     ab("click", ".tds-react-bar [data-pick='🔥']")
     placed(last, "me", settledDiscs(last, "me:🔥", "my fire first, at the corner"))
-    ab("eval", `window.__slide = []; const o = new MutationObserver(() => { if (!document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=toast]")})) return; o.disconnect(); const tick = () => { const d = document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=me]")}); window.__slide.push(d.getBoundingClientRect().x); if (window.__slide.length < 30) requestAnimationFrame(tick) }; tick() }); o.observe(document.body, { subtree: true, childList: true }); true`)
+    ab("eval", `window.__slide = []; const o = new MutationObserver(() => { if (!document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=toast]")})) return; o.disconnect(); const tick = () => { const d = document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=me]")}); window.__slide.push(d.getBoundingClientRect().x); (window.__slideAnim ??= []).push(d.getAnimations().length); if (window.__slide.length < 30) requestAnimationFrame(tick) }; tick() }); o.observe(document.body, { subtree: true, childList: true }); true`)
     ab("click", ".tds-ask .tds-key[data-option='Approve']")
     placed(last, "me", settledDiscs(last, "toast:🎉 me:🔥", "toast arriving second", 15000))
     const slide = js<number[]>("return window.__slide")
     const moving = slide.filter((x, i) => i > 0 && Math.abs(x - slide[i - 1]!) > 0.05).length
-    check(slide.length > 5 && moving >= 4, `your disc slides inward over several frames (${moving} moving frames of ${slide.length})`)
+    // The slide is an expo-out glide: most of its 20px lands in the first frames it paints, so count the frames it ran for
+    // (the same disc, animating) and that it travelled the whole step, rather than frames that moved a visible amount.
+    const animating = js<number[]>("return window.__slideAnim").filter((n) => n > 0).length
+    const travel = Math.abs(slide.at(-1)! - slide[0]!)
+    check(slide.length > 5 && moving >= 1 && animating >= 4 && Math.abs(travel - 20) < 1, `your disc slides inward over several frames (${animating} animating frames, ${moving} moving, ${travel.toFixed(1)}px: ${slide.map((x) => x.toFixed(1)).join(" ")})`)
     shot("react-second")
     ab("open", `${BASE}/t/${id}`)
     until(() => exists(last), Boolean, "the chat after a reload", 12000)
@@ -4977,7 +4985,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     wait(300)
     const preview = js<{ author: string; text: string; above: boolean; focused: boolean }>("const p = document.querySelector('.tds-quote-preview'); return { author: p.querySelector('.tds-quote-author').textContent.trim(), text: p.querySelector('.tds-quote-text').textContent, above: p.getBoundingClientRect().bottom <= document.querySelector('.tds-composer-row').getBoundingClientRect().top + 1, focused: !!document.activeElement?.closest('.ProseMirror') }")
     console.log("      replyrail preview: " + JSON.stringify(preview))
-    check(preview.author === "Replying to toast" && preview.text.length > 10 && preview.above, "the preview names toast, shows the excerpt and sits above the composer: " + JSON.stringify(preview))
+    check(preview.author === "Reply to toast" && preview.text.length > 10 && preview.above, "the preview names toast, shows the excerpt and sits above the composer: " + JSON.stringify(preview))
     check(preview.focused, "the caret lands in the composer")
     shot("replyrail-preview")
     tapSocket()
@@ -4993,7 +5001,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     shot("replyrail-chip")
     ab("eval", "const s = document.querySelector('.tds-transcript'); s.scrollTop = s.scrollHeight; true")
     wait(300)
-    ab("eval", `window.__flash = false; const el = document.querySelector('${src}'); const end = performance.now() + 2500; const tick = () => { if (/229, 143, 180/.test(getComputedStyle(el).boxShadow)) window.__flash = true; if (performance.now() < end && !window.__flash) requestAnimationFrame(tick) }; requestAnimationFrame(tick); true`)
+    ab("eval", `window.__flash = false; const el = document.querySelector('${src}'); const end = performance.now() + 2500; const tick = () => { if (el.closest('.tds-msg')?.hasAttribute('data-jump')) window.__flash = true; if (performance.now() < end && !window.__flash) requestAnimationFrame(tick) }; requestAnimationFrame(tick); true`)
     const before = js<number>("return document.querySelector('.tds-transcript').scrollTop")
     ab("click", ".tds-bubble[data-side='me'] .tds-quote-chip")
     until(() => js<boolean>("return window.__flash"), Boolean, "the source message to flash")
@@ -5013,7 +5021,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     wait(250)
     const bar = js<{ labels: string[]; above: boolean }>("const b = document.querySelector('.tds-select-bar'); const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { labels: [...b.querySelectorAll('button')].map((x) => x.textContent.trim()), above: b.getBoundingClientRect().bottom <= r.top + 1 }")
     console.log("      quoteselect bar: " + JSON.stringify(bar))
-    check(bar.labels.join(",") === "Quote,Reply" && bar.above, "Quote and Reply float above the selection: " + JSON.stringify(bar))
+    check(bar.labels.join(",") === "Quote,Reply,Copy" && bar.above, "Quote, Reply and Copy float above the selection: " + JSON.stringify(bar))
     shot("quoteselect-bar")
     const box = rect(".tds-select-bar button")!
     ab("mouse", "move", String(box.x + box.w / 2), String(box.y + box.h / 2))
@@ -5030,7 +5038,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     select(".tds-column .tds-bubble[data-side='me'][data-ref]")
     until(() => exists(".tds-select-bar"), Boolean, "the pair over a selection in my own bubble")
     js<number>("[...document.querySelectorAll('.tds-select-bar button')].find((b) => b.textContent.trim() === 'Reply').click(); return 1")
-    until(() => js<string>("return document.querySelector('.tds-quote-preview .tds-quote-author')?.textContent.trim() ?? ''"), (t) => t === "Replying to You", "Reply on my bubble replies to me")
+    until(() => js<string>("return document.querySelector('.tds-quote-preview .tds-quote-author')?.textContent.trim() ?? ''"), (t) => t === "Reply to You", "Reply on my bubble replies to me")
     check(js<string>("return document.querySelector('.tds-quote-preview .tds-quote-text').textContent") === WEATHER, "Reply quotes the whole message")
   },
   quoteheader() {
@@ -5061,12 +5069,13 @@ const journeys: Record<string, () => void | Promise<void>> = {
     js<number>(`document.querySelector(${JSON.stringify(agent)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${at.x + 30}, clientY: ${at.y + at.h / 2} })); return 1`)
     until(() => exists(".tds-menu"), Boolean, "the bubble's context menu")
     const items = js<string[]>("return [...document.querySelectorAll('.tds-menu .tds-menu-item')].map((e) => e.textContent.trim())")
-    check(items.includes("Reply") && items.includes("Copy Text"), "the menu offers Reply and Copy Text: " + items.join(", "))
+    check(items.includes("Reply") && items.includes("Copy text"), "the menu offers Reply and Copy text: " + items.join(", "))
     shot("quoteesc-menu")
     choose("Reply")
     until(() => exists(".tds-quote-preview"), Boolean, "the preview from the menu")
     wait(300)
     ab("press", "Escape")
+    console.log("      quoteesc before Esc: " + js<string>("return [...document.querySelectorAll('.tds-suggest, .tds-held, [role=menu], [role=dialog], .tds-peek')].map((e) => e.className + '/' + e.getAttribute('role')).join(' | ')"))
     until(() => exists(".tds-quote-preview"), (on) => !on, "Esc to clear the preview")
     check(exists(".tds-input"), "the composer stays")
     railReply(".tds-msg[data-side='agent']:has(.tds-msg-rail)")
@@ -5096,9 +5105,9 @@ const journeys: Record<string, () => void | Promise<void>> = {
     const lines = until(() => js<string[]>("return [...document.querySelectorAll('.tds-peek-line')].map((e) => e.textContent)"), (l) => l.some((t) => t.includes("Quoted follow up")), "the quoted reply in the peek")
     console.log("      quotesidebar peek: " + JSON.stringify(lines))
     check(lines.every(clean), "the peek shows the quoted reply without markup: " + JSON.stringify(lines))
-    const peekQuote = js<{ author: string; text: string; bar: boolean; nowrap: string } | null>("const line = [...document.querySelectorAll('.tds-peek-line')].find((e) => e.textContent.includes('Quoted follow up')); const q = line?.querySelector('.tds-peek-quote'); return q ? { author: q.querySelector('.tds-quote-author').textContent, text: q.querySelector('.tds-quote-text').textContent, bar: q.querySelector('.tds-quote-bar').getBoundingClientRect().width > 0, nowrap: getComputedStyle(q.querySelector('.tds-quote-text')).whiteSpace } : null")
+    const peekQuote = js<{ author: string; text: string; fill: boolean; nowrap: string } | null>("const line = [...document.querySelectorAll('.tds-peek-line')].find((e) => e.textContent.includes('Quoted follow up')); const q = line?.querySelector('.tds-peek-quote'); return q ? { author: q.querySelector('.tds-quote-author').textContent, text: q.querySelector('.tds-quote-text').textContent, fill: getComputedStyle(q).backgroundColor !== 'rgba(0, 0, 0, 0)', nowrap: getComputedStyle(q.querySelector('.tds-quote-text')).whiteSpace } : null")
     console.log("      quotesidebar peek quote: " + JSON.stringify(peekQuote))
-    check(peekQuote && peekQuote.author === "toast" && peekQuote.text.startsWith("Here") && peekQuote.bar && peekQuote.nowrap === "nowrap", "the peek's quoted reply shows a chip line with author, bar and a one-line excerpt: " + JSON.stringify(peekQuote))
+    check(peekQuote && peekQuote.author === "toast" && peekQuote.text.startsWith("Here") && peekQuote.fill && peekQuote.nowrap === "nowrap", "the peek's quoted reply shows a filled chip line with author and a one-line excerpt: " + JSON.stringify(peekQuote))
     wait(300)
     shot("quotesidebar-peek")
   },

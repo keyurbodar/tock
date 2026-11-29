@@ -1,4 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
+import { layerOpen } from "../lib/layers"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon } from "@ui-sdk/solid/menu"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { ack, dock, enter, flash, scrollBehavior } from "@tock/ui/motion"
@@ -99,7 +100,7 @@ export function QuotePreview(props: { sessionId: string }) {
   const clear = () => setQuote(props.sessionId, undefined)
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !quoteFor(props.sessionId)) return
-    if (document.querySelector('.tds-suggest, .tds-held, [role="menu"], [role="dialog"], .tds-peek')) return
+    if (layerOpen('.tds-suggest, .tds-held, [role="menu"], [role="dialog"], .tds-peek')) return
     event.preventDefault()
     event.stopPropagation()
     clear()

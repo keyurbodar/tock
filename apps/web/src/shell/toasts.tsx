@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { layerOpen } from "../lib/layers"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { Swap } from "@tock/ui/swap"
@@ -409,7 +410,7 @@ export function Toasts() {
   const layout = createMemo(() => layoutOf(items(), heights()))
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return
-    if ([...document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]')].some((el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 0)) return
+    if (layerOpen('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]')) return
     const newest = live()[0]
     if (newest) dismissToast(newest.id)
   }

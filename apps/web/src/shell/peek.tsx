@@ -178,7 +178,6 @@ export function Peek() {
                       <Show when={line().quote}>
                         {(quote) => (
                           <span class="tds-peek-quote">
-                            <span class="tds-quote-bar" aria-hidden="true" />
                             <span class="tds-quote-body">
                               <b class="tds-quote-author">{quote().author}</b>
                               <span class="tds-quote-text">{quote().excerpt}</span>

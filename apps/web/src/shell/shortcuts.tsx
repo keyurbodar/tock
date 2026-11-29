@@ -6,10 +6,11 @@ import { abort, app, isWorking, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
 import { hidePeek, peeking } from "./peek"
 import { undoNewest } from "./toasts"
+import { layerOpen } from "../lib/layers"
 import { undoNewestRow } from "./thread-menu"
 import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
 
-const overlayOpen = () => document.querySelector("[role=dialog], [role=menu], [role=listbox], .tds-centre[data-open], .tds-stack[data-open]") !== null
+const overlayOpen = () => layerOpen("[role=dialog], [role=menu], [role=listbox], .tds-centre[data-open], .tds-stack[data-open]")
 
 const [open, setOpen] = createSignal(false)
 export const setShortcutsOpen = setOpen
