@@ -1,66 +1,111 @@
 @layer components {
-  /* A Sonner-style stack at the top right, below the header and clear of the composer. Collapsed, older toasts peek 10px
-     under the newest at the newest's height; hovering fans them out at full size, 10px apart. */
+  /* Toasts, ported from t3code (Base UI Toast): a stack at the top right under the header. Collapsed, each older toast
+     scales down a tenth and peeks under the newest at the newest's height, content hidden; hover or focus fans the
+     stack out at full size, a gap apart. Enter and close slide along the right edge; a swipe throws it that way. */
   .tds-toasts {
-    --toast-gap: var(--tds-space-10);
-    --toast-peek-y: var(--tds-space-10);
-    position: fixed; top: var(--tds-size-toast-top); right: var(--tds-space-20); z-index: var(--tds-z-toasts); width: min(var(--tds-size-toast), calc(100vw - var(--tds-space-24)));
-    height: calc(var(--toast-front-height) + var(--toast-peek) * var(--toast-peek-y)); transition: height var(--tds-dur-toast) var(--tds-ease-sheet);
+    --toast-inset: var(--tds-size-toast-inset);
+    --toast-gap: var(--tds-size-toast-gap);
+    --toast-peek: var(--tds-size-toast-peek);
+    position: fixed; z-index: var(--tds-z-toasts); top: var(--tds-size-toast-top); right: var(--toast-inset);
+    width: min(var(--tds-size-toast), calc(100vw - var(--toast-inset) * 2));
   }
-  .tds-toasts[data-expanded] { height: calc(var(--toast-stack-height) + (var(--toast-count) - 1) * var(--toast-gap)) }
-  @media (max-width: 600px) { .tds-toasts { right: var(--tds-space-12); left: var(--tds-space-12); width: auto } }
+  @media (min-width: 640px) { .tds-toasts { --toast-inset: calc(var(--tds-size-toast-inset) * 2) } }
 
   .tds-toast {
-    --y: calc(var(--toast-index) * var(--toast-peek-y));
-    position: absolute; inset-inline: 0; top: 0; z-index: calc(var(--tds-z-toasts) - var(--toast-index)); overflow: hidden;
-    height: var(--toast-h, auto); border-radius: var(--tds-radius-toast);
-    translate: var(--toast-swipe-x, 0px) var(--y); scale: calc(1 - var(--toast-index) * .05); transform-origin: 50% 0; user-select: none; touch-action: pan-y;
-    transition: translate var(--tds-dur-toast) var(--tds-ease-sheet), scale var(--tds-dur-toast) var(--tds-ease-sheet), height var(--tds-dur-toast) var(--tds-ease-sheet), opacity var(--tds-dur-layout) var(--tds-ease-out);
+    --toast-scale: max(0, 1 - var(--toast-index) * .1);
+    --toast-shrink: calc(1 - var(--toast-scale));
+    --toast-calc-height: max(var(--toast-frontmost-height), var(--toast-height, 0px));
+    --toast-calc-offset-y: calc(var(--toast-offset-y) + var(--toast-index) * var(--toast-gap) + var(--toast-swipe-y));
+    position: absolute; top: 0; right: 0; width: 100%; z-index: calc(var(--tds-z-toasts) - var(--toast-index));
+    border-radius: var(--tds-radius-toast); user-select: none; touch-action: none; transform-origin: top;
+    transform: translateX(var(--toast-swipe-x)) translateY(calc(var(--toast-swipe-y) + var(--toast-index) * var(--toast-peek) + var(--toast-shrink) * var(--toast-calc-height))) scale(var(--toast-scale));
+    transition: transform var(--tds-dur-toast-slide) var(--tds-ease-toast), opacity var(--tds-dur-toast-slide) var(--tds-ease-toast), height var(--tds-dur-toast-height) var(--tds-ease-out);
   }
-  .tds-toasts:not([data-expanded]) .tds-toast[data-back] { height: var(--toast-front-height) }
-  .tds-toasts[data-expanded] .tds-toast { --y: calc(var(--toast-offset) + var(--toast-index) * var(--toast-gap)); scale: 1 }
-  .tds-toast[data-back] :is(.tds-toast-body, .tds-toast-action, .tds-toast-glyph, .tds-toast-close) { opacity: 0 }
-  .tds-toasts[data-expanded] .tds-toast :is(.tds-toast-body, .tds-toast-action, .tds-toast-glyph) { opacity: 1 }
-  .tds-toasts:not([data-expanded]) .tds-toast[data-hidden] { opacity: 0; pointer-events: none }
-  .tds-toast[data-gone] { pointer-events: none; z-index: calc(var(--tds-z-toasts) + 1) }
+  /* The gap below each toast still counts as the stack, so the pointer crossing it never collapses the fan. */
+  .tds-toast::after { content: ""; position: absolute; left: 0; top: 100%; width: 100%; height: calc(var(--toast-gap) + var(--tds-size-hairline)) }
+  .tds-toast[data-back] { --toast-calc-height: var(--toast-frontmost-height) }
+  .tds-toasts:not([data-expanded]) .tds-toast[data-back] { height: var(--toast-calc-height) }
+  .tds-toasts[data-expanded] .tds-toast { --toast-calc-height: max(var(--toast-frontmost-height), var(--toast-height, 0px)); transform: translateX(var(--toast-swipe-x)) translateY(var(--toast-calc-offset-y)) }
+  .tds-toasts .tds-toast[data-limited] { opacity: 0; pointer-events: none }
+  .tds-toasts .tds-toast[data-starting] { transform: translateX(calc(100% + var(--toast-inset))) translateY(var(--toast-calc-offset-y)) }
+  .tds-toasts .tds-toast[data-gone] { opacity: 0; pointer-events: none }
+  .tds-toasts .tds-toast[data-gone]:not([data-limited], [data-swipe]) { transform: translateX(calc(100% + var(--toast-inset))) translateY(var(--toast-calc-offset-y)) }
+  .tds-toasts .tds-toast[data-gone][data-swipe="right"] { transform: translateX(calc(var(--toast-swipe-x) + 100% + var(--toast-inset))) translateY(var(--toast-calc-offset-y)) }
+  .tds-toasts .tds-toast[data-gone][data-swipe="up"] { transform: translateY(calc(var(--toast-swipe-y) - 100% - var(--toast-inset))) }
   .tds-toast[data-swiping] { transition: none }
+  @media (prefers-reduced-motion: reduce) { .tds-toast { transition-property: opacity } }
 
-  /* The measured box: the card clips to it while collapsed behind the newest. Icon and close sit on the title's line; the action centres. */
-  .tds-toast-inner { display: flex; align-items: center; gap: var(--tds-space-10); min-height: var(--tds-size-toast-min); padding: var(--tds-space-12) var(--tds-space-10) var(--tds-space-12) var(--tds-space-14) }
-  .tds-toast-glyph.tds-tint {
-    align-self: flex-start; display: grid; place-items: center; width: var(--tds-icon-toast-glyph); height: var(--tds-type-toast-title-leading); background: none;
-    transition: opacity var(--tds-dur-tooltip) var(--tds-ease-out), color var(--tds-dur-swap) var(--tds-ease-out);
+  .tds-toast-content {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--tds-space-6); min-height: 0;
+    padding: var(--tds-space-12) var(--tds-space-14); overflow-x: clip;
+    font-size: var(--tds-type-toast-title-size); line-height: var(--tds-type-toast-title-lh);
+    transition: opacity var(--tds-dur-toast-content) var(--tds-ease-out);
+    &[data-trailing] { padding-inline-end: var(--tds-space-24) }
+    &[data-stacked] { flex-direction: column; align-items: stretch; gap: var(--tds-space-8); padding: var(--tds-space-10) var(--tds-space-14) }
   }
-  .tds-toast-glyph.tds-tint-mono { color: var(--tds-text-muted) }
-  .tds-toast-body { display: flex; flex: 1; flex-direction: column; min-width: 0; transition: opacity var(--tds-dur-tooltip) var(--tds-ease-out) }
-  .tds-toast-head { display: flex; align-items: baseline; gap: var(--tds-space-6); min-width: 0; white-space: nowrap }
-  .tds-toast-title {
-    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tds-text-tx);
-    font-size: var(--tds-type-toast-title-size); line-height: var(--tds-type-toast-title-lh); font-weight: var(--tds-type-toast-title-weight); letter-spacing: var(--tds-type-toast-title-tracking);
-  }
-  .tds-toast-count { flex: none; font-size: var(--tds-type-meta-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-muted) }
+  .tds-toasts:not([data-expanded]) .tds-toast[data-back] .tds-toast-content { opacity: 0; pointer-events: none }
+  .tds-toast-text { display: flex; flex: 1; flex-direction: column; gap: var(--tds-space-2); min-width: 0 }
+  .tds-toast-content:not([data-trailing], [data-stacked]) .tds-toast-head { padding-inline-end: var(--tds-space-24) }
+  .tds-toast-head { display: flex; gap: var(--tds-space-8); min-width: 0 }
+  .tds-toast-glyph { display: grid; place-items: center; flex: none; width: var(--tds-icon-toast-glyph); height: var(--tds-type-toast-title-lh); color: var(--tds-text-muted); transition: color var(--tds-dur-swap) var(--tds-ease-out) }
+  .tds-toast-tint-success { color: var(--tds-status-done) }
+  .tds-toast-tint-error { color: var(--tds-status-failed) }
+  .tds-toast-tint-warning { color: var(--tds-status-needs) }
+  .tds-toast-tint-loading { color: var(--tds-text-muted) }
+  .tds-toast-tint-rose { color: var(--tds-accent-rose) }
+  .tds-toast-title { min-width: 0; overflow-wrap: anywhere; color: var(--tds-text-tx); font-weight: var(--tds-type-toast-title-weight); letter-spacing: var(--tds-type-toast-title-tracking) }
+  .tds-toast-count { font-weight: var(--tds-weight-medium); color: var(--tds-text-muted) }
   .tds-toast-line {
-    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tds-text-muted);
-    font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); font-weight: var(--tds-weight-regular); letter-spacing: var(--tds-type-meta-tracking);
+    min-width: 0; overflow-wrap: anywhere; user-select: text; color: var(--tds-text-muted);
+    font-size: var(--tds-type-toast-title-size); line-height: var(--tds-type-toast-title-lh); font-weight: var(--tds-weight-regular);
+    &[data-clamp] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden }
   }
+  .tds-toast-actions { display: flex; flex: none; align-items: center; gap: var(--tds-space-6) }
+  .tds-toast-content[data-stacked] .tds-toast-actions { justify-content: flex-end }
   .tds-toast-action {
-    flex: none; height: var(--tds-size-toast-action); padding: 0 var(--tds-space-10); border-radius: var(--tds-radius-row); background: var(--tds-overlay-fill-10);
-    font-size: var(--tds-type-meta-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx);
-    transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-tooltip) var(--tds-ease-out);
+    flex: none; height: var(--tds-size-toast-action); padding: 0 var(--tds-space-10); border-radius: var(--tds-radius-row);
+    background: var(--tds-text-tx); color: var(--tds-surface-main);
+    font-size: var(--tds-type-meta-size); font-weight: var(--tds-weight-medium);
+    transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-hover) var(--tds-ease-out);
+    &[data-variant="outline"] { background: transparent; color: var(--tds-text-tx); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-hairline) }
   }
-  @media (hover: hover) and (pointer: fine) { .tds-toast-action:hover { background: var(--tds-overlay-fill-14) } }
-  .tds-toast-close {
-    flex: none; display: grid; place-items: center; width: var(--tds-size-hit-min); height: var(--tds-size-hit-min); margin-inline-start: calc(var(--tds-space-4) * -1);
-    border-radius: var(--tds-radius-item); color: var(--tds-text-muted); opacity: 0;
-    transition: var(--tds-press-transition), opacity var(--tds-dur-tooltip) var(--tds-ease-out), color var(--tds-dur-hover) var(--tds-ease-out), background-color var(--tds-dur-hover) var(--tds-ease-out);
-  }
-  .tds-toast:focus-within .tds-toast-close, html[data-kbd] .tds-toast-close:focus-visible { opacity: 1 }
   @media (hover: hover) and (pointer: fine) {
-    .tds-toast:hover .tds-toast-close { opacity: 1 }
-    .tds-toast-close:hover { color: var(--tds-text-tx); background: var(--tds-overlay-fill-10) }
+    .tds-toast-action:hover { opacity: .88 }
+    .tds-toast-action[data-variant="outline"]:hover { opacity: 1; background: var(--tds-overlay-fill-10) }
   }
-  @media (hover: none) { .tds-toast-close { opacity: 1 } }
-  @media (prefers-reduced-motion: reduce) { .tds-toasts, .tds-toast { transition-property: opacity } }
+  .tds-toast-copy { display: grid; place-items: center; width: var(--tds-size-react-pill); height: var(--tds-size-react-pill); border-radius: var(--tds-radius-item); color: var(--tds-text-muted); transition: var(--tds-press-transition), color var(--tds-dur-hover) var(--tds-ease-out) }
+  @media (hover: hover) and (pointer: fine) { .tds-toast-copy:hover { color: var(--tds-text-tx) } }
+  /* The dismiss orb on the top-right corner (t3's toastCornerOrb). */
+  .tds-toast-close {
+    position: absolute; z-index: 2; top: calc(var(--tds-space-6) * -1); right: calc(var(--tds-space-6) * -1);
+    display: grid; place-items: center; width: var(--tds-size-toast-orb); height: var(--tds-size-toast-orb);
+    border-radius: var(--tds-radius-pill); background: var(--tds-duet-raised); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-hairline), var(--tds-over-shadow);
+    color: var(--tds-text-muted); transition: var(--tds-press-transition), color var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-toast-content) var(--tds-ease-out);
+  }
+  .tds-toasts:not([data-expanded]) .tds-toast[data-back] .tds-toast-close { opacity: 0; pointer-events: none }
+  @media (hover: hover) and (pointer: fine) { .tds-toast-close:hover { color: var(--tds-text-tx) } }
+  .tds-toast-more {
+    display: inline-flex; align-items: center; gap: var(--tds-space-4); padding: var(--tds-space-2) 0;
+    font-size: var(--tds-type-meta-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-muted);
+    transition: var(--tds-press-transition), color var(--tds-dur-hover) var(--tds-ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) { .tds-toast-more:hover { color: var(--tds-text-tx) } }
+  .tds-toast-panel[data-edge-fade] {
+    margin-top: var(--tds-space-8); max-height: var(--tds-size-toast-details); overflow-y: auto; overscroll-behavior: contain; user-select: text;
+    white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--tds-font-mono); font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-tx2);
+  }
+
+  /* Anchored: a tooltip-sized note above the control you pressed. */
+  .tds-toast-anchored {
+    position: fixed; z-index: var(--tds-z-toasts); translate: -50% calc(-100% - var(--tds-space-4));
+    padding: var(--tds-space-4) var(--tds-space-8); border-radius: var(--tds-radius-small); pointer-events: none; white-space: nowrap;
+    font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-tx);
+    transition: opacity var(--tds-dur-toast-content) var(--tds-ease-out), scale var(--tds-dur-toast-content) var(--tds-ease-out);
+    &[data-below] { translate: -50% var(--tds-space-4) }
+    &[data-starting], &[data-gone] { opacity: 0; scale: .98 }
+    &[data-type="error"] { color: var(--tds-status-failed) }
+  }
+
   .tds-toast-glyph .tds-spinner { width: var(--tds-icon-toast); height: var(--tds-icon-toast) }
   .tds-spinner { width: var(--tds-icon-toast); height: var(--tds-icon-toast); border-radius: var(--tds-radius-pill); border: var(--tds-space-2) solid color-mix(in oklab, currentColor 25%, transparent); border-top-color: currentColor; animation: tds-spin var(--tds-dur-spin) linear infinite }
 }

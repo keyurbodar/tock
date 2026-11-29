@@ -12,7 +12,7 @@ import { app } from "../state/app"
 import { visibleTimeout } from "../lib/socket"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
-import { toast } from "../shell/toasts"
+import { anchoredToast } from "../shell/toasts"
 import { threadMenu } from "../shell/thread-menu"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
@@ -22,9 +22,9 @@ const LABEL: Record<OrbStatus, string> = STATUS_LABEL
 
 export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
   const [finding, setFinding] = createSignal(false)
-  const share = async () => {
+  const share = async (from: Element) => {
     await navigator.clipboard.writeText(location.href)
-    toast("Link copied", { description: location.host + location.pathname, id: "copy", duration: tokens.motion.toast.copy })
+    anchoredToast(from, "Link copied")
   }
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
@@ -81,7 +81,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
           <button type="button" class="tds-ib" aria-label="Search in channel" data-tip="" data-tip-side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
             <Icon name="magnifying-glass" size="bar" />
           </button>
-          <button type="button" class="tds-ib" aria-label="Share" data-tip="" data-tip-side="bottom" onClick={() => void share()}>
+          <button type="button" class="tds-ib" aria-label="Share" data-tip="" data-tip-side="bottom" onClick={(event) => void share(event.currentTarget)}>
             <Icon name="export" size="bar" />
           </button>
         </div>
