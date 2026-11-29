@@ -119,6 +119,8 @@
   /* selection paints on press, before the route changes */
   .tds-row:active, .tds-row[data-selected] { background: var(--tds-duet-select); color: var(--tds-duet-t1) }
   .tds-row[data-unread] { color: var(--tds-duet-t1) }
+  /* The row whose menu is open keeps its hover fill, as in Duet, so you can see which chat the menu acts on. */
+  .tds-row-wrap:has(> .tds-row-more[aria-expanded="true"]) > .tds-row:not([data-selected]) { background: var(--tds-duet-hover); color: var(--tds-duet-t-row-hover) }
   .tds-row-icon { display: grid; place-items: center; flex: none; width: var(--tds-icon-channel); height: var(--tds-icon-channel) }
   .tds-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .tds-row-mark { display: grid; place-items: center; flex: none; min-width: var(--tds-size-unread); margin-right: var(--tds-space-1); transition: opacity var(--tds-dur-fast) var(--tds-ease-duet) }
