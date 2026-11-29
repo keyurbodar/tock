@@ -48,3 +48,10 @@
   .tds-code-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tds-text-muted) }
   .tds-code-lines { flex: none; color: var(--tds-text-faint) }
 }
+
+@layer components {
+  /* An inline mermaid diagram: a quiet card that grows to the drawn height (fades in once drawn). */
+  .tds-diagram { margin: 0; align-self: stretch; border-radius: var(--tds-radius-code); background: var(--tds-surface-code); overflow: hidden }
+  .tds-diagram iframe { display: block; width: 100%; border: 0; opacity: 0; transition: opacity var(--tds-dur-layout) var(--tds-ease-out), height var(--tds-dur-layout) var(--tds-ease-out) } /* lint-tokens-ignore: one height glide when the diagram first draws */
+  .tds-diagram[data-drawn] iframe { opacity: 1 }
+}
