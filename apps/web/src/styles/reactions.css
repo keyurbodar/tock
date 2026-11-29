@@ -14,13 +14,20 @@
   .tds-msg.tds-msg.tds-msg > [data-reacted][data-reacted][data-reacted] { margin-top: var(--tds-size-react-room) }
 
   /* The hover rail: one per message, placed by Message beside the hovered unit or on its top corner. */
+  /* Duet's rail: a raised capsule (React, Reply, More) with the stamp beside it, level with the unit you're on. It
+     glides between units of one message instead of blinking out and back. */
   .tds-msg-rail {
-    position: absolute; z-index: 2;
-    display: flex; align-items: center; gap: var(--tds-space-2); padding: var(--tds-space-2);
-    border-radius: var(--tds-radius-small); background: var(--tds-duet-raised); box-shadow: var(--tds-over-shadow);
-    opacity: 0; pointer-events: none; transition: opacity var(--tds-dur-hover) var(--tds-ease-out);
-    &[data-mode="side"] { background: transparent; box-shadow: none }
+    position: absolute; z-index: 2; left: 0; top: 0;
+    display: flex; align-items: center; gap: var(--tds-space-8);
+    opacity: 0; pointer-events: none;
+    transition: opacity var(--tds-dur-hover) var(--tds-ease-out);
+    &[data-on][data-glide] { transition: opacity var(--tds-dur-hover) var(--tds-ease-out), translate var(--tds-dur-hover) var(--tds-ease-out) }
   }
+  .tds-msg-pill {
+    display: flex; align-items: center; gap: var(--tds-space-2); padding: var(--tds-space-4);
+    border-radius: var(--tds-radius-card); background: var(--tds-duet-raised); box-shadow: var(--tds-over-shadow);
+  }
+  .tds-msg-rail[data-mode="corner"] .tds-msg-time { display: none }
   .tds-msg[data-held] > .tds-msg-rail[data-on], .tds-msg-rail:focus-within { opacity: 1; pointer-events: auto }
   @media (hover: hover) and (pointer: fine) {
     .tds-msg-rail[data-on] { opacity: 1; pointer-events: auto }

@@ -21,8 +21,17 @@ export interface ReplyTarget {
  * the message it points at. Until it is set the rail shows only React and the time.
  */
 export const [replyHandler, setReplyHandler] = createSignal<((target: ReplyTarget) => void) | undefined>()
+/** Opens the message menu (Reply, Copy) under the rail's More button; ReplyActions owns the menu and sets this. */
+export const [menuHandler, setMenuHandler] = createSignal<((ref: string, anchor: HTMLElement) => void) | undefined>()
 
-const timeOf = (at: number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+const dayOf = (at: number) => new Date(at).toDateString()
+/** The rail's stamp, as Duet writes it: "Today 1:03 PM", "Yesterday 9:12 AM", "Nov 24 6:40 PM". */
+const timeOf = (at: number) => {
+  const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+  const now = Date.now()
+  const day = dayOf(at) === dayOf(now) ? "Today" : dayOf(at) === dayOf(now - 86_400_000) ? "Yesterday" : new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  return `${day} ${time}`
+}
 
 /**
  * Reactable units: every bubble of a message plus anything inside it marked data-react (code blocks, attachments).
@@ -57,6 +66,8 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
   const [active, setActive] = createSignal<Unit>()
   const [spot, setSpot] = createSignal<{ x: number; y: number; mode: "side" | "corner" }>()
   const [held, setHeld] = createSignal(false)
+  /** The rail glides only from one unit of a message to the next; it appears in place. */
+  const [glide, setGlide] = createSignal(false)
   const [open, setOpen] = createSignal<{ anchor: HTMLButtonElement; unit: Unit }>()
 
   const laneOf = (el: HTMLElement) => {
@@ -104,10 +115,39 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     }
     return undefined
   }
+  /**
+   * The unit your pointer is level with, wherever it is on the message's row: over the bubble, beside it in the empty
+   * column, or between two of its bubbles (the nearest one). Before, the rail only woke over a bubble itself.
+   */
+  const unitNear = (event: PointerEvent) => {
+    if (bar?.contains(event.target as Node)) return untrack(active)
+    const hit = unitAt(event.target)
+    if (hit) return hit
+    let best: Unit | undefined
+    let gap = Number.POSITIVE_INFINITY
+    for (const unit of untrack(units)) {
+      const box = unit.el.getBoundingClientRect()
+      const off = event.clientY < box.top ? box.top - event.clientY : event.clientY > box.bottom ? event.clientY - box.bottom : 0
+      if (off < gap) (gap = off), (best = unit)
+    }
+    return best
+  }
+  let moved = 0
+  const track = (event: PointerEvent) => {
+    if (event.pointerType === "touch" || moved) return
+    moved = requestAnimationFrame(() => {
+      moved = 0
+      const unit = unitNear(event)
+      if (unit && (unit !== untrack(active) || !untrack(spot))) activate(unit)
+    })
+  }
+  onCleanup(() => cancelAnimationFrame(moved))
   /** The rail sits beside the unit when the column has room (a bubble), else on its top corner (a full-width code block). */
   const activate = (unit: Unit | undefined) => {
     if (!unit || !bar) return
-    if (unit !== untrack(active)) setActive(unit)
+    const was = untrack(active)
+    setGlide(!!was && was !== unit)
+    if (unit !== was) setActive(unit)
     const box = root.getBoundingClientRect()
     const at = unit.el.getBoundingClientRect()
     const gap = tokens.space[8] ?? 0
@@ -161,12 +201,12 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
       class="tds-msg"
       data-side={props.side}
       data-held={held() || open() ? "" : undefined}
-      onPointerOver={(event) => activate(unitAt(event.target))}
+      onPointerOver={(event) => event.pointerType !== "touch" && activate(unitNear(event))}
       onPointerLeave={rest}
       onPointerDown={touchDown}
       onPointerUp={cancel}
       onPointerCancel={cancel}
-      onPointerMove={cancel}
+      onPointerMove={(event) => (cancel(), track(event))}
       onContextMenu={(event) => held() && event.preventDefault()}
       onFocusIn={(event) => activate(unitAt(event.target) ?? (bar?.contains(event.target as Node) ? (untrack(active) ?? mainUnit()) : undefined))}
       onFocusOut={(event) => !root.contains(event.relatedTarget as Node) && queueMicrotask(rest)}
@@ -180,8 +220,10 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
           aria-label="Message actions"
           data-on={active() ? "" : undefined}
           data-mode={spot()?.mode}
-          style={{ left: `${spot()?.x ?? 0}px`, top: `${spot()?.y ?? 0}px` }}
+          data-glide={glide() ? "" : undefined}
+          style={{ translate: `${spot()?.x ?? 0}px ${spot()?.y ?? 0}px` }}
         >
+          <div class="tds-msg-pill">
           <button
             type="button"
             class="tds-msg-action tds-press"
@@ -205,6 +247,14 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
               </button>
             )}
           </Show>
+          <Show when={menuHandler()}>
+            {(menu) => (
+              <button type="button" class="tds-msg-action tds-press" aria-label="More" aria-haspopup="menu" data-tip="" data-tip-side="top" onClick={(event) => menu()(messageRef((untrack(active) ?? mainUnit())?.ref ?? props.target!), event.currentTarget)}>
+                <Icon name="dots-three" size="menu" />
+              </button>
+            )}
+          </Show>
+          </div>
           <Show when={props.at}>{(at) => <time class="tds-msg-time num" datetime={new Date(at()).toISOString()}>{timeOf(at())}</time>}</Show>
         </div>
       </Show>

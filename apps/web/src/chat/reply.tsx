@@ -6,7 +6,7 @@ import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } from "./quote"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { plainText } from "../state/app"
-import { setReplyHandler, type ReplyTarget } from "./reactions"
+import { setMenuHandler, setReplyHandler, type ReplyTarget } from "./reactions"
 import { unfold } from "./fold"
 
 const focusComposer = () => document.querySelector<HTMLElement>(".tds-composer-wrap .ProseMirror")?.focus()
@@ -192,6 +192,14 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
   const onScroll = () => void (untrack(picked) && onSelection())
   const menu = createMenuController<{ ref: string; selected: string }>()
   let target: HTMLElement | undefined
+  onSettled(() =>
+    void setMenuHandler(() => (ref: string, anchor: HTMLElement) => {
+      target = bubblesOf(ref)[0]
+      // Next frame: opened inside the press's own click, the menu read that click as one outside it and closed again.
+      requestAnimationFrame(() => void menu.open({ payload: { ref, selected: "" }, anchor }))
+    }),
+  )
+  onCleanup(() => setMenuHandler(undefined))
 
   const onContextMenu = (event: MouseEvent) => {
     if (event.defaultPrevented || event.shiftKey || (event.target as Element).closest?.("a[data-link=web]")) return
