@@ -35,7 +35,7 @@ describe("tool sentences", () => {
 describe("summarize", () => {
   it("keeps the two highest-priority groups in the order they happened and counts the rest", () => {
     expect(summarize([call("file_read"), call("file_read"), call("http_request"), call("codemode")])).toBe("Read 2 files, ran code and performed 1 other action")
-    expect(summarize([call("http_request", { url: "https://a.dev" }), call("memory_search", { query: "q" })])).toBe("Searched memory for q and fetched a.dev")
+    expect(summarize([call("http_request", { url: "https://a.dev" }), call("memory_search", { query: "q" })])).toBe("Fetched a.dev and searched memory for q")
   })
 })
 

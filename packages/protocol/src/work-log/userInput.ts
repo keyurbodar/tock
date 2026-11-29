@@ -18,11 +18,19 @@ export function getQuestionAnswerText(value: unknown): string {
 /** The answer an ask_owner result carries (`{"answer": …}`, or plain text), on one line. */
 export function getQuestionAnswerPreview(result: ToolResultMessage | undefined): string {
   const text = (result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
+  // Older results were JSON-encoded twice ("{\"answer\": …}" inside a string), so unwrap until it stops parsing.
   let parsed: unknown = text
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    parsed = text
+  for (let pass = 0; pass < 2 && typeof parsed === "string"; pass++) {
+    try {
+      parsed = JSON.parse(parsed)
+    } catch {
+      // Some tools wrote raw line breaks inside the JSON string; read those too.
+      try {
+        parsed = JSON.parse(parsed.replace(/\r?\n/g, "\\n"))
+      } catch {
+        break
+      }
+    }
   }
   return getQuestionAnswerText(parsed).replace(/\s+/g, " ").trim()
 }
