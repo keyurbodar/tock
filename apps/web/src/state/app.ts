@@ -187,6 +187,11 @@ socket.onEvent(({ event, payload }) => {
   if (event === "notification.push" && isRecord(payload) && typeof payload.title === "string") {
     return addNote({ chat: typeof payload.sessionId === "string" ? payload.sessionId : undefined, tone: payload.urgency === "urgent" ? "needs" : "done", title: payload.title, body: typeof payload.body === "string" ? payload.body : "" })
   }
+  if (event === "notification.digest" && isRecord(payload) && Array.isArray(payload.items)) {
+    for (const item of payload.items)
+      if (isRecord(item) && typeof item.title === "string") addNote({ chat: undefined, tone: item.urgency === "urgent" ? "needs" : "done", title: item.title, body: typeof item.body === "string" ? item.body : "" })
+    return
+  }
   if (!isRecord(payload) || typeof payload.sessionId !== "string") return
   const sessionId = payload.sessionId
   if (event === "session.delta" && isRecord(payload.value)) {
