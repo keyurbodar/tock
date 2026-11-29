@@ -2163,13 +2163,14 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
   header() {
     seeded()
-    check(rect(".tds-header-pill")?.h === 31, `header pill should be 31 tall, got ${rect(".tds-header-pill")?.h}`)
-    check(style(".tds-header-pill", "fontSize") === "14px", "header title is 14px")
-    check(rect(".tds-header .size-header-avatar")?.w === 50, "header avatar is 50")
-    const actions = js<string[]>("return [...document.querySelectorAll('.tds-header-actions > button')].map((b) => b.getAttribute('aria-label') + ':' + (b.querySelector('use')?.getAttribute('href') ?? ''))")
-    check(actions.length === 2 && actions[0] === "Share:#i-export" && actions[1]!.startsWith("Search in chat:"), `LockedDark header: Share (export) then Search (got ${actions.join(", ")})`)
+    // The Duet header (Keyur's redesign): title in the start, Search and Share at the end, no pill or avatar.
+    check(exists(".tds-header-title"), "the channel title in the header")
+    const actions = js<string[]>("return [...document.querySelectorAll('.tds-header-actions > button')].map((b) => b.getAttribute('aria-label'))")
+    check(actions.includes("Search in channel") && actions.includes("Share"), `Search and Share at the end (got ${actions.join(", ")})`)
+    // Share answers on itself (in-place feedback): its icon turns to a check and its name to Link copied; no toast.
     ab("click", "button[aria-label='Share']")
-    until(() => js<boolean>("return document.body.innerText.includes('Link copied')"), Boolean, "the link copied toast")
+    until(() => exists(".tds-header-actions button[aria-label='Link copied']"), Boolean, "Share to say Link copied on itself")
+    check(!exists(".tds-toast"), "no toast for a copy")
     ab("click", "button[aria-label='Search in channel']")
     until(() => exists(".tds-find input"), Boolean, "the find bar")
     const word = js<string>("return (document.querySelector('.tds-bubble[data-side=agent]')?.textContent ?? '').trim().split(/\\s+/).find((w) => /^[a-z]{5,}$/i.test(w)) ?? ''")
@@ -2289,37 +2290,26 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-archive-head"), (on) => !on, "a closed, empty archive to leave the list")
   },
   headerglyph() {
+    // Duet header: the chat's glyph sits before its title and matches its sidebar row.
     const id = fresh()
-    check(!exists(".tds-header-avatar[data-glyph]"), "a new chat keeps the toast mascot")
     field()
     ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
     ab("press", "Enter")
-    until(() => exists(".tds-header-avatar[data-glyph]"), Boolean, "the chat's glyph in the header")
     const row = `.tds-row-wrap[data-id="${id}"] .tds-row-icon`
     until(() => exists(row), Boolean, "the chat's sidebar row")
-    wait(500)
-    const g = js<{ hue: string; rowHue: string; path: string; rowPath: string; mascot: string; glyph: string }>(`const h = document.querySelector('.tds-header-glyph'); const r = document.querySelector('${row}'); const hue = (e) => [...e.classList].find((c) => c.startsWith('text-hue-')) ?? ''; const d = (e) => e.querySelector('.tds-glyph')?.dataset.glyph ?? ''; return { hue: hue(h), rowHue: hue(r), path: d(h), rowPath: d(r), mascot: getComputedStyle(document.querySelector('.tds-header-mascot')).opacity, glyph: getComputedStyle(h).opacity }`)
-    check(g.hue !== "" && g.hue === g.rowHue, `the header hue matches the row (${g.hue} vs ${g.rowHue})`)
-    check(g.path !== "" && g.path === g.rowPath, "the header glyph is the row's glyph")
-    check(g.mascot === "0" && g.glyph === "1", `the glyph replaces the mascot (mascot ${g.mascot}, glyph ${g.glyph})`)
+    until(() => js<string>("return document.querySelector('.tds-header-start tock-icon')?.getAttribute('name') ?? ''"), (g) => g !== "", "the chat's glyph in the header")
+    const g = js<{ head: string; row: string }>(`return { head: document.querySelector('.tds-header-start tock-icon')?.getAttribute('name') ?? '', row: document.querySelector('${row} tock-icon')?.getAttribute('name') ?? '' }`)
+    check(g.head !== "" && g.head === g.row, `the header glyph is the row's glyph (${g.head} vs ${g.row})`)
     shot("header-glyph")
   },
   headerstatus() {
+    // Keyur: the Duet header carries no run status; the sidebar row's orb and the work line say it instead.
     fresh()
     field()
     ab("keyboard", "type", "Plan a long trip through Japan for two weeks with a detailed itinerary, a budget and a packing list")
     ab("press", "Enter")
-    until(() => exists(".tds-header-status[data-on] .tds-orb"), Boolean, "the working status in the header", 8000)
-    wait(450)
-    const g = js<{ sliced: boolean; title: number; status: number; statusRight: number; pill: number; orb: number; orbOp: string; cut: boolean; label: string; fit: boolean }>("const t = document.querySelector('.tds-header-title'); const s = document.querySelector('.tds-header-status'); const o = s.querySelector('.tds-header-orb'); const p = document.querySelector('.tds-header-pill').getBoundingClientRect(); const pane = t.querySelector('[skullet-pane]') ?? t.querySelector('.tds-skeleton') ?? t; return { sliced: getComputedStyle(pane).textOverflow !== 'ellipsis' || [...pane.querySelectorAll('.tds-morph-text, [torph-item]')].some((e) => getComputedStyle(e).display !== 'inline'), title: t.getBoundingClientRect().right, status: o.getBoundingClientRect().left, statusRight: s.getBoundingClientRect().right, pill: p.right, orb: o.getBoundingClientRect().width, orbOp: getComputedStyle(o).opacity, cut: pane.scrollWidth > pane.clientWidth, label: s.textContent, fit: s.scrollWidth <= s.clientWidth + 1 }")
-    check(g.status - g.title >= 9, `a real gap between the title and the status (${g.status - g.title}px)`)
-    check(g.orb === 12 && g.orbOp === "1", `the 12 orb is fully in (width ${g.orb}, opacity ${g.orbOp})`)
-    check(g.cut, "the long title truncates")
-    check(!g.sliced, "the title ends in an ellipsis, never a word sliced at the edge")
-    check(g.fit && g.statusRight <= g.pill, "the status is never clipped")
-    check(/Working/.test(g.label), `the label reads Working (got ${g.label})`)
-    shot("header-status")
-    until(() => exists(".tds-header-status[data-on]"), (on) => !on, "the status to leave once done", 20000)
+    until(() => exists(".tds-act"), Boolean, "the run to start", 8000)
+    check(!exists(".tds-header .tds-orb, .tds-header-status"), "no run status in the header")
   },
   offline() {
     fresh()
@@ -3901,10 +3891,9 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => js<number>("return document.querySelectorAll('.tds-column .tds-bubble').length"), (n) => n >= 16, "a chat long enough to scroll")
     ab("eval", "const s = document.querySelector('.tds-transcript'); s.scrollTop = s.scrollHeight / 2")
     wait(400)
-    const band = js<{ filter: string; bottom: number; pill: number; avatar: number; events: string }>("const b = document.querySelector('.tds-header-band'); const s = getComputedStyle(b); return { filter: s.backdropFilter || s.webkitBackdropFilter, bottom: Math.round(b.getBoundingClientRect().bottom), pill: Math.round(document.querySelector('.tds-header-pill').getBoundingClientRect().bottom), avatar: Math.round(document.querySelector('.tds-header-avatar').getBoundingClientRect().bottom), events: s.pointerEvents }")
+    const band = js<{ bottom: number; title: number; events: string }>("const b = document.querySelector('.tds-header-band'); const s = getComputedStyle(b); return { bottom: Math.round(b.getBoundingClientRect().bottom), title: Math.round(document.querySelector('.tds-header-title').getBoundingClientRect().bottom), events: s.pointerEvents }")
     console.log("      headeredge: " + JSON.stringify(band))
-    check(/blur/.test(band.filter), "the header has a glass band so the chat blurs behind the avatar and title: " + JSON.stringify(band))
-    check(band.bottom > band.pill && band.pill >= band.avatar, "the band reaches below the title pill: " + JSON.stringify(band))
+    check(band.bottom >= band.title, "the band reaches below the title: " + JSON.stringify(band))
     check(band.events === "none", "the band never takes clicks meant for the chat")
     shot("headeredge")
   },
