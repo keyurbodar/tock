@@ -40,16 +40,20 @@
   .tds-fault[data-surface="sidebar"] { flex: none; width: var(--tds-size-sidebar); background: var(--tds-surface-side) }
   .tds-fault[data-surface="composer"] { position: absolute; inset: auto 0 0; padding-block: var(--tds-space-16) }
 
-  .tds-transcript {
-    mask-image: linear-gradient(to bottom,
-      transparent 0, transparent var(--tds-size-fade-top-clear), black var(--tds-size-fade-top),
-      black calc(100% - var(--composer-reserve, var(--tds-size-fade-bottom)) - var(--jump-clear, 0px) - var(--tail-fade)),
-      transparent calc(100% - var(--composer-reserve, var(--tds-size-fade-bottom)) - var(--jump-clear, 0px)));
+  /* Fades over the chat's top (under the header) and bottom (under the composer), painted in the page colour over the
+     scroller so scrolling stays a compositor-only move. Same geometry the scroller's mask had. */
+  .tds-fade {
+    --clear: calc(var(--composer-reserve, var(--tds-size-fade-bottom)) + var(--jump-clear, 0px));
+    position: absolute; inset: 0; pointer-events: none; contain: strict;
+    background:
+      linear-gradient(to bottom, var(--tds-surface-main) var(--tds-size-fade-top-clear), transparent var(--tds-size-fade-top)) top / 100% var(--tds-size-fade-top) no-repeat,
+      linear-gradient(to top, var(--tds-surface-main) var(--clear), transparent calc(var(--clear) + var(--tail-fade))) bottom / 100% calc(var(--clear) + var(--tail-fade) + var(--tds-size-hairline)) no-repeat;
     transition: --jump-clear var(--tds-dur-layout) var(--tds-ease-out), --tail-fade var(--tds-dur-layout) var(--tds-ease-out);
   }
+  .tds-fade[data-kept] { display: none }
   /* The fade above the composer only exists while there is more chat below it (scrolled up). At the end of the chat the
      last bubble sits fully readable against the composer; the fade grows back in as soon as you scroll away. */
-  .tds-transcript[data-away] { --tail-fade: var(--tds-size-edge-fade) }
+  .tds-fade[data-away] { --tail-fade: var(--tds-size-edge-fade) }
 
   .tds-attach, .tds-attach[data-kind="doc"], .tds-attach[data-kind="image"] {
     padding: 0; background: var(--tds-surface-card); box-shadow: inset 0 0 0 var(--tds-space-1) var(--tds-overlay-hairline);

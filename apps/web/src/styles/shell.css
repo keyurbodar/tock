@@ -80,10 +80,7 @@
 
 @layer components {
   .tds-transcript {
-    position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain;
-    mask-image: linear-gradient(to bottom,
-      transparent 0, transparent var(--tds-size-fade-top-clear), black var(--tds-size-fade-top),
-      black calc(100% - var(--tds-size-column-bottom)), transparent calc(100% - var(--tds-size-fade-bottom)));
+    position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; /* lint-tokens-ignore: the chat fades through .tds-fade, an overlay, so scrolling never repaints under a mask */
   }
 
   .tds-bubble[data-side="me"] { position: relative }

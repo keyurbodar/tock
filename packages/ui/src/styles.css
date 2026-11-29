@@ -1,11 +1,14 @@
 :root { --tds-press-transition: scale var(--tds-dur-tooltip) var(--tds-ease-out) }
 
 @layer components {
+  /* Icons never take the pointer: the button or row around them does, and hit-testing SVG paths under a scrolling list
+     was most of the cost of every scrolled frame. */
   .tds-icon {
     flex: none;
     display: block;
     fill: currentColor;
     overflow: visible;
+    pointer-events: none;
   }
 
   .tds-morph {

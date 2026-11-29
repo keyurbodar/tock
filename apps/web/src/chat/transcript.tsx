@@ -332,6 +332,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         </div>
       </Skeleton>
     </div>
+    {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. */}
+    <div class="tds-fade" data-kept={props.kept ? "" : undefined} data-away={away() ? "" : undefined} aria-hidden="true" />
     <button ref={jump} type="button" class="tds-press tds-jump tds-glass tds-raise-glass" data-on={away() ? "" : undefined} data-count={unseen() ? "" : undefined} tabindex={away() ? 0 : -1} aria-hidden={away() ? undefined : "true"} aria-label={unseen() ? `Scroll to end, ${unseen()} new` : "Scroll to end"} onClick={() => toEnd(true)}>
       <MorphIcon name="chevron-down" size="send" weight={tokens.icon["stroke-crisp"]} />
       <span class="tds-jump-count num"><TextMorph value={unseen() ? String(unseen()) : ""} mode="roll" /></span>

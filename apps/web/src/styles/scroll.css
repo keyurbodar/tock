@@ -19,9 +19,9 @@
   .tds-jump:not([data-count]) .tds-jump-count { display: none }
   @media (hover: hover) and (pointer: fine) { .tds-jump:hover { color: var(--tds-text-tx) } }
   /* While scrolled up, the transcript fades out below the scroll button's top edge, so the button never sits over a readable bubble. */
-  .tds-transcript { transition: --jump-clear var(--tds-dur-layout) var(--tds-ease-out) }
+
   /* No cleared band for the jump button: it floats on glass over the chat, so scrolling up never opens a black strip above the composer. */
-  .tds-transcript[data-away] { --jump-clear: 0px }
+  .tds-fade[data-away] { --jump-clear: 0px }
 }
 
 @property --jump-clear { syntax: "<length>"; inherits: false; initial-value: 0px; }
