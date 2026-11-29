@@ -1,0 +1,72 @@
+/**
+ * Whole sentences for every Tock tool, one per lifecycle status, the way t3code's t3ToolSentences keys a row's
+ * sentence by status (`{status, select, inProgress {…} completed {…} failed {…} declined {…} stopped {…}}`).
+ * A part in [brackets] holds the call's object and drops out when the call has none, so "Searched memory[ for {object}]"
+ * reads "Searched memory for rain" or "Searched memory".
+ */
+export type ToolStatus = "inProgress" | "completed" | "failed" | "declined" | "stopped"
+
+/** What a step does, so a row reads as a sentence. */
+export type Kind = "think" | "read" | "search" | "run" | "write" | "ask" | "split" | "connect" | "msg" | "browse" | "memory" | "app" | "schedule"
+
+/** t3code's tool-group actions: what a group summary counts a call as. */
+export type ToolGroupAction = "read" | "edit" | "command" | "search" | "browse" | "other"
+
+export interface ToolSentence {
+  readonly kind: Kind
+  readonly action: ToolGroupAction
+  readonly status: Readonly<Record<ToolStatus, string>>
+  /** The call's object, from its own arguments. */
+  readonly object?: (args: Readonly<Record<string, unknown>>) => string | undefined
+  /** A group's clause for n calls of this tool ("Read 3 files"); one call uses its completed sentence. */
+  readonly counted?: (n: number) => string
+}
+
+const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined)
+const host = (value: unknown) => {
+  const url = text(value)
+  if (!url) return undefined
+  try {
+    const parsed = new URL(url)
+    return parsed.host.replace(/^www\./, "") + parsed.pathname.replace(/\/$/, "")
+  } catch {
+    return url
+  }
+}
+
+/** One status table from the three forms a tool's sentence takes: what it is doing, what it did, and its gerund for "Couldn't finish …" and "Stopped …". */
+const say = (inProgress: string, completed: string, gerund: string): Record<ToolStatus, string> => ({
+  inProgress,
+  completed,
+  failed: `Couldn't finish ${gerund}`,
+  declined: `Declined ${gerund}`,
+  stopped: `Stopped ${gerund}`,
+})
+
+export const TOOL_SENTENCES: Readonly<Record<string, ToolSentence>> = {
+  ask_owner: { kind: "ask", action: "other", status: { inProgress: "Waiting on you", completed: "Asked you[ {object}]", failed: "Couldn't ask you", declined: "You declined", stopped: "Stopped waiting on you" }, object: (args) => text(args.question) },
+  memory_search: { kind: "memory", action: "search", status: say("Searching memory[ for {object}]", "Searched memory[ for {object}]", "searching memory"), object: (args) => text(args.query), counted: (n) => `Searched memory ${n} times` },
+  memory_save: { kind: "memory", action: "edit", status: say("Saving to memory", "Saved to memory", "saving to memory"), counted: (n) => `Saved ${n} memories` },
+  open_item_set: { kind: "memory", action: "edit", status: say("Noting an open item", "Noted[ {object}]", "noting an open item"), object: (args) => text(args.title), counted: (n) => `Noted ${n} open items` },
+  codemode: { kind: "run", action: "command", status: say("Running code", "Ran code", "running code"), counted: (n) => `Ran code ${n} times` },
+  dev_plugin_run: { kind: "run", action: "command", status: say("Running a plugin", "Ran[ {object}]", "running a plugin"), object: (args) => text(args.name), counted: (n) => `Ran ${n} plugins` },
+  http_request: { kind: "browse", action: "browse", status: say("Fetching[ {object}]", "Fetched[ {object}]", "fetching"), object: (args) => host(args.url), counted: (n) => `Fetched ${n} pages` },
+  file_read: { kind: "read", action: "read", status: say("Reading a file", "Read a file", "reading a file"), counted: (n) => `Read ${n} files` },
+  file_list: { kind: "read", action: "read", status: say("Looking at files", "Looked at files", "looking at files"), counted: (n) => `Looked at files ${n} times` },
+  skill_read: { kind: "read", action: "read", status: say("Reading a skill", "Read the skill[ {object}]", "reading a skill"), object: (args) => text(args.name), counted: (n) => `Read ${n} skills` },
+  file_write: { kind: "write", action: "edit", status: say("Writing[ {object}]", "Wrote[ {object}]", "writing"), object: (args) => text(args.name), counted: (n) => `Wrote ${n} files` },
+  spawn_subagent: { kind: "split", action: "other", status: say("Starting a helper", "Started a helper[ for {object}]", "starting a helper"), object: (args) => text(args.task), counted: (n) => `Started ${n} helpers` },
+  schedule_followup: { kind: "schedule", action: "other", status: say("Scheduling a follow-up", "Scheduled a follow-up[ {object}]", "scheduling a follow-up"), object: (args) => text(args.note) },
+  routine_upsert: { kind: "schedule", action: "edit", status: say("Setting up a routine", "Set up the routine[ {object}]", "setting up a routine"), object: (args) => text(args.name) },
+  routine_list: { kind: "schedule", action: "read", status: say("Checking routines", "Checked routines", "checking routines") },
+  routine_delete: { kind: "schedule", action: "edit", status: say("Removing a routine", "Removed a routine", "removing a routine") },
+  notify_owner: { kind: "msg", action: "other", status: say("Sending you a note", "Sent you[ {object}]", "sending you a note"), object: (args) => text(args.title) },
+  react: { kind: "msg", action: "other", status: say("Reacting", "Reacted[ {object}]", "reacting"), object: (args) => text(args.emoji) },
+  mcp_call: { kind: "app", action: "other", status: say("Using[ {object}]", "Used[ {object}]", "using an app"), object: (args) => text(args.server) ?? text(args.tool), counted: (n) => `Used apps ${n} times` },
+  mcp_discover: { kind: "connect", action: "other", status: say("Looking at[ {object}]", "Looked at[ {object}]", "looking at apps"), object: (args) => text(args.server) ?? "apps" },
+}
+
+/** Fill a sentence's [optional {object}] part, or drop it when there is no object. */
+export function fillSentence(template: string, object: string | undefined): string {
+  return template.replace(/\[([^\]]*)\]/g, (_, part: string) => (object ? part.replace("{object}", object) : "")).trim()
+}

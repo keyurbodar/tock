@@ -12,7 +12,7 @@ import {
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
-import { FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
+import { codeRunText, FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
 import type { UnifiedMemory } from "./memory.js";
 import type { Vault } from "./vault.js";
 import type { ExecutionGuards } from "./guards.js";
@@ -470,7 +470,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       const res = await deps.djs.runCode(args.code, args.params ?? {}, {
         readOnly: deps.isBackgroundSession(String(api.conversationId)),
       });
-      return { output: [{ type: "text", text: JSON.stringify(res) }] };
+      return { output: [{ type: "text", text: codeRunText(res) }] };
     },
   });
 
@@ -503,7 +503,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         { args: args.args ?? {} },
         { readOnly: deps.isBackgroundSession(String(api.conversationId)) },
       );
-      return { output: [{ type: "text", text: JSON.stringify(res) }] };
+      return { output: [{ type: "text", text: codeRunText(res) }] };
     },
   });
 
