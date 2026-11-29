@@ -436,8 +436,12 @@ export function visualRuntime(cfg: VisualConfig) {
   const focusSeries = (series: string | null, scope: ParentNode) => {
     for (const el of scope.querySelectorAll("[data-series]")) el.classList.toggle("vx-off", series !== null && el.getAttribute("data-series") !== series)
   }
-  const swatchOf = (el: Element) => {
+  const swatchOf = (el: Element): string => {
     const style = getComputedStyle(el)
+    // A patterned fill (the host's dither) reads its colour from the pattern's own mark.
+    const ref = /url\("?#([^")]+)/.exec(style.fill)?.[1]
+    const mark = ref ? doc.getElementById(ref)?.querySelector("[fill]") : null
+    if (mark) return getComputedStyle(mark).fill
     return style.stroke && style.stroke !== "none" && !el.matches("rect,circle:not([r='0'])") ? style.stroke : style.fill && style.fill !== "none" ? style.fill : style.stroke
   }
   const centreX = (el: Element) => {
@@ -485,7 +489,12 @@ export function visualRuntime(cfg: VisualConfig) {
     }
     tip.textContent = ""
     tip.append(make("b", undefined, label))
+    // One row per series: a mark drawn in several pieces (bands, stacked tiles) reads out once.
+    const seen = new Set<string>()
     for (const el of series === null ? group : group.filter((m) => !m.hasAttribute("data-series") || m.getAttribute("data-series") === series)) {
+      const key = el.getAttribute("data-series") ?? ""
+      if (seen.has(key)) continue
+      seen.add(key)
       const row = make("div")
       const swatch = make("i")
       swatch.style.background = swatchOf(el)
@@ -512,6 +521,35 @@ export function visualRuntime(cfg: VisualConfig) {
   const color = (i: number) => getComputedStyle(doc.documentElement).getPropertyValue("--chart-" + ((((i % 8) + 8) % 8) + 1)).trim()
   const insets = { top: 8, right: 8, bottom: 22, left: 36 }
 
+  /** An SVG fill for dither: an ordered-dither tile of a chart slot at one of nine densities, defined once per frame. */
+  let defs: SVGDefsElement | undefined
+  const ditherFill = (slot = 1, density = 0.5, cell = 2) => {
+    const level = Math.max(0, Math.min(8, Math.round(density * 8)))
+    const id = "vx-dither-" + slot + "-" + level + "-" + cell
+    if (!doc.getElementById(id)) {
+      if (!defs) {
+        const holder = doc.createElementNS("http://www.w3.org/2000/svg", "svg")
+        holder.setAttribute("width", "0")
+        holder.setAttribute("height", "0")
+        holder.setAttribute("aria-hidden", "true")
+        holder.style.position = "absolute"
+        defs = doc.createElementNS("http://www.w3.org/2000/svg", "defs")
+        holder.append(defs)
+        doc.body.append(holder)
+      }
+      const pattern = doc.createElementNS("http://www.w3.org/2000/svg", "pattern")
+      pattern.id = id
+      pattern.setAttribute("width", String(cell * 8))
+      pattern.setAttribute("height", String(cell * 8))
+      pattern.setAttribute("patternUnits", "userSpaceOnUse")
+      let cells = ""
+      for (let i = 0; i < 64; i++) if (BAYER[i]! < level * 8) cells += "M" + (i % 8) * cell + "," + Math.floor(i / 8) * cell + "h" + cell + "v" + cell + "h-" + cell + "z"
+      pattern.innerHTML = '<path d="' + cells + '" fill="var(--chart-' + slot + ')"/>'
+      defs.append(pattern)
+    }
+    return "url(#" + id + ")"
+  }
+
   const api = {
     state,
     get: (name: string) => (name in state ? state[name] : undefined),
@@ -522,6 +560,7 @@ export function visualRuntime(cfg: VisualConfig) {
     color,
     send: (text: string) => post({ type: "send", text: String(text) }),
     open: (url: string) => post({ type: "open", url: String(url) }),
+    ditherFill,
     dither(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, slot = 1, density: number | ((u: number, v: number) => number) = 0.5, cell = 2) {
       ctx.fillStyle = color(slot - 1)
       for (let py = 0; py < h; py += cell)
