@@ -7,6 +7,7 @@ import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } fro
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { plainText } from "../state/app"
 import { setReplyHandler, type ReplyTarget } from "./reactions"
+import { unfold } from "./fold"
 
 const focusComposer = () => document.querySelector<HTMLElement>(".tds-composer-wrap .ProseMirror")?.focus()
 
@@ -26,6 +27,7 @@ export async function jumpTo(ref: string) {
   }
   const first = found[0]
   if (!first) return false
+  unfold(...found)
   const scroller = first.closest<HTMLElement>(".tds-transcript")
   const box = first.getBoundingClientRect()
   const view = scroller?.getBoundingClientRect()

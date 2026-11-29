@@ -1,4 +1,4 @@
-import { clamp } from "./clamp"
+import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
 import { afterLayout, enter, exit, scrollBehavior, Skeleton } from "@tock/ui/motion"
 import { Icon } from "@tock/ui/icon"
@@ -15,13 +15,14 @@ import { LinkMenu, openLinkMenu, shortUrl } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
 import { toast } from "../shell/toasts"
-import { app, send, type ThreadState } from "../state/app"
+import { app, isWorking, send, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
 function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queued?: boolean; has: (ref: string) => boolean }) {
   const mine = () => props.item.kind === "user"
   const parts = createMemo(() => splitFiles(props.item.text))
   const quoted = createMemo(() => parseQuote(parts().text))
+  const fold = createFold(() => (props.item.kind === "user" ? props.item.ref : undefined) ?? props.item.key)
   return (
     <>
       <Show when={parts().files.length > 0}>
@@ -30,7 +31,7 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queu
         </div>
       </Show>
       <Show when={parts().text}>
-        <div ref={(el) => clamp(el)} class="tds-bubble" dir="auto" data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-queued={props.queued ? "" : undefined}>
+        <div ref={(el) => fold.attach(el)} class="tds-bubble" dir="auto" data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-queued={props.queued ? "" : undefined}>
           <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
             {(body) => (
@@ -39,6 +40,7 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queu
               </div>
             )}
           </Show>
+          {fold.more()}
         </div>
       </Show>
     </>
@@ -90,7 +92,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (following) toEnd()
     else setAway(distance() > tokens.size["column-bottom"])
   })
+  /** Show more and Show less hold the reader's place: the bubble they opened stays put instead of the chat chasing its end, unless a reply is streaming there. */
+  const hold = () => {
+    if (!isWorking(untrack(() => props.state))) following = false
+  }
   onSettled(() => {
+    scroller.addEventListener("tds-hold", hold)
     // border-box: the column's bottom padding is the composer and follow-up reserve; when it grows (chips arrive, the
     // composer gets taller) the chat must keep following the end, and a content-box observer never sees padding change.
     grow.observe(column, { box: "border-box" })

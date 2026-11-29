@@ -3162,22 +3162,92 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(drift.max < 0.5, `the activity line moved ${drift.max}px between the run settling and the reveal ending`)
     shot("reveal-stable")
   },
-  clamp() {
-    ab("click", "button[aria-label='New channel']")
-    until(() => exists(".ProseMirror"), Boolean, "the composer")
+  showmore() {
+    const ME = ".tds-bubble[data-side='me']"
+    const AGENT = ".tds-bubble[data-side='agent'][data-fold]"
+    const top = (sel: string) => js<number>(`return Math.round(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().top)`)
+    const fold = (sel: string) => js<string | null>(`return document.querySelector(${JSON.stringify(sel)})?.dataset.fold ?? null`)
+    const more = (sel: string) => js<{ label: string | null; content: string; expanded: string | null; controls: boolean; text: string } | null>(`const b = document.querySelector(${JSON.stringify(sel)}); const m = b && b.querySelector(':scope > .tds-more'); return m ? { label: m.getAttribute('aria-label'), content: getComputedStyle(m, '::after').content, expanded: m.getAttribute('aria-expanded'), controls: m.getAttribute('aria-controls') === b.id, text: m.textContent } : null`)
+    fresh()
     field()
-    const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1} of a very long note that keeps going so the bubble has to clamp.`).join(" ")
-    ab("keyboard", "inserttext", long)
+    ab("keyboard", "inserttext", Array.from({ length: 40 }, (_, i) => `line ${i + 1} of a very long note that keeps going so the bubble has to fold.`).join(" "))
     ab("press", "Enter")
-    until(() => exists(".tds-bubble[data-side='me'][data-clamped]"), Boolean, "the long bubble to clamp")
+    until(() => fold(ME), (f) => f === "shut", "my long bubble to fold")
+    settled()
     wait(400)
-    check(Math.round(rect(".tds-bubble[data-side='me'][data-clamped]")?.h ?? 0) === 320, `clamped bubble is 320 tall, got ${rect(".tds-bubble[data-side='me'][data-clamped]")?.h}`)
-    check(style(".tds-bubble[data-side='me'][data-clamped]", "maskImage")?.includes("gradient"), "the clamp fades out")
-    shot("clamp-closed")
-    ab("click", ".tds-bubble[data-side='me'][data-clamped]")
-    until(() => rect(".tds-bubble[data-side='me'][data-expanded]")?.h ?? 0, (h) => h > 400, "the bubble to expand in place")
+    check(Math.round(rect(ME)?.h ?? 0) === 320, `a folded bubble stops at size.bubble-clamp, got ${rect(ME)?.h}`)
+    const shut = more(ME)
+    console.log("      showmore button: " + JSON.stringify(shut))
+    check(shut?.label === "Show more" && shut.content === '"Show more"' && shut.expanded === "false" && shut.controls, "a quiet Show more button with aria-expanded and aria-controls sits under the fade: " + JSON.stringify(shut))
+    check(shut?.text === "", "the label is drawn by CSS, so find, copy and quotes never pick up the words Show more")
+    check(!!style(ME + " > .tds-more", "backgroundImage")?.includes(style(ME, "backgroundColor") ?? "none"), "the fade blends into the bubble's own fill: " + style(ME + " > .tds-more", "backgroundImage"))
+    check(style(ME + " > .tds-more", "color") === "rgb(136, 136, 134)", "the label is Duet t2 grey, got " + style(ME + " > .tds-more", "color"))
+    shot("showmore-me")
+    const id = js<string>("return location.pathname.slice(3)")
+    ab("eval", `window.__tockSeed(${JSON.stringify(id)}, 5); true`)
+    until(() => js<number>(`return document.querySelectorAll("${ME}[data-fold='shut']").length`), (n) => n >= 5, "the seeded copies to fold")
+    ab("eval", `const all = document.querySelectorAll(${JSON.stringify(ME)}); all[all.length - 2].dataset.probe = ""; true`)
+    const P = ".tds-bubble[data-probe]"
+    ab("eval", `document.querySelector(${JSON.stringify(P)}).scrollIntoView({ block: "start" }); document.querySelector('.tds-transcript').scrollTop -= 80; true`)
+    wait(200)
+    const before = top(P)
+    ab("click", P + " > .tds-more")
+    until(() => fold(P), (f) => f === "open", "Show more to open the bubble")
+    wait(200)
+    const after = top(P)
+    check(Math.abs(after - before) <= 1, `opening keeps the bubble's top still, moved ${before} → ${after}`)
+    check((rect(P)?.h ?? 0) > 500, "the bubble opens in place to its full height, got " + rect(P)?.h)
+    check(more(P)?.label === "Show less" && more(P)?.expanded === "true", "an open bubble offers Show less")
+    check(js<number>(`return document.querySelector(${JSON.stringify(P)}).getAnimations({ subtree: true }).length`) === 0, "opening is instant: no animation on the bubble")
+    shot("showmore-me-open")
+    const bottom = (sel: string) => js<number>(`return Math.round(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().bottom)`)
+    ab("eval", `document.querySelector(${JSON.stringify(P + " > .tds-more")}).scrollIntoView({ block: "center" }); true`)
+    wait(200)
+    const less = bottom(P + " > .tds-more")
+    ab("click", P + " > .tds-more")
+    until(() => fold(P), (f) => f === "shut", "Show less to fold it again")
+    wait(200)
+    const lessAfter = bottom(P + " > .tds-more")
+    console.log(`      showmore: top ${before} → ${after}; less button ${less} → ${lessAfter}`)
+    check(Math.abs(lessAfter - less) <= 1 || js<number>("return document.querySelector('.tds-transcript').scrollTop") === 0, `closing keeps the button under the pointer, moved ${less} → ${lessAfter}`)
+    ab("eval", `document.querySelector(${JSON.stringify(P + " > .tds-more")}).focus(); true`)
+    ab("press", "Enter")
+    until(() => fold(P), (f) => f === "open", "Enter on the focused button to open it")
+    ab("press", "Space")
+    until(() => fold(P), (f) => f === "shut", "Space to close it")
+    js<boolean>("window.__foldedLive = false; window.__foldObs = new MutationObserver(() => { if (document.querySelector('.tds-bubble[data-side=agent][data-open]') && document.querySelector('.tds-bubble[data-side=agent][data-fold=shut]')) window.__foldedLive = true }); window.__foldObs.observe(document.querySelector('.tds-column'), { subtree: true, attributes: true, childList: true }); return true")
+    say("Write one long paragraph about the retry path")
+    until(() => js<boolean>("return [...document.querySelectorAll('.tds-bubble[data-side=agent]')].some((b) => b.textContent.includes('Point 24'))"), Boolean, "the long reply", 20000)
+    settled()
+    revealed("showmore")
+    ab("eval", "window.__foldObs.disconnect(); true")
+    check(!js<boolean>("return window.__foldedLive"), "nothing folds while it streams")
+    check(fold(AGENT) === "open", "a reply that streamed in front of you stays open when it ends, got " + fold(AGENT))
+    const ref = js<string>(`return document.querySelector(${JSON.stringify(AGENT)}).dataset.ref`)
+    ab("click", "button[aria-label='New channel']")
+    until(() => js<boolean>("return !document.querySelector('.tds-transcript:not([data-kept]) .tds-bubble[data-fold]')"), Boolean, "another chat")
+    ab("eval", "history.back(); true")
+    until(() => exists(".tds-transcript:not([data-kept]) " + AGENT), Boolean, "the long chat to come back")
+    check(fold(".tds-transcript:not([data-kept]) " + AGENT) === "open" && fold(".tds-transcript:not([data-kept]) " + ME) === "shut", "fold state is remembered per message across chat switches")
+    ab("eval", "location.reload(); true")
+    until(() => fold(AGENT), (f) => f === "shut", "the long reply to fold after a reload")
+    until(() => fold(ME), (f) => f === "shut", "my long bubble to fold after a reload")
     wait(400)
-    shot("clamp-open")
+    ab("eval", `document.querySelector(${JSON.stringify(AGENT)}).scrollIntoView({ block: "center" }); true`)
+    wait(200)
+    check(more(AGENT)?.label === "Show more", "agent bubbles fold the same way")
+    shot("showmore-agent")
+    ab("click", "button[aria-label='Search in channel']")
+    until(() => exists(".tds-find input"), Boolean, "find in chat")
+    ab("keyboard", "type", "Point 23")
+    until(() => fold(AGENT), (f) => f === "open", "find to open the folded reply that holds the match")
+    ab("press", "Escape")
+    ab("eval", "location.reload(); true")
+    until(() => fold(AGENT), (f) => f === "shut", "the reply folded again after a reload")
+    ab("eval", `import('/src/chat/reply.tsx').then((m) => m.jumpTo(${JSON.stringify(ref)})); true`)
+    until(() => fold(AGENT), (f) => f === "open", "a quote jump to open the folded reply it points at")
+    wait(600)
+    shot("showmore-jump")
   },
   anchor() {
     ab("click", "button[aria-label='New channel']")
@@ -4981,7 +5051,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
   },
 }
 
-const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "clamp", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
+const order = ["doctor", "shell", "resize", "send", "code", "divider", "worklog", "menu", "typography", "pin", "swipe", "swipeintent", "multiselect", "peek", "peekcontinuous", "snooze", "move", "stack", "stackscroll", "pinactive", "rename", "dialog", "shortcuts", "hotkeys", "palette", "notifications", "sheet", "plus", "attach", "lightbox", "finished", "links", "chips", "chipdelete", "chippaste", "command", "toasts", "expand", "stopped", "empty", "header", "followups", "emptystates", "headerglyph", "headerstatus", "offline", "toaststack", "toastclose", "morph", "fluid", "ask", "needsrow", "question", "numbered", "multiquestion", "retry", "composer", "writesheet", "tokens", "longpaste", "lifecycle", "tray", "dropzone", "queued", "queuestop", "askqueued", "enterstop", "baseline", "scroll", "rich", "fence", "mdpreview", "showmore", "anchor", "flip", "files", "peekbridge", "trackpad", "rowmorph", "pingrid", "text200", "rtl", "mobile", "ui", "motion", "orb", "type", "a11y", "smooth", "calmtext", "steps", "longrun", "growopen", "trayfit", "traygrow", "outbox", "faults", "longchat", "jumppill", "newdivider", "revealstable", "prefetch", "thoughts", "codeexit", "roundtrip", "richpaste", "editorboot", "trayopen", "docpreview", "previews", "lightboxfail", "edges", "skeleton", "markdown", "keys", "hoverread", "subscriptions", "halfopen", "swdeploy", "jank", "oddfiles", "badmedia", "toolio", "escstop", "modk", "archivefocus", "overlays", "altnav", "offlinesend", "pins256", "historyrest", "rtlbubble", "headeredge", "radii", "streamsmooth", "tabhide", "tooltips", "pressrelease", "react", "reactpersist", "reactagent", "replyrail", "quoteselect", "quoteheader", "quoteesc", "quotesidebar", "diagnostics"]
 /**
  * Journeys that drive a dev-only hook (a /src import, the /__motion route, sessionStorage fault or seed switches) or
  * that need a production build (the service worker). They are skipped by name, explicitly, wherever they can't run.
@@ -4991,6 +5061,7 @@ const requires: Record<string, { mode: "dev" | "build" | "preview"; why: string 
   tabhide: { mode: "dev", why: "freezes the dev socket module (/src/lib/socket.ts) while the tab is emulated hidden" },
   faults: { mode: "dev", why: "uses the dev-only sessionStorage tock.fault switch" },
   orb: { mode: "dev", why: "reads the Orb card on the dev-only /__motion route" },
+  showmore: { mode: "dev", why: "imports /src/chat/reply.tsx to jump to a quoted message" },
   longchat: { mode: "dev", why: "seeds 650 bubbles with the dev-only window.__tockSeed" },
   headeredge: { mode: "dev", why: "seeds a scrollable chat with the dev-only window.__tockSeed" },
   offlinereload: { mode: "build", why: "the service worker registers only in a production build" },

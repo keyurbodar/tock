@@ -1,4 +1,4 @@
-import { clamp } from "./clamp"
+import { createFold } from "./fold"
 import { createEffect, createMemo, For, Match, onCleanup, Switch, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from "marked"
@@ -190,16 +190,17 @@ const floors = new ResizeObserver((entries) => {
 })
 
 /** Blocks speak for the agent only in a reply; inside your own bubble they take no side, so selectors for agent bubbles never match your message's paragraphs. */
-function Block(props: { token: Token; clock?: () => Words | undefined; nested?: boolean; open: boolean; wait: boolean; hold?: (bubble: HTMLElement) => void; address?: string }) {
+function Block(props: { token: Token; clock?: () => Words | undefined; nested?: boolean; open: boolean; wait: boolean; hold?: (bubble: HTMLElement) => void; address?: string; index: number; live: boolean }) {
   const side = () => (props.nested ? undefined : "agent")
-  const { wait, hold } = untrack(() => ({ wait: props.wait, hold: props.hold }))
+  const { wait, hold, nested } = untrack(() => ({ wait: props.wait, hold: props.hold, nested: props.nested }))
+  const fold = nested ? undefined : createFold(() => (props.address ? `${props.address}:${props.index}` : undefined), () => props.live, () => props.token.raw.trim())
   const bubble = (el: HTMLElement) => {
-    clamp(el)
+    fold?.attach(el)
     floors.observe(el)
     if (wait) (el.dataset.wait = ""), hold?.(el)
   }
   return (
-    <Switch fallback={<div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>{props.token.raw.trim()}</div>}>
+    <Switch fallback={<div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>{props.token.raw.trim()}{fold?.more()}</div>}>
       <Match when={props.token.type === "code"}>
         <div class="tds-ref" data-ref={props.address} data-kind="code">
           <CodeCard token={props.token as Tokens.Code} />
@@ -215,6 +216,7 @@ function Block(props: { token: Token; clock?: () => Words | undefined; nested?: 
       <Match when={props.token.type === "paragraph" || props.token.type === "heading"}>
         <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-heading={props.token.type === "heading" ? "" : undefined} data-level={props.token.type === "heading" ? (props.token as Tokens.Heading).depth : undefined}>
           {inline((props.token as Tokens.Paragraph).tokens, props.clock?.())}
+          {fold?.more()}
         </div>
       </Match>
       <Match when={props.token.type === "hr"}>
@@ -223,6 +225,7 @@ function Block(props: { token: Token; clock?: () => Words | undefined; nested?: 
       <Match when={props.token.type === "list" || props.token.type === "blockquote" || props.token.type === "table" || props.token.type === "html"}>
         <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>
           {blocks([props.token], props.clock?.())}
+          {fold?.more()}
         </div>
       </Match>
     </Switch>
@@ -341,7 +344,7 @@ export function Markdown(props: { text: string; streaming?: boolean; nested?: bo
   }
   return (
     <For each={blocks()} keyed={false}>
-      {(token, index) => <Block token={token()} clock={() => clockFor(index)} nested={props.nested} open={(props.streaming ?? false) && index === blocks().length - 1} wait={live() && untrack(() => reveal.hidden(offsets()[index] ?? 0))} hold={(bubble) => void held.add(bubble)} address={props.address} />}
+      {(token, index) => <Block token={token()} clock={() => clockFor(index)} nested={props.nested} open={(props.streaming ?? false) && index === blocks().length - 1} wait={live() && untrack(() => reveal.hidden(offsets()[index] ?? 0))} hold={(bubble) => void held.add(bubble)} address={props.address} index={index} live={props.streaming ?? false} />}
     </For>
   )
 }

@@ -62,11 +62,6 @@
     border-bottom-right-radius: var(--tds-radius-bubble);
     &::before, &::after { content: none }
   }
-  .tds-bubble[data-clamped]:not([data-expanded]) {
-    max-height: var(--tds-size-bubble-clamp); overflow: hidden; cursor: pointer;
-    mask-image: linear-gradient(to bottom, black calc(100% - var(--tds-size-bubble-clamp-fade)), transparent);
-  }
-  .tds-bubble[data-expanded] { overflow: hidden }
 
   .tds-word-wait { opacity: 0 }
   .tds-optical-down { translate: 0 calc(var(--tds-optical-arrow-up-y) * -1) }

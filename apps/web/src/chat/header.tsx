@@ -16,6 +16,7 @@ import { toast } from "../shell/toasts"
 import { threadMenu } from "../shell/thread-menu"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
+import { unfold } from "./fold"
 
 const LABEL: Record<OrbStatus, string> = STATUS_LABEL
 
@@ -128,6 +129,7 @@ function Finder(props: { onClose: () => void }) {
     CSS.highlights.set("tds-find-on", current)
     setCount(ranges.length)
     setAt(pick)
+    unfold(ranges[pick]?.startContainer)
     ranges[pick]?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: scrollBehavior() })
   }
   createEffect(query, (q) => untrack(() => paint(q, 0)))
