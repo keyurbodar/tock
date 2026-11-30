@@ -1,5 +1,6 @@
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
 import { ChipTrigger } from "~/components/chat/chip-card"
+import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClass, type ContextChipKind } from "~/components/chat/context-chip"
 import type { IconName } from "~/components/ui/icon"
 import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
 import { app, titleOf } from "../state/app"
@@ -137,13 +138,13 @@ const failedIcons = new Set<string>()
 function LeadSlot(props: { lead: Lead }) {
   return (
     <Switch>
-      <Match when={props.lead.type === "avatar" && props.lead}>{(lead) => <span class="tds-mention-slot tds-mention-avatar" aria-hidden="true">{(lead() as { text: string }).text}</span>}</Match>
-      <Match when={props.lead.type === "thumb" && props.lead}>{(lead) => <img class="tds-mention-slot tds-mention-thumb" src={(lead() as { src: string }).src} alt="" draggable={false} decoding="async" />}</Match>
-      <Match when={props.lead.type === "slash"}><span class="tds-mention-slot tds-mention-slash" aria-hidden="true">/</span></Match>
+      <Match when={props.lead.type === "avatar" && props.lead}>{(lead) => <span class={chipLead.slot + " " + chipLead.avatar} aria-hidden="true">{(lead() as { text: string }).text}</span>}</Match>
+      <Match when={props.lead.type === "thumb" && props.lead}>{(lead) => <img class={chipLead.slot + " " + chipLead.thumb} src={(lead() as { src: string }).src} alt="" draggable={false} decoding="async" />}</Match>
+      <Match when={props.lead.type === "slash"}><span class={chipLead.slot + " " + chipLead.slash} aria-hidden="true">/</span></Match>
       <Match when={props.lead.type === "favicon" && props.lead}>
         {(lead) => (
-          <span class="tds-mention-slot tds-mention-favicon" aria-hidden="true">
-            <svg class="tds-icon tds-link-fav-glyph"><use href="#i-globe" /></svg>
+          <span class={chipLead.slot + " " + chipLead.favicon} aria-hidden="true">
+            <svg class="tds-icon" data-fav-glyph=""><use href="#i-globe" /></svg>
             <Show when={!failedIcons.has((lead() as { host: string }).host)}>
               <img src={iconUrl((lead() as { host: string }).host)} alt="" decoding="async" draggable={false} onLoad={(event) => fadeFavicon(event.currentTarget)} onError={(event) => (failedIcons.add((untrack(lead) as { host: string }).host), brokenFavicon(event.currentTarget, (untrack(lead) as { host: string }).host))} />
             </Show>
@@ -152,8 +153,8 @@ function LeadSlot(props: { lead: Lead }) {
       </Match>
       <Match when={(props.lead.type === "icon" || props.lead.type === "mark") && props.lead}>
         {(lead) => (
-          <span class="tds-mention-slot" data-lead={(lead() as { type: string }).type} aria-hidden="true">
-            <svg class="tds-icon tds-mention-icon"><use href={`#i-${(lead() as { icon: string }).icon}`} /></svg>
+          <span class={chipLead.slot} data-lead={(lead() as { type: string }).type} aria-hidden="true">
+            <svg class="tds-icon"><use href={`#i-${(lead() as { icon: string }).icon}`} /></svg>
           </span>
         )}
       </Match>
@@ -161,10 +162,16 @@ function LeadSlot(props: { lead: Lead }) {
   )
 }
 
-/** One chip, every kind. A link is words, not a pill: favicon and a dotted underline. */
+/** t3code's ContextChip kind for each of Tock's chips. */
+export const chipKind = (kind: View["kind"]): ContextChipKind =>
+  kind === "file" || kind === "folder" ? "file" : kind === "channel" || kind === "task" ? "thread" : kind === "skill" ? "skill" : kind === "link" || kind === "code" ? "neutral" : "mention"
+
+/** One chip, every kind, as t3code's ContextChip: its glyph and label in the chip's ink; a gone target is unresolved. */
 export function MentionChip(props: { view: View; class?: string; title?: string; card?: false }) {
   const attrs = () => ({
-    class: `${props.view.look === "link" ? "tds-mention-link" : "tds-mention"} ${props.class ?? ""}`,
+    class: contextChipClass(chipKind(props.view.kind), contextChipStateClass + " " + chipLead.selected + (props.class ? " " + props.class : "")),
+    "data-slot": "context-chip",
+    "data-state": props.view.gone ? "unresolved" : undefined,
     "data-mention": props.card === false ? undefined : "",
     "data-k": props.view.look,
     "data-kind": props.view.kind,
@@ -173,13 +180,13 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
     "data-tip": props.card === false ? (props.title ?? tipOf(props.view)) : undefined,
   })
   const chip = () => (
-    <Switch fallback={<span {...attrs()}><LeadSlot lead={props.view.lead} /><span class="tds-mention-label">{props.view.label}</span></span>}>
-      <Match when={props.view.look === "code"}><code {...attrs()}>{props.view.label}</code></Match>
+    <Switch fallback={<span {...attrs()}><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></span>}>
+      <Match when={props.view.look === "code"}><code>{props.view.label}</code></Match>
       <Match when={props.view.look === "link"}>
-        <a {...attrs()} data-link="web" data-shape="chip" href={props.view.value} target="_blank" rel="noopener noreferrer"><LeadSlot lead={props.view.lead} /><span class="tds-mention-label">{props.view.label}</span></a>
+        <a {...attrs()} data-link="web" data-shape="chip" href={props.view.value} target="_blank" rel="noopener noreferrer"><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></a>
       </Match>
       <Match when={props.view.kind === "channel" && !props.view.gone}>
-        <a {...attrs()} href={`/t/${props.view.value}`}><LeadSlot lead={props.view.lead} /><span class="tds-mention-label">{props.view.label}</span></a>
+        <a {...attrs()} href={`/t/${props.view.value}`}><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></a>
       </Match>
     </Switch>
   )
@@ -205,14 +212,14 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
   const svg = "http://www.w3.org/2000/svg svg"
   const lead = view.lead
   const slot =
-    lead.type === "avatar" ? ["span", { class: "tds-mention-slot tds-mention-avatar", "aria-hidden": "true" }, lead.text]
-    : lead.type === "thumb" ? ["img", { class: "tds-mention-slot tds-mention-thumb", src: lead.src, alt: "", draggable: "false" }]
-    : lead.type === "slash" ? ["span", { class: "tds-mention-slot tds-mention-slash", "aria-hidden": "true" }, "/"]
-    : lead.type === "favicon" ? ["span", { class: "tds-mention-slot tds-mention-favicon", "aria-hidden": "true" }, [svg, { class: "tds-icon tds-link-fav-glyph" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
-    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: "tds-mention-slot", "data-lead": lead.type, "aria-hidden": "true" }, [svg, { class: "tds-icon tds-mention-icon" }, ["use", { href: `#i-${lead.icon}` }]]]
+    lead.type === "avatar" ? ["span", { class: chipLead.slot + " " + chipLead.avatar, "aria-hidden": "true" }, lead.text]
+    : lead.type === "thumb" ? ["img", { class: chipLead.slot + " " + chipLead.thumb, src: lead.src, alt: "", draggable: "false" }]
+    : lead.type === "slash" ? ["span", { class: chipLead.slot + " " + chipLead.slash, "aria-hidden": "true" }, "/"]
+    : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { class: "tds-icon", "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
+    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, { class: "tds-icon" }, ["use", { href: `#i-${lead.icon}` }]]]
     : null
-  const attrs = { class: kind === "link" ? "tds-mention-link" : "tds-mention", "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}), ...(tipOf(view) ? { "data-tip": tipOf(view)! } : {}) }
-  return ["span", attrs, ...(slot ? [slot] : []), ["span", { class: "tds-mention-label" }, label || view.label]]
+  const attrs = { class: contextChipClass(chipKind(kind), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}), ...(tipOf(view) ? { "data-tip": tipOf(view)! } : {}) }
+  return ["span", attrs, ...(slot ? [slot] : []), ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label]]
 }
 
 /** Lists for the composer's menu, grouped as the prototype: @ helpers, people, files, apps; # channels, tasks; / skills. */
@@ -220,7 +227,7 @@ export const GROUP_NAMES: Record<string, string> = { helper: "Helpers", person: 
 
 export function LeadOnly(props: { view: View }) {
   return (
-    <span class="tds-mention tds-mention-lead" data-k={props.view.look}>
+    <span class={contextChipClass(chipKind(props.view.kind), "text-muted-foreground")} data-k={props.view.look}>
       <LeadSlot lead={props.view.lead} />
     </span>
   )

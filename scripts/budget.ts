@@ -21,7 +21,8 @@ const KB = 1024
 // CSS 48 → 49 KB (Nov 30, port/sends): t3code's composer notice (glass surface, seam mask) and error rows, verbatim.
 // JS 380 → 390 KB (Nov 30): tailwind-merge for t3code's cn().
 // CSS 49 → 50 KB (Nov 30, port/sends part 3): t3code's citation chip, embed, comment popover and message actions, verbatim.
-const BUDGET = { initialJs: 390 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 390 → 395 KB (Nov 30, port/sends part 3): t3code's citation logic (assistantCitations, assistantTextSelection, selectionActions) and chips.
+const BUDGET = { initialJs: 395 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

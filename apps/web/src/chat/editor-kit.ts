@@ -36,7 +36,7 @@ export const Mention = Node.create({
   selectable: true,
   draggable: false,
   addAttributes: () => ({ kind: { default: "helper" }, value: { default: "" }, label: { default: "" } }),
-  parseHTML: () => [{ tag: "[data-mention]:not(code)", getAttrs: (el) => ({ kind: el.dataset.kind, value: el.dataset.value, label: el.querySelector(".tds-mention-label")?.textContent ?? el.textContent ?? "" }) }],
+  parseHTML: () => [{ tag: "[data-mention]:not(code)", getAttrs: (el) => ({ kind: el.dataset.kind, value: el.dataset.value, label: el.querySelector("[data-slot=context-chip-label]")?.textContent ?? el.textContent ?? "" }) }],
   renderHTML: ({ node }) => mentionSpec((node.attrs as MentionAttrs).kind, (node.attrs as MentionAttrs).value, (node.attrs as MentionAttrs).label) as never,
   renderText: ({ node }) => wire(node.attrs as MentionAttrs),
   renderMarkdown: (node) => wire(node.attrs as MentionAttrs),

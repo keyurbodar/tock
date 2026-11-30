@@ -8,8 +8,26 @@ const contextChipBase =
 const contextChipKind = {
   neutral: "[--context-chip-accent:currentColor]",
   file: "[--context-chip-accent:var(--context-chip-file)]",
+  mention: "[--context-chip-accent:var(--context-chip-mention)]",
+  skill: "[--context-chip-accent:var(--context-chip-skill)]",
   thread: "[--context-chip-accent:var(--context-chip-thread)]",
   citation: "[--context-chip-accent:var(--context-chip-citation)]",
+} as const
+
+/** t3code's chip states: unresolved (a chip whose target is gone) falls back to the text colour. */
+export const contextChipStateClass = "data-[state=unresolved]:[--context-chip-accent:currentColor]"
+
+/**
+ * Tock's chip leads, which t3code's chips have no counterpart for (an avatar letter, a picture, a skill's slash, a site's
+ * favicon), sized to the chip's 1em icon box and selected as t3code's composer chips are.
+ */
+export const chipLead = {
+  slot: "inline-grid size-[1em] flex-none place-items-center self-center",
+  avatar: "rounded-full bg-muted text-[0.6em] font-semibold text-foreground",
+  thumb: "rounded-xs object-cover",
+  slash: "text-muted-foreground",
+  favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-xs [&>svg]:absolute [&>svg]:inset-0",
+  selected: "[&.ProseMirror-selectednode]:bg-accent [&.ProseMirror-selectednode]:outline-none",
 } as const
 
 export type ContextChipKind = keyof typeof contextChipKind
