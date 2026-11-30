@@ -4,8 +4,7 @@ import { Portal } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { tokens } from "@tock/tokens"
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
-import allo from "../styles/fonts/Allo.woff2?url"
-import mono from "../styles/fonts/PaperMono.woff2?url"
+import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
 import "@tock/ui/chat/visual.css"
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@tock/ui/dialog"
 import { IconButton } from "@tock/ui/button"
@@ -36,7 +35,7 @@ const themeOf = (host: Element) => {
   const css = getComputedStyle(host)
   const vars: string[] = Object.entries(THEME).map(([name, token]) => name + ":" + css.getPropertyValue(token).trim())
   for (let i = 1; i <= 8; i++) vars.push("--chart-" + i + ":" + css.getPropertyValue("--tds-chart-" + i).trim())
-  vars.push('--font:"Allo",' + css.getPropertyValue("--tds-font-sans").trim(), '--mono:"Paper Mono",' + css.getPropertyValue("--tds-font-mono").trim())
+  vars.push("--font:" + css.getPropertyValue("--font-sans").trim(), "--mono:" + css.getPropertyValue("--font-mono").trim())
   vars.push("--dur:" + tokens.motion.duration.hover + "ms", "--ease:" + tokens.motion.curve.std)
   vars.push("--bleed:" + tokens.size["visual-bleed"] + "px")
   vars.push("--dim-delay:" + tokens.motion.duration["chip-hover"] / 2 + "ms")
@@ -68,8 +67,8 @@ const inline = (url: string) =>
     .then((r) => r.blob())
     .then((blob) => new Promise<string>((done) => ((reader) => ((reader.onload = () => done(String(reader.result))), reader.readAsDataURL(blob)))(new FileReader())))
 const fontFaces = () =>
-  (fonts ??= Promise.all([inline(allo), inline(mono)])
-    .then(([sans, code]) => '@font-face{font-family:"Allo";font-weight:400 500;src:url(' + sans + ') format("woff2-variations")}@font-face{font-family:"Paper Mono";font-weight:100 900;src:url(' + code + ') format("woff2-variations")}')
+  (fonts ??= inline(inter)
+    .then((sans) => '@font-face{font-family:"Inter Variable";font-weight:100 900;src:url(' + sans + ') format("woff2-variations")}')
     .catch(() => ""))
 
 const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: tokens.motion.duration.panel, draw: tokens.motion.duration["lightbox-open"] * 2, fade: tokens.motion.duration.layout })
