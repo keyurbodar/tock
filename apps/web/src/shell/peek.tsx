@@ -84,7 +84,7 @@ export function Peek() {
             {(session) => (
               <PeekBody
                 icon={
-                  <span class={"tds-row-icon " + glyphOf(session()).hue}>
+                  <span class={"grid size-4 place-items-center " + glyphOf(session()).hue}>
                     <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={16} />
                   </span>
                 }

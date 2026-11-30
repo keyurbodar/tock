@@ -32,7 +32,7 @@ export function MoveDialog() {
     void updateThread(session.id, { folder: choice.name })
     close()
     // The chat's own row answers once the picker has gone, instead of a toast.
-    requestAnimationFrame(() => ackOn(document.querySelector('.tds-row-wrap[data-id="' + session.id + '"]'), "Moved " + titleOf(session) + " to " + choice.name))
+    requestAnimationFrame(() => ackOn(document.querySelector('[data-row-wrap][data-id="' + session.id + '"]'), "Moved " + titleOf(session) + " to " + choice.name))
   }
   return (
     <Dialog open={moving() !== undefined} onOpenChange={(next) => !next && close()}>

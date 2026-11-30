@@ -19,7 +19,6 @@
     "apps/web/src/styles/lightbox-docs.css",
     "apps/web/src/styles/media.css",
     "apps/web/src/styles/scrollbar.css",
-    "apps/web/src/styles/shell.css",
-    "apps/web/src/styles/sidebar.css"
+    "apps/web/src/styles/shell.css"
   ]
 }

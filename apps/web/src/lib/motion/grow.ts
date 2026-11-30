@@ -29,7 +29,7 @@ export const sources: readonly Source[] = [
   { surface: ".tds-plus-menu", trigger: () => document.querySelector(".tds-composer-plus") },
   { surface: ".tds-menu", trigger: opener },
   // No ⌘K palette here: opened and closed many times a day, it appears and leaves at once (Raycast; Emil).
-  { surface: ".tds-peek", trigger: () => document.querySelector(".tds-row-wrap:hover, .tds-pin:hover"), ghost: true, kind: "popover" },
+  { surface: ".tds-peek", trigger: () => document.querySelector("[data-row-wrap]:hover, [data-pin]:hover"), ghost: true, kind: "popover" },
   { surface: ".tds-react-bar", trigger: () => document.querySelector('.tds-msg-action[aria-expanded="true"]'), kind: "popover" },
   { surface: ".tds-attach-preview", trigger: () => document.querySelector(".tds-attach:hover"), kind: "popover" },
   { surface: ".tds-keys", trigger: () => document.querySelector('.tds-rail-button[aria-label="Keyboard shortcuts"]'), ghost: true, backdrop: true, kind: "dialog" },

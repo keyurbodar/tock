@@ -68,7 +68,7 @@ const [sidebarOpen, setOpen] = createSignal(localStorage.getItem(OPEN_KEY) !== "
 export const toggleSidebar = (next = !untrack(sidebarOpen)) => {
   setOpen(next)
   localStorage.setItem(OPEN_KEY, next ? "1" : "0")
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? ".tds-sbt > .tds-ib" : ".tds-header-start > .tds-ib")?.focus({ preventScroll: true }))
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? "[data-sidebar-close]" : ".tds-header-start > .tds-ib")?.focus({ preventScroll: true }))
 }
 export { sidebarOpen }
 
@@ -90,7 +90,7 @@ function ResizeHandle() {
   }
   return (
     <div
-      class="tds-sb-handle"
+      class="absolute inset-y-0 right-0 z-[3] w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-sidebar-border after:opacity-0 after:transition-opacity hover:after:opacity-100 hover:after:delay-100 focus-visible:after:opacity-100 data-dragging:after:opacity-100 data-dragging:after:delay-0"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
@@ -145,7 +145,8 @@ function RenameField(props: { session: Session }) {
   return (
     <Input
       bare
-      class="tds-row-rename"
+      data-rename=""
+      class="-mx-1 w-full rounded-sm bg-card px-1 text-foreground caret-primary outline-none"
       ref={(el: HTMLInputElement) => queueMicrotask(() => (el.focus(), el.select()))}
       defaultValue={titleOf(props.session)}
       aria-label="Channel name"
@@ -178,7 +179,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
   const dragStart = (e: PointerEvent) => {
     const box = row.getBoundingClientRect()
     ghost = row.cloneNode(true) as HTMLElement
-    ghost.classList.add("tds-row-lift")
+    ghost.classList.add("fixed", "z-50", "pointer-events-none", "list-none", "bg-sidebar-row-active", "shadow-lg")
     Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px` })
     ghost.dataset.y = String(box.top - e.clientY)
     document.body.append(ghost)
@@ -189,7 +190,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
   const dragMove = (e: PointerEvent) => {
     if (!ghost) return
     ghost.style.top = `${e.clientY + Number(ghost.dataset.y)}px`
-    const pins = document.querySelector(".tds-pins")?.getBoundingClientRect()
+    const pins = document.querySelector("[data-pins]")?.getBoundingClientRect()
     setDropping(pins && e.clientY < pins.bottom ? "over" : "near")
   }
   const dragEnd = () => {
@@ -213,20 +214,22 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       ref={(el) => {
         if (takeEntering(props.session.id)) el.setAttribute("data-entering", "")
       }}
-      class="tds-row-wrap"
+      data-row-wrap=""
+      class="group/row relative touch-pan-y scroll-my-6 rounded-(--control-radius) [contain-intrinsic-size:auto_--spacing(8)] [content-visibility:auto] data-entering:transition-[opacity,clip-path] data-entering:duration-200 data-entering:starting:opacity-0 data-entering:starting:[clip-path:inset(0_0_100%_0)]"
       data-id={props.session.id}
       data-lingering={linger() ? "" : undefined}
       data-archived={props.session.meta.archived ? "" : undefined}
       onContextMenu={(e) => {
         e.preventDefault()
         hidePeek()
-        e.currentTarget.querySelector<HTMLElement>(".tds-row-more")?.click()
+        e.currentTarget.querySelector<HTMLElement>("[data-row-more]")?.click()
       }}
     >
       <a
         ref={row}
         href={`/t/${props.session.id}`}
-        class="tds-row"
+        data-row=""
+        class="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left font-medium text-sm text-sidebar-muted-foreground/80 no-underline outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-sidebar-row-active active:text-sidebar-foreground data-selected:bg-sidebar-row-selected data-selected:text-sidebar-foreground data-unread:text-sidebar-foreground data-multi:bg-primary/10 data-multi:ring-1 data-multi:ring-inset data-multi:ring-primary/30 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0 transition-opacity"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
@@ -286,29 +289,29 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           }
           if (selected().length) setSelected([])
         }}
-        onDblClick={(e) => (e.target as HTMLElement).closest(".tds-row-title") && setRenaming(untrack(() => props.session.id))}
+        onDblClick={(e) => (e.target as HTMLElement).closest("[data-row-title]") && setRenaming(untrack(() => props.session.id))}
       >
-        <span class={`tds-row-icon ${glyph().hue}`} ref={icon}>
+        <span data-row-icon="" class={"grid size-4 flex-none place-items-center " + glyph().hue} ref={icon}>
           <TockIcon name={glyph().icon} color={glyph().tone} size={16} selected={props.selected} />
         </span>
-        <span class="tds-row-title" dir={dirOf(titleOf(props.session))}>
+        <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))}>
           <Show when={renaming() === props.session.id} fallback={<TextMorph value={titleOf(props.session)} mode="calm" />}>
             <RenameField session={props.session} />
           </Show>
         </span>
-        <span class="tds-row-mark" skullet-ignore="">
-          <Show when={orbOf(props.session)} fallback={<Show when={props.session.meta.unread && !props.selected}><i class="tds-unread" role="img" aria-label="Unread" /></Show>}>
+        <span class="me-0.5 grid min-w-1.5 flex-none place-items-center transition-opacity empty:hidden group-hover/row:opacity-0 group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0" skullet-ignore="">
+          <Show when={orbOf(props.session)} fallback={<Show when={props.session.meta.unread && !props.selected}><i class="block size-1.5 rounded-full bg-primary" role="img" aria-label="Unread" /></Show>}>
             {(status) => <Orb status={status()} />}
           </Show>
         </span>
       </a>
-      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} class="tds-row-more" aria-label={`Actions for ${titleOf(props.session)}`}>
+      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100 group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0" aria-label={`Actions for ${titleOf(props.session)}`}>
         <Icon name="dots-three" size="channel" />
       </MenuTrigger>
       <Show when={linger()}>
         {(strip) => (
-          <div class="tds-row-undo" role="group" aria-label={strip().label} data-failed={strip().failed ? "" : undefined}>
-            <span class="tds-row-undo-text">
+          <div class="absolute inset-0 flex items-center gap-1 rounded-(--control-radius) bg-sidebar-row-hover ps-3 pe-1 text-muted-foreground text-sm transition-opacity starting:opacity-0 data-failed:text-destructive-foreground" role="group" aria-label={strip().label} data-failed={strip().failed ? "" : undefined}>
+            <span class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
               <Show when={strip().busy}>
                 <span class="tds-spinner" />
               </Show>
@@ -432,7 +435,7 @@ export function Sidebar() {
 
   createHotkey(appHotkeys["chat.peek"], (e) => {
     if (typing(e.target) || pressable(e.target) || e.repeat) return
-    const row = document.querySelector<HTMLElement>(".tds-row:hover") ?? document.querySelector<HTMLElement>(".tds-row[aria-current=page]")
+    const row = document.querySelector<HTMLElement>("[data-row]:hover") ?? document.querySelector<HTMLElement>("[data-row][aria-current=page]")
     const session = app.sessions.find((item) => row && row.getAttribute("href") === `/t/${item.id}`)
     if (!row || !session) return
     e.preventDefault()
@@ -441,13 +444,13 @@ export function Sidebar() {
   createHotkey(appHotkeys["sidebar.toggle"], () => toggleSidebar())
 
   return (
-    <aside data-app-sidebar="" class="tds-sidebar" style={{ "--sb-w": `${sidebarWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
-      <div class="tds-sidebar-inner" style={{ width: `${sidebarWidth()}px` }}>
-        <div class="tds-sbt">
-          <IconButton label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>
+    <aside data-app-sidebar="" class="relative min-h-0 w-(--sb-w) flex-none overflow-hidden border-r border-sidebar-border bg-sidebar surface-grain text-sidebar-foreground transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none data-collapsed:w-0 data-collapsed:opacity-0 in-data-resizing:transition-none in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sb-w": `${sidebarWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
+      <div class="relative flex h-full flex-col [contain:layout_paint] in-data-narrow:w-full!" style={{ width: `${sidebarWidth()}px` }}>
+        <div class="flex h-(--workspace-topbar-height) flex-none items-center justify-between px-(--sidebar-content-inset)">
+          <IconButton data-sidebar-close="" class="in-data-narrow:invisible" label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>
             <Icon name="sidebar-simple" size="bar" />
           </IconButton>
-          <span class="tds-sbt-end">
+          <span class="flex items-center gap-0.5">
             <BellButton />
             <IconButton label="Search" side="bottom" class="tds-search" onClick={() => setPaletteOpen(true)}>
               <Icon name="magnifying-glass" size="bar" />
@@ -458,15 +461,15 @@ export function Sidebar() {
         <ToastRow show />
         <Pins show />
 
-        <div class="tds-sec">
-          <span>Channels</span>
+        <div class="mt-3.5 flex h-8 flex-none items-center gap-0.5 ps-5 pe-2.5 font-medium text-sidebar-muted-foreground text-xs">
+          <span class="min-w-0 flex-1">Channels</span>
           <IconButton size="icon-xs" label="New channel" side="bottom" onClick={startChat}>
             <Icon name="plus" size="bar" />
           </IconButton>
           <ChannelFilterButton />
         </div>
 
-        <div class="tds-chs" onPointerLeave={() => peekLeave()}>
+        <div class="relative min-h-0 flex-1 pt-0.5" onPointerLeave={() => peekLeave()}>
           <Skeleton fill label="Loading channels" loading={!app.sessionsLoaded && entries().length === 0} sample={() => <SampleRows />}>
             <div class="h-full">
               <Show
@@ -477,25 +480,25 @@ export function Sidebar() {
                   </div>
                 }
               >
-                <ScrollArea scrollFade viewportRef={(el) => (roster = el)} viewportClass="tds-roster flex flex-col px-2.5 pb-4 *:flex-none">
+                <ScrollArea scrollFade viewportRef={(el) => (roster = el)} viewportClass="flex flex-col px-2.5 pb-4 *:flex-none" data-roster="">
                   <For each={entries()}>
                     {(entry) => {
-                      if (entry.kind === "group") return <div class="tds-ch-group">{entry.label}</div>
+                      if (entry.kind === "group") return <div class="flex h-7 items-end ps-2.5 pe-2 pb-1 font-medium text-sidebar-muted-foreground text-xs not-first:mt-2">{entry.label}</div>
                       if (entry.kind === "archive-empty")
                         return (
-                          <div class="tds-archive-empty">
+                          <div>
                             <Empty art="archive" small />
                           </div>
                         )
                       if (entry.kind === "archive")
                         return (
-                          <Button variant="ghost-muted" size="sm" class="tds-archive-head w-full justify-start" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
-                            <Icon name="archive" size="chip" class="tds-archive-icon" />
+                          <Button variant="ghost-muted" size="sm" class="mt-2 w-full justify-start font-normal text-sidebar-muted-foreground/60 hover:bg-transparent hover:text-sidebar-muted-foreground" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
+                            <Icon name="archive" size="chip" class="flex-none" />
                             <span>Archived</span>
-                            <span class="tds-archive-count num">
+                            <span class="ms-auto tabular-nums">
                               <TextMorph value={archivedCount()} mode="roll" />
                             </span>
-                            <MorphIcon name={archiveOpen() ? "chevron-down" : "chevron-right"} size="chip" class="tds-archive-caret" />
+                            <MorphIcon name={archiveOpen() ? "chevron-down" : "chevron-right"} size="chip" class="flex-none" />
                           </Button>
                         )
                       return <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
@@ -507,8 +510,8 @@ export function Sidebar() {
           </Skeleton>
         </div>
 
-        <div class="tds-bulk tds-over" data-open={selected().length > 1 ? "" : undefined} role="toolbar" aria-label="Selected channels" inert={selected().length > 1 ? undefined : true}>
-          <b class="num">
+        <div class="pointer-events-none absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-16 items-center gap-1 rounded-full dropdown-glass ps-4 pe-1.5 text-sm opacity-0 transition-[translate,opacity] duration-200 ease-drawer data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100" data-open={selected().length > 1 ? "" : undefined} role="toolbar" aria-label="Selected channels" inert={selected().length > 1 ? undefined : true}>
+          <b class="min-w-0 flex-1 whitespace-nowrap font-semibold tabular-nums">
             <TextMorph value={`${selected().length} selected`} mode="roll" />
           </b>
           <Button size="xs" variant="ghost-muted" onClick={() => (markRead(chosen()), setSelected([]))}>
@@ -525,9 +528,9 @@ export function Sidebar() {
           </Button>
         </div>
 
-        <footer class="tds-me">
-          <span class="tds-me-initial" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
-          <b title={app.owner?.email}>{app.owner?.name ?? ""}</b>
+        <footer class="flex h-14 flex-none items-center gap-3 ps-5 pe-3 text-sidebar-foreground text-sm">
+          <span class="grid size-6 flex-none place-items-center rounded-full bg-muted font-medium text-foreground text-xs" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
+          <b class="font-medium" title={app.owner?.email}>{app.owner?.name ?? ""}</b>
           <span class="flex-1" />
           <IconButton label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}>
             <Icon name="keyboard" size="bar" />
@@ -570,11 +573,11 @@ function SampleRows() {
     <div class="h-full">
       <For each={Array.from({ length: behavior.skeletonRows })} keyed={false}>
         {() => (
-          <div class="tds-row">
-            <span class="tds-row-icon">
+          <div class="flex h-8 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) text-sm">
+            <span class="grid size-4 flex-none place-items-center">
               <Icon name="hash" size="channel" />
             </span>
-            <span class="tds-row-title">Planning the week</span>
+            <span class="min-w-0 flex-1 truncate">Planning the week</span>
           </div>
         )}
       </For>

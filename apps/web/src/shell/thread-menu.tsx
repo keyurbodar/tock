@@ -37,7 +37,7 @@ export function takeFlight(id: string) {
 
 type Go = (to: string) => void
 
-const wrapOf = (id: string) => document.querySelector<HTMLElement>(`.tds-row-wrap[data-id="${id}"]`)
+const wrapOf = (id: string) => document.querySelector<HTMLElement>(`[data-row-wrap][data-id="${id}"]`)
 
 /**
  * Fade the leaving rows, remove them, then slide the rows below up into the gap (FLIP), as TDS px2 collapse().
@@ -46,7 +46,7 @@ const wrapOf = (id: string) => document.querySelector<HTMLElement>(`.tds-row-wra
 export function leaveList(ids: readonly string[], then: () => void) {
   const wraps = ids.map(wrapOf).filter((wrap): wrap is HTMLElement => wrap !== null)
   if (!wraps.length) return then()
-  const before = new Map([...document.querySelectorAll<HTMLElement>(".tds-row-wrap")].map((wrap) => [wrap.dataset.id, wrap.getBoundingClientRect().top]))
+  const before = new Map([...document.querySelectorAll<HTMLElement>("[data-row-wrap]")].map((wrap) => [wrap.dataset.id, wrap.getBoundingClientRect().top]))
   let left = wraps.length
   const order = [...before.keys()]
   const at = Math.min(...ids.map((id) => order.indexOf(id)).filter((index) => index >= 0))
@@ -56,10 +56,10 @@ export function leaveList(ids: readonly string[], then: () => void) {
     const active = document.activeElement
     if (active && active !== document.body && active.isConnected) return
     for (const id of neighbours) {
-      const row = document.querySelector<HTMLElement>(`.tds-row-wrap[data-id="${id}"] .tds-row`)
+      const row = document.querySelector<HTMLElement>(`[data-row-wrap][data-id="${id}"] [data-row]`)
       if (row) return row.focus({ preventScroll: true })
     }
-    document.querySelector<HTMLElement>(".tds-roster")?.focus({ preventScroll: true })
+    document.querySelector<HTMLElement>("[data-roster]")?.focus({ preventScroll: true })
   }
   const done = () => {
     then()
@@ -70,12 +70,12 @@ export function leaveList(ids: readonly string[], then: () => void) {
         wrap.removeAttribute("data-swiping")
         wrap.removeAttribute("data-leaving")
         wrap.dataset.go = ""
-        const row = wrap.querySelector<HTMLElement>(".tds-row")
+        const row = wrap.querySelector<HTMLElement>("[data-row]")
         if (row) Object.assign(row.style, { transform: "", transition: "" })
         wrap.querySelectorAll<HTMLElement>(".tds-swipe-side").forEach((side) => (side.style.width = ""))
       }
-      afterLayout(document.querySelector(".tds-row-wrap")?.parentElement ?? document.body, () => {
-        const moved = [...document.querySelectorAll<HTMLElement>(".tds-row-wrap")].map((wrap) => {
+      afterLayout(document.querySelector("[data-row-wrap]")?.parentElement ?? document.body, () => {
+        const moved = [...document.querySelectorAll<HTMLElement>("[data-row-wrap]")].map((wrap) => {
           const from = before.get(wrap.dataset.id)
           return [wrap, from === undefined ? 0 : from - wrap.getBoundingClientRect().top] as const
         })
@@ -138,7 +138,7 @@ export function undoNewestRow(): boolean {
 }
 
 export function pin(session: Session, from?: { rect: DOMRect; glyph: string }) {
-  const icon = from ? undefined : wrapOf(session.id)?.querySelector(".tds-row-icon")
+  const icon = from ? undefined : wrapOf(session.id)?.querySelector("[data-row-icon]")
   const source = from ?? (icon ? { rect: icon.getBoundingClientRect(), glyph: icon.innerHTML } : undefined)
   if (source) flight = { id: session.id, from: source.rect, glyph: source.glyph }
   // The glyph flying into the pinned strip is the confirmation; nothing else appears.
@@ -271,7 +271,7 @@ function Item(props: { value: string; icon?: IconName; label: string; danger?: b
       </Show>
       {props.label}
       <Show when={props.keys}>
-        <span class="tds-menu-keys">{props.keys}</span>
+        <span class="ms-auto ps-4 text-muted-foreground text-xs">{props.keys}</span>
       </Show>
     </MenuItem>
   )
@@ -327,11 +327,11 @@ export function ThreadMenu() {
                     <Item value="unread" icon="circle" label={session().meta.unread ? "Mark as Read" : "Mark as Unread"} keys={keyText(["chat.unread"])} />
                     <MenuSub delay={behavior.submenuRestMs}>
                       <MenuSubTrigger>
-                        <span class="tds-menu-icon">
+                        <span class="grid place-items-center text-muted-foreground">
                           <Icon name="bell-slash" size="menu" />
                         </span>
                         Snooze
-                        <Icon name="caret-right" size="chip" class="tds-menu-caret" />
+                        <Icon name="caret-right" size="chip" class="ms-auto text-muted-foreground" />
                       </MenuSubTrigger>
                       <MenuSubContent data-edge-fade="y">
                         <Item value="snooze:hour" label="1 Hour" />

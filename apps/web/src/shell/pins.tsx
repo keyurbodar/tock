@@ -33,13 +33,13 @@ function flow(box: HTMLElement) {
   // The grid itself (sidebar.css) fits as many columns of at least size.pin-tile-min as the sidebar holds and shares the
   // row live, so a drag of the sidebar edge reflows the tiles instantly, in the same frame. watchLayout only glides
   // tiles when pins come, go or are reordered, and never during a live resize, so nothing chases the pointer.
-  watchLayout(box, ".tds-pin")
+  watchLayout(box, "[data-pin]")
   const height = new ResizeObserver(() => {
     if (!box.isConnected) {
       if (app.sessionsLoaded && pinnedSessions().length === 0) localStorage.removeItem(PINS_HEIGHT)
       return height.disconnect()
     }
-    if (box.querySelector(".tds-pin")) localStorage.setItem(PINS_HEIGHT, String(box.offsetHeight))
+    if (box.querySelector("[data-pin]")) localStorage.setItem(PINS_HEIGHT, String(box.offsetHeight))
   })
   height.observe(box)
 }
@@ -52,7 +52,7 @@ function land(circle: HTMLElement, id: string) {
   requestAnimationFrame(() => {
     const to = circle.getBoundingClientRect()
     const ghost = document.createElement("div")
-    ghost.className = "tds-pin-ghost"
+    ghost.className = "pointer-events-none fixed z-50 grid place-items-center text-foreground"
     ghost.innerHTML = flight.glyph
     Object.assign(ghost.style, { left: `${flight.from.left}px`, top: `${flight.from.top}px`, width: `${flight.from.width}px`, height: `${flight.from.height}px` })
     document.body.append(ghost)
@@ -75,10 +75,11 @@ function PinLabel(props: { session: Session }) {
     if (title && title !== titleOf(props.session)) void updateThread(props.session.id, { title })
   }
   return (
-    <Show when={renamingPin() === props.session.id} fallback={<span class="tds-pin-label" dir={dirOf(titleOf(props.session))}>{titleOf(props.session)}</span>}>
+    <Show when={renamingPin() === props.session.id} fallback={<span class="w-full overflow-hidden whitespace-nowrap text-center text-muted-foreground text-xs [mask-image:linear-gradient(to_right,black_calc(100%-(--spacing(3))),transparent)] group-data-active/pin:text-foreground group-data-unread/pin:text-foreground group-hover/pin:text-foreground" dir={dirOf(titleOf(props.session))}>{titleOf(props.session)}</span>}>
       <Input
         bare
-        class="tds-pin-rename"
+        data-rename=""
+        class="w-full rounded-sm bg-accent text-center text-foreground text-xs caret-primary outline-none"
         ref={(el: HTMLInputElement) => queueMicrotask(() => (el.focus(), el.select()))}
         defaultValue={titleOf(props.session)}
         aria-label="Pin name"
@@ -104,7 +105,7 @@ export function Pins(props: { show: boolean }) {
   return (
     <>
     <Show when={props.show && !app.sessionsLoaded && pinnedSessions().length === 0 && reserved() > 0}>
-      <div class="tds-pins" aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px" }} />
+      <div data-pins="" class="mx-2.5 mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-xl" aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px" }} />
     </Show>
     <Show when={props.show && (pinnedSessions().length > 0 || dropping() !== "")}>
       <Menu
@@ -113,20 +114,20 @@ export function Pins(props: { show: boolean }) {
           const session = pinMenu.getPayload()
           if (!session) return
           if (value === "unpin") {
-            const el = document.querySelector<HTMLElement>(`.tds-pin[data-id="${session.id}"]`)
+            const el = document.querySelector<HTMLElement>(`[data-pin][data-id="${session.id}"]`)
             return el ? out(session, el) : unpin(session)
           }
           if (value === "rename") setRenamingPin(session.id)
         }}
       >
-        <div class="tds-pins" ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
+        <div data-pins="" class="mx-2.5 mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-xl transition-[background-color,box-shadow] data-drop:bg-primary/6 data-drop:ring-1 data-drop:ring-inset data-drop:ring-primary/30" ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
-              <MenuContextTrigger payload={session()} class="tds-pin-slot">
-                <Pressable class={"tds-pin " + glyphOf(session()).hue} onPointerEnter={(e) => (peekEnter(untrack(session), e.currentTarget, "side"), void preload(untrack(session).id))} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
-                  <i class="tds-pin-circle" ref={(el) => land(el, session().id)}>
+              <MenuContextTrigger payload={session()} class="contents">
+                <Pressable data-pin="" class={"group/pin flex h-16 min-w-0 flex-col items-center gap-1.5 rounded-xl bg-card px-1 pt-3 pb-2 transition-colors hover:bg-accent data-active:bg-[color-mix(in_srgb,currentColor_17%,var(--background))] data-active:hover:bg-[color-mix(in_srgb,currentColor_22%,var(--background))] " + glyphOf(session()).hue} onPointerEnter={(e) => (peekEnter(untrack(session), e.currentTarget, "side"), void preload(untrack(session).id))} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
+                  <i class="relative grid size-5 place-items-center" ref={(el) => land(el, session().id)}>
                     <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={18} selected={params.id === session().id} />
-                    <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="tds-pin-status" />}</Show>
+                    <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="absolute -right-1 -bottom-1" />}</Show>
                   </i>
                   <PinLabel session={session()} />
                 </Pressable>

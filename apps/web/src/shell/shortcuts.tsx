@@ -42,7 +42,7 @@ export function Shortcuts() {
   createHotkey(appHotkeys["chat.archive"], onChat("archive"))
   createHotkey(appHotkeys["chat.unread"], onChat("unread"))
   createHotkey(appHotkeys["chat.rename"], (event) => {
-    const row = event.target instanceof HTMLElement && event.target.matches(".tds-row") ? event.target : undefined
+    const row = event.target instanceof HTMLElement && event.target.matches("[data-row]") ? event.target : undefined
     const session = row && app.sessions.find((item) => item.id === row.getAttribute("href")?.slice("/t/".length))
     if (!session || event.isComposing) return
     event.preventDefault()

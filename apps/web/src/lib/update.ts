@@ -10,7 +10,7 @@ let waiting = false
 
 const busy = () =>
   Boolean(document.querySelector(".ProseMirror")?.textContent?.trim()) ||
-  layerOpen('[role="dialog"], [role="menu"], [role="listbox"], .tds-row-rename, .tds-pin-rename') ||
+  layerOpen('[role="dialog"], [role="menu"], [role="listbox"], [data-rename]') ||
   Object.values(app.threads).some((thread) => (thread?.pending.length ?? 0) > 0 || thread?.live?.run !== undefined)
 
 /**

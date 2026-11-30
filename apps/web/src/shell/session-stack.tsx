@@ -24,14 +24,14 @@ export function ToastRow(props: { show: boolean }) {
   return (
     <Show when={props.show}>
       <Pressable
-        class="tds-toast-row"
+        class="mx-2.5 mt-2.5 flex h-11 flex-none touch-none items-center gap-4 rounded-xl px-2.5 text-left text-foreground text-sm transition-colors hover:bg-sidebar-row-hover data-selected:bg-sidebar-row-selected aria-expanded:bg-sidebar-row-selected"
         aria-label={"toast, " + line()}
         data-selected={location.pathname === "/t/" + MAIN_THREAD_ID ? "" : undefined}
         onClick={() => navigate("/t/" + MAIN_THREAD_ID)}
       >
-        <img src="/brand/toast-mascot-36.svg" alt="" class="tds-toast-avatar" draggable={false} />
-        <span class="tds-toast-name">toast</span>
-        <span class="tds-toast-status" aria-hidden="true">
+        <img src="/brand/toast-mascot-36.svg" alt="" class="size-7 flex-none rounded-lg" draggable={false} />
+        <span class="flex-none font-medium">toast</span>
+        <span class="min-w-0 flex-1 text-right text-muted-foreground text-xs *:block *:truncate" aria-hidden="true">
           <TextMorph value={line() === IDLE ? "" : line()} mode="calm" />
         </span>
       </Pressable>

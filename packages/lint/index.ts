@@ -76,7 +76,8 @@ const noValues = defineRule({
   meta: { type: "problem", docs: { description: "Values come from @tock/tokens." } },
   create(context) {
     const check = (node: { type: string }, text: string) => {
-      if (VALUE.test(text)) context.report({ node: node as never, message: "Literal design value " + JSON.stringify(text.slice(0, 40)) + ": use a token (a Tailwind class from @tock/tokens, or a @tock/ui component)." })
+      // Tailwind arbitrary values in class strings are how t3code writes one-off values: they stay in the class.
+      if (VALUE.test(text.replace(/\[[^\]]*\]/g, ""))) context.report({ node: node as never, message: "Literal design value " + JSON.stringify(text.slice(0, 40)) + ": use a token (a Tailwind class from @tock/tokens, or a @tock/ui component)." })
     }
     return {
       Literal(node) {

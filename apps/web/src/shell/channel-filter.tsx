@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from "solid-js"
+import { buttonClass } from "~/components/ui/button"
 import { behavior } from "@tock/tokens/cds"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
@@ -48,16 +49,16 @@ function Setting<T extends string>(props: { name: string; field: keyof ChannelVi
   return (
     <MenuSub delay={behavior.submenuRestMs}>
       <MenuSubTrigger>
-        <span class="tds-fm-name">{props.name}</span>
-        <span class="tds-fm-value">{label(props.list, props.value)}</span>
-        <Icon name="caret-right" size="chip" class="tds-menu-caret" />
+        <span class="flex-none text-foreground">{props.name}</span>
+        <span class="ms-auto whitespace-nowrap text-muted-foreground">{label(props.list, props.value)}</span>
+        <Icon name="caret-right" size="chip" class="ms-auto text-muted-foreground" />
       </MenuSubTrigger>
       <MenuSubContent>
         <For each={props.list}>
           {([value, text]) => (
             <MenuItem value={`${String(props.field)}:${value}`} data-on={props.value === value ? "" : undefined}>
               <span>{text}</span>
-              <span class="tds-fm-check" aria-hidden="true">
+              <span class="ms-auto grid w-4 place-items-center text-foreground" aria-hidden="true">
                 <Show when={props.value === value}>
                   <Icon name="check" size="chip" />
                 </Show>
@@ -81,15 +82,14 @@ export function ChannelFilterButton() {
     <>
       <MenuTrigger
         controller={controller}
-        class="tds-ib"
-        data-size="sec"
+        class={buttonClass("ghost", "icon-xs", "group/filter relative")}
         data-filter-active={filtering() ? "" : undefined}
         aria-label="Filter and sort channels"
         data-tip=""
         data-tip-side="bottom"
       >
         <MorphIcon name="filter" size="bar" />
-        <span class="tds-fm-dot" aria-hidden="true" />
+        <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-full bg-primary opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
       </MenuTrigger>
       <Menu controller={controller} onAction={(value) => run(String(value))}>
         <MenuContent data-edge-fade="y" align="start">
@@ -100,12 +100,12 @@ export function ChannelFilterButton() {
           <Setting name="Sort by" field="sort" list={SORT} value={view().sort} />
           <MenuSeparator />
           <MenuItem value="archived">
-            <span class="tds-fm-name">Archived</span>
-            <span class="tds-fm-value">{view().archived ? "Shown" : "Hidden"}</span>
+            <span class="flex-none text-foreground">Archived</span>
+            <span class="ms-auto whitespace-nowrap text-muted-foreground">{view().archived ? "Shown" : "Hidden"}</span>
           </MenuItem>
           <Show when={filtering() || view().sort !== DEFAULT.sort || view().group !== DEFAULT.group}>
             <MenuItem value="reset">
-              <span class="tds-fm-name">Reset</span>
+              <span class="flex-none text-foreground">Reset</span>
             </MenuItem>
           </Show>
         </MenuContent>
