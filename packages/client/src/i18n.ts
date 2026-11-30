@@ -8,6 +8,10 @@ export type MessageResolver = MFunctionType;
 
 const ENCODED = "\u2063";
 
+/** t3code:apps/web/src/i18n/locales.ts and messages.ts: Tock's UI language is always t3code's default. */
+export const DEFAULT_LOCALE = "en";
+export const getActiveLocale = (): string => DEFAULT_LOCALE;
+
 /** Marks a message for translation. With variables it carries them until a resolver formats it, as gt's msg does. */
 export function msg(source: string, variables?: Variables): string {
   const values = variables && Object.fromEntries(Object.entries(variables).filter(([key]) => !key.startsWith("$")));

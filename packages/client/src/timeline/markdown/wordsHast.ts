@@ -4,6 +4,36 @@ import { init as initWords, renderToHtml as wordsRenderToHtml, type RenderOption
 import wordsWasm from "@pierre/words/wasm";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { find, html as htmlSchema, svg as svgSchema } from "property-information";
+import type { ReferenceAutolink } from "../../stubs/sourceControlClients";
+
+/** What a kind of message adds to chat Markdown. Pass a stable object: renderers cache by it. */
+export interface MarkdownExtensions {
+  /**
+   * A sent user message: a single `~` stays text, and a written list number that breaks the
+   * sequence stays, so the bubble shows what the composer showed.
+   */
+  readonly userMessage?: boolean;
+  /** Spaces typed at the start of a line show, as the composer showed them (keepLeadingWhitespace). */
+  readonly leadingWhitespace?: boolean;
+  /** A saved file's Markdown, which must not load URLs or act: links, images and HTML are text. */
+  readonly inert?: boolean;
+  /** The whole message flattened to one line of text and math, or `fallback` when empty. */
+  readonly preview?: { readonly fallback: string; readonly maxLength: number };
+  /** A change request's body: root-relative media resolve on its host, and references link. */
+  readonly changeRequest?: {
+    readonly repositoryUrl: string;
+    readonly autolinks: ((text: string) => ReadonlyArray<ReferenceAutolink>) | null;
+  };
+  /** Expand GitHub `:alias:` emoji shortcodes in prose outside code. */
+  readonly githubEmoji?: boolean;
+  /**
+   * Chunked Markdown footnote rendering mode:
+   * - `"omit"` hides the per-chunk `<section data-footnotes>`.
+   * - `"omit-seeded"` also strips the synthetic leading `<p>` used to seed prior footnote numbers.
+   * - `"only"` keeps only the `<section data-footnotes>` element.
+   */
+  readonly footnotes?: "omit" | "omit-seeded" | "only";
+}
 
 const CODEX_DIRECTIVES = ["codex-file-citation", "codex-followup", "artifact-template"];
 

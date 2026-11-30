@@ -10,3 +10,14 @@ export const sourceControlClients = {
   parseChangeRequestUrl: (_url: string): ChangeRequestTarget | null => null,
   get: (_kind: undefined): ChangeRequestTarget["definition"] => ({ changeRequest: { shortLabel: "PR" } }),
 };
+
+/** t3code:packages/source-control-core/src/shared/definition.ts */
+export interface ReferenceAutolink {
+  /** Where `text` starts in the string that was searched. */
+  readonly index: number;
+  readonly text: string;
+  /** What to show for the link, which can be shorter than `text`, as for a commit SHA. */
+  readonly label: string;
+  readonly url: string;
+  readonly kind: "reference" | "commit" | "mention";
+}
