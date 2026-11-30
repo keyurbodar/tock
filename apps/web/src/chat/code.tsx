@@ -3,7 +3,13 @@ import { highlight, type TokenType } from "sugar-high"
 import { lang } from "sugar-high/lang"
 import { Icon } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
-import { tokens } from "@tock/tokens"
+import { IconButton } from "@tock/ui/button"
+import { CodeFrame } from "@tock/ui/chat/code"
+
+/** How long Copied stays on the copy button. */
+const ACK_MS = 1400
+/** Highlighted blocks kept in memory. */
+const CACHE = 200
 
 /** The fence's first word, as T3Code's languageOfInfoString: `ts title=a.ts` is ts. */
 export const fenceLanguage = (info: string | null | undefined) => (info ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? ""
@@ -51,7 +57,7 @@ export function highlightCode(code: string, info?: string | null, keep = true): 
   const html = highlight(code, { lang: grammar(info) })
   if (!keep) return html
   cache.set(key, html)
-  if (cache.size > tokens.size["code-cache"]) cache.delete(cache.keys().next().value!)
+  if (cache.size > CACHE) cache.delete(cache.keys().next().value!)
   return html
 }
 
@@ -73,10 +79,9 @@ export function codeRanges(code: string, info?: string | null): { from: number; 
 }
 
 /**
- * One code block for every surface, after T3Code's MarkdownCodeBlock: a header with the language and the wrap and copy
- * actions, lines that scroll sideways instead of wrapping, and a height cap past which the block scrolls inside itself.
- * While open (its fence has not closed yet) only whole lines are highlighted, so a token landing mid-line re-renders
- * nothing above it.
+ * One code block for every surface, after t3code's MarkdownCodeBlock, on @tock/ui CodeFrame: the language (or file) and
+ * the wrap and copy actions in its head. While open (its fence has not closed yet) only whole lines are highlighted, so a
+ * token landing mid-line re-renders nothing above it.
  */
 export function CodeBlock(props: { code: string; lang?: string | null; open?: boolean }) {
   const [copied, setCopied] = createSignal(false)
@@ -91,44 +96,46 @@ export function CodeBlock(props: { code: string; lang?: string | null; open?: bo
   })
   const html = createMemo(() => highlightCode(settled(), props.lang, !props.open))
   const tail = () => props.code.slice(settled().length)
-  const label = () => fence().language
   const copy = async () => {
     await navigator.clipboard.writeText(props.code.replace(/\n$/, ""))
     setCopied(true)
     clearTimeout(timer)
-    timer = setTimeout(() => setCopied(false), tokens.motion.duration.confirm)
+    timer = setTimeout(() => setCopied(false), ACK_MS)
   }
+  const file = () => fence().file
   return (
-    <figure class="tds-code" dir="ltr" data-react="code" data-react-label={`${label()} code`} data-language={label()} data-wrap={wrapped() ? "" : undefined} data-streaming={props.open ? "" : undefined}>
-      <figcaption class="tds-code-head">
-        <span class="tds-code-title" title={fence().file ? `${fence().file!.dir ? `${fence().file!.dir}/` : ""}${fence().file!.name}` : undefined}>
-          {fence().file ? (
+    <div class="contents" data-react="code">
+      <CodeFrame
+        language={fence().language}
+        streaming={props.open}
+        wrap={wrapped()}
+        titleHint={file() ? (file()!.dir ? file()!.dir + "/" : "") + file()!.name : undefined}
+        title={
+          file() ? (
             <>
-              <Icon name="file-code" size="code-action" class="tds-code-file-icon" />
-              <span class="tds-code-file">{fence().file!.name}</span>
-              {fence().file!.dir ? <span class="tds-code-dir">{fence().file!.dir}</span> : null}
-              {fence().file!.lines ? <span class="tds-code-lines num">{fence().file!.lines}</span> : null}
+              <Icon name="file-code" size="code-action" />
+              <span class="text-foreground">{file()!.name}</span>
+              {file()!.dir ? <span class="truncate">{file()!.dir}</span> : null}
+              {file()!.lines ? <span class="tabular-nums">{file()!.lines}</span> : null}
             </>
           ) : (
-            label()
-          )}
-        </span>
-        <span class="tds-code-actions" role="toolbar" aria-label="Code block actions">
-          <button
-            type="button"
-            class="tds-code-action tds-press"
-            aria-pressed={wrapped() ? "true" : "false"}
-            aria-label={wrapped() ? "Disable line wrap" : "Wrap lines"}
-            onClick={() => setWrapped((on) => !on)}
-          >
-            <Icon name="arrow-u-down-left" size="code-action" />
-          </button>
-          <button type="button" class="tds-code-action tds-press" aria-label={copied() ? "Copied" : "Copy code"} onClick={copy}>
-            <MorphIcon name={copied() ? "check" : "copy"} size="code-action" class="tds-code-copy" />
-          </button>
-        </span>
-      </figcaption>
-      <pre class="tds-code-body" data-edge-fade="both" tabindex="0"><code><span innerHTML={html()} />{tail()}</code></pre>
-    </figure>
+            fence().language
+          )
+        }
+        actions={
+          <>
+            <IconButton size="xs" label={wrapped() ? "Disable line wrap" : "Wrap lines"} aria-pressed={wrapped() ? "true" : "false"} onClick={() => setWrapped((on) => !on)}>
+              <Icon name="arrow-u-down-left" size="code-action" />
+            </IconButton>
+            <IconButton size="xs" label={copied() ? "Copied" : "Copy code"} onClick={() => void copy()}>
+              <MorphIcon name={copied() ? "check" : "copy"} size="code-action" />
+            </IconButton>
+          </>
+        }
+      >
+        <span innerHTML={html()} />
+        {tail()}
+      </CodeFrame>
+    </div>
   )
 }

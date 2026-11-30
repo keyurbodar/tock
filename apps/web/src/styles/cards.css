@@ -34,37 +34,7 @@
 }
 
 @layer components {
-  /* Tool cards (t3code ProposedPlanCard, Synara AutomationCreatedCard and SubagentRunCard) in Tock's card surface. */
-  .tds-tcard {
-    align-self: flex-start; display: flex; flex-direction: column; gap: var(--tds-space-10); width: min(100%, var(--tds-size-ask-card)); margin-top: var(--tds-space-14);
-    padding: var(--tds-space-14) var(--tds-space-16); border-radius: var(--tds-radius-card); background: var(--tds-surface-card); box-shadow: var(--tds-ring-card);
-    @starting-style { opacity: 0; translate: 0 var(--tds-space-4) }
-    transition: opacity var(--tds-dur-layout) var(--tds-ease-out), translate var(--tds-dur-layout) var(--tds-ease-out);
-  }
-  .tds-tcard[data-off] .tds-tcard-glyph { color: var(--tds-text-faint) }
-  .tds-tcard-head { display: flex; align-items: center; gap: var(--tds-space-8); min-width: 0; text-align: start }
-  .tds-tcard-toggle { width: 100%; color: inherit; transition: var(--tds-press-transition) }
-  .tds-tcard-glyph { display: grid; place-items: center; flex: none; width: var(--tds-size-react-button); height: var(--tds-size-react-button); border-radius: var(--tds-radius-small); background: var(--tds-overlay-fill-8); color: var(--tds-accent-rose) }
-  .tds-tcard-title { flex: 1; min-width: 0; font-weight: var(--tds-weight-semibold); color: var(--tds-text-title); overflow-wrap: anywhere }
-  .tds-tcard-kind { display: block; font-size: var(--tds-type-meta-size); font-weight: var(--tds-weight-regular); color: var(--tds-text-muted) }
-  .tds-tcard-aside { flex: none; font-size: var(--tds-type-secondary-size); color: var(--tds-text-muted) }
-  .tds-tcard-steps { margin: 0; padding-inline-start: var(--tds-space-20); list-style: decimal; display: flex; flex-direction: column; gap: var(--tds-space-6); color: var(--tds-text-tx2) }
-  .tds-tcard-steps li::marker { color: var(--tds-text-faint); font-variant-numeric: tabular-nums }
-  .tds-tcard-note { margin: 0; font-size: var(--tds-type-secondary-size); color: var(--tds-text-muted); white-space: pre-wrap; overflow-wrap: anywhere }
-  .tds-tcard-actions { display: flex; flex-wrap: wrap; gap: var(--tds-space-8) }
-  .tds-tcard-act {
-    display: inline-flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-act); padding: 0 var(--tds-space-12); border-radius: var(--tds-radius-button);
-    font-size: var(--tds-type-menu-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-hairline);
-    transition: var(--tds-press-transition), background-color var(--tds-dur-hover) var(--tds-ease-out);
-    &[data-variant="primary"] { background: var(--tds-text-tx); color: var(--tds-surface-main); box-shadow: none }
-    &:disabled { opacity: .6 }
-  }
-  @media (hover: hover) and (pointer: fine) { .tds-tcard-act:not([data-variant="primary"]):hover { background: var(--tds-overlay-fill-10) } }
-  .tds-tcard-out[data-edge-fade] { max-height: var(--tds-size-worklog-out); overflow-y: auto; padding: var(--tds-space-10) var(--tds-space-12); border-radius: var(--tds-radius-field); background: var(--tds-surface-key); font-size: var(--tds-type-secondary-size); color: var(--tds-text-tx2); white-space: pre-wrap; user-select: text }
-  .tds-tcard[data-status="failed"] .tds-tcard-glyph { color: var(--tds-status-failed) }
-  .tds-tline { align-self: flex-start; display: flex; align-items: center; gap: var(--tds-space-8); margin-top: var(--tds-space-10); font-size: var(--tds-type-secondary-size); color: var(--tds-text-muted) }
-  .tds-tline b { color: var(--tds-text-tx2); font-weight: var(--tds-weight-medium) }
-  .tds-tline-note { color: var(--tds-text-faint) }
+  @media (hover: hover) and (pointer: fine) { }
 
   /* Secret and feedback asks. */
   .tds-ask-secret { display: flex; flex-direction: column; gap: var(--tds-space-8) }

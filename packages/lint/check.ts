@@ -48,7 +48,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
   const cdsBlock = theme.slice(theme.indexOf("@theme {"))
   const defined = new Set([...cdsBlock.matchAll(/^  --([a-z0-9-]+):/gm)].map((m) => m[1]!))
   for (const name of schema) if (!defined.has(name)) problems.push("@tock/tokens is missing CDS token --" + name + ": define it in packages/tokens/cds.ts.")
-  const additions = /^(color-primary-ground(-foreground)?|leading-markdown|ease-.+|duration-.+|shadow-.+|z-.+)$/
+  const additions = /^(color-primary-ground(-foreground)?|color-code-.+|leading-markdown|ease-.+|duration-.+|shadow-.+|z-.+)$/
   for (const name of defined) if (!schema.includes(name) && !additions.test(name)) problems.push("--" + name + " is not a CDS token or a declared addition: use a CDS name, or add it to cds.ts additions and this check.")
 }
 

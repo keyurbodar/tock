@@ -102,6 +102,16 @@ export const color = {
   // additions: Tock's own message ground (your bubble wears the accent, as Tock always has)
   "primary-ground": "color-mix(in oklab, var(--color-primary) 13%, var(--color-background))",
   "primary-ground-foreground": "#EEE9EB",
+  // additions: syntax colours for code (CDS has none; these are Tock's)
+  "code-keyword": "#FF678D",
+  "code-string": "#5ECC71",
+  "code-number": "#68CDF2",
+  "code-type": "#D568EA",
+  "code-entity": "#9D6AFB",
+  "code-property": "#FFA359",
+  "code-jsx": "#FF855E",
+  "code-comment": "#767674",
+  "code-sign": "#7A7A77",
 } as const
 
 export const radius = { xs: "2px", sm: "3px", md: "6px", lg: "8px", xl: "12px", full: "9999px" } as const
@@ -166,4 +176,4 @@ export const shadow = {
 } as const
 export const z = { base: "0", raised: "10", sticky: "100", popover: "400", dialog: "500", toast: "600", tooltip: "700" } as const
 
-export const additions = ["color-primary-ground", "color-primary-ground-foreground", "leading-markdown", "ease-*", "duration-*", "shadow-*", "z-*"] as const
+export const additions = ["color-primary-ground", "color-primary-ground-foreground", "color-code-*", "leading-markdown", "ease-*", "duration-*", "shadow-*", "z-*"] as const

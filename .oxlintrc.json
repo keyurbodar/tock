@@ -31,9 +31,7 @@
     {
       "files": [
         "apps/web/src/chat/attachments.ts",
-        "apps/web/src/chat/cards.tsx",
         "apps/web/src/chat/code-highlight.ts",
-        "apps/web/src/chat/code.tsx",
         "apps/web/src/chat/composer.tsx",
         "apps/web/src/chat/diagram.tsx",
         "apps/web/src/chat/done-item.tsx",
