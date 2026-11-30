@@ -27,16 +27,6 @@
       "rules": {
         "tock/no-animate": "error"
       }
-    },
-    {
-      "files": [],
-      "rules": {
-        "tock/no-raw-primitive": "off",
-        "tock/no-ui-sdk": "off",
-        "tock/no-animate": "off",
-        "tock/no-values": "off",
-        "tock/no-css-import": "off"
-      }
     }
   ]
 }
