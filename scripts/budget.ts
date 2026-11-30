@@ -16,7 +16,9 @@ const KB = 1024
 // CSS 40 → 46 KB (Nov 30): t3code's theme vendored whole (packages/tokens/t3); falls as Tock's legacy app stylesheets leave.
 // JS 365 → 370 KB (Nov 30): ui-sdk ScrollArea (t3code's scroll areas) joins the first load; drops back when the hand-rolled
 // overlay scrollbar (@tock/motion scrollbar.ts) leaves after the transcript moves onto ScrollArea.
-const BUDGET = { initialJs: 370 * KB, css: 46 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 370 → 380 KB, CSS 46 → 48 KB (Nov 30): the t3code port lands alongside Tock's legacy app code while the two run side by
+// side; both come back down as the legacy stylesheets, overlay scrollbar and hand-rolled chat code leave.
+const BUDGET = { initialJs: 380 * KB, css: 48 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))
