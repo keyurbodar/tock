@@ -226,26 +226,6 @@
   @media (hover: hover) and (pointer: fine) { .tds-bulk button:hover { background: var(--tds-overlay-fill-8) } }
   .tds-bulk button[data-danger] { color: var(--tds-status-failed) }
 
-  .tds-peek {
-    position: fixed; z-index: var(--tds-z-lay); width: var(--tds-size-peek); padding: var(--tds-space-14); border-radius: var(--tds-radius-peek);
-    display: flex; flex-direction: column; gap: var(--tds-space-10); transform-origin: 0 var(--tds-space-32); cursor: default;
-    transition: translate var(--tds-dur-swap) var(--tds-ease-sheet);
-  }
-  .tds-peek-body { display: flex; flex-direction: column; gap: var(--tds-space-10) }
-  .tds-peek-head { display: flex; align-items: center; gap: var(--tds-space-10) }
-  .tds-peek-head b { flex: 1; min-width: 0; font-size: var(--tds-type-row-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-  .tds-peek-head em { font-style: normal; font-size: var(--tds-type-label-size); color: var(--tds-text-muted) }
-  .tds-peek-lines { display: flex; flex-direction: column; gap: var(--tds-space-4) }
-  .tds-peek-line {
-    max-width: 86%; align-self: flex-start; padding: var(--tds-space-6) var(--tds-space-11); border-radius: var(--tds-radius-row);
-    font-size: var(--tds-type-caption-size); line-height: var(--tds-type-preview-lh); background: var(--tds-overlay-fill-8); color: var(--tds-text-title);
-  }
-  .tds-peek-line span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
-  .tds-peek-line[data-me] { align-self: flex-end; background: var(--tds-accent-me-peek); color: var(--tds-text-tx) }
-  .tds-peek-foot { display: flex; align-items: center; gap: var(--tds-space-12); padding-top: var(--tds-space-2); font-size: var(--tds-type-micro-size); color: var(--tds-text-faint); letter-spacing: 0 }
-  .tds-peek-foot span { display: flex; align-items: center; gap: var(--tds-space-5) }
-  .tds-peek-foot i { margin-left: auto; font-style: normal }
-
   .tds-menu-keys { margin-left: auto; padding-left: var(--tds-space-18); color: var(--tds-text-faint); font-size: var(--tds-type-label-size) }
   .tds-menu-sub { display: flex; align-items: center }
   .tds-menu-caret { margin-left: auto; color: var(--tds-text-faint) }

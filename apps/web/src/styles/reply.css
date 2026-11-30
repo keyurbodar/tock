@@ -24,12 +24,4 @@
   .tds-ref { display: flex; flex-direction: column }
   .tds-ref[data-side="me"] { align-items: flex-end }
   @media (hover: hover) and (pointer: fine) { }
-
-  .tds-peek-line .tds-peek-quote {
-    display: flex; gap: var(--tds-space-6); min-width: 0; margin-bottom: var(--tds-space-3);
-    padding: var(--tds-space-3) var(--tds-space-6) var(--tds-space-3) var(--tds-space-3); border-radius: var(--tds-radius-button-sm); background: var(--tds-overlay-hover);
-    & .tds-quote-body { display: grid }
-    & .tds-quote-author, & .tds-quote-text { display: block; font-size: var(--tds-type-micro-size) }
-  }
-  .tds-peek-line[data-me] .tds-peek-quote .tds-quote-text { color: var(--tds-text-tx); opacity: 0.72 }
 }

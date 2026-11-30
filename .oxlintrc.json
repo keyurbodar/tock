@@ -32,7 +32,6 @@
       "files": [
         "apps/web/src/chat/composer.tsx",
         "apps/web/src/chat/lightbox.tsx",
-        "apps/web/src/shell/peek.tsx",
         "apps/web/src/visual/visual.tsx"
       ],
       "rules": {
