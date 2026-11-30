@@ -336,8 +336,12 @@ export function buildItems(
       }
     })
   }
-  if (live?.generation?.message) assistant(live.generation.message, "live", true)
-  else if (parting) assistant(parting, "live", false)
+  // The live message and its saved copy can both exist for a frame (the save lands before live clears): draw it once,
+  // or its thinking streams twice (the live copy over the saved one).
+  const savedAt = new Set(entries.flatMap((entry) => (entry.model ?? []).flatMap((m) => (m.role === "assistant" && m.timestamp !== undefined ? [m.timestamp] : []))))
+  const unsaved = (message: AssistantMessage) => message.timestamp === undefined || !savedAt.has(message.timestamp)
+  if (live?.generation?.message) unsaved(live.generation.message) && assistant(live.generation.message, "live", true)
+  else if (parting && unsaved(parting)) assistant(parting, "live", false)
   const current = turn as Work | undefined
   if (running && current) current.active = true
   if (running && !current && items.at(-1)?.kind !== "text") items.splice(turnAt, 0, { kind: "typing", key: "typing" })

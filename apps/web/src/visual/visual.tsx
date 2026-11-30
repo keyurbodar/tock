@@ -36,6 +36,7 @@ const themeOf = (host: Element) => {
   for (let i = 1; i <= 8; i++) vars.push("--chart-" + i + ":" + css.getPropertyValue("--tds-chart-" + i).trim())
   vars.push('--font:"Allo",' + css.getPropertyValue("--tds-font-sans").trim(), '--mono:"Paper Mono",' + css.getPropertyValue("--tds-font-mono").trim())
   vars.push("--dur:" + tokens.motion.duration.hover + "ms", "--ease:" + tokens.motion.curve.std)
+  vars.push("--bleed:" + tokens.size["visual-bleed"] + "px")
   return ":root{" + vars.join(";") + "}"
 }
 

@@ -2,7 +2,9 @@
   /* A visual sits on the chat itself: no card, no border, no fill. The frame owns its title row and spacing. */
   .tds-visual { position: relative; min-width: 0; width: 100%; max-width: var(--tds-size-visual-width) }
   .tds-visual-frame {
-    display: block; width: 100%; border: 0; background: transparent; color-scheme: dark; opacity: 0;
+    /* The frame bleeds past the column by size.visual-bleed on each side and the page pads it back, so content lines up
+       with the column while a dot, a thumb or a stroke drawn on the edge is never cut by the frame. */
+    display: block; width: calc(100% + 2 * var(--tds-size-visual-bleed)); margin-left: calc(-1 * var(--tds-size-visual-bleed)); border: 0; background: transparent; color-scheme: dark; opacity: 0;
     transition: opacity var(--tds-dur-layout) var(--tds-ease-out), height var(--tds-dur-panel) var(--tds-ease-out);
   }
   .tds-visual-frame[data-drawn] { opacity: 1 }

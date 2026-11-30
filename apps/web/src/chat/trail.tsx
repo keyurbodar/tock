@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
-import { animate, prefersReducedMotion } from "@tock/ui/motion"
+import { animate, fit, prefersReducedMotion, type Fit } from "@tock/ui/motion"
 import { Portal } from "@solidjs/web"
 import { tokens } from "@tock/tokens"
 import { ASK_TOOLS, type Item, type Step } from "./items"
@@ -396,21 +396,25 @@ type Frame = { top: number; left: number; max: number; wide: number }
 
 /**
  * The floating pane (Option A of Keyur's board), portaled over the chat so nothing in the transcript can paint over it.
- * It opens at its full size (from under the header to the composer) and its steps scroll inside it with soft edges. The header names the run and gains a hairline once you scroll. While the run is live
+ * It opens at a steady floor height and grows with its steps (fit) up to the room under the header, then scrolls inside. The header names the run and gains a hairline once you scroll. While the run is live
  * it stays pinned to the newest step; scroll up and it leaves you there, with a Latest pill to come back.
  */
 function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => void; title: JSX.Element; summary: string; live: boolean; ref: (el: HTMLDivElement) => void; from: () => Element | null }) {
   let body!: HTMLDivElement
   let list!: HTMLDivElement
+  let sized: Fit | undefined
   const [stuck, setStuck] = createSignal(true)
   const [scrolled, setScrolled] = createSignal(false)
   const follow = new ResizeObserver(() => {
     if (untrack(stuck)) body.scrollTop = body.scrollHeight
   })
   onSettled(() => {
+    // Kat's sheet: it opens at a steady floor (never a thin strip) and glides taller as steps arrive, up to the room
+    // under the header, then scrolls inside.
+    sized = fit(body, list, { max: () => props.frame.max - tokens.size["pane-chrome"] })
     follow.observe(list)
   })
-  onCleanup(() => follow.disconnect())
+  onCleanup(() => (sized?.stop(), follow.disconnect()))
   const release = () => setStuck(false)
   const latest = () => {
     setStuck(true)
@@ -436,7 +440,7 @@ function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => v
         role="dialog"
         aria-label="Work log"
         data-scrolled={scrolled() ? "" : undefined}
-        style={{ top: props.frame.top + "px", left: props.frame.left + "px", width: props.frame.wide + "px", height: props.frame.max + "px" }}
+        style={{ top: props.frame.top + "px", left: props.frame.left + "px", width: props.frame.wide + "px", "max-height": props.frame.max + "px" }}
       >
         <div class="tds-pane-head">
           <span class="tds-pane-title">{props.title}</span>
@@ -501,15 +505,26 @@ function ThoughtLive(props: { text: string; live: boolean }) {
   let shown = 0
   const reveal = createReveal(() => props.text, () => props.live)
   const words = createMemo(() => props.text.match(/\S+\s*/g) ?? [])
+  let written = ""
   createEffect(
-    () => Math.min(reveal.shown(), words().length),
+    // Only whole words go out while the thought streams: a word still arriving ("Proto" of "Proto-Sinaitic") would be
+    // frozen half-written and glued to the next one.
+    () => Math.min(reveal.shown(), props.live && !/\s$/.test(props.text) ? words().length - 1 : words().length),
     (count) => {
       const n = Number.isFinite(count) ? count : words().length
-      if (!box || n <= shown) return
+      if (!box) return
+      // A thought rewritten under us (not a pure append) starts again instead of splicing old and new text.
+      if (!props.text.startsWith(written)) {
+        box.textContent = ""
+        shown = 0
+        written = ""
+      }
+      if (n <= shown) return
       const span = document.createElement("span")
       span.className = "tds-word"
       span.textContent = words().slice(shown, n).join("")
       box.append(span)
+      written += span.textContent
       shown = n
       box.scrollTop = box.scrollHeight
     },
