@@ -5,7 +5,8 @@
   ],
   "rules": {
     "no-unassigned-vars": "off",
-    "no-unused-expressions": "off"
+    "no-unused-expressions": "off",
+    "no-control-regex": "off"
   },
   "overrides": [
     {
@@ -26,14 +27,6 @@
       ],
       "rules": {
         "tock/no-animate": "error"
-      }
-    },
-    {
-      "files": [
-        "packages/client/src/**/*.ts"
-      ],
-      "rules": {
-        "no-control-regex": "off"
       }
     }
   ]
