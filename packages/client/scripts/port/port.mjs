@@ -31,7 +31,7 @@ function resolveFile(b) {
 function resolveSpec(spec, fromAbs) {
   if (stubs[spec]) return { kind: "stub", to: path.join(OUT, stubs[spec]) };
   if (spec === "@t3tools/contracts" || spec.startsWith("@t3tools/contracts/")) return { kind: "contracts" };
-  if (spec === "gt-react" || spec.startsWith("gt-i18n") || /i18n\/messages$/.test(spec)) return { kind: "i18n" };
+  if (spec === "gt-react" || spec.startsWith("gt-i18n") || spec.endsWith("i18n/messages")) return { kind: "i18n" };
   if (spec === "vite-plus/test" || spec === "@effect/vitest" || spec === "vitest") return { kind: "test" };
   if (spec.startsWith(".") || spec.startsWith("~/")) {
     const base = spec.startsWith("~/") ? path.join(T3, "apps/web/src", spec.slice(2)) : path.resolve(path.dirname(fromAbs), spec);
@@ -119,7 +119,7 @@ function plan(abs) {
 let changed = true;
 while (changed) {
   changed = false;
-  for (const abs of [...wanted.keys()]) {
+  for (const abs of wanted.keys()) {
     const p = plan(abs);
     for (const st of p.s.statements) {
       if (ts.isImportDeclaration(st) && st.importClause) {
@@ -168,7 +168,6 @@ for (const abs of wanted.keys()) {
     if (r.kind === "file") return relSpec(dest, destOf(r.abs));
     return spec;
   };
-  let lastEnd = 0;
   for (const st of p.s.statements) {
     const lead = text.slice(st.getFullStart(), st.getStart(p.s));
     if (ts.isImportDeclaration(st)) {

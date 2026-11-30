@@ -17,7 +17,7 @@ const program = ts.createProgram([entry], { strict: true, target: ts.ScriptTarge
 const checker = program.getTypeChecker();
 const sf = program.getSourceFile(entry);
 const exportsMap = new Map(checker.getExportsOfModule(checker.getSymbolAtLocation(sf)).map((s) => [s.name, s]));
-const flags = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.InTypeAlias | ts.TypeFormatFlags.UseSingleQuotesForStringLiteralType * 0;
+const flags = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.InTypeAlias;
 const out = [
   "// Generated from t3code:packages/contracts/src (pingdotgg/t3code @ f0a25747) by packages/client/scripts/port/gen-contracts.mjs.",
   "// Types are t3code's Effect Schema types expanded to plain TypeScript, so the schemas never ship to the web;",
