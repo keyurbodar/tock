@@ -1,6 +1,7 @@
 import { keysFor } from "../shell/hotkeys"
 import { FilePicker, SuggestList, SuggestOption } from "@tock/ui/suggest"
 import { Pressable } from "@tock/ui/button"
+import { toast } from "@tock/ui/toast"
 import { behavior } from "@tock/tokens/cds"
 const C = behavior.composer
 import { TextMorph, blurAway, riseIn, shake } from "@tock/motion"
@@ -81,6 +82,34 @@ const sentPrompts = (sessionId: string): string[] => {
 }
 
 export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tds-composer-fill", { detail: text }))
+
+/** The composer on screen: which chat it drafts for, whether its draft is empty, and how to put text in it. */
+let mounted: { key: () => string; isEmpty: () => boolean; fill: (text: string) => void } | undefined
+/** Failed sends waiting for their chat's composer to open. */
+const refills = new Map<string, string>()
+
+/**
+ * t3code's failed send (useComposerSend): the message goes back into its chat's composer. A draft typed meanwhile keeps
+ * the composer, so a toast that stays until dismissed holds the failed message instead, with Copy message.
+ */
+addEventListener("tds-send-failed", (event) => {
+  const { sessionId, text } = (event as CustomEvent<{ sessionId: string; text: string }>).detail
+  restoreFailedSend(sessionId, text)
+})
+function restoreFailedSend(sessionId: string, text: string) {
+  const open = mounted?.key() === sessionId ? mounted : undefined
+  if (open ? open.isEmpty() : !drafts.has(sessionId) && !refills.has(sessionId)) {
+    if (open) open.fill(text)
+    else refills.set(sessionId, text)
+    return
+  }
+  const hasText = text.trim().length > 0
+  toast.error("Message not sent", {
+    description: hasText ? "Your new draft was kept. Copy the failed message to send it again." : "Your new draft was kept.",
+    duration: Infinity,
+    ...(hasText ? { action: { label: "Copy message", onAction: () => void navigator.clipboard.writeText(text).catch(() => undefined) } } : {}),
+  })
+}
 
 function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; onRetry: () => void; onOpen: (el: HTMLElement) => void; onPointerDown: (event: PointerEvent, el: HTMLElement) => void; onHover: (el: HTMLElement | null) => void }) {
   let el!: HTMLDivElement
@@ -260,6 +289,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const fill = (event: Event) => untrack(() => editor?.chain().setContent((event as CustomEvent<string>).detail, { emitUpdate: true }).focus("end").run())
   addEventListener("tds-composer-fill", fill)
   onCleanup(() => removeEventListener("tds-composer-fill", fill))
+  const self = { key: () => key, isEmpty: () => editor?.isEmpty ?? true, fill: (text: string) => void editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run() }
+  mounted = self
+  onCleanup(() => mounted === self && (mounted = undefined))
   let list: HTMLDivElement | undefined
   let editorEl: HTMLDivElement | undefined
   let tray: HTMLDivElement | undefined
@@ -375,6 +407,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const restore = (forKey: string) => {
     const cached = drafts.get(forKey)
     load(cached)
+    const refill = refills.get(forKey)
+    if (refill !== undefined && editor) {
+      refills.delete(forKey)
+      if (editor.isEmpty) editor.chain().setContent(refill, { emitUpdate: true }).focus("end").run()
+      return
+    }
     if (!cached)
       void idb.get<JSONContent>("drafts", forKey).then((stored) => {
         if (stored && key === forKey && editor?.isEmpty) {

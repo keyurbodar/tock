@@ -312,15 +312,20 @@ export class TockDO extends DurableObject<Env> {
    * straight from pi's inbox document, so the queue costs no writes of its own and survives a restart with pi.
    */
   private async queuedSends(sessionId: string): Promise<QueuedSend[]> {
-    const conversationId = (await this.harness.conversation(sessionId)).id;
     const storage = await this.harness.storage();
-    const record = await storage.findDocument({ kind: "pi.inbox", scope: { kind: "conversation", conversationId } }, "current", BACKGROUND_CONTEXT);
-    const doc = record && (await storage.document(record.id, "current", BACKGROUND_CONTEXT));
-    const items = ((doc?.value as { items?: InboxItem[] } | undefined)?.items ?? []).filter((item) => item.mode !== "write");
+    const items = ((await this.conversationDoc(sessionId, "pi.inbox")) as { items?: InboxItem[] } | undefined)?.items?.filter((item) => item.mode !== "write") ?? [];
     const sends = await Promise.all(
       items.map(async (item) => ({ requestId: (await storage.submission(item.id, BACKGROUND_CONTEXT))?.requestId, text: inputText(item.content) })),
     );
     return sends.flatMap(({ requestId, text }) => (requestId === undefined ? [] : [{ operationId: requestId, text }]));
+  }
+
+  /** One of pi's documents for this chat as it stands now, such as pi.inbox or pi.live. */
+  private async conversationDoc(sessionId: string, kind: string): Promise<unknown> {
+    const conversationId = (await this.harness.conversation(sessionId)).id;
+    const storage = await this.harness.storage();
+    const record = await storage.findDocument({ kind, scope: { kind: "conversation", conversationId } }, "current", BACKGROUND_CONTEXT);
+    return record ? (await storage.document(record.id, "current", BACKGROUND_CONTEXT))?.value : undefined;
   }
 
   /** Tells the chat's sockets which sends are still queued, by operationId, so clients settle bubbles by id. */
@@ -477,6 +482,7 @@ export class TockDO extends DurableObject<Env> {
           messages: await this.harness.session(sessionId).messages(),
           ask: this.pendingAsks.get(sessionId)?.ask,
           queued: await this.queuedSends(sessionId),
+          live: (await this.conversationDoc(sessionId, "pi.live")) ?? null,
           steps: this.steps.list(sessionId),
         };
       }
