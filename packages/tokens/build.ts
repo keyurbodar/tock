@@ -99,7 +99,7 @@ const utilities = Object.keys(t.motion.duration).map((k) => `@utility duration-$
 // only names neither defines: the bridge aliases (t3/aliases.ts) for CDS names @tock/ui still uses, Tock's own palettes
 // and behaviour scales (durations, z, named control sizes). A collision is dropped here and fails packages/lint/check.ts.
 const definedIn = (file: string) => new Set([...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/(?:^|[\s{;])--([a-z0-9-]+)\s*:/g)].map((m) => m[1]!))
-export const owned = new Set([...definedIn("./t3/index.css"), ...definedIn("../../apps/web/node_modules/tailwindcss/theme.css")])
+export const owned = new Set([...definedIn("../../apps/web/src/index.css"), ...definedIn("../../apps/web/node_modules/tailwindcss/theme.css")])
 const group = (prefix: string, values: Record<string, string>) => Object.entries(values).map(([k, val]) => [k === "" ? prefix : prefix + "-" + k, val] as const)
 const tockTheme = [
   ...group("color", colorAliases), ...group("color", Object.fromEntries(Object.entries(cds.color).filter(([k]) => /^(chart-|code-)/.test(k)))),

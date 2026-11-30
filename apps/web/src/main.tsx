@@ -1,5 +1,5 @@
 import "@fontsource-variable/inter"
-import "./styles/app.css"
+import "./index.css"
 import { render } from "@solidjs/web"
 import { installAnimationSync, installEdgeFade, installGrow, installKeyboardInstant, installLiveResize, installTooltips } from "~/lib/motion"
 import { App } from "./app"

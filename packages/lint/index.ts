@@ -103,8 +103,8 @@ const noCssImport = defineRule({
     return {
       ImportDeclaration(node) {
         const source = String(node.source.value)
-        // The entry imports the one app stylesheet, which only imports packages and fonts.
-        if (source.endsWith(".css") && !source.startsWith("@tock/") && !source.startsWith("~/components/") && !source.startsWith("@fontsource") && !source.endsWith("/styles/app.css")) context.report({ node, message: "Apps carry no CSS: style through @tock/ui components and token classes." })
+        // The entry imports the one theme stylesheet, apps/web/src/index.css, as t3code main.tsx does.
+        if (source.endsWith(".css") && !source.startsWith("@tock/") && !source.startsWith("~/components/") && !source.startsWith("@fontsource") && source !== "./index.css") context.report({ node, message: "Apps carry no CSS of their own: style with Tailwind classes, as t3code does; the theme is ./index.css." })
       },
     }
   },

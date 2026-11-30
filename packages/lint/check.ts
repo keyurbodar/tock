@@ -15,7 +15,7 @@ const walk = (dir: string): string[] =>
   readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]))
 
 const legacy = JSON.parse(read("packages/lint/legacy.json")) as { css: string[] }
-for (const file of walk("apps/web/src")) if (file.endsWith(".css") && !legacy.css.includes(file)) problems.push(file + ": no new stylesheets. Style the component with Tailwind classes, as t3code does.")
+for (const file of walk("apps/web/src")) if (file.endsWith(".css") && file !== "apps/web/src/index.css" && !legacy.css.includes(file)) problems.push(file + ": no new stylesheets. Style the component with Tailwind classes, as t3code does.")
 
 const lintLegacy = (text: string) => (JSON.parse(text) as { overrides: { files: string[]; rules: Record<string, string> }[] }).overrides.filter((o) => Object.values(o.rules).every((v) => v === "off")).flatMap((o) => o.files)
 // Counted, not matched by path, so moving a legacy file (the t3code layout move) is not an addition.
@@ -42,14 +42,14 @@ for (const pkg of ["apps/web/package.json", "packages/ui/package.json", "package
 }
 if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [...versions].join(", ") + "): pin every @ui-sdk package to one version.")
 
-// Tokens: the theme is t3code's (packages/tokens/t3/index.css, vendored). Tock's generated theme may add names, never
+// Tokens: the theme is t3code's (apps/web/src/index.css, vendored above its TOCK marker). Tock's generated theme may add names, never
 // redefine one t3code or Tailwind owns, so every value t3code defines stays t3code's.
 {
   const names = (css: string) => new Set([...css.matchAll(/(?:^|[\s{;])--([a-z0-9-]+)\s*:/g)].map((m) => m[1]!))
-  const owned = new Set([...names(read("packages/tokens/t3/index.css")), ...names(read("apps/web/node_modules/tailwindcss/theme.css"))])
+  const owned = new Set([...names(read("apps/web/src/index.css")), ...names(read("apps/web/node_modules/tailwindcss/theme.css"))])
   const theme = read("packages/tokens/dist/theme.css")
   for (const name of names(theme)) if (owned.has(name)) problems.push("--" + name + " is t3code's or Tailwind's: packages/tokens must not redefine it (remove it from cds.ts or t3/aliases.ts).")
-  if (!read("packages/tokens/t3/index.css").startsWith("/* vendored from t3code@")) problems.push("packages/tokens/t3/index.css was edited by hand: rerun packages/tokens/t3/sync.ts instead.")
+  if (!read("apps/web/src/index.css").startsWith("/* vendored from t3code@")) problems.push("apps/web/src/index.css above the TOCK marker was edited by hand: rerun apps/web/scripts/sync-t3-theme.ts instead.")
 }
 
 if (problems.length) {
