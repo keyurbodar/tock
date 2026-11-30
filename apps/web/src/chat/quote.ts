@@ -9,8 +9,6 @@ export interface Quote {
   readonly kind?: QuoteKind
   /** A selection inside the message rather than the whole of it: Telegram marks these with a quote glyph. */
   readonly partial?: boolean
-  /** A comment on the quote (Capy's comment box): it leads the message right after the quote. */
-  readonly comment?: string
 }
 export type QuoteKind = "text" | "code" | "media"
 
@@ -34,7 +32,7 @@ const unescape = (text: string) => text.replace(/\\([\\[\]])/g, "$1")
 /** The quote leads the message as a blockquote line the agent reads as context and the client turns back into a chip. */
 const tag = (quote: Quote) => [quote.kind && quote.kind !== "text" ? quote.kind : "", quote.partial ? "part" : ""].filter(Boolean).join(",")
 export const withQuote = (quote: Quote | undefined, body: string) =>
-  quote ? `> [${escape(excerpt(quote.text))}](tock-quote:${quote.ref}${tag(quote) ? `#${tag(quote)}` : ""})\n\n${[quote.comment, body].filter((part) => part?.trim()).join("\n\n")}` : body
+  quote ? `> [${escape(excerpt(quote.text))}](tock-quote:${quote.ref}${tag(quote) ? `#${tag(quote)}` : ""})\n\n${body}` : body
 
 const LEAD = /^> \[((?:\\.|[^\]\\\n])*)\]\(tock-quote:([^)\s]+)\)[ \t]*(?:\n+|$)/
 export function parseQuote(text: string): { ref: string; excerpt: string; body: string; kind: QuoteKind; partial: boolean } | undefined {

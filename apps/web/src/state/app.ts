@@ -13,6 +13,7 @@ import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, parseQuote } from "../chat/quote"
 import { Lexer, type Token, type Tokens } from "marked"
 import { fileParts, splitMentions } from "@tock/protocol"
+import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations"
 
 const LIVE_DOC = "pi.live"
 
@@ -632,7 +633,7 @@ const mentionWords = (text: string) =>
     })
     .join("")
 export const plainText = (text: string) => {
-  const linked = mentionWords(text.replace(QUOTE_LEAD, "")).replace(FILE_LINK, "").replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1").replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1").replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
+  const linked = mentionWords(assistantCitationsToPlainText(text.replace(QUOTE_LEAD, ""))).replace(FILE_LINK, "").replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1").replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1").replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
   const words = flatten(Lexer.lex(linked, { gfm: true })).replace(/\s+/g, " ").trim()
   return words || [...text.matchAll(FILE_LINK)].map((match) => match[1]).join(", ")
 }

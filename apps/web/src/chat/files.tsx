@@ -149,14 +149,14 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
 }
 
 /** Files in the chat, from either side (Claude and CDS page 22): pictures and clips as one media group, documents as cards; the user's sit above their bubble on the right, the agent's under its text on the left. */
-export function Attachments(props: { files: readonly SentFile[]; side: "me" | "agent"; queued?: boolean }) {
+export function Attachments(props: { files: readonly SentFile[]; side: "me" | "agent" }) {
   const media = () => props.files.filter((file) => kindOf(file.name) === "image" || kindOf(file.name) === "video")
   const docs = () => props.files.filter((file) => kindOf(file.name) === "text" || kindOf(file.name) === "doc")
   const layout = () => (media().length === 1 ? "single" : media().length <= 3 ? "row" : "grid")
   const shown = () => (layout() === "grid" ? media().slice(0, 4) : media())
   const open = (list: readonly SentFile[], index: number, el: HTMLElement) => openLightbox(list.map((file): LightboxItem => ({ id: file.id, name: file.name })), index, el)
   return (
-    <div class="tds-files" data-side={props.side} data-queued={props.queued ? "" : undefined}>
+    <div class="tds-files" data-side={props.side}>
       <Show when={media().length > 0}>
         <div class="tds-media" data-layout={layout()} data-count={shown().length}>
           <For each={shown()} keyed={(file) => file.id}>

@@ -4,6 +4,13 @@ import { Button, Pressable } from "~/components/ui/button"
 import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
 import { socket, visibleTimeout } from "../lib/socket"
 import { toast } from "~/components/ui/toast"
+import { Popover, PopoverContent } from "~/components/ui/popover"
+import { CitationCommentEditor } from "~/components/chat/citation"
+import type { AssistantCitation } from "@tock/client/contracts/assistantCitations"
+import { findAssistantCitationSourceAnchor, type AssistantCitationSourceAnchor } from "@tock/client/lib/assistantTextSelection"
+import { formatAssistantCitationHref, parseAssistantCitationHref, withAssistantCitationComment } from "@tock/client/shared/assistantCitations"
+import { resolveAssistantCitationCommentDismissal } from "@tock/client/chat/assistantCitationCommentDismissal"
+import { observeAssistantCitationCommentSource, openCitation } from "./citation"
 import { behavior } from "@tock/tokens/cds"
 const C = behavior.composer
 import { TextMorph, blurAway, riseIn, shake } from "~/lib/motion"
@@ -84,6 +91,28 @@ const sentPrompts = (sessionId: string): string[] => {
 }
 
 export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tds-composer-fill", { detail: text }))
+
+/** t3code's onCite: the citation lands as a chip at the caret of its chat's composer, its comment editor open on the cited words. */
+export const citeInComposer = (sessionId: string, citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) =>
+  dispatchEvent(new CustomEvent("tds-composer-cite", { detail: { sessionId, citation, sourceAnchor } }))
+
+/** The comment editor's anchor, as t3code's AssistantCitationChip: the cited words' last line, clamped to the response. */
+const sourceRect = (anchor: AssistantCitationSourceAnchor) => () => {
+  const rects = anchor.range.getClientRects()
+  const rect = rects.item(rects.length - 1) ?? anchor.range.getBoundingClientRect()
+  const bounds = anchor.source.getBoundingClientRect()
+  const left = Math.min(Math.max(rect.left, bounds.left), bounds.right)
+  const right = Math.max(Math.min(rect.right, bounds.right), left)
+  return new DOMRect(left, rect.top, right - left, rect.height)
+}
+
+interface Commenting {
+  readonly pos: number
+  readonly citation: AssistantCitation
+  readonly anchor: { getBoundingClientRect: () => DOMRect }
+  readonly side: "top" | "bottom"
+  readonly source?: AssistantCitationSourceAnchor
+}
 
 /** The composer on screen: which chat it drafts for, whether its draft is empty, and how to put text in it. */
 let mounted: { key: () => string; isEmpty: () => boolean; fill: (text: string) => void } | undefined
@@ -344,6 +373,56 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const self = { key: () => key, isEmpty: () => editor?.isEmpty ?? true, fill: (text: string) => void editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run() }
   mounted = self
   onCleanup(() => mounted === self && (mounted = undefined))
+
+  /** t3code's AssistantCitationChip comment editor: one citation's comment, edited in a popover on its words or its chip. */
+  const [commenting, setCommenting] = createSignal<Commenting>()
+  let draftComment: string | null = null
+  let tint: (() => void) | undefined
+  const citationAt = (pos: number) => {
+    const node = editor?.state.doc.nodeAt(pos)
+    return node?.type.name === "citation" ? parseAssistantCitationHref(String(node.attrs.href)) : null
+  }
+  const openComment = (next: Commenting) => {
+    tint?.()
+    draftComment = null
+    const anchor = next.source ?? findAssistantCitationSourceAnchor(document, next.citation)
+    tint = anchor ? observeAssistantCitationCommentSource({ anchor, citation: next.citation, onUnavailable: () => undefined }) : undefined
+    setCommenting(next)
+  }
+  const closeComment = () => {
+    tint?.()
+    tint = undefined
+    setCommenting(undefined)
+    editor?.commands.focus()
+  }
+  const saveComment = (comment: string) => {
+    const at = untrack(commenting)
+    if (!editor || !at || !citationAt(at.pos)) return closeComment()
+    const href = formatAssistantCitationHref(withAssistantCitationComment(at.citation, comment))
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(at.pos, undefined, { href }))
+    closeComment()
+  }
+  const onCite = (event: Event) => {
+    const { sessionId, citation, sourceAnchor } = (event as CustomEvent<{ sessionId: string; citation: AssistantCitation; sourceAnchor: AssistantCitationSourceAnchor }>).detail
+    if (sessionId !== key || !editor) return
+    const pos = editor.state.selection.from
+    editor.chain().insertContentAt(pos, [{ type: "citation", attrs: { href: formatAssistantCitationHref(citation) } }, { type: "text", text: " " }]).run()
+    openComment({ pos, citation, anchor: { getBoundingClientRect: sourceRect(sourceAnchor) }, side: "bottom", source: sourceAnchor })
+  }
+  addEventListener("tds-composer-cite", onCite)
+  onCleanup(() => (removeEventListener("tds-composer-cite", onCite), tint?.()))
+  /** The chip's pencil opens its comment editor; its words go to the cited response. */
+  const onChipPress = (event: MouseEvent) => {
+    const chip = (event.target as Element | null)?.closest<HTMLElement>("[data-assistant-citation-chip]")
+    if (!chip || !editor) return
+    const citation = parseAssistantCitationHref(chip.dataset.href ?? "")
+    if (!citation) return
+    event.preventDefault()
+    if (!(event.target as Element).closest("[data-citation-comment-trigger]")) return void openCitation(citation)
+    const pos = editor.view.posAtDOM(chip, 0)
+    const at = citationAt(pos) ? pos : pos - 1
+    openComment({ pos: at, citation, anchor: chip, side: "top" })
+  }
   let list: HTMLDivElement | undefined
   let editorEl: HTMLDivElement | undefined
   let tray: HTMLDivElement | undefined
@@ -711,7 +790,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   /** The shell hands over without a visible swap: its text, focus and caret move into the editor, and a key pressed meanwhile replays. */
   const createEditor = (kit: Kit, element: HTMLDivElement) => {
-    const { Editor, StarterKit, Markdown, Placeholder, Mention, MentionSource, CodeHighlight, CodeExit, RichTextExtensions, backspaceMention, linkSelection, exitCodeBlockOnClosingFence, convertCodeFenceOnEnter, splitOrLiftListItem } = kit
+    const { Editor, StarterKit, Markdown, Placeholder, Mention, Citation, MentionSource, CodeHighlight, CodeExit, RichTextExtensions, backspaceMention, linkSelection, exitCodeBlockOnClosingFence, convertCodeFenceOnEnter, splitOrLiftListItem } = kit
     const typed = shell?.textContent ?? ""
     const focused = !!shell && document.activeElement === shell
     let caret = typed.length
@@ -731,6 +810,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         ...RichTextExtensions,
         Markdown,
         Mention,
+        Citation,
         MentionSource,
         CodeHighlight,
         CodeExit,
@@ -839,6 +919,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let observer: ResizeObserver | undefined
   const mount = (element: HTMLDivElement) => {
     editorEl = element
+    element.addEventListener("mousedown", onChipPress)
     observer = new ResizeObserver(() => setHeight(Math.min((element.firstElementChild as HTMLElement | null)?.offsetHeight ?? element.scrollHeight, C.max)))
     observer.observe(element.firstElementChild ?? element)
     requestAnimationFrame(() => setTimeout(boot))
@@ -981,6 +1062,32 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </p>
         )}
       </Show>
+      <Popover
+        open={commenting() !== undefined}
+        modal={false}
+        onOpenChange={(open, details) => {
+          if (open) return
+          const at = untrack(commenting)
+          const dismissal = resolveAssistantCitationCommentDismissal({ reason: details.reason, draft: draftComment, savedComment: at?.citation.comment })
+          if (dismissal.kind === "keep-open") return details.cancel()
+          if (dismissal.kind === "commit") return saveComment(dismissal.comment)
+          closeComment()
+        }}
+      >
+        <PopoverContent anchor={commenting()?.anchor} side={commenting()?.side ?? "top"} align="end" initialFocus="textarea" finalFocus="none" aria-label="Edit citation comment" class="w-80 py-2 px-3" onPointerDown={(event: PointerEvent) => event.stopPropagation()}>
+          <Show when={commenting()} keyed={false}>
+            {(at) => (
+              <CitationCommentEditor
+                comment={at().citation.comment}
+                onDraftChange={(comment) => (draftComment = comment)}
+                onSubmit={saveComment}
+                onSubmitAndSend={(comment) => (saveComment(comment), submit())}
+                onCancel={closeComment}
+              />
+            )}
+          </Show>
+        </PopoverContent>
+      </Popover>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
       <form class="tds-composer-row" onSubmit={(e) => (e.preventDefault(), submit())}>

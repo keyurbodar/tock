@@ -3,6 +3,8 @@ import { NodeSelection, Plugin, Selection, type EditorState as State } from "@ti
 import type { EditorView } from "@tiptap/pm/view"
 import { formatMention, parseMentions, type MentionKind } from "@tock/protocol"
 import { mentionSpec, skillList, viewOf } from "./mention"
+import { assistantCitationLabel, parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
+import { citationChipSpec } from "~/components/chat/context-chip"
 
 /** Everything the composer's editor needs, in one chunk the composer loads after first paint (TipTap and ProseMirror stay out of the initial JS). */
 export { Editor } from "@tiptap/core"
@@ -38,6 +40,30 @@ export const Mention = Node.create({
   renderHTML: ({ node }) => mentionSpec((node.attrs as MentionAttrs).kind, (node.attrs as MentionAttrs).value, (node.attrs as MentionAttrs).label) as never,
   renderText: ({ node }) => wire(node.attrs as MentionAttrs),
   renderMarkdown: (node) => wire(node.attrs as MentionAttrs),
+})
+
+/**
+ * t3code's AssistantCitationChip in the composer: an atom with the quote mark, the cited words (or the comment) and a
+ * pencil that opens the comment editor (the composer listens for [data-citation-comment-trigger]). It saves and sends as
+ * t3code's wire text, [Assistant quote](t3-citation://v1/...).
+ */
+export const Citation = Node.create({
+  name: "citation",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  draggable: false,
+  addAttributes: () => ({ href: { default: "" } }),
+  parseHTML: () => [{ tag: "[data-assistant-citation-chip]", getAttrs: (el) => ({ href: el.dataset.href }) }],
+  renderHTML: ({ node }) => {
+    const href = String(node.attrs?.href ?? "")
+    const citation = parseAssistantCitationHref(href)
+    const label = citation ? assistantCitationLabel(citation) : "Assistant quote"
+    return citationChipSpec(href, label, citation?.comment !== undefined) as never
+  },
+  renderText: ({ node }) => `[Assistant quote](${String(node.attrs?.href ?? "")})`,
+  renderMarkdown: (node) => `[Assistant quote](${String(node.attrs?.href ?? "")})`,
 })
 
 /**

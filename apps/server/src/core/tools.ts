@@ -1,4 +1,5 @@
 import { formatMention, parseMentions, type Mention } from "@tock/protocol";
+import { expandAssistantCitationsForProvider } from "@tock/client/shared/assistantCitations";
 import { validateVisual, visualPrompt } from "@tock/protocol/visual/contract";
 import {
   defineExtension,
@@ -648,6 +649,16 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     return lines.length ? `## Mentions in the owner's latest message\n${lines.join("\n")}` : "";
   });
 
+  /**
+   * t3code's expandAssistantCitationsForProvider: the owner's latest message keeps its [Assistant quote](t3-citation://...)
+   * chips as sent, and the model reads what each one quotes (and the owner's comment on it) here, numbered in order.
+   */
+  const citationSection = section("tock_citations", (api) => {
+    const expanded = expandAssistantCitationsForProvider(deps.getLastUserQuery(String(api.conversationId)));
+    const at = expanded.lastIndexOf("\n\n<assistant_citations>");
+    return at < 0 ? "" : `## Citations in the owner's latest message\nEach [Assistant quote](t3-citation://...) link in that message is the citation with the same position below.${expanded.slice(at)}`;
+  });
+
   const dynamicRecallSection = section("tock_recall", (api) => {
     const query = deps.getLastUserQuery(String(api.conversationId));
     return deps.memory.renderQueryRecall(query, 6);
@@ -679,7 +690,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   return defineExtension({
     name: "tock.core",
     tools,
-    sections: [stableContextSection, mentionSection, dynamicRecallSection],
+    sections: [stableContextSection, mentionSection, citationSection, dynamicRecallSection],
     hooks: [guardHooks, transientRetries],
   });
 }
