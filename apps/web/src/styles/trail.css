@@ -24,13 +24,6 @@
   /* The pane lives in its turn's own box, anchored on the line (bottom on it when it opens up, top on it when down), so
      the chat scrolls it natively with the turn: nothing follows it frame by frame, nothing lags or jitters. */
   .tds-trail { position: relative }
-  /* Docked on the right (Keyur): fixed under the header, as wide as its longest row between pane-min and the chat's
-     room {
-    position: fixed; z-index: var(--tds-z-lay); display: flex; flex-direction: column; min-height: 0;
-    /* An opaque sheet (Keyur's reference): nothing in the chat, streaming or not, shows through it. */
-    background: var(--tds-surface-card); box-shadow: var(--tds-over-shadow);
-    border-radius: var(--tds-radius-card); overflow: hidden;
-  }
   .tds-ws-list { display: flex; flex-direction: column; margin-left: var(--tds-space-4); padding-left: var(--tds-space-12); box-shadow: inset var(--tds-size-hairline) 0 0 var(--tds-overlay-thought-rule) }
   /* A step lands: the row grows from nothing to its line while it fades in, and the pane (fit) grows with it. */
   .tds-wrow { display: contents }
