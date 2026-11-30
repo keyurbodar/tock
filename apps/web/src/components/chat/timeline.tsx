@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web"
 import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch, untrack, useContext } from "solid-js"
-import { Square } from "lucide"
+import { Icon } from "~/components/ui/icon"
 import { m } from "@tock/client/i18n"
 import type { RunId, OrchestrationV2TurnItem } from "@tock/client/contracts/index"
 import { workEntryDisplayIndicatesToolFailure, workEntrySignalsSevereFailure, workLogEntryIsToolLike, type WorkLogEntry } from "@tock/client/timeline/session-logic"
@@ -22,7 +22,6 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   failedToolIconClassName,
-  Lucide,
   TimelineRowTimestamp,
   toolIconAcceptsTint,
   ToolActivityIconView,
@@ -38,7 +37,7 @@ import {
 /**
  * t3code's timeline rows (t3code:apps/web/src/components/chat/MessagesTimeline.tsx TimelineRowContent and
  * TurnFoldTimelineRow, TimelineWorkGroupRows.tsx, TimelineWorkEntryRow.tsx, V2ItemInspector.tsx ToolCallBody,
- * TimelineSystemDivider.tsx @f0a25747) in Solid, with t3code's structure and class strings. Rows for things Tock has
+ * TimelineSystemDivider.tsx @f0a25747) in Solid, with t3code's structure and class strings and Tock's icons. Rows for things Tock has
  * no counterpart of (approvals, subagents, worktree setup, compaction, MCP apps, minimap, find) are not ported.
  */
 
@@ -137,7 +136,7 @@ function V2EventTimelineRow(props: { row: Row<"event"> }) {
   const item = () => props.row.projectedItem.item
   return (
     <Show when={item().type === "run_interrupt_result" && (item() as Extract<OrchestrationV2TurnItem, { type: "run_interrupt_result" }>)}>
-      {(result) => <TimelineSystemDivider label={m(msg("Run interrupted"))} detail={result().message} icon={<Lucide icon={Square} name="CircleStop" class="size-3 shrink-0 self-center" />} wrapDetail />}
+      {(result) => <TimelineSystemDivider label={m(msg("Run interrupted"))} detail={result().message} icon={<Icon name="stop" class="size-3 shrink-0 self-center" />} wrapDetail />}
     </Show>
   )
 }

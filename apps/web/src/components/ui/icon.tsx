@@ -20,12 +20,13 @@ export function injectIconSprite() {
 
 const suffix = { line: "", duet: ":duotone", fill: ":fill" } as const satisfies Record<IconVariant, string>
 
+/** A size-* class (t3code's icon sizes) sizes the glyph itself; otherwise the token size applies. */
 export function Icon(props: IconProps) {
   const size = () => `var(--tds-icon-${props.size ?? "row"})`
   return (
     <svg
       class={`tds-icon ${props.class ?? ""}`}
-      style={{ width: size(), height: size() }}
+      style={props.size === undefined && /(^|\s)size-/.test(props.class ?? "") ? undefined : { width: size(), height: size() }}
       aria-hidden={props.label ? undefined : "true"}
       aria-label={props.label}
       role={props.label ? "img" : undefined}

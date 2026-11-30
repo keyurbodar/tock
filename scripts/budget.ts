@@ -22,7 +22,8 @@ const KB = 1024
 // JS 380 → 390 KB (Nov 30): tailwind-merge for t3code's cn().
 // CSS 49 → 50 KB (Nov 30, port/sends part 3): t3code's citation chip, embed, comment popover and message actions, verbatim.
 // JS 390 → 395 KB (Nov 30, port/sends part 3): t3code's citation logic (assistantCitations, assistantTextSelection, selectionActions) and chips.
-const BUDGET = { initialJs: 395 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 395 → 450 KB (Nov 30, port/worklog): t3code's @pierre/words WASM (its markdown engine, which ChatMarkdown needs at first paint) and the timeline's utility classes.
+const BUDGET = { initialJs: 450 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

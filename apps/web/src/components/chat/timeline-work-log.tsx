@@ -4,7 +4,7 @@ import type { ToolActivityIcon } from "@tock/client/contracts/index"
 import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivityIcon"
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
-import { Bot, Brain, Check, ChevronRight, CircleAlert, Code2, Eye, Globe, Hammer, ListTodo, MessageCircle, Search, Smartphone, SquarePen, Terminal, Wrench, X, Zap, type IconNode } from "lucide"
+import { Icon, type IconName } from "~/components/ui/icon"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip"
 import { Pressable, tooltipPopup } from "~/components/ui/button"
 import { cn } from "~/lib/utils"
@@ -12,36 +12,14 @@ import { cn } from "~/lib/utils"
 /**
  * t3code's work log parts (t3code:apps/web/src/components/chat/WorkLog.tsx, TimelineRowParts.tsx,
  * TimelineToolActivityIcon.tsx and components/AnimatedHeight.tsx @f0a25747) in Solid. Structure and class strings
- * are t3code's; lucide-react's components are lucide's icon nodes drawn the way lucide-react draws them.
+ * are t3code's; icons are Tock's own (Phosphor), sized by t3code's classes.
  */
 
 export const ariaBool = (value: boolean | undefined) => (value === undefined ? undefined : value ? "true" : "false")
 
-const toKebab = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()
-
-/** lucide-react's <XIcon className=…/>: a 24px stroke-2 svg with the lucide classes before the caller's. */
-export function Lucide(props: { icon: IconNode; name: string; class?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      class={cn("lucide", "lucide-" + toKebab(props.name) + "-icon", "lucide-" + toKebab(props.name), props.class)}
-      aria-hidden="true"
-      innerHTML={props.icon.map(([tag, attrs]) => "<" + tag + " " + Object.entries(attrs).map(([key, value]) => key + '="' + String(value) + '"').join(" ") + "/>").join("")}
-    />
-  )
-}
-
-export const ChevronRightIcon = (props: { class?: string }) => <Lucide icon={ChevronRight} name="ChevronRight" class={props.class} />
-export const CircleAlertIcon = (props: { class?: string }) => <Lucide icon={CircleAlert} name="CircleAlert" class={props.class} />
-export const XIcon = (props: { class?: string }) => <Lucide icon={X} name="X" class={props.class} />
+export const ChevronRightIcon = (props: { class?: string }) => <Icon name="caret-right" class={props.class} />
+export const CircleAlertIcon = (props: { class?: string }) => <Icon name="warning-circle" class={props.class} />
+export const XIcon = (props: { class?: string }) => <Icon name="x" class={props.class} />
 
 // ---- WorkLog.tsx ----
 
@@ -196,51 +174,36 @@ export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boo
   return toolIcon === undefined
 }
 
-function BrowserAppIcon(props: { class: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={props.class} aria-hidden="true">
-      <path d="M8.5 19H7.2C4.4 19 3 17.5 3 14.6V7.4C3 4.5 4.5 3 7.4 3h8.2C18.5 3 20 4.5 20 7.4v2.4" />
-      <circle cx="7.4" cy="7.2" r="0.75" fill="currentColor" stroke="none" />
-      <path d="M11.2 7.2h4.3" />
-      <path d="m12.4 11.4 7.5 2.6-3.4 1.6-1.5 3.6z" fill="currentColor" stroke="none" />
-    </svg>
-  )
-}
-
 /**
- * Tock's tools carry no website, logo or native-app icon (t3code's image icons), so the named icon always draws.
- * t3code's "pull-request" and "t3-code" glyphs name no Tock tool.
+ * Tock's tools carry no website, logo or native-app icon (t3code's image icons), so the named icon always draws, as
+ * Tock's glyph for t3code's lucide one. Tock's set has no hammer, bot or T3 mark: those take its wrench and sparkle.
  */
 export function ToolActivityIconView(props: { icon: ToolActivityIcon | undefined; fallbackName: WorkEntryIconName; class: string; muted: boolean }) {
-  return <WorkEntryIcon name={props.fallbackName} class={cn(props.class, props.muted && "opacity-70 light:brightness-60")} />
+  return <Icon name={WORK_ENTRY_ICONS[props.fallbackName]} class={cn(props.class, props.muted && "opacity-70 light:brightness-60")} />
 }
 
-const WORK_ENTRY_ICONS: Partial<Record<WorkEntryIconName, readonly [IconNode, string]>> = {
-  bot: [Bot, "Bot"],
-  brain: [Brain, "Brain"],
-  code: [Code2, "Code2"],
-  device: [Smartphone, "Smartphone"],
-  check: [Check, "Check"],
-  "list-todo": [ListTodo, "ListTodo"],
-  "circle-alert": [CircleAlert, "CircleAlert"],
-  eye: [Eye, "Eye"],
-  globe: [Globe, "Globe"],
-  hammer: [Hammer, "Hammer"],
-  search: [Search, "Search"],
-  "message-circle": [MessageCircle, "MessageCircle"],
-  "square-pen": [SquarePen, "SquarePen"],
-  terminal: [Terminal, "Terminal"],
-  wrench: [Wrench, "Wrench"],
-  x: [X, "X"],
-  zap: [Zap, "Zap"],
-}
-
-function WorkEntryIcon(props: { name: WorkEntryIconName; class: string }) {
-  return (
-    <Show when={props.name !== "browser" && props.name !== "computer"} fallback={<BrowserAppIcon class={props.class} />}>
-      <Show when={WORK_ENTRY_ICONS[props.name] ?? WORK_ENTRY_ICONS.wrench}>{(icon) => <Lucide icon={icon()[0]} name={icon()[1]} class={props.class} />}</Show>
-    </Show>
-  )
+const WORK_ENTRY_ICONS: Record<WorkEntryIconName, IconName> = {
+  bot: "sparkle",
+  brain: "brain",
+  browser: "browser",
+  check: "check",
+  "list-todo": "list-checks",
+  "circle-alert": "warning-circle",
+  computer: "browser",
+  code: "code",
+  device: "device-mobile",
+  eye: "eye",
+  globe: "globe",
+  hammer: "wrench",
+  "message-circle": "chat-circle",
+  search: "magnifying-glass",
+  "square-pen": "note-pencil",
+  terminal: "terminal-window",
+  "pull-request": "git-branch",
+  "t3-code": "sparkle",
+  wrench: "wrench",
+  x: "x",
+  zap: "lightning",
 }
 
 // ---- components/AnimatedHeight.tsx ----
