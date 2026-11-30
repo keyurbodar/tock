@@ -61,7 +61,6 @@
         "@tiptap/starter-kit": "^3.35",
         "@tock/client": "workspace:*",
         "@tock/protocol": "workspace:*",
-        "@tock/tokens": "workspace:*",
         "@ui-sdk/core": "0.1.0-beta.20",
         "@ui-sdk/solid": "0.1.0-beta.20",
         "@ui-sdk/web": "0.1.0-beta.20",
@@ -123,10 +122,6 @@
       "dependencies": {
         "zod": "4.6.7",
       },
-    },
-    "packages/tokens": {
-      "name": "@tock/tokens",
-      "version": "0.2.0",
     },
   },
   "patchedDependencies": {
@@ -769,8 +764,6 @@
     "@tock/protocol": ["@tock/protocol@workspace:packages/protocol"],
 
     "@tock/server": ["@tock/server@workspace:apps/server"],
-
-    "@tock/tokens": ["@tock/tokens@workspace:packages/tokens"],
 
     "@tock/web": ["@tock/web@workspace:apps/web"],
 

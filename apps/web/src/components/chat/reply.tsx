@@ -18,7 +18,7 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
       <span class="flex-none">
         <Icon class="size-3" name={props.partial ? "quotes" : "arrow-bend-up-left"} />
       </span>
-      <Show when={props.thumb}>{(src) => <img class="size-icon-base flex-none rounded-sm object-cover" src={src()} alt="" draggable={false} />}</Show>
+      <Show when={props.thumb}>{(src) => <img class="size-4 flex-none rounded-sm object-cover" src={src()} alt="" draggable={false} />}</Show>
       <b class="flex-none font-medium text-muted-foreground">{props.gone ? "Message removed" : props.author}</b>
       <span class="min-w-0 truncate">{props.gone ? "Original message is no longer in this channel" : props.excerpt}</span>
     </button>
@@ -28,7 +28,7 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
 /** The strip on the composer's top edge: what you're replying to, and a clear button. */
 export function ReplyStrip(props: { verb: string; author: string; excerpt: string; partial?: boolean; ref?: (el: HTMLDivElement) => void; clear: JSX.Element }) {
   return (
-    <div ref={props.ref} role="group" aria-label={props.verb + " " + props.author} class="flex h-control-sm min-w-0 items-center gap-2 px-3 text-xs text-muted-foreground">
+    <div ref={props.ref} role="group" aria-label={props.verb + " " + props.author} class="flex h-7 min-w-0 items-center gap-2 px-3 text-xs text-muted-foreground">
       <span class="flex-none text-muted-foreground">
         <Icon class="size-3" name={props.partial ? "quotes" : "arrow-bend-up-left"} />
       </span>

@@ -44,16 +44,16 @@ export function MoveDialog() {
           <CommandList>
             <CommandGroup>
               <CommandGroupLabel>Folders</CommandGroupLabel>
-              <Show when={choices().length > 0} fallback={<div class="px-2.5 py-3 text-sm text-muted-foreground-2">Type a name to make a folder</div>}>
+              <Show when={choices().length > 0} fallback={<div class="px-2.5 py-3 text-sm text-muted-foreground/72">Type a name to make a folder</div>}>
                 <For each={choices()} keyed={(choice) => choice.key}>
                   {(choice) => (
                     <CommandItem value={choice().key}>
-                      <span class="flex-none text-muted-foreground-1">
+                      <span class="flex-none text-muted-foreground">
                         <Icon class="size-4" name={choice().fresh ? "plus" : "folder-simple"} />
                       </span>
                       <span class="min-w-0 flex-1 truncate">{choice().fresh ? "New Folder “" + choice().name + "”" : choice().name}</span>
                       <Show when={!choice().fresh}>
-                        <span class="flex-none text-xs text-muted-foreground-2 tabular-nums">{moving()?.meta.folder === choice().name ? "Here now" : choice().count + " chats"}</span>
+                        <span class="flex-none text-xs text-muted-foreground/72 tabular-nums">{moving()?.meta.folder === choice().name ? "Here now" : choice().count + " chats"}</span>
                       </Show>
                     </CommandItem>
                   )}

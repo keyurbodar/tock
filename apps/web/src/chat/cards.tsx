@@ -61,11 +61,11 @@ function PlanCard(props: { sessionId: string; card: Extract<Card, { type: "plan"
           </>
         }
       >
-        <ol class="flex list-decimal flex-col gap-1 pl-5 text-sm text-foreground marker:text-muted-foreground-2">
+        <ol class="flex list-decimal flex-col gap-1 pl-5 text-sm text-foreground marker:text-muted-foreground/72">
           <For each={props.card.steps} keyed={false}>{(step) => <li dir="auto">{step()}</li>}</For>
         </ol>
         <Show when={props.card.notes}>
-          <p class="text-xs text-muted-foreground-1" dir="auto">{props.card.notes}</p>
+          <p class="text-xs text-muted-foreground" dir="auto">{props.card.notes}</p>
         </Show>
       </ToolCardFrame>
     </div>

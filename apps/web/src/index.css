@@ -2371,9 +2371,7 @@ code {
   outline: none;
 }
 
-/* ── TOCK ── Tock-only rules below; the sync keeps them. The legacy imports leave as each stylesheet dissolves. ── */
-@import "@tock/tokens/theme.css";
-@import "@tock/tokens/tokens.css";
+/* ── TOCK ── Tock-only rules below; the sync keeps them. ── */
 
 /* t3code sets the code size on the root from its appearance settings (t3code:apps/web/src/appearanceFonts.ts, DEFAULT_CODE_FONT_SIZE 13 in packages/contracts/src/settings.ts); Tock has no such setting, so the default stands. */
 :root { --font-size-code: 13px; }
@@ -2388,18 +2386,10 @@ html { height: 100%; }
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; height: 100dvh; overflow: hidden; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   #app { height: 100%; }
-  button { cursor: default; }
   input, textarea, button, select, [contenteditable] { font-family: inherit; }
   code, kbd, pre, samp { font-family: var(--font-mono); }
-  ::selection { background: var(--tds-accent-rose-28); }
   *, *::before, *::after { box-sizing: border-box }
-  /* Focus rings belong to the keyboard. html[data-kbd] is set by Tab, the arrows or a shortcut and cleared by any pointer
-     press (lib/modality.ts), so a click, a tap or focus moved by code never draws one. When it does show it is one crisp
-     1px line in the accent, 2px off the edge, following the element's own corners. */
-  :focus, :focus-visible { outline: none }
-  html[data-kbd] :focus-visible { outline: var(--tds-size-focus-width) solid var(--tds-focus-outline); outline-offset: var(--tds-size-focus-offset) }
-  html[data-kbd] :is(input, textarea, [contenteditable]):focus-visible { outline: none }
-  code, kbd, pre, samp, .tds-mono { font-variant-ligatures: none; font-feature-settings: "kern", "calt" 0, "liga" 0 }
+  code, kbd, pre, samp { font-variant-ligatures: none; font-feature-settings: "kern", "calt" 0, "liga" 0 }
   .num { font-variant-numeric: tabular-nums; }
 }
 

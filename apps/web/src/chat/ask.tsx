@@ -89,7 +89,7 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
               <Icon class="size-3" name={shown() ? "eye" : "lock-simple"} />
             </IconButton>
           </div>
-          <p class={"text-xs " + (state() === "failed" ? "text-destructive" : "text-muted-foreground-2")}>
+          <p class={"text-xs " + (state() === "failed" ? "text-destructive" : "text-muted-foreground/72")}>
             {state() === "failed" ? (value().trim() ? "Couldn’t save it. Try again." : "Paste the value first.") : props.ask.summary ? "Encrypted in your vault and only ever sent to " + props.ask.summary.replace(/^https:\/\//, "") + ". toast never sees it." : "Encrypted in your vault. toast never sees it."}
           </p>
           <AskFoot
@@ -246,7 +246,7 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
       <div class="contents" ref={() => announce("Needs you: " + untrack(() => props.ask.question))}>
         <AskShell label={approval() ? "Needs your approval" : "Needs your answer"} icon="hand" step={many() ? { at: step(), of: props.ask.questions.length } : undefined}>
           <AskQuestion>{approval() ? props.ask.question : current().question}</AskQuestion>
-          <Show when={props.ask.summary}>{(summary) => <pre class="max-h-40 overflow-auto rounded-md bg-card px-2.5 py-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground-1">{summary()}</pre>}</Show>
+          <Show when={props.ask.summary}>{(summary) => <pre class="max-h-40 overflow-auto rounded-md bg-card px-2.5 py-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">{summary()}</pre>}</Show>
           <Show
             when={!approval()}
             fallback={
@@ -325,7 +325,7 @@ function Answered(props: { ask: Ask; value: string; held: boolean; onUndo: () =>
           <For each={pairs()} keyed={false}>
             {(pair) => (
               <div>
-                <dt class="text-muted-foreground-2" dir="auto">{pair().question}</dt>
+                <dt class="text-muted-foreground/72" dir="auto">{pair().question}</dt>
                 <dd class="text-foreground" dir="auto">{pair().answer}</dd>
               </div>
             )}

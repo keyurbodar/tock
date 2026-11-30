@@ -4,7 +4,7 @@ import type { JSX } from "@solidjs/web"
 /**
  * Tock's sidebar peek: a glass card beside a chat row (or under a pin) with the chat's head, its last lines as small
  * bubbles (yours on the right, in your colour) and a foot. Restored from Tock's pre-CDS peek (2b01d8a), with every
- * value from @tock/tokens. Placed by @tock/ui HoverCardContent; the swap between rows is @tock/motion peekSwap.
+ * value a t3code class. Placed by the hover card; the swap between rows is shell/peek.tsx.
  */
 export interface PeekLineData {
   readonly key: string
@@ -15,7 +15,7 @@ export interface PeekLineData {
 
 /** Open, the card glides between rows (top/left move with the swap timing) instead of jumping. tds-peek opts it out of
  * the instant rule in @tock/motion's motion.css, as the peek always was. */
-export const peekCard = "tds-peek w-peek rounded-xl p-3.5 material-over data-open:transition-[top,left] data-open:duration-swap data-open:ease-sheet"
+export const peekCard = "tds-peek w-[330px] rounded-xl p-3.5 material-over data-open:transition-[top,left] data-open:duration-220 data-open:ease-[cubic-bezier(.32,.72,0,1)]"
 
 export function PeekBody(props: { icon: JSX.Element; title: string; meta: JSX.Element; lines: readonly PeekLineData[]; empty?: string; foot: JSX.Element; onOpen: () => void }) {
   return (
@@ -30,7 +30,7 @@ export function PeekBody(props: { icon: JSX.Element; title: string; meta: JSX.El
           <For each={props.lines} keyed={(line) => line.key}>{(line) => <PeekLine line={line()} />}</For>
         </Show>
       </div>
-      <div class="flex items-center gap-3 pt-0.5 text-2xs leading-4 text-muted-foreground-2 [&>span]:flex [&>span]:items-center [&>span]:gap-1.25">{props.foot}</div>
+      <div class="flex items-center gap-3 pt-0.5 text-2xs leading-4 text-muted-foreground/72 [&>span]:flex [&>span]:items-center [&>span]:gap-1.25">{props.foot}</div>
     </div>
   )
 }
@@ -40,11 +40,11 @@ function PeekLine(props: { line: PeekLineData }) {
     <div
       dir="auto"
       data-me={props.line.me ? "" : undefined}
-      class={"max-w-[86%] rounded-lg px-2.75 py-1.5 text-xs " + (props.line.me ? "self-end bg-peek-line-me text-foreground" : "self-start bg-peek-line text-title-foreground")}
+      class={"max-w-[86%] rounded-lg px-2.75 py-1.5 text-xs " + (props.line.me ? "self-end bg-message text-foreground" : "self-start bg-muted text-foreground")}
     >
       <Show when={props.line.quote}>
         {(quote) => (
-          <span class="mb-0.75 flex min-w-0 gap-1.5 rounded-md bg-section py-0.75 pr-1.5 pl-0.75">
+          <span class="mb-0.75 flex min-w-0 gap-1.5 rounded-md bg-muted py-0.75 pr-1.5 pl-0.75">
             <span class="grid min-w-0 text-2xs">
               <b class="block truncate font-medium">{quote().author}</b>
               <span class={"block truncate " + (props.line.me ? "text-foreground opacity-72" : "")}>{quote().excerpt}</span>

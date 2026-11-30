@@ -42,14 +42,15 @@ for (const pkg of ["apps/web/package.json", "packages/ui/package.json", "package
 }
 if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [...versions].join(", ") + "): pin every @ui-sdk package to one version.")
 
-// Tokens: the theme is t3code's (apps/web/src/index.css, vendored above its TOCK marker). Tock's generated theme may add names, never
-// redefine one t3code or Tailwind owns, so every value t3code defines stays t3code's.
+// Theme: t3code's apps/web/src/index.css is the only theme. Above its TOCK marker it is the vendored file (rerun the sync,
+// never hand-edit), and no source may reach for Tock's old token system: --tds-* variables or the @tock/tokens package.
 {
-  const names = (css: string) => new Set([...css.matchAll(/(?:^|[\s{;])--([a-z0-9-]+)\s*:/g)].map((m) => m[1]!))
-  const owned = new Set([...names(read("apps/web/src/index.css")), ...names(read("apps/web/node_modules/tailwindcss/theme.css"))])
-  const theme = read("packages/tokens/dist/theme.css")
-  for (const name of names(theme)) if (owned.has(name)) problems.push("--" + name + " is t3code's or Tailwind's: packages/tokens must not redefine it (remove it from cds.ts or t3/aliases.ts).")
   if (!read("apps/web/src/index.css").startsWith("/* vendored from t3code@")) problems.push("apps/web/src/index.css above the TOCK marker was edited by hand: rerun apps/web/scripts/sync-t3-theme.ts instead.")
+  for (const file of walk("apps/web/src")) {
+    if (!/[.](tsx?|css)$/.test(file)) continue
+    const text = read(file)
+    if (/var[(]--tds-|@tock[/]tokens/.test(text)) problems.push(file + ": uses Tock's deleted token system (--tds-* or @tock/tokens). Use t3code's names from apps/web/src/index.css or a Tailwind class.")
+  }
 }
 
 if (problems.length) {

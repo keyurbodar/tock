@@ -33,10 +33,12 @@ const THEME: Record<string, string> = {
   "--surface-hi": "--surface-raised",
   "--bg": "--background",
 }
+/** Tock's chart series colours (t3code has no chart palette): warm neutrals, then muted hues, in slot order. */
+const CHART = ["#E6E4DF", "#8F8C86", "#86A6C4", "#C7AA7A", "#B394AE", "#8FB0A3", "#C78F84", "#9EA3C6"] as const
 const themeOf = (host: Element) => {
   const css = getComputedStyle(host)
   const vars: string[] = Object.entries(THEME).map(([name, token]) => name + ":" + css.getPropertyValue(token).trim())
-  for (let i = 1; i <= 8; i++) vars.push("--chart-" + i + ":" + css.getPropertyValue("--tds-chart-" + i).trim())
+  CHART.forEach((color, i) => vars.push("--chart-" + (i + 1) + ":" + color))
   vars.push("--font:" + css.getPropertyValue("--font-sans").trim(), "--mono:" + css.getPropertyValue("--font-mono").trim())
   vars.push("--dur:" + V.hoverMs + "ms", "--ease:" + V.ease)
   vars.push("--bleed:" + V.bleed + "px")

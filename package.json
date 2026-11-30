@@ -11,8 +11,7 @@
     "dev": "bun run --filter @tock/server dev & bun run --filter @tock/web dev",
     "dev:server": "bun run --cwd apps/server dev",
     "dev:web": "bun run --cwd apps/web dev",
-    "tokens": "bun run --cwd packages/tokens build",
-    "build": "bun run tokens && bun run --cwd apps/web build",
+    "build": "bun run --cwd apps/web build",
     "deploy": "bun run check && bun run --cwd apps/server deploy",
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "oxlint --deny-warnings apps packages && bun packages/lint/check.ts",
@@ -20,7 +19,7 @@
     "fmt:check": "oxfmt --check apps packages scripts",
     "test": "bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
-    "check": "bun run tokens && bun test apps/web/src/state && bun run typecheck && bun run lint && bun run test && bun run build && bun run budget",
+    "check": "bun test apps/web/src/state && bun run typecheck && bun run lint && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {

@@ -1,9 +1,8 @@
 import type { IconName } from "~/components/ui/icon"
-import { tokens } from "@tock/tokens"
 import { isImage } from "./attachments"
 
-/** The tint an attachment card or tray tile takes from its type (color.chip in tokens.json). */
-export type FileTint = keyof typeof tokens.color.chip
+/** The tint an attachment card or tray tile takes from its type. */
+export type FileTint = "image" | "pdf" | "word" | "sheet" | "slides" | "archive" | "code" | "file"
 
 const documents: readonly { test: RegExp; kind: FileTint; icon: IconName }[] = [
   { test: /\.pdf$/i, kind: "pdf", icon: "file-pdf" },

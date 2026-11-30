@@ -14,12 +14,12 @@ export function FollowupRow(props: { label: string; children: JSX.Element; ref?:
 }
 
 const chip =
-  "inline-flex h-control-sm max-w-full min-w-0 items-center gap-2 rounded-full bg-secondary px-3 text-sm text-foreground transition-[background-color,opacity,translate] duration-(--duration-reveal) ease-out-quint [transition-delay:calc(var(--i,0)*var(--duration-fade))] starting:translate-y-1 starting:opacity-0 hover:bg-secondary-hover active:scale-97 focus-visible:outline-2 focus-visible:outline-ring"
+  "inline-flex h-7 max-w-full min-w-0 items-center gap-2 rounded-full bg-secondary px-3 text-sm text-foreground transition-[background-color,opacity,translate] duration-(--duration-reveal) ease-[cubic-bezier(0.23,1,0.32,1)] [transition-delay:calc(var(--i,0)*var(--duration-fade))] starting:translate-y-1 starting:opacity-0 hover:bg-accent active:scale-97 focus-visible:outline-2 focus-visible:outline-ring"
 
 export function FollowupChip(props: { index: number; icon: JSX.Element; label: string; description?: string; onClick: () => void }) {
   return (
     <Base style={{ "--i": props.index }} class={chip} aria-description={props.description} onClick={() => props.onClick()}>
-      <span class="flex size-icon-base flex-none items-center justify-center" aria-hidden="true">
+      <span class="flex size-4 flex-none items-center justify-center" aria-hidden="true">
         {props.icon}
       </span>
       <span class="min-w-0 truncate">{props.label}</span>
