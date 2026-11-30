@@ -38,12 +38,9 @@
         "apps/web/src/chat/transcript.tsx",
         "apps/web/src/shell/centre.tsx",
         "apps/web/src/shell/gate.tsx",
-        "apps/web/src/shell/move-dialog.tsx",
-        "apps/web/src/shell/palette.tsx",
         "apps/web/src/shell/peek.tsx",
         "apps/web/src/shell/pins.tsx",
         "apps/web/src/shell/session-stack.tsx",
-        "apps/web/src/shell/shortcuts.tsx",
         "apps/web/src/shell/thread-menu.tsx",
         "apps/web/src/visual/visual.tsx"
       ],

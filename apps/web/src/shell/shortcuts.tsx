@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@tock/ui/dialog"
+import { Keys } from "@tock/ui/command"
 import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
 import { abort, app, isWorking, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
@@ -74,21 +75,17 @@ export function Shortcuts() {
 
   return (
     <Dialog modal="trap-focus" open={open()} onOpenChange={(next) => setOpen(next)}>
-      <DialogBackdrop class="tds-scrim tds-backdrop" />
-      <DialogContent class="tds-keys tds-over">
-        <div class="tds-keys-head">
-          <DialogTitle class="tds-dialog-title">Keyboard shortcuts</DialogTitle>
-          <span class="tds-kbds">
-            <kbd>?</kbd>
-          </span>
+      <DialogBackdrop />
+      <DialogContent class="max-w-md gap-0.5 p-4">
+        <div class="mb-2 flex items-center justify-between">
+          <DialogTitle class="text-sm font-medium text-foreground">Keyboard shortcuts</DialogTitle>
+          <Keys keys={["?"]} />
         </div>
         <For each={sheet} keyed={false}>
           {(entry) => (
-            <div class="tds-keys-row" data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
+            <div class={"flex h-control-sm items-center justify-between text-sm " + (status(entry().ids) === "active" ? "text-foreground" : "text-muted-foreground-2")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
               <span>{entry().label}</span>
-              <span class="tds-kbds">
-                <For each={keysFor(entry().ids)} keyed={false}>{(key) => <kbd>{key()}</kbd>}</For>
-              </span>
+              <Keys keys={keysFor(entry().ids)} />
             </div>
           )}
         </For>

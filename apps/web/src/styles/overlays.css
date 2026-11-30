@@ -1,5 +1,4 @@
 @layer components {
-  .tds-palette-item[data-disabled] { color: var(--tds-text-faint); cursor: default; & .tds-palette-icon, & kbd { opacity: .6 } }
 }
 
 @layer components {
@@ -13,23 +12,12 @@
     &:is([data-ending-style], [data-closed]) { transition-duration: var(--tds-dur-backdrop-out) }
     &[data-closed] { pointer-events: none }
   }
-  .tds-scrim.tds-palette-scrim { z-index: var(--tds-z-centre) }
   @media (prefers-reduced-motion: reduce) { .tds-scrim { transition: none } }
 }
 
 @layer components {
   .tds-dialog { background: var(--tds-over-fill); box-shadow: var(--tds-over-shadow) }
-  /* ⌘K is opened and closed many times a day: it appears and leaves at once, like Raycast (Emil: no animation, ever). */
-  .tds-palette {
-    padding: var(--tds-space-4);
-    transform-origin: 50% 0%;
-    transition: none;
-  }
-  .tds-scrim.tds-palette-scrim { transition: none }
-
-  .tds-move { z-index: var(--tds-z-stack); padding: var(--tds-space-4); border-radius: var(--tds-radius-palette) }
-  .tds-move-item { border-radius: var(--tds-radius-menu-item) }
-  @media (prefers-reduced-motion: reduce) { .tds-palette { transition: none } }
+  @media (prefers-reduced-motion: reduce) { }
 }
 
 @layer components {
@@ -41,7 +29,4 @@
 
 /* ⌘K layer: always mounted (palette.tsx), shown by a visibility flip so opening renders nothing. */
 @layer components {
-  .tds-palette-layer { position: fixed; inset: 0; z-index: var(--tds-z-centre) }
-  /* Closed, the sheet is skipped entirely (no style, layout or paint for its rows), so keeping it mounted costs nothing. */
-  .tds-palette-layer:not([data-open]) { visibility: hidden; pointer-events: none; content-visibility: hidden }
 }
