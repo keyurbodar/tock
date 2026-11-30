@@ -310,7 +310,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
       <Match when={item().kind === "error" && (item() as Extract<Item, { kind: "error" }>)}>
         {(error) => (
-          <ErrorRow title={error().title} detail={error().detail} action={error().retry ? <RetryButton onRetry={() => send(props.sessionId, error().retry!)} /> : undefined} />
+          <ErrorRow title={error().title} detail={error().detail} failed={error().failed} action={error().retry ? <RetryButton onRetry={() => send(props.sessionId, error().retry!)} /> : undefined} />
         )}
       </Match>
     </Switch>

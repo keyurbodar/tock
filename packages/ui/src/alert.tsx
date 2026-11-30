@@ -1,41 +1,16 @@
 import type { JSX } from "@solidjs/web"
 import { children, Show } from "solid-js"
-import { Icon, type IconName } from "./icon"
-
-/**
- * A status banner (CDS Panels & data · Alerts; t3code's banner lane): one 12px line on the popover ground with its mark,
- * sliding in under the header while the connection drops and turning to "Back online" for a beat.
- */
-export function Banner(props: { state: "off" | "on" | "ok"; icon: IconName; children: JSX.Element }) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-hidden={props.state === "off" ? "true" : undefined}
-      data-state={props.state}
-      class="pointer-events-none absolute top-full left-1/2 z-(--z-sticky) flex h-control-sm -translate-x-1/2 items-center gap-2 rounded-full material-over px-3 text-xs text-foreground transition-[opacity,translate] duration-(--duration-move) ease-out-quint data-[state=off]:-translate-y-2 data-[state=off]:opacity-0 data-[state=ok]:text-success"
-    >
-      <Icon name={props.icon} size="chip" />
-      {props.children}
-    </div>
-  )
-}
 
 const alertSurface = { default: "", glass: "alert-glass" } as const
 const alertVariant = {
   default: "bg-transparent dark:bg-input/32 [&_svg]:text-muted-foreground",
-  sidebar:
-    "rounded-lg border-sidebar-border bg-sidebar-control-surface px-2 py-1.5 text-[11px] leading-4 [&_[data-slot=alert-description]]:block [&_[data-slot=alert-description]]:text-sidebar-muted-foreground",
   error: "border-error/32 bg-error-surface text-error-foreground [&_[data-slot=alert-description]]:text-error-foreground/80 [&_svg]:text-error",
-  info: "border-info/32 bg-info/4 [&_svg]:text-info",
-  success: "border-success/32 bg-success/4 [&_svg]:text-success",
-  warning: "border-warning/32 bg-warning-surface text-warning-foreground [&_[data-slot=alert-description]]:text-warning-foreground/80 [&_svg]:text-warning",
 } as const
 
 const slotOf = (node: unknown) => (node instanceof HTMLElement ? node.dataset.slot : undefined)
 
 /**
- * t3code:apps/web/src/components/ui/alert.tsx. Children sort into icon, content (title, description) and action by
+ * t3code:apps/web/src/components/ui/alert.tsx, with the variants Tock uses (default, error). Children sort into icon, content (title, description) and action by
  * their data-slot, as t3code's Alert does by component type.
  */
 export function Alert(props: { variant?: keyof typeof alertVariant; surface?: keyof typeof alertSurface; controlAlignment?: "center" | "first-line"; class?: string; children: JSX.Element }) {

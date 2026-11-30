@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { Show } from "solid-js"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
+import { Icon } from "../icon"
 
 /**
  * A transcript message and its hover rail (CDS Chat UX · 04 Messages, Live · agent message hover): the rail wakes on hover
@@ -57,18 +58,34 @@ export function UpdateRow(props: { side?: "me" | "agent"; children: JSX.Element 
   return <span class={"text-xs text-muted-foreground-2 " + (props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
 }
 
-/** An error row (CDS): a destructive mark, what failed in a line, the detail under it, and its action on the right. */
-export function ErrorRow(props: { title: string; detail?: string; action?: JSX.Element }) {
+/**
+ * t3code's provider error row (t3code:apps/web/src/components/chat/TimelineWorkEntryRow.tsx, its error branch, in
+ * WorkLog.tsx's WorkLogRow and WorkLogLine): a failed error leads with a destructive mark and label, its message under
+ * them; a retry still running reads as an ordinary work row with its detail.
+ */
+export function ErrorRow(props: { title: string; detail?: string; failed?: boolean; action?: JSX.Element }) {
   return (
-    <div role="status" class="flex min-w-0 items-start gap-3 rounded-lg bg-destructive-soft/40 px-3 py-2.5 shadow-card">
-      <span class="mt-1.5 size-1.5 flex-none rounded-full bg-destructive" />
-      <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <b class="text-sm font-medium text-foreground">{props.title}</b>
-        <Show when={props.detail}>
-          <span class="text-xs text-muted-foreground-1 break-words">{props.detail}</span>
-        </Show>
-      </span>
-      <Show when={props.action}>{props.action}</Show>
+    <div role="status" data-v2-item-type="error" class="group/timeline-row relative w-full min-w-0 rounded-md px-0.5 text-left transition-colors py-0.5">
+      <div class="flex min-h-6 min-w-0 gap-1.5 text-sm leading-relaxed select-none [&_*]:select-none items-start">
+        <div class="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span class="relative w-6 shrink-0 leading-0">
+            <span class="inline-block size-6 overflow-hidden align-[calc(0.5cap_-_0.75rem)]">
+              <span class="flex size-full items-center justify-center">
+                <Icon name="warning-circle" class={"size-4 " + (props.failed ? "text-destructive" : "text-muted-foreground")} />
+              </span>
+            </span>
+          </span>
+          <div class="min-w-0 flex-1 text-secondary-label">
+            <span class={props.failed ? "text-sm font-medium text-destructive" : undefined}>{props.title}</span>
+          </div>
+        </div>
+      </div>
+      <Show when={props.detail}>
+        <p class={props.failed ? "ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80" : "ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-muted-foreground"}>{props.detail}</p>
+      </Show>
+      <Show when={props.action}>
+        <div class="ms-7 pb-1">{props.action}</div>
+      </Show>
     </div>
   )
 }

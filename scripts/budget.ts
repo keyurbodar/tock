@@ -18,7 +18,8 @@ const KB = 1024
 // overlay scrollbar (@tock/motion scrollbar.ts) leaves after the transcript moves onto ScrollArea.
 // JS 370 → 380 KB, CSS 46 → 48 KB (Nov 30): the t3code port lands alongside Tock's legacy app code while the two run side by
 // side; both come back down as the legacy stylesheets, overlay scrollbar and hand-rolled chat code leave.
-const BUDGET = { initialJs: 380 * KB, css: 48 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// CSS 48 → 49 KB (Nov 30, port/sends): t3code's composer notice (glass surface, seam mask) and error rows, verbatim.
+const BUDGET = { initialJs: 380 * KB, css: 49 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

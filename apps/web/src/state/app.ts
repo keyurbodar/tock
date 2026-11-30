@@ -485,6 +485,16 @@ export async function abort(sessionId: string) {
   }
 }
 
+/** t3code's cancelQueuedRun: the server drops the send from the chat's inbox, and its reply settles the queue. */
+export async function cancelQueued(sessionId: string, operationId: string) {
+  try {
+    const result = await socket.request<{ queued?: QueuedSend[] }>("chat.abort", { sessionId, operationId })
+    thread(sessionId, (state) => void (state.pending = settleQueue(state.pending, result.queued ?? [])))
+  } catch {
+    return
+  }
+}
+
 export async function updateThread(threadId: string, patch: Partial<ThreadMeta>) {
   const before = app.sessions.find((session) => session.id === threadId)
   if (!before) return
