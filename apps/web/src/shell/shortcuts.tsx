@@ -5,7 +5,6 @@ import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
 import { abort, app, isWorking, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
 import { hidePeek, peeking } from "./peek"
-import { undoNewest } from "./toasts"
 import { layerOpen } from "../lib/layers"
 import { undoNewestRow } from "./thread-menu"
 import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
@@ -63,7 +62,7 @@ export function Shortcuts() {
   })
   createHotkey(appHotkeys["toast.undo"], (event) => {
     if (typing(event.target) || event.shiftKey) return
-    if (undoNewestRow() || undoNewest()) event.preventDefault()
+    if (undoNewestRow()) event.preventDefault()
   })
   createHotkey(appHotkeys["help.shortcuts"], (event) => {
     if (typing(event.target) || event.metaKey || event.ctrlKey) return

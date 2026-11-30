@@ -56,7 +56,6 @@
         "apps/web/src/shell/boundary.tsx",
         "apps/web/src/shell/centre.tsx",
         "apps/web/src/shell/channel-filter.tsx",
-        "apps/web/src/shell/finished.ts",
         "apps/web/src/shell/gate.tsx",
         "apps/web/src/shell/move-dialog.tsx",
         "apps/web/src/shell/narrow.ts",
@@ -67,7 +66,6 @@
         "apps/web/src/shell/shortcuts.tsx",
         "apps/web/src/shell/sidebar.tsx",
         "apps/web/src/shell/thread-menu.tsx",
-        "apps/web/src/shell/toasts.tsx",
         "apps/web/src/state/app.ts",
         "apps/web/src/visual/runtime.ts",
         "apps/web/src/visual/visual.tsx"

@@ -33,7 +33,6 @@
     "apps/web/src/styles/skills-ui.css",
     "apps/web/src/styles/stream.css",
     "apps/web/src/styles/text-scale.css",
-    "apps/web/src/styles/toasts.css",
     "apps/web/src/visual/visual.css"
   ]
 }

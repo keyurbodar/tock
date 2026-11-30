@@ -10,7 +10,7 @@ import { Sidebar } from "./shell/sidebar"
 import { narrow } from "./shell/narrow"
 import { Gate } from "./shell/gate"
 import { Shortcuts } from "./shell/shortcuts"
-import { Toasts } from "./shell/toasts"
+import { Toaster } from "@tock/ui/toast"
 import { Palette } from "./shell/palette"
 import { Router } from "./router"
 import { Boundary } from "./shell/boundary"
@@ -38,7 +38,7 @@ function Shell(props: { children?: JSX.Element }) {
       </Boundary>
       {props.children}
       <Shortcuts />
-      <Toasts />
+      <Toaster />
       <Palette />
       <Show when={Viewer()}>{(viewer) => <Dynamic component={viewer()} />}</Show>
       <Show when={app.connection === "unauthorized"}>
