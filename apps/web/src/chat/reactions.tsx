@@ -12,14 +12,19 @@ export interface ReplyTarget {
 }
 
 /**
- * The reply feature plugs in here: call setReplyHandler(fn) once and every message's rail shows Reply, which hands fn
- * the message it points at. Until it is set the rail shows only React and the time.
+ * Each chat's actions (Reply, Copy, More), registered by that chat's ReplyActions and read by its own messages. Kept
+ * chats stay mounted side by side, so one global handler was overwritten by the newest and cleared when any one left.
  */
-export const [replyHandler, setReplyHandler] = createSignal<((target: ReplyTarget) => void) | undefined>()
-/** Opens the message menu (Reply, Copy) under the rail's More button; ReplyActions owns the menu and sets this. */
-export const [menuHandler, setMenuHandler] = createSignal<((ref: string, anchor: HTMLElement) => void) | undefined>()
-/** Copies a message's text; ReplyActions knows the text and sets this. */
-export const [copyHandler, setCopyHandler] = createSignal<((ref: string) => Promise<void>) | undefined>()
+export interface MessageActions {
+  readonly reply: (target: ReplyTarget) => void
+  readonly copy: (ref: string) => Promise<void>
+  readonly menu: (ref: string, anchor: HTMLElement) => void
+}
+const [actionsBy, setActionsBy] = createSignal<ReadonlyMap<string, MessageActions>>(new Map())
+export const registerActions = (sessionId: string, actions: MessageActions) => {
+  setActionsBy((now) => new Map(now).set(sessionId, actions))
+  return () => setActionsBy((now) => (now.get(sessionId) === actions ? new Map([...now].filter(([id]) => id !== sessionId)) : now))
+}
 
 const dayOf = (at: number) => new Date(at).toDateString()
 /** The rail's stamp, as Duet writes it: "Today 1:03 PM", "Yesterday 9:12 AM", "Nov 24 6:40 PM". */
@@ -153,8 +158,9 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     setActive(unit)
     const at = offsetIn(unit.el)
     const gap = tokens.space[4] ?? 0
-    const right = props.side === "agent" ? root.clientWidth : at.left + at.width
-    setSpot({ x: Math.max(0, right - bar.offsetWidth), y: at.top - bar.offsetHeight - gap, mode: "side" })
+    // Your messages: the rail sits beside the bubble on its left, level with its top, so it never covers the reply line.
+    if (props.side === "me") return void setSpot({ x: Math.max(0, at.left - bar.offsetWidth - gap), y: at.top, mode: "side" })
+    setSpot({ x: Math.max(0, root.clientWidth - bar.offsetWidth), y: at.top - bar.offsetHeight - gap, mode: "side" })
   }
   const busy = () => untrack(held)
   const rest = () => {
@@ -208,14 +214,14 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
           style={{ translate: `${spot()?.x ?? 0}px ${spot()?.y ?? 0}px` }}
         >
           <div class="tds-msg-pill">
-          <Show when={replyHandler()}>
+          <Show when={actionsBy().get(props.sessionId)?.reply}>
             {(reply) => (
               <button type="button" class="tds-msg-action tds-press" aria-label="Reply" data-tip="" data-tip-side="top" onClick={() => reply()({ ref: props.target!, side: props.side, text: props.text })}>
                 <Icon name="arrow-bend-up-left" size="menu" />
               </button>
             )}
           </Show>
-          <Show when={copyHandler()}>
+          <Show when={actionsBy().get(props.sessionId)?.copy}>
             {(copy) => (
               <button
                 type="button"
@@ -236,7 +242,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
               </button>
             )}
           </Show>
-          <Show when={menuHandler()}>
+          <Show when={actionsBy().get(props.sessionId)?.menu}>
             {(menu) => (
               <button type="button" class="tds-msg-action tds-press" aria-label="More" aria-haspopup="menu" data-tip="" data-tip-side="top" onClick={(event) => menu()(messageRef((untrack(active) ?? mainUnit())?.ref ?? props.target!), event.currentTarget)}>
                 <Icon name="dots-three" size="menu" />

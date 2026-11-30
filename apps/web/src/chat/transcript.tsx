@@ -30,9 +30,9 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queu
           <Attachments files={parts().files} side={mine() ? "me" : "agent"} queued={props.queued} />
         </div>
       </Show>
+      <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
         <div ref={(el) => fold.attach(el)} class="tds-bubble" dir="auto" data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-queued={props.queued ? "" : undefined}>
-          <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
             {(body) => (
               <div class="tds-bubble-rich">

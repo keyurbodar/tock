@@ -10,7 +10,7 @@ import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } from "./quote"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { plainText } from "../state/app"
-import { setCopyHandler, setMenuHandler, setReplyHandler, type ReplyTarget } from "./reactions"
+import { registerActions, type ReplyTarget } from "./reactions"
 import { unfold } from "./fold"
 
 const focusComposer = () => document.querySelector<HTMLElement>(".tds-composer-wrap .ProseMirror")?.focus()
@@ -56,13 +56,14 @@ export function QuoteChip(props: { source: string; excerpt: string; kind?: Quote
   return (
     <button
       type="button"
-      class="tds-quote-chip tds-press"
+      class="tds-reply-line"
       data-kind={props.kind ?? "text"}
       data-gone={props.exists ? undefined : ""}
       disabled={!props.exists}
       aria-label={props.exists ? `Go to quoted message from ${authorOf(props.source)}` : "Quoted message removed"}
       onClick={() => void jumpTo(props.source)}
     >
+      <Icon name={props.partial ? "quotes" : "arrow-bend-up-left"} size="menu" class="tds-quote-lead" />
       <Show when={thumb()}>{(src) => <img class="tds-quote-thumb" src={src()} alt="" draggable={false} />}</Show>
       <span class="tds-quote-body">
         <b class="tds-quote-author">{props.exists ? authorOf(props.source) : "Message removed"}</b>
@@ -181,8 +182,6 @@ const thumbOf = (ref: string) => bubblesOf(ref).map((el) => el.querySelector<HTM
 
 export function ReplyActions(props: { sessionId: string; scroller: () => HTMLElement | undefined; text: (ref: string) => string | undefined }) {
   const whole = (ref: string, el?: HTMLElement): Quote => (el ? quoteFrom(el, props.text) : { ref, kind: "text", text: plainText(props.text(ref) ?? "") })
-  onSettled(() => void setReplyHandler(() => (target: ReplyTarget) => reply(untrack(() => props.sessionId), whole(target.ref, bubblesOf(target.ref)[0]))))
-  onCleanup(() => setReplyHandler(undefined))
 
   const [picked, setPicked] = createSignal<{ ref: string; text: string; left: number; top: number; below: boolean }>()
   let bar: HTMLDivElement | undefined
@@ -210,16 +209,20 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
   const onScroll = () => void (untrack(picked) && onSelection())
   const menu = createMenuController<{ ref: string; selected: string }>()
   let target: HTMLElement | undefined
-  onSettled(() =>
-    void setMenuHandler(() => (ref: string, anchor: HTMLElement) => {
-      target = bubblesOf(ref)[0]
-      // Next frame: opened inside the press's own click, the menu read that click as one outside it and closed again.
-      requestAnimationFrame(() => void menu.open({ payload: { ref, selected: "" }, anchor }))
-    }),
-  )
-  onCleanup(() => setMenuHandler(undefined))
-  onSettled(() => void setCopyHandler(() => (ref: string) => navigator.clipboard.writeText(props.text(ref) ?? "")))
-  onCleanup(() => setCopyHandler(undefined))
+  // Registered once settled; left on cleanup (never register cleanup inside onSettled: Solid 2 forbids it there).
+  let leave: (() => void) | undefined
+  onCleanup(() => leave?.())
+  onSettled(() => {
+    leave = registerActions(untrack(() => props.sessionId), {
+      reply: (target: ReplyTarget) => reply(untrack(() => props.sessionId), whole(target.ref, bubblesOf(target.ref)[0])),
+      copy: (ref: string) => navigator.clipboard.writeText(props.text(ref) ?? ""),
+      menu: (ref: string, anchor: HTMLElement) => {
+        target = bubblesOf(ref)[0]
+        // Next frame: opened inside the press's own click, the menu read that click as one outside it and closed again.
+        requestAnimationFrame(() => void menu.open({ payload: { ref, selected: "" }, anchor }))
+      },
+    })
+  })
 
   const onContextMenu = (event: MouseEvent) => {
     if (event.defaultPrevented || event.shiftKey || (event.target as Element).closest?.("a[data-link=web]")) return
