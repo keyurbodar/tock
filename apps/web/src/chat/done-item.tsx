@@ -1,9 +1,7 @@
 import { createSignal } from "solid-js"
 import { behavior } from "~/lib/behavior"
 import { MenuItem, MenuItemIcon } from "~/components/ui/menu"
-import { MorphIcon } from "~/components/ui/morph-icon"
-import { TextMorph } from "~/lib/motion"
-import type { IconName } from "~/components/ui/icon"
+import { Icon, type IconName } from "~/components/ui/icon"
 import { announce } from "../shell/announce"
 
 /**
@@ -43,9 +41,9 @@ export function DoneItem(props: {
       }}
     >
       <MenuItemIcon>
-        <MorphIcon name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} size="menu" />
+        <Icon class="size-4" name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} />
       </MenuItemIcon>
-      <TextMorph value={state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label} mode="calm" />
+      {state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label}
     </MenuItem>
   )
 }

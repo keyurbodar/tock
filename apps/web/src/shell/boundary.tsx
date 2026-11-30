@@ -27,7 +27,7 @@ export function Boundary(props: { surface: Surface; children: JSX.Element }) {
       fallback={(_, reset) => (
         <div class="tds-fault" role="alert" data-surface={props.surface}>
           <Show when={props.surface === "composer"} fallback={<img class="tds-fault-art" src="/brand/empty/obj-error.svg" alt="" draggable={false} />}>
-            <Icon name="warning-circle" size="menu" />
+            <Icon class="size-4" name="warning-circle" />
           </Show>
           <b>{COPY[props.surface].title}</b>
           <span>{COPY[props.surface].body}</span>

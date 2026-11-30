@@ -12,7 +12,7 @@ export function AskShell(props: { label: string; icon?: IconName; step?: { at: n
   return (
     <div class="flex w-full max-w-lg min-w-0 flex-col gap-2 self-start rounded-xl bg-popover p-3 shadow-raised" role="group" aria-label={props.label}>
       <div class="flex h-icon-base items-center gap-1.5 text-xs text-muted-foreground-2">
-        <Show when={props.icon}>{(icon) => <Icon name={icon()} size="chip" />}</Show>
+        <Show when={props.icon}>{(icon) => <Icon class="size-3" name={icon()} />}</Show>
         <span>{props.label}</span>
         <Show when={props.step}>
           {(step) => (
@@ -55,7 +55,7 @@ export function AskOption(props: { index: number; label: string; on?: boolean; c
     >
       <span class="flex w-4 flex-none justify-center text-muted-foreground-2 tabular-nums">
         <Show when={props.checked} fallback={props.index + 1}>
-          <Icon name="check" size="chip" />
+          <Icon class="size-3" name="check" />
         </Show>
       </span>
       <span class="min-w-0 truncate">{props.label}</span>
@@ -77,7 +77,7 @@ export function AskAnswered(props: { tone: "yes" | "no"; icon: IconName; childre
   return (
     <div class="flex min-w-0 items-center gap-2 self-start text-sm text-muted-foreground-1">
       <span class={"flex size-icon-base flex-none items-center justify-center rounded-full " + (props.tone === "yes" ? "bg-success/20 text-success" : "bg-destructive-soft text-destructive")}>
-        <Icon name={props.icon} size="chip" />
+        <Icon class="size-3" name={props.icon} />
       </span>
       <span class="min-w-0 [&_b]:font-medium [&_b]:text-foreground" dir="auto">
         {props.children}

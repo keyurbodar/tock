@@ -145,9 +145,9 @@ export function Thread() {
       <Show when={dragging()}>
         <div class="tds-backdrop pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center shadow-[inset_0_0_0_1px_var(--primary)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-primary [&>span:last-child]:text-xs [&>span:last-child]:text-muted-foreground data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_60%,transparent)] data-bad:[&_b]:text-destructive" data-bad={unreadable() ? "" : undefined} aria-hidden="true">
           <span class="flex mb-2 gap-0 [&_i]:grid [&_i]:place-items-center [&_i]:bg-muted [&_i]:text-foreground/90 [&_i]:shadow-lg [&_i]:-mx-1 [&_i]:h-14 [&_i]:w-11.5 [&_i]:rounded-[10px] [&_i]:transition-[rotate,translate] [&_i]:duration-200 [&_i]:ease-out [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:first-child]:starting:translate-0 [&_i:first-child]:starting:rotate-0 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10 [&_i:last-child]:starting:translate-0 [&_i:last-child]:starting:rotate-0">
-            <i><Icon name="file-pdf" size="menu" /></i>
-            <i><Icon name="image" size="menu" /></i>
-            <i><Icon name="file-text" size="menu" /></i>
+            <i><Icon class="size-4" name="file-pdf" /></i>
+            <i><Icon class="size-4" name="image" /></i>
+            <i><Icon class="size-4" name="file-text" /></i>
           </span>
           <b>{unreadable() ? "Tock can’t read some of these" : "Drop files here"}</b>
           <span>{unreadable() ? "Try a PDF, image, text or code file" : `Images, PDFs, docs, code, audio and video, up to ${limits["file-mb"]} MB each`}</span>
@@ -171,7 +171,7 @@ export function Home() {
         <div class="tds-header">
           <div class="tds-header-start">
             <IconButton label="Open sidebar" side="bottom" onClick={() => toggleSidebar(true)}>
-              <Icon name="sidebar-simple" size="bar" />
+              <Icon class="size-4.5" name="sidebar-simple" />
             </IconButton>
           </div>
         </div>

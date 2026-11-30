@@ -66,7 +66,7 @@ export function brokenFavicon(img: HTMLImageElement, host: string) {
 function FaviconMarks(props: { host: string }) {
   return (
     <>
-      <svg class="tds-icon absolute inset-0 size-full fill-current" data-fav-glyph="">
+      <svg class="pointer-events-none absolute inset-0 block size-full overflow-visible fill-current" data-fav-glyph="">
         <use href="#i-globe" />
       </svg>
       <Show when={!failed.has(props.host)}>
@@ -165,7 +165,7 @@ export function LinkMenu() {
             <MenuSeparator />
             <MenuItem value="open">
               <MenuItemIcon>
-                <Icon name="arrow-square-out" size="menu" />
+                <Icon class="size-4" name="arrow-square-out" />
               </MenuItemIcon>
               Open Link
             </MenuItem>

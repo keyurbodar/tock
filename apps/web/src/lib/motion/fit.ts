@@ -1,7 +1,7 @@
 import { tokens } from "@tock/tokens"
 import { prefersReducedMotion } from "./core"
 import { inputInitiated, keyboardInitiated } from "./instant"
-import { resizing } from "./resize"
+import { resizing } from "../../shell/resize"
 
 /**
  * Fit: a box whose height follows its content as a short, interruptible glide, like a dynamic island. A ResizeObserver

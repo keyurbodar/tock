@@ -99,11 +99,11 @@ export function Peek() {
                 foot={
                   <>
                     <span>
-                      <Icon name="folder-simple" size="chip" />
+                      <Icon class="size-3" name="folder-simple" />
                       {session().meta.folder ?? "No folder"}
                     </span>
                     <span>
-                      <Icon name="cloud" size="chip" />
+                      <Icon class="size-3" name="cloud" />
                       In the cloud
                     </span>
                     <span class="ml-auto">Click to open</span>

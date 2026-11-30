@@ -1,8 +1,6 @@
 import { keysFor } from "./hotkeys"
 import { behavior } from "~/lib/behavior"
 import { createSignal, Show } from "solid-js"
-import { afterLayout, fadeAway, glideFrom, stopMotion } from "~/lib/motion"
-import { MorphIcon } from "~/components/ui/morph-icon"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon, type IconName } from "~/components/ui/icon"
@@ -40,19 +38,15 @@ type Go = (to: string) => void
 const wrapOf = (id: string) => document.querySelector<HTMLElement>(`[data-row-wrap][data-id="${id}"]`)
 
 /**
- * Fade the leaving rows, remove them, then slide the rows below up into the gap (FLIP), as TDS px2 collapse().
- * Heights stay put so the virtual list never measures a folded row.
+ * Rows leave the list at once (t3code removes a settled or deleted row without a transition). Focus on a leaving row,
+ * or on its menu, moves to the row that takes its place, never to <body>.
  */
 export function leaveList(ids: readonly string[], then: () => void) {
-  const wraps = ids.map(wrapOf).filter((wrap): wrap is HTMLElement => wrap !== null)
-  if (!wraps.length) return then()
-  const before = new Map([...document.querySelectorAll<HTMLElement>("[data-row-wrap]")].map((wrap) => [wrap.dataset.id, wrap.getBoundingClientRect().top]))
-  let left = wraps.length
-  const order = [...before.keys()]
+  const order = [...document.querySelectorAll<HTMLElement>("[data-row-wrap]")].map((wrap) => wrap.dataset.id)
   const at = Math.min(...ids.map((id) => order.indexOf(id)).filter((index) => index >= 0))
   const neighbours = [...order.slice(at + 1), ...order.slice(0, at).reverse()].filter((id): id is string => id !== undefined && !ids.includes(id))
-  /** Focus was on the leaving row (or its menu, whose trigger leaves with it): hand it to the row that takes its place, never to <body>. */
-  const keepFocus = () => {
+  then()
+  requestAnimationFrame(() => {
     const active = document.activeElement
     if (active && active !== document.body && active.isConnected) return
     for (const id of neighbours) {
@@ -60,32 +54,7 @@ export function leaveList(ids: readonly string[], then: () => void) {
       if (row) return row.focus({ preventScroll: true })
     }
     document.querySelector<HTMLElement>("[data-roster]")?.focus({ preventScroll: true })
-  }
-  const done = () => {
-    then()
-    const settle = () => {
-      keepFocus()
-      for (const wrap of wraps) {
-        stopMotion(wrap)
-        wrap.removeAttribute("data-swiping")
-        wrap.removeAttribute("data-leaving")
-        wrap.dataset.go = ""
-        const row = wrap.querySelector<HTMLElement>("[data-row]")
-        if (row) Object.assign(row.style, { transform: "", transition: "" })
-        wrap.querySelectorAll<HTMLElement>(".tds-swipe-side").forEach((side) => (side.style.width = ""))
-      }
-      afterLayout(document.querySelector("[data-row-wrap]")?.parentElement ?? document.body, () => {
-        const moved = [...document.querySelectorAll<HTMLElement>("[data-row-wrap]")].map((wrap) => {
-          const from = before.get(wrap.dataset.id)
-          return [wrap, from === undefined ? 0 : from - wrap.getBoundingClientRect().top] as const
-        })
-        for (const [wrap, delta] of moved) if (delta) glideFrom(wrap, delta)
-      })
-    }
-    requestAnimationFrame(settle)
-  }
-  for (const wrap of wraps) wrap.setAttribute("data-leaving", "")
-  for (const wrap of wraps) fadeAway(wrap, () => --left || done())
+  })
 }
 
 /**
@@ -300,7 +269,7 @@ function Item(props: { value: string; icon?: IconName; label: string; danger?: b
       <Show when={props.icon}>
         {(icon) => (
           <MenuItemIcon>
-            <MorphIcon name={icon()} size="menu" />
+            <Icon class="size-4" name={icon()} />
           </MenuItemIcon>
         )}
       </Show>
@@ -363,10 +332,10 @@ export function ThreadMenu() {
                     <MenuSub delay={behavior.submenuRestMs}>
                       <MenuSubTrigger>
                         <span class="grid place-items-center text-muted-foreground">
-                          <Icon name="bell-slash" size="menu" />
+                          <Icon class="size-4" name="bell-slash" />
                         </span>
                         Snooze
-                        <Icon name="caret-right" size="chip" class="ms-auto text-muted-foreground" />
+                        <Icon name="caret-right" class="size-3 ms-auto text-muted-foreground" />
                       </MenuSubTrigger>
                       <MenuSubContent data-edge-fade="y">
                         <Item value="snooze:hour" label="1 Hour" />

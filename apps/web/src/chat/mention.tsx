@@ -144,7 +144,7 @@ function LeadSlot(props: { lead: Lead }) {
       <Match when={props.lead.type === "favicon" && props.lead}>
         {(lead) => (
           <span class={chipLead.slot + " " + chipLead.favicon} aria-hidden="true">
-            <svg class="tds-icon" data-fav-glyph=""><use href="#i-globe" /></svg>
+            <svg class="pointer-events-none block shrink-0 overflow-visible fill-current" data-fav-glyph=""><use href="#i-globe" /></svg>
             <Show when={!failedIcons.has((lead() as { host: string }).host)}>
               <img src={iconUrl((lead() as { host: string }).host)} alt="" decoding="async" draggable={false} onLoad={(event) => fadeFavicon(event.currentTarget)} onError={(event) => (failedIcons.add((untrack(lead) as { host: string }).host), brokenFavicon(event.currentTarget, (untrack(lead) as { host: string }).host))} />
             </Show>
@@ -154,7 +154,7 @@ function LeadSlot(props: { lead: Lead }) {
       <Match when={(props.lead.type === "icon" || props.lead.type === "mark") && props.lead}>
         {(lead) => (
           <span class={chipLead.slot} data-lead={(lead() as { type: string }).type} aria-hidden="true">
-            <svg class="tds-icon"><use href={`#i-${(lead() as { icon: string }).icon}`} /></svg>
+            <svg class="pointer-events-none block shrink-0 overflow-visible fill-current"><use href={`#i-${(lead() as { icon: string }).icon}`} /></svg>
           </span>
         )}
       </Match>

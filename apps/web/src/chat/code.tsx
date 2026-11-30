@@ -3,7 +3,6 @@ import { behavior } from "~/lib/behavior"
 import { highlight, type TokenType } from "sugar-high"
 import { lang } from "sugar-high/lang"
 import { Icon } from "~/components/ui/icon"
-import { MorphIcon } from "~/components/ui/morph-icon"
 import { IconButton } from "~/components/ui/button"
 import { CodeFrame } from "~/components/chat/code"
 
@@ -109,7 +108,7 @@ export function CodeBlock(props: { code: string; lang?: string | null; open?: bo
         title={
           file() ? (
             <>
-              <Icon name="file-code" size="code-action" />
+              <Icon class="size-4" name="file-code" />
               <span class="text-foreground">{file()!.name}</span>
               {file()!.dir ? <span class="truncate">{file()!.dir}</span> : null}
               {file()!.lines ? <span class="tabular-nums">{file()!.lines}</span> : null}
@@ -121,10 +120,10 @@ export function CodeBlock(props: { code: string; lang?: string | null; open?: bo
         actions={
           <>
             <IconButton size="icon-xs" label={wrapped() ? "Disable line wrap" : "Wrap lines"} aria-pressed={wrapped() ? "true" : "false"} onClick={() => setWrapped((on) => !on)}>
-              <Icon name="arrow-u-down-left" size="code-action" />
+              <Icon class="size-4" name="arrow-u-down-left" />
             </IconButton>
             <IconButton size="icon-xs" label={copied() ? "Copied" : "Copy code"} onClick={() => void copy()}>
-              <MorphIcon name={copied() ? "check" : "copy"} size="code-action" />
+              <Icon class="size-4" name={copied() ? "check" : "copy"} />
             </IconButton>
           </>
         }

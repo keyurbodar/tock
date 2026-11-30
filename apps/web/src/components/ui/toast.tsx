@@ -18,7 +18,7 @@ export function Toaster() {
           <ToastDescription class="line-clamp-2 text-xs text-muted-foreground-1" />
           <ToastAction class={buttonClass("default", "xs", "mt-1.5 shrink-0 self-start")} data-slot="toast-action" />
           <ToastClose aria-label="Dismiss" class="absolute top-2 right-2 flex size-control-xs items-center justify-center rounded-md text-muted-foreground-2 opacity-0 transition-opacity duration-(--duration-color) group-hover/toast:opacity-100 hover:bg-secondary hover:text-foreground focus-visible:opacity-100">
-            <Icon name="x" size="chip" />
+            <Icon class="size-3" name="x" />
           </ToastClose>
         </Toast>
       )}

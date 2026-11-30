@@ -1,7 +1,6 @@
 import { createMemo, Show } from "solid-js"
 import { useLocation, useNavigate } from "@solidjs/router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { TextMorph } from "~/lib/motion"
 import { Pressable } from "~/components/ui/button"
 import { statusOf, type ChatStatus } from "../lib/status"
 import { app } from "../state/app"
@@ -32,7 +31,7 @@ export function ToastRow(props: { show: boolean }) {
         <img src="/brand/toast-mascot-36.svg" alt="" class="size-7 flex-none rounded-lg" draggable={false} />
         <span class="flex-none font-medium">toast</span>
         <span class="min-w-0 flex-1 text-right text-muted-foreground text-xs *:block *:truncate" aria-hidden="true">
-          <TextMorph value={line() === IDLE ? "" : line()} mode="calm" />
+          {line() === IDLE ? "" : line()}
         </span>
       </Pressable>
     </Show>

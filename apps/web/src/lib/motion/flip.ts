@@ -1,5 +1,5 @@
 import { tokens } from "@tock/tokens"
-import { resizing } from "./resize"
+import { resizing } from "../../shell/resize"
 
 /**
  * Layout morph for a container: whenever its children are added, removed or reflowed (resize, column change), every

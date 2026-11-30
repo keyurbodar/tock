@@ -1,6 +1,6 @@
 /**
  * Live resize: while a pane edge or the window is being dragged, layout follows the pointer 1:1 and nothing animates.
- * html[data-resizing] is the one switch: CSS transitions stop app-wide (motion.css), watchLayout snaps instead of
+ * html[data-resizing] is the one switch: CSS transitions stop app-wide (index.css), watchLayout snaps instead of
  * gliding, and anything else that would morph on a size change should check resizing() first. A tween that starts
  * every frame of a drag restarts every frame, which is the jitter; a layout that only reads the new size stays still.
  */

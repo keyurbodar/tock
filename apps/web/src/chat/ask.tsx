@@ -86,7 +86,7 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
           <div class="flex items-center gap-1">
             <Input type={shown() ? "text" : "password"} autocomplete="off" spellcheck={false} value={value()} onValueChange={(next) => (setValue(next), setState("idle"))} placeholder={"Paste the value of " + name()} aria-label={"Value for " + name()} aria-invalid={state() === "failed" ? "true" : undefined} />
             <IconButton size="icon-sm" label={shown() ? "Hide value" : "Show value"} onClick={() => setShown((now) => !now)}>
-              <Icon name={shown() ? "eye" : "lock-simple"} size="chip" />
+              <Icon class="size-3" name={shown() ? "eye" : "lock-simple"} />
             </IconButton>
           </div>
           <p class={"text-xs " + (state() === "failed" ? "text-destructive" : "text-muted-foreground-2")}>

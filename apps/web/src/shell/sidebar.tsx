@@ -1,18 +1,16 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { beginResize } from "~/lib/motion"
+import { beginResize } from "./resize"
 import { Empty } from "../chat/empty"
-import { dropBack, glideFrom, lockAxis, Skeleton } from "~/lib/motion"
+import { Skeleton } from "~/components/ui/skeleton"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
-import { MorphIcon } from "~/components/ui/morph-icon"
 import { Orb } from "~/components/ui/orb"
 import { TockIcon } from "~/components/ui/tock-icon"
 import { behavior } from "~/lib/behavior"
 import { Button, IconButton , Pressable } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
-import { TextMorph } from "~/lib/motion"
 import { glyphOf } from "../lib/glyph"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 import { ChannelFilterButton, channelView, filtering } from "./channel-filter"
@@ -33,6 +31,9 @@ import { narrow } from "./narrow"
 import { setShortcutsOpen } from "./shortcuts"
 import { centreOpen, setCentreOpen } from "./centre"
 import { unreadNotes } from "../state/notes"
+
+/** Axis lock for row swipes: undecided inside a 10px dead zone, then x only for a clearly sideways move (1.4x), y otherwise. */
+const lockAxis = (dx: number, dy: number): "x" | "y" | undefined => (Math.hypot(dx, dy) < 10 ? undefined : Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y")
 
 type Entry = { kind: "row"; session: Session } | { kind: "archive" } | { kind: "archive-empty" } | { kind: "more"; count: number } | { kind: "group"; label: string }
 
@@ -206,7 +207,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       const from = { rect: icon.getBoundingClientRect(), glyph: icon.innerHTML }
       return pin(session, from)
     }
-    dropBack(g, row.getBoundingClientRect().top - parseFloat(g.style.top))
+    g.remove()
   }
 
   return (
@@ -295,7 +296,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           <TockIcon name={glyph().icon} color={glyph().tone} size={16} selected={props.selected} />
         </span>
         <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))}>
-          <Show when={renaming() === props.session.id} fallback={<TextMorph value={titleOf(props.session)} mode="calm" />}>
+          <Show when={renaming() === props.session.id} fallback={titleOf(props.session)}>
             <RenameField session={props.session} />
           </Show>
         </span>
@@ -312,12 +313,12 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           class="absolute top-1/2 right-8 inline-flex h-6 -translate-y-1/2 items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100"
           onClick={() => archive([untrack(() => props.session)], props.current, props.navigate)}
         >
-          <Icon name="check" size="chip" />
+          <Icon class="size-3" name="check" />
           Settle
         </Pressable>
       </Show>
       <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100 group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0" aria-label={`Actions for ${titleOf(props.session)}`}>
-        <Icon name="dots-three" size="channel" />
+        <Icon class="size-4" name="dots-three" />
       </MenuTrigger>
       <Show when={linger()}>
         {(strip) => (
@@ -326,7 +327,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
               <Show when={strip().busy}>
                 <span class="tds-spinner" />
               </Show>
-              <TextMorph value={strip().label} mode="calm" />
+              {strip().label}
             </span>
             <Show when={strip().undo}>
               {(undo) => (
@@ -416,38 +417,6 @@ export function Sidebar() {
     },
   )
 
-  // Reorder glide: when new activity lifts a chat, the rows that moved glide from where they were drawn to their new slot,
-  // so the eye follows the chat that rose. Where a row was is derived from the previous order and today's row heights
-  // (heights never depend on order), so nothing is cached between changes and nothing goes stale. Only rows in view move.
-  const keyOf = (entry: Entry) => (entry.kind === "row" ? entry.session.id : entry.kind === "group" ? `group:${entry.label}` : entry.kind)
-  let drawnOrder: string[] = []
-  createEffect(
-    () => entries().map(keyOf),
-    (order: string[]) => {
-      const before = drawnOrder
-      drawnOrder = order
-      const children = roster ? ([...roster.children] as HTMLElement[]) : []
-      if (!before.length || children.length !== order.length || before.join() === order.join()) return
-      const height = new Map<string, number>()
-      children.forEach((el, i) => height.set(order[i]!, (children[i + 1]?.offsetTop ?? el.offsetTop + el.offsetHeight) - el.offsetTop))
-      const was = new Map<string, number>()
-      let y = children[0]!.offsetTop
-      for (const key of before) {
-        if (!height.has(key)) continue
-        was.set(key, y)
-        y += height.get(key)!
-      }
-      const top = roster.scrollTop
-      const bottom = top + roster.clientHeight
-      children.forEach((el, i) => {
-        const from = was.get(order[i]!)
-        const at = el.offsetTop
-        if (from === undefined || Math.abs(from - at) < 1 || (at + el.offsetHeight < top && from + el.offsetHeight < top) || (at > bottom && from > bottom)) return
-        glideFrom(el, from - at)
-      })
-    },
-  )
-
   const chosen = () => app.sessions.filter((s) => selected().includes(s.id))
   const startChat = () => navigate(`/t/${newThreadId()}`)
 
@@ -466,12 +435,12 @@ export function Sidebar() {
       <div class="relative flex h-full flex-col [contain:layout_paint] in-data-narrow:w-full!" style={{ width: `${sidebarWidth()}px` }}>
         <div class="flex h-(--workspace-topbar-height) flex-none items-center justify-between px-(--sidebar-content-inset)">
           <IconButton data-sidebar-close="" class="in-data-narrow:invisible" label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>
-            <Icon name="sidebar-simple" size="bar" />
+            <Icon class="size-4.5" name="sidebar-simple" />
           </IconButton>
           <span class="flex items-center gap-0.5">
             <BellButton />
             <IconButton label="Search" side="bottom" class="tds-search" onClick={() => setPaletteOpen(true)}>
-              <Icon name="magnifying-glass" size="bar" />
+              <Icon class="size-4.5" name="magnifying-glass" />
             </IconButton>
           </span>
         </div>
@@ -482,13 +451,13 @@ export function Sidebar() {
         <div class="mt-3.5 flex h-8 flex-none items-center gap-0.5 ps-5 pe-2.5 font-medium text-sidebar-muted-foreground text-xs">
           <span class="min-w-0 flex-1">Channels</span>
           <IconButton size="icon-xs" label="New channel" side="bottom" onClick={startChat}>
-            <Icon name="plus" size="bar" />
+            <Icon class="size-4.5" name="plus" />
           </IconButton>
           <ChannelFilterButton />
         </div>
 
         <div class="relative min-h-0 flex-1 pt-0.5" onPointerLeave={() => peekLeave()}>
-          <Skeleton fill label="Loading channels" loading={!app.sessionsLoaded && entries().length === 0} sample={() => <SampleRows />}>
+          <Show when={app.sessionsLoaded || entries().length > 0} fallback={<SampleRows />}>
             <div class="h-full">
               <Show
                 when={entries().length > 0}
@@ -513,15 +482,15 @@ export function Sidebar() {
                           <Button variant="ghost-muted" size="sm" class="mt-3 w-full justify-start gap-1.5 ps-2.5 font-medium text-sidebar-muted-foreground text-xs hover:bg-transparent hover:text-sidebar-foreground" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
                             <span>Settled</span>
                             <span class="ms-auto tabular-nums">
-                              <TextMorph value={archivedCount()} mode="roll" />
+                              {archivedCount()}
                             </span>
-                            <MorphIcon name={archiveOpen() ? "chevron-up" : "chevron-down"} size="chip" class="flex-none" />
+                            <Icon name={archiveOpen() ? "caret-up" : "caret-down"} class="size-3 flex-none" />
                           </Button>
                         )
                       if (entry.kind === "more")
                         return (
                           <Button variant="ghost-muted" size="sm" class="w-full justify-start gap-2.5 ps-2.5 font-normal text-sidebar-muted-foreground text-sm" onClick={() => setSettledShown((count) => count + 25)}>
-                            <Icon name="caret-down" size="chip" class="flex-none" />
+                            <Icon name="caret-down" class="size-3 flex-none" />
                             <span>Show {entry.count} more</span>
                           </Button>
                         )
@@ -531,23 +500,23 @@ export function Sidebar() {
                 </ScrollArea>
               </Show>
             </div>
-          </Skeleton>
+          </Show>
         </div>
 
         <div class="pointer-events-none absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-16 items-center gap-1 rounded-full dropdown-glass ps-4 pe-1.5 text-sm opacity-0 transition-[translate,opacity] duration-200 ease-drawer data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100" data-open={selected().length > 1 ? "" : undefined} role="toolbar" aria-label="Selected channels" inert={selected().length > 1 ? undefined : true}>
           <b class="min-w-0 flex-1 whitespace-nowrap font-semibold tabular-nums">
-            <TextMorph value={`${selected().length} selected`} mode="roll" />
+            {`${selected().length} selected`}
           </b>
           <Button size="xs" variant="ghost-muted" onClick={() => (markRead(chosen()), setSelected([]))}>
-            <Icon name="circle" size="menu" />
+            <Icon class="size-4" name="circle" />
             Read
           </Button>
           <Button size="xs" variant="ghost-muted" onClick={() => (archive(chosen(), params.id, navigate), setSelected([]))}>
-            <Icon name="archive" size="menu" />
+            <Icon class="size-4" name="archive" />
             Archive
           </Button>
           <Button size="xs" variant="destructive-outline" onClick={() => (remove(chosen(), params.id, navigate), setSelected([]))}>
-            <Icon name="trash" size="menu" />
+            <Icon class="size-4" name="trash" />
             Delete
           </Button>
         </div>
@@ -569,10 +538,10 @@ export function Sidebar() {
             </Show>
           </span>
           <IconButton label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}>
-            <Icon name="keyboard" size="bar" />
+            <Icon class="size-4.5" name="keyboard" />
           </IconButton>
           <IconButton label="Settings">
-            <Icon name="gear-six" size="bar" />
+            <Icon class="size-4.5" name="gear-six" />
           </IconButton>
         </footer>
       </div>
@@ -596,7 +565,7 @@ function BellButton() {
       aria-pressed={centreOpen() ? "true" : "false"}
       onClick={() => setCentreOpen((open) => !open)}
     >
-      <Icon name="bell" size="bar" />
+      <Icon class="size-4.5" name="bell" />
       <Show when={unreadNotes() > 0}>
         <i class="absolute top-1 right-1 size-1.5 rounded-full bg-primary" aria-hidden="true" />
       </Show>
@@ -606,14 +575,12 @@ function BellButton() {
 
 function SampleRows() {
   return (
-    <div class="h-full">
+    <div role="status" aria-label="Loading channels" class="h-full px-2.5">
       <For each={Array.from({ length: behavior.skeletonRows })} keyed={false}>
-        {() => (
-          <div class="flex h-8 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) text-sm">
-            <span class="grid size-4 flex-none place-items-center">
-              <Icon name="hash" size="channel" />
-            </span>
-            <span class="min-w-0 flex-1 truncate">Planning the week</span>
+        {(_, index) => (
+          <div class="flex h-8 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset)">
+            <Skeleton class="size-3.5 shrink-0" />
+            <Skeleton shape="pill" class={index % 3 === 0 ? "h-2.5 w-2/5" : index % 3 === 1 ? "h-2.5 w-3/5" : "h-2.5 w-1/3"} />
           </div>
         )}
       </For>

@@ -1,11 +1,12 @@
+import { cn } from "~/lib/utils"
 import { sprite, type DuetName, type FillName, type IconName } from "./icons.gen"
-import { tokens } from "@tock/tokens"
 
 export type { DuetName, FillName, IconName }
-export type IconSize = Exclude<keyof typeof tokens.icon, "weight-boost" | `stroke-${string}`>
 /** line: chrome, regular weight. duet: light line over a currentColor region (channels, featured). fill: solid. */
 export type IconVariant = "line" | "duet" | "fill"
-export type IconProps = { size?: IconSize; class?: string; label?: string } & (
+/** Sized the way t3code sizes its icons: a size-* class on the icon, or its container's [&_svg] rule (Button, MenuItem).
+ * The 16px width/height attributes are only the unstyled fallback, as lucide's are; any class overrides them. */
+export type IconProps = { class?: string; label?: string } & (
   | { name: IconName; variant?: "line" }
   | { name: DuetName; variant: "duet" }
   | { name: FillName; variant: "fill" }
@@ -20,13 +21,12 @@ export function injectIconSprite() {
 
 const suffix = { line: "", duet: ":duotone", fill: ":fill" } as const satisfies Record<IconVariant, string>
 
-/** A size-* class (t3code's icon sizes) sizes the glyph itself; otherwise the token size applies. */
 export function Icon(props: IconProps) {
-  const size = () => `var(--tds-icon-${props.size ?? "row"})`
   return (
     <svg
-      class={`tds-icon ${props.class ?? ""}`}
-      style={props.size === undefined && /(^|\s)size-/.test(props.class ?? "") ? undefined : { width: size(), height: size() }}
+      width="16"
+      height="16"
+      class={cn("pointer-events-none block shrink-0 overflow-visible fill-current", props.class)}
       aria-hidden={props.label ? undefined : "true"}
       aria-label={props.label}
       role={props.label ? "img" : undefined}

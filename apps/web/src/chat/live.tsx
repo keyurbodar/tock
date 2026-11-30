@@ -174,7 +174,7 @@ export function blockTree(list: readonly Token[], atoms: Atoms): V[] {
           t: "li",
           a: item.task ? { "data-task": "" } : undefined,
           c: [
-            ...(item.task ? [{ atom: "task:" + String(item.checked), make: () => <span class="tds-task" data-checked={item.checked ? "" : undefined} role="img" aria-label={item.checked ? "Done" : "To do"}>{item.checked ? <Icon name="check" size="chip" /> : null}</span> }] : []),
+            ...(item.task ? [{ atom: "task:" + String(item.checked), make: () => <span class="tds-task" data-checked={item.checked ? "" : undefined} role="img" aria-label={item.checked ? "Done" : "To do"}>{item.checked ? <Icon class="size-3" name="check" /> : null}</span> }] : []),
             ...blockTree(item.tokens.filter((part) => part.type !== "checkbox"), atoms),
           ],
         }))

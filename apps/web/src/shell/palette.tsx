@@ -62,7 +62,7 @@ export function Palette() {
       <DialogContent keepMounted initialFocus="input" class="max-h-105 max-w-xl">
         <DialogTitle class="sr-only">Search or run a command</DialogTitle>
         <Command onAction={(value) => run(String(value))}>
-          <CommandInput icon={<Icon name="magnifying-glass" size="menu" />} aria-label="Search or run a command" placeholder="Search or run a command" />
+          <CommandInput icon={<Icon class="size-4" name="magnifying-glass" />} aria-label="Search or run a command" placeholder="Search or run a command" />
           <CommandList>
             <CommandEmpty>No matches. Try a chat name or a command.</CommandEmpty>
             <CommandGroup>
@@ -71,7 +71,7 @@ export function Palette() {
                 {(action) => (
                   <CommandItem value={action().value} disabled={action().disabled}>
                     <CommandItemIcon class="text-muted-foreground">
-                      <Icon name={action().icon} size="menu" />
+                      <Icon class="size-4" name={action().icon} />
                     </CommandItemIcon>
                     <CommandItemTitle dir="auto">{action().label}</CommandItemTitle>
                     <CommandShortcut keys={action().keys} />

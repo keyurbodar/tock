@@ -15,14 +15,14 @@ export function ThreadErrorBanner(props: { error: string | null; onDismiss?: () 
       {(error) => (
         <div class="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">
           <Alert variant="error" surface="glass" controlAlignment="first-line">
-            <Icon name="warning-circle" size="chip" />
+            <Icon class="size-3" name="warning-circle" />
             <AlertDescription>
               <ExpandableText text={error()} collapsedText={getThreadErrorBannerMessage(error())} />
             </AlertDescription>
             <Show when={props.onDismiss}>
               <AlertAction>
                 <IconButton label="Dismiss error" variant="ghost" size="icon-xs" tip={false} onClick={() => props.onDismiss?.()}>
-                  <Icon name="x" size="chip" />
+                  <Icon class="size-3" name="x" />
                 </IconButton>
               </AlertAction>
             </Show>

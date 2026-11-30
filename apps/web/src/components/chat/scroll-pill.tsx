@@ -17,7 +17,7 @@ export function ScrollPill(props: { shown: boolean; count: number; onClick: () =
       onClick={() => props.onClick()}
       class="tds-jump absolute left-1/2 z-(--z-sticky) flex h-control-sm min-w-control-sm -translate-x-1/2 items-center justify-center gap-1 rounded-full material-over px-1.5 text-xs text-foreground transition-[opacity,translate,scale] duration-(--duration-move) ease-out-quint hover:bg-card-hover not-data-on:pointer-events-none not-data-on:translate-y-2 not-data-on:scale-96 not-data-on:opacity-0"
     >
-      <Icon name="caret-down" size="chip" />
+      <Icon class="size-3" name="caret-down" />
       <Show when={props.count}>
         <span class="pr-1 tabular-nums">{props.count}</span>
       </Show>

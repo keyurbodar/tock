@@ -1,6 +1,5 @@
 import { createSignal, For, Show } from "solid-js"
 import { Icon } from "~/components/ui/icon"
-import { MorphIcon } from "~/components/ui/morph-icon"
 import { send } from "../state/app"
 import { Button } from "~/components/ui/button"
 import { ToolCardFrame } from "~/components/chat/code"
@@ -31,17 +30,17 @@ function PlanCard(props: { sessionId: string; card: Extract<Card, { type: "plan"
   return (
     <div class="contents" data-react="plan">
       <ToolCardFrame
-        icon={<Icon name="list-checks" size="chip" />}
+        icon={<Icon class="size-3" name="list-checks" />}
         title={props.card.title}
         aside={props.card.steps.length + " steps"}
         actions={
           <>
             <Button size="xs" variant="default" disabled={going()} onClick={() => (setGoing(true), void send(props.sessionId, "Go ahead with the plan."))}>
-              <MorphIcon name={going() ? "check" : "play"} size="chip" />
+              <Icon class="size-3" name={going() ? "check" : "play"} />
               {going() ? "Going ahead" : "Implement"}
             </Button>
             <Button size="xs" variant="ghost-muted" onClick={() => void navigator.clipboard.writeText(markdownOf(props.card)).then(() => setCopied(true))}>
-              <MorphIcon name={copied() ? "check" : "copy"} size="chip" />
+              <Icon class="size-3" name={copied() ? "check" : "copy"} />
               {copied() ? "Copied" : "Copy"}
             </Button>
             <Button
@@ -56,7 +55,7 @@ function PlanCard(props: { sessionId: string; card: Extract<Card, { type: "plan"
                 setSaved(true)
               }}
             >
-              <MorphIcon name={saved() ? "check" : "download-simple"} size="chip" />
+              <Icon class="size-3" name={saved() ? "check" : "download-simple"} />
               {saved() ? "Saved" : "Download"}
             </Button>
           </>

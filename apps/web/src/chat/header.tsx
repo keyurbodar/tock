@@ -3,15 +3,13 @@ import { behavior } from "~/lib/behavior"
 import { Icon } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
 import type { OrbStatus } from "~/components/ui/orb"
-import { TextMorph } from "~/lib/motion"
 import { MenuTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { glyphOf } from "../lib/glyph"
-import { Skeleton, scrollBehavior } from "~/lib/motion"
+import { Skeleton } from "~/components/ui/skeleton"
 import { app } from "../state/app"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
-import { MorphIcon } from "~/components/ui/morph-icon"
 import { IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
 import { threadMenu } from "../shell/thread-menu"
@@ -54,12 +52,9 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
         <Show when={glyph()}>{(g) => <TockIcon name={g().icon} color={g().tone} size={16} />}</Show>
       </span>
       <span class="tds-header-title" dir={dirOf(props.title)}>
-        <Skeleton inline id={props.shape} label="Loading channel name" loading={props.loading === true} sample={() => <span>Planning the week</span>}>
-          {/* Switching chats morphs the title from the last one instead of swapping it (Keyur's navigation morphs). */}
-          <span>
-            <TextMorph value={props.title} mode="calm" />
-          </span>
-        </Skeleton>
+        <Show when={props.loading !== true} fallback={<Skeleton shape="pill" class="inline-block h-3.5 w-36 align-middle" />}>
+          <span>{props.title}</span>
+        </Show>
       </span>
     </>
   )
@@ -71,14 +66,14 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
         <div class="tds-header-start">
           <Show when={narrow() || !sidebarOpen()}>
             <IconButton label={narrow() ? "Channels" : "Open sidebar"} side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
-              <Icon name="sidebar-simple" size="bar" />
+              <Icon class="size-4.5" name="sidebar-simple" />
             </IconButton>
           </Show>
           <Show when={session()} fallback={<span class="tds-ttl" data-static="">{title()}</span>}>
             {(s) => (
               <MenuTrigger controller={threadMenu} payload={s()} class="tds-ttl" aria-label={`${props.title}, channel options`}>
                 {title()}
-                <Icon name="caret-down" size="caret" class="tds-ttl-cv" />
+                <Icon name="caret-down" class="size-3.5 tds-ttl-cv" />
               </MenuTrigger>
             )}
           </Show>
@@ -90,10 +85,10 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
             <Finder onClose={() => setFinding(false)} />
           </Show>
           <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
-            <Icon name="magnifying-glass" size="bar" />
+            <Icon class="size-4.5" name="magnifying-glass" />
           </IconButton>
           <IconButton label={shared() === "yes" ? "Link copied" : shared() === "no" ? "Couldn’t copy" : "Share"} side="bottom" onClick={() => void share()}>
-            <MorphIcon name={shared() === "yes" ? "check" : "export"} size="bar" />
+            <Icon class="size-4.5" name={shared() === "yes" ? "check" : "export"} />
           </IconButton>
         </div>
       </header>
@@ -134,7 +129,7 @@ function Finder(props: { onClose: () => void }) {
     setCount(ranges.length)
     setAt(pick)
     unfold(ranges[pick]?.startContainer)
-    ranges[pick]?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: scrollBehavior() })
+    ranges[pick]?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" })
   }
   createEffect(query, (q) => untrack(() => paint(q, 0)))
   const step = (by: number) => paint(query(), at() + by)
@@ -146,7 +141,7 @@ function Finder(props: { onClose: () => void }) {
   return (
     <div class="flex h-control-sm min-w-0 items-center gap-1 rounded-md bg-input pr-0.5 pl-2 shadow-card" role="search">
       <span class="text-muted-foreground-2">
-        <Icon name="magnifying-glass" size="menu" />
+        <Icon class="size-4" name="magnifying-glass" />
       </span>
       <Input
         bare
@@ -162,16 +157,16 @@ function Finder(props: { onClose: () => void }) {
         }}
       />
       <span class={"text-xs whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-destructive" : "text-muted-foreground-2")}>
-        <TextMorph value={!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"} mode="calm" />
+        {!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"}
       </span>
       <IconButton size="icon-xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
-        <Icon name="caret-up" size="chip" />
+        <Icon class="size-3" name="caret-up" />
       </IconButton>
       <IconButton size="icon-xs" tip={false} label="Next match" disabled={count() === 0} onClick={() => step(1)}>
-        <Icon name="caret-down" size="chip" />
+        <Icon class="size-3" name="caret-down" />
       </IconButton>
       <IconButton size="icon-xs" tip={false} label="Close search" onClick={() => props.onClose()}>
-        <Icon name="x" size="chip" />
+        <Icon class="size-3" name="x" />
       </IconButton>
     </div>
   )

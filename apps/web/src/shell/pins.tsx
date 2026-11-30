@@ -138,13 +138,13 @@ export function Pins(props: { show: boolean }) {
         <MenuContent data-edge-fade="y">
           <MenuItem value="unpin">
             <MenuItemIcon>
-              <Icon name="push-pin-slash" size="menu" />
+              <Icon class="size-4" name="push-pin-slash" />
             </MenuItemIcon>
             Unpin
           </MenuItem>
           <MenuItem value="rename">
             <MenuItemIcon>
-              <Icon name="pencil-simple" size="menu" />
+              <Icon class="size-4" name="pencil-simple" />
             </MenuItemIcon>
             Rename…
           </MenuItem>

@@ -40,7 +40,7 @@ export function MoveDialog() {
       <DialogContent initialFocus="input" class="max-w-md">
         <DialogTitle class="sr-only">Move to a folder</DialogTitle>
         <Command filter={false} onAction={(value) => pick(String(value))}>
-          <CommandInput icon={<Icon name="magnifying-glass" size="menu" />} aria-label="Folder name" placeholder={"Move “" + titleOf(moving()) + "” to…"} onInput={(e: InputEvent) => setQuery((e.currentTarget as HTMLInputElement).value)} />
+          <CommandInput icon={<Icon class="size-4" name="magnifying-glass" />} aria-label="Folder name" placeholder={"Move “" + titleOf(moving()) + "” to…"} onInput={(e: InputEvent) => setQuery((e.currentTarget as HTMLInputElement).value)} />
           <CommandList>
             <CommandGroup>
               <CommandGroupLabel>Folders</CommandGroupLabel>
@@ -49,7 +49,7 @@ export function MoveDialog() {
                   {(choice) => (
                     <CommandItem value={choice().key}>
                       <span class="flex-none text-muted-foreground-1">
-                        <Icon name={choice().fresh ? "plus" : "folder-simple"} size="menu" />
+                        <Icon class="size-4" name={choice().fresh ? "plus" : "folder-simple"} />
                       </span>
                       <span class="min-w-0 flex-1 truncate">{choice().fresh ? "New Folder “" + choice().name + "”" : choice().name}</span>
                       <Show when={!choice().fresh}>

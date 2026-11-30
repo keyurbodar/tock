@@ -26,7 +26,7 @@ export function Gate() {
           Access key
         </label>
         <div class="relative flex w-full items-center gap-2 rounded-lg border border-input bg-background px-3 text-base text-foreground shadow-xs/5 ring-ring/24 transition-shadow has-focus-visible:border-ring has-focus-visible:ring-[3px] has-aria-invalid:border-destructive/36 sm:text-sm dark:bg-input/32 [&_input]:h-8.5 [&_input]:min-w-0 [&_input]:flex-1 [&_input]:bg-transparent [&_input]:outline-none [&_input]:placeholder:text-placeholder sm:[&_input]:h-7.5">
-          <Icon name="key" size="menu" class="text-muted-foreground" />
+          <Icon name="key" class="size-4 text-muted-foreground" />
           <Input bare id="gate-key" type="password" name="key" autocomplete="current-password" placeholder="Paste your key" aria-invalid={state() === "wrong" || state() === "empty" ? "true" : undefined} aria-describedby={state() === "wrong" || state() === "empty" ? "gate-error" : undefined} value={key()} onValueChange={(next) => (setKey(next), setState("idle"))} autofocus />
         </div>
         <Show when={state() === "wrong" || state() === "empty"}>

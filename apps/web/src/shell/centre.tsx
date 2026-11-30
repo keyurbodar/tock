@@ -3,7 +3,6 @@ import { Button, Pressable } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { backdropTo, drive, scrub } from "~/lib/motion"
-import { TextMorph } from "~/lib/motion"
 import { Orb } from "~/components/ui/orb"
 import { useNavigate } from "@solidjs/router"
 import { groups, markAllRead, notes, readChat, unreadNotes, type Group, type Note, type Tone } from "../state/notes"
@@ -26,7 +25,7 @@ function Card(props: { note: Note; tone: Tone; index: number; onOpen: () => void
         <b dir="auto">{props.note.title}</b>
         <span dir="auto">{props.note.body}</span>
       </span>
-      <i class="whitespace-nowrap text-muted-foreground text-xs not-italic tabular-nums"><TextMorph value={shortTime(props.note.at, minute())} mode="calm" /></i>
+      <i class="whitespace-nowrap text-muted-foreground text-xs not-italic tabular-nums">{shortTime(props.note.at, minute())}</i>
     </Pressable>
   )
 }
@@ -118,7 +117,7 @@ export function Centre() {
               void Promise.resolve(enablePush()).then(answer, answer)
             }}
           >
-            <TextMorph value={pushed() === "yes" ? "Alerts On" : pushed() === "no" ? "Couldn’t Turn On" : "Turn On Alerts"} mode="calm" />
+            {pushed() === "yes" ? "Alerts On" : pushed() === "no" ? "Couldn’t Turn On" : "Turn On Alerts"}
           </Button>
         </Show>
         <Button
@@ -131,7 +130,7 @@ export function Centre() {
             ackRead(event.currentTarget, "yes", "All notifications read")
           }}
         >
-          <TextMorph value={cleared() ? "All Read" : "Mark All Read"} mode="calm" />
+          {cleared() ? "All Read" : "Mark All Read"}
         </Button>
       </div>
       <div class="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain [scrollbar-width:none]" data-edge-fade="y">

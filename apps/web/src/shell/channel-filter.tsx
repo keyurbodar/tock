@@ -3,7 +3,6 @@ import { buttonClass } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
-import { MorphIcon } from "~/components/ui/morph-icon"
 
 /**
  * The Channels filter, Claude's way: one menu off the filter button, each row naming a setting and showing its value on the
@@ -51,7 +50,7 @@ function Setting<T extends string>(props: { name: string; field: keyof ChannelVi
       <MenuSubTrigger>
         <span class="flex-none text-foreground">{props.name}</span>
         <span class="ms-auto whitespace-nowrap text-muted-foreground">{label(props.list, props.value)}</span>
-        <Icon name="caret-right" size="chip" class="ms-auto text-muted-foreground" />
+        <Icon name="caret-right" class="size-3 ms-auto text-muted-foreground" />
       </MenuSubTrigger>
       <MenuSubContent>
         <For each={props.list}>
@@ -60,7 +59,7 @@ function Setting<T extends string>(props: { name: string; field: keyof ChannelVi
               <span>{text}</span>
               <span class="ms-auto grid w-4 place-items-center text-foreground" aria-hidden="true">
                 <Show when={props.value === value}>
-                  <Icon name="check" size="chip" />
+                  <Icon class="size-3" name="check" />
                 </Show>
               </span>
             </MenuItem>
@@ -88,7 +87,7 @@ export function ChannelFilterButton() {
         data-tip=""
         data-tip-side="bottom"
       >
-        <MorphIcon name="filter" size="bar" />
+        <Icon class="size-4.5" name="funnel-simple" />
         <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-full bg-primary opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
       </MenuTrigger>
       <Menu controller={controller} onAction={(value) => run(String(value))}>

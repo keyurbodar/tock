@@ -125,7 +125,7 @@ function blocks(list: readonly Token[]): JSX.Element[] {
       case "list": {
         const items = (token as Tokens.List).items.map((item) => (
           <li data-task={item.task ? "" : undefined}>
-            {item.task ? <span class="tds-task" data-checked={item.checked ? "" : undefined} role="img" aria-label={item.checked ? "Done" : "To do"}>{item.checked ? <Icon name="check" size="chip" /> : null}</span> : null}
+            {item.task ? <span class="tds-task" data-checked={item.checked ? "" : undefined} role="img" aria-label={item.checked ? "Done" : "To do"}>{item.checked ? <Icon class="size-3" name="check" /> : null}</span> : null}
             {blocks(item.tokens.filter((part) => part.type !== "checkbox"))}
           </li>
         ))

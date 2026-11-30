@@ -1,5 +1,5 @@
+import { Icon } from "~/components/ui/icon"
 import { createSignal, onCleanup, onSettled, Show, untrack } from "solid-js"
-import { MorphIcon } from "~/components/ui/morph-icon"
 import { IconButton } from "~/components/ui/button"
 import { ReplyLine, ReplyStrip } from "~/components/chat/reply"
 import { CiteButton } from "~/components/chat/citation"
@@ -81,7 +81,7 @@ export function QuotePreview(props: { sessionId: string }) {
             partial={quote().partial}
             clear={
               <IconButton size="icon-xs" label="Clear reply" onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => (clear(), focusComposer())}>
-                <MorphIcon name="x" size="chip" />
+                <Icon class="size-3" name="x" />
               </IconButton>
             }
           />

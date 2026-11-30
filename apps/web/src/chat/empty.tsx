@@ -29,7 +29,7 @@ export function Empty(props: { art: keyof typeof ART; small?: boolean; action?: 
         {(action) => (
           <EmptyContent>
             <Button size="sm" variant="secondary" onClick={() => action().run()}>
-              <Icon name="plus" size="chip" />
+              <Icon class="size-3" name="plus" />
               {action().label}
             </Button>
           </EmptyContent>

@@ -3,7 +3,6 @@ import { Pressable } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
 import { createStore } from "solid-js"
 import { Icon } from "~/components/ui/icon"
-import { TextMorph } from "~/lib/motion"
 import { extension, fileUrl, formatSize, isImage, lineCount } from "./attachments"
 import { fileKind } from "./file-kind"
 import { previewKind } from "./preview-kind"
@@ -76,7 +75,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 export function MediaBroken() {
   return (
     <span class="tds-media-broken">
-      <Icon name="image" size="menu" />
+      <Icon class="size-4" name="image" />
       <span>Can’t show this image</span>
     </span>
   )
@@ -98,7 +97,7 @@ function MediaTile(props: { file: SentFile; more: number; onOpen: (el: HTMLEleme
       >
         <video src={`${fileUrl(props.file.id)}#t=0.1`} preload="metadata" muted playsinline onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)} />
         <span class="tds-media-play" aria-hidden="true">
-          <Icon name="play:fill" size="menu" />
+          <Icon class="size-4" name="play:fill" />
         </span>
         <Show when={duration()}>{(seconds) => <span class="tds-media-badge num">{clock(seconds())}</span>}</Show>
       </Show>
@@ -134,14 +133,14 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
       }}
     >
       <span class="tds-doc-glyph" data-thumb={thumb() ? "" : undefined}>
-        <Show when={thumb()} fallback={<Icon name={chip().icon} size="menu" />}>
+        <Show when={thumb()} fallback={<Icon class="size-4" name={chip().icon} />}>
           {(src) => <img src={src()} alt="" draggable={false} />}
         </Show>
       </span>
       <span class="tds-doc-text">
         <b>{props.file.name}</b>
         <span class="tds-doc-meta num">
-          <TextMorph value={line()} mode="calm" />
+          {line()}
         </span>
       </span>
     </a>

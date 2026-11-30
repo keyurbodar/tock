@@ -16,7 +16,7 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
       class="mr-3 mb-1 flex max-w-5/6 min-w-0 items-center gap-1.5 self-end text-left text-xs text-muted-foreground transition-colors duration-(--duration-color) ease-in-out hover:text-foreground disabled:opacity-60"
     >
       <span class="flex-none">
-        <Icon name={props.partial ? "quotes" : "arrow-bend-up-left"} size="chip" />
+        <Icon class="size-3" name={props.partial ? "quotes" : "arrow-bend-up-left"} />
       </span>
       <Show when={props.thumb}>{(src) => <img class="size-icon-base flex-none rounded-sm object-cover" src={src()} alt="" draggable={false} />}</Show>
       <b class="flex-none font-medium text-muted-foreground">{props.gone ? "Message removed" : props.author}</b>
@@ -30,7 +30,7 @@ export function ReplyStrip(props: { verb: string; author: string; excerpt: strin
   return (
     <div ref={props.ref} role="group" aria-label={props.verb + " " + props.author} class="flex h-control-sm min-w-0 items-center gap-2 px-3 text-xs text-muted-foreground">
       <span class="flex-none text-muted-foreground">
-        <Icon name={props.partial ? "quotes" : "arrow-bend-up-left"} size="chip" />
+        <Icon class="size-3" name={props.partial ? "quotes" : "arrow-bend-up-left"} />
       </span>
       <span class="min-w-0 flex-1 truncate">
         {props.verb} <b class="font-medium text-foreground">{props.author}</b> <span class="text-muted-foreground">{props.excerpt}</span>

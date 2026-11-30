@@ -57,7 +57,7 @@ export function Unsupported(props: { name: string; reason?: string }) {
   const ext = () => /\.([^./]+)$/.exec(props.name)?.[1] ?? null
   return (
     <div class="tds-preview-empty" role="status">
-      <span class="tds-lightbox-failed-glyph"><Icon name="file" size="menu" /></span>
+      <span class="tds-lightbox-failed-glyph"><Icon class="size-4" name="file" /></span>
       <b>No preview for this file</b>
       <p>{props.reason ? props.reason + " Save it to open in another app." : ext() ? "Save it to open in an app that supports " + ext() + " files." : "Save it to open in an app that supports this format."}</p>
     </div>
@@ -171,7 +171,7 @@ function Archive(props: { blob: Blob; name: string; onFail: (message: string) =>
               <For each={list()} keyed={false}>
                 {(entry) => (
                   <tr data-directory={entry().directory ? "" : undefined}>
-                    <td><Icon name={entry().directory ? "folder-simple" : "file"} size="chip" /> {entry().path}</td>
+                    <td><Icon class="size-3" name={entry().directory ? "folder-simple" : "file"} /> {entry().path}</td>
                     <td class="num">{entry().directory ? "" : formatSize(entry().size)}</td>
                   </tr>
                 )}
@@ -258,7 +258,7 @@ function Audio(props: { url: string; name: string; onFail: (message: string) => 
   return (
     <div class="tds-preview-audio">
       <IconButton size="icon-sm" variant="secondary" label={playing() ? "Pause" : "Play"} onClick={() => (audio.paused ? void audio.play() : audio.pause())}>
-        <Icon name={playing() ? "pause" : "play"} size="menu" />
+        <Icon class="size-4" name={playing() ? "pause" : "play"} />
       </IconButton>
       <Slider label="Seek" min={0} max={duration() || 0} step={0.1} value={elapsed()} onValueChange={(at) => (audio.currentTime = at)} />
       <span class="num">{clock(elapsed()) + " / " + clock(duration())}</span>

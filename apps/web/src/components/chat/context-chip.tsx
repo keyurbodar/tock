@@ -66,7 +66,7 @@ export const contextChipLabelClass =
 export const contextChipActionClass =
   "ml-[0.17em] inline-flex size-[1em] shrink-0 cursor-pointer items-center justify-center rounded-sm text-current transition-colors hover:bg-(--context-chip-accent,var(--color-foreground))/17 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none [&_svg]:size-[0.85em]"
 
-const svgIcon = (name: string, cls: string) => ["http://www.w3.org/2000/svg svg", { class: `tds-icon ${cls}`, "aria-hidden": "true" }, ["http://www.w3.org/2000/svg use", { href: `#i-${name}` }]] as const
+const svgIcon = (name: string, cls: string) => ["http://www.w3.org/2000/svg svg", { class: `pointer-events-none block shrink-0 overflow-visible fill-current ${cls}`, "aria-hidden": "true" }, ["http://www.w3.org/2000/svg use", { href: `#i-${name}` }]] as const
 
 /**
  * t3code's AssistantCitationChip in the composer as an editor DOM spec: the quote mark and the label as its source link,
