@@ -1,3 +1,4 @@
+import { limits } from "~/lib/limits"
 // oxlint-disable tock/no-values -- the host hands the sandboxed visual frame its theme, timings and sizes as plain values
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
@@ -213,7 +214,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
     const data = event.data as { vx?: number; type?: string; h?: number; text?: string; url?: string; message?: string; state?: unknown; label?: string | null } | null
     if (!data || data.vx !== 1) return
     if (data.type === "size" && typeof data.h === "number") setHeight(Math.min(data.h, tokens.size["visual-max"]))
-    if (data.type === "send" && data.text?.trim()) props.onSend(data.text.trim().slice(0, tokens.limit["visual-send"]))
+    if (data.type === "send" && data.text?.trim()) props.onSend(data.text.trim().slice(0, limits["visual-send"]))
     if (data.type === "open" && data.url?.startsWith("https://")) open(data.url, "_blank", "noopener,noreferrer")
     if (data.type === "expand") props.onExpand?.()
     // What the frame shows, mirrored on the frame element so the journeys (and devtools) can read an opaque frame.

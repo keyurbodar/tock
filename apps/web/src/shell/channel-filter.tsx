@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js"
 import { buttonClass } from "~/components/ui/button"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { MorphIcon } from "~/components/ui/morph-icon"

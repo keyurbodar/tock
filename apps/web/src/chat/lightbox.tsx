@@ -1,9 +1,9 @@
+import { limits } from "~/lib/limits"
 import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { TextMorph } from "~/lib/motion"
 import { Icon } from "~/components/ui/icon"
-import { tokens } from "@tock/tokens"
 import { afterOpen, bounceEdge, fadeOutPicture, flipFrom, growFromCard, prefersReducedMotion, shrinkToCard, slidePictures, veilIn, veilOut } from "~/lib/motion"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { buttonClass, Pressable } from "~/components/ui/button"
 import { Dialog, DialogContent } from "~/components/ui/dialog"
 import { render } from "@solidjs/web"
@@ -17,7 +17,7 @@ import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox
 /** A picture on the stage: zooms on click, drags when zoomed (the stage carries data-dragging while it drags). */
 const PICTURE = "cursor-zoom-in touch-none transition-transform duration-200 ease-out group-data-zoomed/lightbox:cursor-grab group-data-dragging/stage:cursor-grabbing group-data-dragging/stage:transition-none motion-reduce:transition-none"
 
-const limit = tokens.limit
+const limit = limits
 const LB = behavior.lightbox
 const px = (value: number) => value + "px"
 const clamp = (value: number, max: number) => Math.min(max, Math.max(-max, value))

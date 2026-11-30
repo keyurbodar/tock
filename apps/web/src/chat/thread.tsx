@@ -1,9 +1,9 @@
+import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { IconButton } from "~/components/ui/button"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { morphInto } from "~/lib/motion"
-import { tokens } from "@tock/tokens"
 import { createAttachments, isReadable } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
 import { QueuedRuns } from "~/components/chat/queued-runs"
@@ -53,7 +53,7 @@ export function Thread() {
         const live = list.filter((other) => app.threads[other] || other === id)
         if (live.includes(id)) return live
         const next = [...live, id]
-        while (next.length > tokens.limit["threads-mounted"]) {
+        while (next.length > limits["threads-mounted"]) {
           const drop = [...next].sort((a, b) => recent.indexOf(b) - recent.indexOf(a))[0]!
           next.splice(next.indexOf(drop), 1)
         }
@@ -150,7 +150,7 @@ export function Thread() {
             <i><Icon name="file-text" size="menu" /></i>
           </span>
           <b>{unreadable() ? "Tock can’t read some of these" : "Drop files here"}</b>
-          <span>{unreadable() ? "Try a PDF, image, text or code file" : `Images, PDFs, docs, code, audio and video, up to ${tokens.limit["file-mb"]} MB each`}</span>
+          <span>{unreadable() ? "Try a PDF, image, text or code file" : `Images, PDFs, docs, code, audio and video, up to ${limits["file-mb"]} MB each`}</span>
         </div>
       </Show>
     </main>

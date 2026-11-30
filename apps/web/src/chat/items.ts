@@ -1,3 +1,4 @@
+import { limits } from "~/lib/limits"
 import type {
   AssistantMessage,
   EntryRecord,
@@ -9,7 +10,6 @@ import type {
   ToolSlot,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
-import { tokens } from "@tock/tokens"
 
 export type Item =
   /** ref: the message's durable address, "<entry id>:<message index>" (user) or "<entry id>:<message index>:<block index>" (agent text). Reactions and replies point at it; key stays the render key. Queued bubbles have none yet. */
@@ -122,7 +122,7 @@ const MINUTE = 60_000
  * reads "Yesterday 3:06 AM" or "Wed, Nov 26 9:12 PM".
  */
 export function timeDivider(previous: number | null, at: number, now: number): { text: string; tone?: "passed" } | undefined {
-  if (previous !== null && day(previous) === day(at) && at - previous < tokens.limit["divider-passed-min"] * MINUTE) return undefined
+  if (previous !== null && day(previous) === day(at) && at - previous < limits["divider-passed-min"] * MINUTE) return undefined
   const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
   return { text: day(at) === day(now) ? time : dayLabel(at, now) + " " + time }
 }

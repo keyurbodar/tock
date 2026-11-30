@@ -2,7 +2,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxProvider, type MutableModels } from "@earendil-works/pi-ai";
 import { CHANNEL_ICONS, CHANNEL_TONES } from "@tock/protocol";
-import tokens from "@tock/tokens/tokens.json";
+import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/core/namer";
 import type { TockDO } from "../src/do.js";
 import type { Env } from "../src/types.js";
 
@@ -78,8 +78,8 @@ describe("thread metadata", () => {
     expect(CHANNEL_TONES).toContain(meta.tone);
     expect(meta.icon).toBe("airplane-tilt");
     expect(meta.titleSource).toBe("auto");
-    expect(meta.title.split(" ").length).toBeLessThanOrEqual(tokens.limit["channel-title-words"]);
-    expect(meta.title.length).toBeLessThanOrEqual(tokens.limit["channel-title-chars"]);
+    expect(meta.title.split(" ").length).toBeLessThanOrEqual(TITLE_WORDS);
+    expect(meta.title.length).toBeLessThanOrEqual(TITLE_CHARS);
     const renamed = await request("thread.update", { threadId, title: "Lisbon" });
     expect((renamed.data as { meta: { title: string; titleSource: string } }).meta).toMatchObject({ title: "Lisbon", titleSource: "user", icon: "airplane-tilt" });
     await request("chat.send", { sessionId: threadId, text: "and a hotel too" });

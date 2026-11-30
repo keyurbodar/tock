@@ -1,5 +1,5 @@
 import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { announce } from "../shell/announce"
 import { Icon } from "~/components/ui/icon"
 import { Button, IconButton } from "~/components/ui/button"

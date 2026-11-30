@@ -1,3 +1,4 @@
+import { limits } from "~/lib/limits"
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { tokens } from "@tock/tokens"
 
@@ -11,11 +12,11 @@ function remember(key: string, progress: Progress) {
   remembered.delete(key)
   remembered.set(key, progress)
   for (const oldest of remembered.keys()) {
-    if (remembered.size <= tokens.limit["stream-kept"]) break
+    if (remembered.size <= limits["stream-kept"]) break
     remembered.delete(oldest)
   }
 }
-const keyOf = (text: string) => text.slice(0, tokens.limit["stream-key"])
+const keyOf = (text: string) => text.slice(0, limits["stream-key"])
 
 /**
  * Streamed text, revealed in word groups. Only revealed words are laid out (live.tsx appends each group as one span that
@@ -68,7 +69,7 @@ export function createReveal(text: () => string, live: () => boolean) {
       frame = requestAnimationFrame(tick)
       return
     }
-    if (backlog > tokens.limit["stream-burst"]) pos = target - tokens.limit["stream-tail"]
+    if (backlog > limits["stream-burst"]) pos = target - limits["stream-tail"]
     const want = Math.min(S["max-words-per-second"], Math.max(S["words-per-second"], (backlog * 1000) / (live() ? S.drain : S["drain-end"])))
     velocity += (want - velocity) * S.lerp
     pos = Math.min(target, pos + velocity * dt)

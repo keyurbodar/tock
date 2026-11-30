@@ -1,6 +1,6 @@
 import { canOfferPush, enablePush } from "../lib/push"
 import { Button, Pressable } from "~/components/ui/button"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { backdropTo, drive, scrub } from "~/lib/motion"
 import { TextMorph } from "~/lib/motion"

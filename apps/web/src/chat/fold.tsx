@@ -1,6 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { Pressable } from "~/components/ui/button"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import type { JSX } from "@solidjs/web"
 
 type Fold = { long: boolean; open: boolean }

@@ -1,8 +1,8 @@
+import { limits } from "~/lib/limits"
 import { Extension } from "@tiptap/core"
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model"
 import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
-import { tokens } from "@tock/tokens"
 import { codeRanges } from "./code"
 
 const key = new PluginKey<DecorationSet>("tds-code-highlight")
@@ -18,7 +18,7 @@ export const CodeHighlight = Extension.create({
       doc.descendants((node, pos) => {
         if (node.type.name !== "codeBlock") return true
         const text = node.textContent
-        if (text.length > tokens.limit["code-highlight"]) return false
+        if (text.length > limits["code-highlight"]) return false
         const signature = `${node.attrs.language ?? ""}\u0000${text}`
         live.add(signature)
         let ranges = cache.get(signature)

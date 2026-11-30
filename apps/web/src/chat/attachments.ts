@@ -1,8 +1,8 @@
+import { limits } from "~/lib/limits"
 import { createStore, untrack } from "solid-js"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { previewKind } from "./preview-kind"
 import type { FileMeta } from "@tock/protocol"
-import { tokens } from "@tock/tokens"
 
 export type AttachmentStatus = "converting" | "uploading" | "reading" | "done" | "failed"
 
@@ -87,17 +87,17 @@ const isHeic = (file: File) => HEIC.test(file.name) || /^image\/hei[cf]/.test(fi
 async function prepare(file: File): Promise<File> {
   if (isHeic(file)) {
     const { heicTo } = await import("heic-to")
-    const jpeg = await heicTo({ blob: file, type: "image/jpeg", quality: tokens.limit["image-quality"] })
+    const jpeg = await heicTo({ blob: file, type: "image/jpeg", quality: limits["image-quality"] })
     return new File([jpeg], file.name.replace(HEIC, ".jpg"), { type: "image/jpeg" })
   }
-  if (!/^image\/(png|jpe?g|webp|heic|heif)$/.test(file.type) || file.size <= tokens.limit["compress-kb"] * 1024) return file
+  if (!/^image\/(png|jpe?g|webp|heic|heif)$/.test(file.type) || file.size <= limits["compress-kb"] * 1024) return file
   try {
     const bitmap = await createImageBitmap(file)
-    const scale = Math.min(1, tokens.limit["image-edge"] / Math.max(bitmap.width, bitmap.height))
+    const scale = Math.min(1, limits["image-edge"] / Math.max(bitmap.width, bitmap.height))
     const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale))
     canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     bitmap.close()
-    const blob = await canvas.convertToBlob({ type: "image/webp", quality: tokens.limit["image-quality"] })
+    const blob = await canvas.convertToBlob({ type: "image/webp", quality: limits["image-quality"] })
     if (blob.size >= file.size) return file
     return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" })
   } catch {
@@ -182,8 +182,8 @@ export function createAttachments() {
         rejected.push({ title: /\.[a-z0-9]{1,8}$/i.test(name) ? `Tock can’t read .${extension(name).toLowerCase()} files` : `Tock can’t tell what ${name} is`, hint: "Try a PDF, image, text or code file" })
         continue
       }
-      if (file.size > tokens.limit["file-mb"] * MB) {
-        rejected.push({ title: `${name} is ${formatSize(file.size)}`, hint: `Files can be up to ${tokens.limit["file-mb"]} MB. ${file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(name) ? "Try a shorter clip or a link." : "Try a smaller file or a link."}` })
+      if (file.size > limits["file-mb"] * MB) {
+        rejected.push({ title: `${name} is ${formatSize(file.size)}`, hint: `Files can be up to ${limits["file-mb"]} MB. ${file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(name) ? "Try a shorter clip or a link." : "Try a smaller file or a link."}` })
         continue
       }
       const key = crypto.randomUUID()

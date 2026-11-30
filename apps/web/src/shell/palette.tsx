@@ -1,3 +1,4 @@
+import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { formatForDisplay, createHotkey } from "@tanstack/solid-hotkeys"
 import { createEffect, createSignal, For, Show, untrack } from "solid-js"
@@ -8,7 +9,6 @@ import { Command, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, Co
 import { Icon, type IconName } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
 import { Orb } from "~/components/ui/orb"
-import { tokens } from "@tock/tokens"
 import { app, newThreadId, plainText, titleOf } from "../state/app"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
@@ -44,10 +44,10 @@ export function Palette() {
     if (!untrack(open)) dismissLayers()
     setOpen((current) => !current)
   })
-  const [shown, setShown] = createSignal<number>(tokens.limit["palette-first"])
+  const [shown, setShown] = createSignal<number>(limits["palette-first"])
   const more = () => {
     const total = app.sessions.length
-    setShown((n) => Math.min(Math.max(total, n), n + tokens.limit["palette-batch"]))
+    setShown((n) => Math.min(Math.max(total, n), n + limits["palette-batch"]))
     if (untrack(shown) < app.sessions.length) idle(more)
   }
   idle(more)

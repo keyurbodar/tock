@@ -1,5 +1,5 @@
+import { limits } from "~/lib/limits"
 import { createSignal } from "solid-js"
-import { tokens } from "@tock/tokens"
 
 /** A message (or a selection inside one) the next send replies to. ref is the message's durable address from chat/items.ts. */
 export interface Quote {
@@ -22,7 +22,7 @@ export const setQuote = (sessionId: string, quote: Quote | undefined) => setQuot
 /** One line of the quoted words, cut at limit.quote-chars with one ellipsis. */
 export const excerpt = (text: string) => {
   const line = text.replace(/\s+/g, " ").trim()
-  const max = tokens.limit["quote-chars"]
+  const max = limits["quote-chars"]
   return line.length > max ? `${line.slice(0, max).trimEnd()}…` : line
 }
 

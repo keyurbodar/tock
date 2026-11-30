@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { CHANNEL_ICONS, CHANNEL_TONES } from "@tock/protocol";
-import tokens from "@tock/tokens/tokens.json";
+import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/core/namer";
 import { clampTitle, classify, nameChannel, parseNaming } from "../src/core/namer.js";
 import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/core/models.js";
 
-const WORDS = tokens.limit["channel-title-words"];
-const CHARS = tokens.limit["channel-title-chars"];
+const WORDS = TITLE_WORDS;
+const CHARS = TITLE_CHARS;
 
 describe("channel namer", () => {
   it("clamps titles to the word and character limits at a word boundary", () => {

@@ -1,5 +1,4 @@
 import { CHANNEL_ICONS, CHANNEL_TONES, isChannelIcon, isChannelTone, type ChannelIcon, type ChannelTone } from "@tock/protocol";
-import tokens from "@tock/tokens/tokens.json";
 import { plainMarkdown } from "./plain.js";
 
 export interface ChannelName {
@@ -8,8 +7,10 @@ export interface ChannelName {
   readonly tone: ChannelTone;
 }
 
-const WORDS = tokens.limit["channel-title-words"];
-const CHARS = tokens.limit["channel-title-chars"];
+export const WORDS = 5;
+export const CHARS = 28;
+const NAMER_INPUT_CHARS = 1200;
+const NAMER_TIMEOUT_MS = 8000;
 
 /** Each icon's home tone, so a glyph reads the same colour wherever the classifier or the model picks it. */
 const TONE_OF: Partial<Record<ChannelIcon, ChannelTone>> = {
@@ -123,7 +124,7 @@ export const NAMER_SYSTEM = [
 export async function nameChannel(
   message: string,
   complete: ((system: string, prompt: string, signal: AbortSignal) => Promise<string>) | null,
-  timeoutMs: number = tokens.limit["namer-timeout"],
+  timeoutMs: number = NAMER_TIMEOUT_MS,
 ): Promise<ChannelName & { source: "model" | "fallback" }> {
   const fallback = { ...classify(message), source: "fallback" as const };
   if (!complete) return fallback;
@@ -131,7 +132,7 @@ export async function nameChannel(
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   try {
     const raw = await Promise.race([
-      complete(NAMER_SYSTEM, message.slice(0, tokens.limit["namer-input-chars"]), abort.signal),
+      complete(NAMER_SYSTEM, message.slice(0, NAMER_INPUT_CHARS), abort.signal),
       new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new Error("namer_timeout")))),
     ]);
     const parsed = parseNaming(raw);

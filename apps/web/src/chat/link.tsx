@@ -1,9 +1,9 @@
+import { limits } from "~/lib/limits"
 import { createSignal, Show, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { animate, dur } from "~/lib/motion"
-import { tokens } from "@tock/tokens"
 import { MentionChip, viewOf } from "./mention"
 import { DoneItem } from "./done-item"
 
@@ -89,12 +89,12 @@ const lead = (text: string) => LEAD.exec(text)?.[0].length ?? (Array.from(text.s
 
 /** Long words break anywhere, short ones (a PR number) stay whole, as T3Code's breakableExternalLinkText. */
 const breakable = (text: string) =>
-  Array.from(text.matchAll(/\s+|\S+/g), ({ 0: word }) => (word.length <= tokens.limit["link-word"] ? word : <span class="[overflow-wrap:anywhere]">{word}</span>))
+  Array.from(text.matchAll(/\s+|\S+/g), ({ 0: word }) => (word.length <= limits["link-word"] ? word : <span class="[overflow-wrap:anywhere]">{word}</span>))
 
 /** A bare URL reads as host and path, cut at the TDS length with one ellipsis. */
 export function shortUrl(href: string) {
   const bare = href.replace(LEAD, "").replace(/^www\./, "").replace(/\/$/, "")
-  return bare.length > tokens.limit["link-chars"] ? `${bare.slice(0, tokens.limit["link-chars"]).replace(/[./-]+$/, "")}…` : bare
+  return bare.length > limits["link-chars"] ? `${bare.slice(0, limits["link-chars"]).replace(/[./-]+$/, "")}…` : bare
 }
 
 const bare = (text: string) => text.trim().toLowerCase().replace(LEAD, "").replace(/^www\./, "").replace(/\/$/, "")

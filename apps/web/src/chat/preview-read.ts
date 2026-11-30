@@ -1,4 +1,4 @@
-import { tokens } from "@tock/tokens"
+import { limits } from "~/lib/limits"
 
 /** Reading a file for its preview (text, tables, archives), split from preview-kind so the type check stays in the first load and this only arrives with the lightbox. */
 
@@ -6,7 +6,7 @@ const ENCODINGS = ["utf-8", "gb18030"] as const
 
 /** Text up to the preview cap, refusing binary and undecodable bytes, as t3code's decodeFilePreviewText. */
 export function decodeText(bytes: Uint8Array): { text: string; truncated: boolean } {
-  const cap = tokens.limit["preview-text-bytes"]
+  const cap = limits["preview-text-bytes"]
   const bounded = bytes.subarray(0, cap)
   if (bounded.some((byte) => byte === 0)) throw new Error("This file contains binary data and cannot be shown as text.")
   const truncated = bytes.length > bounded.length
@@ -55,7 +55,7 @@ function csvDelimiter(text: string): "," | ";" {
 
 /** RFC 4180 rows with quoted fields, bounded in rows, columns and cell length (t3code parseDelimitedPreview). */
 export function parseDelimited(text: string, delimiter: "," | "\t") {
-  const { "table-rows": maxRows, "table-columns": maxColumns, "table-cell": maxCell } = tokens.limit
+  const { "table-rows": maxRows, "table-columns": maxColumns, "table-cell": maxCell } = limits
   const split = delimiter === "," ? csvDelimiter(text) : delimiter
   const rows: string[][] = []
   let row: string[] = []
@@ -123,7 +123,7 @@ function zipEntries(bytes: Uint8Array): ArchiveEntry[] {
     }
   if (end < 0) throw new Error("This archive is damaged or not a zip file.")
   const count = view.getUint16(end + 10, true)
-  if (count > tokens.limit["archive-entries"]) throw tooMany()
+  if (count > limits["archive-entries"]) throw tooMany()
   let at = view.getUint32(end + 16, true)
   const names = new TextDecoder()
   const entries: ArchiveEntry[] = []
@@ -151,14 +151,14 @@ function tarEntries(bytes: Uint8Array): ArchiveEntry[] {
     const size = parseInt(field(at + 124, 12).trim() || "0", 8)
     const type = String.fromCharCode(bytes[at + 156]!)
     if (type !== "x" && type !== "g" && type !== "L") entries.push({ path: prefix ? prefix + "/" + name : name, size, directory: type === "5" || name.endsWith("/") })
-    if (entries.length > tokens.limit["archive-entries"]) throw tooMany()
+    if (entries.length > limits["archive-entries"]) throw tooMany()
     at += 512 + Math.ceil(size / 512) * 512
   }
   return entries
 }
 
 async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
-  const cap = bytes.length * tokens.limit["archive-ratio"]
+  const cap = bytes.length * limits["archive-ratio"]
   const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip")).getReader()
   const chunks: Uint8Array[] = []
   let length = 0

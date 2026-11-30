@@ -1,5 +1,5 @@
 import { keysFor } from "./hotkeys"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { createSignal, Show } from "solid-js"
 import { afterLayout, fadeAway, glideFrom, stopMotion } from "~/lib/motion"
 import { MorphIcon } from "~/components/ui/morph-icon"

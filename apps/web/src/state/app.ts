@@ -1,5 +1,6 @@
+import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
 import type { AssistantMessage, ConversationView, EntryRecord, LiveState, QueuedSend, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
@@ -9,7 +10,6 @@ import { settleQueue, type Pending } from "./queue"
 import { mergeSessions } from "./sessions"
 import { finishedElsewhere } from "../shell/finished"
 import { announce } from "../shell/announce"
-import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, parseQuote } from "../chat/quote"
 import { Lexer, type Token, type Tokens } from "marked"
 import { fileParts, splitMentions } from "@tock/protocol"
@@ -91,7 +91,7 @@ function touch(sessionId: string) {
   const open = openChat()
   const dropped = recent.filter((id, index) => {
     const state = app.threads[id]
-    return index >= tokens.limit["threads-kept"] && id !== open && !isWorking(state) && !state?.error
+    return index >= limits["threads-kept"] && id !== open && !isWorking(state) && !state?.error
   })
   if (dropped.length === 0) return
   for (const id of dropped) recent.splice(recent.indexOf(id), 1)
@@ -275,7 +275,7 @@ let prefetched = false
 function prefetchRecent() {
   if (prefetched) return
   prefetched = true
-  const ids = app.sessions.filter((session) => !session.meta.archived && !app.threads[session.id]).slice(0, tokens.limit["prefetch-chats"]).map((session) => session.id)
+  const ids = app.sessions.filter((session) => !session.meta.archived && !app.threads[session.id]).slice(0, limits["prefetch-chats"]).map((session) => session.id)
   const next = () => {
     const id = ids.shift()
     if (!id) return
@@ -529,7 +529,7 @@ export const pinnedSessions = () =>
 /** Pins hold up to limit.pins chats in a wrapping grid; pinning past it drops the oldest back into the list. */
 export function pinThread(threadId: string) {
   const pins = pinnedSessions()
-  const oldest = pins.length >= tokens.limit.pins ? pins[pins.length - 1] : undefined
+  const oldest = pins.length >= limits.pins ? pins[pins.length - 1] : undefined
   if (oldest) void updateThread(oldest.id, { pinned: false })
   return updateThread(threadId, { pinned: true })
 }

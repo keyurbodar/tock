@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 
 const query = matchMedia(`(width < ${behavior.narrowPx / 16}em)`)
 const [narrow, setNarrow] = createSignal(query.matches)

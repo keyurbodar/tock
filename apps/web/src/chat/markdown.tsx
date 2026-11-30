@@ -1,3 +1,4 @@
+import { limits } from "~/lib/limits"
 import { parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
 import { CitationEmbed } from "~/components/chat/citation"
 import { openCitation } from "./citation"
@@ -6,7 +7,6 @@ import { createEffect, createMemo, For, getOwner, Match, onCleanup, onSettled, S
 import type { JSX } from "@solidjs/web"
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from "marked"
 import { parseMentions, type MentionKind } from "@tock/protocol"
-import { tokens } from "@tock/tokens"
 import { Icon } from "~/components/ui/icon"
 import { fit } from "~/lib/motion"
 import { Mention, skillList, skillsLoaded } from "./mention"
@@ -318,7 +318,7 @@ function lexBlocks(text: string, open: boolean): Token[] {
     at = end
   }
   if (start < text.length) parts.push(text.slice(start))
-  if (lexed.size > tokens.limit["lex-cache"]) lexed.clear()
+  if (lexed.size > limits["lex-cache"]) lexed.clear()
   return parts.flatMap((part, index) => {
     const cached = lexed.get(part)
     if (cached) return cached

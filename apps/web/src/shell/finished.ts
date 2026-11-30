@@ -1,5 +1,5 @@
 import { toast } from "~/components/ui/toast"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 
 /** A chat you are not looking at finishes: a toast says so; the chat turns unread on the server's read cursor. */
 export function finishedElsewhere(chat: string, title: string, body: string) {

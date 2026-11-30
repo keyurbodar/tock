@@ -1,3 +1,4 @@
+import { limits } from "~/lib/limits"
 import { keysFor } from "../shell/hotkeys"
 import { FilePicker, SuggestList, SuggestOption } from "~/components/ui/suggest"
 import { Button, Pressable } from "~/components/ui/button"
@@ -14,7 +15,7 @@ import { findAssistantCitationSourceAnchor, type AssistantCitationSourceAnchor }
 import { formatAssistantCitationHref, parseAssistantCitationHref, withAssistantCitationComment } from "@tock/client/shared/assistantCitations"
 import { resolveAssistantCitationCommentDismissal } from "@tock/client/chat/assistantCitationCommentDismissal"
 import { observeAssistantCitationCommentSource, openCitation } from "./citation"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { TextMorph, blurAway, riseIn, shake } from "~/lib/motion"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
@@ -23,7 +24,6 @@ import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSub, MenuSubContent, Men
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { MorphIcon } from "~/components/ui/morph-icon"
-import { tokens } from "@tock/tokens"
 import { ack, prefersReducedMotion, drive, recede, scrub, growFrom, watchLayout } from "~/lib/motion"
 import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } from "./mention"
 import type { MentionKind } from "@tock/protocol"
@@ -439,7 +439,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const blank = () => empty() && props.attachments.items().length === 0
   const pending = () => props.attachments.items().filter((item) => item.status === "converting" || item.status === "uploading" || item.status === "reading")
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
-  const tooLong = () => length() > tokens.limit["prompt-chars"]
+  const tooLong = () => length() > limits["prompt-chars"]
   const [height, setHeight] = createSignal<number>(C.height)
   let editor: Editor | undefined
   let kit: Kit | undefined
@@ -616,7 +616,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       const view = viewOf(kind, value)
       return { key: `${kind}:${value}`, group: GROUP_NAMES[kind], label: kind === "skill" ? `/${view.label}` : view.label, meta, view, run: () => insertMention({ kind, value, label: view.label }) }
     }
-    const limit = tokens.limit["mention-results"]
+    const limit = limits["mention-results"]
     if (current.char === "/") {
       const skills = skillList().filter((skill) => hit(skill.name)).slice(0, limit).map((skill) => item("skill", skill.name, "skill"))
       const runs = current.lineStart
@@ -679,7 +679,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   const longPaste = (value: string) => {
     const lines = value.split("\n").length
-    if (lines <= tokens.limit["paste-lines"]) return false
+    if (lines <= limits["paste-lines"]) return false
     add([new File([value], "Pasted text.txt", { type: "text/plain" })])
     noteComposer(`${lines} pasted lines became a file, so your message stays readable`, "mono")
     return true
@@ -1062,7 +1062,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <Show when={tooLong()}>
         <p class="tds-composer-alert mb-2 text-xs text-destructive-foreground" role="alert">
-          <TextMorph value={(length() - tokens.limit["prompt-chars"]).toLocaleString()} mode="swap" /> characters over the limit. Attach long text as a file instead.
+          <TextMorph value={(length() - limits["prompt-chars"]).toLocaleString()} mode="swap" /> characters over the limit. Attach long text as a file instead.
         </p>
       </Show>
       <Show when={note()}>

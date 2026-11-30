@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { MenuItem, MenuItemIcon } from "~/components/ui/menu"
 import { MorphIcon } from "~/components/ui/morph-icon"
 import { TextMorph } from "~/lib/motion"

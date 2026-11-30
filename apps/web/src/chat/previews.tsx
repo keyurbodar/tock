@@ -1,10 +1,10 @@
+import { limits } from "~/lib/limits"
 // oxlint-disable tock/no-values -- builds sandboxed preview frame documents (HTML and font specimens) as strings
 import { createSignal, For, onCleanup, Show, untrack, type Accessor } from "solid-js"
 import { Slider } from "~/components/ui/slider"
 import { IconButton } from "~/components/ui/button"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import type { JSX } from "@solidjs/web"
-import { tokens } from "@tock/tokens"
 import { Icon } from "~/components/ui/icon"
 import { lang } from "sugar-high/lang"
 import { formatSize } from "./attachments"
@@ -126,10 +126,10 @@ function Table(props: { text: string; delimiter: "," | "\t"; name: string }) {
 function Font(props: { blob: Blob; name: string; onFail: (message: string) => void }) {
   const [doc, setDoc] = createSignal<string>()
   const { blob, onFail } = untrack(() => ({ blob: props.blob, onFail: props.onFail }))
-  const timer = setTimeout(() => onFail("The font took too long to load."), tokens.limit["font-timeout"])
+  const timer = setTimeout(() => onFail("The font took too long to load."), limits["font-timeout"])
   onCleanup(() => clearTimeout(timer))
   void (async () => {
-    if (blob.size > tokens.limit["font-bytes"]) throw new Error("Font previews are limited to 10 MB.")
+    if (blob.size > limits["font-bytes"]) throw new Error("Font previews are limited to 10 MB.")
     await new FontFace("tds-file-preview", await blob.arrayBuffer()).load()
     const data = await new Promise<string>((done, fail) => {
       const reader = new FileReader()
@@ -291,7 +291,7 @@ function Pdf(props: { url: string; name: string; onFail: (message: string) => vo
   void openPdf(url)
     .then(async (pdf) => {
       onPages(pdf.numPages)
-      for (let n = 1; n <= Math.min(pdf.numPages, tokens.limit["pdf-pages"]) && doc.isConnected !== false; n++) {
+      for (let n = 1; n <= Math.min(pdf.numPages, limits["pdf-pages"]) && doc.isConnected !== false; n++) {
         const page = await renderPage(pdf, n, behavior.lightboxDocPx)
         page.className = "tds-lightbox-page"
         page.dataset.page = String(n)

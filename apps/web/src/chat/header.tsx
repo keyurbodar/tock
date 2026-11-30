@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { Icon } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
 import type { OrbStatus } from "~/components/ui/orb"

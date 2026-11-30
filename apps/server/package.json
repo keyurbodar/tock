@@ -18,7 +18,6 @@
     "@modelcontextprotocol/client": "2.4.0",
     "agents": "^0.34.0",
     "@tock/protocol": "workspace:*",
-    "@tock/tokens": "workspace:*",
     "@tock/client": "workspace:*"
   },
   "devDependencies": {

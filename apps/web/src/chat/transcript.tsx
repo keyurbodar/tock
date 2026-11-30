@@ -1,5 +1,6 @@
+import { limits } from "~/lib/limits"
 import { createFold } from "./fold"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
 import { afterLayout, scrollBehavior, Skeleton } from "~/lib/motion"
 import { tokens } from "@tock/tokens"
@@ -87,10 +88,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       return
     }
     ours = -1
-    if (scroller.scrollTop < tokens.limit["transcript-edge"] && untrack(depth) < untrack(items).length) {
+    if (scroller.scrollTop < limits["transcript-edge"] && untrack(depth) < untrack(items).length) {
       const pinnedTop = scroller.scrollTop < 1
       const fromEnd = pinnedTop ? scroller.scrollHeight : 0
-      setDepth((now) => now + tokens.limit["transcript-step"])
+      setDepth((now) => now + limits["transcript-step"])
       if (pinnedTop) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight - fromEnd))
     }
     const next = { top: scroller.scrollTop, height: scroller.scrollHeight }
@@ -312,7 +313,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       ...tail.map((item) => ({ key: item.key, item })),
     ]
   })
-  const [depth, setDepth] = createSignal<number>(tokens.limit["transcript-window"])
+  const [depth, setDepth] = createSignal<number>(limits["transcript-window"])
   /** Long chats mount their newest items first and the rest as you scroll up (overflow-anchor keeps your place), so opening a 500-message chat costs what opening a short one does. */
   const shown = createMemo(() => {
     const all = merged()
@@ -320,7 +321,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   })
   createEffect(
     () => props.sessionId,
-    () => void setDepth(tokens.limit["transcript-window"]),
+    () => void setDepth(limits["transcript-window"]),
   )
   /** The rest of a long chat mounts above the fold in idle slices right after it opens, so scrolling back later never waits on a mount. */
   let idle = 0
@@ -328,7 +329,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     cancelIdle(idle)
     if (untrack(depth) >= untrack(items).length) return
     idle = whenIdle(() => {
-      setDepth((now) => now + tokens.limit["transcript-step"])
+      setDepth((now) => now + limits["transcript-step"])
       fill()
     })
   }

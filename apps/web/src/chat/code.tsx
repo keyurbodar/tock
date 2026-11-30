@@ -1,5 +1,5 @@
 import { createMemo, createSignal, onCleanup } from "solid-js"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { highlight, type TokenType } from "sugar-high"
 import { lang } from "sugar-high/lang"
 import { Icon } from "~/components/ui/icon"

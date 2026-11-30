@@ -1,6 +1,6 @@
 import { createSignal, For, Show, untrack } from "solid-js"
 import { Pressable } from "~/components/ui/button"
-import { behavior } from "@tock/tokens/cds"
+import { behavior } from "~/lib/behavior"
 import { createStore } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { TextMorph } from "~/lib/motion"
