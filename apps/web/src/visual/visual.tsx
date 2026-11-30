@@ -1,3 +1,4 @@
+// oxlint-disable tock/no-values -- the host hands the sandboxed visual frame its theme, timings and sizes as plain values
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
@@ -5,7 +6,9 @@ import { tokens } from "@tock/tokens"
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import allo from "../styles/fonts/Allo.woff2?url"
 import mono from "../styles/fonts/PaperMono.woff2?url"
-import "./visual.css"
+import "@tock/ui/chat/visual.css"
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@tock/ui/dialog"
+import { IconButton } from "@tock/ui/button"
 
 /**
  * A visual the agent drew (show_visual): an SVG or canvas body fragment in an opaque-origin sandbox, framed by the host.
@@ -282,20 +285,20 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
       >
         <Frame title={props.title} html={props.html} live={props.live} store={props.store} host={() => box} onSend={props.onSend} onExpand={() => setFull(true)} />
       </Show>
-      <Show when={full()}>
-        <Portal>
-          <div class="tds-visual-full tds-over" data-material="solid" role="dialog" aria-modal="true" aria-label={props.title || "Visual"} onKeyDown={(event) => event.key === "Escape" && setFull(false)}>
-            <div class="tds-visual-full-bar">
-              <button type="button" class="tds-ib" aria-label="Close" ref={(el) => requestAnimationFrame(() => el.focus())} onClick={() => setFull(false)}>
+      <Dialog open={full()} onOpenChange={setFull}>
+        <DialogBackdrop />
+        <DialogContent class="top-6 h-[calc(100vh-var(--spacing)*12)] max-h-none w-[calc(100vw-var(--spacing)*12)] max-w-none">
+          <DialogTitle class="sr-only">{props.title || "Visual"}</DialogTitle>
+          <div class="flex h-control-base flex-none items-center justify-end px-1">
+            <DialogClose render={(close) => <IconButton {...(close as object)} label="Close" size="sm">
                 <Icon name="x" size="menu" />
-              </button>
-            </div>
-            <div class="tds-visual-full-body">
-              <Frame title={props.title} html={props.html} store={props.store} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
-            </div>
+              </IconButton>} />
           </div>
-        </Portal>
-      </Show>
+          <div class="min-h-0 flex-1 overflow-auto px-4 pb-4">
+            <Frame title={props.title} html={props.html} store={props.store} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

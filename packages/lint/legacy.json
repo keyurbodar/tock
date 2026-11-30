@@ -31,7 +31,6 @@
     "apps/web/src/styles/skills-type.css",
     "apps/web/src/styles/skills-ui.css",
     "apps/web/src/styles/stream.css",
-    "apps/web/src/styles/text-scale.css",
-    "apps/web/src/visual/visual.css"
+    "apps/web/src/styles/text-scale.css"
   ]
 }
