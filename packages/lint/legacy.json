@@ -17,7 +17,6 @@
     "apps/web/src/styles/composer.css",
     "apps/web/src/styles/files.css",
     "apps/web/src/styles/lightbox-docs.css",
-    "apps/web/src/styles/scrollbar.css",
     "apps/web/src/styles/shell.css"
   ]
 }

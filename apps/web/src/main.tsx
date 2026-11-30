@@ -1,7 +1,7 @@
 import "@fontsource-variable/inter"
 import "./styles/app.css"
 import { render } from "@solidjs/web"
-import { installAnimationSync, installEdgeFade, installGrow, installKeyboardInstant, installLiveResize, installScrollbar, installTooltips } from "~/lib/motion"
+import { installAnimationSync, installEdgeFade, installGrow, installKeyboardInstant, installLiveResize, installTooltips } from "~/lib/motion"
 import { App } from "./app"
 import { reportVitals } from "./lib/vitals"
 import { trackModality } from "./lib/modality"
@@ -13,7 +13,6 @@ installGrow()
 installEdgeFade()
 installTooltips()
 installAnimationSync()
-installScrollbar()
 installLiveResize()
 installKeyboardInstant()
 reportVitals()
