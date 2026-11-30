@@ -1,5 +1,5 @@
 // t3code:apps/web/src/components/chat/ThreadErrorBanner.test.tsx
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 
 import {
   dismissThreadErrorBannerForSession,

@@ -1,5 +1,14 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["bun"] },
-  "include": ["src"]
+  "compilerOptions": {
+    "paths": {
+      "@pierre/words/core": [
+        "./node_modules/@pierre/words/dist/core"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "vitest.config.ts"
+  ]
 }

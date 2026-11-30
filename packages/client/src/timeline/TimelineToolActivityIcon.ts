@@ -1,0 +1,23 @@
+// Ported from t3code:apps/web/src/components/chat/TimelineToolActivityIcon.tsx (declarations Tock reaches; bodies verbatim).
+export type WorkEntryIconName =
+  | "bot"
+  | "brain"
+  | "browser"
+  | "check"
+  | "list-todo"
+  | "circle-alert"
+  | "computer"
+  | "code"
+  | "device"
+  | "eye"
+  | "globe"
+  | "hammer"
+  | "message-circle"
+  | "search"
+  | "square-pen"
+  | "terminal"
+  | "pull-request"
+  | "t3-code"
+  | "wrench"
+  | "x"
+  | "zap";
