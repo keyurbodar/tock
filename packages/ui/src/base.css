@@ -1,0 +1,263 @@
+/* The app's base layer, owned by @tock/ui: global behaviours (touch, press, focus, text wrapping, narrow layout) and the
+   few shell rules the components still lean on. Folded in from 17 scattered app stylesheets. */
+
+/* from chat-extras.css */
+@layer components {
+}
+
+/* from text-scale.css */
+@layer components {
+  .tds-row { align-content: center }
+}
+
+/* from stream.css */
+@layer components {
+  .tds-block[data-wait], .tds-ref[data-wait] { display: none }
+  /* A streaming bubble's body: the box (fit) takes a height that glides to each new line and clips what is past it; the flow is measured. */
+  .tds-fit { overflow: clip }
+  .tds-flow { display: flow-root }
+  .tds-atom { display: contents }
+}
+
+/* from skills-type.css */
+@layer components {
+  .tds-dialog-text, .tds-note-text span, .tds-empty span { text-wrap: pretty }
+  .tds-empty b, .tds-toast-title, .tds-centre-head b, .tds-ask-q { text-wrap: balance }
+  .tds-dialog-text, .tds-note-text span, .tds-empty span { overflow-wrap: break-word }
+  .tds-lightbox-count { font-variant-numeric: tabular-nums }
+  a { text-underline-position: from-font; text-decoration-thickness: from-font }
+}
+
+/* from edge.css */
+/* Scroll boxes that only scroll once they outgrow their place: menus past the viewport, a filmstrip past the screen. Fades come from edgeFade (@tock/motion). */
+@layer components {
+  .tds-menu[data-edge-fade] { max-height: calc(100dvh - var(--tds-space-64)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
+  .tds-lightbox-film[data-edge-fade] { max-width: calc(100vw - var(--tds-space-64) * 2); overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; & button { flex: none } }
+}
+
+/* from overlays.css */
+@layer components {
+}
+
+@layer components {
+  @media (prefers-reduced-motion: reduce) { }
+}
+
+@layer components {
+  .tds-dialog { background: var(--tds-over-fill); box-shadow: var(--tds-over-shadow) }
+  @media (prefers-reduced-motion: reduce) { }
+}
+
+@layer components {
+  .tds-menu { padding: var(--tds-space-4) }
+  .tds-menu-keys { font-size: var(--tds-type-meta-size); color: var(--tds-text-faint) }
+  :root[data-input="keyboard"] .tds-menu[data-starting-style] { opacity: 1; scale: 1 }
+}
+
+/* ⌘K layer: always mounted (palette.tsx), shown by a visibility flip so opening renders nothing. */
+@layer components {
+}
+
+/* from fold.css */
+@layer components {
+  .tds-more {
+    display: block; box-sizing: content-box; height: var(--tds-size-bubble-more); padding: 0 0 var(--tds-space-5); margin-bottom: calc(var(--tds-space-5) * -1); text-align: start;
+    font-size: var(--tds-type-secondary-size); line-height: var(--tds-size-bubble-more); color: var(--tds-text-muted);
+    user-select: none; cursor: pointer;
+    &::after { content: "Show more" }
+    &[aria-expanded="true"]::after { content: "Show less" }
+    @media (hover: hover) and (pointer: fine) { &:hover { color: var(--tds-text-tx2) } }
+  }
+  html[data-kbd] .tds-more:focus-visible { outline-offset: calc(var(--tds-size-focus-width) * -1) }
+}
+
+/* from skills-ui.css */
+@layer utilities {
+  [data-narrow] [data-pane="home"], [data-narrow] .tds-sidebar:has(~ [data-pane="thread"]), [data-narrow] .tds-sidebar-handle { display: none }
+  [data-narrow] .tds-sidebar:has(~ [data-pane="home"]) { flex: 1; min-width: 0; width: auto !important }
+  [data-narrow] :is(.tds-column, .tds-composer-wrap, .tds-followups) { padding-inline: var(--tds-space-12) }
+  @media (forced-colors: active) {
+    :is(.tds-over, .tds-glass, .tds-field, .tds-attach, .tds-sq, .tds-file-wide, .tds-media-tile, .tds-row[data-selected]):not(:focus-visible) { outline: var(--tds-size-focus-width) solid CanvasText; outline-offset: calc(var(--tds-size-focus-width) * -1) }
+  }
+}
+
+/* from skills-mobile.css */
+/* ek mobile-native: the platform layer that makes the chat feel installed on a phone */
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; overscroll-behavior: none }
+  body { overscroll-behavior: none }
+  button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"] { touch-action: manipulation }
+  button, [role="button"], [role="menuitem"], [role="tab"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+}
+
+@layer components {
+  .tds-composer-wrap { padding-bottom: calc(var(--tds-space-20) + env(safe-area-inset-bottom, 0px)) }
+  @media (pointer: coarse) {
+    :root :is(input, textarea, select, .tds-input) { font-size: var(--tds-type-input-touch-size) }
+  }
+}
+
+/* from motion.css */
+@layer components {
+  :where(button) { transition: var(--tds-press-transition) }
+  :where(button, .tds-press):not(:disabled, [data-disabled]):active { scale: var(--tds-press); transition: scale var(--tds-dur-press) var(--tds-ease-out) }
+  /* Hover on a frequent surface changes tone only, never lifts (remove-animations: no hover lift or shadow growth). */
+@media (hover: hover) and (pointer: fine) { }
+
+  .tds-morph-text, .num { font-variant-numeric: tabular-nums }
+  :is(.tds-menu, .tds-sidebar .tds-menu) > .tds-fluid { background: var(--tds-overlay-item-on) }
+  @media (hover: hover) and (pointer: fine) { }
+  @media (hover: hover) and (pointer: fine) { }
+
+}
+
+@layer components {
+  [data-narrow] .tds-centre { width: calc(100% - var(--tds-size-rail)); border-radius: 0 }
+}
+
+/* from reply.css */
+@layer components {
+
+  /* Composer: the reply strip docks into the top of the field, as one panel: a reply (or quote) glyph in the gutter,
+     the quote card, and × at the end. The field below loses its top corners so the two read as one. */
+  .tds-quote-preview {
+    display: flex; align-items: center; gap: var(--tds-space-10); width: 100%;
+    padding: 0;
+    border-radius: var(--tds-radius-composer) var(--tds-radius-composer) 0 0; background: var(--tds-duet-raised);
+  }
+  .tds-composer-wrap:has(> .tds-quote-preview) .tds-field { border-top-left-radius: 0; border-top-right-radius: 0 }
+  @media (hover: hover) and (pointer: fine) { }
+  @media (hover: hover) and (pointer: fine) { }
+  .tds-ref { display: flex; flex-direction: column }
+  .tds-ref[data-side="me"] { align-items: flex-end }
+  @media (hover: hover) and (pointer: fine) { }
+}
+
+/* from cards.css */
+@layer components {
+
+  /* SysFields .s-fl > label: every field has a label above it */
+  .tds-field-label { align-self: stretch; padding-inline-start: var(--tds-space-12); text-align: left; font-size: var(--tds-type-menu-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx2) }
+
+  /* EmptyObjects: the burnt-toast object on error states, the moon on a quiet notification centre */
+  .tds-fault-art { width: var(--tds-size-empty-art-sm); height: auto; margin-bottom: var(--tds-space-4) }
+  .tds-centre-body > .tds-empty { padding-block: var(--tds-space-32) }
+
+  /* EmptyObjects: the archive group opened with nothing left in it, and the centre once everything is read */
+  .tds-archive-empty { padding: var(--tds-space-16) 0 var(--tds-space-24) }
+  .tds-centre-caught { padding: var(--tds-space-16) 0 var(--tds-space-8) }
+}
+
+@layer components {
+  @media (hover: hover) and (pointer: fine) { }
+}
+
+/* from scroll.css */
+@layer components {
+  .tds-transcript { overflow-anchor: auto }
+  /* The scroll pill (@tock/ui ScrollPill) sits just above the composer and any follow-ups. */
+  .tds-jump { bottom: calc(var(--composer-reserve, var(--tds-size-fade-bottom)) + var(--followup-reserve, 0px) + var(--tds-space-8)) }
+  /* While scrolled up, the transcript fades out below the scroll button's top edge, so the button never sits over a readable bubble. */
+
+  /* No cleared band for the jump button: it floats on glass over the chat, so scrolling up never opens a black strip above the composer. */
+  .tds-fade[data-away] { --jump-clear: 0px }
+}
+
+@property --jump-clear { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
+@layer utilities {
+}
+
+/* Keep-alive (thread.tsx): a kept chat stays laid out with its scroll position but is not painted or reachable. */
+@layer components {
+  .tds-transcript[data-kept] { visibility: hidden; pointer-events: none; content-visibility: hidden }
+}
+
+/* from followups.css */
+@layer components {
+  /* The follow-up row sits just above the composer, on the column; chips are @tock/ui FollowupChip. */
+  .tds-followups {
+    position: absolute; z-index: var(--tds-z-header); inset-inline: 0; bottom: calc(var(--composer-reserve, var(--tds-size-column-bottom)) + var(--tds-space-8));
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--tds-space-4);
+    width: calc(100% - var(--tds-size-column-gutter)); max-width: var(--tds-size-column); margin-inline: auto;
+    padding-inline: 0;
+    pointer-events: none;
+    & > * { pointer-events: auto }
+  }
+}
+
+/* Follow-ups belong to the end of the chat: while you are scrolled up they step aside instead of floating over older messages. */
+@layer components {
+  .tds-followups { transition: opacity var(--tds-dur-hover) var(--tds-ease-out) }
+  :has(> .tds-transcript[data-away]:not([data-kept])) > .tds-followups, :has(.tds-transcript[data-away]:not([data-kept])) .tds-followups { opacity: 0; pointer-events: none; & > * { pointer-events: none } }
+}
+
+/* from chat-column.css */
+/* Transcript entrances play only for what arrives after a chat's first paint (A2-03): opening or switching chats shows its history at rest. */
+@layer components {
+  .tds-transcript[data-ready] {
+    & :is(.tds-sq, .tds-file-wide, .tds-media-tile) { @starting-style { opacity: 0; scale: .94; filter: blur(var(--tds-space-4)) } }
+    & .tds-code { @starting-style { opacity: 0; translate: 0 var(--tds-space-10) } }
+  }
+  /* B2-15: a glass band behind the header, so the chat blurs under the avatar and title instead of reading through them; it fades out below the pill. */
+  .tds-header-band {
+    position: absolute; inset: 0 0 auto; height: calc(var(--tds-size-header) + var(--tds-size-header-band-fade)); pointer-events: none;
+    background: none; box-shadow: none;
+    mask-image: linear-gradient(to bottom, black var(--tds-size-header), transparent);
+  }
+}
+
+@layer utilities {
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .tds-header-band { background-color: var(--tds-surface-main); outline: none }
+  }
+}
+
+/* from skills-a11y.css */
+@layer components {
+  .tds-skip {
+    position: fixed; inset-inline-start: var(--tds-space-12); inset-block-start: var(--tds-space-12); z-index: var(--tds-z-lightbox);
+    padding: var(--tds-space-6) var(--tds-space-12); border-radius: var(--tds-radius-kbd);
+    background: var(--tds-surface-side); color: var(--tds-text-tx); text-decoration: none; translate: -200vw 0;
+  }
+  html[data-kbd] .tds-skip:focus-visible { translate: none }
+  main[tabindex="-1"]:focus { outline: none }
+  button.tds-note { width: 100%; border: 0; color: inherit; font: inherit; text-align: start; cursor: pointer }
+  html[data-kbd] .tds-row:focus-visible { outline: var(--tds-size-focus-width) solid var(--tds-focus-outline); outline-offset: calc(var(--tds-size-focus-width) * -1) }
+  html[data-kbd] .tds-search:has(input:focus-visible) { outline: var(--tds-size-focus-width) solid var(--tds-focus-outline); outline-offset: var(--tds-size-focus-offset) }
+  @media (forced-colors: active) {
+    :focus-visible, html[data-kbd] .tds-row:focus-visible, .tds-search:has(input:focus-visible) { outline-color: Highlight }
+  }
+}
+
+/* from capy.css */
+/* Capy's transcript (CDS 23 · Chat UX system, measured from the live app), in Tock's colours. Agent replies are flat
+   prose at 13/20 in the column; your messages are one tinted bubble on the right; the time is a centred stamp after a
+   gap; hover shows the section rail; the reply strip sits on the composer's top edge. */
+@layer utilities {
+
+  /* The reply strip on the composer's top edge: arrow, "Replying to <name>", the excerpt on one line, and ×. */
+  .tds-quote-preview {
+    display: flex; align-items: center; gap: var(--tds-space-8); padding: var(--tds-space-8) var(--tds-space-10) var(--tds-space-8) var(--tds-space-14);
+    border-radius: 0; background: none; box-shadow: none; color: var(--tds-text-muted); font-size: var(--tds-size-capy-text);
+  }
+}
+
+@layer utilities {
+}
+
+@layer utilities {
+  @media (hover: hover) and (pointer: fine) { }
+  ::highlight(tds-comment) { background-color: var(--tds-accent-rose-22); color: var(--tds-accent-rose) }
+  @media (hover: hover) and (pointer: fine) { }
+}
+
+@layer utilities {
+  @media (hover: hover) and (pointer: fine) { }
+}
+
+@layer utilities {
+}
+
+@layer utilities {
+}

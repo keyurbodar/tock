@@ -7,31 +7,15 @@
 @import "@tock/ui/styles.css";
 @import "./shell.css";
 @import "./sidebar.css";
-@import "./scroll.css";
-@import "./chat-extras.css";
 @import "./code.css";
 @import "./media.css";
 @import "./chat-surface.css";
-@import "./overlays.css";
-@import "./motion.css";
 @import "./composer.css";
-@import "./stream.css";
 @import "./composer-sheet.css";
 @import "./composer-rich.css";
 @import "./files.css";
 @import "./attachments.css";
-@import "./edge.css";
 @import "./scrollbar.css";
-@import "./skills-mobile.css";
-@import "./skills-type.css";
-@import "./skills-a11y.css";
-@import "./skills-ui.css";
-@import "./cards.css";
-@import "./followups.css";
-@import "./text-scale.css";
-@import "./chat-column.css";
-@import "./reply.css";
-@import "./fold.css";
 
 @layer base {
   html {
@@ -72,4 +56,3 @@
   .num { font-variant-numeric: tabular-nums; }
 }
 @import "./lightbox-docs.css";
-@import "./capy.css";
