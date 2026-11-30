@@ -25,12 +25,18 @@
   "apps/web/src/markdown/wordsWasm.d.ts",
   "apps/web/src/components/chat/TimelineWorkEntryRow.logic.ts",
   "apps/web/src/components/chat/TimelineWorkGroupRows.logic.ts",
-  "apps/web/src/timestampFormat.ts"
+  "apps/web/src/timestampFormat.ts",
+  "apps/web/src/components/chat/markdownStreamBlocks.ts",
+  "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
+  "apps/web/src/components/chat/markdownFragments.ts",
+  "apps/web/src/components/chat/markdownHast.logic.ts",
+  "packages/shared/src/assistantInsights.ts"
  ],
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",
   "../threadPullRequests.ts": "stubs/threadPullRequests.ts",
-  "./i18n/locales": "i18n.ts"
+  "./i18n/locales": "i18n.ts",
+  "react": "stubs/react.ts"
  },
  "keep": [
   "shared/assistantCitations.ts"

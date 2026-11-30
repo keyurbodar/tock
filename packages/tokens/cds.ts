@@ -171,13 +171,10 @@ export const font = {
 /** Allo's weights for Capy's four steps. */
 export const fontWeight = { normal: "430", medium: "470", semibold: "520", bold: "600" } as const
 
-export const text = {
-  // Tailwind's own scale is t3code's (text-2xs..text-7xl come from Tailwind and t3/index.css). These two stay only until
-  // the markdown port (port/worklog) moves prose and code blocks onto t3code's ChatMarkdown sizes.
-  markdown: "13px", "code-block": "13px",
-} as const
+// Tailwind's own scale is t3code's (text-2xs..text-7xl come from Tailwind and t3/index.css); chat markdown uses ChatMarkdown's classes.
+export const text = {} as const
 
-export const leading = { none: "1", tight: "1.25", xs: "1.3", snug: "1.375", normal: "1.5", relaxed: "1.625", markdown: "20px" } as const
+export const leading = { none: "1", tight: "1.25", snug: "1.375", normal: "1.5", relaxed: "1.625" } as const
 export const tracking = { tighter: "-0.05em", tight: "-0.02em", snug: "-0.01em", normal: "0em" } as const
 
 /** Motion, measured on Capy's live app (CDS 07 Motion: 228 transitions across 75 interactions). */
@@ -192,7 +189,7 @@ export const shadow = {
 } as const
 export const z = { base: "0", raised: "10", sticky: "100", popover: "400", dialog: "500", toast: "600", tooltip: "700" } as const
 
-export const additions = ["color-muted-foreground", "color-title-foreground", "color-foreground-soft", "color-placeholder", "color-border-soft", "color-row-hover", "color-select", "color-peek-line*", "spacing-peek", "text-micro", "leading-preview", "color-primary-ground", "color-primary-ground-foreground", "color-code-*", "material-*", "leading-markdown", "ease-*", "duration-*", "shadow-*", "z-*"] as const
+export const additions = ["color-muted-foreground", "color-title-foreground", "color-foreground-soft", "color-placeholder", "color-border-soft", "color-row-hover", "color-select", "color-peek-line*", "spacing-peek", "text-micro", "leading-preview", "color-primary-ground", "color-primary-ground-foreground", "color-code-*", "material-*", "ease-*", "duration-*", "shadow-*", "z-*"] as const
 
 /**
  * Behaviour values: numbers code needs that are not drawn by CSS (drag bounds, timers, list sizes). Apps import these

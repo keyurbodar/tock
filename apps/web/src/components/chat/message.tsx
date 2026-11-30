@@ -52,7 +52,7 @@ export function MessageRail(props: { time?: string; datetime?: string; children:
 /** Your message: Tock's rose-tinted ground on Capy's bubble metrics (13/20 text, 12 by 8 padding, 12px radius). */
 export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
   return (
-    <div {...props} dir="auto" class={"max-w-5/6 min-w-0 rounded-xl bg-primary-ground px-3 py-2 text-sm leading-markdown text-primary-ground-foreground break-words" + (props.class ? " " + props.class : "")}>
+    <div {...props} dir="auto" class={"max-w-5/6 min-w-0 rounded-xl bg-primary-ground px-3 py-2 text-sm leading-relaxed text-primary-ground-foreground break-words" + (props.class ? " " + props.class : "")}>
       {props.children}
     </div>
   )

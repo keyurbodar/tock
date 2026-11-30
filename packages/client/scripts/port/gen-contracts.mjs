@@ -8,6 +8,7 @@ const names = JSON.parse(fs.readFileSync(path.join(GEN, "contract-names.json"), 
 const RUNTIME = {
   "orchestrationV2.ts": ["IDLE_COMPACTION_TEXT", "CompactionMessageFields", "isCompactionCommandMessage", "idleCompactionOf", "isOrchestrationV2WorkActive", "ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE"],
   "providerRuntime.ts": ["TOOL_LIFECYCLE_ITEM_TYPES", "isToolLifecycleItemType"],
+  "editor.ts": ["EditorDefinition", "EDITORS", "LOCAL_FILE_LINK_SCHEMES", "isLocalEditorFileUrl"],
   "chatAttachment.ts": ["PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES", "PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPE_SET", "isProviderSendTurnSupportedImageMimeType"],
 };
 const runtimeNames = new Set(Object.values(RUNTIME).flat());
@@ -49,7 +50,7 @@ const byText = new Map();
 for (const [n, t] of candidates) if (!byText.has(t) || n.length < byText.get(t).length) byText.set(t, n);
 const sortedCands = [...byText.entries()].sort((a, b) => b[0].length - a[0].length);
 const required = new Set(), emitted = new Map();
-const todo = [...names.filter((n) => !runtimeNames.has(n)), "SnapShotAccessibilityNode"];
+const todo = [...names.filter((n) => !runtimeNames.has(n)), "SnapShotAccessibilityNode", "EditorLaunchStyle"];
 while (todo.length) {
   const n = todo.shift();
   if (required.has(n)) continue;

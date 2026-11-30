@@ -1,0 +1,68 @@
+import { createSignal, onCleanup, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import { IconButton } from "~/components/ui/button"
+import { Icon } from "~/components/ui/icon"
+import { highlightCode } from "~/chat/code"
+
+/**
+ * t3code:apps/web/src/components/chat/MarkdownCodeBlock.tsx: its frame, header and actions with their classes as written.
+ * Tock keeps its own highlighter (sugar-high, ~/chat/code) in t3code's chat-markdown-shiki slot, and its Phosphor icons;
+ * Pierre file icons stay out, so the title is the fence's title or language as text.
+ */
+export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: string | null; wrapped?: boolean; actions?: JSX.Element; children: JSX.Element }) {
+  return (
+    <div
+      dir="ltr"
+      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
+      data-language={props.language}
+      data-wrap={props.wrapped === false ? "false" : "true"}
+    >
+      <div data-thread-find-ignore="" class="chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 select-none">
+        <span class="inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs">
+          <span class="truncate">{props.fenceTitle ?? props.language}</span>
+        </span>
+        {props.actions}
+      </div>
+      {props.children}
+    </div>
+  )
+}
+
+export function MarkdownCodeBlock(props: { code: string; language: string; fenceTitle: string | null; isStreaming: boolean }) {
+  const [copied, setCopied] = createSignal(false)
+  const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null)
+  const wrapped = () => wrapOverride() ?? true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(timer))
+  const handleCopy = () =>
+    void navigator.clipboard.writeText(props.code.endsWith("\n") ? props.code.slice(0, -1) : props.code).then(() => {
+      setCopied(true)
+      clearTimeout(timer)
+      timer = setTimeout(() => setCopied(false), 1200)
+    })
+  return (
+    <MarkdownCodeBlockFrame
+      language={props.language}
+      fenceTitle={props.fenceTitle}
+      wrapped={wrapped()}
+      actions={
+        <span class="flex items-center gap-0.5" role="toolbar" aria-label="Code block actions">
+          <IconButton variant={wrapped() ? "secondary" : "ghost-muted"} size="icon-xs" aria-pressed={wrapped() ? "true" : "false"} onClick={() => setWrapOverride(!wrapped())} label={wrapped() ? "Disable line wrap" : "Wrap lines"}>
+            <Icon name="arrow-u-down-left" class="size-3" />
+          </IconButton>
+          <IconButton variant="ghost-muted" size="icon-xs" onClick={handleCopy} label={copied() ? "Copied" : "Copy code"}>
+            <Show when={copied()} fallback={<Icon name="copy" class="size-3" />}>
+              <Icon name="check" class="size-3" />
+            </Show>
+          </IconButton>
+        </span>
+      }
+    >
+      <div class="chat-markdown-shiki [--sh-class:var(--color-code-type)] [--sh-comment:var(--color-code-comment)] [--sh-entity:var(--color-code-entity)] [--sh-identifier:var(--color-foreground)] [--sh-jsxliterals:var(--color-code-jsx)] [--sh-keyword:var(--color-code-keyword)] [--sh-property:var(--color-code-property)] [--sh-sign:var(--color-code-sign)] [--sh-string:var(--color-code-string)]">
+        <pre class="shiki">
+          <code innerHTML={highlightCode(props.code, props.language, !props.isStreaming)} />
+        </pre>
+      </div>
+    </MarkdownCodeBlockFrame>
+  )
+}

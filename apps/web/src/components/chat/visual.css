@@ -8,14 +8,14 @@
     transition: opacity var(--tds-dur-layout) var(--tds-ease-out), height var(--tds-dur-panel) var(--tds-ease-out);
   }
   .tds-visual-frame[data-drawn] { opacity: 1 }
-  .tds-visual-wait { display: flex; flex-direction: column; gap: var(--tds-space-12); color: var(--tds-text-muted); font-size: var(--tds-type-secondary-size) }
+  .tds-visual-wait { display: flex; flex-direction: column; gap: var(--tds-space-12); color: var(--tds-text-muted); font-size: var(--text-sm) }
   .tds-visual-wait > span { display: flex; align-items: center; min-height: var(--tds-size-react-button) }
   .tds-visual-wait > div { height: var(--tds-size-visual-wait); border-radius: var(--tds-radius-button-sm); background: var(--tds-overlay-hover) }
   /* The hover readout, drawn by the app above the frame so it is never cut by the frame's edge. */
   .tds-visual-tip {
     position: fixed; z-index: var(--tds-z-drop); left: 0; top: 0; min-width: var(--tds-size-visual-tip-min); max-width: var(--tds-size-visual-tip-max);
     padding: var(--tds-space-6) var(--tds-space-8); border-radius: var(--tds-radius-button-sm); background: var(--tds-surface-raise);
-    box-shadow: var(--tds-over-shadow); font-size: var(--tds-type-caption-size); pointer-events: none;
+    box-shadow: var(--tds-over-shadow); font-size: var(--text-xs); pointer-events: none;
     & b { display: block; margin-bottom: var(--tds-space-2); color: var(--tds-text-tx); font-weight: var(--tds-weight-medium) }
     & div { display: flex; align-items: center; gap: var(--tds-space-6); color: var(--tds-text-muted) }
     & i { flex: none; width: var(--tds-space-8); height: var(--tds-space-8); border-radius: var(--tds-space-2) }

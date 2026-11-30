@@ -1,15 +1,13 @@
-import { limits } from "~/lib/limits"
 // oxlint-disable tock/no-values -- builds sandboxed preview frame documents (HTML and font specimens) as strings
 import { createSignal, For, onCleanup, Show, untrack, type Accessor } from "solid-js"
 import { Slider } from "~/components/ui/slider"
 import { IconButton } from "~/components/ui/button"
-import { behavior } from "~/lib/behavior"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
 import { lang } from "sugar-high/lang"
 import { formatSize } from "./attachments"
 import { CodeBlock } from "./code"
-import { Markdown } from "./markdown"
+import { ChatMarkdown } from "~/components/ChatMarkdown"
 import type { PreviewKind, RenderedMode } from "./preview-kind"
 import { archiveEntries, decodeText, maskFrontmatter, parseDelimited, type ArchiveEntry } from "./preview-read"
 import { openPdf, renderPage } from "../lib/pdf"
@@ -126,10 +124,10 @@ function Table(props: { text: string; delimiter: "," | "\t"; name: string }) {
 function Font(props: { blob: Blob; name: string; onFail: (message: string) => void }) {
   const [doc, setDoc] = createSignal<string>()
   const { blob, onFail } = untrack(() => ({ blob: props.blob, onFail: props.onFail }))
-  const timer = setTimeout(() => onFail("The font took too long to load."), limits["font-timeout"])
+  const timer = setTimeout(() => onFail("The font took too long to load."), 30_000)
   onCleanup(() => clearTimeout(timer))
   void (async () => {
-    if (blob.size > limits["font-bytes"]) throw new Error("Font previews are limited to 10 MB.")
+    if (blob.size > 10 * 1024 * 1024) throw new Error("Font previews are limited to 10 MB.")
     await new FontFace("tds-file-preview", await blob.arrayBuffer()).load()
     const data = await new Promise<string>((done, fail) => {
       const reader = new FileReader()
@@ -228,7 +226,7 @@ function Notebook(props: { text: string; onFail: (message: string) => void }) {
             {(cell) => (
               <section class="tds-preview-cell" data-type={cell().type}>
                 <Show when={cell().type === "markdown"} fallback={<><span class="tds-preview-count num">[{cell().count ?? " "}]</span><CodeBlock code={cell().source} lang={cell().type === "code" ? book().language : "text"} /></>}>
-                  <div class="tds-lightbox-md"><Markdown text={cell().source} /></div>
+                  <div class="tds-lightbox-md"><ChatMarkdown text={cell().source} /></div>
                 </Show>
                 <For each={cell().outputs} keyed={false}>
                   {(output) => {
@@ -291,8 +289,8 @@ function Pdf(props: { url: string; name: string; onFail: (message: string) => vo
   void openPdf(url)
     .then(async (pdf) => {
       onPages(pdf.numPages)
-      for (let n = 1; n <= Math.min(pdf.numPages, limits["pdf-pages"]) && doc.isConnected !== false; n++) {
-        const page = await renderPage(pdf, n, behavior.lightboxDocPx)
+      for (let n = 1; n <= Math.min(pdf.numPages, 40) && doc.isConnected !== false; n++) {
+        const page = await renderPage(pdf, n, 760)
         page.className = "tds-lightbox-page"
         page.dataset.page = String(n)
         doc.append(page)
@@ -331,7 +329,7 @@ export function FileBody(props: BodyProps): JSX.Element {
             : p.mode === "html" ? <Page html={read().text} title={p.name} />
             : p.mode === "mermaid" ? <Diagram text={read().text} onFail={(m) => p.onFail(m)} />
             : p.mode === "table" ? <Table text={read().text} delimiter={p.delimiter!} name={p.name} />
-            : <div class="tds-preview-markdown tds-scroll" data-edge-fade="y"><div class="tds-lightbox-md"><Markdown text={maskFrontmatter(read().text)} /></div></div>
+            : <div class="tds-preview-markdown tds-scroll" data-edge-fade="y"><div class="tds-lightbox-md"><ChatMarkdown text={maskFrontmatter(read().text)} /></div></div>
           }</div>}>
             <div class="tds-lightbox-source"><CodeBlock code={read().text} lang={p.kind === "ipynb" ? "json" : sourceLang(p)} /></div>
           </Show>

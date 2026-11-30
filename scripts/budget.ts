@@ -25,7 +25,9 @@ const KB = 1024
 // JS 395 → 455 KB (Nov 30, port/worklog): t3code's @pierre/words WASM (its markdown engine, which ChatMarkdown needs at first paint) and the timeline's utility classes.
 // CSS 50 → 51 KB (Nov 30, port/worklog): the timeline rows' and transcript's t3code classes; the legacy prose/code/attachments CSS leaves with part 3.
 // JS 455 → 458 KB (Nov 30, port/sends): t3code's chip palette and the composer's t3code classes, which replace shell.css and chips.css rules.
-const BUDGET = { initialJs: 458 * KB, css: 51 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// CSS 51 → 50 KB (Nov 30, port/worklog part 3): prose.css and chips.css gone with ChatMarkdown.
+// Words (WASM, sanitizer, emoji table) moved out of the initial JS into markdownWords, loaded right after start.
+const BUDGET = { initialJs: 458 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))
@@ -38,8 +40,8 @@ const rows = readdirSync(join(DIST, "assets"))
 const initialJs = rows.filter((row) => row.initial && row.file.endsWith(".js")).reduce((sum, row) => sum + row.gz, 0)
 // The CSS budget is what the first paint waits for; a lazy chunk's CSS (generative UI) loads with its chunk.
 const css = rows.filter((row) => row.initial && row.file.endsWith(".css")).reduce((sum, row) => sum + row.gz, 0)
-/** Decoders that load only when a file needs them (a HEIC photo, a PDF) carry their own wasm or worker and are exempt from the lazy budget. */
-const ON_DEMAND = /^(heic-to|pdf)/
+/** Decoders that carry their own wasm or worker are exempt from the lazy budget: HEIC and PDF load when a file needs them, Words (markdownWords) right after start. */
+const ON_DEMAND = /^(heic-to|pdf|markdownWords)/
 const EDITOR = /^editor-kit/
 const fat = rows.filter((row) => !row.initial && row.file.endsWith(".js") && !ON_DEMAND.test(row.file) && row.gz > (EDITOR.test(row.file) ? BUDGET.editor : BUDGET.lazyChunk))
 const kb = (bytes: number) => (bytes / KB).toFixed(1).padStart(7) + " KB"

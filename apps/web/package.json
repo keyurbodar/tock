@@ -45,6 +45,7 @@
     "inter-ui": "4.1.1",
     "marked": "18.3.0",
     "pdfjs-dist": "6.5.438",
+    "property-information": "7.2.0",
     "skullet": "0.0.3",
     "solid-js": "2.0.4",
     "sugar-high": "2.7.0",
@@ -54,12 +55,13 @@
     "web-vitals": "6.2.3"
   },
   "devDependencies": {
-    "vite": "8.4.0",
-    "@solidjs/vite-plugin": "3.0.1",
-    "@solidjs/babel-plugin": "2.0.3",
     "@babel/core": "^7.28.0",
-    "tailwindcss": "4.3.5",
+    "@phosphor-icons/core": "2.1.1",
+    "@solidjs/babel-plugin": "2.0.3",
+    "@solidjs/vite-plugin": "3.0.1",
     "@tailwindcss/vite": "4.3.5",
-    "@phosphor-icons/core": "2.1.1"
+    "@types/hast": "3.0.4",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.0"
   }
 }
