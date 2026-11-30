@@ -48,7 +48,7 @@ describe("ask_owner", () => {
     const pending = await until(() => frames.find((f) => f.event === "ask.pending"), "ask.pending");
     expect(pending.payload).toMatchObject({ ask: { kind: "approval", question: "Deploy?", options: ["Approve", "Deny"] } });
     const needs = await until(() => frames.find((f) => f.event === "session.needs" && (f.payload as { needs?: unknown }).needs), "session.needs");
-    expect(needs.payload).toEqual({ sessionId, needs: "Deploy?" });
+    expect(needs.payload).toEqual({ sessionId, needs: "Deploy?", needsKind: "approval" });
     const listed = (await request("session.list")).data as Array<{ id: string; needs?: string | null }>;
     expect(listed.find((s) => s.id === sessionId)?.needs).toBe("Deploy?");
     const sub = await request("chat.subscribe", { sessionId });

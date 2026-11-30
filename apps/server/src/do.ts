@@ -681,6 +681,7 @@ export class TockDO extends DurableObject<Env> {
           meta,
           ...summarizeEntries(entries),
           needs: this.pendingAsks.get(String(session.id))?.ask.question ?? null,
+          needsKind: this.pendingAsks.get(String(session.id))?.ask.kind ?? null,
         };
       }),
     );
@@ -1269,7 +1270,7 @@ export class TockDO extends DurableObject<Env> {
     if (ask) this.pendingAsks.set(sessionId, { taskId, ask });
     else this.pendingAsks.delete(sessionId);
     this.broadcastSession(sessionId, ask ? "ask.pending" : "ask.settled", { sessionId, ask }, false);
-    this.broadcast("session.needs", { sessionId, needs: ask?.question ?? null }, false);
+    this.broadcast("session.needs", { sessionId, needs: ask?.question ?? null, needsKind: ask?.kind ?? null }, false);
   }
 
   async answerAsk(sessionId: string, answer: string): Promise<{ answered: boolean }> {

@@ -37,6 +37,8 @@ export interface SessionSummary {
   readonly mine?: boolean
   /** The question toast is waiting on you for, while an ask is pending. */
   readonly needs?: string | null
+  /** What kind of ask it is: an approval, or a question, secret or feedback you answer. */
+  readonly needsKind?: "approval" | "question" | "secret" | "feedback" | null
 }
 
 export interface TextBlock {

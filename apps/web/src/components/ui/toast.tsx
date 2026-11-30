@@ -1,6 +1,7 @@
-import { createSignal, Match, Show, Switch } from "solid-js"
-import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle, toast } from "@ui-sdk/solid/toast"
-import { buttonClass } from "./button"
+import { createSignal, Match, onSettled, Show, Switch } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle, toast, type ToastActionData, type ToastData } from "@ui-sdk/solid/toast"
+import { buttonClass, type ButtonVariant } from "./button"
 import { Icon } from "./icon"
 import { TooltipLabel } from "./tooltip"
 import { cn } from "~/lib/utils"
@@ -16,9 +17,41 @@ if (import.meta.env.DEV) Object.assign(window, { __toast: toast })
  * toasts in front, t3code's offsetY), --toast-height, --toast-front-height (t3code's frontmost height), the swipe
  * movement, data-front / data-expanded / data-starting-style / data-ending-style / data-swipe-direction, and a visible
  * limit of three with Base UI's 5 s timeout. The stack peeks 12px per toast, scales by 0.1, expands on hover with a
- * 12px gap, enters and leaves from the right edge and follows a swipe right or up. t3code's thread-scoped toasts,
- * expandable details and anchored toasts are left out (Tock has no thread refs or anchored copies).
+ * 12px gap, enters and leaves from the right edge and follows a swipe right or up. The body is t3code's
+ * ToastBodyContent (deriveToastBodyDescriptor, the leading icon slot, the stacked-end action layout, hideCopyButton)
+ * and ThreadToastVisibleAutoDismiss. Expandable details, additional and secondary actions and anchored toasts are left
+ * out: no Tock caller has them.
  */
+/** t3code's ThreadToastData, the fields Tock's callers set. A leading icon is a render function, so each toast mounts its own. */
+export type ThreadToastData = {
+  leadingIcon?: () => JSX.Element
+  dismissAfterVisibleMs?: number
+  hideCopyButton?: boolean
+  actionLayout?: "inline" | "stacked-end"
+  actionVariant?: ButtonVariant
+}
+
+type ToastType = "error" | "warning" | "success" | "info" | "loading"
+
+/** t3code's StackedThreadToastOptions on ui-sdk's toast options: actionProps is ui-sdk's action, timeout its duration. */
+export type StackedThreadToastOptions = {
+  type: ToastType
+  title: string
+  description?: string
+  timeout?: number
+  action?: ToastActionData<JSX.Element>
+  actionVariant?: ThreadToastData["actionVariant"]
+  data?: Omit<ThreadToastData, "actionLayout">
+}
+
+/** t3code's stackedThreadToast (toastHelpers.ts): the action sits under the text at the end. */
+export function stackedThreadToast(options: StackedThreadToastOptions) {
+  const { type, title, description, timeout, action, actionVariant, data } = options
+  const mergedData: ThreadToastData = { ...(data !== undefined ? data : {}), actionLayout: "stacked-end" }
+  if (actionVariant !== undefined) mergedData.actionVariant = actionVariant
+  return { type, title, data: mergedData, ...(description !== undefined ? { description } : {}), ...(timeout !== undefined ? { duration: timeout } : {}), ...(action !== undefined ? { action } : {}) }
+}
+
 const ICON_CLASS = "in-data-[type=error]:text-destructive in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning in-data-[type=loading]:opacity-80"
 
 const toastCornerOrbClass =
@@ -71,6 +104,75 @@ function CopyErrorButton(props: { text: string }) {
   )
 }
 
+const ERROR_DESCRIPTION_CLAMP_MIN_CHARS = 180
+const errorDescriptionClampClass = (type: unknown, description: unknown) =>
+  type !== "error" || typeof description !== "string" || description.length < ERROR_DESCRIPTION_CLAMP_MIN_CHARS ? undefined : "line-clamp-4"
+
+/** t3code's deriveToastBodyDescriptor. */
+function deriveToastBodyDescriptor(item: ToastData<JSX.Element>) {
+  const data = item.data as ThreadToastData | undefined
+  const hasAction = Boolean(item.action)
+  const stackedActionLayout = hasAction && data?.actionLayout === "stacked-end"
+  const copyErrorText = item.type === "error" && typeof item.description === "string" && !data?.hideCopyButton ? item.description : null
+  const hasTrailingControls = copyErrorText !== null || hasAction
+  return { stackedActionLayout, actionVariant: data?.actionVariant ?? "default", copyErrorText, hasTrailingControls, inlineContentEndPad: hasTrailingControls ? "pr-6" : "pr-3.5" }
+}
+
+const visibleRemainingMs = new Map<string, number>()
+
+/** t3code's ThreadToastVisibleAutoDismiss: counts only the time the window is visible and focused, then closes the toast. */
+function VisibleAutoDismiss(props: { id: string; ms: number }) {
+  onSettled(() => {
+    if (props.ms <= 0) return
+    let remainingMs = visibleRemainingMs.get(props.id) ?? props.ms
+    let startedAtMs: number | null = null
+    let timeoutId: number | null = null
+    let closed = false
+    const clearTimer = () => {
+      if (timeoutId === null) return
+      clearTimeout(timeoutId)
+      timeoutId = null
+    }
+    const closeToast = () => {
+      if (closed) return
+      closed = true
+      visibleRemainingMs.delete(props.id)
+      toast.dismiss(props.id)
+    }
+    const pause = () => {
+      if (startedAtMs === null) return
+      remainingMs = Math.max(0, remainingMs - (Date.now() - startedAtMs))
+      startedAtMs = null
+      clearTimer()
+      visibleRemainingMs.set(props.id, remainingMs)
+    }
+    const start = () => {
+      if (closed || startedAtMs !== null) return
+      if (remainingMs <= 0) return closeToast()
+      startedAtMs = Date.now()
+      clearTimer()
+      timeoutId = window.setTimeout(() => {
+        remainingMs = 0
+        startedAtMs = null
+        closeToast()
+      }, remainingMs)
+    }
+    const syncTimer = () => (document.visibilityState === "visible" && document.hasFocus() ? start() : pause())
+    syncTimer()
+    document.addEventListener("visibilitychange", syncTimer)
+    addEventListener("focus", syncTimer)
+    addEventListener("blur", syncTimer)
+    return () => {
+      document.removeEventListener("visibilitychange", syncTimer)
+      removeEventListener("focus", syncTimer)
+      removeEventListener("blur", syncTimer)
+      pause()
+      clearTimer()
+    }
+  })
+  return null
+}
+
 export function Toaster() {
   return (
     <ToastRegion
@@ -81,12 +183,13 @@ export function Toaster() {
       data-slot="toast-viewport"
       class="fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:0px] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)] top-[calc(var(--toast-inset)+var(--toast-header-offset))] right-(--toast-inset) outline-none"
     >
-      {(item: { type?: string; description?: unknown; action?: unknown }) => {
+      {(item) => {
         const type = () => item.type ?? "default"
-        const copyText = () => (type() === "error" && typeof item.description === "string" ? item.description : null)
-        const trailing = () => copyText() !== null || Boolean(item.action)
+        const data = () => item.data as ThreadToastData | undefined
+        const body = () => deriveToastBodyDescriptor(item)
         return (
           <Toast data-slot="toast" data-motion="" class={cn(toastRoot, toastHeight, "group/toast")}>
+            <Show when={data()?.dismissAfterVisibleMs}>{(ms) => <VisibleAutoDismiss id={item.id} ms={ms()} />}</Show>
             <div class="absolute z-20 -top-1.5 -right-1.5">
               <ToastClose aria-label="Dismiss notification" data-slot="toast-close" class={toastCornerOrbClass}>
                 <Icon name="x" class="!size-3" />
@@ -95,31 +198,42 @@ export function Toaster() {
             <div
               data-motion=""
               class={cn(
-                "pointer-events-auto flex min-h-0 items-center justify-between gap-1.5 overflow-y-visible py-3 pl-3.5 text-sm transition-opacity duration-250 [overflow-x:clip] group-data-expanded/toast:opacity-100 group-not-data-front/toast:group-not-data-expanded/toast:pointer-events-none group-not-data-front/toast:group-not-data-expanded/toast:opacity-0",
-                trailing() ? "pr-6" : "pr-3.5",
+                "pointer-events-auto min-h-0 overflow-y-visible pl-3.5 text-sm transition-opacity duration-250 [overflow-x:clip] group-data-expanded/toast:opacity-100 group-not-data-front/toast:group-not-data-expanded/toast:pointer-events-none group-not-data-front/toast:group-not-data-expanded/toast:opacity-0",
+                body().stackedActionLayout ? "flex flex-col gap-2 py-2.5 pr-3.5" : cn("py-3", "flex items-center justify-between gap-1.5", body().inlineContentEndPad),
               )}
             >
-              <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5">
-                <div class={cn("flex min-w-0 gap-2", !trailing() && "pr-6")}>
-                  <Show when={type() !== "default"}>
-                    <div class="[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0" data-slot="toast-icon">
-                      <Switch>
-                        <Match when={type() === "success"}><Icon name="check-circle" class={"!h-lh !w-4 " + ICON_CLASS} /></Match>
-                        <Match when={type() === "info"}><Icon name="warning-circle" class={"!h-lh !w-4 rotate-180 " + ICON_CLASS} /></Match>
-                        <Match when={type() === "loading"}><Icon name="arrow-clockwise" class={"!h-lh !w-4 motion-safe:animate-spin " + ICON_CLASS} /></Match>
-                        <Match when={type() === "error" || type() === "warning"}><Icon name="warning-circle" class={"!h-lh !w-4 " + ICON_CLASS} /></Match>
-                      </Switch>
-                    </div>
+              <div class={cn("flex min-h-0 min-w-0 flex-col gap-0.5", body().stackedActionLayout ? "pr-5" : "flex-1")}>
+                <div class={cn("flex min-w-0 gap-2", !body().stackedActionLayout && !body().hasTrailingControls && "pr-6")}>
+                  <Show
+                    when={data()?.leadingIcon}
+                    fallback={
+                      <Show when={type() !== "default"}>
+                        <div class="[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0" data-slot="toast-icon">
+                          <Switch>
+                            <Match when={type() === "success"}><Icon name="check-circle" class={"!h-lh !w-4 " + ICON_CLASS} /></Match>
+                            <Match when={type() === "info"}><Icon name="warning-circle" class={"!h-lh !w-4 rotate-180 " + ICON_CLASS} /></Match>
+                            <Match when={type() === "loading"}><Icon name="arrow-clockwise" class={"!h-lh !w-4 motion-safe:animate-spin " + ICON_CLASS} /></Match>
+                            <Match when={type() === "error" || type() === "warning"}><Icon name="warning-circle" class={"!h-lh !w-4 " + ICON_CLASS} /></Match>
+                          </Switch>
+                        </div>
+                      </Show>
+                    }
+                  >
+                    {(leadingIcon) => (
+                      <div class="flex h-lh w-4 shrink-0 items-center justify-center" data-slot="toast-icon">
+                        {leadingIcon()()}
+                      </div>
+                    )}
                   </Show>
                   <ToastTitle class="min-w-0 wrap-break-word font-medium" data-slot="toast-title" />
                 </div>
-                <ToastDescription class={cn("min-w-0 select-text wrap-break-word text-muted-foreground", (copyText()?.length ?? 0) >= 180 && "line-clamp-4")} data-slot="toast-description" />
+                <ToastDescription class={cn("min-w-0 select-text wrap-break-word text-muted-foreground", errorDescriptionClampClass(item.type, item.description))} data-slot="toast-description" />
               </div>
-              <Show when={trailing()}>
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <Show when={copyText()}>{(text) => <CopyErrorButton text={text()} />}</Show>
+              <Show when={body().hasTrailingControls}>
+                <div class={cn("flex items-center gap-1.5", body().stackedActionLayout ? "w-full justify-end" : "shrink-0")}>
+                  <Show when={body().copyErrorText}>{(text) => <CopyErrorButton text={text()} />}</Show>
                   <Show when={item.action}>
-                    <ToastAction data-slot="toast-action" class={buttonClass("default", "xs", "shrink-0")} />
+                    <ToastAction data-slot="toast-action" class={buttonClass(body().actionVariant, "xs", "shrink-0")} />
                   </Show>
                 </div>
               </Show>

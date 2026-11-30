@@ -10,7 +10,7 @@ import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
 import { socket, visibleTimeout } from "../lib/socket"
-import { toast } from "~/components/ui/toast"
+import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { Popover, PopoverContent } from "~/components/ui/popover"
 import { CitationCommentEditor } from "~/components/chat/citation"
 import type { AssistantCitation } from "@tock/client/contracts/assistantCitations"
@@ -142,11 +142,16 @@ function restoreFailedSend(sessionId: string, text: string) {
     return
   }
   const hasText = text.trim().length > 0
-  toast.error("Message not sent", {
-    description: hasText ? "Your new draft was kept. Copy the failed message to send it again." : "Your new draft was kept.",
-    duration: Infinity,
-    ...(hasText ? { action: { label: "Copy message", onAction: () => void navigator.clipboard.writeText(text).catch(() => undefined) } } : {}),
-  })
+  toast(
+    stackedThreadToast({
+      type: "error",
+      title: "Message not sent",
+      description: hasText ? "Your new draft was kept. Copy the failed message to send it again." : "Your new draft was kept.",
+      timeout: Infinity,
+      data: { hideCopyButton: true },
+      ...(hasText ? { action: { label: "Copy message", dismiss: false, onAction: () => void navigator.clipboard.writeText(text).catch(() => undefined) } } : {}),
+    }),
+  )
 }
 
 /**

@@ -1,4 +1,5 @@
 import { keysFor } from "./hotkeys"
+import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { behavior } from "~/lib/behavior"
 import { createSignal, Show } from "solid-js"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "~/components/ui/menu"
@@ -249,10 +250,10 @@ export function threadAction(action: string, session: Session, current: string |
   if (action.startsWith("snooze:")) snooze(session, action.slice("snooze:".length), current, navigate)
   if (action === "link") {
     const url = `${location.origin}/t/${session.id}`
-    // The row whose link it is says so (a ring and a squash), not a toast in the corner.
+    // The row whose link it is says so (a ring and a squash); a failure is t3code's copyThreadReference toast.
     void navigator.clipboard.writeText(url).then(
       () => ackOn(wrapOf(session.id), "Link copied"),
-      () => ackOn(wrapOf(session.id), "Couldn’t copy the link", "no"),
+      (error: unknown) => toast(stackedThreadToast({ type: "error", title: "Failed to copy thread", description: error instanceof Error ? error.message : "An error occurred." })),
     )
   }
 }

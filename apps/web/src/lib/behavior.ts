@@ -6,7 +6,6 @@ export const behavior = {
   ackMs: 1200,
   reconnectGraceMs: 2000,
   backOnlineMs: 1920,
-  finishedToastMs: 6000,
   askUndoMs: 4000,
   codeCache: 200,
   ackHoldMs: 1400,

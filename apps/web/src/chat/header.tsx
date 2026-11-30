@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { behavior } from "~/lib/behavior"
 import { Icon } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
@@ -21,15 +22,17 @@ const LABEL: Record<OrbStatus, string> = STATUS_LABEL
 
 export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
   const [finding, setFinding] = createSignal(false)
-  // Share copies the link and says so on itself: the icon becomes a check and its name becomes "Link copied".
-  const [shared, setShared] = createSignal<"yes" | "no">()
+  // Share copies the link and says so on itself: the icon becomes a check and its name becomes "Link copied". A failure is
+  // t3code's copyThreadReference toast.
+  const [shared, setShared] = createSignal<"yes">()
   const share = async () => {
     try {
       await navigator.clipboard.writeText(location.href)
-      setShared("yes")
-    } catch {
-      setShared("no")
+    } catch (error) {
+      toast(stackedThreadToast({ type: "error", title: "Failed to copy thread", description: error instanceof Error ? error.message : "An error occurred." }))
+      return
     }
+    setShared("yes")
     setTimeout(() => setShared(undefined), behavior.ackMs)
   }
   const onKey = (e: KeyboardEvent) => {
@@ -86,7 +89,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
           <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
             <Icon class="size-4" name="magnifying-glass" />
           </IconButton>
-          <IconButton label={shared() === "yes" ? "Link copied" : shared() === "no" ? "Couldn’t copy" : "Share"} side="bottom" onClick={() => void share()}>
+          <IconButton label={shared() === "yes" ? "Link copied" : "Share"} side="bottom" onClick={() => void share()}>
             <Icon class="size-4" name={shared() === "yes" ? "check" : "export"} />
           </IconButton>
         </div>

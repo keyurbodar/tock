@@ -8,7 +8,7 @@ import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
 import { settleQueue, type Pending } from "./queue"
 import { mergeSessions } from "./sessions"
-import { finishedElsewhere } from "../shell/finished"
+import { observeThread, observeThreads, threadRunEnded } from "../shell/thread-notifications"
 import { announce } from "../shell/announce"
 import { authorOf, excerpt, parseQuote } from "../chat/quote"
 import { Lexer, type Token, type Tokens } from "marked"
@@ -226,12 +226,14 @@ socket.onEvent(({ event, payload }) => {
   }
   if (event === "session.needs") {
     const needs = typeof payload.needs === "string" ? payload.needs : null
+    const needsKind = payload.needsKind === "approval" || payload.needsKind === "question" || payload.needsKind === "secret" || payload.needsKind === "feedback" ? payload.needsKind : null
     if (!app.sessions.some((session) => session.id === sessionId)) void refreshSessions()
     setApp((s) => {
       const known = s.sessions.find((session) => session.id === sessionId)
-      if (known) Object.assign(known, { needs })
+      if (known) Object.assign(known, { needs, needsKind })
     })
     needsNote(sessionId, titleOf(app.sessions.find((session) => session.id === sessionId)), needs)
+    observeThread(sessionId)
     return
   }
   if (event === "session.steps" && Array.isArray(payload.steps)) {
@@ -244,6 +246,7 @@ socket.onEvent(({ event, payload }) => {
       const known = s.sessions.find((session) => session.id === sessionId)
       if (known) Object.assign(known, { busy })
     })
+    if (busy) observeThread(sessionId)
     if (!busy) void refreshSessions().then(() => noteFinished(sessionId, isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined))
     return
   }
@@ -296,6 +299,7 @@ export async function refreshSessions() {
       s.sessionsLoaded = true
     })
     for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
+    observeThreads()
     void idb.put("sessions", "list", sessions)
     prefetchRecent()
   } catch {
@@ -305,6 +309,7 @@ export async function refreshSessions() {
 
 /** A run that ends while you look elsewhere leaves a note in the centre, as TDS px2 Centre. */
 function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
+  threadRunEnded(sessionId, failure)
   if (failure?.reason === "aborted") return
   const named = titleOf(app.sessions.find((item) => item.id === sessionId))
   announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
@@ -313,7 +318,6 @@ function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
   const title = titleOf(session)
   const body = failure ? (failure.detail ?? failure.reason) : plainText(session?.preview ?? "") || "Finished"
   addNote({ id: `turn:${sessionId}:${session?.updatedAt ?? Date.now()}`, chat: sessionId, tone: failure ? "failed" : "done", title, body })
-  if (!failure && location.pathname !== `/t/${sessionId}`) finishedElsewhere(sessionId, title, body)
 }
 
 async function reload(sessionId: string) {
