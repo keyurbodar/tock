@@ -15,4 +15,15 @@
   .tds-visual-full-bar { display: flex; justify-content: flex-end; padding: var(--tds-space-12) var(--tds-space-16) 0 }
   .tds-visual-full-body { flex: 1; min-height: 0; width: 100%; max-width: var(--tds-size-visual-full); margin: 0 auto; padding: 0 var(--tds-space-24) var(--tds-space-24) }
   .tds-visual-full-body .tds-visual-frame { height: 100%; opacity: 1 }
+  /* The hover readout, drawn by the app above the frame so it is never cut by the frame's edge. */
+  .tds-visual-tip {
+    position: fixed; z-index: var(--tds-z-drop); left: 0; top: 0; min-width: var(--tds-size-visual-tip-min); max-width: var(--tds-size-visual-tip-max);
+    padding: var(--tds-space-6) var(--tds-space-8); border-radius: var(--tds-radius-button-sm); background: var(--tds-surface-raise);
+    box-shadow: var(--tds-over-shadow); font-size: var(--tds-type-caption-size); pointer-events: none;
+    & b { display: block; margin-bottom: var(--tds-space-2); color: var(--tds-text-tx); font-weight: var(--tds-weight-medium) }
+    & div { display: flex; align-items: center; gap: var(--tds-space-6); color: var(--tds-text-muted) }
+    & i { flex: none; width: var(--tds-space-8); height: var(--tds-space-8); border-radius: var(--tds-space-2) }
+    & span { flex: 1 }
+    & em { color: var(--tds-text-tx); font-style: normal; font-variant-numeric: tabular-nums }
+  }
 }

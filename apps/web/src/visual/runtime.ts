@@ -15,7 +15,7 @@ export interface VisualConfig {
 }
 
 /** The frame's base sheet. Only theme variables: the host sets them from Tock's tokens on :root. */
-export const VISUAL_CSS = "*,*::before,*::after{box-sizing:border-box}html{padding:0 var(--bleed);color-scheme:dark;background:transparent;-webkit-text-size-adjust:100%}body{margin:0;padding:2px 0 4px;background:transparent;color:var(--text);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}body>*+*{margin-top:16px}body>*{max-width:100%}body>:is(app-select,app-input){display:block}body>:is(app-toggle,app-button){display:flex;width:max-content}body>app-stat{display:flex}svg,canvas,img{display:block;max-width:100%}svg{overflow:visible;font-family:var(--font);touch-action:pan-y}svg text{font-family:var(--mono)}svg text:not([fill]){fill:var(--faint)}svg text:not([font-size]){font-size:11px}p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}h1,h2,h3,h4{margin:0;font-weight:500;font-size:13px;color:var(--text)}div:has(>app-select,>app-slider,>app-toggle,>app-input,>app-button,>app-stat,>app-tabs){display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px}div:has(>app-stat){gap:12px 32px}div>app-slider{flex:1 1 200px;min-width:160px}.vx-head{display:flex;align-items:center;gap:12px;min-height:28px}.vx-title{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-expand{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;opacity:0;transition:opacity var(--dur) var(--ease),background-color var(--dur) var(--ease)}body:hover .vx-expand,.vx-expand:focus-visible{opacity:1}.vx-expand:hover{background:var(--surface);color:var(--text)}button{font:inherit;color:inherit}:focus{outline:none}:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}.vx-label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px}app-tabs{position:relative;display:inline-flex;gap:2px;flex:none}.vx-head app-tabs{margin-left:auto}.vx-pill{position:absolute;top:0;left:0;height:100%;border-radius:6px;background:var(--surface);transition:transform var(--dur) var(--ease),width var(--dur) var(--ease)}.vx-tab{position:relative;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12.5px;cursor:pointer;transition:color var(--dur) var(--ease)}.vx-tab[aria-selected=true]{color:var(--text)}.vx-tab:hover{color:var(--text)}app-select{position:relative;display:inline-block}.vx-trigger{color:var(--text);display:inline-flex;align-items:center;gap:8px;height:28px;min-width:128px;padding:0 8px 0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease)}.vx-trigger span{flex:1;text-align:left}.vx-trigger svg,.vx-item svg{flex:none;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.vx-trigger svg{color:var(--faint)}.vx-trigger:hover,.vx-trigger[aria-expanded=true]{background:var(--surface-hi)}.vx-menu{position:absolute;z-index:5;left:0;top:calc(100% + 4px);min-width:100%;padding:4px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--border);transform-origin:top left}.vx-menu[data-up]{top:auto;bottom:calc(100% + 4px);transform-origin:bottom left}.vx-item{display:flex;align-items:center;gap:16px;width:100%;height:28px;padding:0 8px 0 10px;border:0;border-radius:5px;background:transparent;font-size:12.5px;text-align:left;white-space:nowrap;cursor:pointer}.vx-item span{flex:1}.vx-item[data-active]{background:var(--surface-hi)}.vx-item svg{visibility:hidden}.vx-item[aria-selected=true] svg{visibility:visible}app-slider{display:block;width:100%}.vx-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.vx-row .vx-label{margin-bottom:8px}.vx-num{color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}.vx-track{position:relative;height:14px}.vx-rail,.vx-fill{position:absolute;top:6px;left:0;height:2px;border-radius:1px}.vx-rail{right:0;background:var(--border)}.vx-fill{background:var(--text)}.vx-thumb{position:absolute;top:1px;width:12px;height:12px;border-radius:50%;background:var(--text);pointer-events:none;transition:transform var(--dur) var(--ease)}.vx-track:active .vx-thumb{transform:scale(1.15)}.vx-track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}app-toggle{display:inline-flex}.vx-switch{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0;border:0;background:transparent;font-size:12.5px;cursor:pointer}.vx-knob{position:relative;width:28px;height:16px;border-radius:8px;background:var(--border);transition:background-color var(--dur) var(--ease)}.vx-knob::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text);transition:transform var(--dur) var(--ease)}.vx-switch[aria-checked=true] .vx-knob{background:var(--text)}.vx-switch[aria-checked=true] .vx-knob::after{background:var(--bg)}.vx-switch[aria-checked=true] .vx-knob::after{transform:translateX(12px)}app-input{display:inline-block}.vx-field{height:28px;width:120px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);color:var(--text);font:12.5px var(--font);font-variant-numeric:tabular-nums}.vx-field::placeholder{color:var(--faint)}.vx-field:hover{background:var(--surface-hi)}app-button{display:inline-flex}.vx-button{height:28px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease),transform var(--dur) var(--ease)}.vx-button:hover{background:var(--surface-hi)}.vx-button:active{transform:scale(.97)}.vx-button[data-variant=primary]{background:var(--text);color:var(--bg)}app-stat{display:inline-flex;flex-direction:column;gap:2px;min-width:72px}.vx-stat-label{color:var(--muted);font-size:12px}.vx-stat-value{color:var(--text);font-size:20px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vx-stat-delta{font-size:12px;font-variant-numeric:tabular-nums}.vx-stat-delta[data-tone=up]{color:var(--positive)}.vx-stat-delta[data-tone=down]{color:var(--negative)}.vx-stat-note{color:var(--faint);font-size:11.5px}app-table{display:block;overflow-x:auto}app-table table{width:100%;border-collapse:collapse;font-size:12.5px}app-table th{height:28px;padding:0 12px 0 0;color:var(--faint);font-weight:400;font-size:11.5px;text-align:left;border-bottom:1px solid var(--border)}app-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--grid);white-space:nowrap}app-table tr:last-child td{border-bottom:0}app-table [data-align=end]{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}app-table tbody tr{transition:background-color var(--dur) var(--ease)}app-table tbody tr:hover{background:var(--grid)}app-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}.vx-key{display:inline-flex;align-items:center;gap:6px;cursor:default}.vx-swatch{width:8px;height:8px;border-radius:2px}[data-series],[data-label]{transition:opacity var(--dur) var(--ease),fill-opacity var(--dur) var(--ease),stroke-width var(--dur) var(--ease)}.vx-off{opacity:.3}:is(rect,path[fill-opacity]).vx-off{opacity:.6}[data-hot]{fill-opacity:.9}circle[data-hot]{r:4px;stroke:var(--bg);stroke-width:2;fill-opacity:1}.vx-guide{stroke:var(--border);stroke-width:1;pointer-events:none}.vx-tip{position:fixed;z-index:9;left:0;top:0;min-width:96px;max-width:240px;padding:6px 8px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--border);font-size:12px;pointer-events:none;opacity:0;transition:opacity var(--dur) var(--ease)}.vx-tip[data-on]{opacity:1}.vx-tip b{display:block;margin-bottom:2px;color:var(--text);font-weight:500}.vx-tip div{display:flex;align-items:center;gap:6px;color:var(--muted)}.vx-tip div i{width:8px;height:8px;border-radius:2px;flex:none}.vx-tip div span{flex:1}.vx-tip div em{color:var(--text);font-style:normal;font-variant-numeric:tabular-nums}@media (prefers-reduced-motion:reduce){*{transition:none!important}}"
+export const VISUAL_CSS = "*,*::before,*::after{box-sizing:border-box}html{padding:0 var(--bleed);color-scheme:dark;background:transparent;-webkit-text-size-adjust:100%}body{margin:0;padding:2px 0 4px;background:transparent;color:var(--text);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}body>*+*{margin-top:16px}body>*{max-width:100%}body>:is(app-select,app-input){display:block}body>:is(app-toggle,app-button){display:flex;width:max-content}body>app-stat{display:flex}svg,canvas,img{display:block;max-width:100%}svg{overflow:visible;font-family:var(--font);touch-action:pan-y}svg text{font-family:var(--mono)}svg text:not([fill]){fill:var(--faint)}svg text:not([font-size]){font-size:11px}p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}h1,h2,h3,h4{margin:0;font-weight:500;font-size:13px;color:var(--text)}div:has(>app-select,>app-slider,>app-toggle,>app-input,>app-button,>app-stat,>app-tabs){display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px}div:has(>app-stat){gap:12px 32px}div>app-slider{flex:1 1 200px;min-width:160px}.vx-head{display:flex;align-items:center;gap:12px;min-height:28px}.vx-title{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-expand{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;opacity:0;transition:opacity var(--dur) var(--ease),background-color var(--dur) var(--ease)}body:hover .vx-expand,.vx-expand:focus-visible{opacity:1}.vx-expand:hover{background:var(--surface);color:var(--text)}button{font:inherit;color:inherit}:focus{outline:none}:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}.vx-label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px}app-tabs{position:relative;display:inline-flex;gap:2px;flex:none}.vx-head app-tabs{margin-left:auto}.vx-pill{position:absolute;top:0;left:0;height:100%;border-radius:6px;background:var(--surface);transition:transform var(--dur) var(--ease),width var(--dur) var(--ease)}.vx-tab{position:relative;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12.5px;cursor:pointer;transition:color var(--dur) var(--ease)}.vx-tab[aria-selected=true]{color:var(--text)}.vx-tab:hover{color:var(--text)}app-select{position:relative;display:inline-block}.vx-trigger{color:var(--text);display:inline-flex;align-items:center;gap:8px;height:28px;min-width:128px;padding:0 8px 0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease)}.vx-trigger span{flex:1;text-align:left}.vx-trigger svg,.vx-item svg{flex:none;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.vx-trigger svg{color:var(--faint)}.vx-trigger:hover,.vx-trigger[aria-expanded=true]{background:var(--surface-hi)}.vx-menu{position:absolute;z-index:5;left:0;top:calc(100% + 4px);min-width:100%;padding:4px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--border);transform-origin:top left}.vx-menu[data-up]{top:auto;bottom:calc(100% + 4px);transform-origin:bottom left}.vx-item{display:flex;align-items:center;gap:16px;width:100%;height:28px;padding:0 8px 0 10px;border:0;border-radius:5px;background:transparent;font-size:12.5px;text-align:left;white-space:nowrap;cursor:pointer}.vx-item span{flex:1}.vx-item[data-active]{background:var(--surface-hi)}.vx-item svg{visibility:hidden}.vx-item[aria-selected=true] svg{visibility:visible}app-slider{display:block;width:100%}.vx-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.vx-row .vx-label{margin-bottom:8px}.vx-num{color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}.vx-track{position:relative;height:14px}.vx-rail,.vx-fill{position:absolute;top:6px;left:0;height:2px;border-radius:1px}.vx-rail{right:0;background:var(--border)}.vx-fill{background:var(--text)}.vx-thumb{position:absolute;top:1px;width:12px;height:12px;border-radius:50%;background:var(--text);pointer-events:none;transition:transform var(--dur) var(--ease)}.vx-track:active .vx-thumb{transform:scale(1.15)}.vx-track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}app-toggle{display:inline-flex}.vx-switch{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0;border:0;background:transparent;font-size:12.5px;cursor:pointer}.vx-knob{position:relative;width:28px;height:16px;border-radius:8px;background:var(--border);transition:background-color var(--dur) var(--ease)}.vx-knob::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text);transition:transform var(--dur) var(--ease)}.vx-switch[aria-checked=true] .vx-knob{background:var(--text)}.vx-switch[aria-checked=true] .vx-knob::after{background:var(--bg)}.vx-switch[aria-checked=true] .vx-knob::after{transform:translateX(12px)}app-input{display:inline-block}.vx-field{height:28px;width:120px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);color:var(--text);font:12.5px var(--font);font-variant-numeric:tabular-nums}.vx-field::placeholder{color:var(--faint)}.vx-field:hover{background:var(--surface-hi)}app-button{display:inline-flex}.vx-button{height:28px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease),transform var(--dur) var(--ease)}.vx-button:hover{background:var(--surface-hi)}.vx-button:active{transform:scale(.97)}.vx-button[data-variant=primary]{background:var(--text);color:var(--bg)}app-stat{display:inline-flex;flex-direction:column;gap:2px;min-width:72px}.vx-stat-label{color:var(--muted);font-size:12px}.vx-stat-value{color:var(--text);font-size:20px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vx-stat-delta{font-size:12px;font-variant-numeric:tabular-nums}.vx-stat-delta[data-tone=up]{color:var(--positive)}.vx-stat-delta[data-tone=down]{color:var(--negative)}.vx-stat-note{color:var(--faint);font-size:11.5px}app-table{display:block;overflow-x:auto}app-table table{width:100%;border-collapse:collapse;font-size:12.5px}app-table th{height:28px;padding:0 12px 0 0;color:var(--faint);font-weight:400;font-size:11.5px;text-align:left;border-bottom:1px solid var(--border)}app-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--grid);white-space:nowrap}app-table tr:last-child td{border-bottom:0}app-table [data-align=end]{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}app-table tbody tr{transition:background-color var(--dur) var(--ease)}app-table tbody tr:hover{background:var(--grid)}app-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}.vx-key{display:inline-flex;align-items:center;gap:6px;cursor:default}.vx-swatch{width:8px;height:8px;border-radius:2px}[data-series],[data-label]{transition:opacity var(--dur) var(--ease),fill-opacity var(--dur) var(--ease),stroke-width var(--dur) var(--ease)}.vx-off{opacity:.3;transition-delay:var(--dim-delay)}:is(rect,path[fill-opacity]).vx-off{opacity:.6}[data-hot]{fill-opacity:.9}circle[data-hot]{r:4px;stroke:var(--bg);stroke-width:2;fill-opacity:1}.vx-guide{stroke:var(--border);stroke-width:1;pointer-events:none}.vx-dot{stroke:var(--bg);stroke-width:2;pointer-events:none}@media (prefers-reduced-motion:reduce){*{transition:none!important}}"
 
 export function visualRuntime(cfg: VisualConfig) {
   type Listener = (state: Record<string, unknown>, name: string) => void
@@ -442,26 +442,34 @@ export function visualRuntime(cfg: VisualConfig) {
     }
   }
 
-  // Hover: a tagged mark dims the other series and shows every value that shares its label in one tooltip.
-  const tip = make("div", "vx-tip")
-  let guide: SVGLineElement | undefined
+  // Hover. The readout is drawn by the app above the frame (never cut by the frame's edge); the frame only finds what
+  // the pointer is on and sends it out. It finds marks the model never tagged point by point: the nearest column or row
+  // of bars across their gaps, the nearest tagged point along x (a crosshair), or the nearest stroke of a line.
+  type Row = { color: string; series: string; value: string }
+  let guide: SVGElement | undefined
+  let dot: SVGCircleElement | undefined
   let hovered: string | null = null
   let lastKey: string | null = null
   let lastSvg: Element | null = null
+  let shown: { title: string; rows: Row[] } | null = null
   let hiding: ReturnType<typeof setTimeout> | undefined
+  const SVG_NS = "http://www.w3.org/2000/svg"
   const unmark = () => {
     for (const el of doc.querySelectorAll("[data-hot]")) el.removeAttribute("data-hot")
     for (const el of doc.querySelectorAll(".vx-off")) el.classList.remove("vx-off")
     guide?.remove()
     guide = undefined
+    dot?.remove()
+    dot = undefined
   }
   const clear = () => {
     clearTimeout(hiding)
     if (hovered !== null) post({ type: "hover", label: (hovered = null) })
     lastKey = null
     lastSvg = null
+    shown = null
     unmark()
-    tip.removeAttribute("data-on")
+    post({ type: "tip", on: false })
   }
   const later = () => {
     clearTimeout(hiding)
@@ -478,32 +486,105 @@ export function visualRuntime(cfg: VisualConfig) {
     if (mark) return getComputedStyle(mark).fill
     return style.stroke && style.stroke !== "none" && !el.matches("rect,circle:not([r='0'])") ? style.stroke : style.fill && style.fill !== "none" ? style.fill : style.stroke
   }
-  const centreX = (el: Element) => {
-    const box = el.getBoundingClientRect()
-    return box.left + box.width / 2
+  const boxOf = (el: Element) => el.getBoundingClientRect()
+  /** Bars whose marks of different labels never share a span on this axis: a column chart (x) or a row chart (y). */
+  const separated = (rects: Element[], axis: "x" | "y") => {
+    const spans = new Map<string, [number, number]>()
+    for (const r of rects) {
+      const b = boxOf(r)
+      const lo = axis === "x" ? b.left : b.top
+      const hi = axis === "x" ? b.right : b.bottom
+      const key = r.getAttribute("data-label") ?? ""
+      const was = spans.get(key)
+      spans.set(key, was ? [Math.min(was[0], lo), Math.max(was[1], hi)] : [lo, hi])
+    }
+    const list = [...spans.values()].sort((a, b) => a[0] - b[0])
+    return list.length > 1 && list.every((s, i) => i === 0 || s[0] >= list[i - 1]![1] - 1)
   }
+  /** Points along a line, sampled once per drawn path, in the svg's own units. */
+  const samples = new WeakMap<Element, { d: string; pts: { x: number; y: number }[] }>()
+  const pointsOf = (path: SVGGeometryElement) => {
+    const d = path.getAttribute("d") ?? path.getAttribute("points") ?? ""
+    const kept = samples.get(path)
+    if (kept && kept.d === d) return kept.pts
+    const total = path.getTotalLength()
+    const n = Math.min(400, Math.max(24, Math.round(total / 3)))
+    const pts: { x: number; y: number }[] = []
+    for (let i = 0; i <= n; i++) {
+      const p = path.getPointAtLength((total * i) / n)
+      pts.push({ x: p.x, y: p.y })
+    }
+    samples.set(path, { d, pts })
+    return pts
+  }
+  const pick = (svg: SVGSVGElement, event: PointerEvent): { hit: Element; scrub: boolean; at?: { x: number; y: number } } | null => {
+    const marks = [...svg.querySelectorAll("[data-label]")]
+    const rects = marks.filter((m) => m.matches("rect"))
+    const columns = rects.length > 1 && separated(rects, "x")
+    const rows = !columns && rects.length > 1 && separated(rects, "y")
+    if (columns || rows) {
+      const p = columns ? event.clientX : event.clientY
+      let best: Element | undefined
+      let gap = Infinity
+      for (const r of rects) {
+        const b = boxOf(r)
+        const lo = columns ? b.left : b.top
+        const hi = columns ? b.right : b.bottom
+        const d = p < lo ? lo - p : p > hi ? p - hi : 0
+        if (d < gap) (gap = d), (best = r)
+      }
+      if (best && gap <= 24) return { hit: best, scrub: true }
+    }
+    const small = marks.filter((m) => !m.matches("rect") || boxOf(m).width < 24)
+    if (small.length > 1) {
+      const cx = (el: Element) => {
+        const b = boxOf(el)
+        return b.left + b.width / 2
+      }
+      let best = small[0]!
+      let gap = Infinity
+      for (const mark of small) {
+        const d = Math.abs(cx(mark) - event.clientX)
+        if (d < gap) (gap = d), (best = mark)
+      }
+      const spread = Math.abs(cx(small[small.length - 1]!) - cx(small[0]!)) / Math.max(1, small.length - 1)
+      if (gap <= Math.max(24, spread)) return { hit: best, scrub: true }
+    }
+    // A line drawn as one stroke: the nearest stroke within a few pixels, and the point on it nearest the pointer.
+    const matrix = svg.getScreenCTM()
+    if (!matrix) return null
+    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+    const reach = 12 / (matrix.a || 1)
+    let near: { hit: Element; at: { x: number; y: number }; d: number } | undefined
+    for (const path of svg.querySelectorAll<SVGGeometryElement>("path[data-series], polyline[data-series]")) {
+      if (getComputedStyle(path).fill !== "none" && path.getAttribute("fill") !== "none") continue
+      for (const p of pointsOf(path)) {
+        const d = Math.hypot(p.x - local.x, p.y - local.y)
+        if (d <= reach && (!near || d < near.d)) near = { hit: path, at: p, d }
+      }
+    }
+    return near ? { hit: near.hit, scrub: false, at: near.at } : null
+  }
+  const show = (event: PointerEvent, title: string, rows: Row[], label: string | null) => {
+    shown = { title, rows }
+    if (hovered !== label) post({ type: "hover", label: (hovered = label) })
+    post({ type: "tip", on: true, x: event.clientX, y: event.clientY, title, rows })
+  }
+  const move = (event: PointerEvent) => shown && post({ type: "tip", on: true, x: event.clientX, y: event.clientY, title: shown.title, rows: shown.rows })
   const point = (event: PointerEvent) => {
     const target = event.target instanceof Element ? event.target : null
     const svg = target?.closest("svg") ?? null
     let hit = target?.closest("[data-label],[data-series]") ?? null
     let scrub = false
-    if (svg && !hit?.hasAttribute("data-label")) {
-      const marks = [...svg.querySelectorAll("[data-label]")].filter((m) => !m.matches("rect") || m.getBoundingClientRect().width < 24)
-      if (marks.length > 1) {
-        let best = marks[0]!
-        let gap = Infinity
-        for (const mark of marks) {
-          const d = Math.abs(centreX(mark) - event.clientX)
-          if (d < gap) (gap = d), (best = mark)
-        }
-        const spread = Math.abs(centreX(marks[marks.length - 1]!) - centreX(marks[0]!)) / Math.max(1, marks.length - 1)
-        if (gap <= Math.max(24, spread)) (hit = best), (scrub = true)
-      }
+    let at: { x: number; y: number } | undefined
+    if (svg instanceof SVGSVGElement && !hit?.hasAttribute("data-label")) {
+      const found = pick(svg, event)
+      if (found) ({ hit, scrub, at } = found)
     }
-    // Steady, not choppy: between marks inside the same chart the readout stays and follows the pointer; it only goes
-    // once you leave, a beat later, and an unchanged mark only moves it (no rebuild, no fade restart).
+    // Steady, not choppy: between marks of one chart the readout stays and follows the pointer; it goes a beat after you
+    // leave, and an unchanged mark only moves it (no rebuild, no fade restart).
     if (!hit) {
-      if (svg && svg === lastSvg && lastKey !== null) return place(event, hovered)
+      if (svg && svg === lastSvg && lastKey !== null) return void move(event)
       return later()
     }
     clearTimeout(hiding)
@@ -511,67 +592,60 @@ export function visualRuntime(cfg: VisualConfig) {
     const series = scrub ? null : hit.getAttribute("data-series")
     const scope: ParentNode = svg ?? doc
     const key = (label ?? "") + "|" + (series ?? "") + "|" + (scrub ? 1 : 0)
-    if (key === lastKey && svg === lastSvg) return place(event, label)
+    if (at && dot) {
+      dot.setAttribute("cx", String(at.x))
+      dot.setAttribute("cy", String(at.y))
+    }
+    if (key === lastKey && svg === lastSvg) return void move(event)
     lastKey = key
     lastSvg = svg
     unmark()
     focusSeries(series, scope)
     if (label === null) {
-      // A mark that names only its series (a line, an area) still reads out: its series, and its value when it has one.
+      // A line or area that names only its series: its name (and value, when it has one), with a dot riding the line.
       const named = hit.getAttribute("data-series")
       if (!named) return
-      tip.textContent = ""
-      tip.append(make("b", undefined, named))
-      const value = hit.getAttribute("data-value")
-      if (value) tip.append(make("div", undefined, value))
-      place(event)
-      return
+      if (at && svg) {
+        dot = doc.createElementNS(SVG_NS, "circle")
+        dot.setAttribute("class", "vx-dot")
+        dot.setAttribute("r", "3.5")
+        dot.setAttribute("cx", String(at.x))
+        dot.setAttribute("cy", String(at.y))
+        dot.style.fill = swatchOf(hit)
+        svg.append(dot)
+      }
+      return show(event, named, hit.getAttribute("data-value") ? [{ color: swatchOf(hit), series: "", value: hit.getAttribute("data-value")! }] : [], null)
     }
     const group = [...scope.querySelectorAll("[data-label]")].filter((m) => m.getAttribute("data-label") === label)
     for (const el of scrub ? group : [hit]) el.setAttribute("data-hot", "")
-    if (scrub && svg) {
-      const box = svg.getBoundingClientRect()
-      const scale = svg.viewBox.baseVal && svg.viewBox.baseVal.width ? svg.viewBox.baseVal.width / box.width : 1
-      const x = (centreX(hit) - box.left) * scale
-      guide = doc.createElementNS("http://www.w3.org/2000/svg", "line")
+    if (scrub && svg instanceof SVGSVGElement && !hit.matches("rect")) {
+      const matrix = svg.getScreenCTM()
+      const b = boxOf(hit)
+      const x = matrix ? new DOMPoint(b.left + b.width / 2, 0).matrixTransform(matrix.inverse()).x : 0
+      guide = doc.createElementNS(SVG_NS, "line")
       guide.setAttribute("class", "vx-guide")
       guide.setAttribute("x1", String(x))
       guide.setAttribute("x2", String(x))
       guide.setAttribute("y1", String(insets.top))
-      guide.setAttribute("y2", String((svg.viewBox.baseVal?.height || box.height) - insets.bottom))
+      guide.setAttribute("y2", String((svg.viewBox.baseVal?.height || svg.getBoundingClientRect().height) - insets.bottom))
       svg.insertBefore(guide, svg.firstChild)
     }
-    tip.textContent = ""
-    tip.append(make("b", undefined, label))
     // One row per series: a mark drawn in several pieces (bands, stacked tiles) reads out once.
     const seen = new Set<string>()
+    const rows: Row[] = []
     for (const el of series === null ? group : group.filter((m) => !m.hasAttribute("data-series") || m.getAttribute("data-series") === series)) {
-      const key = el.getAttribute("data-series") ?? ""
-      if (seen.has(key)) continue
-      seen.add(key)
-      const row = make("div")
-      const swatch = make("i")
-      swatch.style.background = swatchOf(el)
-      const value = el.getAttribute("data-value")
-      row.append(swatch, make("span", undefined, el.getAttribute("data-series") ?? ""), make("em", undefined, value ?? ""))
-      tip.append(row)
+      const name = el.getAttribute("data-series") ?? ""
+      if (seen.has(name)) continue
+      seen.add(name)
+      rows.push({ color: swatchOf(el), series: name, value: el.getAttribute("data-value") ?? "" })
     }
-    place(event, label)
-  }
-  const place = (event: PointerEvent, label: string | null = null) => {
-    tip.setAttribute("data-on", "")
-    if (hovered !== label) post({ type: "hover", label: (hovered = label) })
-    const room = doc.documentElement.clientWidth
-    const w = tip.offsetWidth
-    const h = tip.offsetHeight
-    const x = event.clientX + 14 + w > room ? event.clientX - 14 - w : event.clientX + 14
-    const y = event.clientY - h - 12 < 0 ? event.clientY + 16 : event.clientY - h - 12
-    tip.style.transform = "translate(" + Math.max(0, x) + "px," + y + "px)"
+    show(event, label, rows, label)
   }
   addEventListener("pointermove", point)
   addEventListener("pointerdown", (event) => (event as PointerEvent).pointerType !== "mouse" && point(event as PointerEvent))
   doc.addEventListener("pointerleave", clear)
   addEventListener("blur", clear)
+  addEventListener("scroll", clear, { passive: true })
 
   // Ordered dither (dither-kit's Bayer 8x8), only for visuals the owner asked to dither.
   const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21]
@@ -660,7 +734,6 @@ export function visualRuntime(cfg: VisualConfig) {
     }
     doc.body.prepend(head)
     for (const svg of doc.querySelectorAll("body > svg, body > div > svg")) fitSvg(svg)
-    doc.body.append(tip)
     let last = 0
     const size = () => {
       const h = Math.ceil(doc.documentElement.getBoundingClientRect().height)

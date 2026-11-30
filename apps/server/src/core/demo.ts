@@ -1,5 +1,5 @@
 import { formatMention, parseMentions } from "@tock/protocol";
-import { BRUSH, DITHER, FLOW, FUNNEL, LATENCY, MEALS } from "./demo-visuals.js";
+import { BRUSH, CITIES, DITHER, FLOW, FUNNEL, LATENCY, MEALS } from "./demo-visuals.js";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -78,6 +78,7 @@ const scripted: FauxResponseFactory = (context) => {
     [/meal plan|show me a card/i, [["Two days of high-protein meals", MEALS]], "A two-day start at about 2,400 calories; Add sends the shopping list to me."],
     [/show me a dashboard/i, [["Latency · five controls, two series, live table", LATENCY], ["Flow field · particles through a drifting field", FLOW], ["Brush-linked views · drag the strip, the chart re-zooms", BRUSH], ["Funnel · Sankey and treemap behind one tab", FUNNEL]], "Four live visuals: the sliders move, the tabs switch and the strip answers a drag."],
     [/dither it/i, [["Reads and writes by month, dithered", DITHER]], "Dithered, as asked."],
+    [/use a library/i, [["Largest cities, drawn with d3", CITIES]], "Drawn with d3 from a CDN."],
   ]
   for (const [cue, shown, closing] of visuals)
     if (cue.test(asked)) return done.has("show_visual") ? fauxAssistantMessage(fauxText(closing)) : fauxAssistantMessage(shown.map(([title, html]) => fauxToolCall("show_visual", { title, html })), { stopReason: "toolUse" })
