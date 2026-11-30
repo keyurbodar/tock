@@ -181,7 +181,7 @@ export function Toaster() {
       maxVisible={3}
       aria-label="Notifications"
       data-slot="toast-viewport"
-      class="fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:0px] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)] top-[calc(var(--toast-inset)+var(--toast-header-offset))] right-(--toast-inset) outline-none"
+      class="fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)] top-[calc(var(--toast-inset)+var(--toast-header-offset))] right-(--toast-inset) outline-none"
     >
       {(item) => {
         const type = () => item.type ?? "default"
