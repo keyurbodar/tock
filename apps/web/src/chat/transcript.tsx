@@ -1,8 +1,7 @@
 import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import { afterLayout, enter, exit, scrollBehavior, Skeleton } from "@tock/motion"
+import { afterLayout, scrollBehavior, Skeleton } from "@tock/motion"
 import { TextMorph } from "@tock/motion"
-import { MorphIcon } from "@tock/ui/morph-icon"
 import { tokens } from "@tock/tokens"
 import { buildItems, type Item } from "./items"
 import { Markdown } from "./markdown"
@@ -13,6 +12,7 @@ import { Message } from "./message"
 import { ErrorRow, Stamp, UpdateRow, UserBubble } from "@tock/ui/chat/message"
 import { Button } from "@tock/ui/button"
 import { ChipCard } from "@tock/ui/chat/chip-card"
+import { ScrollPill } from "@tock/ui/chat/scroll-pill"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
@@ -188,13 +188,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   /** TDS CxDividersTime "New": a rose "N new" divider where the messages that arrived while you were scrolled up start; it stays until you send. */
   const [seen, setSeen] = createSignal<ReadonlySet<string>>()
   let jump: HTMLButtonElement | undefined
-  let jumpShown = false
-  createEffect(away, (on) => {
-    if (on === jumpShown || !jump) return
-    jumpShown = on
-    if (on) enter.menu(jump)
-    else exit.menu(jump)
-  })
+  void jump
   createEffect(away, (on) => {
     if (on && !untrack(seen)) setSeen(new Set(untrack(built).flatMap((item) => groupOf(item) ?? [])))
     if (!on && !untrack(items).some((item) => item.key === "divider:new")) setSeen(undefined)
@@ -339,10 +333,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </div>
     {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. */}
     <div class="tds-fade" data-kept={props.kept ? "" : undefined} data-away={away() ? "" : undefined} aria-hidden="true" />
-    <button ref={jump} type="button" class="tds-press tds-jump tds-glass tds-raise-glass" data-on={away() ? "" : undefined} data-count={unseen() ? "" : undefined} tabindex={away() ? 0 : -1} aria-hidden={away() ? undefined : "true"} aria-label={unseen() ? `Scroll to end, ${unseen()} new` : "Scroll to end"} onClick={() => toEnd(true)}>
-      <MorphIcon name="chevron-down" size="send" weight={tokens.icon["stroke-crisp"]} />
-      <span class="tds-jump-count num"><TextMorph value={unseen() ? String(unseen()) : ""} mode="roll" /></span>
-    </button>
+    <ScrollPill ref={(el) => (jump = el)} shown={away()} count={unseen()} onClick={() => toEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     <ChipCard />

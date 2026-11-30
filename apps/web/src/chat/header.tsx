@@ -7,31 +7,36 @@ import { MenuTrigger } from "@tock/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { glyphOf } from "../lib/glyph"
 import { Skeleton, scrollBehavior } from "@tock/motion"
-import { tokens } from "@tock/tokens"
 import { app } from "../state/app"
 import { visibleTimeout } from "../lib/socket"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
 import { MorphIcon } from "@tock/ui/morph-icon"
-import { createAck } from "../lib/ack"
+import { IconButton } from "@tock/ui/button"
+import { Input } from "@tock/ui/field"
+import { Banner } from "@tock/ui/alert"
 import { threadMenu } from "../shell/thread-menu"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
 import { unfold } from "./fold"
 
 const LABEL: Record<OrbStatus, string> = STATUS_LABEL
+const ACK_MS = 1200
+const RECONNECT_GRACE_MS = 2000
+const BACK_ONLINE_MS = 1920
 
 export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
   const [finding, setFinding] = createSignal(false)
   // Share copies the link and says so on itself: the icon becomes a check and its name becomes "Link copied".
-  const [shared, ack] = createAck()
-  const share = async (from: Element) => {
+  const [shared, setShared] = createSignal<"yes" | "no">()
+  const share = async () => {
     try {
       await navigator.clipboard.writeText(location.href)
-      ack(from, "yes", "Link copied")
+      setShared("yes")
     } catch {
-      ack(from, "no", "Couldn’t copy the link")
+      setShared("no")
     }
+    setTimeout(() => setShared(undefined), ACK_MS)
   }
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
@@ -50,7 +55,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const title = () => (
     <>
       <span class={`tds-ttl-icon ${glyph()?.hue ?? ""}`} aria-hidden="true">
-        <Show when={glyph()}>{(g) => <TockIcon name={g().icon} color={g().tone} size={tokens.icon.channel} />}</Show>
+        <Show when={glyph()}>{(g) => <TockIcon name={g().icon} color={g().tone} size={16} />}</Show>
       </span>
       <span class="tds-header-title" dir={dirOf(props.title)}>
         <Skeleton inline id={props.shape} label="Loading channel name" loading={props.loading === true} sample={() => <span>Planning the week</span>}>
@@ -69,9 +74,9 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
         <h1 class="sr-only">{props.title}</h1>
         <div class="tds-header-start">
           <Show when={narrow() || !sidebarOpen()}>
-            <button type="button" class="tds-ib" aria-label={narrow() ? "Channels" : "Open sidebar"} aria-expanded="false" data-tip="" data-tip-side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
+            <IconButton label={narrow() ? "Channels" : "Open sidebar"} side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
               <Icon name="sidebar-simple" size="bar" />
-            </button>
+            </IconButton>
           </Show>
           <Show when={session()} fallback={<span class="tds-ttl" data-static="">{title()}</span>}>
             {(s) => (
@@ -88,12 +93,12 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
           <Show when={finding()}>
             <Finder onClose={() => setFinding(false)} />
           </Show>
-          <button type="button" class="tds-ib" aria-label="Search in channel" data-tip="" data-tip-side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
+          <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
             <Icon name="magnifying-glass" size="bar" />
-          </button>
-          <button type="button" class="tds-ib" aria-label={shared() === "yes" ? "Link copied" : shared() === "no" ? "Couldn’t copy" : "Share"} data-tip="" data-tip-side="bottom" data-ack={shared()} onClick={(event) => void share(event.currentTarget)}>
+          </IconButton>
+          <IconButton label={shared() === "yes" ? "Link copied" : shared() === "no" ? "Couldn’t copy" : "Share"} side="bottom" onClick={() => void share()}>
             <MorphIcon name={shared() === "yes" ? "check" : "export"} size="bar" />
-          </button>
+          </IconButton>
         </div>
       </header>
       <OfflineBanner />
@@ -107,7 +112,7 @@ function Finder(props: { onClose: () => void }) {
   const [at, setAt] = createSignal(0)
   const [count, setCount] = createSignal(0)
   let ranges: Range[] = []
-  let input!: HTMLInputElement
+  let input: HTMLInputElement | undefined
   queueMicrotask(() => dispatchEvent(new Event("tds-transcript-all")))
   const paint = (q: string, index: number) => {
     const root = document.querySelector(".tds-transcript:not([data-kept]) .tds-column")
@@ -142,33 +147,37 @@ function Finder(props: { onClose: () => void }) {
     CSS.highlights.delete("tds-find")
     CSS.highlights.delete("tds-find-on")
   })
-  queueMicrotask(() => input.focus())
+  queueMicrotask(() => input?.focus())
   return (
-    <div class="tds-find tds-glass" role="search" data-query={query().trim() ? "" : undefined}>
-      <Icon name="magnifying-glass" size="menu" class="text-faint" />
-      <input
-        ref={input}
+    <div class="flex h-control-sm min-w-0 items-center gap-1 rounded-md bg-input pr-0.5 pl-2 shadow-card" role="search">
+      <span class="text-muted-foreground-2">
+        <Icon name="magnifying-glass" size="menu" />
+      </span>
+      <Input
+        bare
+        class="w-40"
+        ref={(el: HTMLInputElement) => (input = el)}
         value={query()}
         placeholder="Search in chat"
         aria-label="Search in chat"
-        onInput={(e) => setQuery(e.currentTarget.value)}
-        onKeyDown={(e) => {
+        onValueChange={setQuery}
+        onKeyDown={(e: KeyboardEvent) => {
           if (e.key === "Enter") step(e.shiftKey ? -1 : 1)
           if (e.key === "Escape") props.onClose()
         }}
       />
-      <span class="tds-find-count num" data-empty={query().trim() && count() === 0 ? "" : undefined}>
+      <span class={"text-xs whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-destructive" : "text-muted-foreground-2")}>
         <TextMorph value={!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"} mode="calm" />
       </span>
-      <button type="button" class="tds-find-step tds-press" data-step="" aria-label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
+      <IconButton size="xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
         <Icon name="caret-up" size="chip" />
-      </button>
-      <button type="button" class="tds-find-step tds-press" data-step="" aria-label="Next match" disabled={count() === 0} onClick={() => step(1)}>
+      </IconButton>
+      <IconButton size="xs" tip={false} label="Next match" disabled={count() === 0} onClick={() => step(1)}>
         <Icon name="caret-down" size="chip" />
-      </button>
-      <button type="button" class="tds-find-step tds-press" aria-label="Close search" onClick={() => props.onClose()}>
+      </IconButton>
+      <IconButton size="xs" tip={false} label="Close search" onClick={() => props.onClose()}>
         <Icon name="x" size="chip" />
-      </button>
+      </IconButton>
     </div>
   )
 }
@@ -188,7 +197,7 @@ function OfflineBanner() {
     clearTimeout(timer)
     grace?.()
     if (!navigator.onLine) return setShown("on")
-    grace = visibleTimeout(tokens.motion.duration["reconnect-grace"], () => untrack(() => app.connection) !== "open" && setShown("on"))
+    grace = visibleTimeout(RECONNECT_GRACE_MS, () => untrack(() => app.connection) !== "open" && setShown("on"))
   }
   addEventListener("offline", dropped)
   onCleanup(() => (clearTimeout(timer), grace?.(), removeEventListener("offline", dropped), removeEventListener("online", network), removeEventListener("offline", network)))
@@ -200,7 +209,7 @@ function OfflineBanner() {
         if (untrack(shown) === "on") {
           clearTimeout(timer)
           setShown("ok")
-          timer = setTimeout(() => setShown("off"), tokens.motion.duration.confirm + tokens.motion.duration.exit * 4)
+          timer = setTimeout(() => setShown("off"), BACK_ONLINE_MS)
         }
         seen = true
         return
@@ -209,9 +218,8 @@ function OfflineBanner() {
     },
   )
   return (
-    <div class="tds-banner tds-glass" data-state={shown()} role="status" aria-live="polite" aria-hidden={shown() === "off" ? "true" : undefined}>
-      <Icon name={shown() === "ok" ? "check" : online() ? "arrow-clockwise" : "wifi-slash"} size="toast" />
+    <Banner state={shown()} icon={shown() === "ok" ? "check" : online() ? "arrow-clockwise" : "wifi-slash"}>
       <TextMorph value={shown() === "ok" ? "Back online" : online() ? "Reconnecting…" : "You’re offline. Messages and files wait, and send when you’re back."} mode="calm" />
-    </div>
+    </Banner>
   )
 }

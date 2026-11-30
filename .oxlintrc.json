@@ -40,7 +40,6 @@
         "apps/web/src/chat/empty.tsx",
         "apps/web/src/chat/files.tsx",
         "apps/web/src/chat/fold.tsx",
-        "apps/web/src/chat/header.tsx",
         "apps/web/src/chat/items.ts",
         "apps/web/src/chat/lightbox.tsx",
         "apps/web/src/chat/link.tsx",

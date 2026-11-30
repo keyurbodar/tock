@@ -32,41 +32,11 @@
   .tds-header-status:not([data-on]) { gap: 0 }
 
   .tds-header-actions { display: flex; align-items: center; gap: var(--tds-space-4) }
-
-  .tds-find {
-    display: flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-header-button); padding: 0 var(--tds-space-6) 0 var(--tds-space-14);
-    border-radius: var(--tds-radius-pill); background: var(--tds-overlay-pill); box-shadow: var(--tds-glass-shadow);
-    transform-origin: right center;
-    transition: opacity var(--tds-dur-exit-small) var(--tds-ease-out), scale var(--tds-dur-exit-small) var(--tds-ease-out);
-    /* A glass pill: no filter in its entrance, since a filter on a backdrop-filter surface drops the glass mid-animation and only the icons show. */
-    @starting-style { opacity: 0; scale: var(--tds-press) }
-    & input { width: var(--tds-size-find-input); background: none; border: 0; color: var(--tds-text-tx); font: inherit; font-size: var(--tds-type-menu-size) }
-    & input::placeholder { color: var(--tds-text-faint) }
-  }
-  /* The count and the step keys only exist once there is something to step through. */
-  .tds-find:not([data-query]) :is(.tds-find-count, .tds-find-step[data-step]) { display: none }
-  .tds-find-count { min-width: var(--tds-space-56); text-align: right; font-size: var(--tds-type-micro-size); color: var(--tds-text-muted); white-space: nowrap }
-  .tds-find-count[data-empty] { color: var(--tds-text-faint) }
-  .tds-find-step {
-    display: grid; place-items: center; width: var(--tds-space-28); height: var(--tds-space-28); border-radius: var(--tds-radius-pill); color: var(--tds-text-tx2);
-    @media (hover: hover) and (pointer: fine) { &:hover:not(:disabled) { background: var(--tds-overlay-hover) } }
-    &:disabled { opacity: .4 }
-  }
   ::highlight(tds-find) { background-color: var(--tds-overlay-find); color: inherit }
   ::highlight(tds-find-on) { background-color: var(--tds-overlay-find-on); color: var(--tds-text-tx) }
 
   .tds-word-wait { opacity: 0 }
   .tds-optical-down { translate: 0 calc(var(--tds-optical-arrow-up-y) * -1) }
-
-  .tds-banner {
-    position: absolute; top: var(--tds-size-banner-top); left: 50%; z-index: var(--tds-z-banner); translate: -50% calc(var(--tds-space-8) * -1);
-    display: flex; align-items: center; gap: var(--tds-space-9); height: var(--tds-size-banner); padding: 0 var(--tds-space-14); border-radius: var(--tds-radius-banner);
-    font-size: var(--tds-type-secondary-size); white-space: nowrap; background: var(--tds-wash-needs-10); color: var(--tds-status-needs);
-    opacity: 0; pointer-events: none;
-    transition: opacity var(--tds-dur-layout) var(--tds-ease-out), translate var(--tds-dur-panel) var(--tds-ease-sheet), background-color var(--tds-dur-layout), color var(--tds-dur-layout);
-  }
-  .tds-banner[data-state="on"], .tds-banner[data-state="ok"] { opacity: 1; translate: -50% 0 }
-  .tds-banner[data-state="ok"] { background: var(--tds-wash-done-12); color: var(--tds-status-done) }
 
   .tds-empty {
     display: flex; flex-direction: column; align-items: center; text-align: center; margin: auto;
