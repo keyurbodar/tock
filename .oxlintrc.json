@@ -61,7 +61,6 @@
         "apps/web/src/shell/pins.tsx",
         "apps/web/src/shell/session-stack.tsx",
         "apps/web/src/shell/shortcuts.tsx",
-        "apps/web/src/shell/sidebar.tsx",
         "apps/web/src/shell/thread-menu.tsx",
         "apps/web/src/state/app.ts",
         "apps/web/src/visual/runtime.ts",

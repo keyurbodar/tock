@@ -1,7 +1,7 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { beginResize } from "@tock/motion"
 import { Empty } from "../chat/empty"
-import { animate, lockAxis, Skeleton } from "@tock/motion"
+import { dropBack, glideFrom, lockAxis, Skeleton } from "@tock/motion"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { MenuTrigger } from "@tock/ui/menu"
@@ -9,7 +9,9 @@ import { Icon } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { Orb } from "@tock/ui/orb"
 import { TockIcon } from "@tock/ui/tock-icon"
-import { tokens } from "@tock/tokens"
+import { behavior } from "@tock/tokens/cds"
+import { Button, IconButton } from "@tock/ui/button"
+import { Input } from "@tock/ui/field"
 import { TextMorph } from "@tock/motion"
 import { glyphOf } from "../lib/glyph"
 import { STATUS_LABEL, statusOf } from "../lib/status"
@@ -71,8 +73,9 @@ export { sidebarOpen }
 
 /** Sidebar width: dragged on its edge between the token min and max, double-click resets; persisted per browser. */
 const WIDTH_KEY = "tock.sidebar.width"
-const clampWidth = (w: number) => Math.round(Math.min(tokens.size["sidebar-max"], Math.max(tokens.size["sidebar-min"], w)))
-const [sidebarWidth, setSidebarWidth] = createSignal(clampWidth(Number(localStorage.getItem(WIDTH_KEY)) || tokens.size.sidebar))
+const SB = behavior.sidebar
+const clampWidth = (w: number) => Math.round(Math.min(SB.max, Math.max(SB.min, w)))
+const [sidebarWidth, setSidebarWidth] = createSignal(clampWidth(Number(localStorage.getItem(WIDTH_KEY)) || SB.width))
 
 function ResizeHandle() {
   const [dragging, setDragging] = createSignal(false)
@@ -90,8 +93,8 @@ function ResizeHandle() {
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
-      aria-valuemin={tokens.size["sidebar-min"]}
-      aria-valuemax={tokens.size["sidebar-max"]}
+      aria-valuemin={SB.min}
+      aria-valuemax={SB.max}
       aria-valuenow={sidebarWidth()}
       tabindex="0"
       data-dragging={dragging() ? "" : undefined}
@@ -116,9 +119,9 @@ function ResizeHandle() {
         localStorage.setItem(WIDTH_KEY, String(last))
       }}
       onPointerCancel={() => (setDragging(false), release())}
-      onDblClick={() => (commit(tokens.size.sidebar), localStorage.setItem(WIDTH_KEY, String(tokens.size.sidebar)))}
+      onDblClick={() => (commit(SB.width), localStorage.setItem(WIDTH_KEY, String(SB.width)))}
       onKeyDown={(e) => {
-        const step = e.shiftKey ? 40 : 8
+        const step = e.shiftKey ? SB.bigStep : SB.step
         const next = e.key === "ArrowLeft" ? untrack(sidebarWidth) - step : e.key === "ArrowRight" ? untrack(sidebarWidth) + step : NaN
         if (Number.isNaN(next)) return
         e.preventDefault()
@@ -139,22 +142,21 @@ function RenameField(props: { session: Session }) {
     if (title && title !== titleOf(props.session)) void updateThread(props.session.id, { title })
   }
   return (
-    <input
-      ref={(el) => queueMicrotask(() => (el.focus(), el.select()))}
+    <Input
+      bare
       class="tds-row-rename"
-      value={titleOf(props.session)}
+      ref={(el: HTMLInputElement) => queueMicrotask(() => (el.focus(), el.select()))}
+      defaultValue={titleOf(props.session)}
       aria-label="Channel name"
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit(e.currentTarget.value)
+      onKeyDown={(e: KeyboardEvent) => {
+        if (e.key === "Enter") commit((e.currentTarget as HTMLInputElement).value)
         if (e.key === "Escape") ((done = true), setRenaming(undefined))
       }}
-      onBlur={(e) => commit(e.currentTarget.value)}
+      onBlur={(e: FocusEvent) => commit((e.currentTarget as HTMLInputElement).value)}
     />
   )
 }
 
-const D = tokens.motion.duration
-const curve = tokens.motion.curve
 let suppressClick = false
 const swallowClick = () => ((suppressClick = true), requestAnimationFrame(() => requestAnimationFrame(() => (suppressClick = false))))
 
@@ -202,7 +204,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       const from = { rect: icon.getBoundingClientRect(), glyph: icon.innerHTML }
       return pin(session, from)
     }
-    animate(g, [{ translate: "0 0" }, { translate: `0 ${row.getBoundingClientRect().top - parseFloat(g.style.top)}px` }], { duration: D.layout, easing: curve.sheet, fill: "forwards" }).onfinish = () => g.remove()
+    dropBack(g, row.getBoundingClientRect().top - parseFloat(g.style.top))
   }
 
   return (
@@ -286,7 +288,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         onDblClick={(e) => (e.target as HTMLElement).closest(".tds-row-title") && setRenaming(untrack(() => props.session.id))}
       >
         <span class={`tds-row-icon ${glyph().hue}`} ref={icon}>
-          <TockIcon name={glyph().icon} color={glyph().tone} size={tokens.icon.channel} selected={props.selected} />
+          <TockIcon name={glyph().icon} color={glyph().tone} size={16} selected={props.selected} />
         </span>
         <span class="tds-row-title" dir={dirOf(titleOf(props.session))}>
           <Show when={renaming() === props.session.id} fallback={<TextMorph value={titleOf(props.session)} mode="calm" />}>
@@ -313,20 +315,20 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
             </span>
             <Show when={strip().undo}>
               {(undo) => (
-                <button type="button" class="tds-row-undo-act tds-press" onClick={() => undo()()}>
+                <Button size="xs" variant="ghost" onClick={() => undo()()}>
                   Undo
-                </button>
+                </Button>
               )}
             </Show>
             <Show when={strip().confirm}>
               {(ask) => (
                 <>
-                  <button type="button" class="tds-row-undo-act tds-press" onClick={() => ask().no()}>
+                  <Button size="xs" variant="ghost" onClick={() => ask().no()}>
                     Cancel
-                  </button>
-                  <button type="button" class="tds-row-undo-act tds-press" data-danger="" onClick={() => ask().yes()}>
+                  </Button>
+                  <Button size="xs" variant="destructive" onClick={() => ask().yes()}>
                     Delete
-                  </button>
+                  </Button>
                 </>
               )}
             </Show>
@@ -419,7 +421,7 @@ export function Sidebar() {
         const from = was.get(order[i]!)
         const at = el.offsetTop
         if (from === undefined || Math.abs(from - at) < 1 || (at + el.offsetHeight < top && from + el.offsetHeight < top) || (at > bottom && from > bottom)) return
-        animate(el, [{ translate: `0 ${from - at}px` }, { translate: "0 0" }], { duration: tokens.motion.duration.layout, easing: tokens.motion.curve.sheet })
+        glideFrom(el, from - at)
       })
     },
   )
@@ -441,14 +443,14 @@ export function Sidebar() {
     <aside class="tds-sidebar" style={{ "--sb-w": `${sidebarWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
       <div class="tds-sidebar-inner" style={{ width: `${sidebarWidth()}px` }}>
         <div class="tds-sbt">
-          <button type="button" class="tds-ib" aria-label="Close sidebar" aria-expanded="true" data-tip="" data-tip-side="right" onClick={() => toggleSidebar(false)}>
+          <IconButton label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>
             <Icon name="sidebar-simple" size="bar" />
-          </button>
+          </IconButton>
           <span class="tds-sbt-end">
             <BellButton />
-            <button type="button" class="tds-ib tds-search" aria-label="Search" data-tip="" data-tip-side="bottom" onClick={() => setPaletteOpen(true)}>
+            <IconButton label="Search" side="bottom" class="tds-search" onClick={() => setPaletteOpen(true)}>
               <Icon name="magnifying-glass" size="bar" />
-            </button>
+            </IconButton>
           </span>
         </div>
 
@@ -457,9 +459,9 @@ export function Sidebar() {
 
         <div class="tds-sec">
           <span>Channels</span>
-          <button type="button" class="tds-ib" data-size="sec" aria-label="New channel" data-tip="" data-tip-side="bottom" onClick={startChat}>
+          <IconButton size="xs" label="New channel" side="bottom" onClick={startChat}>
             <Icon name="plus" size="bar" />
-          </button>
+          </IconButton>
           <ChannelFilterButton />
         </div>
 
@@ -486,14 +488,14 @@ export function Sidebar() {
                         )
                       if (entry.kind === "archive")
                         return (
-                          <button type="button" class="tds-archive-head" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
+                          <Button variant="ghost" size="sm" class="tds-archive-head w-full justify-start" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
                             <Icon name="archive" size="chip" class="tds-archive-icon" />
                             <span>Archived</span>
                             <span class="tds-archive-count num">
                               <TextMorph value={archivedCount()} mode="roll" />
                             </span>
                             <MorphIcon name={archiveOpen() ? "chevron-down" : "chevron-right"} size="chip" class="tds-archive-caret" />
-                          </button>
+                          </Button>
                         )
                       return <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
                     }}
@@ -508,30 +510,30 @@ export function Sidebar() {
           <b class="num">
             <TextMorph value={`${selected().length} selected`} mode="roll" />
           </b>
-          <button type="button" class="tds-press" onClick={() => (markRead(chosen()), setSelected([]))}>
+          <Button size="xs" variant="ghost" onClick={() => (markRead(chosen()), setSelected([]))}>
             <Icon name="circle" size="menu" />
             Read
-          </button>
-          <button type="button" class="tds-press" onClick={() => (archive(chosen(), params.id, navigate), setSelected([]))}>
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => (archive(chosen(), params.id, navigate), setSelected([]))}>
             <Icon name="archive" size="menu" />
             Archive
-          </button>
-          <button type="button" class="tds-press" data-danger="" onClick={() => (remove(chosen(), params.id, navigate), setSelected([]))}>
+          </Button>
+          <Button size="xs" variant="destructive" onClick={() => (remove(chosen(), params.id, navigate), setSelected([]))}>
             <Icon name="trash" size="menu" />
             Delete
-          </button>
+          </Button>
         </div>
 
         <footer class="tds-me">
           <span class="tds-me-initial" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
           <b title={app.owner?.email}>{app.owner?.name ?? ""}</b>
           <span class="flex-1" />
-          <button type="button" class="tds-ib" data-size="me" aria-label="Keyboard shortcuts" data-tip="" data-tip-side="top" onClick={() => setShortcutsOpen(true)}>
+          <IconButton label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}>
             <Icon name="keyboard" size="bar" />
-          </button>
-          <button type="button" class="tds-ib" data-size="me" aria-label="Settings" data-tip="" data-tip-side="top">
+          </IconButton>
+          <IconButton label="Settings">
             <Icon name="gear-six" size="bar" />
-          </button>
+          </IconButton>
         </footer>
       </div>
       <Show when={!narrow()}>
@@ -546,28 +548,26 @@ export function Sidebar() {
 
 function BellButton() {
   return (
-    <button
-      type="button"
-      class="tds-ib"
+    <IconButton
+      label={unreadNotes() ? "Notifications, " + unreadNotes() + " new" : "Notifications"}
+      side="bottom"
+      class="relative"
       data-bell=""
-      aria-label={unreadNotes() ? `Notifications, ${unreadNotes()} new` : "Notifications"}
       aria-pressed={centreOpen() ? "true" : "false"}
-      data-tip="Notifications"
-      data-tip-side="bottom"
       onClick={() => setCentreOpen((open) => !open)}
     >
       <Icon name="bell" size="bar" />
       <Show when={unreadNotes() > 0}>
-        <i class="tds-bd" aria-hidden="true" />
+        <i class="absolute top-1 right-1 size-1.5 rounded-full bg-primary" aria-hidden="true" />
       </Show>
-    </button>
+    </IconButton>
   )
 }
 
 function SampleRows() {
   return (
     <div class="h-full">
-      <For each={Array.from({ length: tokens.limit["skeleton-rows"] })} keyed={false}>
+      <For each={Array.from({ length: behavior.skeletonRows })} keyed={false}>
         {() => (
           <div class="tds-row">
             <span class="tds-row-icon">

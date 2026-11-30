@@ -1,4 +1,5 @@
 import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { announce } from "../shell/announce"
 import { Icon } from "@tock/ui/icon"
 import { Button, IconButton } from "@tock/ui/button"
@@ -10,8 +11,6 @@ import { answerAsk, app } from "../state/app"
 
 /** A cached transcript can show an ask that was answered since; its actions wait for the server before they appear. */
 const live = (sessionId: string) => app.threads[sessionId]?.fresh === true
-/** How long an answer stays yours to take back before it is sent. */
-const UNDO_MS = 4000
 
 /**
  * A multi-question answer is one "question: answer" line per question (what the model reads). The answered view reads it
@@ -183,7 +182,7 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
   const fold = (value: string) => {
     setChosen(value)
     setHeld(true)
-    timer = setTimeout(flush, UNDO_MS)
+    timer = setTimeout(flush, behavior.askUndoMs)
   }
   /** One question answered (an option, several, or typed): the next question, or the fold. */
   const settle = (value: string) => {

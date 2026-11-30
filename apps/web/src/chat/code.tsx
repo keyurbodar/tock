@@ -1,15 +1,11 @@
 import { createMemo, createSignal, onCleanup } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { highlight, type TokenType } from "sugar-high"
 import { lang } from "sugar-high/lang"
 import { Icon } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { IconButton } from "@tock/ui/button"
 import { CodeFrame } from "@tock/ui/chat/code"
-
-/** How long Copied stays on the copy button. */
-const ACK_MS = 1400
-/** Highlighted blocks kept in memory. */
-const CACHE = 200
 
 /** The fence's first word, as T3Code's languageOfInfoString: `ts title=a.ts` is ts. */
 export const fenceLanguage = (info: string | null | undefined) => (info ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? ""
@@ -57,7 +53,7 @@ export function highlightCode(code: string, info?: string | null, keep = true): 
   const html = highlight(code, { lang: grammar(info) })
   if (!keep) return html
   cache.set(key, html)
-  if (cache.size > CACHE) cache.delete(cache.keys().next().value!)
+  if (cache.size > behavior.codeCache) cache.delete(cache.keys().next().value!)
   return html
 }
 
@@ -100,7 +96,7 @@ export function CodeBlock(props: { code: string; lang?: string | null; open?: bo
     await navigator.clipboard.writeText(props.code.replace(/\n$/, ""))
     setCopied(true)
     clearTimeout(timer)
-    timer = setTimeout(() => setCopied(false), ACK_MS)
+    timer = setTimeout(() => setCopied(false), behavior.ackMs)
   }
   const file = () => fence().file
   return (

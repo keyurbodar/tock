@@ -177,3 +177,18 @@ export const shadow = {
 export const z = { base: "0", raised: "10", sticky: "100", popover: "400", dialog: "500", toast: "600", tooltip: "700" } as const
 
 export const additions = ["color-primary-ground", "color-primary-ground-foreground", "color-code-*", "leading-markdown", "ease-*", "duration-*", "shadow-*", "z-*"] as const
+
+/**
+ * Behaviour values: numbers code needs that are not drawn by CSS (drag bounds, timers, list sizes). Apps import these
+ * from @tock/tokens/cds instead of writing literals or computing from the design tokens.
+ */
+export const behavior = {
+  sidebar: { width: 260, min: 232, max: 420, step: 8, bigStep: 40 },
+  skeletonRows: 8,
+  ackMs: 1200,
+  reconnectGraceMs: 2000,
+  backOnlineMs: 1920,
+  finishedToastMs: 6000,
+  askUndoMs: 4000,
+  codeCache: 200,
+} as const

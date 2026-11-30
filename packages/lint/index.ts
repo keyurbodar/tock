@@ -34,7 +34,7 @@ const noRawPrimitive = defineRule({
   create(context) {
     return {
       JSXOpeningElement(node) {
-        if (node.name.type !== "JSXIdentifier") return
+        if (node.name.type !== "JSXIdentifier" || !/^[a-z]/.test(node.name.name)) return
         const fix = PRIMITIVES[node.name.name]
         if (fix) context.report({ node, message: "Raw <" + node.name.name + ">: use " + fix + " from @tock/ui." })
         for (const attribute of node.attributes) {

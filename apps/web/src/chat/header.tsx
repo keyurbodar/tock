@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import type { OrbStatus } from "@tock/ui/orb"
@@ -21,9 +22,6 @@ import { narrow } from "../shell/narrow"
 import { unfold } from "./fold"
 
 const LABEL: Record<OrbStatus, string> = STATUS_LABEL
-const ACK_MS = 1200
-const RECONNECT_GRACE_MS = 2000
-const BACK_ONLINE_MS = 1920
 
 export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
   const [finding, setFinding] = createSignal(false)
@@ -36,7 +34,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
     } catch {
       setShared("no")
     }
-    setTimeout(() => setShared(undefined), ACK_MS)
+    setTimeout(() => setShared(undefined), behavior.ackMs)
   }
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
@@ -197,7 +195,7 @@ function OfflineBanner() {
     clearTimeout(timer)
     grace?.()
     if (!navigator.onLine) return setShown("on")
-    grace = visibleTimeout(RECONNECT_GRACE_MS, () => untrack(() => app.connection) !== "open" && setShown("on"))
+    grace = visibleTimeout(behavior.reconnectGraceMs, () => untrack(() => app.connection) !== "open" && setShown("on"))
   }
   addEventListener("offline", dropped)
   onCleanup(() => (clearTimeout(timer), grace?.(), removeEventListener("offline", dropped), removeEventListener("online", network), removeEventListener("offline", network)))
@@ -209,7 +207,7 @@ function OfflineBanner() {
         if (untrack(shown) === "on") {
           clearTimeout(timer)
           setShown("ok")
-          timer = setTimeout(() => setShown("off"), BACK_ONLINE_MS)
+          timer = setTimeout(() => setShown("off"), behavior.backOnlineMs)
         }
         seen = true
         return
