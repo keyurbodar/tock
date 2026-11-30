@@ -1,26 +1,26 @@
 import { Show } from "solid-js"
-import { Button as Base } from "@ui-sdk/solid/button"
+import { Button } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
 
 /**
- * Capy's scroll-to-end pill (CDS Live · Thread · scrolled up): a 28px popover-ground circle over the composer's top edge
- * while you read history, with the count of new messages beside the arrow once any arrive.
+ * t3code's ScrollToEndButton (t3code:apps/web/src/components/chat/TimelineOverlays.tsx): a glass xs button, "Scroll to
+ * end" with its chevron and, once replies arrive while you read history, how many, centred just above the composer.
  */
 export function ScrollPill(props: { shown: boolean; count: number; onClick: () => void; ref?: (el: HTMLButtonElement) => void }) {
   return (
-    <Base
-      ref={props.ref}
-      tabindex={props.shown ? 0 : -1}
-      aria-hidden={props.shown ? undefined : "true"}
-      aria-label={props.count ? "Scroll to end, " + props.count + " new" : "Scroll to end"}
-      data-on={props.shown ? "" : undefined}
-      onClick={() => props.onClick()}
-      class="tds-jump absolute left-1/2 z-(--z-sticky) flex h-control-sm min-w-control-sm -translate-x-1/2 items-center justify-center gap-1 rounded-full material-over px-1.5 text-xs text-foreground transition-[opacity,translate,scale] duration-(--duration-move) ease-out-quint hover:bg-card-hover not-data-on:pointer-events-none not-data-on:translate-y-2 not-data-on:scale-96 not-data-on:opacity-0"
-    >
-      <Icon class="size-3" name="caret-down" />
-      <Show when={props.count}>
-        <span class="pr-1 tabular-nums">{props.count}</span>
-      </Show>
-    </Base>
+    <Show when={props.shown}>
+      <div class="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5 bottom-[calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+4px)]">
+        <Button ref={props.ref} data-scroll-to-end="true" onPointerDown={(event: PointerEvent) => event.preventDefault()} onClick={() => props.onClick()} class="pointer-events-auto" size="xs" variant="glass">
+          <Icon class="size-3.5" name="caret-down" />
+          Scroll to end
+          <Show when={props.count}>
+            <span class="text-muted-foreground">
+              <span aria-hidden="true">· </span>
+              {props.count} new
+            </span>
+          </Show>
+        </Button>
+      </div>
+    </Show>
   )
 }

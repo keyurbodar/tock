@@ -70,7 +70,7 @@ export function QuotePreview(props: { sessionId: string }) {
   return (
     <Show when={quoteFor(props.sessionId)}>
       {(quote) => (
-        <div class="tds-quote-preview">
+        <div class="tds-quote-preview flex items-center gap-2 py-2 ps-3.5 pe-2.5 text-[13px] text-muted-foreground">
           <ReplyStrip
             verb={quote().partial ? "Quoting" : "Replying to"}
             author={authorOf(quote().ref)}

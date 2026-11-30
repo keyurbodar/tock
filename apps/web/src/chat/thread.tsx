@@ -91,7 +91,7 @@ export function Thread() {
       id="main"
       tabindex="-1"
       data-backdrop-layer
-      class="relative flex min-w-0 flex-1 flex-col bg-main"
+      class="relative flex min-w-0 flex-1 flex-col bg-background"
       data-pane="thread"
       onDragEnter={(e) => hasFiles(e) && enter(e)}
       onDragOver={(e) => hasFiles(e) && e.preventDefault()}
@@ -105,7 +105,7 @@ export function Thread() {
       }}
     >
       <Header title={params.id === MAIN_THREAD_ID ? "toast" : titleOf(session())} glyph={params.id !== MAIN_THREAD_ID && (session() || (state()?.entries.length ?? 0) > 0) ? glyphOf(session() ?? { id: params.id }) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />
-      <div class="absolute inset-x-0 top-(--tds-size-header) z-30">
+      <div class="absolute inset-x-0 top-(--workspace-topbar-height) z-30">
         <div class="chat-banner-lane pointer-events-none absolute top-0 z-30 flex flex-col">
           <ThreadErrorBanner
             error={bannerError()}
@@ -136,7 +136,7 @@ export function Thread() {
         <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
       </Boundary>
       <Show when={dragging()}>
-        <div class="tds-backdrop pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center shadow-[inset_0_0_0_1px_var(--primary)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-primary [&>span:last-child]:text-xs [&>span:last-child]:text-muted-foreground data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_60%,transparent)] data-bad:[&_b]:text-destructive" data-bad={unreadable() ? "" : undefined} aria-hidden="true">
+        <div class="dialog-backdrop pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center shadow-[inset_0_0_0_1px_var(--primary)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-primary [&>span:last-child]:text-xs [&>span:last-child]:text-muted-foreground data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_60%,transparent)] data-bad:[&_b]:text-destructive" data-bad={unreadable() ? "" : undefined} aria-hidden="true">
           <span class="flex mb-2 gap-0 [&_i]:grid [&_i]:place-items-center [&_i]:bg-muted [&_i]:text-foreground/90 [&_i]:shadow-lg [&_i]:-mx-1 [&_i]:h-14 [&_i]:w-11.5 [&_i]:rounded-[10px] [&_i]:transition-[rotate,translate] [&_i]:duration-200 [&_i]:ease-out [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:first-child]:starting:translate-0 [&_i:first-child]:starting:rotate-0 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10 [&_i:last-child]:starting:translate-0 [&_i:last-child]:starting:rotate-0">
             <i><Icon class="size-4" name="file-pdf" /></i>
             <i><Icon class="size-4" name="image" /></i>
@@ -157,7 +157,7 @@ export function Home() {
     () => void (document.title = "Tock"),
   )
   return (
-    <main id="main" tabindex="-1" data-backdrop-layer class="relative flex min-w-0 flex-1 flex-col items-center justify-center bg-main" data-pane="home">
+    <main id="main" tabindex="-1" data-backdrop-layer class="relative flex min-w-0 flex-1 flex-col items-center justify-center bg-background in-data-narrow:hidden" data-pane="home">
       <h1 class="sr-only">Tock</h1>
       {/* Home has no chat header, so with the sidebar closed it still needs the way back to it. */}
       <Show when={!narrow() && !sidebarOpen()}>

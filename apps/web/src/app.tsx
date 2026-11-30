@@ -28,8 +28,8 @@ function Shell(props: { children?: JSX.Element }) {
     if (open && !untrack(Viewer)) loadViewer()
   })
   return (
-    <div class="relative flex h-full overflow-hidden bg-main" data-narrow={narrow() ? "" : undefined}>
-      <a class="tds-skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
+    <div class="relative flex h-full overflow-hidden bg-background" data-narrow={narrow() ? "" : undefined}>
+      <a class="fixed start-3 top-3 z-[150] -translate-x-[200vw] rounded-md bg-popover px-3 py-1.5 text-foreground text-sm no-underline focus-visible:translate-x-0" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
         Skip to chat
       </a>
       <Centre />

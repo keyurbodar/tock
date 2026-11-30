@@ -2374,10 +2374,8 @@ code {
 /* ── TOCK ── Tock-only rules below; the sync keeps them. The legacy imports leave as each stylesheet dissolves. ── */
 @import "@tock/tokens/theme.css";
 @import "@tock/tokens/tokens.css";
-@import "./lib/motion/motion.css";
-@import "./components/ui/styles.css";
-@import "./styles/shell.css";
 @import "./styles/code.css";
+@import "./components/chat/code.css";
 @import "./styles/chat-surface.css";
 @import "./styles/files.css";
 @import "./styles/attachments.css";
@@ -2407,3 +2405,19 @@ html { height: 100%; }
   .num { font-variant-numeric: tabular-nums; }
 }
 @import "./styles/lightbox-docs.css";
+
+/* What motion.css left that is Tock's own: the attachment and file placeholders' sweep (attachments.css, files.css),
+   and the live-resize guard (shell/resize.ts): while a pane edge or the window is dragged nothing transitions. */
+@keyframes tds-sq-sweep { from { background-position: 100% 0 } to { background-position: -150% 0 } }
+html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[data-resizing] *::after { transition: none !important }
+
+/* Tock's platform layer (from base.css): a chat that feels installed on a phone (no tap flash, no rubber band, no
+   double-tap zoom on controls, no text selection on a long press), and the main landmark focused by the skip link
+   draws no ring. */
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; overscroll-behavior: none }
+  body { overscroll-behavior: none }
+  button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"] { touch-action: manipulation }
+  button, [role="button"], [role="menuitem"], [role="tab"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+  main[tabindex="-1"]:focus { outline: none }
+}

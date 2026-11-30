@@ -61,7 +61,6 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   return (
     <>
       <header class="tds-header">
-        <span class="tds-header-band" aria-hidden="true" />
         <h1 class="sr-only">{props.title}</h1>
         <div class="tds-header-start">
           <Show when={narrow() || !sidebarOpen()}>
@@ -139,8 +138,8 @@ function Finder(props: { onClose: () => void }) {
   })
   queueMicrotask(() => input?.focus())
   return (
-    <div class="flex h-control-sm min-w-0 items-center gap-1 rounded-md bg-input pr-0.5 pl-2 shadow-card" role="search">
-      <span class="text-muted-foreground-2">
+    <div class="flex h-7 min-w-0 items-center gap-1 rounded-md bg-input pr-0.5 pl-2 shadow-xs/5" role="search">
+      <span class="text-muted-foreground">
         <Icon class="size-4" name="magnifying-glass" />
       </span>
       <Input
@@ -156,7 +155,7 @@ function Finder(props: { onClose: () => void }) {
           if (e.key === "Escape") props.onClose()
         }}
       />
-      <span class={"text-xs whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-destructive" : "text-muted-foreground-2")}>
+      <span class={"text-xs whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-destructive" : "text-muted-foreground")}>
         {!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"}
       </span>
       <IconButton size="icon-xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>

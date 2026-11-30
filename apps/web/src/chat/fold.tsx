@@ -99,7 +99,7 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
     })
     openers.set(node, show)
     node.addEventListener("focusin", (event) => {
-      if (node.dataset.fold === "shut" && !(event.target as HTMLElement).matches(".tds-more")) show()
+      if (node.dataset.fold === "shut" && !(event.target as HTMLElement).matches("[data-fold-toggle]")) show()
     })
     paint(untrack(state))
     observer.observe(node)
@@ -108,7 +108,9 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
   const streamedOpen = untrack(live)
   const more = (): JSX.Element => (
     <Show when={state() !== undefined && !(streamedOpen && open())}>
-      <Pressable class="tds-more" aria-controls={id} aria-expanded={open() ? "true" : "false"} aria-label={open() ? "Show less" : "Show more"} onClick={(event: MouseEvent) => toggle(event)} />
+      <Pressable data-fold-toggle="" class="-mb-1.25 box-content block h-5.5 cursor-pointer pb-1.25 text-start text-xs leading-5.5 text-muted-foreground select-none pointer-fine:hover:text-foreground" aria-controls={id} aria-expanded={open() ? "true" : "false"} onClick={(event: MouseEvent) => toggle(event)}>
+        {open() ? "Show less" : "Show more"}
+      </Pressable>
     </Show>
   )
   return { attach, more }

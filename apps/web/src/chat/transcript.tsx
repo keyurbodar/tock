@@ -42,7 +42,7 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
   return (
     <>
       <Show when={parts().files.length > 0}>
-        <div class="tds-ref" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
+        <div class="flex flex-col data-[side=me]:items-end" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
           <Attachments files={parts().files} side={mine() ? "me" : "agent"} />
         </div>
       </Show>

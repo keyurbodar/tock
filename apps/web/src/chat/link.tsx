@@ -48,7 +48,7 @@ export function LinkMenu() {
       <MenuContent<string> data-edge-fade="y" align="start">
         {(state) => (
           <>
-            <span class="tds-menu-label">{webHost(state.payload) ?? ""}</span>
+            <span class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{webHost(state.payload) ?? ""}</span>
             <MenuSeparator />
             <MenuItem value="open">
               <MenuItemIcon>

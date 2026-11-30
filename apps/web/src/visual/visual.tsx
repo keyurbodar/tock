@@ -3,7 +3,9 @@ import { limits } from "~/lib/limits"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
-import { tokens } from "@tock/tokens"
+
+/** Visuals are Tock's own (t3code has none): their frame's timings, bleed and height bounds. */
+const V = { hoverMs: 150, ease: "cubic-bezier(.77,0,.175,1)", bleed: 10, dimDelayMs: 75, tweenMs: 240, drawMs: 760, fadeMs: 200, flashMs: 1500, gap: 12, streamMs: 150, settleMs: 2000, maxHeight: 4000, minHeight: 48 } as const
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
 import "~/components/chat/visual.css"
@@ -17,29 +19,29 @@ import { IconButton } from "~/components/ui/button"
  * redraws) is in @tock/protocol/visual/contract and the runtime in ./runtime.
  */
 
-/** Tock's tokens as the frame's theme variables: the only colours a visual may use. */
+/** t3code's theme variables as the frame's theme variables: the only colours a visual may use. */
 const THEME: Record<string, string> = {
-  "--text": "--tds-text-tx",
-  "--muted": "--tds-text-muted",
-  "--faint": "--tds-text-faint",
-  "--border": "--tds-overlay-fill-12",
-  "--grid": "--tds-overlay-chip",
-  "--accent": "--tds-text-tx",
-  "--positive": "--tds-status-done",
-  "--negative": "--tds-status-failed",
-  "--warning": "--tds-status-needs",
-  "--surface": "--tds-surface-raise",
-  "--surface-hi": "--tds-surface-attach",
-  "--bg": "--tds-surface-main",
+  "--text": "--foreground",
+  "--muted": "--muted-foreground",
+  "--faint": "--muted-foreground",
+  "--border": "--border",
+  "--grid": "--secondary",
+  "--accent": "--foreground",
+  "--positive": "--success",
+  "--negative": "--destructive",
+  "--warning": "--warning",
+  "--surface": "--card",
+  "--surface-hi": "--surface-raised",
+  "--bg": "--background",
 }
 const themeOf = (host: Element) => {
   const css = getComputedStyle(host)
   const vars: string[] = Object.entries(THEME).map(([name, token]) => name + ":" + css.getPropertyValue(token).trim())
   for (let i = 1; i <= 8; i++) vars.push("--chart-" + i + ":" + css.getPropertyValue("--tds-chart-" + i).trim())
   vars.push("--font:" + css.getPropertyValue("--font-sans").trim(), "--mono:" + css.getPropertyValue("--font-mono").trim())
-  vars.push("--dur:" + tokens.motion.duration.hover + "ms", "--ease:" + tokens.motion.curve.std)
-  vars.push("--bleed:" + tokens.size["visual-bleed"] + "px")
-  vars.push("--dim-delay:" + tokens.motion.duration["chip-hover"] / 2 + "ms")
+  vars.push("--dur:" + V.hoverMs + "ms", "--ease:" + V.ease)
+  vars.push("--bleed:" + V.bleed + "px")
+  vars.push("--dim-delay:" + V.dimDelayMs + "ms")
   return ":root{" + vars.join(";") + "}"
 }
 
@@ -72,7 +74,7 @@ const fontFaces = () =>
     .then((sans) => '@font-face{font-family:"Inter Variable";font-weight:100 900;src:url(' + sans + ') format("woff2-variations")}')
     .catch(() => ""))
 
-const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: tokens.motion.duration.panel, draw: tokens.motion.duration["lightbox-open"] * 2, fade: tokens.motion.duration.layout })
+const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: V.tweenMs, draw: V.drawMs, fade: V.fadeMs })
 
 /** What a visual still being written can show: its markup with every script held back and the half-written tail cut. */
 const previewOf = (html: string) => {
@@ -120,7 +122,7 @@ async function exportFile(item: Export) {
   const url = URL.createObjectURL(blob)
   const link = Object.assign(document.createElement("a"), { href: url, download: item.name ?? "visual" })
   link.click()
-  setTimeout(() => URL.revokeObjectURL(url), tokens.motion.duration.flash)
+  setTimeout(() => URL.revokeObjectURL(url), V.flashMs)
 }
 
 type Tip = { x: number; y: number; title: string; rows: { color: string; series: string; value: string }[] }
@@ -135,7 +137,7 @@ function Readout(props: { tip: Tip }) {
   createEffect(
     () => ({ ...props.tip }),
     (tip) => {
-      const gap = tokens.space[12] ?? 0
+      const gap = V.gap
       const w = el.offsetWidth
       const h = el.offsetHeight
       const x = tip.x + gap + w > innerWidth ? tip.x - gap - w : tip.x + gap
@@ -202,10 +204,10 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
       if (asked !== "" && asked !== "stream") return
       pending = previewOf(html)
       show(html, false)
-      streamTimer ??= setTimeout(pushStream, tokens.motion.duration.fast)
+      streamTimer ??= setTimeout(pushStream, V.streamMs)
       // Once the writing stops the page is whole: load it even while the call is still being checked.
       clearTimeout(settle)
-      settle = setTimeout(() => show(html, true), tokens.motion.duration["reconnect-grace"])
+      settle = setTimeout(() => show(html, true), V.settleMs)
     },
   )
   let frame: HTMLIFrameElement | undefined
@@ -213,7 +215,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
     if (!frame || event.source !== frame.contentWindow) return
     const data = event.data as { vx?: number; type?: string; h?: number; text?: string; url?: string; message?: string; state?: unknown; label?: string | null } | null
     if (!data || data.vx !== 1) return
-    if (data.type === "size" && typeof data.h === "number") setHeight(Math.min(data.h, tokens.size["visual-max"]))
+    if (data.type === "size" && typeof data.h === "number") setHeight(Math.min(data.h, V.maxHeight))
     if (data.type === "send" && data.text?.trim()) props.onSend(data.text.trim().slice(0, limits["visual-send"]))
     if (data.type === "open" && data.url?.startsWith("https://")) open(data.url, "_blank", "noopener,noreferrer")
     if (data.type === "expand") props.onExpand?.()
@@ -260,7 +262,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
           referrerpolicy="no-referrer"
           srcdoc={srcdoc()}
           data-drawn={height() ? "" : undefined}
-          style={props.full ? undefined : { height: Math.max(height(), tokens.size["visual-min"]) + "px" }}
+          style={props.full ? undefined : { height: Math.max(height(), V.minHeight) + "px" }}
         />
       )}
     </Show>
@@ -279,7 +281,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
         fallback={
           <div class="tds-visual-wait">
             <span>{props.title}</span>
-            <div data-shimmer="" />
+            <div class="live-tool-shine">Loading</div>
           </div>
         }
       >
@@ -289,7 +291,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
         <DialogBackdrop />
         <DialogContent class="top-6 h-[calc(100vh-var(--spacing)*12)] max-h-none w-[calc(100vw-var(--spacing)*12)] max-w-none">
           <DialogTitle class="sr-only">{props.title || "Visual"}</DialogTitle>
-          <div class="flex h-control-base flex-none items-center justify-end px-1">
+          <div class="flex h-8 flex-none items-center justify-end px-1">
             <DialogClose render={(close) => <IconButton {...(close as object)} label="Close" size="icon-sm">
                 <Icon class="size-4" name="x" />
               </IconButton>} />

@@ -105,15 +105,15 @@ function Table(props: { text: string; delimiter: "," | "\t"; name: string }) {
   const { rows, truncated } = untrack(() => parseDelimited(props.text, props.delimiter))
   const [head, ...body] = rows
   return (
-    <div class="tds-preview-table tds-scroll" data-edge-fade="both">
+    <div class="tds-preview-table [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="both">
       <Show when={truncated}>
         <p class="tds-preview-notice" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
       </Show>
       <table aria-label={untrack(() => props.name)}>
-        <thead><tr><th class="num" aria-label="Row" /><For each={head ?? []} keyed={false}>{(cell) => <th>{cell()}</th>}</For></tr></thead>
+        <thead><tr><th class="tabular-nums" aria-label="Row" /><For each={head ?? []} keyed={false}>{(cell) => <th>{cell()}</th>}</For></tr></thead>
         <tbody>
           <For each={body} keyed={false}>
-            {(row, i) => <tr><td class="num">{i + 1}</td><For each={row()} keyed={false}>{(cell) => <td>{cell()}</td>}</For></tr>}
+            {(row, i) => <tr><td class="tabular-nums">{i + 1}</td><For each={row()} keyed={false}>{(cell) => <td>{cell()}</td>}</For></tr>}
           </For>
         </tbody>
       </table>
@@ -138,7 +138,7 @@ function Font(props: { blob: Blob; name: string; onFail: (message: string) => vo
     const style = getComputedStyle(document.documentElement)
     const sample = "The quick brown fox jumps over the lazy dog."
     setDoc(
-      '<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:preview;src:url(\'' + data + "')}html{background:" + style.getPropertyValue("--tds-surface-card") + ";color:" + style.getPropertyValue("--tds-text-tx") +
+      '<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:preview;src:url(\'' + data + "')}html{background:" + style.getPropertyValue("--card") + ";color:" + style.getPropertyValue("--foreground") +
         "}body{margin:0;padding:32px;font-family:preview;overflow-wrap:anywhere}h1{font-size:40px;font-weight:normal}p{line-height:1.4}small{font:12px monospace;display:block;opacity:.6;margin-bottom:8px}</style></head><body><h1>Font preview</h1><p style=\"font-size:24px\">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789 !?&amp;@#%(){}[]</p>" +
         [12, 16, 24, 40, 64].map((size) => '<p style="font-size:' + size + 'px"><small>' + size + " px</small>" + escapeHtml(sample) + "</p>").join("") + "</body></html>",
     )
@@ -161,16 +161,16 @@ function Archive(props: { blob: Blob; name: string; onFail: (message: string) =>
   return (
     <Show when={entries()} fallback={<Loading />}>
       {(list) => (
-        <div class="tds-preview-table tds-scroll" data-edge-fade="both">
+        <div class="tds-preview-table [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="both">
           <p class="tds-preview-notice" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
           <table aria-label={name}>
-            <thead><tr><th>Name</th><th class="num">Size</th></tr></thead>
+            <thead><tr><th>Name</th><th class="tabular-nums">Size</th></tr></thead>
             <tbody>
               <For each={list()} keyed={false}>
                 {(entry) => (
                   <tr data-directory={entry().directory ? "" : undefined}>
                     <td><Icon class="size-3" name={entry().directory ? "folder-simple" : "file"} /> {entry().path}</td>
-                    <td class="num">{entry().directory ? "" : formatSize(entry().size)}</td>
+                    <td class="tabular-nums">{entry().directory ? "" : formatSize(entry().size)}</td>
                   </tr>
                 )}
               </For>
@@ -220,12 +220,12 @@ function Notebook(props: { text: string; onFail: (message: string) => void }) {
   return (
     <Show when={parsed}>
       {(book) => (
-        <div class="tds-preview-notebook tds-scroll" data-edge-fade="y">
+        <div class="tds-preview-notebook [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="y">
           <p class="tds-preview-notice" role="status">Saved outputs only. Code is never executed.</p>
           <For each={book().cells} keyed={false}>
             {(cell) => (
               <section class="tds-preview-cell" data-type={cell().type}>
-                <Show when={cell().type === "markdown"} fallback={<><span class="tds-preview-count num">[{cell().count ?? " "}]</span><CodeBlock code={cell().source} lang={cell().type === "code" ? book().language : "text"} /></>}>
+                <Show when={cell().type === "markdown"} fallback={<><span class="tds-preview-count tabular-nums">[{cell().count ?? " "}]</span><CodeBlock code={cell().source} lang={cell().type === "code" ? book().language : "text"} /></>}>
                   <div class="tds-lightbox-md"><ChatMarkdown text={cell().source} /></div>
                 </Show>
                 <For each={cell().outputs} keyed={false}>
@@ -259,7 +259,7 @@ function Audio(props: { url: string; name: string; onFail: (message: string) => 
         <Icon class="size-4" name={playing() ? "pause" : "play"} />
       </IconButton>
       <Slider label="Seek" min={0} max={duration() || 0} step={0.1} value={elapsed()} onValueChange={(at) => (audio.currentTime = at)} />
-      <span class="num">{clock(elapsed()) + " / " + clock(duration())}</span>
+      <span class="tabular-nums">{clock(elapsed()) + " / " + clock(duration())}</span>
       <audio
         ref={audio}
         src={untrack(() => props.url)}
@@ -284,7 +284,7 @@ function Pdf(props: { url: string; name: string; onFail: (message: string) => vo
   const { url, onFail, onPages } = untrack(() => ({ url: props.url, onFail: props.onFail, onPages: props.onPages }))
   if (nativePdf()) return <iframe class="tds-preview-page" title={untrack(() => props.name)} src={url.split("#", 1)[0] + "#navpanes=0&view=FitH"} />
   const doc = document.createElement("div")
-  doc.className = "tds-lightbox-pdf tds-scroll"
+  doc.className = "tds-lightbox-pdf [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
   doc.dataset.edgeFade = "y"
   void openPdf(url)
     .then(async (pdf) => {
@@ -329,7 +329,7 @@ export function FileBody(props: BodyProps): JSX.Element {
             : p.mode === "html" ? <Page html={read().text} title={p.name} />
             : p.mode === "mermaid" ? <Diagram text={read().text} onFail={(m) => p.onFail(m)} />
             : p.mode === "table" ? <Table text={read().text} delimiter={p.delimiter!} name={p.name} />
-            : <div class="tds-preview-markdown tds-scroll" data-edge-fade="y"><div class="tds-lightbox-md"><ChatMarkdown text={maskFrontmatter(read().text)} /></div></div>
+            : <div class="tds-preview-markdown [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="y"><div class="tds-lightbox-md"><ChatMarkdown text={maskFrontmatter(read().text)} /></div></div>
           }</div>}>
             <div class="tds-lightbox-source"><CodeBlock code={read().text} lang={p.kind === "ipynb" ? "json" : sourceLang(p)} /></div>
           </Show>

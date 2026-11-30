@@ -99,10 +99,10 @@ function MediaTile(props: { file: SentFile; more: number; onOpen: (el: HTMLEleme
         <span class="tds-media-play" aria-hidden="true">
           <Icon class="size-4" name="play:fill" />
         </span>
-        <Show when={duration()}>{(seconds) => <span class="tds-media-badge num">{clock(seconds())}</span>}</Show>
+        <Show when={duration()}>{(seconds) => <span class="tds-media-badge tabular-nums">{clock(seconds())}</span>}</Show>
       </Show>
       <Show when={props.more > 0}>
-        <span class="tds-media-more num">+{props.more}</span>
+        <span class="tds-media-more tabular-nums">+{props.more}</span>
       </Show>
     </Pressable>
   )
@@ -120,7 +120,7 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
       href={fileUrl(props.file.id)}
       target="_blank"
       rel="noreferrer"
-      class="tds-doc tds-raise-1"
+      class="tds-doc shadow-xs/5"
       data-file={props.file.id}
       data-react={`file:${props.file.id}`}
       data-react-label={props.file.name}
@@ -139,7 +139,7 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
       </span>
       <span class="tds-doc-text">
         <b>{props.file.name}</b>
-        <span class="tds-doc-meta num">
+        <span class="tds-doc-meta tabular-nums">
           {line()}
         </span>
       </span>

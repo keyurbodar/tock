@@ -232,7 +232,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
           fallback={
             <>
               <b class="tds-attach-name">{props.item.name}</b>
-              <span class="tds-attach-line num" data-shimmer={props.item.status === "reading" || props.item.status === "converting" ? "" : undefined}>
+              <span class={"tds-attach-line tabular-nums" + (props.item.status === "reading" || props.item.status === "converting" ? " live-tool-shine" : "")}>
                 {props.item.status === "failed" ? (props.item.error ?? "Upload failed") : props.item.status === "uploading" ? `${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "converting" ? "Converting to JPEG" : props.item.status === "reading" ? readingLabel(props.item.name) : (props.item.meta ?? formatSize(props.item.size))}
               </span>
               <span class="tds-sq-pill">{extension(props.item.name)}</span>
@@ -247,14 +247,14 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
         </Show>
       </Pressable>
       <Show when={props.item.status === "failed"}>
-        <Pressable class="tds-attach-retry-pill tds-press h-5.5 rounded-full bg-foreground/16 px-2 text-xs font-semibold text-foreground" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
+        <Pressable class="tds-attach-retry-pill h-5.5 rounded-full bg-foreground/16 px-2 text-xs font-semibold text-foreground" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
           Retry
         </Pressable>
       </Show>
       <Show when={props.item.status === "uploading"}>
         <span class="tds-attach-progress" aria-hidden="true" style={{ "--upload-share": String(props.item.progress) }} />
       </Show>
-      <Pressable class="tds-attach-remove tds-press absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/78 text-foreground opacity-0 shadow-[0_2px_6px_rgb(0_0_0/40%)] group-data-[status=failed]/attach:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/attach:opacity-100" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
+      <Pressable class="tds-attach-remove absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/78 text-foreground opacity-0 shadow-[0_2px_6px_rgb(0_0_0/40%)] group-data-[status=failed]/attach:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/attach:opacity-100" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
         <Icon class="size-3" name="x" />
       </Pressable>
     </div>
@@ -275,7 +275,7 @@ function Preview(props: { item: Attachment; left: number; bottom: number }) {
         </Show>
         <span class="tds-doc-text">
           <b>{props.item.name}</b>
-          <span class="tds-doc-meta num">{props.item.status === "failed" ? props.item.error : (props.item.meta ?? formatSize(props.item.size))}</span>
+          <span class="tds-doc-meta tabular-nums">{props.item.status === "failed" ? props.item.error : (props.item.meta ?? formatSize(props.item.size))}</span>
         </span>
       </div>
     </div>
@@ -961,7 +961,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   return (
     <div ref={wrap} class="tds-composer-wrap group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
-      <div ref={veil} class="tds-backdrop pointer-events-none invisible fixed inset-0 -z-1 bg-black/64 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
+      <div ref={veil} class="dialog-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
       <Show when={trigger() && suggestions().length > 0}>
         <SuggestList ref={(el) => (list = el)} class={cn(popup, "tds-suggest absolute z-40 w-70 origin-[--spacing(3.5)_100%]")} kind={trigger()?.char === "/" ? "command" : "mention"} label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: 0, transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
           <span class="pointer-events-none absolute inset-x-1.25 top-0 z-0 rounded-sm bg-accent transition-[translate,height] duration-150 ease-out" aria-hidden="true" style={{ translate: `0 ${glide().top}px`, height: `${glide().height}px` }} />
@@ -988,10 +988,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       <Show when={previewed()}>{(current) => <Preview item={current().item} left={current().left} bottom={current().bottom} />}</Show>
       <Show when={held() && pending().length > 0}>
         <div class="tds-held mx-auto mb-2 flex w-fit max-w-full items-center gap-2 rounded-full py-1.5 ps-3 pe-1.5 text-xs text-muted-foreground dropdown-glass shadow-lg/5 [&_b]:truncate [&_b]:font-medium [&_b]:text-foreground" role="status" aria-live="polite">
-          <span class="tds-spinner text-info" />
+          <span class="inline-block size-3 shrink-0 rounded-full border-[1.5px] border-current border-e-transparent text-info motion-safe:animate-spin" aria-hidden="true" />
           <b>{heldLabel()}</b>
           <span>Edit or press Esc to cancel</span>
-          <Pressable class="tds-press h-5 rounded-full bg-foreground/10 px-2.5 font-medium text-foreground" onMouseDown={(e) => e.preventDefault()} onClick={() => setHeld(false)}>
+          <Pressable class="h-5 rounded-full bg-foreground/10 px-2.5 font-medium text-foreground" onMouseDown={(e) => e.preventDefault()} onClick={() => setHeld(false)}>
             Cancel
           </Pressable>
         </div>
@@ -1042,7 +1042,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           <TooltipLabel
             label="Add"
             render={(trigger) => (
-              <MenuTrigger {...trigger} class="tds-press tds-composer-plus group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-lg bg-transparent text-muted-foreground shadow-none [grid-area:plus] aria-expanded:text-foreground pointer-fine:hover:bg-accent pointer-fine:hover:text-foreground active:scale-[0.97]" aria-label="Add">
+              <MenuTrigger {...trigger} class="tds-composer-plus group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-lg bg-transparent text-muted-foreground shadow-none [grid-area:plus] aria-expanded:text-foreground pointer-fine:hover:bg-accent pointer-fine:hover:text-foreground active:scale-[0.97]" aria-label="Add">
                 <Icon name="plus" class="size-4.5 group-aria-expanded/plus:rotate-45" />
               </MenuTrigger>
             )}
@@ -1099,7 +1099,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
         <div ref={mountField} class="tds-field group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
           <Show when={props.attachments.items().length > 0}>
-            <div ref={(el) => ((tray = el), 0)} class="tds-attach-tray tds-scroll flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 [scrollbar-width:none] ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
+            <div ref={(el) => ((tray = el), 0)} class="tds-attach-tray [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
               <For each={props.attachments.items()} keyed={(item) => item.key}>
                 {(item) => (
                   <Card
@@ -1119,7 +1119,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </div>
           </Show>
           <div class="tds-field-body flex min-w-0 flex-1 items-end ps-3.25 pe-13 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
-            <div ref={mount} class="tds-editor tds-scroll min-w-0 flex-1 cursor-text overflow-y-auto [scrollbar-width:none] max-h-35 group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
+            <div ref={mount} class="tds-editor [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 flex-1 cursor-text overflow-y-auto max-h-35 group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
               <div
                 ref={(el) => (shell = el)}
                 class={"tds-input relative wrap-break-word whitespace-break-spaces [font-feature-settings:'liga'_0] [font-variant-ligatures:none] " + inputRich}
@@ -1153,7 +1153,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <TooltipLabel
           label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type="submit" class="tds-press tds-send grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info data-stop:bg-transparent data-stop:text-destructive pointer-fine:[&:not([data-empty])]:hover:text-foreground" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
+            <Pressable {...trigger} type="submit" class="tds-send grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info data-stop:bg-transparent data-stop:text-destructive pointer-fine:[&:not([data-empty])]:hover:text-foreground" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
               <Icon class="size-5" name={stop() ? "stop" : "arrow-elbow-down-left"} />
             </Pressable>
           )}
