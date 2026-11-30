@@ -1,7 +1,7 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Icon } from "@tock/ui/icon"
-import { morphInto } from "@tock/ui/motion"
+import { morphInto } from "@tock/motion"
 import { tokens } from "@tock/tokens"
 import { createAttachments, isReadable } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"

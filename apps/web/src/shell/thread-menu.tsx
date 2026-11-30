@@ -1,6 +1,6 @@
 import { keysFor } from "./hotkeys"
 import { createSignal, Show } from "solid-js"
-import { afterLayout, animate } from "@tock/ui/motion"
+import { afterLayout, animate } from "@tock/motion"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/solid/menu"
 import { useNavigate, useParams } from "@solidjs/router"

@@ -31,13 +31,13 @@ try {
 
 const versions = new Set<string>()
 for (const pkg of ["apps/web/package.json", "packages/ui/package.json", "packages/motion/package.json"]) {
-  let json: { dependencies?: Record<string, string> }
+  let json: { dependencies?: Record<string, string>; peerDependencies?: Record<string, string> }
   try {
     json = JSON.parse(read(pkg))
   } catch {
     continue
   }
-  for (const [name, version] of Object.entries(json.dependencies ?? {})) if (name.startsWith("@ui-sdk/")) versions.add(version)
+  for (const [name, version] of Object.entries({ ...json.dependencies, ...json.peerDependencies })) if (name.startsWith("@ui-sdk/")) versions.add(version)
 }
 if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [...versions].join(", ") + "): pin every @ui-sdk package to one version.")
 

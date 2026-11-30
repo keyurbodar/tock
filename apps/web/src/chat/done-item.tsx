@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 import { MenuItem, MenuItemIcon } from "@ui-sdk/solid/menu"
 import { MorphIcon } from "@tock/ui/morph-icon"
-import { TextMorph } from "@tock/ui/text-morph"
+import { TextMorph } from "@tock/motion"
 import type { IconName } from "@tock/ui/icon"
 import { tokens } from "@tock/tokens"
 import { announce } from "../shell/announce"

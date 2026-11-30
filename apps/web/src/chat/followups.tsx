@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { followupIcon } from "./followup-icons"
-import { animate, dur, ease, swapFollowup } from "@tock/ui/motion"
+import { animate, dur, ease, swapFollowup } from "@tock/motion"
 import type { Followup } from "@tock/protocol"
 import { tokens } from "@tock/tokens"
 

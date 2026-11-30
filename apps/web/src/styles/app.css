@@ -2,7 +2,7 @@
 @import "tailwindcss";
 @import "@tock/tokens/theme.css";
 @import "@tock/tokens/tokens.css";
-@import "@tock/ui/motion.css";
+@import "@tock/motion/motion.css";
 @import "./fonts.css";
 @import "@tock/ui/styles.css";
 @import "./shell.css";

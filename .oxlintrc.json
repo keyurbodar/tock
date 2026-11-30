@@ -22,11 +22,11 @@
     },
     {
       "files": [
-        "packages/motion/**/*.{ts,tsx}",
-        "packages/ui/**/*.{ts,tsx}",
-        "packages/tokens/**/*.ts"
+        "packages/ui/**/*.{ts,tsx}"
       ],
-      "rules": {}
+      "rules": {
+        "tock/no-animate": "error"
+      }
     },
     {
       "files": [

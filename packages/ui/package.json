@@ -7,8 +7,6 @@
     "**/*.css"
   ],
   "exports": {
-    "./motion": "./src/motion/index.ts",
-    "./motion.css": "./src/motion/motion.css",
     "./*": "./src/*.tsx",
     "./styles.css": "./src/styles.css"
   },
@@ -16,13 +14,14 @@
     "@tock/tokens": "workspace:*",
     "torph": "0.1.4",
     "skullet": "0.0.3",
-    "@tock/protocol": "workspace:*"
+    "@tock/protocol": "workspace:*",
+    "@tock/motion": "workspace:*"
   },
   "peerDependencies": {
     "solid-js": "2.0.4",
     "@solidjs/web": "2.0.4",
-    "@ui-sdk/solid": "0.1.0-beta.17",
-    "@ui-sdk/core": "0.1.0-beta.17"
+    "@ui-sdk/solid": "0.1.0-beta.20",
+    "@ui-sdk/core": "0.1.0-beta.20"
   },
   "devDependencies": {
     "@phosphor-icons/core": "2.1.1"

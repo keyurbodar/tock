@@ -35,7 +35,6 @@ export { installScrollbar } from "./scrollbar"
 export { beginResize, installLiveResize, resizing } from "./resize"
 export { fit, type Fit } from "./fit"
 export { inputInitiated, installKeyboardInstant, keyboardInitiated } from "./instant"
-export { TextMorph, type TextMode } from "../text-morph"
-export { MorphIcon, type GlyphName, type MorphIconName } from "../morph-icon"
+export { TextMorph, type TextMode } from "./text-morph"
 
 export const raise = { 1: "tds-raise-1", 2: "tds-raise-2", 3: "tds-raise-3", glass: "tds-raise-glass", hover: "tds-shade" } as const

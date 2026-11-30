@@ -4,7 +4,7 @@ import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, 
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { tokens } from "@tock/tokens"
-import { animate, watchLayout } from "@tock/ui/motion"
+import { animate, watchLayout } from "@tock/motion"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
 import { app, pinnedSessions, preload, titleOf, updateThread, type Session } from "../state/app"

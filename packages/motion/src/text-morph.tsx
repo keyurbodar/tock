@@ -1,7 +1,7 @@
 import { createEffect, onCleanup } from "solid-js"
 import { TextMorph as Engine } from "torph"
 import { tokens } from "@tock/tokens"
-import { animate } from "./motion/core"
+import { animate } from "./core"
 
 /**
  * roll   digits roll like an odometer: only counts that genuinely tick (badges, unread counts)

@@ -1,4 +1,4 @@
-/* Overlay scrollbar (@tock/ui/motion installScrollbar): native bars are hidden everywhere so no box reserves a gutter;
+/* Overlay scrollbar (@tock/motion installScrollbar): native bars are hidden everywhere so no box reserves a gutter;
    one thin thumb fades in on the box you scroll or hover and out shortly after. */
 @layer components {
   * { scrollbar-width: none }

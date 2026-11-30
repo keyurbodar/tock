@@ -5,7 +5,7 @@ import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } f
 import { parseMentions, type MentionKind } from "@tock/protocol"
 import { tokens } from "@tock/tokens"
 import { Icon } from "@tock/ui/icon"
-import { fit } from "@tock/ui/motion"
+import { fit } from "@tock/motion"
 import { Mention, skillList, skillsLoaded } from "./mention"
 import { CodeBlock } from "./code"
 import { MermaidBlock } from "./diagram"

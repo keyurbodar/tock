@@ -3,8 +3,8 @@ import { layerOpen } from "../lib/layers"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { Swap } from "@tock/ui/swap"
-import { TextMorph } from "@tock/ui/text-morph"
-import { lockAxis, velocityTracker } from "@tock/ui/motion"
+import { TextMorph } from "@tock/motion"
+import { lockAxis, velocityTracker } from "@tock/motion"
 import { tokens } from "@tock/tokens"
 
 /**

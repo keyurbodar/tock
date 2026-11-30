@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettle
 import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
-import { TextMorph } from "@tock/ui/text-morph"
+import { TextMorph } from "@tock/motion"
 import { tokens } from "@tock/tokens"
 import { ASK_TOOLS, type Item, type Step } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"

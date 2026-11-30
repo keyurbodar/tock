@@ -1,7 +1,7 @@
 import { createSignal, For, Show, untrack } from "solid-js"
 import { createStore } from "solid-js"
 import { Icon } from "@tock/ui/icon"
-import { TextMorph } from "@tock/ui/text-morph"
+import { TextMorph } from "@tock/motion"
 import { extension, fileUrl, formatSize, isImage, lineCount } from "./attachments"
 import { fileKind } from "./file-kind"
 import { previewKind } from "./preview-kind"

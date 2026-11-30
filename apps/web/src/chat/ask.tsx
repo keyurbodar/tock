@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { announce } from "../shell/announce"
 import { Icon } from "@tock/ui/icon"
-import { ack, TextMorph } from "@tock/ui/motion"
+import { ack, TextMorph } from "@tock/motion"
 import { tokens } from "@tock/tokens"
 import { socket } from "../lib/socket"
 import type { Ask } from "./items"
