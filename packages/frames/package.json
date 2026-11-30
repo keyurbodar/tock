@@ -1,7 +1,0 @@
-{
-  "name": "@tock/frames",
-  "private": true,
-  "type": "module",
-  "description": "Compiles Capy's CDS frames (Doop) into specs and checks @tock/ui against them.",
-  "devDependencies": { "playwright-core": "1.65.1" }
-}
