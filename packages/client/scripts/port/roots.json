@@ -22,10 +22,17 @@
   "apps/web/src/components/chat/MessagesTimeline.active-tools.test.ts",
   "apps/web/src/types.ts",
   "apps/web/src/test-fixtures.ts",
-  "apps/web/src/markdown/wordsWasm.d.ts"
+  "apps/web/src/markdown/wordsWasm.d.ts",
+  "apps/web/src/components/chat/TimelineWorkEntryRow.logic.ts",
+  "apps/web/src/components/chat/TimelineWorkGroupRows.logic.ts",
+  "apps/web/src/timestampFormat.ts"
  ],
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",
-  "../threadPullRequests.ts": "stubs/threadPullRequests.ts"
- }
+  "../threadPullRequests.ts": "stubs/threadPullRequests.ts",
+  "./i18n/locales": "i18n.ts"
+ },
+ "keep": [
+  "shared/assistantCitations.ts"
+ ]
 }

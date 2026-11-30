@@ -17,6 +17,8 @@ export function ScrollArea(
     class?: string
     viewportClass?: string
     viewportRef?: (el: HTMLDivElement) => void
+    /** Attributes and handlers for the scrolling element itself (data hooks, inert, scroll and pointer listeners). */
+    viewportProps?: JSX.HTMLAttributes<HTMLDivElement> & { [data: `data-${string}`]: string | undefined }
     scrollFade?: boolean
     scrollFadePadding?: boolean
     hideScrollbars?: boolean
@@ -27,6 +29,7 @@ export function ScrollArea(
   return (
     <S.ScrollArea class={"relative size-full min-h-0 overflow-hidden rounded-[inherit]" + (own.class ? " " + own.class : "")}>
       <S.ScrollAreaViewport
+        {...(own.viewportProps as object)}
         ref={own.viewportRef}
         data-slot="scroll-area-viewport"
         data-no-scrollbar=""

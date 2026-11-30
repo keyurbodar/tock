@@ -11,10 +11,6 @@
   .tds-visual-wait { display: flex; flex-direction: column; gap: var(--tds-space-12); color: var(--tds-text-muted); font-size: var(--tds-type-secondary-size) }
   .tds-visual-wait > span { display: flex; align-items: center; min-height: var(--tds-size-react-button) }
   .tds-visual-wait > div { height: var(--tds-size-visual-wait); border-radius: var(--tds-radius-button-sm); background: var(--tds-overlay-hover) }
-  .tds-visual-full { position: fixed; inset: 0; z-index: var(--tds-z-drop); display: flex; flex-direction: column; background: var(--tds-surface-main); @starting-style { opacity: 0 } transition: opacity var(--tds-dur-layout) var(--tds-ease-out) }
-  .tds-visual-full-bar { display: flex; justify-content: flex-end; padding: var(--tds-space-12) var(--tds-space-16) 0 }
-  .tds-visual-full-body { flex: 1; min-height: 0; width: 100%; max-width: var(--tds-size-visual-full); margin: 0 auto; padding: 0 var(--tds-space-24) var(--tds-space-24) }
-  .tds-visual-full-body .tds-visual-frame { height: 100%; opacity: 1 }
   /* The hover readout, drawn by the app above the frame so it is never cut by the frame's edge. */
   .tds-visual-tip {
     position: fixed; z-index: var(--tds-z-drop); left: 0; top: 0; min-width: var(--tds-size-visual-tip-min); max-width: var(--tds-size-visual-tip-max);

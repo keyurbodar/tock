@@ -87,11 +87,8 @@ html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[
 /* Cheap on purpose: one flat :not() list matched against each element, never a descendant or :has() walk (the first
    version re-checked ancestors for every element and cost ~90% of every style recalc). Animated parts inside a kept
    surface carry its prefix (tds-toast-*, tds-peek-*, tds-react-*, tds-chip-*). */
-*:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], [data-motion], [data-motion] *, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"]), *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], [data-motion], [data-motion] *, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::before, *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], [data-motion], [data-motion] *, .tds-skeleton, .tds-column, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::after { transition: none !important }
+*:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], [data-motion], [data-motion] *, .tds-skeleton, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"]), *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], [data-motion], [data-motion] *, .tds-skeleton, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::before, *:not([class*="tds-bubble"], .tds-stream, .tds-word, [class*="tds-ws"], [data-motion], [data-motion] *, .tds-skeleton, [class*="tds-toast"], [class*="tds-followup"], [class*="tds-react"], [class*="tds-chip"], [class*="tds-peek"])::after { transition: none !important }
 /* No press squish: a press is answered by what it does, at once. */
 :active, :active::before { scale: none !important }
 /* Icon swaps on a press finish in one frame (they settle on animationend, so they keep a 1ms run). */
 .tds-glyph-layer { animation-duration: 1ms !important }
-/* A chat that had to wait for its messages fades its column in instead of popping; a kept chat never remounts, so
-   switching back to one stays instant. */
-.tds-column { transition: opacity var(--tds-dur-hover) var(--tds-ease-out); @starting-style { opacity: 0 } }

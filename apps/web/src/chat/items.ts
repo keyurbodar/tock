@@ -7,52 +7,15 @@ import type {
   ToolCallBlock,
   ToolResultMessage,
   ToolSlot,
-  StepsById,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
-import { providerErrorPresentation, type ProviderErrorItem } from "@tock/client/session-logic"
-
-/** Tock's errors (a model error, pi's retry wait, a failed run) as t3code's provider error items, labelled as t3code labels them. */
-const presentError = (status: ProviderErrorItem["status"], title: string | null, message: string, retry?: ProviderErrorItem["retry"]) => {
-  const { label, detail } = providerErrorPresentation({ type: "error", status, title, failure: { class: "provider_error", message }, ...(retry ? { retry } : {}) })
-  return { title: label, detail, failed: status === "failed" }
-}
 import { tokens } from "@tock/tokens"
-
-/**
- * One step of a turn. `key` is the step's stable id (the tool call's id, or "<message timestamp>:<block index>" for a
- * thought), the same while the message streams and once it is stored, so a row never remounts when its message lands.
- * Times come from the server's step record, falling back to the message's own timestamp for history recorded before it.
- */
-export type Step =
-  | { readonly kind: "thinking"; readonly key: string; readonly text: string; readonly active: boolean; readonly startedAt: number | null; readonly endedAt: number | null }
-  | {
-      readonly kind: "tool"
-      readonly key: string
-      readonly call: ToolCallBlock
-      readonly result: ToolResultMessage | undefined
-      readonly status: "running" | "done" | "failed" | "cancelled"
-      /** Output the tool is printing while it runs. */
-      readonly output: string | undefined
-      readonly startedAt: number | null
-      readonly endedAt: number | null
-    }
 
 export type Item =
   /** ref: the message's durable address, "<entry id>:<message index>" (user) or "<entry id>:<message index>:<block index>" (agent text). Reactions and replies point at it; key stays the render key. Queued bubbles have none yet. */
   | { readonly kind: "user"; readonly key: string; readonly ref?: string; readonly text: string; readonly images: readonly ImageBlock[]; readonly at: number | null }
-  | { readonly kind: "routine"; readonly key: string; readonly name: string; readonly text: string; readonly at: number | null }
-  | {
-      readonly kind: "work"
-      readonly key: string
-      readonly steps: readonly Step[]
-      readonly active: boolean
-      readonly startedAt: number | null
-      readonly endedAt: number | null
-    }
-  | { readonly kind: "typing"; readonly key: string }
+  | { readonly kind: "routine"; readonly key: string; readonly ref?: string; readonly name: string; readonly text: string; readonly at: number | null }
   | { readonly kind: "text"; readonly key: string; readonly ref?: string; readonly text: string; readonly streaming: boolean; readonly at: number | null }
-  | { readonly kind: "error"; readonly key: string; readonly title: string; readonly detail: string; readonly failed: boolean; readonly retry?: string }
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
   | { readonly kind: "ask"; readonly key: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
@@ -164,15 +127,6 @@ export function timeDivider(previous: number | null, at: number, now: number): {
   return { text: day(at) === day(now) ? time : dayLabel(at, now) + " " + time }
 }
 
-interface Work {
-  kind: "work"
-  key: string
-  steps: Step[]
-  active: boolean
-  startedAt: number | null
-  endedAt: number | null
-}
-
 const userText = (message: Extract<Message, { role: "user" }>) =>
   typeof message.content === "string"
     ? message.content
@@ -200,10 +154,9 @@ export function buildItems(
   pending: readonly { readonly text: string; readonly status?: string }[],
   online = true,
   now = Date.now(),
-  steps: StepsById = {},
   parting: AssistantMessage | null = null,
 ): Item[] {
-  const items: (Exclude<Item, { kind: "work" }> | Work)[] = []
+  const items: Item[] = []
   /** Where each visual id was first drawn: drawing the same id again replaces it there (t3code's revisions). */
   const visualAt = new Map<string, number>()
   let lastAt: number | null = null
@@ -224,23 +177,7 @@ export function buildItems(
       if (abortedResult(entry.data)) aborted.add(message.toolCallId)
     }
 
-  let turn: Work | undefined
-  let turnAt = 0
-  let turnStart: number | null = null
-  let turnKey = "work:start"
-  const work = (): Work => {
-    if (turn) return turn
-    turn = { kind: "work", key: turnKey, steps: [], active: false, startedAt: turnStart, endedAt: null }
-    items.splice(turnAt, 0, turn)
-    return turn
-  }
-  const startTurn = (key: string, at: number | null) => {
-    turn = undefined
-    turnKey = `work:${key}`
-    turnAt = items.length
-    turnStart = at
-  }
-
+  /** Thinking, tool calls, stops and errors are t3code's timeline rows (@tock/client/tock/turnItems); these are the rest. */
   const assistant = (message: AssistantMessage, key: string, streaming: boolean) => {
     message.content.forEach((block, index) => {
       const blockKey = `${key}:${index}`
@@ -248,34 +185,11 @@ export function buildItems(
         if (block.text.trim() !== "") items.push({ kind: "text", key: message.timestamp ? `text:${message.timestamp}:${index}` : blockKey, ref: streaming ? undefined : blockKey, text: block.text, streaming, at: message.timestamp ?? null })
         return
       }
-      if (block.type === "thinking") {
-        if (block.thinking.trim() === "") return
-        const group = work()
-        const active = streaming && index === message.content.length - 1
-        const id = `${message.timestamp ?? key}:${index}`
-        const record = steps[id]
-        group.steps.push({ kind: "thinking", key: id, text: block.thinking, active, startedAt: record?.startedAt ?? message.timestamp ?? null, endedAt: active ? null : (record?.endedAt ?? null) })
-        group.active ||= active
-        return
-      }
+      if (block.type === "thinking" || block.name === FOLLOWUPS_TOOL) return
       const result = results.get(block.id)
       const slot = slots.get(block.id)
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"))
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : aborted.has(block.id)
-      if (block.name === FOLLOWUPS_TOOL) return
-      const group = work()
-      const record = steps[block.id]
-      group.steps.push({
-        output: unfinished ? slot?.output : undefined,
-        startedAt: record?.startedAt ?? message.timestamp ?? null,
-        endedAt: unfinished ? null : (record?.endedAt ?? result?.timestamp ?? null),
-        kind: "tool",
-        key: block.id,
-        call: block,
-        result,
-        status: unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done",
-      })
-      group.active ||= unfinished
       if (ASK_TOOLS.has(block.name) && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
       // A visual holds its place (a titled placeholder) while the model is still writing it.
       if (!streaming || block.name === "show_visual") {
@@ -293,17 +207,9 @@ export function buildItems(
         } else if (card) items.push({ kind: "card", key: `${blockKey}:card`, card, ref: streaming ? undefined : blockKey, at: message.timestamp ?? null })
       }
     })
-    const open = turn as Work | undefined
-    // A message's timestamp is when it started, so a turn of one message read "Worked for 0s": the turn ends at the latest
-    // of its messages and its recorded steps.
-    if (open && message.timestamp) open.endedAt = Math.max(open.endedAt ?? 0, message.timestamp, ...open.steps.map((step) => step.endedAt ?? 0))
-    if (!streaming && message.stopReason === "aborted") items.push({ kind: "caption", key: `${key}:stopped`, text: "Stopped", side: "agent" })
-    if (!streaming && message.stopReason === "error" && message.errorMessage)
-      items.push({ kind: "error", key: `${key}:error`, ...presentError("failed", null, message.errorMessage), retry: asked })
   }
 
   let users = 0
-  let asked: string | undefined
   for (const entry of entries) {
     (entry.model ?? []).forEach((message, index) => {
       const key = `${entry.id}:${index}`
@@ -311,50 +217,24 @@ export function buildItems(
         const bubble = `user:${users++}`
         const text = userText(message)
         const routine = routineName(entry)
-        asked = text
         stamp(key, message.timestamp ?? null)
-        if (routine === undefined) {
-          items.push({ kind: "user", key: bubble, ref: key, text, images: userImages(message), at: message.timestamp ?? null })
-          startTurn(key, message.timestamp ?? null)
-        } else {
+        if (routine === undefined) items.push({ kind: "user", key: bubble, ref: key, text, images: userImages(message), at: message.timestamp ?? null })
+        else {
           const tag = `[routine:${routine}] `
-          items.push({ kind: "routine", key: bubble, name: routine, text: text.startsWith(tag) ? text.slice(tag.length) : text, at: message.timestamp ?? null })
-          startTurn(key, message.timestamp ?? null)
+          items.push({ kind: "routine", key: bubble, ref: key, name: routine, text: text.startsWith(tag) ? text.slice(tag.length) : text, at: message.timestamp ?? null })
         }
       } else if (message.role === "assistant") {
         assistant(message, key, false)
       }
     })
   }
-  // The live message and its saved copy can both exist for a frame (the save lands before live clears): draw it once,
-  // or its thinking streams twice (the live copy over the saved one).
+  // The live message and its saved copy can both exist for a frame (the save lands before live clears): draw it once.
   const savedAt = new Set(entries.flatMap((entry) => (entry.model ?? []).flatMap((m) => (m.role === "assistant" && m.timestamp !== undefined ? [m.timestamp] : []))))
   const unsaved = (message: AssistantMessage) => message.timestamp === undefined || !savedAt.has(message.timestamp)
   if (live?.generation?.message) unsaved(live.generation.message) && assistant(live.generation.message, "live", true)
   else if (parting && unsaved(parting)) assistant(parting, "live", false)
-  const current = turn as Work | undefined
-  if (running && current) current.active = true
-  if (running && !current && items.at(-1)?.kind !== "text") items.splice(turnAt, 0, { kind: "typing", key: "typing" })
   // t3code: queued sends live in the queue above the composer, not in the timeline; only optimistic sends show here.
   pending.filter((item) => item.status !== "queued").forEach(({ text }, index) => items.push({ kind: "user", key: `user:${users + index}`, text, images: [], at: null }))
-  const held = running || pending.some((item) => item.status === "queued")
   if (pending.length > 0 && !online) items.push({ kind: "caption", key: "caption:offline", text: "Sends when you’re back online", side: "me" })
-  if (pending.length > 0 && !held && online) items.push({ kind: "typing", key: "typing" })
-  if (!running && pending.length === 0 && live?.runFailure?.reason === "aborted" && items.at(-1)?.kind !== "caption" && items.some((item) => item.kind === "user"))
-    items.push({ kind: "caption", key: "caption:stopped", text: "Stopped", side: "agent" })
-  if (live?.generation?.retry)
-    items.push({ kind: "error", key: "retry", ...presentError("running", null, live.generation.retry.error, { attempt: live.generation.attempt, maxAttempts: null, retryDelayMs: Math.max(0, live.generation.retry.at - Date.now()) }) })
-  const failure = live?.runFailure
-  const told = items.at(-1)?.kind === "error" && (items.at(-1) as { detail: string }).detail === (failure?.detail ?? failure?.reason)
-  if (!running && failure && failure.reason !== "aborted" && !told)
-    items.push({
-      kind: "error",
-      key: "failure",
-      ...presentError("failed", "The run stopped", live.runFailure.detail ?? live.runFailure.reason),
-      retry: asked,
-    })
-  const last = items.findLastIndex((item) => item.kind === "error" && item.retry !== undefined)
-  return running || pending.length > 0 || items.slice(last + 1).some((item) => item.kind === "user")
-    ? items.map((item) => (item.kind === "error" && item.retry !== undefined ? { ...item, retry: undefined } : item))
-    : items.map((item, index) => (item.kind === "error" && index !== last && item.retry !== undefined ? { ...item, retry: undefined } : item))
+  return items
 }

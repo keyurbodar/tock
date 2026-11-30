@@ -7,7 +7,7 @@ import path from "node:path";
 
 const T3 = process.env.T3CODE ?? path.join(process.env.HOME, "t3code");
 const OUT = process.env.OUT;
-const { roots, stubs = {} } = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const { roots, stubs = {}, keep = [] } = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const CONTRACTS = path.join(OUT, "contracts/index.ts");
 const I18N = path.join(OUT, "i18n.ts");
 
@@ -156,6 +156,8 @@ const contractNames = new Set(), report = [];
 const isEmpty = (abs) => { const p = plan(abs); return !p.all && p.keep.size === 0 && p.localExportStmts.length === 0 && p.reexportWanted.every((re) => { const r = resolveSpec(re.st.moduleSpecifier.text, abs); return r.kind === "file" && isEmpty(r.abs); }); };
 for (const abs of wanted.keys()) {
   if (isEmpty(abs)) { report.push("EMPTY " + path.relative(T3, abs)); continue; }
+  // Hand-ported files (e.g. with their schema checks rewritten) stay as written.
+  if (keep.includes(path.relative(OUT, destOf(abs)))) { report.push("KEEP " + path.relative(T3, abs)); continue; }
   const p = plan(abs), dest = destOf(abs), text = p.s.text;
   if (p.missingNames.length) report.push("UNKNOWN NAMES " + p.missingNames.join(",") + " in " + path.relative(T3, abs));
   const out = [];

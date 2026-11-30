@@ -37,7 +37,7 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
   createEffect(wanted, (next) => {
     cancelAnimationFrame(frame)
     if (!next) return void setShown(undefined)
-    const tick = () => (document.querySelector(".tds-transcript:not([data-kept]) :is(.tds-word-wait, .tds-word)") ? (frame = requestAnimationFrame(tick)) : setShown(untrack(wanted)))
+    const tick = () => (document.querySelector("[data-timeline-viewport]:not([data-kept]) :is(.tds-word-wait, .tds-word)") ? (frame = requestAnimationFrame(tick)) : setShown(untrack(wanted)))
     tick()
   })
   const dismiss = (current: string) => {

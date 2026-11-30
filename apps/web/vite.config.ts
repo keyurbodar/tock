@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url"
 import solid from "@solidjs/vite-plugin"
 import tailwind from "@tailwindcss/vite"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
@@ -56,8 +57,15 @@ function uiSdk(): Plugin {
 
 export default defineConfig({
   plugins: [solid(), tailwind(), preloadFonts(), uiSdk()],
-  // t3code's ~ alias: imports read "~/components/ui/button", "~/lib/utils".
-  resolve: { alias: { "~": join(import.meta.dirname, "src") } },
+  // t3code's ~ alias: imports read "~/components/ui/button", "~/lib/utils". t3code reaches @pierre/words' core build
+  // and its WASM module by path (t3code:apps/web/tsconfig.json paths).
+  resolve: {
+    alias: {
+      "~": join(import.meta.dirname, "src"),
+      "@pierre/words/core": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/core.js", import.meta.url)),
+      "@pierre/words/wasm": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm.mjs", import.meta.url)),
+    },
+  },
   optimizeDeps: { exclude: ["@ui-sdk/core"] },
   server: {
     port: 5173,

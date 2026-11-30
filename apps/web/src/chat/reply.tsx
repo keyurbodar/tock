@@ -23,7 +23,7 @@ export function reply(sessionId: string, quote: Quote) {
   requestAnimationFrame(focusComposer)
 }
 
-const bubblesOf = (ref: string) => [...document.querySelectorAll<HTMLElement>('.tds-column [data-ref="' + CSS.escape(ref) + '"]')]
+const bubblesOf = (ref: string) => [...document.querySelectorAll<HTMLElement>('[data-timeline-column] [data-ref="' + CSS.escape(ref) + '"]')]
 
 /** Scrolls to a quoted message (mounting the rest of a long chat first) and flashes it. */
 export async function jumpTo(ref: string) {
@@ -36,7 +36,7 @@ export async function jumpTo(ref: string) {
   const first = found[0]
   if (!first) return false
   unfold(...found)
-  const scroller = first.closest<HTMLElement>(".tds-transcript")
+  const scroller = first.closest<HTMLElement>("[data-timeline-viewport]")
   const box = first.getBoundingClientRect()
   const view = scroller?.getBoundingClientRect()
   const play = () => found.forEach((el) => flash(el))
@@ -91,7 +91,7 @@ export function QuotePreview(props: { sessionId: string }) {
   )
 }
 
-const bubbleAt = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".tds-column [data-ref]") ?? undefined
+const bubbleAt = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>("[data-timeline-column] [data-ref]") ?? undefined
 
 /** What a reply is to, read off the element it starts from: a code block quotes its first line, media its file names. */
 const fileNames = (el: Element) =>
