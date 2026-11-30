@@ -1,10 +1,11 @@
 import { For, Show, untrack } from "solid-js"
+import { Input } from "@tock/ui/field"
+import { Pressable } from "@tock/ui/button"
 import { useNavigate, useParams } from "@solidjs/router"
 import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIcon } from "@tock/ui/menu"
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
-import { tokens } from "@tock/tokens"
-import { animate, watchLayout } from "@tock/motion"
+import { flyTo, settleIn, shrinkAway, watchLayout } from "@tock/motion"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
 import { app, pinnedSessions, preload, titleOf, updateThread, type Session } from "../state/app"
@@ -22,8 +23,6 @@ import { createSignal } from "solid-js"
 const pinMenu = createMenuController<Session>()
 const [renamingPin, setRenamingPin] = createSignal<string>()
 export const [dropping, setDropping] = createSignal<"" | "over" | "near">("")
-
-const ms = tokens.motion.duration
 
 /** The strip's last height, so a reload reserves it while chats load and the rows below never jump when pins arrive. */
 const PINS_HEIGHT = "tock.pins.height"
@@ -59,11 +58,10 @@ function land(circle: HTMLElement, id: string) {
     document.body.append(ghost)
     const dx = to.left + to.width / 2 - (flight.from.left + flight.from.width / 2)
     const dy = to.top + to.height / 2 - (flight.from.top + flight.from.height / 2)
-    animate(ghost, [{ transform: "none" }, { transform: `translate(${dx}px, ${dy}px)` }], { duration: ms["pin-flight"], easing: tokens.motion.curve.sheet, fill: "forwards" }).onfinish = () => {
-      ghost.remove()
+    flyTo(ghost, dx, dy, () => {
       circle.style.opacity = ""
-      animate(circle, [{ scale: ".95", opacity: 0 }, { scale: "1", opacity: 1 }], { duration: ms.swap, easing: tokens.motion.curve.out })
-    }
+      settleIn(circle)
+    })
   })
 }
 
@@ -78,18 +76,19 @@ function PinLabel(props: { session: Session }) {
   }
   return (
     <Show when={renamingPin() === props.session.id} fallback={<span class="tds-pin-label" dir={dirOf(titleOf(props.session))}>{titleOf(props.session)}</span>}>
-      <input
-        ref={(el) => queueMicrotask(() => (el.focus(), el.select()))}
+      <Input
+        bare
         class="tds-pin-rename"
-        value={titleOf(props.session)}
+        ref={(el: HTMLInputElement) => queueMicrotask(() => (el.focus(), el.select()))}
+        defaultValue={titleOf(props.session)}
         aria-label="Pin name"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
+        onClick={(e: MouseEvent) => e.stopPropagation()}
+        onKeyDown={(e: KeyboardEvent) => {
           e.stopPropagation()
-          if (e.key === "Enter") commit(e.currentTarget.value)
+          if (e.key === "Enter") commit((e.currentTarget as HTMLInputElement).value)
           if (e.key === "Escape") ((done = true), setRenamingPin(undefined))
         }}
-        onBlur={(e) => commit(e.currentTarget.value)}
+        onBlur={(e: FocusEvent) => commit((e.currentTarget as HTMLInputElement).value)}
       />
     </Show>
   )
@@ -100,7 +99,7 @@ export function Pins(props: { show: boolean }) {
   const navigate = useNavigate()
   const params = useParams<{ id?: string }>()
   const out = (session: Session, el: HTMLElement) => {
-    animate(el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.95)" }], { duration: ms.exit, easing: tokens.motion.curve.out, fill: "forwards" }).onfinish = () => unpin(session)
+    shrinkAway(el, () => unpin(session))
   }
   return (
     <>
@@ -124,13 +123,13 @@ export function Pins(props: { show: boolean }) {
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="tds-pin-slot">
-                <button type="button" class={`tds-pin ${glyphOf(session()).hue}`} onPointerEnter={(e) => (peekEnter(untrack(session), e.currentTarget, "side"), void preload(untrack(session).id))} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
+                <Pressable class={"tds-pin " + glyphOf(session()).hue} onPointerEnter={(e) => (peekEnter(untrack(session), e.currentTarget, "side"), void preload(untrack(session).id))} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
                   <i class="tds-pin-circle" ref={(el) => land(el, session().id)}>
-                    <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={tokens.icon.tile} selected={params.id === session().id} />
+                    <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={18} selected={params.id === session().id} />
                     <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="tds-pin-status" />}</Show>
                   </i>
                   <PinLabel session={session()} />
-                </button>
+                </Pressable>
               </MenuContextTrigger>
             )}
           </For>

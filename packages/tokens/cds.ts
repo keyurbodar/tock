@@ -203,4 +203,6 @@ export const behavior = {
   fold: { clamp: 320, fade: 72, more: 22 },
   columnBottomPx: 112,
   lightboxDocPx: 760,
+  submenuOffsetPx: 4,
+  linger: { undo: 6000, delete: 10000, error: 7000 },
 } as const

@@ -1,11 +1,11 @@
 import { keysFor } from "./hotkeys"
+import { behavior } from "@tock/tokens/cds"
 import { createSignal, Show } from "solid-js"
-import { afterLayout, animate } from "@tock/motion"
+import { afterLayout, fadeAway, glideFrom, stopMotion } from "@tock/motion"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@tock/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon, type IconName } from "@tock/ui/icon"
-import { tokens } from "@tock/tokens"
 import { app, deleteThread, pinThread, titleOf, updateThread, type Session } from "../state/app"
 import { ackOn } from "../lib/ack"
 import { DoneItem } from "../chat/done-item"
@@ -46,7 +46,6 @@ const wrapOf = (id: string) => document.querySelector<HTMLElement>(`.tds-row-wra
 export function leaveList(ids: readonly string[], then: () => void) {
   const wraps = ids.map(wrapOf).filter((wrap): wrap is HTMLElement => wrap !== null)
   if (!wraps.length) return then()
-  const { layout, exit } = tokens.motion.duration
   const before = new Map([...document.querySelectorAll<HTMLElement>(".tds-row-wrap")].map((wrap) => [wrap.dataset.id, wrap.getBoundingClientRect().top]))
   let left = wraps.length
   const order = [...before.keys()]
@@ -67,7 +66,7 @@ export function leaveList(ids: readonly string[], then: () => void) {
     const settle = () => {
       keepFocus()
       for (const wrap of wraps) {
-        wrap.getAnimations().forEach((animation) => animation.cancel())
+        stopMotion(wrap)
         wrap.removeAttribute("data-swiping")
         wrap.removeAttribute("data-leaving")
         wrap.dataset.go = ""
@@ -80,13 +79,13 @@ export function leaveList(ids: readonly string[], then: () => void) {
           const from = before.get(wrap.dataset.id)
           return [wrap, from === undefined ? 0 : from - wrap.getBoundingClientRect().top] as const
         })
-        for (const [wrap, delta] of moved) if (delta) animate(wrap, [{ transform: `translateY(${delta}px)` }, { transform: "none" }], { duration: layout, easing: tokens.motion.curve.std })
+        for (const [wrap, delta] of moved) if (delta) glideFrom(wrap, delta)
       })
     }
     requestAnimationFrame(settle)
   }
   for (const wrap of wraps) wrap.setAttribute("data-leaving", "")
-  for (const wrap of wraps) animate(wrap, [{ opacity: 1 }, { opacity: 0 }], { duration: exit, easing: tokens.motion.curve.out, fill: "forwards" }).onfinish = () => --left || done()
+  for (const wrap of wraps) fadeAway(wrap, () => --left || done())
 }
 
 /**
@@ -161,7 +160,7 @@ export function archive(sessions: readonly Session[], current: string | undefine
   leave(ids, current, navigate)
   for (const id of ids) {
     void updateThread(id, { archived: true })
-    linger(id, { label: "Archived", undo: () => (void updateThread(id, { archived: false }), restore(id)) }, tokens.motion.toast.undo)
+    linger(id, { label: "Archived", undo: () => (void updateThread(id, { archived: false }), restore(id)) }, behavior.linger.undo)
   }
 }
 
@@ -175,7 +174,7 @@ export function remove(sessions: readonly Session[], current: string | undefined
     void deleteThread(id)
   }
   for (const id of ids)
-    linger(id, { label: "Deleted", undo: () => (setDoomed((list) => list.filter((thread) => thread !== id)), restore(id)) }, tokens.motion.toast.delete, () => finish(id))
+    linger(id, { label: "Deleted", undo: () => (setDoomed((list) => list.filter((thread) => thread !== id)), restore(id)) }, behavior.linger.delete, () => finish(id))
 }
 
 /** Delete forever confirms in its own row (no dialog): "Delete forever?" with Delete and Cancel, then it goes. */
@@ -187,12 +186,12 @@ export function askForever(session: Session) {
     void Promise.resolve(deleteThread(id)).then(
       () => release(id),
       () => {
-        linger(id, { label: "Couldn’t delete", failed: true }, tokens.motion.toast.error)
+        linger(id, { label: "Couldn’t delete", failed: true }, behavior.linger.error)
         requestAnimationFrame(() => ackOn(wrapOf(id), "Couldn’t delete " + titleOf(session), "no"))
       },
     )
   }
-  linger(id, { label: "Delete forever?", confirm: { yes, no: cancel } }, tokens.motion.toast.delete, undefined)
+  linger(id, { label: "Delete forever?", confirm: { yes, no: cancel } }, behavior.linger.delete, undefined)
 }
 
 export const markRead = (sessions: readonly Session[]) => sessions.forEach((session) => void updateThread(session.id, { unread: false }))
@@ -232,7 +231,7 @@ export function snooze(session: Session, which: string, current: string | undefi
   if (!pick) return
   leave([session.id], current, navigate)
   void updateThread(session.id, { snoozedUntil: pick.until() })
-  linger(session.id, { label: "Snoozed " + pick.label, undo: () => (void updateThread(session.id, { snoozedUntil: null }), restore(session.id)) }, tokens.motion.toast.undo)
+  linger(session.id, { label: "Snoozed " + pick.label, undo: () => (void updateThread(session.id, { snoozedUntil: null }), restore(session.id)) }, behavior.linger.undo)
 }
 
 /** Rename, pin, unread, archive and copy link: shared by the row menu, swipes and the keyboard shortcuts. */
@@ -298,7 +297,7 @@ export function ThreadMenu() {
   return (
     <>
       <Menu controller={threadMenu} onAction={(value) => run(String(value))}>
-        <MenuContent<Session> data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
+        <MenuContent<Session> data-edge-fade="y" align="start">
           {(state) => (
             <Show when={state.payload}>
               {(session) => (
@@ -326,7 +325,7 @@ export function ThreadMenu() {
                     <Item value="rename" icon="pencil-simple" label="Rename…" keys="↵" />
                     <Item value="pin" icon={session().meta.pinned ? "push-pin-slash" : "push-pin"} label={session().meta.pinned ? "Unpin" : "Pin"} />
                     <Item value="unread" icon="circle" label={session().meta.unread ? "Mark as Read" : "Mark as Unread"} keys={keyText(["chat.unread"])} />
-                    <MenuSub delay={tokens.motion.duration["submenu-rest"]}>
+                    <MenuSub delay={behavior.submenuRestMs}>
                       <MenuSubTrigger>
                         <span class="tds-menu-icon">
                           <Icon name="bell-slash" size="menu" />
