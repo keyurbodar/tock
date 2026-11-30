@@ -1,3 +1,4 @@
+// oxlint-disable tock/no-values, tock/no-animate -- the visual frame runtime is serialised into a sandboxed iframe that has no packages; its CSS and animations are written here on purpose
 /**
  * The runtime inside a visual's sandboxed frame. The host owns everything around the drawing: the title row, even
  * spacing, the display pieces (app-stat, app-table, app-legend), state from the ui-sdk controls the model composes, hover (series dimming and one tooltip per label), tweened redraws and the bridge out. visualRuntime is

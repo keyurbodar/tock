@@ -1,4 +1,5 @@
 import { Show } from "solid-js"
+import { Button } from "@tock/ui/button"
 import { Icon } from "@tock/ui/icon"
 
 const ART = {
@@ -21,10 +22,10 @@ export function Empty(props: { art: keyof typeof ART; small?: boolean; action?: 
       <span>{ART[props.art].body}</span>
       <Show when={props.action}>
         {(action) => (
-          <button type="button" class="tds-empty-button tds-press" onClick={() => action().run()}>
+          <Button size="sm" variant="soft" onClick={() => action().run()}>
             <Icon name="plus" size="chip" />
             {action().label}
-          </button>
+          </Button>
         )}
       </Show>
     </div>

@@ -1,4 +1,5 @@
 import { createSignal, For, Show, untrack } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { createStore } from "solid-js"
 import { Icon } from "@tock/ui/icon"
 import { TextMorph } from "@tock/motion"
@@ -7,7 +8,6 @@ import { fileKind } from "./file-kind"
 import { previewKind } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
 import { pdfThumb } from "../lib/pdf"
-import { tokens } from "@tock/tokens"
 
 export interface SentFile {
   readonly id: string
@@ -113,7 +113,7 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
   const meta = () => fileMeta(props.file.id, props.file.name)
   const chip = () => fileKind(props.file.name)
   const [thumb, setThumb] = createSignal<string | null>(null)
-  untrack(() => isPdf(props.file.name) && void pdfThumb(fileUrl(props.file.id), tokens.size["file-tile"]).then(setThumb))
+  untrack(() => isPdf(props.file.name) && void pdfThumb(fileUrl(props.file.id), behavior.fileTilePx).then(setThumb))
   const line = () => (meta()?.state === "missing" ? "Unavailable" : [typeName(props.file.name), meta()?.state === "ready" ? describe(meta()) : ""].filter(Boolean).join(" · "))
   return (
     <a

@@ -1,4 +1,5 @@
 import { createStore, untrack } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { previewKind } from "./preview-kind"
 import type { FileMeta } from "@tock/protocol"
 import { tokens } from "@tock/tokens"
@@ -156,7 +157,7 @@ export function createAttachments() {
   const read = async (key: string, file: File) => {
     if (isImage(file.name, file.type)) return patch(key, { status: "done", progress: 1, meta: formatSize(file.size) })
     patch(key, { status: "reading", progress: 1 })
-    const [meta] = await Promise.all([describe(file).catch(() => formatSize(file.size)), new Promise((done) => setTimeout(done, tokens.motion.duration["read-min"]))])
+    const [meta] = await Promise.all([describe(file).catch(() => formatSize(file.size)), new Promise((done) => setTimeout(done, behavior.readMinMs))])
     if (sources.get(key) === file) patch(key, { status: "done", meta })
   }
 

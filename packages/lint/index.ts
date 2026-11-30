@@ -86,7 +86,11 @@ const noValues = defineRule({
         check(node, node.value.raw)
       },
       MemberExpression(node) {
-        if (node.object.type === "Identifier" && node.object.name === "tokens") context.report({ node, message: "Apps never compute from tokens: let a @tock/ui component or a Tailwind class carry the value." })
+        // Limits (list sizes, byte caps, chars) and stream pacing are behaviour, not design: apps may read those.
+        if (node.object.type !== "Identifier" || node.object.name !== "tokens" || node.property.type !== "Identifier") return
+        if (node.property.name === "limit") return
+        if (node.property.name === "motion" && node.parent?.type === "MemberExpression" && node.parent.property.type === "Identifier" && node.parent.property.name === "stream") return
+        context.report({ node, message: "Apps never compute from design tokens: let a @tock/ui component or a Tailwind class carry the value (behaviour numbers live in @tock/tokens/cds behavior)." })
       },
     }
   },
@@ -98,7 +102,8 @@ const noCssImport = defineRule({
     return {
       ImportDeclaration(node) {
         const source = String(node.source.value)
-        if (source.endsWith(".css") && !source.startsWith("@tock/")) context.report({ node, message: "Apps carry no CSS: style through @tock/ui components and token classes." })
+        // The entry imports the one app stylesheet, which only imports packages and fonts.
+        if (source.endsWith(".css") && !source.startsWith("@tock/") && !source.endsWith("/styles/app.css")) context.report({ node, message: "Apps carry no CSS: style through @tock/ui components and token classes." })
       },
     }
   },

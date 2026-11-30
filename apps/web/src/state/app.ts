@@ -1,4 +1,5 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
+import { behavior } from "@tock/tokens/cds"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
 import type { AssistantMessage, ConversationView, EntryRecord, LiveState, QueuedSend, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
@@ -277,7 +278,7 @@ function prefetchRecent() {
   const next = () => {
     const id = ids.shift()
     if (!id) return
-    const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, tokens.motion.duration.instant))
+    const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, behavior.idleFallbackMs))
     idle(() => void preload(id).finally(next))
   }
   next()
@@ -633,7 +634,7 @@ const [fileRows, setFileRows] = createSignal<readonly FileRow[]>([])
 let filesAt = -Infinity
 /** Every file the owner has, newest first, for the @ menu: fetched when the menu asks, at most once per files-stale window. */
 export function fileList(): readonly FileRow[] {
-  if (performance.now() - filesAt > tokens.motion.duration["files-stale"]) {
+  if (performance.now() - filesAt > behavior.filesStaleMs) {
     filesAt = performance.now()
     void socket.request<FileRow[]>("file.list").then(
       (rows) => setFileRows(() => [...rows].sort((a, b) => b.createdAt - a.createdAt)),

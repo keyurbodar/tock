@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { ack } from "@tock/motion"
-import { tokens } from "@tock/tokens"
 import { announce } from "../shell/announce"
 
 /**
@@ -9,7 +9,7 @@ import { announce } from "../shell/announce"
  * "Saved"), the press gets a physical answer (ack.yes or ack.no), and a screen reader hears the same words a toast would
  * have said. Firing again restarts the hold, so double copies never flicker.
  */
-export function createAck(hold = tokens.motion.duration["ack-hold"]): readonly [Accessor<"yes" | "no" | undefined>, (el: Element | null | undefined, result: "yes" | "no", spoken?: string) => void] {
+export function createAck(hold = behavior.ackHoldMs): readonly [Accessor<"yes" | "no" | undefined>, (el: Element | null | undefined, result: "yes" | "no", spoken?: string) => void] {
   const [state, setState] = createSignal<"yes" | "no">()
   let timer = 0
   onCleanup(() => clearTimeout(timer))
@@ -33,5 +33,5 @@ export function ackOn(el: Element | null | undefined, spoken: string, result: "y
   if (!el) return
   el.setAttribute("data-acked", result)
   ack[result](el)
-  setTimeout(() => el.getAttribute("data-acked") === result && el.removeAttribute("data-acked"), tokens.motion.duration["ack-hold"])
+  setTimeout(() => el.getAttribute("data-acked") === result && el.removeAttribute("data-acked"), behavior.ackHoldMs)
 }

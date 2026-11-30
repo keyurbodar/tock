@@ -1,8 +1,8 @@
 import { createSignal, For, Show } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@tock/ui/menu"
 import { Icon } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
-import { tokens } from "@tock/tokens"
 
 /**
  * The Channels filter, Claude's way: one menu off the filter button, each row naming a setting and showing its value on the
@@ -46,7 +46,7 @@ const controller = createMenuController<undefined>()
 
 function Setting<T extends string>(props: { name: string; field: keyof ChannelView; list: [T, string][]; value: T }) {
   return (
-    <MenuSub delay={tokens.motion.duration["submenu-rest"]}>
+    <MenuSub delay={behavior.submenuRestMs}>
       <MenuSubTrigger>
         <span class="tds-fm-name">{props.name}</span>
         <span class="tds-fm-value">{label(props.list, props.value)}</span>
@@ -92,7 +92,7 @@ export function ChannelFilterButton() {
         <span class="tds-fm-dot" aria-hidden="true" />
       </MenuTrigger>
       <Menu controller={controller} onAction={(value) => run(String(value))}>
-        <MenuContent data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
+        <MenuContent data-edge-fade="y" align="start">
           <Setting name="Status" field="status" list={STATUS} value={view().status} />
           <Setting name="Last activity" field="activity" list={ACTIVITY} value={view().activity} />
           <MenuSeparator />

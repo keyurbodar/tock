@@ -1,4 +1,5 @@
 import { Errored, Show } from "solid-js"
+import { Button } from "@tock/ui/button"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 
@@ -30,9 +31,9 @@ export function Boundary(props: { surface: Surface; children: JSX.Element }) {
           </Show>
           <b>{COPY[props.surface].title}</b>
           <span>{COPY[props.surface].body}</span>
-          <button type="button" class="tds-empty-button tds-press" onClick={() => reset()}>
+          <Button size="sm" variant="soft" onClick={() => reset()}>
             Try Again
-          </button>
+          </Button>
         </div>
       )}
     >

@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
-import { tokens } from "@tock/tokens"
+import { behavior } from "@tock/tokens/cds"
 
-const query = matchMedia(`(width < ${tokens.size.narrow / 16}em)`)
+const query = matchMedia(`(width < ${behavior.narrowPx / 16}em)`)
 const [narrow, setNarrow] = createSignal(query.matches)
 query.addEventListener("change", () => setNarrow(query.matches))
 

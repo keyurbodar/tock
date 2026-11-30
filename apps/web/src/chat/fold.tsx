@@ -1,13 +1,13 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import type { JSX } from "@solidjs/web"
-import { tokens } from "@tock/tokens"
 
 type Fold = { long: boolean; open: boolean }
 
 /** Every bubble's measured length and whether it was opened, by message for the session: a bubble that remounts (window paging, switching chats, find mounting the whole chat) paints at its folded height on its first frame instead of measuring first. */
 const folds = new Map<string, Fold>()
-const limit = tokens.size["bubble-clamp"] + tokens.size["bubble-clamp-fade"]
-const row = tokens.size["bubble-more"]
+const limit = behavior.fold.clamp + behavior.fold.fade
+const row = behavior.fold.more
 const measures = new WeakMap<Element, () => void>()
 const openers = new WeakMap<Element, () => void>()
 

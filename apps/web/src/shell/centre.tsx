@@ -1,4 +1,5 @@
 import { canOfferPush, enablePush } from "../lib/push"
+import { behavior } from "@tock/tokens/cds"
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { backdropTo, drive, scrub } from "@tock/motion"
 import { TextMorph } from "@tock/motion"
@@ -8,7 +9,6 @@ import { groups, markAllRead, notes, readChat, unreadNotes, type Group, type Not
 import { shortTime } from "../lib/time"
 import { Empty } from "../chat/empty"
 import { minute } from "../lib/clock"
-import { tokens } from "@tock/tokens"
 import { preload } from "../state/app"
 import { createAck } from "../lib/ack"
 
@@ -74,12 +74,12 @@ export function Centre() {
     sheet = moved
     unbind = scrub(el, {
       axis: "x",
-      distance: el.offsetWidth || tokens.size.centre,
+      distance: el.offsetWidth || behavior.centrePx,
       from: () => moved.value,
       onProgress: (p) => moved.set(p),
       onRelease: (keep, velocity) => {
         if (!keep && untrack(open)) setOpen(false)
-        moved.to(keep ? 1 : 0, undefined, (velocity * 1000) / (el.offsetWidth || tokens.size.centre))
+        moved.to(keep ? 1 : 0, undefined, (velocity * 1000) / (el.offsetWidth || behavior.centrePx))
       },
     })
   }

@@ -1,4 +1,5 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
+import { IconButton } from "@tock/ui/button"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Icon } from "@tock/ui/icon"
 import { morphInto } from "@tock/motion"
@@ -145,9 +146,9 @@ export function Home() {
       <Show when={!narrow() && !sidebarOpen()}>
         <div class="tds-header">
           <div class="tds-header-start">
-            <button type="button" class="tds-ib" aria-label="Open sidebar" aria-expanded="false" data-tip="" data-tip-side="bottom" onClick={() => toggleSidebar(true)}>
+            <IconButton label="Open sidebar" side="bottom" onClick={() => toggleSidebar(true)}>
               <Icon name="sidebar-simple" size="bar" />
-            </button>
+            </IconButton>
           </div>
         </div>
       </Show>

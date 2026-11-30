@@ -1,9 +1,9 @@
 import { createSignal } from "solid-js"
+import { behavior } from "@tock/tokens/cds"
 import { MenuItem, MenuItemIcon } from "@tock/ui/menu"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { TextMorph } from "@tock/motion"
 import type { IconName } from "@tock/ui/icon"
-import { tokens } from "@tock/tokens"
 import { announce } from "../shell/announce"
 
 /**
@@ -39,7 +39,7 @@ export function DoneItem(props: {
           setState("failed")
           announce(props.failed ?? "Couldn’t do that")
         }
-        setTimeout(() => props.close(), tokens.motion.duration["ack-settle"])
+        setTimeout(() => props.close(), behavior.ackSettleMs)
       }}
     >
       <MenuItemIcon>

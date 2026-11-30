@@ -158,7 +158,7 @@ export function LinkMenu() {
   }
   return (
     <Menu controller={linkMenu} onAction={(value) => run(String(value))}>
-      <MenuContent<string> data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
+      <MenuContent<string> data-edge-fade="y" align="start">
         {(state) => (
           <>
             <span class="tds-menu-label">{webHost(state.payload) ?? ""}</span>

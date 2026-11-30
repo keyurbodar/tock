@@ -1,3 +1,4 @@
+// oxlint-disable tock/no-values -- builds the sandboxed mermaid frame document as a string
 import { createSignal, onCleanup, Show, untrack } from "solid-js"
 import { CodeBlock } from "./code"
 
