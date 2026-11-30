@@ -9,6 +9,8 @@ import { tokens } from "@tock/tokens"
 type Side = "top" | "bottom" | "left" | "right"
 
 const d = tokens.motion.duration
+const POPUP =
+  "pointer-events-none fixed top-0 left-0 z-[140] flex rounded-md border bg-popover not-dark:bg-clip-padding text-popover-foreground text-xs shadow-md/5 max-w-80 wrap-anywhere whitespace-normal leading-snug transition-[scale,opacity] scale-98 opacity-0 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-md)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)] data-open:scale-100 data-open:opacity-100 data-instant:duration-0"
 const gap = tokens.size["tip-gap"]
 let tip: HTMLElement | undefined
 let owner: HTMLElement | undefined
@@ -26,16 +28,20 @@ function show(el: HTMLElement, instant: boolean) {
   const x = side === "left" ? box.left - gap : side === "right" ? box.right + gap : box.left + box.width / 2
   const y = side === "top" ? box.top - gap : side === "bottom" ? box.bottom + gap : box.top + box.height / 2
   if (!tip) {
+    // t3code's TooltipPopup (default variant) and its tooltip-viewport, on one shared node.
     tip = document.createElement("div")
-    tip.className = "tds-tip tds-glass"
+    tip.dataset.slot = "tooltip-popup"
+    tip.dataset.motion = ""
+    tip.className = POPUP
     tip.setAttribute("aria-hidden", "true")
+    tip.append(Object.assign(document.createElement("div"), { className: "min-w-0 px-2 py-1" }))
     document.body.append(tip)
   }
   owner = el
-  tip.textContent = text
+  tip.firstElementChild!.textContent = text
   tip.dataset.side = side
-  tip.style.setProperty("--x", `${x}px`)
-  tip.style.setProperty("--y", `${y}px`)
+  tip.style.translate = side === "top" ? `calc(${x}px - 50%) calc(${y}px - 100%)` : side === "bottom" ? `calc(${x}px - 50%) ${y}px` : side === "right" ? `${x}px calc(${y}px - 50%)` : `calc(${x}px - 100%) calc(${y}px - 50%)`
+  tip.style.transformOrigin = { top: "50% 100%", bottom: "50% 0", right: "0 50%", left: "100% 50%" }[side]
   tip.toggleAttribute("data-instant", instant)
   tip.toggleAttribute("data-open", true)
 }

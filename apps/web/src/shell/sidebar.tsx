@@ -494,7 +494,7 @@ export function Sidebar() {
                 when={entries().length > 0}
                 fallback={
                   <div class="px-3 py-9">
-                    <Empty art={filterActive() ? "search" : "hi"} small />
+                    <Empty art={filterActive() ? "search" : "hi"} small class="min-h-0 p-0 md:p-0" />
                   </div>
                 }
               >
@@ -505,7 +505,7 @@ export function Sidebar() {
                       if (entry.kind === "archive-empty")
                         return (
                           <div>
-                            <Empty art="archive" small />
+                            <Empty art="archive" small class="min-h-0 p-4 md:p-4" />
                           </div>
                         )
                       if (entry.kind === "archive")

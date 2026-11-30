@@ -30,7 +30,7 @@ export function PeekBody(props: { icon: JSX.Element; title: string; meta: JSX.El
           <For each={props.lines} keyed={(line) => line.key}>{(line) => <PeekLine line={line()} />}</For>
         </Show>
       </div>
-      <div class="flex items-center gap-3 pt-0.5 text-micro leading-4 text-muted-foreground-2 [&>span]:flex [&>span]:items-center [&>span]:gap-1.25">{props.foot}</div>
+      <div class="flex items-center gap-3 pt-0.5 text-2xs leading-4 text-muted-foreground-2 [&>span]:flex [&>span]:items-center [&>span]:gap-1.25">{props.foot}</div>
     </div>
   )
 }
@@ -40,12 +40,12 @@ function PeekLine(props: { line: PeekLineData }) {
     <div
       dir="auto"
       data-me={props.line.me ? "" : undefined}
-      class={"max-w-[86%] rounded-lg px-2.75 py-1.5 text-xs leading-preview " + (props.line.me ? "self-end bg-peek-line-me text-foreground" : "self-start bg-peek-line text-title-foreground")}
+      class={"max-w-[86%] rounded-lg px-2.75 py-1.5 text-xs " + (props.line.me ? "self-end bg-peek-line-me text-foreground" : "self-start bg-peek-line text-title-foreground")}
     >
       <Show when={props.line.quote}>
         {(quote) => (
           <span class="mb-0.75 flex min-w-0 gap-1.5 rounded-md bg-section py-0.75 pr-1.5 pl-0.75">
-            <span class="grid min-w-0 text-micro">
+            <span class="grid min-w-0 text-2xs">
               <b class="block truncate font-medium">{quote().author}</b>
               <span class={"block truncate " + (props.line.me ? "text-foreground opacity-72" : "")}>{quote().excerpt}</span>
             </span>

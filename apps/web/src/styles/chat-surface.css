@@ -25,18 +25,5 @@
   ::highlight(tds-find-on) { background-color: var(--tds-overlay-find-on); color: var(--tds-text-tx) }
 
   .tds-word-wait { opacity: 0 }
-
-  .tds-empty {
-    display: flex; flex-direction: column; align-items: center; text-align: center; margin: auto;
-    & img { width: var(--tds-size-empty-art); height: auto }
-    & b { margin-top: var(--tds-space-10); font-size: var(--tds-type-title-size); font-weight: var(--tds-type-title-weight); letter-spacing: var(--tds-type-title-tracking) }
-    & span { max-width: var(--tds-size-empty-text); margin-top: var(--tds-space-6); font-size: var(--tds-type-body-size); line-height: var(--tds-type-empty-body-lh); letter-spacing: var(--tds-type-empty-body-tracking); color: var(--tds-text-muted) }
-    animation: tds-empty-in var(--tds-dur-panel) var(--tds-ease-out) both;
-  }
-  .tds-empty[data-small] {
-    & img { width: var(--tds-size-empty-art-sm) }
-    & b { margin-top: var(--tds-space-14); font-size: var(--tds-type-dialog-size) }
-    & span { font-size: var(--tds-type-menu-size) }
-  }
-  @media (prefers-reduced-motion: reduce) { .tds-empty { animation: none } }
+  @media (prefers-reduced-motion: reduce) { }
 }

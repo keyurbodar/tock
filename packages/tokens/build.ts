@@ -71,10 +71,6 @@ th("font-sans", "var(--tds-font-sans)"); th("font-mono", "var(--tds-font-mono)")
 for (const [k, w] of Object.entries(t.weight)) { v(`weight-${k}`, w); th(`font-weight-${k}`, `var(--tds-weight-${k})`) }
 for (const [role, [size, lh, weight, tracking]] of Object.entries(t.type) as [string, [number, number, number, string]][]) {
   v(`type-${role}-size`, rem(size)); v(`type-${role}-leading`, px(lh)); v(`type-${role}-lh`, `calc(${lh} / ${size})`); v(`type-${role}-weight`, weight); v(`type-${role}-tracking`, tracking)
-  th(`text-${role}`, `var(--tds-type-${role}-size)`)
-  th(`text-${role}--line-height`, `var(--tds-type-${role}-lh)`)
-  th(`text-${role}--letter-spacing`, `var(--tds-type-${role}-tracking)`)
-  th(`text-${role}--font-weight`, `var(--tds-type-${role}-weight)`)
 }
 
 for (const n of t.space) v(`space-${n}`, px(n))

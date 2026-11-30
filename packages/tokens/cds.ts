@@ -172,10 +172,12 @@ export const font = {
 export const fontWeight = { normal: "430", medium: "470", semibold: "520", bold: "600" } as const
 
 export const text = {
-  "plan-chip": "10px", micro: "11.5px", "2xs": "11px", "count-chip": "11px", xs: "12px", sm: "13px", markdown: "13px", "code-block": "13px", base: "14px", lg: "18px", xl: "22px", "2xl": "26px", "3xl": "30px", "4xl": "36px", "7xl": "72px",
+  // Tailwind's own scale is t3code's (text-2xs..text-7xl come from Tailwind and t3/index.css). These two stay only until
+  // the markdown port (port/worklog) moves prose and code blocks onto t3code's ChatMarkdown sizes.
+  markdown: "13px", "code-block": "13px",
 } as const
 
-export const leading = { none: "1", tight: "1.25", xs: "1.3", snug: "1.375", normal: "1.5", relaxed: "1.625", markdown: "20px", preview: "18px" } as const
+export const leading = { none: "1", tight: "1.25", xs: "1.3", snug: "1.375", normal: "1.5", relaxed: "1.625", markdown: "20px" } as const
 export const tracking = { tighter: "-0.05em", tight: "-0.02em", snug: "-0.01em", normal: "0em" } as const
 
 /** Motion, measured on Capy's live app (CDS 07 Motion: 228 transitions across 75 interactions). */

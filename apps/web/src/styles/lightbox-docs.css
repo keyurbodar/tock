@@ -14,22 +14,22 @@
   }
   .tds-preview-table[data-edge-fade] {
     flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-    & table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: var(--tds-type-secondary-size); line-height: var(--tds-type-label-lh); color: var(--tds-text-tx2) }
+    & table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: var(--text-xs); line-height: var(--text-xs--line-height); color: var(--tds-text-tx2) }
     & th { position: sticky; top: 0; background: var(--tds-surface-card); font-weight: var(--tds-weight-semibold); color: var(--tds-text-tx); text-align: start; box-shadow: inset 0 -1px 0 var(--tds-overlay-fill-8) }
     & th, & td { padding: var(--tds-space-6) var(--tds-space-10); white-space: nowrap; max-width: var(--tds-size-lightbox-doc); overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--tds-overlay-fill-8) }
     & .num { color: var(--tds-text-muted); text-align: end }
     & td > :not(:only-child):first-child { display: inline-block; vertical-align: middle; margin-inline-end: var(--tds-space-6); color: var(--tds-text-muted) }
   }
-  .tds-preview-notice { flex: none; margin: 0; padding: var(--tds-space-6) var(--tds-space-12); background: var(--tds-overlay-fill-8); font-size: var(--tds-type-caption-size); color: var(--tds-text-tx2) }
-  .tds-preview-loading { display: grid; flex: 1; place-items: center; font-size: var(--tds-type-secondary-size); color: var(--tds-text-muted) }
+  .tds-preview-notice { flex: none; margin: 0; padding: var(--tds-space-6) var(--tds-space-12); background: var(--tds-overlay-fill-8); font-size: var(--text-xs); color: var(--tds-text-tx2) }
+  .tds-preview-loading { display: grid; flex: 1; place-items: center; font-size: var(--text-xs); color: var(--tds-text-muted) }
   .tds-preview-empty {
     display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--tds-space-8); padding: var(--tds-space-24); text-align: center;
-    & b { font-size: var(--tds-type-body-size); color: var(--tds-text-tx) }
-    & p { margin: 0; max-width: var(--tds-size-lightbox-min); min-width: 50%; font-size: var(--tds-type-secondary-size); color: var(--tds-text-muted) }
+    & b { font-size: var(--text-sm); color: var(--tds-text-tx) }
+    & p { margin: 0; max-width: var(--tds-size-lightbox-min); min-width: 50%; font-size: var(--text-xs); color: var(--tds-text-muted) }
   }
   .tds-preview-audio {
     display: flex; flex: 1; align-items: center; gap: var(--tds-space-12); padding: var(--tds-space-24);
-    & .num { font-size: var(--tds-type-caption-size); color: var(--tds-text-muted) }
+    & .num { font-size: var(--text-xs); color: var(--tds-text-muted) }
   }
   .tds-lightbox-doc[data-kind="audio"] { height: auto }
   .tds-preview-notebook[data-edge-fade] {
@@ -40,10 +40,10 @@
     display: flex; flex-direction: column; gap: var(--tds-space-8); padding: 0 var(--tds-space-24);
     & > .tds-code { margin: 0; max-width: none }
   }
-  .tds-preview-count { font-family: var(--tds-font-mono); font-size: var(--tds-type-caption-size); color: var(--tds-text-muted) }
+  .tds-preview-count { font-family: var(--tds-font-mono); font-size: var(--text-xs); color: var(--tds-text-muted) }
   .tds-preview-output {
     margin: 0; max-width: 100%;
-    &:is(pre) { padding: var(--tds-space-8) var(--tds-space-12); border-radius: var(--tds-radius-glyph); background: var(--tds-overlay-fill-8); font-family: var(--tds-font-mono); font-size: var(--tds-type-secondary-size); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tds-text-tx2) }
+    &:is(pre) { padding: var(--tds-space-8) var(--tds-space-12); border-radius: var(--tds-radius-glyph); background: var(--tds-overlay-fill-8); font-family: var(--tds-font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tds-text-tx2) }
     &:is(iframe) { width: 100%; height: var(--tds-size-lightbox-min); border: 0; background: var(--tds-surface-white) }
     &:is(img) { align-self: flex-start; background: var(--tds-surface-white) }
   }

@@ -1,5 +1,6 @@
 import { Show } from "solid-js"
 import { Button } from "~/components/ui/button"
+import { Empty as EmptyRoot, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty"
 import { Icon } from "~/components/ui/icon"
 
 const ART = {
@@ -8,26 +9,32 @@ const ART = {
   quiet: { title: "Quiet for now", body: "No new notifications. toast is resting until something happens." },
   error: { title: "That one got burnt", body: "toast couldn’t draw this channel. Your messages are safe. Try again in a moment." },
   inbox: { title: "All caught up", body: "Nothing needs you right now. toast will tap you when something does." },
-  archive: { title: "Archive is empty", body: "Finished channels you put away land here. Nothing has been archived yet." },
+  archive: { title: "Nothing settled", body: "Channels you settle land here." },
   loading: { title: "Warming up…", body: "toast is getting ready. This only takes a moment the first time." },
   offline: { title: "You are offline", body: "toast keeps working in the cloud. You will see the updates as soon as you are back." },
 } as const
 
-/** TDS empty states: the toast mascot for roomy places, the hairline object alone for dense lists (EmptyToast, EmptyObjects). */
-export function Empty(props: { art: keyof typeof ART; small?: boolean; action?: { label: string; run: () => void } }) {
+/** Tock's empty states (the toast mascot, or the hairline object in dense lists) on t3code's Empty parts and sizes. */
+export function Empty(props: { art: keyof typeof ART; small?: boolean; action?: { label: string; run: () => void }; class?: string }) {
   return (
-    <div class="tds-empty" data-small={props.small ? "" : undefined}>
-      <img src={`/brand/empty/${props.small ? "obj" : "toast"}-${props.art}.svg`} alt="" draggable={false} />
-      <b>{ART[props.art].title}</b>
-      <span>{ART[props.art].body}</span>
+    <EmptyRoot size={props.small ? "compact" : "default"} class={props.class}>
+      <EmptyHeader>
+        <EmptyMedia>
+          <img src={`/brand/empty/${props.small ? "obj" : "toast"}-${props.art}.svg`} alt="" draggable={false} class={props.small ? "h-auto w-[150px]" : "h-auto w-[240px]"} />
+        </EmptyMedia>
+        <EmptyTitle>{ART[props.art].title}</EmptyTitle>
+        <EmptyDescription>{ART[props.art].body}</EmptyDescription>
+      </EmptyHeader>
       <Show when={props.action}>
         {(action) => (
-          <Button size="sm" variant="secondary" onClick={() => action().run()}>
-            <Icon name="plus" size="chip" />
-            {action().label}
-          </Button>
+          <EmptyContent>
+            <Button size="sm" variant="secondary" onClick={() => action().run()}>
+              <Icon name="plus" size="chip" />
+              {action().label}
+            </Button>
+          </EmptyContent>
         )}
       </Show>
-    </div>
+    </EmptyRoot>
   )
 }
