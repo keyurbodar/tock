@@ -45,7 +45,7 @@ export function IconButton(props: BaseProps & { label: string; size?: ButtonSize
 /** The tooltip bubble: popover ground, 12px, Capy's fade at its measured reveal timing. */
 export function TipContent(props: { side?: "top" | "bottom" | "left" | "right"; children: JSX.Element }) {
   return (
-    <TooltipContent side={props.side ?? "top"} sideOffset={6} class="z-(--z-tooltip) flex h-control-xs items-center rounded-md bg-popover px-2 text-xs text-foreground shadow-sheet transition-opacity duration-(--duration-reveal) ease-out-quint data-starting-style:opacity-0 data-ending-style:opacity-0">
+    <TooltipContent side={props.side ?? "top"} sideOffset={6} class="z-(--z-tooltip) flex h-control-xs items-center rounded-md material-tip px-2 text-xs text-foreground transition-opacity duration-(--duration-reveal) ease-out-quint data-starting-style:opacity-0 data-ending-style:opacity-0">
       {props.children}
     </TooltipContent>
   )

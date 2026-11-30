@@ -22,7 +22,7 @@ export function CommandList(props: ComponentProps<typeof C.CommandList>) {
   return <C.CommandList {...props} class="max-h-[min(var(--container-sm),60vh)] min-h-0 overflow-y-auto p-1.5" />
 }
 export function CommandEmpty(props: ComponentProps<typeof C.CommandEmpty>) {
-  return <C.CommandEmpty {...props} class="px-4 py-6 text-center text-sm text-muted-foreground-2" />
+  return <C.CommandEmpty {...props} class="px-4 py-6 text-center text-sm text-muted-foreground-2 empty:hidden" />
 }
 export function CommandGroupLabel(props: ComponentProps<typeof C.CommandGroupLabel>) {
   return <C.CommandGroupLabel {...props} class="flex h-7 items-center px-2.5 text-xs text-muted-foreground-2" />

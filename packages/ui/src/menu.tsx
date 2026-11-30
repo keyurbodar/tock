@@ -10,7 +10,7 @@ type Cls<S> = string | ((state: S) => string | undefined) | undefined
 const cx = <S,>(base: string, extra: Cls<S>) => (typeof extra === "function" ? (state: S) => base + " " + (extra(state) ?? "") : base + (extra ? " " + extra : ""))
 
 export const popup =
-  "z-(--z-popover) min-w-44 max-h-(--available-height) overflow-y-auto rounded-lg bg-popover p-1 text-sm text-foreground shadow-sheet outline-none origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-move) ease-out-quint data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:transition-none"
+  "z-(--z-popover) min-w-44 max-h-(--available-height) overflow-y-auto rounded-lg material-over p-1 text-sm text-foreground outline-none origin-(--transform-origin) transition-[opacity,scale] duration-(--duration-move) ease-out-quint data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:transition-none"
 export const row =
   "flex h-menu-row min-w-0 cursor-default items-center gap-2 rounded-md px-2 text-sm text-foreground outline-none select-none data-highlighted:bg-popover-hover data-disabled:opacity-50 data-open:bg-popover-hover"
 

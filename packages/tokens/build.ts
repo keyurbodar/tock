@@ -109,6 +109,24 @@ const cdsTheme = [
 const cdsNames = new Set(cdsTheme.map(([name]) => "--" + name + ":"))
 const legacyTheme = theme.filter((line) => !cdsNames.has(line.trim().split(" ")[0]!))
 const collisions = theme.length - legacyTheme.length
+// Materials: one utility per Tock material, fill + blur + edge together, opaque when the user asks for less transparency.
+const materials = Object.entries(cds.material).map(([name, m]) => {
+  const filter = "blur(" + m.blur + ") saturate(" + m.saturate + ")"
+  return [
+    "@utility material-" + name + " {",
+    "  background-color: " + m.fill + ";",
+    "  box-shadow: " + m.shadow + ";",
+    "  -webkit-backdrop-filter: " + filter + ";",
+    "  backdrop-filter: " + filter + ";",
+    "  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {",
+    "    background-color: " + m.solid + ";",
+    "    -webkit-backdrop-filter: none;",
+    "    backdrop-filter: none;",
+    "  }",
+    "}",
+  ].join("\n")
+})
+utilities.push(...materials)
 const themeCss = banner + "@theme inline {\n  --*: initial;\n" + legacyTheme.join("\n") + "\n}\n@theme {\n" + cdsTheme.map(([k, val]) => "  --" + k + ": " + val + ";").join("\n") + "\n}\n" + utilities.join("\n") + "\n"
 const ts = `${banner.replace("/*", "//").replace(" */", "")}export const tokens = ${JSON.stringify(deref(t), null, 2)} as const\n\nexport type Tokens = typeof tokens\nexport type Duration = keyof Tokens["motion"]["duration"]\nexport type Curve = keyof Tokens["motion"]["curve"]\nexport type Spring = keyof Tokens["motion"]["spring"]\nexport const duration = (name: Duration): number => tokens.motion.duration[name]\nexport const curve = (name: Curve): string => tokens.motion.curve[name]\nexport const spring = (name: Spring) => tokens.motion.spring[name]\nexport const cssVar = (name: string) => \`var(--tds-\${name})\`\n`
 

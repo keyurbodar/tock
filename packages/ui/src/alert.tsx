@@ -12,7 +12,7 @@ export function Banner(props: { state: "off" | "on" | "ok"; icon: IconName; chil
       aria-live="polite"
       aria-hidden={props.state === "off" ? "true" : undefined}
       data-state={props.state}
-      class="pointer-events-none absolute top-full left-1/2 z-(--z-sticky) flex h-control-sm -translate-x-1/2 items-center gap-2 rounded-full bg-popover px-3 text-xs text-foreground shadow-sheet transition-[opacity,translate] duration-(--duration-move) ease-out-quint data-[state=off]:-translate-y-2 data-[state=off]:opacity-0 data-[state=ok]:text-success"
+      class="pointer-events-none absolute top-full left-1/2 z-(--z-sticky) flex h-control-sm -translate-x-1/2 items-center gap-2 rounded-full material-over px-3 text-xs text-foreground transition-[opacity,translate] duration-(--duration-move) ease-out-quint data-[state=off]:-translate-y-2 data-[state=off]:opacity-0 data-[state=ok]:text-success"
     >
       <Icon name={props.icon} size="chip" />
       {props.children}

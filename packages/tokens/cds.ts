@@ -1,95 +1,81 @@
 /**
  * Tock's design tokens: Capy's token system (CDS canvas, getTokens: the 151 tokens Capy's app defines, names and
- * structure unchanged) with Tock's colour theme. Capy defines most shades as mixes over a few base colours; the same mixes
- * run here over Tock's bases, so every level Capy has exists in Tock's palette. Additions where CDS has no slot are named
- * by role and listed under `additions`.
+ * structure unchanged) holding Tock's own values. Additions where CDS has no slot are named by role and listed under
+ * `additions`.
  */
 
-const base = {
-  background: "#080806",
-  foreground: "#EDEDEB",
-  primary: "#E58AAE",
-  link: "#7FA9F5",
-  destructive: "#E8908A",
-  warning: "#EBC07E",
-  success: "#9DC7A6",
-  info: "#8FC2EC",
-  complete: "#B9A6F2",
-} as const
-
-/** white N% over the background, as Capy writes its grounds. */
-const over = (percent: number) => `color-mix(in oklab, white ${percent}%, var(--color-background))`
-/** the foreground N% of the way from the background, as Capy writes its text levels. */
-const ink = (percent: number) => `color-mix(in oklch, var(--color-foreground) ${percent}%, var(--color-background))`
-const alpha = (color: string, percent: number) => `color-mix(in oklch, ${color} ${percent}%, transparent)`
-
+/**
+ * Colour: every CDS slot (names and structure unchanged, so @tock/ui reads Capy's class strings as they are) holds
+ * Tock's own value, as it was in tokens.json before the CDS move (2b01d8a). Each slot names the Tock token it came from.
+ * Tock has more levels than CDS in places (text, edges, materials); those are additions, named by role.
+ */
 export const color = {
   white: "#ffffff",
   black: "#000000",
-  background: base.background,
-  chrome: base.background,
-  panel: over(5),
-  card: over(7),
-  "card-hover": over(10),
-  popover: over(11),
-  "popover-hover": alpha("white", 6.7),
-  input: over(7),
-  button: over(8.5),
-  "button-hover": over(11.5),
-  secondary: alpha("white", 8),
-  "secondary-hover": alpha("white", 11),
-  section: alpha("white", 3.5),
-  muted: over(21.5),
-  "composer-ground": "color-mix(in oklab, var(--color-card) 95%, var(--color-foreground))",
-  foreground: base.foreground,
-  "muted-foreground-1": ink(62),
-  "muted-foreground-2": ink(47),
-  "muted-foreground-3": ink(34),
-  "tab-inactive-foreground": ink(64),
-  "tab-hover-foreground": ink(80),
-  "segmented-foreground": alpha("var(--color-foreground)", 60),
-  "icon-muted": ink(36),
-  "text-link": base.link,
-  "border-1": alpha("white", 8),
-  "border-2": alpha("white", 12),
-  "border-3": alpha("white", 16),
-  "card-hairline": alpha("white", 8),
-  "highlight-top": alpha("white", 4),
-  inverse: base.foreground,
-  "inverse-hover": ink(86),
-  "inverse-text": base.background,
-  overlay: alpha("black", 55),
-  "overlay-media": alpha("black", 92),
+  background: "#080806", // duet.bg
+  chrome: "#080806", // surface.side
+  panel: "#11120E", // duet.card-top (code and tile ground)
+  card: "#181815", // duet.raised (surface.card, bubble, field)
+  "card-hover": "#1E1E1B", // duet.select
+  popover: "rgba(24,24,21,.86)", // material.over.fill: glass, worn with material-over
+  "popover-hover": "rgba(255,255,248,.085)", // overlay.item-on
+  input: "#181815", // surface.field
+  button: "#181815", // duet.raised
+  "button-hover": "#1E1E1B", // duet.select
+  secondary: "rgba(255,255,248,.06)", // overlay.chip
+  "secondary-hover": "rgba(255,255,248,.1)", // overlay.fill-10
+  section: "rgba(255,255,248,.035)", // overlay.hover
+  muted: "#262622", // surface.raise / key
+  "composer-ground": "#181815", // surface.field
+  foreground: "#EDEDEB", // duet.t1
+  "muted-foreground-1": "#9E9E9B", // duet.t-row
+  "muted-foreground-2": "#767674", // duet.t3 (text.faint)
+  "muted-foreground-3": "#5A5A55", // duet.edge-lit
+  "tab-inactive-foreground": "#888886", // duet.t2
+  "tab-hover-foreground": "#C8C8C6", // duet.t-hover
+  "segmented-foreground": "#888886", // duet.t2
+  "icon-muted": "#767674", // duet.t3
+  "text-link": "#7FA9F5", // duet.link
+  "border-1": "rgba(255,255,248,.05)", // overlay.hairline
+  "border-2": "rgba(255,255,255,.09)", // duet.edge-focus
+  "border-3": "rgba(255,255,248,.14)", // overlay.fill-14
+  "card-hairline": "rgba(255,255,248,.07)", // material.over hairline
+  "highlight-top": "rgba(255,255,255,.04)", // material.lift.worklog sheen
+  inverse: "#EDEDEB", // duet.t1
+  "inverse-hover": "#C8C8C6", // duet.t-hover
+  "inverse-text": "#080806", // duet.bg
+  overlay: "rgba(8,8,6,.64)", // material.backdrop.scrim, worn with material-backdrop
+  "overlay-media": "rgba(8,8,6,.8)", // material.backdrop.scrim-media
   "overlay-fg": "#ffffff",
-  primary: base.primary,
-  "primary-ink": base.primary,
-  "primary-soft": alpha("var(--color-primary)", 20),
-  "primary-soft-hover": alpha("var(--color-primary)", 24),
-  "primary-foreground": "#2A0F1C",
-  ring: base.primary,
-  "shader-ink": base.link,
-  destructive: base.destructive,
-  "destructive-soft": alpha("var(--color-destructive)", 22),
-  "destructive-soft-hover": alpha("var(--color-destructive)", 28),
+  primary: "#E58AAE", // duet.accent
+  "primary-ink": "#E58AAE", // duet.accent
+  "primary-soft": "rgba(229,138,174,.15)", // wash.rose
+  "primary-soft-hover": "rgba(229,138,174,.22)", // accent.rose-22
+  "primary-foreground": "#2A0F1C", // text.on-rose
+  ring: "rgba(240,156,192,.9)", // material.focus.outline
+  "shader-ink": "#7FA9F5", // duet.link
+  destructive: "#E8908A", // status.failed
+  "destructive-soft": "rgba(232,144,138,.15)", // wash.failed
+  "destructive-soft-hover": "rgba(232,144,138,.16)", // wash.failed-16
   "destructive-foreground": "#2A0F0C",
-  warning: base.warning,
-  "warning-fg": base.warning,
-  "warning-subtle": alpha("var(--color-warning)", 11),
-  success: base.success,
-  info: base.info,
-  complete: base.complete,
-  attention: base.warning,
-  progress: base.info,
-  purple: "#A9A4D6",
-  pink: "#E3A7C2",
-  orange: "#D6B48A",
-  lime: "#A3C8AC",
-  "diff-add": base.success,
-  "diff-del": base.destructive,
-  "diff-add-wash": "color-mix(in oklab, var(--color-diff-add) 9%, var(--color-background))",
-  "diff-del-wash": "color-mix(in oklab, var(--color-diff-del) 9%, var(--color-background))",
-  "diff-add-emphasis": alpha("var(--color-diff-add)", 32),
-  "diff-del-emphasis": alpha("var(--color-diff-del)", 32),
+  warning: "#EBC07E", // status.needs
+  "warning-fg": "#EBC07E", // status.needs
+  "warning-subtle": "rgba(235,192,126,.1)", // wash.needs-10
+  success: "#9DC7A6", // status.done
+  info: "#8FC2EC", // status.working
+  complete: "#B9A6F2", // status.thinking
+  attention: "#EBC07E", // status.needs
+  progress: "#8FC2EC", // status.working
+  purple: "#A9A4D6", // hue.violet
+  pink: "#E3A7C2", // hue.pink
+  orange: "#D6B48A", // hue.sand
+  lime: "#A3C8AC", // hue.sage
+  "diff-add": "#9DC7A6", // status.done
+  "diff-del": "#E8908A", // status.failed
+  "diff-add-wash": "rgba(157,199,166,.08)", // wash.diff-add
+  "diff-del-wash": "rgba(232,144,138,.1)", // wash.diff-del
+  "diff-add-emphasis": "rgba(157,199,166,.16)", // wash.done-16
+  "diff-del-emphasis": "rgba(232,144,138,.16)", // wash.failed-16
   "chart-1": "#EDEDEB",
   "chart-2": "#C9C9C6",
   "chart-3": "#A6A6A3",
@@ -98,10 +84,21 @@ export const color = {
   "chart-6": "#9FB6DC",
   "chart-7": "#E3A7C2",
   "chart-8": "#A3C8AC",
-  "chart-other": ink(34),
+  "chart-other": "#5A5A55", // duet.edge-lit
+  // additions: Tock levels CDS has no slot for
+  "muted-foreground": "#888886", // duet.t2: Tock's secondary text, between muted-foreground-1 and -2
+  "title-foreground": "#C8C8C6", // duet.t-hover: titles and hovered rows
+  "foreground-soft": "#E9E9E8", // text.tx2
+  placeholder: "#8C8D8B", // duet.sys
+  "border-soft": "rgba(255,255,255,.035)", // duet.edge: Tock's faintest edge
+  "row-hover": "#151513", // duet.hover
+  "select": "#1E1E1B", // duet.select
+  // additions: the sidebar peek (Tock's own surface): message lines on the glass
+  "peek-line": "rgba(255,255,248,.08)", // overlay.fill-8
+  "peek-line-me": "rgba(60,28,42,.8)", // accent.me-peek
   // additions: Tock's own message ground (your bubble wears the accent, as Tock always has)
-  "primary-ground": "color-mix(in oklab, var(--color-primary) 13%, var(--color-background))",
-  "primary-ground-foreground": "#EEE9EB",
+  "primary-ground": "#24151C", // duet.mine
+  "primary-ground-foreground": "#EEE9EB", // duet.mine-text
   // additions: syntax colours for code (CDS has none; these are Tock's)
   "code-keyword": "#FF678D",
   "code-string": "#5ECC71",
@@ -112,6 +109,18 @@ export const color = {
   "code-jsx": "#FF855E",
   "code-comment": "#767674",
   "code-sign": "#7A7A77",
+} as const
+
+/**
+ * Materials: Tock's see-through surfaces (tokens.json material.*), each emitted as one utility (material-<name>) that
+ * sets fill, blur and edge together, with an opaque fallback under reduced transparency or more contrast.
+ */
+export const material = {
+  over: { fill: "rgba(24,24,21,.86)", blur: "16px", saturate: "1.08", shadow: "inset 0 0 0 1px rgba(255,255,248,.07), 0 16px 48px -8px rgba(0,0,0,.55)", solid: "#181815" },
+  tip: { fill: "rgba(32,32,29,.97)", blur: "16px", saturate: "1", shadow: "inset 0 0 0 1px rgba(255,255,248,.06), 0 6px 16px rgba(0,0,0,.4)", solid: "#20201D" },
+  glass: { fill: "rgba(255,255,248,.05)", blur: "20px", saturate: "1.4", shadow: "inset 0 0 0 1px rgba(255,255,255,.035)", solid: "#181815" },
+  backdrop: { fill: "rgba(8,8,6,.64)", blur: "4px", saturate: "1.15", shadow: "none", solid: "rgba(8,8,6,.64)" },
+  "backdrop-media": { fill: "rgba(8,8,6,.8)", blur: "4px", saturate: "1.15", shadow: "none", solid: "rgba(8,8,6,.8)" },
 } as const
 
 export const radius = { xs: "2px", sm: "3px", md: "6px", lg: "8px", xl: "12px", full: "9999px" } as const
@@ -140,6 +149,7 @@ export const spacing = {
   "sidebar-pin-face": "48px",
   "sidebar-pin-cell": "64px",
   sidebar: "240px",
+  peek: "330px", // size.peek
 } as const
 
 export const container = {
@@ -158,15 +168,15 @@ export const font = {
 export const fontWeight = { normal: "430", medium: "470", semibold: "520", bold: "600" } as const
 
 export const text = {
-  "plan-chip": "10px", "2xs": "11px", "count-chip": "11px", xs: "12px", sm: "13px", markdown: "13px", "code-block": "13px", base: "14px", lg: "18px", xl: "22px", "2xl": "26px", "3xl": "30px", "4xl": "36px", "7xl": "72px",
+  "plan-chip": "10px", micro: "11.5px", "2xs": "11px", "count-chip": "11px", xs: "12px", sm: "13px", markdown: "13px", "code-block": "13px", base: "14px", lg: "18px", xl: "22px", "2xl": "26px", "3xl": "30px", "4xl": "36px", "7xl": "72px",
 } as const
 
-export const leading = { none: "1", tight: "1.25", xs: "1.3", snug: "1.375", normal: "1.5", relaxed: "1.625", markdown: "20px" } as const
+export const leading = { none: "1", tight: "1.25", xs: "1.3", snug: "1.375", normal: "1.5", relaxed: "1.625", markdown: "20px", preview: "18px" } as const
 export const tracking = { tighter: "-0.05em", tight: "-0.02em", snug: "-0.01em", normal: "0em" } as const
 
 /** Motion, measured on Capy's live app (CDS 07 Motion: 228 transitions across 75 interactions). */
-export const ease = { "in-out": "cubic-bezier(0.4, 0, 0.2, 1)", "out-quint": "cubic-bezier(0.23, 1, 0.32, 1)", linear: "linear" } as const
-export const duration = { instant: "0ms", color: "100ms", fade: "120ms", reveal: "140ms", move: "150ms", expand: "227ms", slow: "500ms" } as const
+export const ease = { "in-out": "cubic-bezier(0.4, 0, 0.2, 1)", "out-quint": "cubic-bezier(0.23, 1, 0.32, 1)", linear: "linear", sheet: "cubic-bezier(.32,.72,0,1)" } as const
+export const duration = { instant: "0ms", color: "100ms", fade: "120ms", reveal: "140ms", move: "150ms", expand: "227ms", slow: "500ms", swap: "220ms" } as const
 
 /** Elevation and stacking (Capy vars --shadow-card, --sh-sheet, --z-*). */
 export const shadow = {
@@ -176,7 +186,7 @@ export const shadow = {
 } as const
 export const z = { base: "0", raised: "10", sticky: "100", popover: "400", dialog: "500", toast: "600", tooltip: "700" } as const
 
-export const additions = ["color-primary-ground", "color-primary-ground-foreground", "color-code-*", "leading-markdown", "ease-*", "duration-*", "shadow-*", "z-*"] as const
+export const additions = ["color-muted-foreground", "color-title-foreground", "color-foreground-soft", "color-placeholder", "color-border-soft", "color-row-hover", "color-select", "color-peek-line*", "spacing-peek", "text-micro", "leading-preview", "color-primary-ground", "color-primary-ground-foreground", "color-code-*", "material-*", "leading-markdown", "ease-*", "duration-*", "shadow-*", "z-*"] as const
 
 /**
  * Behaviour values: numbers code needs that are not drawn by CSS (drag bounds, timers, list sizes). Apps import these

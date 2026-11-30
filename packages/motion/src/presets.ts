@@ -59,3 +59,7 @@ export function blurAway(el: Element, done: () => void) {
 /** Something fresh rises a little into place (tooltip timing); reduced motion only fades. */
 export const riseIn = (el: Element, reduced: boolean) =>
   animate(el, reduced ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, translate: "0 calc(var(--spacing) * 1.5)" }, { opacity: 1, translate: "0 0" }], { duration: tokens.motion.duration.tooltip, easing: tokens.motion.curve.out })
+
+/** The peek stays up between rows: its content cross-fades through a slight blur instead of closing and reopening. */
+export const peekSwap = (el: Element | null | undefined) =>
+  animate(el, [{ opacity: 0.35, filter: "blur(" + tokens.motion.blur.swap + ")" }, { opacity: 1, filter: "blur(0px)" }], { duration: tokens.motion.duration.swap })

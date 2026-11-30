@@ -1,40 +1,48 @@
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { Orb } from "@tock/ui/orb"
 import { createHoverCardController, HoverCard, HoverCardContent } from "@tock/ui/popover"
+import { PeekBody, peekCard } from "@tock/ui/peek"
+import { peekSwap } from "@tock/motion"
 import { behavior } from "@tock/tokens/cds"
 import { glyphOf } from "../lib/glyph"
 import { shortTime } from "../lib/time"
 import { minute } from "../lib/clock"
 import { peekLines, titleOf, type PeekLine, type Session } from "../state/app"
 
+/** side: beside the sidebar, level with a roster row. below: under a pin, over the roster. */
 type Place = "side" | "below"
 
-/** One preview card for every sidebar row and pin (Capy's row hover card), opened by the rows through a controller. */
+/** One peek for every sidebar row and pin, opened by the rows through a controller and kept up while moving between them. */
 const card = createHoverCardController<Session>()
 const [lines, setLines] = createSignal<readonly PeekLine[]>([])
 const [open, setOpen] = createSignal(false)
+const [place, setPlace] = createSignal<Place>("side")
 let timer: ReturnType<typeof setTimeout> | undefined
 let warm = false
 let over = false
+let shownId: string | undefined
 let hovered: { session: Session; row: HTMLElement; place: Place } | undefined
 
-async function show(session: Session, row: HTMLElement, place: Place) {
+async function show(session: Session, row: HTMLElement, where: Place) {
   const loaded = await peekLines(session.id)
   if (hovered?.session.id !== session.id && !open()) return
+  const swapping = open() && shownId !== undefined && shownId !== session.id
   setLines(loaded)
+  setPlace(where)
+  shownId = session.id
   warm = true
   void card.open({ payload: session, anchor: row })
-  void place
+  if (swapping) queueMicrotask(() => peekSwap(document.querySelector("[data-slot=peek-body]")))
 }
 
-/** Resting on a row shows its preview; once one is open, moving to the next row swaps it in place. */
-export function peekEnter(session: Session, row: HTMLElement, place: Place = "side") {
-  hovered = { session, row, place }
+/** Resting on a row shows its peek; once one is open, moving to the next row swaps it in place. */
+export function peekEnter(session: Session, row: HTMLElement, where: Place = "side") {
+  hovered = { session, row, place: where }
   clearTimeout(timer)
-  timer = setTimeout(() => void show(session, row, place), warm || open() ? behavior.peek.swapMs : behavior.peek.restMs)
+  timer = setTimeout(() => void show(session, row, where), warm || open() ? behavior.peek.swapMs : behavior.peek.restMs)
 }
 
 export function peekLeave() {
@@ -46,11 +54,12 @@ export function peekLeave() {
 export function hidePeek() {
   clearTimeout(timer)
   if (!open()) return
+  shownId = undefined
   void card.close()
   setTimeout(() => (warm = open()), behavior.peek.coolMs)
 }
 
-/** Space toggles the preview for the row under the pointer, or the open chat. */
+/** Space toggles the peek for the row under the pointer, or the open chat. */
 export function peekToggle(fallback: { session: Session; row: HTMLElement } | undefined) {
   if (open()) return hidePeek()
   const target = hovered ?? fallback
@@ -63,40 +72,45 @@ export function Peek() {
   const navigate = useNavigate()
   return (
     <HoverCard controller={card} onOpenChange={setOpen}>
-      <HoverCardContent<Session> side="right" align="start" class="flex w-xs flex-col gap-2 p-3" onPointerEnter={() => ((over = true), clearTimeout(timer))} onPointerLeave={() => ((over = false), peekLeave())}>
+      <HoverCardContent<Session>
+        side={place() === "below" ? "bottom" : "right"}
+        align="start"
+        class={peekCard}
+        onPointerEnter={() => ((over = true), clearTimeout(timer))}
+        onPointerLeave={() => ((over = false), peekLeave())}
+      >
         {(state: { payload?: Session }) => (
           <Show when={state.payload}>
             {(session) => (
-              <div class="flex cursor-pointer flex-col gap-2" role="link" tabindex="0" onClick={() => (navigate("/t/" + session().id), hidePeek())}>
-                <div class="flex min-w-0 items-center gap-2 text-sm">
-                  <span class={"flex size-icon-base flex-none items-center justify-center " + glyphOf(session()).hue}>
+              <PeekBody
+                icon={
+                  <span class={"tds-row-icon " + glyphOf(session()).hue}>
                     <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={16} />
                   </span>
-                  <b class="min-w-0 flex-1 truncate font-medium text-foreground">{titleOf(session())}</b>
-                  <Show when={session().busy} fallback={<span class="flex-none text-xs text-muted-foreground-2 tabular-nums">{shortTime(session().updatedAt, minute())}</span>}>
+                }
+                title={titleOf(session())}
+                meta={
+                  <Show when={session().busy} fallback={shortTime(session().updatedAt, minute())}>
                     <Orb status="working" />
+                    Working
                   </Show>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <Show when={lines().length > 0} fallback={<span class="text-xs text-muted-foreground-2">No messages yet</span>}>
-                    <For each={lines()} keyed={(line) => line.key}>
-                      {(line) => (
-                        <p dir="auto" class={"line-clamp-3 text-xs " + (line().me ? "text-foreground" : "text-muted-foreground-1")}>
-                          <Show when={line().quote}>{(quote) => <span class="mb-0.5 block truncate text-muted-foreground-2">↩ {quote().author}: {quote().excerpt}</span>}</Show>
-                          {line().text}
-                        </p>
-                      )}
-                    </For>
-                  </Show>
-                </div>
-                <div class="flex items-center gap-3 border-t border-border-1 pt-2 text-2xs text-muted-foreground-2">
-                  <span class="inline-flex items-center gap-1">
-                    <Icon name="folder-simple" size="chip" />
-                    {session().meta.folder ?? "No folder"}
-                  </span>
-                  <span class="ml-auto">Click to open</span>
-                </div>
-              </div>
+                }
+                lines={lines()}
+                foot={
+                  <>
+                    <span>
+                      <Icon name="folder-simple" size="chip" />
+                      {session().meta.folder ?? "No folder"}
+                    </span>
+                    <span>
+                      <Icon name="cloud" size="chip" />
+                      In the cloud
+                    </span>
+                    <span class="ml-auto">Click to open</span>
+                  </>
+                }
+                onOpen={() => (navigate("/t/" + session().id), hidePeek())}
+              />
             )}
           </Show>
         )}
