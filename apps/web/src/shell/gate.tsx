@@ -24,7 +24,7 @@ export function Gate() {
           Access key
         </label>
         <div class="tds-key-field">
-          <Icon name="key" size="menu" class="text-muted" />
+          <Icon name="key" size="menu" class="text-muted-foreground-1" />
           <input id="gate-key" type="password" name="key" autocomplete="current-password" placeholder="Paste your key" aria-invalid={state() === "wrong" || state() === "empty" ? "true" : undefined} aria-describedby={state() === "wrong" || state() === "empty" ? "gate-error" : undefined} value={key()} onInput={(e) => (setKey(e.currentTarget.value), setState("idle"))} autofocus />
         </div>
         <Show when={state() === "wrong" || state() === "empty"}>

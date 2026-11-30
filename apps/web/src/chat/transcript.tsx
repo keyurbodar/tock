@@ -314,7 +314,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             <span class="tds-tint tds-tint-failed size-toast-icon"><Icon name="warning-circle" size="toast" /></span>
             <span class="min-w-0">
               <b class="block text-body">{error().title}</b>
-              <span class="text-caption text-muted">{error().detail}</span>
+              <span class="text-caption text-muted-foreground-1">{error().detail}</span>
             </span>
             <Show when={error().retry}>
               {(text) => (
