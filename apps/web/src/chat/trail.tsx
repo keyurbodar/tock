@@ -151,7 +151,9 @@ function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?:
           </span>
         </Show>
       </button>
-      <Show when={thinkingLive() && props.step.kind === "thinking" ? props.step : undefined}>
+      {/* One stream per thought: the live window while it is closed, the full thought (following its newest line) once
+          you open it. Both at once was the doubled reasoning, the old text frozen under the new. */}
+      <Show when={thinkingLive() && !open() && props.step.kind === "thinking" ? props.step : undefined}>
         {(step) => <ThoughtLive text={step().text} live={thinkingLive()} />}
       </Show>
       <Show when={shown() && body()}>
