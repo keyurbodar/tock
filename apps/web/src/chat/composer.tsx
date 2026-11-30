@@ -3,8 +3,11 @@ import { keysFor } from "../shell/hotkeys"
 import { FilePicker, SuggestList, SuggestOption } from "~/components/ui/suggest"
 import { Button, Pressable } from "~/components/ui/button"
 import { Keys } from "~/components/ui/command"
+import { TooltipLabel } from "~/components/ui/tooltip"
 import { popup, row } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
+import { behavior } from "~/lib/behavior"
+const C = behavior.composer
 import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
 import { socket, visibleTimeout } from "../lib/socket"
 import { toast } from "~/components/ui/toast"
@@ -15,16 +18,12 @@ import { findAssistantCitationSourceAnchor, type AssistantCitationSourceAnchor }
 import { formatAssistantCitationHref, parseAssistantCitationHref, withAssistantCitationComment } from "@tock/client/shared/assistantCitations"
 import { resolveAssistantCitationCommentDismissal } from "@tock/client/chat/assistantCitationCommentDismissal"
 import { observeAssistantCitationCommentSource, openCitation } from "./citation"
-import { behavior } from "~/lib/behavior"
-const C = behavior.composer
-import { TextMorph, blurAway, riseIn, shake } from "~/lib/motion"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { MorphIcon } from "~/components/ui/morph-icon"
-import { ack, prefersReducedMotion, drive, recede, scrub, growFrom, watchLayout } from "~/lib/motion"
 import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } from "./mention"
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
@@ -64,10 +63,9 @@ export function noteComposer(text: string, tone: "failed" | "mono" = "failed") {
   noteTimer = setTimeout(() => setNote(undefined), tone === "failed" ? C.noteErrorMs : C.noteMs)
 }
 
-/** Refused files never reach the tray: the composer shakes and says why in itself (TDS px3 reject). */
+/** Refused files never reach the tray: the composer says why in itself. */
 export function refuse(rejected: readonly Rejection[]) {
   if (rejected.length === 0) return
-  if (!prefersReducedMotion()) shake(document.querySelector(".tds-composer-row"))
   const first = rejected[0]!
   noteComposer(rejected.length > 1 ? `${first.title}, and ${rejected.length - 1} more. ${first.hint}` : `${first.title}. ${first.hint}`)
 }
@@ -208,7 +206,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
   const collapse = () => {
     props.onHover(null)
     el.style.pointerEvents = "none"
-    blurAway(el, () => props.onRemove())
+    props.onRemove()
   }
   const retry = (event: MouseEvent) => {
     event.stopPropagation()
@@ -219,11 +217,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
   const label = () => (props.item.status === "uploading" ? `${props.item.name}, uploading ${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "failed" ? `${props.item.name}, upload failed` : `Open ${props.item.name}`)
   return (
     <div
-      ref={(node) => {
-        el = node
-        const from = props.from
-        if (from) requestAnimationFrame(() => growFrom(node, from))
-      }}
+      ref={(node) => (el = node)}
       class="tds-attach group/attach relative flex h-16 flex-none items-center gap-2.5 rounded-[14px] bg-muted data-[kind=doc]:w-49 data-[kind=doc]:ps-2.5 data-[kind=doc]:pe-3 data-[kind=image]:w-16 data-[status=failed]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_70%,transparent)] [&[data-kind=image]_img]:size-full [&[data-kind=image]_img]:object-cover data-[kind=image]:data-[status=uploading]:[&_img]:opacity-45 cursor-grab touch-pan-x transition-[opacity,scale,box-shadow,translate] duration-200 ease-out data-dragging:z-5 data-dragging:cursor-grabbing data-dragging:scale-105 data-dragging:shadow-lg data-[kind=image]:data-[status=uploading]:after:absolute data-[kind=image]:data-[status=uploading]:after:inset-0 data-[kind=image]:data-[status=uploading]:after:bg-black/42 data-[kind=image]:data-[status=uploading]:after:content-['']"
       data-kind={props.item.preview ? "image" : "doc"}
       data-status={props.item.status}
@@ -240,7 +234,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
             <>
               <b class="tds-attach-name">{props.item.name}</b>
               <span class="tds-attach-line num" data-shimmer={props.item.status === "reading" || props.item.status === "converting" ? "" : undefined}>
-                <TextMorph value={props.item.status === "failed" ? (props.item.error ?? "Upload failed") : props.item.status === "uploading" ? `${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "converting" ? "Converting to JPEG" : props.item.status === "reading" ? readingLabel(props.item.name) : (props.item.meta ?? formatSize(props.item.size))} mode="swap" />
+                {props.item.status === "failed" ? (props.item.error ?? "Upload failed") : props.item.status === "uploading" ? `${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "converting" ? "Converting to JPEG" : props.item.status === "reading" ? readingLabel(props.item.name) : (props.item.meta ?? formatSize(props.item.size))}
               </span>
               <span class="tds-sq-pill">{extension(props.item.name)}</span>
             </>
@@ -448,69 +442,22 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let queued: "line" | "send" | null = null
   let field!: HTMLDivElement
   const [sheet, setSheet] = createSignal(false)
-  const resting = () => untrack(height) + (untrack(props.attachments.items).length > 0 ? C.attachTray : 0)
   const reach = () => field.getBoundingClientRect().bottom - (wrap.parentElement?.getBoundingClientRect().top ?? 0) - C.header - C.sheetTop
-  let full = 0
-  let span = 0
-  let lift = 0
-  let corner = ""
-  let gripEl: HTMLButtonElement | undefined
-  let sheetDrive: ReturnType<typeof drive> | undefined
   let veil: HTMLDivElement | undefined
-  const below = (p: number) => ((1 - Math.min(1, Math.max(0, p))) * span).toFixed(2)
-  const mountField = (el: HTMLDivElement) => {
-    field = el
-    sheetDrive = drive(el, {
-      preset: "glide",
-      tracks: [
-        recede(() => wrap.parentElement?.querySelector("[data-timeline-viewport]:not([data-kept])")),
-        { el: () => veil, at: (p) => ({ opacity: String(Math.min(1, Math.max(0, p))) }) },
-        { el: () => field, at: (p) => ({ clipPath: "inset(" + below(p) + "px 0 0 0 round " + corner + ")" }) },
-        { el: () => [...field.children], at: (p) => ({ translate: "0 " + ((1 - Math.min(1, Math.max(0, p))) * (span + lift)).toFixed(2) + "px" }) },
-        { el: () => gripEl, at: (p) => ({ translate: "-50% " + below(p) + "px" }) },
-      ],
-      onRest: (progress) => {
-        if (progress > 0) return
-        el.dataset.settling = ""
-        delete el.dataset.sheet
-        el.style.removeProperty("--sheet-to")
-        requestAnimationFrame(() => requestAnimationFrame(() => delete el.dataset.settling))
-      },
-    })
-  }
-  /** The sheet takes its full height once, then reveals upward: a clip on the field and a counter-translate on its content, so no frame lays out. */
-  const prime = () => {
-    if ("sheet" in field.dataset) return
-    const text = () => (field.querySelector(".tds-editor") ?? field.lastElementChild)!.getBoundingClientRect().top - field.getBoundingClientRect().top
-    const before = text()
-    full = reach()
-    span = Math.max(0, full - resting())
-    field.dataset.sheet = ""
-    field.style.setProperty("--sheet-to", full + "px")
-    corner = getComputedStyle(field).borderTopLeftRadius
-    lift = before - text()
-  }
-  const expand = (open: boolean, velocity?: number) => {
+  const mountField = (el: HTMLDivElement) => (field = el)
+  /** The sheet takes the column's height above the field at once: Tock's own, so it has no t3code motion to borrow. */
+  const expand = (open: boolean) => {
     setSheet(open)
-    if (open) focusField()
-    if (open || "sheet" in field.dataset) prime()
-    sheetDrive?.to(open ? 1 : 0, "glide", velocity)
+    if (open) {
+      field.dataset.sheet = ""
+      field.style.setProperty("--sheet-to", reach() + "px")
+      focusField()
+      return
+    }
+    delete field.dataset.sheet
+    field.style.removeProperty("--sheet-to")
   }
   const unbind: (() => void)[] = []
-  const range = () => ("sheet" in field.dataset ? full : reach()) - resting()
-  const grip = (el: HTMLButtonElement) => (
-    (gripEl = el),
-    unbind.push(
-      scrub(el, {
-        axis: "y",
-        direction: -1,
-        area: field,
-        distance: range,
-        from: () => sheetDrive?.value ?? 0,
-        onProgress: (progress) => (prime(), sheetDrive?.set(progress)),
-        onRelease: (open, velocity) => expand(open, (velocity * 1000) / Math.max(1, range())),
-      }),
-    ))
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let hoverTimer: ReturnType<typeof setTimeout> | undefined
   let key = ""
@@ -569,17 +516,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const submit = () => {
     if (!editor) return
     if ((!text() && props.attachments.items().length === 0) || tooLong()) {
-      // Nothing to send (or too long): the button says no on itself instead of doing nothing.
-      const send = wrap.querySelector(".tds-send")
-      if (send) ack.no(send)
       return
     }
     const broken = untrack(failed)
     if (broken.length > 0) {
-      // The send refuses on itself (a shake) and the broken chips shake with it; the reason docks in the composer.
-      const send = wrap.querySelector(".tds-send")
-      if (send) ack.no(send)
-      wrap.querySelectorAll(".tds-attach[data-status='failed'], .tds-attach[data-failed]").forEach((chip) => ack.no(chip))
+      // The reason docks in the composer.
       noteComposer(broken.length > 1 ? `Fix or remove ${broken.length} files, then send again` : `Fix or remove ${broken[0]!.name}, then send again`)
       return
     }
@@ -596,7 +537,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     save(key)
     if (untrack(sheet)) expand(false)
     editor.view.focus()
-    if (editorEl) riseIn(editorEl, prefersReducedMotion())
   }
 
   createEffect(
@@ -965,8 +905,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         if (shot) add([shot])
       } catch (error) {
         if ((error as DOMException).name !== "NotAllowedError") {
-          const plusButton = wrap.querySelector(".tds-composer-plus")
-          if (plusButton) ack.no(plusButton)
           noteComposer("Couldn’t take a screenshot: your browser didn’t share the screen")
         }
       }
@@ -994,7 +932,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     save(key)
     teardown()
     for (const off of unbind) off()
-    sheetDrive?.set(0)
     clearTimeout(hoverTimer)
     editor?.destroy()
     editor = undefined
@@ -1025,7 +962,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   return (
     <div ref={wrap} class="tds-composer-wrap group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
-      <div ref={veil} class="tds-backdrop pointer-events-none invisible fixed inset-0 -z-1 bg-black/64 opacity-0 [contain:strict] group-has-data-sheet/composer:visible" aria-hidden="true" />
+      <div ref={veil} class="tds-backdrop pointer-events-none invisible fixed inset-0 -z-1 bg-black/64 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
       <Show when={trigger() && suggestions().length > 0}>
         <SuggestList ref={(el) => (list = el)} class={cn(popup, "tds-suggest absolute z-40 w-70 origin-[--spacing(3.5)_100%]")} kind={trigger()?.char === "/" ? "command" : "mention"} label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: 0, transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
           <span class="pointer-events-none absolute inset-x-1.25 top-0 z-0 rounded-sm bg-accent transition-[translate,height] duration-150 ease-out" aria-hidden="true" style={{ translate: `0 ${glide().top}px`, height: `${glide().height}px` }} />
@@ -1053,7 +990,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       <Show when={held() && pending().length > 0}>
         <div class="tds-held mx-auto mb-2 flex w-fit max-w-full items-center gap-2 rounded-full py-1.5 ps-3 pe-1.5 text-xs text-muted-foreground dropdown-glass shadow-lg/5 [&_b]:truncate [&_b]:font-medium [&_b]:text-foreground" role="status" aria-live="polite">
           <span class="tds-spinner text-info" />
-          <b><TextMorph value={heldLabel()} mode="calm" /></b>
+          <b>{heldLabel()}</b>
           <span>Edit or press Esc to cancel</span>
           <Pressable class="tds-press h-5 rounded-full bg-foreground/10 px-2.5 font-medium text-foreground" onMouseDown={(e) => e.preventDefault()} onClick={() => setHeld(false)}>
             Cancel
@@ -1062,13 +999,13 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <Show when={tooLong()}>
         <p class="tds-composer-alert mb-2 text-xs text-destructive-foreground" role="alert">
-          <TextMorph value={(length() - limits["prompt-chars"]).toLocaleString()} mode="swap" /> characters over the limit. Attach long text as a file instead.
+          {(length() - limits["prompt-chars"]).toLocaleString()} characters over the limit. Attach long text as a file instead.
         </p>
       </Show>
       <Show when={note()}>
         {(current) => (
           <p class="tds-composer-alert mb-2 text-xs text-destructive-foreground data-[tone=mono]:text-muted-foreground" data-tone={current().tone} role="status">
-            <TextMorph value={current().text} mode="calm" />
+            {current().text}
           </p>
         )}
       </Show>
@@ -1103,9 +1040,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       <form class="tds-composer-row group/row relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field'_'plus_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
         <FilePicker ref={(el) => (picker = el)} multiple onFiles={add} />
         <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => void plus(String(value))}>
-          <MenuTrigger class="tds-press tds-composer-plus group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-lg bg-transparent text-muted-foreground shadow-none [grid-area:plus] aria-expanded:text-foreground pointer-fine:hover:bg-accent pointer-fine:hover:text-foreground active:scale-[0.97]" aria-label="Add" data-tip="" data-tip-side="top">
-            <Icon name="plus" size="composer" class="group-aria-expanded/plus:rotate-45" />
-          </MenuTrigger>
+          <TooltipLabel
+            label="Add"
+            render={(trigger) => (
+              <MenuTrigger {...trigger} class="tds-press tds-composer-plus group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-lg bg-transparent text-muted-foreground shadow-none [grid-area:plus] aria-expanded:text-foreground pointer-fine:hover:bg-accent pointer-fine:hover:text-foreground active:scale-[0.97]" aria-label="Add">
+                <Icon name="plus" size="composer" class="group-aria-expanded/plus:rotate-45" />
+              </MenuTrigger>
+            )}
+          />
           <MenuContent data-edge-fade="y" side="top" align="start" sideOffset={C.menuOffset}>
             <MenuItem value="files">
               <MenuItemIcon>
@@ -1155,10 +1097,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </MenuSub>
           </MenuContent>
         </Menu>
-        <Pressable ref={grip} class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
+        <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
         <div ref={mountField} class="tds-field group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
           <Show when={props.attachments.items().length > 0}>
-            <div ref={(el) => ((tray = el), watchLayout(el, ".tds-attach", (card) => card.dataset.key ?? ""))} class="tds-attach-tray tds-scroll flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 [scrollbar-width:none] ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
+            <div ref={(el) => ((tray = el), 0)} class="tds-attach-tray tds-scroll flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 [scrollbar-width:none] ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
               <For each={props.attachments.items()} keyed={(item) => item.key}>
                 {(item) => (
                   <Card
@@ -1209,9 +1151,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </div>
           </div>
         </div>
-        <Pressable type="submit" class="tds-press tds-send grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info data-stop:bg-transparent data-stop:text-destructive pointer-fine:[&:not([data-empty])]:hover:text-foreground" data-tip="" data-tip-side="top" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
-          <MorphIcon name={stop() ? "stop" : "return"} size="send" weight={C.strokeCrisp} />
-        </Pressable>
+        <TooltipLabel
+          label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}
+          render={(trigger) => (
+            <Pressable {...trigger} type="submit" class="tds-press tds-send grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info data-stop:bg-transparent data-stop:text-destructive pointer-fine:[&:not([data-empty])]:hover:text-foreground" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
+              <MorphIcon name={stop() ? "stop" : "return"} size="send" weight={C.strokeCrisp} />
+            </Pressable>
+          )}
+        />
       </form>
     </div>
   )

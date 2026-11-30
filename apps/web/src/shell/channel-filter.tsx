@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from "solid-js"
+import { TooltipLabel } from "~/components/ui/tooltip"
 import { buttonClass } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
@@ -80,17 +81,22 @@ export function ChannelFilterButton() {
   }
   return (
     <>
-      <MenuTrigger
-        controller={controller}
-        class={buttonClass("ghost", "icon-xs", "group/filter relative")}
-        data-filter-active={filtering() ? "" : undefined}
-        aria-label="Filter and sort channels"
-        data-tip=""
-        data-tip-side="bottom"
-      >
-        <MorphIcon name="filter" size="bar" />
-        <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-full bg-primary opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
-      </MenuTrigger>
+      <TooltipLabel
+        label="Filter and sort channels"
+        side="bottom"
+        render={(trigger) => (
+          <MenuTrigger
+            {...trigger}
+            controller={controller}
+            class={buttonClass("ghost", "icon-xs", "group/filter relative")}
+            data-filter-active={filtering() ? "" : undefined}
+            aria-label="Filter and sort channels"
+          >
+            <MorphIcon name="filter" size="bar" />
+            <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-full bg-primary opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
+          </MenuTrigger>
+        )}
+      />
       <Menu controller={controller} onAction={(value) => run(String(value))}>
         <MenuContent data-edge-fade="y" align="start">
           <Setting name="Status" field="status" list={STATUS} value={view().status} />

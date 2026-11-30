@@ -15,7 +15,6 @@ import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
 import { Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
-import { ChipCard } from "~/components/chat/chip-card"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
@@ -449,7 +448,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <ScrollPill ref={(el) => (jump = el)} shown={away()} count={unseen()} onClick={() => toEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
-    <ChipCard />
     </>
   )
 }

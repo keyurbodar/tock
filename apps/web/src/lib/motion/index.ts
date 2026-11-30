@@ -15,7 +15,6 @@
  * Skeleton   Skeleton                                        skullet placeholder drawn from a sample through the real components, revealed in place
  * Instant    installKeyboardInstant, keyboardInitiated       shortcut keys (⌘/Ctrl/Alt, Esc, keys outside text) never animate what they trigger
  * Resize     beginResize, installLiveResize, resizing        a live resize (pane edge, window) holds html[data-resizing]: nothing animates, layout follows 1:1
- * Tooltip    installTooltips + data-tip                       names icon-only controls: delayed on hover, instant on focus and between neighbours
  * Material   raise                                           shade classes (tds-raise-1/2/3) beside tds-over / tds-glass
  */
 export * from "./core"
@@ -29,7 +28,6 @@ export { blurAway, dropBack, fadeAway, flyTo, glideFrom, peekSwap, riseIn, settl
 export { drive, recede, type Track } from "./drive"
 export { edgeFade, installEdgeFade, type EdgeAxis } from "./edge"
 export { Skeleton } from "./skeleton"
-export { installTooltips } from "./tooltip"
 export { installAnimationSync } from "./sync"
 export { beginResize, installLiveResize, resizing } from "./resize"
 export { fit, type Fit } from "./fit"
