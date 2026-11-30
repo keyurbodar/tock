@@ -1,8 +1,5 @@
 @layer components {
-  /* Follow-up suggestions (Duet .fr, timed frame-by-frame from the wabi capture): 36 pills, radius 18, 4 apart, 8 above
-     the composer, aligned with its left edge and clear of the Send column. Hover comes from mouse pointer events
-     (data-hover), so a tap never latches it. Hover-in is near-instant and hover-out eases, so moving along the row
-     reads as one light jumping between chips. */
+  /* The follow-up row sits just above the composer, on the column; chips are @tock/ui FollowupChip. */
   .tds-followups {
     position: absolute; z-index: var(--tds-z-header); inset-inline: 0; bottom: calc(var(--composer-reserve, var(--tds-size-column-bottom)) + var(--tds-space-8));
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--tds-space-4);
@@ -10,58 +7,6 @@
     padding-inline: 0;
     pointer-events: none;
     & > * { pointer-events: auto }
-  }
-  .tds-followup {
-    position: relative; display: inline-flex; align-items: center; gap: var(--tds-space-9); height: var(--tds-size-followup-chip);
-    padding: 0 var(--tds-space-14) 0 var(--tds-space-8); border-radius: var(--tds-radius-followup);
-    font-size: var(--tds-type-followup-size); font-weight: var(--tds-type-followup-weight); line-height: var(--tds-type-followup-lh); letter-spacing: var(--tds-type-followup-tracking);
-    color: var(--tds-text-tx2); white-space: nowrap; cursor: pointer;
-    background-color: var(--tds-followup-fill); box-shadow: var(--tds-followup-shadow);
-    transition-property: scale, background-color, box-shadow, color;
-    transition-duration: var(--tds-dur-chip-hover); transition-timing-function: var(--tds-ease-out);
-    -webkit-tap-highlight-color: transparent;
-  }
-  .tds-followup:is([data-hover], :focus-visible) {
-    scale: var(--tds-followup-hover-scale); color: var(--tds-text-tx);
-    background-color: var(--tds-followup-fill-hover); box-shadow: var(--tds-followup-shadow-hover);
-    transition-duration: var(--tds-dur-instant);
-  }
-  .tds-followup:active {
-    scale: var(--tds-followup-press-scale); background-color: var(--tds-followup-fill-press);
-    transition-duration: var(--tds-dur-press);
-  }
-
-  /* The glyph is a glass Tock icon: its engine parts the frosted front from the solid back on hover (data-h). */
-  .tds-followup-emoji, .tds-followup-label { display: grid; & > * { grid-area: 1 / 1 } }
-  .tds-followup-emoji { place-items: center; width: var(--tds-size-followup-emoji-box); height: var(--tds-size-followup-emoji-box) }
-  .tds-followup-emoji > [data-cur] { display: grid; place-items: center }
-  .tds-followup-label { justify-items: start; min-width: 0; overflow: hidden }
-  .tds-followups[data-measure] [data-prev] { display: none }
-
-  /* Full prompt: an opaque card over the chip. It grows out of the chip after a short rest, and the next chip's
-     card opens at once (data-instant) so moving along the row feels like one card following the pointer. */
-  .tds-followup-tip {
-    width: max-content; max-width: var(--tds-size-followup-tip);
-    padding: var(--tds-space-6) var(--tds-space-11); border-radius: var(--tds-radius-followup-tip);
-    font-size: var(--tds-type-followup-size); font-weight: var(--tds-type-followup-weight); line-height: var(--tds-type-followup-lh); letter-spacing: var(--tds-type-followup-tracking);
-    color: var(--tds-text-tx); text-align: left; white-space: normal; pointer-events: none;
-    background: var(--tds-followup-tip-fill); box-shadow: var(--tds-followup-tip-shadow);
-    transform-origin: var(--transform-origin);
-    transition: opacity var(--tds-dur-followup-tip) var(--tds-ease-out), scale var(--tds-dur-followup-tip) var(--tds-ease-out), filter var(--tds-dur-followup-tip) var(--tds-ease-out);
-    &[data-starting-style] { opacity: 0; scale: var(--tds-followup-tip-from); filter: blur(var(--tds-blur-calm)) }
-    &[data-ending-style] { opacity: 0; transition-duration: var(--tds-dur-followup-tip-out) }
-    &[data-instant] { transition: none }
-  }
-
-  .tds-followup-x { justify-content: center; width: var(--tds-size-followup-chip); padding: 0; color: var(--tds-text-muted); opacity: 0; pointer-events: none; transition-property: scale, background-color, box-shadow, color, opacity }
-  .tds-followup-x svg { width: var(--tds-size-followup-x-glyph); height: var(--tds-size-followup-x-glyph) }
-  .tds-followup-x:is([data-hover], :focus-visible) { color: var(--tds-text-tx) }
-  .tds-followups:is([data-hover], :focus-within) .tds-followup-x { opacity: 1; pointer-events: auto }
-  @media (hover: none) and (pointer: coarse) { .tds-followup-x { opacity: 1; pointer-events: auto } }
-
-  @media (prefers-reduced-motion: reduce) {
-    .tds-followup, .tds-followup:is([data-hover], :focus-visible, :active) { scale: none }
-    .tds-followup-tip[data-starting-style] { scale: none; filter: none }
   }
 }
 

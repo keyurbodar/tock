@@ -120,20 +120,6 @@ export const exit = {
   followup: (el: Element) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["followup-leave"], easing: ease.out, fill: "forwards" }),
 }
 
-/**
- * Follow-ups swapping in place (Keyur's rec-a): the chip keeps its box and glides to the new label's width, the old
- * label fades out linearly while the old emoji cross-fades to the new one, then the new label fades in.
- */
-export function swapFollowup(chip: HTMLElement, from: number, to: number, parts: { out: Element[]; in: Element[]; emojiOut: Element[]; emojiIn: Element[] }) {
-  const runs = [
-    animate(chip, [{ width: `${from}px` }, { width: `${to}px` }], { duration: dur["followup-swap-width"], easing: ease.std, essential: true, fill: "forwards" }),
-    ...parts.out.map((el) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["followup-swap-out"], easing: ease.linear, fill: "forwards" })),
-    ...parts.in.map((el) => animate(el, [{ opacity: 0 }, { opacity: 1 }], { duration: dur["followup-swap-in"], delay: dur["followup-swap-out"], easing: ease["followup-in"], fill: "backwards" })),
-    ...parts.emojiOut.map((el) => animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dur["followup-emoji"] / 2, easing: ease.linear, fill: "forwards" })),
-    ...parts.emojiIn.map((el) => animate(el, [{ opacity: 0 }, { opacity: 1 }], { duration: dur["followup-emoji"], easing: ease.out, fill: "backwards" })),
-  ]
-  return Promise.all(runs.map((run) => run?.finished.catch(() => {}))).then(() => undefined)
-}
 
 /**
  * Feedback on the control itself, instead of a toast or a note somewhere else (Keyur: "a shock response directly over
