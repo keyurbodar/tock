@@ -237,3 +237,23 @@
 @layer components {
   .tds-roster .tds-row-wrap { content-visibility: auto; contain-intrinsic-size: auto var(--tds-size-row) }
 }
+
+/* t3code's sidebar (t3code:components/ui/sidebar.tsx SidebarMenuButton, Sidebar @f0a25747): the sidebar ground with its
+   grain, 32px rows at the control radius and row inset, 14px medium text in the sidebar's muted foreground, and its
+   hover, active and selected grounds. Tock keeps its sidebar layout; these are t3code's values on it. */
+@layer components {
+  .tds-sidebar { background-color: var(--sidebar); background-image: var(--surface-grain); background-size: var(--surface-grain-size); color: var(--sidebar-foreground) }
+  .tds-row {
+    height: 2rem; padding-inline: var(--sidebar-row-content-inset); gap: var(--sidebar-control-gap); border-radius: var(--control-radius);
+    font-size: 0.875rem; line-height: 1.25rem; letter-spacing: normal; font-weight: 500;
+    color: color-mix(in srgb, var(--color-sidebar-muted-foreground) 80%, transparent);
+  }
+  @media (hover: hover) and (pointer: fine) { .tds-row:hover { background: var(--sidebar-row-hover); color: var(--color-sidebar-foreground) } }
+  .tds-row:active { background: var(--sidebar-row-active); color: var(--color-sidebar-foreground) }
+  .tds-row[data-selected] { background: var(--sidebar-row-selected); color: var(--color-sidebar-foreground) }
+  .tds-row[data-unread] { color: var(--color-sidebar-foreground) }
+  .tds-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring) }
+  .tds-row-wrap:has(> .tds-row-more[aria-expanded="true"]) > .tds-row:not([data-selected]) { background: var(--sidebar-row-hover); color: var(--color-sidebar-foreground) }
+  .tds-row-undo { border-radius: var(--control-radius); background: var(--sidebar-row-hover); color: var(--color-sidebar-muted-foreground); font-size: 0.875rem; line-height: 1.25rem }
+  .tds-unread { background: var(--primary) }
+}
