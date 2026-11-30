@@ -4,7 +4,7 @@ import { Icon } from "~/components/ui/icon"
 import { tokens } from "@tock/tokens"
 import { afterOpen, bounceEdge, fadeOutPicture, flipFrom, growFromCard, prefersReducedMotion, shrinkToCard, slidePictures, veilIn, veilOut } from "~/lib/motion"
 import { behavior } from "@tock/tokens/cds"
-import { Pressable } from "~/components/ui/button"
+import { buttonClass, Pressable } from "~/components/ui/button"
 import { Dialog, DialogContent } from "~/components/ui/dialog"
 import { render } from "@solidjs/web"
 import { fileUrl, formatSize, isImage } from "./attachments"
@@ -13,6 +13,9 @@ import { previewDelimiter, previewKind, renderedMode, type PreviewKind, type Ren
 import { MorphIcon } from "~/components/ui/morph-icon"
 import { createAck } from "../lib/ack"
 import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox-state"
+
+/** A picture on the stage: zooms on click, drags when zoomed (the stage carries data-dragging while it drags). */
+const PICTURE = "cursor-zoom-in touch-none transition-transform duration-200 ease-out group-data-zoomed/lightbox:cursor-grab group-data-dragging/stage:cursor-grabbing group-data-dragging/stage:transition-none motion-reduce:transition-none"
 
 const limit = tokens.limit
 const LB = behavior.lightbox
@@ -166,7 +169,8 @@ function Viewer(props: { opening: Opening }) {
       video.controls = true
       video.autoplay = true
       video.playsInline = true
-      video.className = "tds-lightbox-picture tds-lightbox-video"
+      video.className = PICTURE
+      video.dataset.picture = ""
       video.onerror = () => fail(item)
       return video
     }
@@ -175,7 +179,8 @@ function Viewer(props: { opening: Opening }) {
       img.src = fileUrl(item.id)
       img.alt = item.name
       img.draggable = false
-      img.className = "tds-lightbox-picture"
+      img.className = PICTURE
+      img.dataset.picture = ""
       // Paint it in the frame it is first composited in: the bytes are already in the cache from the card.
       img.decoding = "sync"
       // Whether the file is there decides the message ("unavailable" or "not a valid image"), so ask before saying.
@@ -330,7 +335,7 @@ function Viewer(props: { opening: Opening }) {
   }
 
   const onPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || !(event.target as HTMLElement).closest("img.tds-lightbox-picture:not([data-long])")) return
+    if (event.button !== 0 || !(event.target as HTMLElement).closest("img[data-picture]:not([data-long])")) return
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y, touch: event.pointerType !== "mouse", moved: false }
     stage.setPointerCapture(event.pointerId)
   }
@@ -470,7 +475,7 @@ function Viewer(props: { opening: Opening }) {
       bare
       ref={mount}
       initialFocus="none"
-      class="tds-lightbox"
+      class="group/lightbox fixed inset-0 z-(--z-dialog) flex flex-col items-center justify-center bg-transparent outline-none"
       data-material="solid"
       tabindex="-1"
       aria-label={item().name}
@@ -478,15 +483,15 @@ function Viewer(props: { opening: Opening }) {
       data-zoomed={zoom() > 1 ? "" : undefined}
       data-failed={failed()[item().id] ? "" : undefined}
       onClick={(event) => {
-        if (!(event.target as HTMLElement).closest("button, .tds-lightbox-stage")) close()
+        if (!(event.target as HTMLElement).closest("button, [data-stage]")) close()
       }}
     >
-      <div ref={veil} class="tds-lightbox-scrim tds-backdrop" aria-hidden="true" />
-      <div class="tds-lightbox-bar">
-        <b>{item().name}</b>
-        <em class="num">
+      <div ref={veil} class="absolute inset-0 -z-10 bg-black/75 opacity-0 will-change-[opacity] [contain:strict]" aria-hidden="true" />
+      <div class="absolute inset-x-6 top-5 z-[1] flex items-center gap-2 opacity-0 transition-opacity duration-200 group-data-ready/lightbox:opacity-100 in-data-narrow:inset-x-4 in-data-narrow:gap-1.5 motion-reduce:transition-none">
+        <b class="font-semibold text-sm text-white">{item().name}</b>
+        <em class="me-auto flex gap-2.5 text-white/75 text-xs not-italic tabular-nums in-data-narrow:gap-1.5 in-data-narrow:[&>span:not([data-count])]:hidden">
           <Show when={items.length > 1}>
-            <span class="tds-lightbox-count" aria-live="polite" aria-atomic="true">
+            <span data-count="" aria-live="polite" aria-atomic="true">
               <TextMorph value={index() + 1 + " of " + items.length} mode="calm" />
             </span>
           </Show>
@@ -496,7 +501,7 @@ function Viewer(props: { opening: Opening }) {
         </em>
         <Show when={!failed()[item().id] && toggle(item().id)}>
           {(labels) => (
-          <div class="tds-lightbox-views tds-over" role="group" aria-label="View">
+          <div class="flex flex-none items-center gap-0.5 rounded-full bg-black/65 p-0.5 ring-1 ring-white/20 *:[button]:inline-flex *:[button]:h-7 *:[button]:items-center *:[button]:gap-1.5 *:[button]:rounded-full *:[button]:px-2.5 *:[button]:text-white/70 *:[button]:text-xs *:[button]:hover:text-white *:[button]:aria-pressed:bg-white/15 *:[button]:aria-pressed:text-white in-data-narrow:*:[button]:px-2 in-data-narrow:[&_span]:hidden" role="group" aria-label="View">
             <Pressable aria-label="Preview" title={labels().preview} aria-pressed={view() === "preview" ? "true" : "false"} onClick={() => choose("preview")}>
               <Icon name="eye" size="chip" />
               <span>{labels().name}</span>
@@ -508,15 +513,15 @@ function Viewer(props: { opening: Opening }) {
           </div>
           )}
         </Show>
-        <Pressable class="tds-lightbox-button tds-over" data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
+        <Pressable class={buttonClass("media-close", "sm", "flex-none rounded-full in-data-narrow:size-8 in-data-narrow:px-0 in-data-narrow:*:[span]:hidden")} data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
           <MorphIcon name={downloaded() ? "check" : "download-simple"} size="menu" />
           <span><TextMorph value={downloaded() ? "Saved" : "Download"} mode="calm" /></span>
         </Pressable>
-        <Pressable class="tds-lightbox-button tds-over" data-action="copy" data-ack={copied()} aria-label={copied() === "yes" ? "Copied" : "Copy"} title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={(event) => void copy(event.currentTarget)}>
+        <Pressable class={buttonClass("media-close", "sm", "flex-none rounded-full in-data-narrow:size-8 in-data-narrow:px-0 in-data-narrow:*:[span]:hidden")} data-action="copy" data-ack={copied()} aria-label={copied() === "yes" ? "Copied" : "Copy"} title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={(event) => void copy(event.currentTarget)}>
           <MorphIcon name={copied() === "yes" ? "check" : "copy"} size="menu" />
           <span><TextMorph value={copied() === "yes" ? "Copied" : copied() === "no" ? "Couldn’t copy" : "Copy"} mode="calm" /></span>
         </Pressable>
-        <Pressable class="tds-lightbox-button tds-over" data-action="close" aria-label="Close" onClick={() => close()}>
+        <Pressable class={buttonClass("media-close", "icon", "flex-none rounded-full")} data-action="close" aria-label="Close" onClick={() => close()}>
           <Icon name="x" size="menu" />
         </Pressable>
       </div>
@@ -525,7 +530,8 @@ function Viewer(props: { opening: Opening }) {
           stage = el
           el.addEventListener("wheel", onWheel, { passive: false })
         }}
-        class="tds-lightbox-stage"
+        data-stage=""
+        class="group/stage relative grid max-h-[700px] max-w-[1080px] place-items-center group-data-failed/lightbox:[&>:last-child]:invisible [&>img]:block [&>img]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>img]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>img]:rounded-lg [&>img]:shadow-2xl [&>img]:select-none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -533,11 +539,11 @@ function Viewer(props: { opening: Opening }) {
         onClick={onStageClick}
       />
       <Show when={isImage(item().name) && !failed()[item().id]}>
-        <div class="tds-lightbox-zoom tds-over" role="group" aria-label="Zoom">
+        <div class="absolute bottom-4 left-4 z-[1] flex items-center gap-0.5 rounded-xl bg-black/65 p-1 opacity-0 ring-1 ring-white/20 transition-opacity duration-200 group-data-ready/lightbox:opacity-100 *:[button]:grid *:[button]:h-7 *:[button]:min-w-7 *:[button]:place-items-center *:[button]:rounded-md *:[button]:px-2 *:[button]:text-white/80 *:[button]:text-sm *:[button]:hover:bg-white/10 *:[button]:hover:text-white *:[button]:aria-pressed:text-white *:[button]:disabled:opacity-40 *:[span]:min-w-11 *:[span]:text-center *:[span]:text-sm *:[span]:text-white/70 *:[span]:tabular-nums" role="group" aria-label="Zoom">
           <Pressable aria-label="Zoom out" disabled={zoom() <= 1} onClick={() => zoomTo(untrack(zoom) / limit["zoom-step"])}>
             <Icon name="minus" size="chip" />
           </Pressable>
-          <span class="num"><TextMorph value={Math.round(zoom() * 100) + "%"} mode="calm" /></span>
+          <span><TextMorph value={Math.round(zoom() * 100) + "%"} mode="calm" /></span>
           <Pressable aria-label="Zoom in" onClick={() => zoomTo(untrack(zoom) * limit["zoom-step"])}>
             <Icon name="plus" size="chip" />
           </Pressable>
@@ -549,24 +555,24 @@ function Viewer(props: { opening: Opening }) {
         </div>
       </Show>
       <Show when={failed()[item().id]}>
-        <div class="tds-lightbox-failed" role="alert">
-          <span class="tds-lightbox-failed-glyph"><Icon name={isImage(item().name) ? "image" : "file"} size="menu" /></span>
+        <div class="absolute flex max-w-[calc(100vw-(--spacing(16)))] flex-col items-center gap-3 text-center text-sm text-white/80" role="alert">
+          <span class="grid size-10 place-items-center rounded-lg bg-white/10 text-white/70"><Icon name={isImage(item().name) ? "image" : "file"} size="menu" /></span>
           <p>{failed()[item().id]}</p>
-          <Pressable class="tds-lightbox-button tds-over" data-action="retry" onClick={() => retry()}>Try again</Pressable>
+          <Pressable class={buttonClass("media-close", "sm", "rounded-full text-white")} data-action="retry" onClick={() => retry()}>Try again</Pressable>
         </div>
       </Show>
       <Show when={items.length > 1}>
-        <Pressable class="tds-lightbox-nav tds-over" data-dir="prev" aria-label="Previous image" onClick={() => show(untrack(index) - 1, -1)}>
+        <Pressable class={buttonClass("media-navigation", "icon", "left-7 opacity-0 group-data-ready/lightbox:opacity-100")} data-dir="prev" aria-label="Previous image" onClick={() => show(untrack(index) - 1, -1)}>
           <Icon name="caret-left" size="lightbox-nav" />
         </Pressable>
-        <Pressable class="tds-lightbox-nav tds-over" data-dir="next" aria-label="Next image" onClick={() => show(untrack(index) + 1, 1)}>
+        <Pressable class={buttonClass("media-navigation", "icon", "right-7 opacity-0 group-data-ready/lightbox:opacity-100")} data-dir="next" aria-label="Next image" onClick={() => show(untrack(index) + 1, 1)}>
           <Icon name="caret-right" size="lightbox-nav" />
         </Pressable>
-        <div class="tds-lightbox-film tds-over" data-edge-fade="x">
+        <div class="absolute bottom-5.5 z-[1] flex gap-1.5 rounded-xl bg-black/65 p-1.5 opacity-0 ring-1 ring-white/20 transition-opacity duration-200 group-data-ready/lightbox:opacity-100 *:[button]:size-11 *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-white [&_img]:block [&_img]:size-full [&_img]:object-cover" data-edge-fade="x">
           <For each={items} keyed={(entry) => entry.id}>
             {(entry, i) => (
               <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>
-                <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="tds-lightbox-film-doc">{entry().name.split(".").pop()?.toUpperCase()}</span>}>
+                <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="grid size-full place-items-center bg-white/10 font-semibold text-[10px] text-white/80">{entry().name.split(".").pop()?.toUpperCase()}</span>}>
                   <img src={fileUrl(entry().id)} alt="" draggable={false} onError={() => fail(untrack(entry))} />
                 </Show>
               </Pressable>

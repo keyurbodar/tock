@@ -243,7 +243,7 @@ export function hoverIntent(opts: { delay?: number; leave?: number; show: (el: E
 
 export function flyDot(layer: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }, lift = 120): Promise<void> {
   const d = document.createElement("i")
-  d.className = "tds-flight-dot"
+  d.className = "pointer-events-none fixed z-50 -mt-1.25 -ms-1.25 size-2.5 rounded-full bg-primary ring-3 ring-primary/20"
   layer.appendChild(d)
   const frames: Keyframe[] = []
   for (let k = 0; k <= 20; k++) {

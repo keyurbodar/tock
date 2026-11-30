@@ -30,7 +30,6 @@
   .tds-preview-audio {
     display: flex; flex: 1; align-items: center; gap: var(--tds-space-12); padding: var(--tds-space-24);
     & .num { font-size: var(--tds-type-caption-size); color: var(--tds-text-muted) }
-    & .tds-lightbox-button { width: var(--tds-size-lightbox-button); padding: 0; justify-content: center }
   }
   .tds-lightbox-doc[data-kind="audio"] { height: auto }
   .tds-preview-notebook[data-edge-fade] {
@@ -51,60 +50,14 @@
   .tds-lightbox-preview > .tds-lightbox-md, .tds-preview-markdown > .tds-lightbox-md, .tds-preview-cell > .tds-lightbox-md {
     width: 100%; max-width: none; gap: var(--tds-space-10);
   }
-  [data-narrow] .tds-lightbox-nav { display: none }
   :is(.tds-lightbox-doc, .tds-lightbox-source) > .tds-code {
     flex: 1; align-self: stretch; display: flex; flex-direction: column; width: 100%; max-width: none; min-height: 0; margin: 0; border-radius: 0; box-shadow: none; --tds-size-code-max: none;
     & .tds-code-body { flex: 1; min-height: 0; border-radius: 0 }
   }
-
-  .tds-lightbox-views {
-    display: flex; align-items: center; gap: var(--tds-space-2); height: var(--tds-size-lightbox-button); padding: 0 var(--tds-space-4); border-radius: var(--tds-radius-pill);
-    background: var(--tds-glass-fill); box-shadow: var(--tds-glass-shadow);
-    & button {
-      display: flex; align-items: center; gap: var(--tds-space-6); height: calc(var(--tds-size-lightbox-button) - var(--tds-space-8)); padding: 0 var(--tds-space-10); border-radius: var(--tds-radius-pill);
-      font-size: var(--tds-type-secondary-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-muted);
-      transition: background-color var(--tds-dur-hover) var(--tds-ease-out), color var(--tds-dur-hover) var(--tds-ease-out);
-    }
-    & button[aria-pressed="true"] { background: var(--tds-overlay-fill-8); color: var(--tds-text-tx) }
-  }
-  @media (hover: hover) and (pointer: fine) { .tds-lightbox-views button:hover { color: var(--tds-text-tx) } }
-
-  [data-narrow] .tds-lightbox-bar {
-    gap: var(--tds-space-6); left: var(--tds-space-16); right: var(--tds-space-16);
-    & em { gap: var(--tds-space-6) }
-    & em > span:not(.tds-lightbox-count) { display: none }
-    & .tds-lightbox-button > span, & .tds-lightbox-views span { display: none }
-    & .tds-lightbox-button { width: var(--tds-size-lightbox-button); padding: 0; justify-content: center; flex: none }
-    & .tds-lightbox-views { flex: none }
-    & .tds-lightbox-views button { padding: 0 var(--tds-space-8) }
-  }
+  @media (hover: hover) and (pointer: fine) { }
   [data-narrow] .tds-lightbox-doc { width: calc(100vw - var(--tds-space-16) * 2) }
-
-  .tds-lightbox[data-failed] .tds-lightbox-stage > :last-child { visibility: hidden }
-  .tds-lightbox[data-failed] .tds-lightbox-failed {
-    display: flex; flex-direction: column; align-items: center; gap: var(--tds-space-12); max-width: calc(100vw - var(--tds-space-32) * 2);
-    text-align: center; font-size: var(--tds-type-body-size); line-height: var(--tds-type-body-lh); color: var(--tds-text-tx2);
-    & p { margin: 0 }
-    & .tds-lightbox-button { color: var(--tds-text-tx) }
-  }
-  .tds-lightbox-failed-glyph {
-    display: grid; place-items: center; width: var(--tds-size-file-tile); height: var(--tds-size-file-tile); border-radius: var(--tds-radius-glyph);
-    background: var(--tds-surface-card); box-shadow: var(--tds-ring-card); color: var(--tds-text-muted);
-  }
-  .tds-lightbox-button { flex: none }
-
-  .tds-lightbox-stage > img[data-pixelated] { image-rendering: pixelated }
-  .tds-lightbox-stage:has(> img[data-long]:last-child) {
-    width: min(var(--tds-size-lightbox-w), calc(100vw - (var(--tds-size-lightbox-nav-x) + var(--tds-size-lightbox-nav)) * 2));
-    height: min(var(--tds-size-lightbox-h), calc(100dvh - (var(--tds-size-lightbox-nav-x) + var(--tds-size-lightbox-nav)) * 3));
-    overscroll-behavior: contain;
-  }
-  .tds-lightbox-stage[data-edge-fade="y"]:has(> img[data-long="y"]:last-child) { place-items: start center; overflow: hidden auto; overscroll-behavior: contain }
-  .tds-lightbox-stage[data-edge-fade="x"]:has(> img[data-long="x"]:last-child) { place-items: center start; overflow: auto hidden; overscroll-behavior: contain }
-  .tds-lightbox-stage > img[data-long] { max-width: none; max-height: none; cursor: auto; touch-action: pan-x pan-y }
 }
 
 /* The lightbox's backdrop: the shared blurred layer, darker for media; lightbox.tsx fades its opacity. */
 @layer components {
-  .tds-lightbox-scrim { position: absolute; inset: 0; z-index: -1; opacity: 0; contain: strict; will-change: opacity; background: var(--tds-backdrop-scrim-media) }
 }
