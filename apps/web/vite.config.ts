@@ -70,7 +70,6 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: "solid", test: /node_modules[\\/](solid-js|@solidjs)/ },
-            { name: "ui", test: /node_modules[\\/]@ui-sdk/ },
             { name: "content", test: /node_modules[\\/](marked|sugar-high)/ },
           ],
         },
