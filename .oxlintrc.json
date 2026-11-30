@@ -29,9 +29,7 @@
       }
     },
     {
-      "files": [
-        "apps/web/src/chat/composer.tsx"
-      ],
+      "files": [],
       "rules": {
         "tock/no-raw-primitive": "off",
         "tock/no-ui-sdk": "off",

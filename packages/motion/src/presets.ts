@@ -44,3 +44,18 @@ export function shrinkAway(el: Element, done: () => void) {
   if (!run) return done()
   run.onfinish = done
 }
+
+/** A refused action shakes its control side to side (shake timing). */
+export const shake = (el: Element | null) =>
+  animate(el, [{ translate: "0" }, { translate: "calc(var(--spacing) * -1.5) 0" }, { translate: "calc(var(--spacing) * 1.5) 0" }, { translate: "calc(var(--spacing) * -0.75) 0" }, { translate: "0" }], { duration: tokens.motion.duration.shake, easing: tokens.motion.curve.std })
+
+/** A card leaves by blurring away (layout timing), then `done` runs. */
+export function blurAway(el: Element, done: () => void) {
+  const run = animate(el, [{ opacity: 1, scale: "1", filter: "blur(0px)" }, { opacity: 0, scale: String(tokens.motion["press-tight"]), filter: "blur(" + tokens.motion.blur.exit + ")" }], { duration: tokens.motion.duration.layout, easing: tokens.motion.curve.std, fill: "forwards" })
+  if (!run) return done()
+  run.onfinish = done
+}
+
+/** Something fresh rises a little into place (tooltip timing); reduced motion only fades. */
+export const riseIn = (el: Element, reduced: boolean) =>
+  animate(el, reduced ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, translate: "0 calc(var(--spacing) * 1.5)" }, { opacity: 1, translate: "0 0" }], { duration: tokens.motion.duration.tooltip, easing: tokens.motion.curve.out })

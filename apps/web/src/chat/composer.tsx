@@ -1,5 +1,9 @@
 import { keysFor } from "../shell/hotkeys"
-import { TextMorph } from "@tock/motion"
+import { FilePicker, SuggestList, SuggestOption } from "@tock/ui/suggest"
+import { Pressable } from "@tock/ui/button"
+import { behavior } from "@tock/tokens/cds"
+const C = behavior.composer
+import { TextMorph, blurAway, riseIn, shake } from "@tock/motion"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@tock/ui/menu"
@@ -44,17 +48,13 @@ export function noteComposer(text: string, tone: "failed" | "mono" = "failed") {
   setNote({ text, tone })
   announce(text)
   clearTimeout(noteTimer)
-  noteTimer = setTimeout(() => setNote(undefined), tone === "failed" ? tokens.motion.toast.error : tokens.motion.toast.default)
+  noteTimer = setTimeout(() => setNote(undefined), tone === "failed" ? C.noteErrorMs : C.noteMs)
 }
 
 /** Refused files never reach the tray: the composer shakes and says why in itself (TDS px3 reject). */
 export function refuse(rejected: readonly Rejection[]) {
   if (rejected.length === 0) return
-  if (!prefersReducedMotion())
-    animate(document.querySelector(".tds-composer-row"),
-      [{ translate: "0" }, { translate: "calc(var(--tds-space-6) * -1) 0" }, { translate: "var(--tds-space-6) 0" }, { translate: "calc(var(--tds-space-3) * -1) 0" }, { translate: "0" }],
-      { duration: tokens.motion.duration.shake, easing: tokens.motion.curve.std },
-    )
+  if (!prefersReducedMotion()) shake(document.querySelector(".tds-composer-row"))
   const first = rejected[0]!
   noteComposer(rejected.length > 1 ? `${first.title}, and ${rejected.length - 1} more. ${first.hint}` : `${first.title}. ${first.hint}`)
 }
@@ -88,13 +88,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
   const collapse = () => {
     props.onHover(null)
     el.style.pointerEvents = "none"
-    animate(el,
-      [
-        { opacity: 1, scale: "1", filter: "blur(0px)" },
-        { opacity: 0, scale: String(tokens.motion["press-tight"]), filter: `blur(${tokens.motion.blur.exit})` },
-      ],
-      { duration: tokens.motion.duration.layout, easing: tokens.motion.curve.std, fill: "forwards" },
-    ).onfinish = () => props.onRemove()
+    blurAway(el, () => props.onRemove())
   }
   const retry = (event: MouseEvent) => {
     event.stopPropagation()
@@ -119,7 +113,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
       onPointerEnter={() => props.onHover(el)}
       onPointerLeave={() => props.onHover(null)}
     >
-      <button ref={open} type="button" class="tds-attach-open" aria-label={label()} aria-disabled={props.item.fileId ? undefined : "true"} onClick={() => props.item.fileId && props.onOpen(open)}>
+      <Pressable ref={open} class="tds-attach-open" aria-label={label()} aria-disabled={props.item.fileId ? undefined : "true"} onClick={() => props.item.fileId && props.onOpen(open)}>
         <Show
           when={props.item.preview}
           fallback={
@@ -138,18 +132,18 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
             </Show>
           )}
         </Show>
-      </button>
+      </Pressable>
       <Show when={props.item.status === "failed"}>
-        <button type="button" class="tds-attach-retry-pill tds-press" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
+        <Pressable class="tds-attach-retry-pill tds-press" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
           Retry
-        </button>
+        </Pressable>
       </Show>
       <Show when={props.item.status === "uploading"}>
         <span class="tds-attach-progress" aria-hidden="true" style={{ "--upload-share": String(props.item.progress) }} />
       </Show>
-      <button type="button" class="tds-attach-remove tds-press" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
+      <Pressable class="tds-attach-remove tds-press" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
         <Icon name="x" size="chip" />
-      </button>
+      </Pressable>
     </div>
   )
 }
@@ -158,7 +152,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
 function Preview(props: { item: Attachment; left: number; bottom: number }) {
   const kind = () => fileKind(props.item.name)
   return (
-    <div class="tds-attach-preview" data-material="solid" role="tooltip" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
+    <div class="tds-attach-preview" data-material="solid" aria-hidden="true" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
       <Show when={props.item.preview}>{(src) => <img class="tds-attach-preview-image" src={src()} alt="" draggable={false} />}</Show>
       <div class="tds-attach-preview-head">
         <Show when={!props.item.preview}>
@@ -256,7 +250,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     if (field && "sheet" in field.dataset) return
     const section = wrap.parentElement
     const scroller = section?.querySelector<HTMLElement>(".tds-transcript:not([data-kept])")
-    const pinned = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= tokens.size["column-bottom"]
+    const pinned = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= behavior.columnBottomPx
     section?.style.setProperty("--composer-reserve", `${Math.ceil(entry!.borderBoxSize[0]!.blockSize)}px`)
     if (pinned) scroller.scrollTop = scroller.scrollHeight
   })
@@ -273,7 +267,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const pending = () => props.attachments.items().filter((item) => item.status === "converting" || item.status === "uploading" || item.status === "reading")
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
   const tooLong = () => length() > tokens.limit["prompt-chars"]
-  const [height, setHeight] = createSignal<number>(tokens.size.composer)
+  const [height, setHeight] = createSignal<number>(C.height)
   let editor: Editor | undefined
   let kit: Kit | undefined
   let shell: HTMLDivElement | undefined
@@ -281,8 +275,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let queued: "line" | "send" | null = null
   let field!: HTMLDivElement
   const [sheet, setSheet] = createSignal(false)
-  const resting = () => untrack(height) + (untrack(props.attachments.items).length > 0 ? tokens.size["attach-tray"] : 0)
-  const reach = () => field.getBoundingClientRect().bottom - (wrap.parentElement?.getBoundingClientRect().top ?? 0) - tokens.size.header - tokens.size["sheet-top"]
+  const resting = () => untrack(height) + (untrack(props.attachments.items).length > 0 ? C.attachTray : 0)
+  const reach = () => field.getBoundingClientRect().bottom - (wrap.parentElement?.getBoundingClientRect().top ?? 0) - C.header - C.sheetTop
   let full = 0
   let span = 0
   let lift = 0
@@ -423,7 +417,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     save(key)
     if (untrack(sheet)) expand(false)
     editor.view.focus()
-    animate(editorEl, prefersReducedMotion() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, translate: `0 ${tokens.space[6]}px` }, { opacity: 1, translate: "0 0" }], { duration: tokens.motion.duration.tooltip, easing: tokens.motion.curve.out })
+    if (editorEl) riseIn(editorEl, prefersReducedMotion())
   }
 
   createEffect(
@@ -501,7 +495,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     if (!next) return
     const at = editor.view.coordsAtPos(next.from)
     const host = wrap.getBoundingClientRect()
-    setCaret({ left: at.left - host.left, bottom: host.bottom - at.top + tokens.size["menu-offset"] })
+    setCaret({ left: at.left - host.left, bottom: host.bottom - at.top + C.menuOffset })
   }
 
   const longPaste = (value: string) => {
@@ -548,8 +542,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     hoverTimer = setTimeout(() => {
       const box = el.getBoundingClientRect()
       const host = wrap.getBoundingClientRect()
-      setPreview({ key, left: Math.max(0, Math.min(box.left - host.left, host.width - tokens.size["hover-card"])), bottom: host.bottom - box.top + tokens.size["menu-offset"] * 2 })
-    }, tokens.motion["hover-intent"].open)
+      setPreview({ key, left: Math.max(0, Math.min(box.left - host.left, host.width - C.hoverCard)), bottom: host.bottom - box.top + C.menuOffset * 2 })
+    }, C.previewOpenMs)
   }
 
   let drag: { key: string; el: HTMLElement; x: number; from: number; to: number; moved: boolean; cards: HTMLElement[]; centers: number[] } | null = null
@@ -561,7 +555,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const dragMove = (event: PointerEvent) => {
     if (!drag) return
     const dx = event.clientX - drag.x
-    if (!drag.moved && Math.abs(dx) < tokens.space[6]) return
+    if (!drag.moved && Math.abs(dx) < C.dragSlop) return
     if (!drag.moved) {
       drag.moved = true
       drag.el.dataset.dragging = ""
@@ -572,7 +566,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const center = drag.centers[drag.from]! + dx
     const to = drag.centers.filter((other, index) => index !== drag!.from && other < center).length
     drag.to = to
-    const shift = drag.el.offsetWidth + tokens.space[8]
+    const shift = drag.el.offsetWidth + C.cardGap
     drag.cards.forEach((card, index) => {
       if (card === drag!.el) return
       const moves = drag!.from < index && index <= to ? -shift : to <= index && index < drag!.from ? shift : 0
@@ -735,7 +729,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         watchTrigger()
         clearTimeout(saveTimer)
         const forKey = key
-        saveTimer = setTimeout(() => save(forKey), tokens.motion.duration["draft-save"])
+        saveTimer = setTimeout(() => save(forKey), C.draftSaveMs)
       },
       onBlur: () => setTrigger(null),
     })
@@ -755,7 +749,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let observer: ResizeObserver | undefined
   const mount = (element: HTMLDivElement) => {
     editorEl = element
-    observer = new ResizeObserver(() => setHeight(Math.min((element.firstElementChild as HTMLElement | null)?.offsetHeight ?? element.scrollHeight, tokens.size["composer-max"])))
+    observer = new ResizeObserver(() => setHeight(Math.min((element.firstElementChild as HTMLElement | null)?.offsetHeight ?? element.scrollHeight, C.max)))
     observer.observe(element.firstElementChild ?? element)
     requestAnimationFrame(() => setTimeout(boot))
     const onKey = (event: KeyboardEvent) => {
@@ -852,7 +846,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     <div ref={wrap} class="tds-composer-wrap">
       <div ref={veil} class="tds-sheet-veil tds-backdrop" aria-hidden="true" />
       <Show when={trigger() && suggestions().length > 0}>
-        <div ref={list} class="tds-menu tds-suggest tds-over" data-edge-fade="y" role="listbox" data-kind={trigger()?.char === "/" ? "command" : "mention"} aria-label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: "0px", transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
+        <SuggestList ref={(el) => (list = el)} class="tds-menu tds-suggest tds-over" kind={trigger()?.char === "/" ? "command" : "mention"} label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: 0, transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
           <span class="tds-suggest-glide" aria-hidden="true" style={{ translate: `0 ${glide().top}px`, height: `${glide().height}px` }} />
           <For each={suggestions()} keyed={(item) => item.key}>
             {(item, index) => (
@@ -860,14 +854,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               <Show when={item().group !== undefined && item().group !== suggestions()[index() - 1]?.group}>
                 <span class="tds-menu-label">{item().group}</span>
               </Show>
-              <div
-                role="option"
-                class="tds-menu-item tds-mention-option"
-                aria-selected={index() === active() ? "true" : "false"}
-                data-highlighted={index() === active() ? "" : undefined}
-                onPointerMove={() => void setActive(index())}
-                onMouseDown={(event) => (event.preventDefault(), item().run())}
-              >
+              <SuggestOption class="tds-menu-item tds-mention-option" active={index() === active()} onHover={() => void setActive(index())} onPick={() => item().run()}>
                 <span class="tds-menu-icon">
                   <Show when={item().view} fallback={<Icon name={item().icon ?? "command"} size="menu" />}>{(view) => <LeadOnly view={view()} />}</Show>
                 </span>
@@ -875,11 +862,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                 <Show when={item().meta}>
                   <span class="tds-suggest-hint">{item().meta}</span>
                 </Show>
-              </div>
+              </SuggestOption>
               </>
             )}
           </For>
-        </div>
+        </SuggestList>
       </Show>
       <Show when={previewed()}>{(current) => <Preview item={current().item} left={current().left} bottom={current().bottom} />}</Show>
       <Show when={held() && pending().length > 0}>
@@ -887,9 +874,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           <span class="tds-spinner" />
           <b><TextMorph value={heldLabel()} mode="calm" /></b>
           <span>Edit or press Esc to cancel</span>
-          <button type="button" class="tds-held-cancel tds-press" onMouseDown={(e) => e.preventDefault()} onClick={() => setHeld(false)}>
+          <Pressable class="tds-held-cancel tds-press" onMouseDown={(e) => e.preventDefault()} onClick={() => setHeld(false)}>
             Cancel
-          </button>
+          </Pressable>
         </div>
       </Show>
       <Show when={tooLong()}>
@@ -906,12 +893,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <QuotePreview sessionId={props.draftKey} />
       <form class="tds-composer-row" onSubmit={(e) => (e.preventDefault(), submit())}>
-        <input ref={picker} type="file" multiple hidden onChange={(e) => (add([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ""))} />
+        <FilePicker ref={(el) => (picker = el)} multiple onFiles={add} />
         <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => void plus(String(value))}>
           <MenuTrigger class="tds-press tds-composer-plus tds-raise-glass" aria-label="Add" data-tip="" data-tip-side="top">
             <Icon name="plus" size="composer" class="tds-plus-glyph" />
           </MenuTrigger>
-          <MenuContent data-edge-fade="y" side="top" align="start" sideOffset={tokens.size["menu-offset"]}>
+          <MenuContent data-edge-fade="y" side="top" align="start" sideOffset={C.menuOffset}>
             <MenuItem value="files">
               <MenuItemIcon>
                 <Icon name="image" size="menu" />
@@ -960,8 +947,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </MenuSub>
           </MenuContent>
         </Menu>
-        <button ref={grip} type="button" class="tds-sheet-grip" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="tds-field tds-raise-2" data-invalid={tooLong() ? "" : undefined} data-tall={height() > tokens.size.composer || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? tokens.size["attach-tray"] : 0)}px` }}>
+        <Pressable ref={grip} class="tds-sheet-grip" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
+        <div ref={mountField} class="tds-field tds-raise-2" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
           <Show when={props.attachments.items().length > 0}>
             <div ref={(el) => ((tray = el), watchLayout(el, ".tds-attach", (card) => card.dataset.key ?? ""))} class="tds-attach-tray tds-scroll" data-edge-fade="x">
               <For each={props.attachments.items()} keyed={(item) => item.key}>
@@ -1014,9 +1001,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </div>
           </div>
         </div>
-        <button type="submit" class="tds-press tds-send tds-raise-glass" data-tip="" data-tip-side="top" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
-          <MorphIcon name={stop() ? "stop" : "return"} size="send" weight={tokens.icon["stroke-crisp"]} />
-        </button>
+        <Pressable type="submit" class="tds-press tds-send tds-raise-glass" data-tip="" data-tip-side="top" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
+          <MorphIcon name={stop() ? "stop" : "return"} size="send" weight={C.strokeCrisp} />
+        </Pressable>
       </form>
     </div>
   )
