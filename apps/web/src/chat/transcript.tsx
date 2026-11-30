@@ -425,7 +425,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         loading={props.state?.phase === "loading" && items().length === 0}
         sample={() => <div data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">{SAMPLE.map((item) => view(() => item))}</div>}
       >
-        <div ref={column} data-timeline-column="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
           <TimelineRowCtx value={rowCtx}>
             <For each={shown()} keyed={(entry) => entry.key}>
               {(entry) => (
