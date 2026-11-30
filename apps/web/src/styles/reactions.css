@@ -23,12 +23,13 @@
     display: flex; align-items: center; gap: var(--tds-space-8);
     opacity: 0; pointer-events: none;
     transition: opacity var(--tds-dur-hover) var(--tds-ease-out);
-    &[data-on][data-glide] { transition: opacity var(--tds-dur-hover) var(--tds-ease-out), translate var(--tds-dur-hover) var(--tds-ease-out) }
   }
   .tds-msg-pill {
     display: flex; align-items: center; gap: var(--tds-space-2); padding: var(--tds-space-4);
     border-radius: var(--tds-radius-card); background: var(--tds-duet-raised); box-shadow: var(--tds-over-shadow);
   }
+  /* Kiko: beside the unit the actions are bare buttons; only inside the unit's corner do they sit on a raised capsule. */
+  .tds-msg-rail[data-mode="side"] .tds-msg-pill { background: transparent; box-shadow: none }
   .tds-msg-rail[data-mode="corner"] .tds-msg-time { display: none }
   .tds-msg[data-held] > .tds-msg-rail[data-on], .tds-msg-rail:focus-within { opacity: 1; pointer-events: auto }
   @media (hover: hover) and (pointer: fine) {

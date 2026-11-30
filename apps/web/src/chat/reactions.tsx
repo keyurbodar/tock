@@ -71,8 +71,6 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
   const [spot, setSpot] = createSignal<{ x: number; y: number; mode: "side" | "corner" }>()
   const [held, setHeld] = createSignal(false)
   const [copied, ackCopy] = createAck()
-  /** The rail glides only from one unit of a message to the next; it appears in place. */
-  const [glide, setGlide] = createSignal(false)
   const [open, setOpen] = createSignal<{ anchor: HTMLButtonElement; unit: Unit }>()
 
   const laneOf = (el: HTMLElement) => {
@@ -142,28 +140,43 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     if (event.pointerType === "touch" || moved) return
     moved = requestAnimationFrame(() => {
       moved = 0
-      const unit = unitNear(event)
-      if (unit && (unit !== untrack(active) || !untrack(spot))) activate(unit)
+      activate(unitNear(event))
     })
   }
   onCleanup(() => cancelAnimationFrame(moved))
-  /** The rail sits beside the unit when the column has room (a bubble), else on its top corner (a full-width code block). */
+  /**
+   * Kiko's placement (MessageActions + actionsPlacement): beside the unit, level with its middle, when the column leaves
+   * room for the actions and the time; otherwise on the unit's top edge, inside its near corner, on a raised capsule.
+   * The room is judged against a fixed width (the capsule plus the time's reserve), never the rail's current width, so
+   * hiding the time in the corner can't flip the decision back and forth. Positions come from layout offsets, so a unit
+   * still sliding in on its entrance transform already has its final place, and nothing is measured while you move.
+   */
+  const offsetIn = (el: HTMLElement) => {
+    let top = 0
+    let left = 0
+    for (let at: HTMLElement | null = el; at && at !== root; at = at.offsetParent as HTMLElement | null) {
+      top += at.offsetTop
+      left += at.offsetLeft
+    }
+    return { top, left, width: el.offsetWidth, height: el.offsetHeight }
+  }
   const activate = (unit: Unit | undefined) => {
     if (!unit || !bar) return
-    const was = untrack(active)
-    setGlide(!!was && was !== unit)
-    if (unit !== was) setActive(unit)
-    const box = root.getBoundingClientRect()
-    const at = unit.el.getBoundingClientRect()
-    const gap = tokens.space[8] ?? 0
-    const w = bar.offsetWidth
-    const h = bar.offsetHeight
-    const top = at.top - box.top
-    const beside = top + at.height / 2 - h / 2
-    if (props.side === "agent")
-      // A wide unit (a card, a code block) keeps the rail just above its top-right corner, never over its title.
-      setSpot(box.right - at.right >= w + gap ? { x: at.right - box.left + gap, y: beside, mode: "side" } : { x: at.right - box.left - w, y: top - h - gap / 2, mode: "corner" })
-    else setSpot(at.left - box.left >= w + gap ? { x: at.left - box.left - w - gap, y: beside, mode: "side" } : { x: at.left - box.left + gap, y: top - h / 2, mode: "corner" })
+    if (unit === untrack(active) && untrack(spot)) return
+    setActive(unit)
+    const pill = bar.querySelector<HTMLElement>(".tds-msg-pill")
+    const at = offsetIn(unit.el)
+    const gap = tokens.space[4] ?? 0
+    const w = (pill?.offsetWidth ?? bar.offsetWidth) + (props.at ? tokens.size["rail-time"] : 0)
+    const h = pill?.offsetHeight ?? bar.offsetHeight
+    const room = props.side === "agent" ? root.clientWidth - (at.left + at.width) : at.left
+    const beside = at.top + at.height / 2 - h / 2
+    if (room >= w + gap) setSpot(props.side === "agent" ? { x: at.left + at.width + gap, y: beside, mode: "side" } : { x: at.left - gap - w, y: beside, mode: "side" })
+    else {
+      const inside = tokens.space[4] ?? 0
+      const lift = h * tokens.motion["rail-lift"]
+      setSpot(props.side === "agent" ? { x: at.left + inside, y: at.top - lift, mode: "corner" } : { x: at.left + at.width - inside - (pill?.offsetWidth ?? 0), y: at.top - lift, mode: "corner" })
+    }
   }
   const busy = () => untrack(open) !== undefined || untrack(held)
   const rest = () => {
@@ -208,6 +221,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
       data-side={props.side}
       data-held={held() || open() ? "" : undefined}
       onPointerOver={(event) => event.pointerType !== "touch" && activate(unitNear(event))}
+      onPointerEnter={() => setSpot(undefined)}
       onPointerLeave={rest}
       onPointerDown={touchDown}
       onPointerUp={cancel}
@@ -226,7 +240,6 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
           aria-label="Message actions"
           data-on={active() ? "" : undefined}
           data-mode={spot()?.mode}
-          data-glide={glide() ? "" : undefined}
           style={{ translate: `${spot()?.x ?? 0}px ${spot()?.y ?? 0}px` }}
         >
           <div class="tds-msg-pill">

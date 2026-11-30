@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
-import { animate, fit, prefersReducedMotion, type Fit } from "@tock/ui/motion"
+import { animate, prefersReducedMotion } from "@tock/ui/motion"
 import { Portal } from "@solidjs/web"
 import { tokens } from "@tock/tokens"
 import { ASK_TOOLS, type Item, type Step } from "./items"
@@ -244,7 +244,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
   void watched
   // The sheet floats over the chat (Keyur's reference): the chat column's width, from under the header to just above the
   // composer, fixed while the chat scrolls under it. Placed from the column's box when it opens and on resize.
-  const [frame, setFrame] = createSignal<Frame>({ top: 0, right: 0, max: 0, wide: 0 })
+  const [frame, setFrame] = createSignal<Frame>({ top: 0, left: 0, max: 0, wide: 0 })
   let host!: HTMLDivElement
   let pane: HTMLDivElement | undefined
   /**
@@ -259,9 +259,14 @@ export function Trail(props: { work: Work; sessionId: string }) {
     const roof = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? main.top) + gap
     const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - gap
     const inset = tokens.size["pane-inset"]
-    const next = { top: Math.round(roof), right: Math.round(innerWidth - main.right + inset), max: Math.round(Math.max(tokens.size["pane-row"] * 4 + tokens.size["pane-chrome"], floor - roof)), wide: Math.round(Math.min(tokens.size["pane-width"], main.width - inset * 2)) }
+    // Keyur's reference (screenshot 55): one steady sheet from under the header down to the composer, starting at the
+    // chat column's left, as wide as the column allows. It opens at its full size, so it never pops up as a thin strip
+    // and then jumps as steps arrive; the steps scroll inside it.
+    const line = host.getBoundingClientRect()
+    const left = Math.max(main.left + inset, line.left - inset)
+    const next = { top: Math.round(roof), left: Math.round(left), max: Math.round(Math.max(tokens.size["pane-row"] * 4 + tokens.size["pane-chrome"], floor - roof)), wide: Math.round(Math.min(tokens.size["pane-width"], main.right - inset - left)) }
     const cur = untrack(frame)
-    if (cur.top !== next.top || cur.right !== next.right || cur.max !== next.max || cur.wide !== next.wide) setFrame(next)
+    if (cur.top !== next.top || cur.left !== next.left || cur.max !== next.max || cur.wide !== next.wide) setFrame(next)
   }
   addEventListener("resize", () => untrack(open) && place())
   const outside = (e: PointerEvent) => !host.contains(e.target as Node) && !pane?.contains(e.target as Node) && !(e.target as Element).closest?.(".tds-menu, [role=menu]") && setChosen(false)
@@ -387,37 +392,25 @@ export function Trail(props: { work: Work; sessionId: string }) {
   )
 }
 
-/**
- * The pane's body. Its frame fits its rows (fit: steps arriving, finishing or opening grow and shrink it as a short glide,
- * and whatever a press opened lands in the same frame), up to size.pane-max; past that it scrolls inside itself with its
- * edge fades painted over it (data-edge-overlay, never a mask on the scroller). It keeps the newest step in view only
- * while you are at its end: a wheel, touch or press inside it hands it to you until you scroll back to the end.
- */
-type Frame = { top: number; right: number; max: number; wide: number }
+type Frame = { top: number; left: number; max: number; wide: number }
 
 /**
  * The floating pane (Option A of Keyur's board), portaled over the chat so nothing in the transcript can paint over it.
- * It has no height of its own: its body follows its rows every frame (fit), up to the room the line leaves, and past that
- * scrolls inside with soft edges. The header names the run and gains a hairline once you scroll. While the run is live
+ * It opens at its full size (from under the header to the composer) and its steps scroll inside it with soft edges. The header names the run and gains a hairline once you scroll. While the run is live
  * it stays pinned to the newest step; scroll up and it leaves you there, with a Latest pill to come back.
  */
 function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => void; title: JSX.Element; summary: string; live: boolean; ref: (el: HTMLDivElement) => void; from: () => Element | null }) {
   let body!: HTMLDivElement
   let list!: HTMLDivElement
-  let sized: Fit | undefined
   const [stuck, setStuck] = createSignal(true)
   const [scrolled, setScrolled] = createSignal(false)
   const follow = new ResizeObserver(() => {
-    if (untrack(stuck) && body.hasAttribute("data-capped")) body.scrollTop = body.scrollHeight
+    if (untrack(stuck)) body.scrollTop = body.scrollHeight
   })
-  /** A row opened or closed by a press lands in the same frame (the instant rule), even when the press came from script or a key. */
-  const instant = () => sized?.instant()
   onSettled(() => {
-    sized = fit(body, list, { max: () => props.frame.max - tokens.size["pane-chrome"] })
     follow.observe(list)
-    body.addEventListener("tds-instant", instant)
   })
-  onCleanup(() => (sized?.stop(), follow.disconnect()))
+  onCleanup(() => follow.disconnect())
   const release = () => setStuck(false)
   const latest = () => {
     setStuck(true)
@@ -442,7 +435,7 @@ function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => v
         role="dialog"
         aria-label="Work log"
         data-scrolled={scrolled() ? "" : undefined}
-        style={{ top: props.frame.top + "px", right: props.frame.right + "px", "max-width": props.frame.wide + "px", "max-height": props.frame.max + "px" }}
+        style={{ top: props.frame.top + "px", left: props.frame.left + "px", width: props.frame.wide + "px", height: props.frame.max + "px" }}
       >
         <div class="tds-pane-head">
           <span class="tds-pane-title">{props.title}</span>

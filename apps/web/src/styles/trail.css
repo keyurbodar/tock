@@ -28,9 +28,7 @@
      room, as tall as its rows up to the room there is. Width changes (a long row arriving) glide instead of jumping. */
   .tds-pane-view {
     position: fixed; z-index: var(--tds-z-lay); display: flex; flex-direction: column; min-height: 0;
-    width: fit-content; min-width: min(var(--tds-size-pane-min), 100%);
     border-radius: var(--tds-radius-card); overflow: hidden;
-    interpolate-size: allow-keywords; transition: width var(--tds-dur-layout) var(--tds-ease-out); /* lint-tokens-ignore: one width glide on a docked panel, not per frame */
   }
   .tds-pane-head {
     display: flex; align-items: center; gap: var(--tds-space-8); flex: none; height: var(--tds-size-pane-head); padding: 0 var(--tds-space-8) 0 var(--tds-space-16);
@@ -42,8 +40,7 @@
   /* The summary takes what the rows leave: it never widens the pane by itself (no intrinsic width). */
   .tds-pane-summary { flex: 1; min-width: 0; contain: inline-size; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tds-text-muted) }
   .tds-pane-close { flex: none }
-  .tds-pane-body[data-edge-fade] { padding: 0 var(--tds-space-16); overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none }
-  .tds-pane-body[data-edge-fade][data-capped] { overflow-y: auto }
+  .tds-pane-body[data-edge-fade] { flex: 1; min-height: 0; padding: 0 var(--tds-space-16); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
   .tds-pane-latest {
     position: absolute; left: 50%; bottom: var(--tds-space-10); translate: -50% 0; display: inline-flex; align-items: center; gap: var(--tds-space-4);
     height: var(--tds-size-more); padding: 0 var(--tds-space-10); border-radius: var(--tds-radius-pill); font-size: var(--tds-type-caption-size); color: var(--tds-text-tx);

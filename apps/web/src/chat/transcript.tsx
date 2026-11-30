@@ -294,7 +294,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         {(ask) => <AskCard sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
       </Match>
       <Match when={item().kind === "card" && (item() as Extract<Item, { kind: "card" }>)}>
-        {(card) => <ToolCard sessionId={props.sessionId} card={card().card} />}
+        {(card) => (
+          // Cards and visuals are messages too: the same hover rail (react, reply, copy, more) wakes anywhere on their row.
+          <Message sessionId={props.sessionId} side="agent" target={card().ref} at={card().at} text={"title" in card().card ? String((card().card as { title: string }).title) : ""}>
+            <ToolCard sessionId={props.sessionId} card={card().card} />
+          </Message>
+        )}
       </Match>
       <Match when={item().kind === "typing"}>
         <Typing />

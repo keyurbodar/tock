@@ -33,4 +33,5 @@
   .tds-table tr:last-child td { box-shadow: none }
   .tds-table [data-align="center"] { text-align: center } .tds-table [data-align="right"] { text-align: end }
   .tds-table th:first-child, .tds-table td:first-child { padding-left: 0 }
+  .tds-retired { margin: 0; font-size: var(--tds-type-caption-size); color: var(--tds-text-faint) }
 }

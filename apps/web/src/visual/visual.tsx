@@ -22,7 +22,7 @@ const THEME: Record<string, string> = {
   "--faint": "--tds-text-faint",
   "--border": "--tds-overlay-fill-12",
   "--grid": "--tds-overlay-chip",
-  "--accent": "--tds-accent-rose",
+  "--accent": "--tds-text-tx",
   "--positive": "--tds-status-done",
   "--negative": "--tds-status-failed",
   "--warning": "--tds-status-needs",

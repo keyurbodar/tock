@@ -50,7 +50,7 @@ export type Item =
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
   | { readonly kind: "ask"; readonly key: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
   /** A card a tool leaves in the chat (ported from t3code and Synara): a plan, a routine, a reminder, a helper's run. */
-  | { readonly kind: "card"; readonly key: string; readonly card: Card }
+  | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
 
 export type Card =
   | { readonly type: "plan"; readonly title: string; readonly steps: readonly string[]; readonly notes: string | undefined }
@@ -300,7 +300,7 @@ export function buildItems(
       // A visual holds its place (a titled placeholder) while the model is still writing it.
       if (!streaming || block.name === "show_visual") {
         const card = cardOf(block, result, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done", record?.startedAt ?? message.timestamp ?? null, unfinished ? null : (record?.endedAt ?? result?.timestamp ?? null))
-        if (card) items.push({ kind: "card", key: `${blockKey}:card`, card })
+        if (card) items.push({ kind: "card", key: `${blockKey}:card`, card, ref: streaming ? undefined : blockKey, at: message.timestamp ?? null })
       }
     })
     const open = turn as Work | undefined
