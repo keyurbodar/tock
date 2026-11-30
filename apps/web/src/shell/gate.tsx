@@ -17,7 +17,7 @@ export function Gate() {
     socket.start()
   }
   return (
-    <div class="fixed inset-0 z-lightbox grid place-items-center bg-scrim tds-veil-glass">
+    <div class="fixed inset-0 z-(--z-dialog) grid place-items-center bg-overlay backdrop-blur-md">
       <form class="tds-dialog tds-over" novalidate onSubmit={unlock} data-shake={state() === "wrong" ? "" : undefined}>
         <img src="/brand/toast-mascot-128.svg" alt="" class="size-mascot-dialog mb-2 rounded-small" />
         <b class="text-dialog text-tx">Unlock Tock</b>
