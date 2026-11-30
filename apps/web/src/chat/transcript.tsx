@@ -1,7 +1,6 @@
 import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import { ack, afterLayout, enter, exit, scrollBehavior, Skeleton } from "@tock/motion"
-import { Icon } from "@tock/ui/icon"
+import { afterLayout, enter, exit, scrollBehavior, Skeleton } from "@tock/motion"
 import { TextMorph } from "@tock/motion"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { tokens } from "@tock/tokens"
@@ -11,6 +10,8 @@ import { Trail, Typing, type Work } from "./trail"
 import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
 import { Message } from "./message"
+import { ErrorRow, Stamp, UpdateRow, UserBubble } from "@tock/ui/chat/message"
+import { Button } from "@tock/ui/button"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
@@ -33,16 +34,16 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queu
       </Show>
       <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
-        <div ref={(el) => fold.attach(el)} class="tds-bubble" dir="auto" data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-queued={props.queued ? "" : undefined}>
+        <UserBubble ref={(el: HTMLDivElement) => fold.attach(el)} data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined} queued={props.queued}>
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
             {(body) => (
-              <div class="tds-bubble-rich">
+              <div class="tds-prose">
                 <Markdown text={body()} nested />
               </div>
             )}
           </Show>
           {fold.more()}
-        </div>
+        </UserBubble>
       </Show>
     </>
   )
@@ -278,7 +279,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <Switch>
       <Match when={item().kind === "text"}>
         <Message sessionId={props.sessionId} side="agent" target={(item() as Extract<Item, { kind: "text" }>).ref} at={(item() as Extract<Item, { kind: "text" }>).at} text={(item() as Extract<Item, { kind: "text" }>).text}>
-          <Markdown text={(item() as Extract<Item, { kind: "text" }>).text} streaming={(item() as Extract<Item, { kind: "text" }>).streaming} address={(item() as Extract<Item, { kind: "text" }>).ref} />
+          <div class="tds-prose">
+            <Markdown text={(item() as Extract<Item, { kind: "text" }>).text} streaming={(item() as Extract<Item, { kind: "text" }>).streaming} address={(item() as Extract<Item, { kind: "text" }>).ref} />
+          </div>
         </Message>
       </Match>
       <Match when={item().kind === "user" || item().kind === "routine"}>
@@ -304,25 +307,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         <Typing />
       </Match>
       <Match when={item().kind === "caption"}>
-        <span class="tds-caption" data-side={(item() as Extract<Item, { kind: "caption" }>).side}>{(item() as Extract<Item, { kind: "caption" }>).text}</span>
+        <UpdateRow side={(item() as Extract<Item, { kind: "caption" }>).side}>{(item() as Extract<Item, { kind: "caption" }>).text}</UpdateRow>
       </Match>
       <Match when={item().kind === "divider"}>
-        <div class="tds-stamp" role="separator">{(item() as Extract<Item, { kind: "divider" }>).text}</div>
+        <Stamp tone={(item() as Extract<Item, { kind: "divider" }>).tone}>{(item() as Extract<Item, { kind: "divider" }>).text}</Stamp>
       </Match>
       <Match when={item().kind === "error" && (item() as Extract<Item, { kind: "error" }>)}>
         {(error) => (
-          <div class="tds-alert tds-raise-1" role="status">
-            <span class="tds-tint tds-tint-failed size-toast-icon"><Icon name="warning-circle" size="toast" /></span>
-            <span class="min-w-0">
-              <b class="block text-body">{error().title}</b>
-              <span class="text-caption text-muted-foreground-1">{error().detail}</span>
-            </span>
-            <Show when={error().retry}>
-              {(text) => (
-                <RetryButton onRetry={() => send(props.sessionId, text())} />
-              )}
-            </Show>
-          </div>
+          <ErrorRow title={error().title} detail={error().detail} action={error().retry ? <RetryButton onRetry={() => send(props.sessionId, error().retry!)} /> : undefined} />
         )}
       </Match>
     </Switch>
@@ -337,7 +329,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         loading={props.state?.phase === "loading" && items().length === 0}
         sample={() => <div class="tds-column">{SAMPLE.map((item) => view(() => item))}</div>}
       >
-        <div ref={column} class="tds-column">
+        <div ref={column} class="tds-column gap-3">
           <For each={shown()} keyed={(item) => item.key}>
             {(item) => view(item)}
           </For>
@@ -356,26 +348,21 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   )
 }
 
-/** Retry answers on itself: it rolls to Retrying with a spinner while the send goes out (the card leaves when the run restarts). */
+/** Retry answers on itself: it reads Retrying while the send goes out (the row leaves when the run restarts). */
 function RetryButton(props: { onRetry: () => Promise<unknown> | unknown }) {
   const [busy, setBusy] = createSignal(false)
   return (
-    <button
-      type="button"
-      class="tds-wbtn tds-alert-retry"
-      data-primary=""
+    <Button
+      size="xs"
+      variant="soft"
       aria-busy={busy() ? "true" : undefined}
-      onClick={(event) => {
+      onClick={() => {
         if (busy()) return
         setBusy(true)
-        ack.yes(event.currentTarget)
         void Promise.resolve(props.onRetry()).catch(() => setBusy(false))
       }}
     >
-      <Show when={busy()}>
-        <span class="tds-spinner" />
-      </Show>
       <TextMorph value={busy() ? "Retrying" : "Retry"} mode="calm" />
-    </button>
+    </Button>
   )
 }

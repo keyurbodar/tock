@@ -1,6 +1,4 @@
 @layer components {
-  /* CxAlerts .al: an error card with its key on the right */
-  .tds-alert-retry { flex: none; margin-left: auto; align-self: center }
 
   /* KcQuestions: numbered full-width options, 1 of 2 with dots */
   .tds-ask-step { display: flex; align-items: center; gap: var(--tds-space-8); margin-left: auto; font-size: var(--tds-type-secondary-size); color: var(--tds-text-faint) }
@@ -29,7 +27,6 @@
   /* EmptyObjects: the burnt-toast object on error states, the moon on a quiet notification centre */
   .tds-fault-art { width: var(--tds-size-empty-art-sm); height: auto; margin-bottom: var(--tds-space-4) }
   .tds-centre-body > .tds-empty { padding-block: var(--tds-space-32) }
-
 
   /* Connection banners float over the transcript's top edge on glass (tinted like the TDS .bnr) with a soft edge fade under them; they take no layout space */
   .tds-banner { isolation: isolate; background: linear-gradient(var(--tds-wash-needs-10), var(--tds-wash-needs-10)), var(--tds-overlay-pill); box-shadow: var(--tds-glass-shadow) }

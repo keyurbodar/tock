@@ -54,12 +54,7 @@
   .ProseMirror .tds-mention:is([data-k="skill"], [data-k="app"]).ProseMirror-selectednode { background: var(--tds-mention-neutral-sel) }
   .ProseMirror .tds-mention-link.ProseMirror-selectednode { outline: none; color: var(--tds-mention-ink-on); background-image: linear-gradient(var(--tds-mention-link-line), var(--tds-mention-link-line)); background-size: 100% var(--tds-space-1) }
   .ProseMirror .ProseMirror-selectednode { outline: none }
-
-  /* In your bubble every kind keeps its name but loses most colour, so the rose bubble stays one calm block. */
-  .tds-bubble[data-side="me"] .tds-mention { background: var(--tds-mention-mine-fill); color: color-mix(in srgb, var(--h) 70%, var(--tds-mention-ink-on)) }
-  .tds-bubble[data-side="me"] .tds-mention[data-k="code"] { background: var(--tds-mention-mine-code); color: var(--tds-mention-mine-code-text) }
   @media (hover: hover) and (pointer: fine) {
-    .tds-bubble[data-side="me"] .tds-mention:hover { background: var(--tds-mention-mine-hover) }
   }
 
   /* The 14px lead: a 12px line icon, a 14px avatar or thumb, or an app's 12px mark. */
@@ -70,7 +65,6 @@
     border-radius: var(--tds-radius-pill); background: var(--h); color: var(--tds-mention-avatar-ink);
     font-size: var(--tds-type-mention-avatar-size); line-height: 1; font-weight: var(--tds-type-mention-avatar-weight);
   }
-  .tds-bubble[data-side="me"] .tds-mention-avatar { background: color-mix(in srgb, var(--h) 70%, var(--tds-mention-ink-on)) }
   .tds-mention-thumb { border-radius: var(--tds-radius-mention-thumb); object-fit: cover }
   .tds-mention-slash { font-size: var(--tds-size-mention-icon); line-height: 1; opacity: .8 } /* lint-tokens-ignore */
   .tds-mention-favicon, .tds-mention-link .tds-mention-slot {
@@ -90,7 +84,6 @@
   @media (hover: hover) and (pointer: fine) {
     .tds-mention-link:hover { color: var(--tds-mention-ink-on); background-image: linear-gradient(var(--tds-mention-link-line), var(--tds-mention-link-line)); background-size: 100% var(--tds-space-1) }
   }
-  .tds-bubble[data-side="me"] .tds-mention-link { color: inherit }
   html[data-kbd] :is(.tds-mention, .tds-mention-link):focus-visible { outline: var(--tds-size-focus-width) solid var(--tds-accent-rose); outline-offset: var(--tds-space-1) }
 
   /* The suggestion menu: each row leads with the kind's own glyph, the typed part brightened. */

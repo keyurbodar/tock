@@ -55,14 +55,6 @@
   ::highlight(tds-find) { background-color: var(--tds-overlay-find); color: inherit }
   ::highlight(tds-find-on) { background-color: var(--tds-overlay-find-on); color: var(--tds-text-tx) }
 
-  .tds-column .tds-bubble { margin-top: var(--tds-space-4) }
-  .tds-column .tds-bubble[data-side="me"] + .tds-bubble[data-side="agent"],
-  .tds-column .tds-bubble[data-side="agent"] + .tds-bubble[data-side="me"] { margin-top: var(--tds-space-14) }
-  .tds-bubble[data-side="me"]:not(:has(+ .tds-bubble[data-side="me"])) {
-    border-bottom-right-radius: var(--tds-radius-bubble);
-    &::before, &::after { content: none }
-  }
-
   .tds-word-wait { opacity: 0 }
   .tds-optical-down { translate: 0 calc(var(--tds-optical-arrow-up-y) * -1) }
 

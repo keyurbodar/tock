@@ -40,7 +40,6 @@
 }
 
 @layer components {
-  .tds-bubble { transition: opacity var(--tds-dur-layout) var(--tds-ease-out), translate var(--tds-dur-layout) var(--tds-ease-out), scale var(--tds-dur-layout) var(--tds-ease-out) }
 
   .tds-suggest {
     background: var(--tds-overlay-pill); box-shadow: var(--tds-glass-shadow);
@@ -68,15 +67,7 @@
     & blockquote { margin: 0; padding-left: var(--tds-space-10); box-shadow: inset var(--tds-space-2) 0 0 var(--tds-overlay-fill-16); color: var(--tds-text-tx2) }
     & a { color: var(--tds-text-tx); text-decoration: underline dotted var(--tds-accent-rose-75); text-underline-offset: var(--tds-space-3) }
   }
-  .tds-bubble-rich {
-    white-space: normal;
-    & > * { margin-block: 0 !important }
-    & > :not(:first-child) { margin-top: var(--tds-space-6) !important }
-    & > .tds-bubble { max-width: none; padding: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; &::before, &::after { display: none } }
-    & ul, & ol { margin: 0; padding-left: var(--tds-space-20) }
-  }
 }
-
 
 /* Duet composer: a 41px field across the column with send inside on the right, then a tools row (+) and the disclaimer. */
 @layer components {

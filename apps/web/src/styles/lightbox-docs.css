@@ -51,11 +51,6 @@
   }
   .tds-lightbox-preview > .tds-lightbox-md, .tds-preview-markdown > .tds-lightbox-md, .tds-preview-cell > .tds-lightbox-md {
     width: 100%; max-width: none; gap: var(--tds-space-10);
-    & > .tds-bubble { align-self: stretch; max-width: none; padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--tds-type-body-size); line-height: var(--tds-type-body-lh) }
-    & > .tds-bubble[data-heading] { margin-top: var(--tds-space-8); font-size: var(--tds-type-dialog-size); line-height: var(--tds-type-dialog-lh); letter-spacing: var(--tds-type-dialog-tracking) }
-    & > .tds-bubble[data-level="1"] { font-size: var(--tds-type-heading-size); line-height: var(--tds-type-heading-lh); letter-spacing: var(--tds-type-heading-tracking) }
-    & > .tds-bubble[data-level="2"] { font-size: var(--tds-type-title-size); line-height: var(--tds-type-title-lh); letter-spacing: var(--tds-type-title-tracking) }
-    & > .tds-bubble:first-child { margin-top: 0 }
   }
   [data-narrow] .tds-lightbox-nav { display: none }
   :is(.tds-lightbox-doc, .tds-lightbox-source) > .tds-code {

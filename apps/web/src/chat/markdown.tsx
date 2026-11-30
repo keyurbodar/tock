@@ -234,7 +234,7 @@ function Block(props: { token: Token; count: number; flow: boolean; nested?: boo
   const bubble = (el: HTMLElement) => fold?.attach(el)
   const wait = () => (props.flow && props.count <= 0 ? "" : undefined)
   return (
-    <Switch fallback={<div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>{props.token.raw.trim()}{fold?.more()}</div>}>
+    <Switch fallback={<div ref={bubble} class="tds-block" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined}>{props.token.raw.trim()}{fold?.more()}</div>}>
       <Match when={props.token.type === "code"}>
         <div class="tds-ref" data-ref={props.address} data-kind="code" data-wait={props.flow && props.count < 0 ? "" : undefined}>
           {props.flow ? (
@@ -254,7 +254,7 @@ function Block(props: { token: Token; count: number; flow: boolean; nested?: boo
         )}
       </Match>
       <Match when={props.token.type === "paragraph" || props.token.type === "heading"}>
-        <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()} data-heading={props.token.type === "heading" ? "" : undefined} data-level={props.token.type === "heading" ? (props.token as Tokens.Heading).depth : undefined}>
+        <div ref={bubble} class="tds-block" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()} data-heading={props.token.type === "heading" ? "" : undefined} data-level={props.token.type === "heading" ? (props.token as Tokens.Heading).depth : undefined}>
           {props.flow ? <LiveFlow token={props.token} count={props.count} inline live={props.live} onMove={(on) => props.onMove?.(on)} /> : inline((props.token as Tokens.Paragraph).tokens)}
           {fold?.more()}
         </div>
@@ -263,7 +263,7 @@ function Block(props: { token: Token; count: number; flow: boolean; nested?: boo
         <hr class="tds-rule" />
       </Match>
       <Match when={props.token.type === "list" || props.token.type === "blockquote" || props.token.type === "table" || props.token.type === "html"}>
-        <div ref={bubble} class="tds-bubble" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()}>
+        <div ref={bubble} class="tds-block" dir={side() && "auto"} data-side={side()} data-ref={props.address} data-open={props.open ? "" : undefined} data-wait={wait()}>
           {props.flow ? <LiveFlow token={props.token} count={props.count} inline={false} live={props.live} onMove={(on) => props.onMove?.(on)} /> : blocks([props.token])}
           {fold?.more()}
         </div>

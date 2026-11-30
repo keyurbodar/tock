@@ -2,22 +2,6 @@
    prose at 13/20 in the column; your messages are one tinted bubble on the right; the time is a centred stamp after a
    gap; hover shows the section rail; the reply strip sits on the composer's top edge. */
 @layer utilities {
-  .tds-msg[data-side="agent"] .tds-bubble {
-    max-width: none; padding: 0; margin-top: 0; border-radius: 0; background: none; box-shadow: none;
-    font-size: var(--tds-size-capy-text); line-height: var(--tds-size-capy-lh); font-weight: var(--tds-weight-capy-text); color: var(--tds-text-tx);
-    &::before, &::after { display: none }
-  }
-  .tds-msg[data-side="agent"] .tds-bubble + .tds-bubble, .tds-msg[data-side="agent"] .tds-bubble + [data-react], .tds-msg[data-side="agent"] [data-react] + .tds-bubble { margin-top: var(--tds-size-capy-block) }
-  .tds-msg[data-side="me"] .tds-bubble {
-    max-width: min(100%, var(--tds-size-capy-user)); padding: var(--tds-space-8) var(--tds-space-12); border-radius: var(--tds-radius-capy-bubble);
-    font-size: var(--tds-size-capy-text); line-height: var(--tds-size-capy-lh);
-    &::before, &::after { display: none }
-  }
-  .tds-msg[data-side="me"] .tds-bubble + .tds-bubble { margin-top: var(--tds-space-4) }
-  .tds-msg + .tds-msg { margin-top: var(--tds-size-capy-block) }
-
-  /* The stamp: centred, muted, no rules. */
-  .tds-stamp { align-self: center; margin: var(--tds-size-capy-block) 0 var(--tds-space-8); font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-faint); font-variant-numeric: tabular-nums }
 
   /* The reply strip on the composer's top edge: arrow, "Replying to <name>", the excerpt on one line, and ×. */
   .tds-quote-preview {
@@ -67,39 +51,11 @@
 }
 
 @layer utilities {
-  /* Bubble spacing back to Tock's rhythm: blocks of one reply sit close, turns breathe. */
-  .tds-msg[data-side="agent"] .tds-bubble + .tds-bubble, .tds-msg[data-side="agent"] .tds-bubble + [data-react], .tds-msg[data-side="agent"] [data-react] + .tds-bubble { margin-top: var(--tds-space-10) }
-  .tds-msg[data-side="me"] .tds-bubble { padding: var(--tds-space-10) var(--tds-space-16) }
-
-  /* A reply in your message (Capy): a line above the bubble, the arrow, who, and the excerpt, never a card inside it. */
-  .tds-msg[data-side="me"] .tds-reply-line {
-    align-self: flex-end; display: flex; align-items: center; gap: var(--tds-space-8); max-width: min(100%, var(--tds-size-capy-user));
-    margin: 0 var(--tds-space-16) var(--tds-space-6); padding: 0; border: 0; background: none; box-shadow: none; color: var(--tds-text-muted);
-    font-size: var(--tds-size-capy-text); line-height: var(--tds-size-capy-lh); text-align: left; cursor: pointer; overflow: hidden;
-    & .tds-quote-body { display: flex; gap: var(--tds-space-6); min-width: 0; overflow: hidden; white-space: nowrap }
-    & .tds-quote-author { flex: none; color: var(--tds-text-tx2); font-weight: var(--tds-weight-medium) }
-    & .tds-quote-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tds-text-muted) }
-    & .tds-quote-mark, & .tds-quote-thumb { display: none }
-  }
   @media (hover: hover) and (pointer: fine) { .tds-reply-line:hover .tds-quote-author { color: var(--tds-text-tx) } }
-
-
-  /* Capy's divider for unread and system activity: centred text between two hairlines. */
-  .tds-stamp[data-tone="new"] { display: flex; align-items: center; gap: var(--tds-space-12); align-self: stretch; color: var(--tds-accent-rose) }
-  .tds-stamp[data-tone="new"]::before, .tds-stamp[data-tone="new"]::after { content: ""; flex: 1; height: var(--tds-size-hairline); background: var(--tds-overlay-fill-12) }
 }
 
 @layer utilities {
-  /* Your bubble holds paragraphs a line apart, with no extra space at its edges (Capy). */
-  .tds-msg[data-side="me"] .tds-bubble-rich > :first-child { margin-top: 0 }
-  .tds-msg[data-side="me"] .tds-bubble-rich > :last-child { margin-bottom: 0 }
-  .tds-msg[data-side="me"] .tds-bubble-rich :is(p, ul, ol, pre, blockquote) { margin-block: 0 }
-  .tds-msg[data-side="me"] .tds-bubble-rich > :not(:first-child) { margin-top: var(--tds-space-8) }
-  .tds-msg[data-side="me"] .tds-bubble-rich hr { margin-block: var(--tds-space-12); border: 0; height: var(--tds-size-hairline); background: var(--tds-overlay-fill-12) }
 }
 
 @layer utilities {
-  /* Paragraph blocks inside your bubble are text, not bubbles of their own. */
-  .tds-msg .tds-bubble .tds-bubble { max-width: none; padding: 0; margin: 0; border-radius: 0; background: none; box-shadow: none }
-  .tds-msg .tds-bubble .tds-bubble:not(:first-child) { margin-top: var(--tds-space-8) }
 }

@@ -46,7 +46,6 @@
   .tds-quote-chip:has(.tds-quote-mark) { padding-right: var(--tds-space-24) }
   /* The quote never decides how wide a bubble is (Telegram): it takes the message's width, with a sensible floor. */
   .tds-quote-chip { contain: inline-size; min-width: var(--tds-size-quote-min) }
-  .tds-bubble[data-side="me"] .tds-quote-text { color: var(--tds-duet-mine-text) }
   @media (hover: hover) and (pointer: fine) { .tds-quote-chip:not([data-gone]):hover { background: var(--tds-accent-quote-fill-hover) } }
   .tds-ref { display: flex; flex-direction: column }
   .tds-ref[data-side="me"] { align-items: flex-end }

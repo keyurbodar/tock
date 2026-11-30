@@ -29,8 +29,6 @@
   .tds-code[data-wrap] .tds-code-body { white-space: pre-wrap; overflow-wrap: anywhere }
   .tds-code[data-streaming] .tds-code-body { overflow-anchor: none }
   .tds-code:is([data-language="text"], [data-language="txt"], [data-language="plain"], [data-language="plaintext"]) .tds-code-body * { color: inherit !important }
-  .tds-code + .tds-bubble, .tds-bubble + .tds-code { margin-top: var(--tds-space-6) }
-  .tds-bubble-rich .tds-code { width: 100%; margin-block: var(--tds-space-6) }
 
   /* The composer's fence (TipTap codeBlock), as T3Code's ComposerCodeBlockNodeView: the same surface, lines wrap while editing, colours from the same highlighter. */
   .tds-input pre {

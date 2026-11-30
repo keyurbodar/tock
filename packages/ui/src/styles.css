@@ -1,4 +1,5 @@
 @source "./";
+@import "./chat/prose.css";
 :root { --tds-press-transition: scale var(--tds-dur-tooltip) var(--tds-ease-out) }
 
 @layer components {

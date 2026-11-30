@@ -47,7 +47,6 @@
         "apps/web/src/chat/lightbox.tsx",
         "apps/web/src/chat/link.tsx",
         "apps/web/src/chat/markdown.tsx",
-        "apps/web/src/chat/message.tsx",
         "apps/web/src/chat/preview-read.ts",
         "apps/web/src/chat/previews.tsx",
         "apps/web/src/chat/quote.ts",

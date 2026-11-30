@@ -1,6 +1,4 @@
 @layer components {
-  /* Duet Show more: a long bubble stops at size.bubble-clamp, its last lines fade into the bubble's own fill, and a quiet grey text button sits under the fade. */
-  .tds-bubble[data-fold="shut"] { position: relative; max-height: var(--tds-size-bubble-clamp); overflow: hidden }
   .tds-more {
     display: block; box-sizing: content-box; height: var(--tds-size-bubble-more); padding: 0 0 var(--tds-space-5); margin-bottom: calc(var(--tds-space-5) * -1); text-align: start;
     font-size: var(--tds-type-secondary-size); line-height: var(--tds-size-bubble-more); color: var(--tds-text-muted);
@@ -9,10 +7,5 @@
     &[aria-expanded="true"]::after { content: "Show less" }
     @media (hover: hover) and (pointer: fine) { &:hover { color: var(--tds-text-tx2) } }
   }
-  .tds-bubble[data-fold="shut"] > .tds-more {
-    position: absolute; inset: auto 0 0; height: auto; margin: 0; padding: var(--tds-size-bubble-clamp-fade) var(--tds-space-12) var(--tds-space-5);
-    background: linear-gradient(to bottom, transparent, var(--tds-surface-bubble) var(--tds-size-bubble-clamp-fade));
-  }
-  .tds-bubble[data-side="me"][data-fold="shut"] > .tds-more { background: linear-gradient(to bottom, transparent, var(--tds-accent-me) var(--tds-size-bubble-clamp-fade)) }
   html[data-kbd] .tds-more:focus-visible { outline-offset: calc(var(--tds-size-focus-width) * -1) }
 }
