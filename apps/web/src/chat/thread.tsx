@@ -6,7 +6,8 @@ import { morphInto } from "@tock/motion"
 import { tokens } from "@tock/tokens"
 import { createAttachments, isReadable } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
-import { abort, app, clearError, isWorking, newThreadId, send, subscribe, titleOf } from "../state/app"
+import { QueuedRuns } from "@tock/ui/chat/queued-runs"
+import { abort, app, cancelQueued, clearError, isWorking, newThreadId, send, subscribe, titleOf } from "../state/app"
 import { ThreadErrorBanner } from "@tock/ui/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer, fillComposer } from "./composer"
@@ -137,6 +138,7 @@ export function Thread() {
         </For>
       </Show>
       <Boundary surface="composer">
+        <QueuedRuns items={(state()?.pending ?? []).filter((item) => item.status === "queued")} onRemove={(id) => void cancelQueued(untrack(() => params.id), id)} />
         <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
         <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
       </Boundary>

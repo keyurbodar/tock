@@ -1,6 +1,8 @@
 import { keysFor } from "../shell/hotkeys"
 import { FilePicker, SuggestList, SuggestOption } from "@tock/ui/suggest"
-import { Pressable } from "@tock/ui/button"
+import { Button, Pressable } from "@tock/ui/button"
+import { ComposerBannerAttachment, ComposerNotice } from "@tock/ui/chat/composer-banner"
+import { socket, visibleTimeout } from "../lib/socket"
 import { toast } from "@tock/ui/toast"
 import { behavior } from "@tock/tokens/cds"
 const C = behavior.composer
@@ -109,6 +111,56 @@ function restoreFailedSend(sessionId: string, text: string) {
     duration: Infinity,
     ...(hasText ? { action: { label: "Copy message", onAction: () => void navigator.clipboard.writeText(text).catch(() => undefined) } } : {}),
   })
+}
+
+/**
+ * t3code's environment-unavailable notice (useSystemComposerBanners): attached above the composer while the server is
+ * unreachable. Offline shows at once; a reconnect shows only after the reconnect grace, so a quick silent one never
+ * flashes it. Retry now (or Reconnect when offline) reconnects at once.
+ */
+function ConnectionNotice() {
+  const [online, setOnline] = createSignal(navigator.onLine)
+  const [graceElapsed, setGraceElapsed] = createSignal(false)
+  const network = () => setOnline(navigator.onLine)
+  addEventListener("online", network)
+  addEventListener("offline", network)
+  let seen = untrack(() => app.connection) === "open"
+  let grace: (() => void) | undefined
+  onCleanup(() => (grace?.(), removeEventListener("online", network), removeEventListener("offline", network)))
+  createEffect(
+    () => app.connection === "open",
+    (open) => {
+      grace?.()
+      grace = undefined
+      setGraceElapsed(false)
+      if (open) return void (seen = true)
+      grace = visibleTimeout(behavior.reconnectGraceMs, () => setGraceElapsed(true))
+    },
+  )
+  const phase = () => {
+    if (app.connection === "open" || app.connection === "unauthorized") return null
+    if (!online()) return "offline" as const
+    if (!seen) return null
+    return graceElapsed() ? ("reconnecting" as const) : null
+  }
+  return (
+    <Show when={phase()}>
+      {(current) => (
+        <ComposerBannerAttachment>
+          <ComposerNotice
+            variant="warning"
+            icon={<Icon name="wifi-slash" />}
+            title={current() === "offline" ? "Tock is offline" : "Tock is reconnecting"}
+            actions={
+              <Button size="xs" variant="ghost" onClick={() => socket.reconnectNow()}>
+                {current() === "offline" ? "Reconnect" : "Retry now"}
+              </Button>
+            }
+          />
+        </ComposerBannerAttachment>
+      )}
+    </Show>
+  )
 }
 
 function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; onRetry: () => void; onOpen: (el: HTMLElement) => void; onPointerDown: (event: PointerEvent, el: HTMLElement) => void; onHover: (el: HTMLElement | null) => void }) {
@@ -929,6 +981,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </p>
         )}
       </Show>
+      <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
       <form class="tds-composer-row" onSubmit={(e) => (e.preventDefault(), submit())}>
         <FilePicker ref={(el) => (picker = el)} multiple onFiles={add} />

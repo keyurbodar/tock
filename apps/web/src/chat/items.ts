@@ -10,6 +10,13 @@ import type {
   StepsById,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
+import { providerErrorPresentation, type ProviderErrorItem } from "@tock/client/session-logic"
+
+/** Tock's errors (a model error, pi's retry wait, a failed run) as t3code's provider error items, labelled as t3code labels them. */
+const presentError = (status: ProviderErrorItem["status"], title: string | null, message: string, retry?: ProviderErrorItem["retry"]) => {
+  const { label, detail } = providerErrorPresentation({ type: "error", status, title, failure: { class: "provider_error", message }, ...(retry ? { retry } : {}) })
+  return { title: label, detail, failed: status === "failed" }
+}
 import { tokens } from "@tock/tokens"
 
 /**
@@ -45,7 +52,7 @@ export type Item =
     }
   | { readonly kind: "typing"; readonly key: string }
   | { readonly kind: "text"; readonly key: string; readonly ref?: string; readonly text: string; readonly streaming: boolean; readonly at: number | null }
-  | { readonly kind: "error"; readonly key: string; readonly title: string; readonly detail: string; readonly retry?: string }
+  | { readonly kind: "error"; readonly key: string; readonly title: string; readonly detail: string; readonly failed: boolean; readonly retry?: string }
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
   | { readonly kind: "ask"; readonly key: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
@@ -292,7 +299,7 @@ export function buildItems(
     if (open && message.timestamp) open.endedAt = Math.max(open.endedAt ?? 0, message.timestamp, ...open.steps.map((step) => step.endedAt ?? 0))
     if (!streaming && message.stopReason === "aborted") items.push({ kind: "caption", key: `${key}:stopped`, text: "Stopped", side: "agent" })
     if (!streaming && message.stopReason === "error" && message.errorMessage)
-      items.push({ kind: "error", key: `${key}:error`, title: "The model returned an error", detail: message.errorMessage, retry: asked })
+      items.push({ kind: "error", key: `${key}:error`, ...presentError("failed", null, message.errorMessage), retry: asked })
   }
 
   let users = 0
@@ -328,22 +335,22 @@ export function buildItems(
   const current = turn as Work | undefined
   if (running && current) current.active = true
   if (running && !current && items.at(-1)?.kind !== "text") items.splice(turnAt, 0, { kind: "typing", key: "typing" })
-  pending.forEach(({ text, status }, index) => items.push({ kind: "user", key: `user:${users + index}`, text, images: [], at: null, queued: status === "queued" }))
+  // t3code: queued sends live in the queue above the composer, not in the timeline; only optimistic sends show here.
+  pending.filter((item) => item.status !== "queued").forEach(({ text }, index) => items.push({ kind: "user", key: `user:${users + index}`, text, images: [], at: null }))
   const held = running || pending.some((item) => item.status === "queued")
   if (pending.length > 0 && !online) items.push({ kind: "caption", key: "caption:offline", text: "Sends when you’re back online", side: "me" })
   if (pending.length > 0 && !held && online) items.push({ kind: "typing", key: "typing" })
   if (!running && pending.length === 0 && live?.runFailure?.reason === "aborted" && items.at(-1)?.kind !== "caption" && items.some((item) => item.kind === "user"))
     items.push({ kind: "caption", key: "caption:stopped", text: "Stopped", side: "agent" })
   if (live?.generation?.retry)
-    items.push({ kind: "error", key: "retry", title: "Retrying", detail: live.generation.retry.error })
+    items.push({ kind: "error", key: "retry", ...presentError("running", null, live.generation.retry.error, { attempt: live.generation.attempt, maxAttempts: null, retryDelayMs: Math.max(0, live.generation.retry.at - Date.now()) }) })
   const failure = live?.runFailure
   const told = items.at(-1)?.kind === "error" && (items.at(-1) as { detail: string }).detail === (failure?.detail ?? failure?.reason)
   if (!running && failure && failure.reason !== "aborted" && !told)
     items.push({
       kind: "error",
       key: "failure",
-      title: "The run stopped",
-      detail: live.runFailure.detail ?? live.runFailure.reason,
+      ...presentError("failed", "The run stopped", live.runFailure.detail ?? live.runFailure.reason),
       retry: asked,
     })
   const last = items.findLastIndex((item) => item.kind === "error" && item.retry !== undefined)

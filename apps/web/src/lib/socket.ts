@@ -141,7 +141,7 @@ export class Socket {
     if (!document.hidden) this.heartbeat = setInterval(() => !document.hidden && void this.alive(), HEARTBEAT_MS)
   }
 
-  private reconnectNow() {
+  reconnectNow() {
     if (this.state !== "closed") return
     clearTimeout(this.retry)
     this.attempt = 0

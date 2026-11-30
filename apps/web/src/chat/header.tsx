@@ -9,13 +9,11 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { glyphOf } from "../lib/glyph"
 import { Skeleton, scrollBehavior } from "@tock/motion"
 import { app } from "../state/app"
-import { visibleTimeout } from "../lib/socket"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { IconButton } from "@tock/ui/button"
 import { Input } from "@tock/ui/field"
-import { Banner } from "@tock/ui/alert"
 import { threadMenu } from "../shell/thread-menu"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
@@ -99,7 +97,6 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
           </IconButton>
         </div>
       </header>
-      <OfflineBanner />
     </>
   )
 }
@@ -180,44 +177,3 @@ function Finder(props: { onClose: () => void }) {
   )
 }
 
-/** Slides under the header when the socket drops, then turns green with "Back online" for a moment (px4 setOffline). It says offline only when the browser is; a dropped socket on a live network is reconnecting. */
-function OfflineBanner() {
-  const [shown, setShown] = createSignal<"off" | "on" | "ok">("off")
-  const [online, setOnline] = createSignal(navigator.onLine)
-  const network = () => setOnline(navigator.onLine)
-  addEventListener("online", network)
-  addEventListener("offline", network)
-  let seen = untrack(() => app.connection) === "open"
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let grace: (() => void) | undefined
-  /** Offline shows at once. A dropped socket on a live network shows only after reconnect-grace of visible time, so a quick silent reconnect (often after the tab comes back) never flashes the banner. */
-  const dropped = () => {
-    clearTimeout(timer)
-    grace?.()
-    if (!navigator.onLine) return setShown("on")
-    grace = visibleTimeout(behavior.reconnectGraceMs, () => untrack(() => app.connection) !== "open" && setShown("on"))
-  }
-  addEventListener("offline", dropped)
-  onCleanup(() => (clearTimeout(timer), grace?.(), removeEventListener("offline", dropped), removeEventListener("online", network), removeEventListener("offline", network)))
-  createEffect(
-    () => app.connection,
-    (connection) => {
-      if (connection === "open") {
-        grace?.()
-        if (untrack(shown) === "on") {
-          clearTimeout(timer)
-          setShown("ok")
-          timer = setTimeout(() => setShown("off"), behavior.backOnlineMs)
-        }
-        seen = true
-        return
-      }
-      if ((seen || !navigator.onLine) && connection !== "unauthorized") dropped()
-    },
-  )
-  return (
-    <Banner state={shown()} icon={shown() === "ok" ? "check" : online() ? "arrow-clockwise" : "wifi-slash"}>
-      <TextMorph value={shown() === "ok" ? "Back online" : online() ? "Reconnecting…" : "You’re offline. Messages and files wait, and send when you’re back."} mode="calm" />
-    </Banner>
-  )
-}
