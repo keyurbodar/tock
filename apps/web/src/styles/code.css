@@ -8,7 +8,7 @@
 
   .tds-code-body[data-edge-fade], .tds-input pre[data-edge-fade] {
     margin: 0; max-width: 100%; max-height: var(--tds-size-code-max); overflow: auto; overscroll-behavior-x: contain;
-    font-family: var(--tds-font-mono); font-size: var(--tds-type-code-size); line-height: var(--tds-type-code-lh); color: var(--tds-code-fg); tab-size: 2;
+    font-family: var(--tds-font-mono); font-size: var(--font-size-code, var(--text-xs)); line-height: var(--leading-snug); color: var(--tds-code-fg); tab-size: 2;
   }
   .tds-code:is([data-language="text"], [data-language="txt"], [data-language="plain"], [data-language="plaintext"]) .tds-code-body * { color: inherit !important }
 

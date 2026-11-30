@@ -29,7 +29,8 @@
   "apps/web/src/components/chat/markdownStreamBlocks.ts",
   "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
   "apps/web/src/components/chat/markdownFragments.ts",
-  "apps/web/src/components/chat/markdownHast.logic.ts"
+  "apps/web/src/components/chat/markdownHast.logic.ts",
+  "packages/shared/src/assistantInsights.ts"
  ],
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",

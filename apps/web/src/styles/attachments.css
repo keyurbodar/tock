@@ -17,9 +17,9 @@
   }
   .tds-doc-text {
     display: flex; flex-direction: column; min-width: 0; gap: var(--tds-space-1);
-    & b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tds-type-body-size); line-height: var(--tds-type-body-lh); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx) }
+    & b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); line-height: var(--text-sm--line-height); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx) }
   }
-  .tds-doc-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tds-type-caption-size); line-height: var(--tds-type-caption-lh); color: var(--tds-text-muted); transition: color var(--tds-dur-hover) var(--tds-ease-out) }
+  .tds-doc-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); line-height: var(--text-xs--line-height); color: var(--tds-text-muted); transition: color var(--tds-dur-hover) var(--tds-ease-out) }
 
   .tds-media-tile { box-shadow: none; transition: translate var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-swap) var(--tds-ease-out), scale var(--tds-dur-swap) var(--tds-ease-out), filter var(--tds-dur-swap) var(--tds-ease-out) }
   .tds-media-tile img, .tds-media-tile video { transition: filter var(--tds-dur-hover) var(--tds-ease-out) }
@@ -30,9 +30,9 @@
 
   .tds-fault {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--tds-space-6); padding: var(--tds-space-32);
-    text-align: center; color: var(--tds-text-muted); font-size: var(--tds-type-secondary-size); line-height: var(--tds-type-secondary-lh);
+    text-align: center; color: var(--tds-text-muted); font-size: var(--text-sm); line-height: var(--text-sm--line-height);
     & > .tds-icon { color: var(--tds-status-failed) }
-    & b { font-size: var(--tds-type-body-size); font-weight: var(--tds-weight-semibold); color: var(--tds-text-tx) }
+    & b { font-size: var(--text-sm); font-weight: var(--tds-weight-semibold); color: var(--tds-text-tx) }
   }
   .tds-fault[data-surface="transcript"] { flex: 1; min-height: 0 }
   .tds-fault[data-surface="sidebar"] { flex: none; width: var(--tds-size-sidebar); background: var(--tds-surface-side) }
@@ -54,9 +54,9 @@
   .tds-attach[data-kind="image"] .tds-attach-open { padding: 0; & img { width: 100%; height: 100%; object-fit: cover } }
   .tds-attach-name {
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; flex: none; max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
-    font-size: var(--tds-type-secondary-size); line-height: var(--tds-type-secondary-lh); font-weight: var(--tds-weight-regular); color: var(--tds-text-tx);
+    font-size: var(--text-xs); line-height: var(--text-xs--line-height); font-weight: var(--tds-weight-regular); color: var(--tds-text-tx);
   }
-  .tds-attach-line { flex: none; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tds-type-label-size); line-height: var(--tds-type-label-lh); color: var(--tds-text-muted) }
+  .tds-attach-line { flex: none; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-3xs); line-height: var(--text-3xs--line-height); color: var(--tds-text-muted) }
   .tds-attach[data-status="failed"] .tds-attach-line { color: var(--tds-status-failed) }
   .tds-attach[data-kind="doc"] .tds-attach-retry-pill { position: absolute; top: auto; right: var(--tds-space-8); bottom: var(--tds-space-8); z-index: 1; margin: 0 }
   .tds-attach[data-kind="image"] .tds-attach-retry-pill { position: absolute; inset: 0; z-index: 1; margin: auto; width: max-content; height: var(--tds-size-token) }
@@ -72,7 +72,7 @@
 
   .tds-media-broken {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--tds-space-4); width: 100%; height: 100%; min-height: var(--tds-size-attach-square);
-    padding: var(--tds-space-8); background: var(--tds-surface-card); color: var(--tds-text-muted); font-size: var(--tds-type-label-size); line-height: var(--tds-type-label-lh); text-align: center;
+    padding: var(--tds-space-8); background: var(--tds-surface-card); color: var(--tds-text-muted); font-size: var(--text-xs); line-height: var(--text-xs--line-height); text-align: center;
   }
   .tds-media[data-layout="single"] .tds-media-tile[data-broken] { width: var(--tds-size-img3); height: var(--tds-size-img3) }
 

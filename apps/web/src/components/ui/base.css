@@ -9,15 +9,6 @@
 @layer components {
 }
 
-/* from stream.css */
-@layer components {
-  .tds-block[data-wait], .tds-ref[data-wait] { display: none }
-  /* A streaming bubble's body: the box (fit) takes a height that glides to each new line and clips what is past it; the flow is measured. */
-  .tds-fit { overflow: clip }
-  .tds-flow { display: flow-root }
-  .tds-atom { display: contents }
-}
-
 /* from skills-type.css */
 @layer components {
   .tds-dialog-text, .tds-note-text span { text-wrap: pretty }

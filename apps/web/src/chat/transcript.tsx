@@ -1,10 +1,9 @@
 import { createFold } from "./fold"
-import { behavior } from "@tock/tokens/cds"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import { afterLayout, scrollBehavior, Skeleton } from "~/lib/motion"
-import { tokens } from "@tock/tokens"
+import { Skeleton } from "~/lib/motion"
 import { buildItems, type Item } from "./items"
-import { Markdown } from "./markdown"
+import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
+import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItems } from "@tock/client/timeline/session-logic"
 import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, liveAnswerPreview, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
@@ -25,6 +24,18 @@ import { QuoteChip, ReplyActions } from "./reply"
 import { app, isWorking, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
+/** How close to the end counts as at the end, and how a long chat mounts: its newest items first, more as you near the top. */
+const COLUMN_BOTTOM_PX = 112
+const TRANSCRIPT_WINDOW = 16
+const TRANSCRIPT_STEP = 20
+const TRANSCRIPT_EDGE_PX = 1600
+/** While a reply grows and you follow, each frame closes this share of the gap to the end; a jump bigger than FOLLOW_SNAP_PX lands at once. */
+const FOLLOW_SHARE = 0.24
+const FOLLOW_SNAP_PX = 1200
+
+/** t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx USER_MESSAGE_MARKDOWN. */
+const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true }
+
 function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has: (ref: string) => boolean }) {
   const mine = () => props.item.kind === "user"
   const parts = createMemo(() => splitFiles(props.item.text))
@@ -41,11 +52,7 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
       <Show when={parts().text}>
         <UserBubble ref={(el: HTMLDivElement) => fold.attach(el)} data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined}>
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
-            {(body) => (
-              <div class="tds-prose">
-                <Markdown text={body()} nested />
-              </div>
-            )}
+            {(body) => <ChatMarkdown text={body()} class="text-message-foreground user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
           {fold.more()}
         </UserBubble>
@@ -76,7 +83,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     setAway(false)
     const height = scroller.scrollHeight
     const top = smooth ? scroller.scrollTop : Math.max(0, height - scroller.clientHeight)
-    scroller.scrollTo({ top: height, behavior: smooth ? scrollBehavior() : "instant" })
+    scroller.scrollTo({ top: height, behavior: "instant" })
     baseline = { top, height }
   }
   /** The scrollTop the follow glide last wrote: its own scroll events skip the reader-intent checks and their layout reads. */
@@ -87,18 +94,18 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       return
     }
     ours = -1
-    if (scroller.scrollTop < tokens.limit["transcript-edge"] && untrack(depth) < untrack(items).length) {
+    if (scroller.scrollTop < TRANSCRIPT_EDGE_PX && untrack(depth) < untrack(items).length) {
       const pinnedTop = scroller.scrollTop < 1
       const fromEnd = pinnedTop ? scroller.scrollHeight : 0
-      setDepth((now) => now + tokens.limit["transcript-step"])
+      setDepth((now) => now + TRANSCRIPT_STEP)
       if (pinnedTop) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight - fromEnd))
     }
     const next = { top: scroller.scrollTop, height: scroller.scrollHeight }
     const upward = next.height >= baseline.height && next.top < baseline.top - 1
     baseline = next
     if (upward) takeOver()
-    if (!held && distance() <= behavior.columnBottomPx) following = true
-    setAway(!following && distance() > behavior.columnBottomPx)
+    if (!held && distance() <= COLUMN_BOTTOM_PX) following = true
+    setAway(!following && distance() > COLUMN_BOTTOM_PX)
   }
   /**
    * The one scroll owner while a reply grows (t3code's follow, ClaudeDevs "Now"): each frame glides scrollTop a share of
@@ -112,8 +119,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!following) return
     const gap = distance()
     if (gap <= 1) return
-    if (gap > tokens.motion.stream["follow-snap"]) return toEnd()
-    ours = scroller.scrollTop + Math.max(1, Math.round(gap * tokens.motion.stream.follow))
+    if (gap > FOLLOW_SNAP_PX) return toEnd()
+    ours = scroller.scrollTop + Math.max(1, Math.round(gap * FOLLOW_SHARE))
     scroller.scrollTop = ours
     baseline = { top: ours, height: baseline.height }
     glide = requestAnimationFrame(step)
@@ -147,7 +154,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!held) return
     held = false
     const selected = document.getSelection()
-    if (distance() <= behavior.columnBottomPx && (!selected || selected.isCollapsed || !scroller.contains(selected.anchorNode))) following = true
+    if (distance() <= COLUMN_BOTTOM_PX && (!selected || selected.isCollapsed || !scroller.contains(selected.anchorNode))) following = true
   }
   const onSelect = () => {
     const selected = document.getSelection()
@@ -169,7 +176,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    */
   const grow = new ResizeObserver(() => {
     if (following) follow()
-    else setAway(distance() > behavior.columnBottomPx)
+    else setAway(distance() > COLUMN_BOTTOM_PX)
   })
   /** Show more and Show less hold the reader's place: the bubble they opened stays put instead of the chat chasing its end, unless a reply is streaming there. */
   const hold = () => {
@@ -244,7 +251,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
     onToggleWorkGroup: (groupId) => setExpandedWorkGroupIds((set) => toggled(set, groupId)),
     onToggleTurnFold: (runId) => setExpandedRunIds((set) => toggled(set, runId)),
-    Markdown: (markdown) => (markdown.inline ? <span>{markdown.text}</span> : <div class={markdown.class}><Markdown text={markdown.text} streaming={markdown.streaming} nested /></div>),
+    Markdown: (markdown) => <ChatMarkdown text={markdown.text} inline={markdown.inline} isStreaming={markdown.streaming} streamingId={markdown.streamingId} lineBreaks={markdown.lineBreaks} class={markdown.class} extensions={markdown.extensions} />,
     renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item)}</Show>,
   }
   const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.parting) : []))
@@ -312,7 +319,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       ...tail.map((item) => ({ key: item.key, item })),
     ]
   })
-  const [depth, setDepth] = createSignal<number>(tokens.limit["transcript-window"])
+  const [depth, setDepth] = createSignal<number>(TRANSCRIPT_WINDOW)
   /** Long chats mount their newest items first and the rest as you scroll up (overflow-anchor keeps your place), so opening a 500-message chat costs what opening a short one does. */
   const shown = createMemo(() => {
     const all = merged()
@@ -320,7 +327,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   })
   createEffect(
     () => props.sessionId,
-    () => void setDepth(tokens.limit["transcript-window"]),
+    () => void setDepth(TRANSCRIPT_WINDOW),
   )
   /** The rest of a long chat mounts above the fold in idle slices right after it opens, so scrolling back later never waits on a mount. */
   let idle = 0
@@ -328,7 +335,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     cancelIdle(idle)
     if (untrack(depth) >= untrack(items).length) return
     idle = whenIdle(() => {
-      setDepth((now) => now + tokens.limit["transcript-step"])
+      setDepth((now) => now + TRANSCRIPT_STEP)
       fill()
     })
   }
@@ -361,16 +368,24 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => (props.state?.phase !== "loading" && items().length > 0 ? props.sessionId : undefined),
     (painted) => {
       setReady(false)
-      if (painted) return afterLayout(scroller, () => requestAnimationFrame(() => setReady(true)))
+      if (!painted) return
+      const once = new ResizeObserver(() => (once.disconnect(), requestAnimationFrame(() => setReady(true))))
+      once.observe(scroller)
+      return () => once.disconnect()
     },
   )
   const view = (item: () => Item) => (
     <Switch>
       <Match when={item().kind === "text"}>
         <Message sessionId={props.sessionId} side="agent" target={(item() as Extract<Item, { kind: "text" }>).ref} at={(item() as Extract<Item, { kind: "text" }>).at} text={(item() as Extract<Item, { kind: "text" }>).text}>
-          <div class="tds-prose">
-            <Markdown text={(item() as Extract<Item, { kind: "text" }>).text} streaming={(item() as Extract<Item, { kind: "text" }>).streaming} address={(item() as Extract<Item, { kind: "text" }>).ref} />
-          </div>
+          <ChatMarkdown
+            text={(item() as Extract<Item, { kind: "text" }>).text}
+            isStreaming={(item() as Extract<Item, { kind: "text" }>).streaming}
+            streamingId={(item() as Extract<Item, { kind: "text" }>).key}
+            lineBreaks={shouldPreserveAssistantLineBreaks((item() as Extract<Item, { kind: "text" }>).text)}
+            headingLevelOffset={MESSAGE_HEADING_LEVEL}
+            address={(item() as Extract<Item, { kind: "text" }>).ref}
+          />
         </Message>
       </Match>
       <Match when={item().kind === "user" || item().kind === "routine"}>

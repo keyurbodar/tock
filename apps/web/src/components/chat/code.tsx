@@ -16,7 +16,7 @@ export function CodeFrame(props: { title: JSX.Element; titleHint?: string; actio
           {props.actions}
         </span>
       </figcaption>
-      <pre tabindex="0" data-edge-fade="both" class={"tds-code-body max-h-96 overflow-auto px-3 pb-3 font-mono text-xs leading-xs text-foreground [tab-size:2] " + (props.wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre")}>
+      <pre tabindex="0" data-edge-fade="both" class={"tds-code-body max-h-96 overflow-auto px-3 pb-3 font-mono text-(length:--font-size-code,var(--text-xs)) leading-snug text-foreground [tab-size:2] " + (props.wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre")}>
         <code>{props.children}</code>
       </pre>
     </figure>
