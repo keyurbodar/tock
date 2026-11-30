@@ -4,7 +4,6 @@ src/handoff.ts
 src/markdownImages.ts
 src/mediaReference.ts
 src/mediaSource.ts
-src/shared/assistantCitations.ts
 src/shared/claudeCompaction.ts
 src/shared/codexArtifactTemplates.ts
 src/shared/codexFileCitations.ts
