@@ -5,28 +5,21 @@
  * validateVisual runs on the server before a visual is stored; its problems go back to the model to fix.
  */
 
-export const VISUAL_COMPONENTS = ["app-tabs", "app-select", "app-slider", "app-toggle", "app-input", "app-button", "app-stat", "app-table", "app-legend"] as const
+export const VISUAL_COMPONENTS = ["app-stat", "app-table", "app-legend"] as const
 
 export const VISUAL_VARS = ["--text", "--muted", "--faint", "--border", "--grid", "--accent", "--positive", "--negative", "--warning", "--surface", "--font", "--mono"] as const
 
 export const VISUAL_LIMIT = 120_000
 
 const REQUIRED: Record<string, readonly string[]> = {
-  "app-tabs": ["name", "options"],
-  "app-select": ["name", "options"],
-  "app-slider": ["name", "min", "max"],
-  "app-toggle": ["name", "label"],
-  "app-input": ["name"],
-  "app-button": ["name", "label"],
   "app-stat": ["label", "value"],
   "app-table": ["columns", "rows"],
   "app-legend": ["items"],
 }
-const JSON_ATTRS = ["options", "columns", "rows", "items"]
+const JSON_ATTRS = ["columns", "rows", "items"]
 
 /** Each rule: what it catches, and the sentence the model reads to fix it. */
 const RULES: readonly [RegExp, string][] = [
-  [/<(?:button|input|select|textarea|table)\b/i, "Raw button, input, select, textarea and table tags are not allowed: use app-button, app-input, app-select, app-slider, app-toggle and app-table."],
   [/(?:^|[}\s,])(?:html|body)\s*[^{]*\{[^}]*\b(?:margin|padding|background)\b/i, "Never style html or body: the host sets the page, its spacing and its background."],
   [/<(?:html|head|body)\b|<!doctype/i, "Write a body fragment only: no html, head or body tags."],
 ]
@@ -70,17 +63,15 @@ export function visualPrompt(): string {
     "",
     "To refine a visual you already drew, call show_visual again with the same id (pass an id the first time, a short slug like \"latency\"): the new version replaces the old one in place and keeps the reader's control values. A new id, or none, draws a new visual.",
     "",
-    "Draw with SVG or canvas; there is no chart library, so compute every path yourself. For controls and data use only these components, never raw button, input, select, textarea or table tags. Always write the closing tag, and write JSON attributes in single quotes:",
-    "- app-tabs (switch a few views): name, options, value. Before any chart it sits at the right of the title.",
-    "- app-select (one of many): name, label, options, value.",
-    "- app-slider (a number): name, label, min, max, step, value, format=number|percent|currency|compact.",
-    "- app-toggle (on/off): name, label, checked.",
-    "- app-input (a number or a search term): name, label, type=number|text, value, placeholder.",
-    "- app-button (an action): name, label, variant=primary|secondary. Fires a change with its name.",
-    "- app-stat (a headline figure): label, value, delta, note.",
-    "- app-table (tabular data): columns (strings or {key,label,align}), rows (arrays or objects).",
-    "- app-legend (a series key): items [{label, color}] with color a chart slot 1 to 8. Put it directly above its chart.",
-    "options is a JSON array of strings or {value,label}; a value must match an option. Controls that belong together go in one div, which lays them out as a wrapping row.",
+    "Draw with SVG or canvas (or a library from a CDN when it does real work). Controls are the app's ui-sdk web components (@ui-sdk/web, already loaded in the frame), never hand-built widgets; they handle keyboard, focus and popups and wear the app's look through --ui-* tokens you may restyle. Give a control a name and its value lands in visual.state under that name (visual.on('change') fires, visual.get(name) reads it). Compose them exactly like this:",
+    "- Select: <ui-select name=\"metric\" default-value=\"p95\"><ui-select-label>Metric</ui-select-label><ui-select-trigger><button><ui-select-value></ui-select-value></button></ui-select-trigger><ui-select-content><ui-select-item value=\"p50\" label=\"Median\">Median</ui-select-item><ui-select-item value=\"p95\" label=\"95th\">95th</ui-select-item></ui-select-content></ui-select>",
+    "- Segmented control (a few views; first in the body it sits at the right of the title): <ui-segmented-control name=\"view\" default-value=\"flow\"><ui-segmented-control-indicator></ui-segmented-control-indicator><ui-segmented-control-item value=\"flow\">Flow</ui-segmented-control-item><ui-segmented-control-item value=\"tree\">Tree</ui-segmented-control-item></ui-segmented-control>",
+    "- Slider: <ui-slider name=\"points\" min=\"12\" max=\"96\" default-value=\"48\"><ui-slider-value></ui-slider-value><ui-slider-control><ui-slider-track><ui-slider-indicator></ui-slider-indicator><ui-slider-thumb aria-label=\"Points\"></ui-slider-thumb></ui-slider-track></ui-slider-control></ui-slider>",
+    "- Switch: <label><ui-switch name=\"smooth\" default-checked><ui-switch-thumb></ui-switch-thumb></ui-switch> Smooth</label>",
+    "- Number input: <ui-number-input name=\"line\" default-value=\"125\"><ui-number-input-group><ui-number-input-control><input aria-label=\"Line at\"></ui-number-input-control></ui-number-input-group></ui-number-input>; text: <ui-input name=\"q\"><input placeholder=\"Search\"></ui-input>",
+    "- Button: <ui-button><button id=\"reseed\">Reseed</button></ui-button> (listen for click on the button). Also available: ui-tabs, ui-checkbox, ui-radio, ui-toggle, ui-combobox, ui-date-picker, ui-calendar, ui-dialog, ui-popover, ui-tooltip, ui-menu, ui-tree, ui-timeline, ui-rating, ui-progress, ui-meter, composed the same way (root, parts, your own native button or input inside a part).",
+    "Display pieces the app draws: app-stat (label, value, delta, note), app-table (columns: strings or {key,label,align}; rows: arrays or objects) and app-legend (items [{label, color}] with color a chart slot 1 to 8, directly above its chart). Write their JSON attributes in single quotes and close every tag. Controls that belong together go in one div, which lays them out as a wrapping row.",
+    "To let the owner answer by picking instead of typing, put the controls in a form and call visual.send(text) with what they chose in plain words when they submit; nothing about the choices is fixed in advance.",
     "",
     "Colour is yours to choose: pick a palette that suits the subject (hex, rgb, hsl, oklch, gradients and shadows are all fine), and keep it readable on a dark page. When nothing calls for a palette of its own, the app's neutral theme is ready as variables: var(--text) var(--muted) var(--faint) var(--border) var(--grid) var(--accent) var(--positive) var(--negative) var(--warning) var(--surface), and var(--chart-1) to var(--chart-8) for series. Lines read best at 1.5 to 2px; areas and tiles at a low fill-opacity, which the host lifts under the pointer. Grids are hairlines. Text uses var(--font), numbers and axes var(--mono) at 11px; body text is 12 to 13px. Never give the page itself a background, card, border, margin or padding: the host spaces every block evenly.",
     "",

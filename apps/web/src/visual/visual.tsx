@@ -79,18 +79,31 @@ const previewOf = (html: string) => {
   return out
 }
 
+/** ui-sdk's --ui-* tokens from the frame's theme, so its controls wear Tock's look unless the model restyles them. */
+const UI_THEME = ":root{--ui-background:var(--bg);--ui-foreground:var(--text);--ui-muted:var(--surface);--ui-muted-foreground:var(--muted);--ui-border:var(--border);--ui-input:var(--surface);--ui-primary:var(--text);--ui-primary-foreground:var(--bg);--ui-destructive:var(--negative);--ui-ring:var(--accent);--ui-ring-border:var(--border);--ui-overlay:var(--surface);--ui-font-sans:var(--font);--ui-font-mono:var(--mono)}"
+declare const __UI_SDK__: string
+/** Where the app serves @ui-sdk/web's browser build (see vite.config.ts); its loader defines each component the first time its tag appears. */
+export const UI_SDK = __UI_SDK__
 const documentOf = (title: string, html: string, host: Element, faces: string, expandable: boolean, saved?: Record<string, unknown>) =>
   "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"dark\"><style>" +
   faces +
-  "</style><style id=\"vx-theme\">" +
+  "</style><link rel=\"stylesheet\" href=\"" +
+  location.origin +
+  UI_SDK +
+  "web.css\"><style id=\"vx-theme\">" +
   themeOf(host) +
   "</style><style>" +
+  UI_THEME +
   VISUAL_CSS +
   "</style><script>(" +
   visualRuntime.toString() +
   ")(" +
   JSON.stringify(config(title, expandable, saved)).replace(/</g, "\\u003c") +
   ")</" +
+  "script><script type=\"module\" src=\"" +
+  location.origin +
+  UI_SDK +
+  "web.js\"></" +
   "script></head><body>" +
   html +
   "</body></html>"

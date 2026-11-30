@@ -1918,11 +1918,27 @@ const journeys: Record<string, () => void | Promise<void>> = {
     box = rectOf(0)
     js<number>("document.querySelectorAll('.tds-transcript:not([inert]) .tds-visual-frame')[0].scrollIntoView({ block: 'start' }); return 1")
     wait(600)
-    until(() => { const b = rectOf(0); for (const dx of [0.3, 0.45, 0.6]) ab("mouse", "move", String(Math.round(b.x + b.w * dx)), String(Math.round(b.y + b.h * 0.6))); return js<string>("return document.querySelectorAll('.tds-transcript:not([inert]) .tds-visual-frame')[0].dataset.hover ?? ''") }, (t) => t.startsWith("bucket"), "hovering the chart reads out a bucket", 15000)
+    until(() => {
+      // The chart's place in the frame depends on how the model laid out its controls, so sweep down the frame and stop on
+      // the first point that reads out (a later point under the composer would clear it again).
+      // Scroll it into view the way a person does: a programmatic scroll is pulled back to the end while the chat follows.
+      for (let i = 0; i < 20 && rectOf(0).y + rectOf(0).h * 0.5 < 120; i++) {
+        ab("mouse", "move", "850", "400")
+        ab("mouse", "wheel", "-240")
+        wait(120)
+      }
+      for (const dy of [0.35, 0.45, 0.55, 0.65]) for (const dx of [0.3, 0.6]) {
+        const b = rectOf(0)
+        ab("mouse", "move", String(Math.round(b.x + b.w * dx)), String(Math.round(b.y + b.h * dy)))
+        const hover = js<string>("return document.querySelectorAll('.tds-transcript:not([inert]) .tds-visual-frame')[0].dataset.hover ?? ''")
+        if (hover.startsWith("bucket")) return hover
+      }
+      return ""
+    }, (t) => t.startsWith("bucket"), "hovering the chart reads out a bucket", 15000)
     box = frame(3)
     wait(600)
     box = rectOf(3)
-    ab("mouse", "move", String(Math.round(box.x + box.w - 70)), String(Math.round(box.y + 14)))
+    ab("mouse", "move", String(Math.round(box.x + box.w - 110)), String(Math.round(box.y + 16)))
     ab("mouse", "down")
     ab("mouse", "up")
     until(() => js<string>("return document.querySelectorAll('.tds-transcript:not([inert]) .tds-visual-frame')[3].dataset.state ?? ''"), (t) => t.includes("Hierarchy"), "the tab switches the diagram in place")

@@ -11,19 +11,18 @@ describe("visual contract", () => {
     expect(validateVisual("Chart", html)).toEqual([]);
   });
   it("still guards the chat: raw controls, page styling and whole documents", () => {
-    const problems = validateVisual("Chart", "<!doctype html><html><body><button>Go</button><style>body { background: red }</style></body></html>");
-    expect(problems.some((p) => p.startsWith("Raw button"))).toBe(true);
+    const problems = validateVisual("Chart", "<!doctype html><html><body><ui-button><button>Go</button></ui-button><style>body { background: red }</style></body></html>");
     expect(problems.some((p) => p.startsWith("Never style html or body"))).toBe(true);
     expect(problems.some((p) => p.startsWith("Write a body fragment"))).toBe(true);
   });
   it("checks components: closing tags, required attributes and JSON in single quotes", () => {
-    expect(validateVisual("T", '<app-slider name="n" min="0"></app-slider>')).toContain("<app-slider> needs a max attribute.");
-    expect(validateVisual("T", "<app-tabs name=\"v\" options='[\"a\",'></app-tabs>")).toContain("<app-tabs> options is not valid JSON.");
+    expect(validateVisual("T", '<app-stat label="n"></app-stat>')).toContain("<app-stat> needs a value attribute.");
+    expect(validateVisual("T", "<app-table columns='[\"a\",' rows='[]'></app-table>")).toContain("<app-table> columns is not valid JSON.");
     expect(validateVisual("T", "<app-legend items='[]'>")).toContain("Close every <app-legend> with </app-legend>.");
     expect(validateVisual("", "<svg></svg>")[0]).toMatch(/title/);
   });
   it("teaches the whole contract in one section", () => {
     const prompt = visualPrompt();
-    for (const word of ["show_visual", "app-tabs", "app-legend", "var(--chart-1)", "visual.render", "data-series", "visual.dither", "cdn.jsdelivr.net"]) expect(prompt).toContain(word);
+    for (const word of ["show_visual", "ui-select", "ui-slider", "ui-switch", "visual.send", "app-legend", "var(--chart-1)", "visual.render", "data-series", "visual.dither", "cdn.jsdelivr.net"]) expect(prompt).toContain(word);
   });
 });

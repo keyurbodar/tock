@@ -1,7 +1,6 @@
 /**
  * The runtime inside a visual's sandboxed frame. The host owns everything around the drawing: the title row, even
- * spacing, the nine controls (app-tabs, app-select, app-slider, app-toggle, app-input, app-button, app-stat, app-table,
- * app-legend), hover (series dimming and one tooltip per label), tweened redraws and the bridge out. visualRuntime is
+ * spacing, the display pieces (app-stat, app-table, app-legend), state from the ui-sdk controls the model composes, hover (series dimming and one tooltip per label), tweened redraws and the bridge out. visualRuntime is
  * serialised into the frame, so it must stay self-contained: no imports, no closures over module scope.
  */
 
@@ -17,11 +16,10 @@ export interface VisualConfig {
 }
 
 /** The frame's base sheet. Only theme variables: the host sets them from Tock's tokens on :root. */
-export const VISUAL_CSS = "*,*::before,*::after{box-sizing:border-box}html{padding:0 var(--bleed);color-scheme:dark;background:transparent;-webkit-text-size-adjust:100%}body{margin:0;padding:2px 0 4px;background:transparent;color:var(--text);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}body>*+*{margin-top:16px}body>*{max-width:100%}body>:is(app-select,app-input){display:block}body>:is(app-toggle,app-button){display:flex;width:max-content}body>app-stat{display:flex}svg,canvas,img{display:block;max-width:100%}svg{overflow:visible;font-family:var(--font);touch-action:pan-y}svg text{font-family:var(--mono)}svg text:not([fill]){fill:var(--faint)}svg text:not([font-size]){font-size:11px}p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}h1,h2,h3,h4{margin:0;font-weight:500;font-size:13px;color:var(--text)}div:has(>app-select,>app-slider,>app-toggle,>app-input,>app-button,>app-stat,>app-tabs){display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px}div:has(>app-stat){gap:12px 32px}div>app-slider{flex:1 1 200px;min-width:160px}.vx-head{display:flex;align-items:center;gap:12px;min-height:28px}.vx-title{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-expand{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;opacity:0;transition:opacity var(--dur) var(--ease),background-color var(--dur) var(--ease)}body:hover .vx-expand,.vx-expand:focus-visible{opacity:1}.vx-expand:hover{background:var(--surface);color:var(--text)}button{font:inherit;color:inherit}:focus{outline:none}:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}.vx-label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px}app-tabs{position:relative;display:inline-flex;gap:2px;flex:none}.vx-head app-tabs{margin-left:auto}.vx-pill{position:absolute;top:0;left:0;height:100%;border-radius:6px;background:var(--surface);transition:transform var(--dur) var(--ease),width var(--dur) var(--ease)}.vx-tab{position:relative;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12.5px;cursor:pointer;transition:color var(--dur) var(--ease)}.vx-tab[aria-selected=true]{color:var(--text)}.vx-tab:hover{color:var(--text)}app-select{position:relative;display:inline-block}.vx-trigger{color:var(--text);display:inline-flex;align-items:center;gap:8px;height:28px;min-width:128px;padding:0 8px 0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease)}.vx-trigger span{flex:1;text-align:left}.vx-trigger svg,.vx-item svg{flex:none;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.vx-trigger svg{color:var(--faint)}.vx-trigger:hover,.vx-trigger[aria-expanded=true]{background:var(--surface-hi)}.vx-menu{position:absolute;z-index:5;left:0;top:calc(100% + 4px);min-width:100%;padding:4px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--border);transform-origin:top left}.vx-menu[data-up]{top:auto;bottom:calc(100% + 4px);transform-origin:bottom left}.vx-item{display:flex;align-items:center;gap:16px;width:100%;height:28px;padding:0 8px 0 10px;border:0;border-radius:5px;background:transparent;font-size:12.5px;text-align:left;white-space:nowrap;cursor:pointer}.vx-item span{flex:1}.vx-item[data-active]{background:var(--surface-hi)}.vx-item svg{visibility:hidden}.vx-item[aria-selected=true] svg{visibility:visible}app-slider{display:block;width:100%}.vx-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.vx-row .vx-label{margin-bottom:8px}.vx-num{color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}.vx-track{position:relative;height:14px}.vx-rail,.vx-fill{position:absolute;top:6px;left:0;height:2px;border-radius:1px}.vx-rail{right:0;background:var(--border)}.vx-fill{background:var(--text)}.vx-thumb{position:absolute;top:1px;width:12px;height:12px;border-radius:50%;background:var(--text);pointer-events:none;transition:transform var(--dur) var(--ease)}.vx-track:active .vx-thumb{transform:scale(1.15)}.vx-track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}app-toggle{display:inline-flex}.vx-switch{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0;border:0;background:transparent;font-size:12.5px;cursor:pointer}.vx-knob{position:relative;width:28px;height:16px;border-radius:8px;background:var(--border);transition:background-color var(--dur) var(--ease)}.vx-knob::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text);transition:transform var(--dur) var(--ease)}.vx-switch[aria-checked=true] .vx-knob{background:var(--text)}.vx-switch[aria-checked=true] .vx-knob::after{background:var(--bg)}.vx-switch[aria-checked=true] .vx-knob::after{transform:translateX(12px)}app-input{display:inline-block}.vx-field{height:28px;width:120px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);color:var(--text);font:12.5px var(--font);font-variant-numeric:tabular-nums}.vx-field::placeholder{color:var(--faint)}.vx-field:hover{background:var(--surface-hi)}app-button{display:inline-flex}.vx-button{height:28px;padding:0 10px;border:0;border-radius:6px;background:var(--surface);font-size:12.5px;cursor:pointer;transition:background-color var(--dur) var(--ease),transform var(--dur) var(--ease)}.vx-button:hover{background:var(--surface-hi)}.vx-button:active{transform:scale(.97)}.vx-button[data-variant=primary]{background:var(--text);color:var(--bg)}app-stat{display:inline-flex;flex-direction:column;gap:2px;min-width:72px}.vx-stat-label{color:var(--muted);font-size:12px}.vx-stat-value{color:var(--text);font-size:20px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vx-stat-delta{font-size:12px;font-variant-numeric:tabular-nums}.vx-stat-delta[data-tone=up]{color:var(--positive)}.vx-stat-delta[data-tone=down]{color:var(--negative)}.vx-stat-note{color:var(--faint);font-size:11.5px}app-table{display:block;overflow-x:auto}app-table table{width:100%;border-collapse:collapse;font-size:12.5px}app-table th{height:28px;padding:0 12px 0 0;color:var(--faint);font-weight:400;font-size:11.5px;text-align:left;border-bottom:1px solid var(--border)}app-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--grid);white-space:nowrap}app-table tr:last-child td{border-bottom:0}app-table [data-align=end]{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}app-table tbody tr{transition:background-color var(--dur) var(--ease)}app-table tbody tr:hover{background:var(--grid)}app-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}.vx-key{display:inline-flex;align-items:center;gap:6px;cursor:default}.vx-swatch{width:8px;height:8px;border-radius:2px}[data-series],[data-label]{transition:opacity var(--dur) var(--ease),fill-opacity var(--dur) var(--ease),stroke-width var(--dur) var(--ease)}.vx-off{opacity:.3;transition-delay:var(--dim-delay)}:is(rect,path[fill-opacity]).vx-off{opacity:.6}[data-hot]{fill-opacity:.9}circle[data-hot]{r:4px;stroke:var(--bg);stroke-width:2;fill-opacity:1}.vx-guide{stroke:var(--border);stroke-width:1;pointer-events:none}.vx-dot{stroke:var(--bg);stroke-width:2;pointer-events:none}@media (prefers-reduced-motion:reduce){*{transition:none!important}}"
+export const VISUAL_CSS = "*,*::before,*::after{box-sizing:border-box}html{padding:0 var(--bleed);color-scheme:dark;background:transparent;-webkit-text-size-adjust:100%}body{margin:0;padding:2px 0 4px;background:transparent;color:var(--text);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}body>*+*{margin-top:16px}body>*{max-width:100%}body>app-stat{display:flex}svg,canvas,img{display:block;max-width:100%}svg{overflow:visible;font-family:var(--font);touch-action:pan-y}svg text{font-family:var(--mono)}svg text:not([fill]){fill:var(--faint)}svg text:not([font-size]){font-size:11px}p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}h1,h2,h3,h4{margin:0;font-weight:500;font-size:13px;color:var(--text)}div:has(>app-stat){display:flex;flex-wrap:wrap;gap:12px 32px}div:has(>ui-select,>ui-slider,>ui-button,>ui-number-input,>ui-input,>ui-combobox,>label>ui-switch,>label>ui-checkbox){display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 20px}div>ui-slider{flex:1 1 160px;min-width:140px;max-width:280px}div>ui-select,div>ui-slider,div>ui-number-input{display:flex;flex-direction:column;gap:6px}ui-select-label,ui-slider-label,ui-slider-value{color:var(--muted);font-size:12px}.vx-head{display:flex;align-items:center;gap:12px;min-height:28px}.vx-title{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-expand{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;opacity:0;transition:opacity var(--dur) var(--ease),background-color var(--dur) var(--ease)}body:hover .vx-expand,.vx-expand:focus-visible{opacity:1}.vx-expand:hover{background:var(--surface);color:var(--text)}button{font:inherit;color:inherit}:focus{outline:none}:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}.vx-label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px}.vx-head app-stat{display:inline-flex;flex-direction:column;gap:2px;min-width:72px}.vx-stat-label{color:var(--muted);font-size:12px}.vx-stat-value{color:var(--text);font-size:20px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vx-stat-delta{font-size:12px;font-variant-numeric:tabular-nums}.vx-stat-delta[data-tone=up]{color:var(--positive)}.vx-stat-delta[data-tone=down]{color:var(--negative)}.vx-stat-note{color:var(--faint);font-size:11.5px}app-table{display:block;overflow-x:auto}app-table table{width:100%;border-collapse:collapse;font-size:12.5px}app-table th{height:28px;padding:0 12px 0 0;color:var(--faint);font-weight:400;font-size:11.5px;text-align:left;border-bottom:1px solid var(--border)}app-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--grid);white-space:nowrap}app-table tr:last-child td{border-bottom:0}app-table [data-align=end]{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}app-table tbody tr{transition:background-color var(--dur) var(--ease)}app-table tbody tr:hover{background:var(--grid)}app-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}.vx-key{display:inline-flex;align-items:center;gap:6px;cursor:default}.vx-swatch{width:8px;height:8px;border-radius:2px}[data-series],[data-label]{transition:opacity var(--dur) var(--ease),fill-opacity var(--dur) var(--ease),stroke-width var(--dur) var(--ease)}.vx-off{opacity:.3;transition-delay:var(--dim-delay)}:is(rect,path[fill-opacity]).vx-off{opacity:.6}[data-hot]{fill-opacity:.9}circle[data-hot]{r:4px;stroke:var(--bg);stroke-width:2;fill-opacity:1}.vx-guide{stroke:var(--border);stroke-width:1;pointer-events:none}.vx-dot{stroke:var(--bg);stroke-width:2;pointer-events:none}@media (prefers-reduced-motion:reduce){*{transition:none!important}}"
 
 export function visualRuntime(cfg: VisualConfig) {
   type Listener = (state: Record<string, unknown>, name: string) => void
-  type Opt = { value: string; label: string }
   const doc = document
   const state: Record<string, unknown> = {}
   const listeners: Listener[] = []
@@ -37,10 +35,6 @@ export function visualRuntime(cfg: VisualConfig) {
       return fallback
     }
   }
-  const optionsOf = (el: Element): Opt[] =>
-    (json(el.getAttribute("options"), []) as unknown[]).map((o) =>
-      typeof o === "object" && o !== null ? { value: String((o as Record<string, unknown>).value), label: String((o as Record<string, unknown>).label ?? (o as Record<string, unknown>).value) } : { value: String(o), label: String(o) },
-    )
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
     const el = doc.createElement(tag)
     if (cls) el.className = cls
@@ -49,8 +43,6 @@ export function visualRuntime(cfg: VisualConfig) {
   }
   const nameOf = (el: Element) => el.getAttribute("name") ?? ""
   const kept = (name: string): unknown => (cfg.saved && Object.prototype.hasOwnProperty.call(cfg.saved, name) ? cfg.saved[name] : undefined)
-  const chevron = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>'
-  const tick = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="m2.5 6.25 2.25 2.25L9.5 3.5"/></svg>'
 
   /** A control changed: store it, sync every other control with that name, and tell the visual. */
   const emit = (name: string, value: unknown, from?: Element) => {
@@ -65,228 +57,8 @@ export function visualRuntime(cfg: VisualConfig) {
       }
   }
 
-  const format = (value: number, kind: string | null, step: number) => {
-    const digits = step > 0 && step < 1 ? Math.min(4, String(step).split(".")[1]?.length ?? 0) : 0
-    if (kind === "percent") return (Math.abs(value) <= 1 ? value * 100 : value).toFixed(Math.max(0, digits - 2)) + "%"
-    if (kind === "currency") return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: Math.abs(value) >= 10000 ? "compact" : "standard", maximumFractionDigits: digits || 0 }).format(value)
-    if (kind === "compact") return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value)
-    // A year (or any whole four-digit value) reads 2025, never 2,025.
-    if (!digits && Number.isInteger(value) && Math.abs(value) >= 1000 && Math.abs(value) < 10000) return String(value)
-    return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })
-  }
-  const labelled = (el: Element, control: HTMLElement) => {
-    const label = el.getAttribute("label")
-    el.textContent = ""
-    if (label) el.append(make("span", "vx-label", label))
-    el.append(control)
-  }
 
   const builders: Record<string, (el: HTMLElement) => void> = {
-    "app-tabs"(el) {
-      const name = nameOf(el)
-      const options = optionsOf(el)
-      let value = String(kept(name) ?? el.getAttribute("value") ?? options[0]?.value ?? "")
-      state[name] = value
-      el.textContent = ""
-      el.setAttribute("role", "tablist")
-      const pill = make("i", "vx-pill")
-      el.append(pill)
-      const buttons = options.map((option) => {
-        const button = make("button", "vx-tab", option.label)
-        button.type = "button"
-        button.setAttribute("role", "tab")
-        button.dataset.value = option.value
-        button.onclick = () => choose(option.value)
-        button.onkeydown = (event) => {
-          const at = options.findIndex((o) => o.value === value)
-          const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
-          if (!step) return
-          event.preventDefault()
-          const next = options[(at + step + options.length) % options.length]!
-          choose(next.value)
-          buttons.find((b) => b.dataset.value === next.value)?.focus()
-        }
-        el.append(button)
-        return button
-      })
-      const place = () => {
-        const on = buttons.find((b) => b.dataset.value === value)
-        for (const b of buttons) b.setAttribute("aria-selected", String(b === on))
-        pill.style.width = (on?.offsetWidth ?? 0) + "px"
-        pill.style.transform = "translateX(" + (on?.offsetLeft ?? 0) + "px)"
-      }
-      const choose = (next: string) => {
-        if (next === value) return
-        value = next
-        place()
-        emit(name, value, el)
-      }
-      reflectors.set(el, (next) => ((value = String(next)), place()))
-      pill.style.transition = "none"
-      requestAnimationFrame(() => (place(), requestAnimationFrame(() => (pill.style.transition = ""))))
-      // The app's fonts arrive as data URLs a moment after the first layout, and a resize reflows the row: re-measure.
-      void doc.fonts?.ready.then(place)
-      new ResizeObserver(place).observe(el)
-    },
-    "app-select"(el) {
-      const name = nameOf(el)
-      const options = optionsOf(el)
-      let value = String(kept(name) ?? el.getAttribute("value") ?? options[0]?.value ?? "")
-      state[name] = value
-      const trigger = make("button", "vx-trigger")
-      trigger.type = "button"
-      trigger.setAttribute("aria-haspopup", "listbox")
-      trigger.setAttribute("aria-expanded", "false")
-      const text = make("span")
-      trigger.append(text)
-      trigger.insertAdjacentHTML("beforeend", chevron)
-      const wrap = make("div")
-      wrap.style.position = "relative"
-      wrap.style.display = "inline-block"
-      wrap.append(trigger)
-      labelled(el, wrap)
-      let menu: HTMLElement | undefined
-      let active = 0
-      const show = () => (text.textContent = options.find((o) => o.value === value)?.label ?? value)
-      const close = () => {
-        if (!menu) return
-        menu.remove()
-        menu = undefined
-        trigger.setAttribute("aria-expanded", "false")
-        doc.body.style.paddingBottom = ""
-        removeEventListener("pointerdown", outside, true)
-      }
-      const outside = (event: Event) => !wrap.contains(event.target as Node) && close()
-      const mark = () => menu?.querySelectorAll<HTMLElement>(".vx-item").forEach((item, i) => item.toggleAttribute("data-active", i === active))
-      const pick = (option: Opt) => {
-        close()
-        trigger.focus()
-        if (option.value === value) return
-        value = option.value
-        show()
-        emit(name, value, el)
-      }
-      const open = () => {
-        if (menu) return close()
-        menu = make("div", "vx-menu")
-        menu.setAttribute("role", "listbox")
-        active = Math.max(0, options.findIndex((o) => o.value === value))
-        options.forEach((option, i) => {
-          const item = make("button", "vx-item")
-          item.type = "button"
-          item.setAttribute("role", "option")
-          item.setAttribute("aria-selected", String(option.value === value))
-          item.append(make("span", undefined, option.label))
-          item.insertAdjacentHTML("beforeend", tick)
-          item.onpointerenter = () => ((active = i), mark())
-          item.onclick = () => pick(option)
-          menu!.append(item)
-        })
-        wrap.append(menu)
-        trigger.setAttribute("aria-expanded", "true")
-        mark()
-        const box = menu.getBoundingClientRect()
-        const room = doc.documentElement.clientHeight - box.bottom - 8
-        if (room < 0 && wrap.getBoundingClientRect().top - box.height - 8 > 0) menu.setAttribute("data-up", "")
-        else if (room < 0) doc.body.style.paddingBottom = -room + 8 + "px"
-        menu.animate([{ opacity: 0, transform: "scale(.97)" }, { opacity: 1, transform: "none" }], { duration: cfg.fade, easing: "ease-out" }) // lint-tokens-ignore: the frame has no motion library
-        addEventListener("pointerdown", outside, true)
-      }
-      trigger.onclick = open
-      trigger.onkeydown = (event) => {
-        if (!menu && (event.key === "ArrowDown" || event.key === "ArrowUp")) return event.preventDefault(), open()
-        if (!menu) return
-        if (event.key === "Escape") return event.preventDefault(), event.stopPropagation(), close()
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault()
-          active = (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length
-          mark()
-        }
-        if (event.key === "Enter" || event.key === " ") event.preventDefault(), pick(options[active]!)
-      }
-      reflectors.set(el, (next) => ((value = String(next)), show()))
-      show()
-    },
-    "app-slider"(el) {
-      const name = nameOf(el)
-      const min = Number(el.getAttribute("min") ?? 0)
-      const max = Number(el.getAttribute("max") ?? 100)
-      const step = Number(el.getAttribute("step") ?? ((max - min) / 100 >= 1 ? 1 : (max - min) / 100))
-      const kind = el.getAttribute("format")
-      let value = Number(kept(name) ?? el.getAttribute("value") ?? min)
-      state[name] = value
-      el.textContent = ""
-      const row = make("div", "vx-row")
-      row.append(make("span", "vx-label", el.getAttribute("label") ?? ""))
-      const readout = make("span", "vx-num")
-      row.append(readout)
-      const track = make("div", "vx-track")
-      const fill = make("i", "vx-fill")
-      const thumb = make("i", "vx-thumb")
-      const input = make("input")
-      input.type = "range"
-      input.min = String(min)
-      input.max = String(max)
-      input.step = String(step)
-      input.value = String(value)
-      input.setAttribute("aria-label", el.getAttribute("label") ?? name)
-      track.append(make("i", "vx-rail"), fill, thumb, input)
-      el.append(row, track)
-      const show = () => {
-        const at = max === min ? 0 : ((value - min) / (max - min)) * 100
-        // The thumb travels inside the track (its centre from 6px to width - 6px), so at either end it is whole, never cut.
-        fill.style.width = "calc((100% - 12px) * " + at / 100 + " + 6px)"
-        thumb.style.left = "calc((100% - 12px) * " + at / 100 + ")"
-        readout.textContent = format(value, kind, step)
-      }
-      input.oninput = () => {
-        value = Number(input.value)
-        show()
-        emit(name, value, el)
-      }
-      reflectors.set(el, (next) => ((value = Number(next)), (input.value = String(value)), show()))
-      show()
-    },
-    "app-toggle"(el) {
-      const name = nameOf(el)
-      let on = kept(name) !== undefined ? Boolean(kept(name)) : el.hasAttribute("checked") && el.getAttribute("checked") !== "false"
-      state[name] = on
-      el.textContent = ""
-      const button = make("button", "vx-switch")
-      button.type = "button"
-      button.setAttribute("role", "switch")
-      button.append(make("i", "vx-knob"), make("span", undefined, el.getAttribute("label") ?? ""))
-      const show = () => button.setAttribute("aria-checked", String(on))
-      button.onclick = () => ((on = !on), show(), emit(name, on, el))
-      el.append(button)
-      reflectors.set(el, (next) => ((on = Boolean(next)), show()))
-      show()
-    },
-    "app-input"(el) {
-      const name = nameOf(el)
-      const numeric = el.getAttribute("type") === "number"
-      const input = make("input", "vx-field")
-      input.type = numeric ? "number" : "text"
-      input.value = String(kept(name) ?? el.getAttribute("value") ?? "")
-      input.placeholder = el.getAttribute("placeholder") ?? ""
-      input.setAttribute("aria-label", el.getAttribute("label") ?? name)
-      const read = () => (numeric ? (input.value === "" ? null : Number(input.value)) : input.value)
-      state[name] = read()
-      input.oninput = () => emit(name, read(), el)
-      labelled(el, input)
-      reflectors.set(el, (next) => (input.value = next === null || next === undefined ? "" : String(next)))
-    },
-    "app-button"(el) {
-      const name = nameOf(el)
-      const button = make("button", "vx-button", el.getAttribute("label") ?? name)
-      button.type = "button"
-      button.dataset.variant = el.getAttribute("variant") ?? "secondary"
-      let presses = 0
-      state[name] = presses
-      button.onclick = () => emit(name, ++presses, el)
-      el.textContent = ""
-      el.append(button)
-    },
     "app-stat"(el) {
       el.textContent = ""
       el.append(make("span", "vx-stat-label", el.getAttribute("label") ?? ""), make("span", "vx-stat-value", el.getAttribute("value") ?? ""))
@@ -362,7 +134,7 @@ export function visualRuntime(cfg: VisualConfig) {
         attributeChangedCallback(attr: string, was: string | null, now: string | null) {
           if (!built.has(this) || was === now) return
           const reflect = reflectors.get(this)
-          if (attr === "value" && reflect && tag !== "app-stat") return reflect(tag === "app-slider" ? Number(now) : now)
+          if (attr === "value" && reflect && tag !== "app-stat") return reflect(now)
           if (attr === "checked" && reflect) return reflect(now !== null && now !== "false")
           builders[tag]!(this)
           if (tag === "app-stat" && attr === "value") this.querySelector(".vx-stat-value")?.animate([{ opacity: 0.35, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: cfg.fade, easing: "ease-out" }) // lint-tokens-ignore: the frame has no motion library
@@ -691,9 +463,63 @@ export function visualRuntime(cfg: VisualConfig) {
     return "url(#" + id + ")"
   }
 
+
+  // ui-sdk controls (any ui-* element with a name): their change events land in visual.state and wake visual.on, so a
+  // visual reads a select, slider, switch, tabs or input the same way whichever component it used. Their change events
+  // don't bubble, so they are caught on the way down.
+  for (const type of ["valuechange", "checkedchange", "pressedchange"])
+    doc.addEventListener(
+      type,
+      (event) => {
+        const el = event.target instanceof Element ? event.target : null
+        const name = el?.getAttribute("name") ?? el?.id
+        if (!el || !name || !el.localName.startsWith("ui-")) return
+        const detail = ((event as CustomEvent).detail ?? {}) as Record<string, unknown>
+        const value = "value" in detail ? detail.value : "checked" in detail ? detail.checked : "pressed" in detail ? detail.pressed : (el as unknown as { value?: unknown }).value
+        queueMicrotask(() => emit(name, value, el))
+      },
+      true,
+    )
+  // A named button (native, or the one inside a named ui-button) is an action: each press lands as a change under its name.
+  doc.addEventListener(
+    "click",
+    (event) => {
+      const el = event.target instanceof Element ? event.target.closest("button") : null
+      const named = el?.closest("[name]")
+      const name = el?.getAttribute("name") ?? (named?.localName === "ui-button" ? named.getAttribute("name") : null)
+      if (el && name) emit(name, ((state[name] as number | undefined) ?? 0) + 1, el)
+    },
+    true,
+  )
+  // Before ui-sdk defines a control (inline scripts run first), its value is its default attribute.
+  const live = (name: string): unknown => {
+    const el = doc.querySelector("[name=\"" + CSS.escape(name) + "\"]") as (Element & { value?: unknown; checked?: unknown; pressed?: unknown }) | null
+    if (!el || !el.localName.startsWith("ui-")) return undefined
+    const value = el.value ?? el.checked ?? el.pressed
+    if (value !== undefined && value !== null && customElements.get(el.localName)) return value
+    if (el.hasAttribute("default-checked") || el.localName === "ui-switch" || el.localName === "ui-checkbox") return el.hasAttribute("default-checked") || el.hasAttribute("checked")
+    const given = el.getAttribute("default-value") ?? el.getAttribute("value")
+    return given !== null && given !== "" && !Number.isNaN(Number(given)) && /slider|number/.test(el.localName) ? Number(given) : given ?? undefined
+  }
+
+  // Remembered control values come back onto the ui-sdk controls once they are defined (setting a property fires no
+  // event, so state is seeded alongside).
+  const restore = () => {
+    for (const el of doc.querySelectorAll("[name]")) {
+      const name = el.getAttribute("name")!
+      const value = kept(name)
+      if (value === undefined || !el.localName.startsWith("ui-")) continue
+      void customElements.whenDefined(el.localName).then(() => {
+        const target = el as unknown as Record<string, unknown>
+        if ("checked" in target && typeof value === "boolean") target.checked = value
+        else target.value = value
+        state[name] = value
+      })
+    }
+  }
   const api = {
     state,
-    get: (name: string) => (name in state ? state[name] : undefined),
+    get: (name: string) => (name in state ? state[name] : live(name)),
     set: (name: string, value: unknown) => emit(name, value),
     on: (event: string, listener: Listener) => void (event === "change" && listeners.push(listener)),
     render,
@@ -733,11 +559,15 @@ export function visualRuntime(cfg: VisualConfig) {
    * Export, on every visual with no work from the model: the main drawing as an image (copied, or a PNG), as an SVG with
    * its colours resolved, and the data behind its marks (or its table) as CSV. The app does the copying and downloading.
    */
+  const insideControl = (el: Element): boolean => {
+    for (let at = el.parentElement; at; at = at.parentElement) if (at.localName.startsWith("ui-")) return true
+    return false
+  }
   const mainDrawing = (): SVGSVGElement | HTMLCanvasElement | undefined => {
     let best: SVGSVGElement | HTMLCanvasElement | undefined
     let area = 0
     for (const el of doc.querySelectorAll<SVGSVGElement | HTMLCanvasElement>("body svg, body canvas")) {
-      if (el.closest(".vx-head, app-select, app-tabs, defs") || el.parentElement?.closest("svg")) continue
+      if (el.closest(".vx-head, defs") || el.parentElement?.closest("svg") || insideControl(el)) continue
       const box = el.getBoundingClientRect()
       if (box.width * box.height > area) (area = box.width * box.height), (best = el)
     }
@@ -878,7 +708,7 @@ export function visualRuntime(cfg: VisualConfig) {
     const head = make("header", "vx-head")
     head.append(make("div", "vx-title", cfg.title))
     const first = doc.body.firstElementChild
-    if (first?.tagName === "APP-TABS") head.append(first)
+    if (first && /^(UI-TABS|UI-SEGMENTED-CONTROL)$/.test(first.tagName)) head.append(first)
     head.append(exportMenu())
     if (cfg.expandable) {
       const expand = make("button", "vx-expand")
@@ -889,6 +719,7 @@ export function visualRuntime(cfg: VisualConfig) {
       head.append(expand)
     }
     doc.body.prepend(head)
+    restore()
     for (const svg of doc.querySelectorAll("body > svg, body > div > svg")) fitSvg(svg)
     let last = 0
     const size = () => {

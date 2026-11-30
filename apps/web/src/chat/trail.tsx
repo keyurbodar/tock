@@ -311,7 +311,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
           }}
         >
           <span class="tds-act-text" data-shimmer={state() === "live" ? "" : undefined}>
-            <Show when={headline()} fallback={<>{props.work.active ? "Working for " : state() === "failed" ? "Failed after " : "Worked for "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}>
+            <Show when={headline()} fallback={<><TextMorph value={props.work.active ? "Working for" : state() === "failed" ? "Failed after" : "Worked for"} mode="morph" />{" "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}>
               {headline()}
             </Show>
           </span>
