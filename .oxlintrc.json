@@ -30,8 +30,7 @@
     },
     {
       "files": [
-        "apps/web/src/chat/composer.tsx",
-        "apps/web/src/chat/lightbox.tsx"
+        "apps/web/src/chat/composer.tsx"
       ],
       "rules": {
         "tock/no-raw-primitive": "off",

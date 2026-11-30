@@ -12,7 +12,8 @@ export function DialogBackdrop(props: ComponentProps<typeof D.DialogBackdrop>) {
   return <D.DialogBackdrop {...props} class="fixed inset-0 z-(--z-dialog) bg-overlay transition-opacity duration-(--duration-move) ease-out-quint data-starting-style:opacity-0 data-ending-style:opacity-0" />
 }
 
-export function DialogContent(props: Omit<ComponentProps<typeof D.DialogContent>, "class"> & { class?: string }) {
+export function DialogContent(props: Omit<ComponentProps<typeof D.DialogContent>, "class"> & { class?: string; bare?: boolean }) {
+  if (props.bare) return <D.DialogContent {...props} class={props.class} />
   return (
     <D.DialogContent
       {...props}

@@ -2,7 +2,10 @@ import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { TextMorph } from "@tock/motion"
 import { Icon } from "@tock/ui/icon"
 import { tokens } from "@tock/tokens"
-import { animate, prefersReducedMotion } from "@tock/motion"
+import { afterOpen, bounceEdge, fadeOutPicture, flipFrom, growFromCard, prefersReducedMotion, shrinkToCard, slidePictures, veilIn, veilOut } from "@tock/motion"
+import { behavior } from "@tock/tokens/cds"
+import { Pressable } from "@tock/ui/button"
+import { Dialog, DialogContent } from "@tock/ui/dialog"
 import { render } from "@solidjs/web"
 import { fileUrl, formatSize, isImage } from "./attachments"
 import { FileBody, type View } from "./previews"
@@ -11,12 +14,9 @@ import { MorphIcon } from "@tock/ui/morph-icon"
 import { createAck } from "../lib/ack"
 import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox-state"
 
-const d = tokens.motion.duration
-const ease = tokens.motion.curve
 const limit = tokens.limit
+const LB = behavior.lightbox
 const px = (value: number) => value + "px"
-const flip = (from: DOMRect, to: DOMRect) => "translate(" + (from.x - to.x) + "px, " + (from.y - to.y) + "px) scale(" + from.width / to.width + ", " + from.height / to.height + ")"
-const slide = (dir: number) => "translateX(" + dir * tokens.size["lightbox-slide"] + "px) scale(" + tokens.motion.press + ")"
 const clamp = (value: number, max: number) => Math.min(max, Math.max(-max, value))
 
 /** What to say when an item will not show, in the words of its kind. */
@@ -90,7 +90,7 @@ function Viewer(props: { opening: Opening }) {
         const bytes = Number(response.headers.get("content-length"))
         if (bytes > 0) setSizes((all) => ({ ...all, [item.id]: bytes }))
         // A server that answers HEAD without a length: read the bytes once, after the open has played.
-        else if (response.ok) setTimeout(() => void load(item), d["lightbox-open"])
+        else if (response.ok) afterOpen(() => void load(item))
       },
       () => undefined,
     )
@@ -137,16 +137,16 @@ function Viewer(props: { opening: Opening }) {
    */
   const fitSmall = (img: HTMLImageElement, w = img.naturalWidth, h = img.naturalHeight) => {
     if (!w || !h) return
-    const gutter = tokens.size["lightbox-nav-x"] + tokens.size["lightbox-nav"]
-    const boxW = Math.min(tokens.size["lightbox-w"], innerWidth - gutter * 2)
-    const boxH = Math.min(tokens.size["lightbox-h"], innerHeight - gutter * 3)
-    const min = tokens.size["lightbox-min"]
+    const gutter = LB.navX + LB.nav
+    const boxW = Math.min(LB.w, innerWidth - gutter * 2)
+    const boxH = Math.min(LB.h, innerHeight - gutter * 3)
+    const min = LB.min
     const fit = Math.min(1, boxW / w, boxH / h)
     if (Math.max(w, h) < min) {
       const grow = min / Math.max(w, h)
       img.style.width = px(w * grow)
       img.style.height = px(h * grow)
-      if (Math.max(w, h) < tokens.size["lightbox-pixelated"]) img.dataset.pixelated = ""
+      if (Math.max(w, h) < LB.pixelated) img.dataset.pixelated = ""
       return
     }
     if (Math.min(w, h) * fit >= min) return
@@ -247,7 +247,7 @@ function Viewer(props: { opening: Opening }) {
   const show = (next: number, dir: -1 | 1) => {
     if (untrack(closing)) return
     if (next < 0 || next >= items.length) {
-      animate(stage, [{ transform: "none" }, { transform: "translateX(" + dir * tokens.size["lightbox-bounce"] + "px)" }, { transform: "none" }], { duration: d.swap, easing: ease.std })
+      bounceEdge(stage, dir)
       return
     }
     if (next === untrack(index)) return
@@ -260,12 +260,8 @@ function Viewer(props: { opening: Opening }) {
     delete stage.dataset.edgeFade
     stage.scrollTo(0, 0)
     preload(items[next + dir])
-    if (old) {
-      old.style.position = "absolute"
-      animate(old, [{ opacity: 1, transform: old.style.transform || "none" }, { opacity: 0, transform: slide(-dir) }], { duration: d.layout, easing: ease.std }).onfinish = () => old.remove()
-    }
     stage.append(img)
-    animate(img, [{ opacity: 0, transform: slide(dir) }, { opacity: 1, transform: "none" }], { duration: d.swap, easing: ease.std })
+    slidePictures(old, img, dir)
   }
 
   const close = () => {
@@ -277,24 +273,18 @@ function Viewer(props: { opening: Opening }) {
       setOpening(undefined)
       if (from.isConnected) from.focus({ preventScroll: true, focusVisible: returnFocusVisible } as FocusOptions)
     }
-    animate(veil, [{ opacity: 1 }, { opacity: 0 }], { duration: d["lightbox-fade"], fill: "forwards" })
+    veilOut(veil)
     if (!img) return done()
     const settled = img.style.transform
     img.style.transform = ""
     if (!from.isConnected || untrack(index) !== start) {
-      animate(img, [{ opacity: 1, transform: settled || "none" }, { opacity: 0, transform: "scale(" + tokens.motion.press + ")" }], { duration: d.exit, easing: ease.out, fill: "forwards" }).onfinish = done
+      fadeOutPicture(img, settled, done)
       return
     }
-    animate(img, [{ transform: settled || "none", transformOrigin: "50% 50%" }, { transform: flip(from.getBoundingClientRect(), img.getBoundingClientRect()), transformOrigin: "0 0", borderRadius: px(tokens.radius["lightbox-from"]) }], { duration: d["lightbox-close"], easing: ease.sheet, fill: "forwards" }).onfinish = done
+    shrinkToCard(img, settled, flipFrom(from.getBoundingClientRect(), img.getBoundingClientRect()), done)
   }
 
-  const trap = (event: KeyboardEvent) => {
-    const stops = [...root.querySelectorAll<HTMLElement>("button")]
-    if (!stops.length) return
-    const at = stops.indexOf(document.activeElement as HTMLElement)
-    const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length
-    stops[next]!.focus()
-  }
+
 
   const onKey = (event: KeyboardEvent) => {
     const key = event.key
@@ -302,7 +292,6 @@ function Viewer(props: { opening: Opening }) {
     const step = limit["lightbox-pan"]
     const handled = (() => {
       if (key === "Escape") return close(), true
-      if (key === "Tab") return trap(event), true
       if (key === "+" || key === "=") return zoomTo(untrack(zoom) * limit["zoom-step"]), true
       if (key === "-") return zoomTo(untrack(zoom) / limit["zoom-step"]), true
       if (key === "0") return zoomTo(1), true
@@ -401,11 +390,11 @@ function Viewer(props: { opening: Opening }) {
         const box = img.getBoundingClientRect()
         if (!box.width || !box.height) return false
         grown = true
-        const begin = flip(from.getBoundingClientRect(), box)
+        const begin = flipFrom(from.getBoundingClientRect(), box)
         root.focus({ preventScroll: true })
         from.style.visibility = "hidden"
-        animate(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: d["lightbox-open"], easing: ease.sheet, fill: "forwards" })
-        animate(img, [{ transform: begin, transformOrigin: "0 0", borderRadius: px(tokens.radius["lightbox-from"]) }, { transform: "none", transformOrigin: "0 0", borderRadius: px(tokens.radius.lightbox) }], { duration: d["lightbox-open"], easing: ease.sheet })
+        veilIn(veil)
+        growFromCard(img, begin)
         setReady(true)
         return true
       }
@@ -422,7 +411,7 @@ function Viewer(props: { opening: Opening }) {
             grown = true
             watch.disconnect()
             root.focus({ preventScroll: true })
-            animate(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: d["lightbox-open"], easing: ease.sheet, fill: "forwards" })
+            veilIn(veil)
             setReady(true)
           },
           { once: true },
@@ -432,7 +421,7 @@ function Viewer(props: { opening: Opening }) {
     })
   }
   /** Neighbours warm after the open has played, so they never compete with the picture you clicked. */
-  const whenIdleOpen = (fn: () => void) => setTimeout(fn, d["lightbox-open"])
+  const whenIdleOpen = afterOpen
 
   const item = () => items[index()]!
   // Download and Copy answer on their own buttons ("Saved", "Copied" with a check), not with a toast behind the viewer.
@@ -476,13 +465,14 @@ function Viewer(props: { opening: Opening }) {
   }
 
   return (
-    <div
+    <Dialog open onOpenChange={(open) => !open && close()}>
+    <DialogContent
+      bare
       ref={mount}
+      initialFocus="none"
       class="tds-lightbox"
       data-material="solid"
       tabindex="-1"
-      role="dialog"
-      aria-modal="true"
       aria-label={item().name}
       data-ready={ready() && !closing() ? "" : undefined}
       data-zoomed={zoom() > 1 ? "" : undefined}
@@ -507,28 +497,28 @@ function Viewer(props: { opening: Opening }) {
         <Show when={!failed()[item().id] && toggle(item().id)}>
           {(labels) => (
           <div class="tds-lightbox-views tds-over" role="group" aria-label="View">
-            <button type="button" aria-label="Preview" title={labels().preview} aria-pressed={view() === "preview" ? "true" : "false"} onClick={() => choose("preview")}>
+            <Pressable aria-label="Preview" title={labels().preview} aria-pressed={view() === "preview" ? "true" : "false"} onClick={() => choose("preview")}>
               <Icon name="eye" size="chip" />
               <span>{labels().name}</span>
-            </button>
-            <button type="button" aria-label="Source" title={labels().source} aria-pressed={view() === "source" ? "true" : "false"} onClick={() => choose("source")}>
+            </Pressable>
+            <Pressable aria-label="Source" title={labels().source} aria-pressed={view() === "source" ? "true" : "false"} onClick={() => choose("source")}>
               <Icon name="code" size="chip" />
               <span>Source</span>
-            </button>
+            </Pressable>
           </div>
           )}
         </Show>
-        <button type="button" class="tds-lightbox-button tds-over" data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
+        <Pressable class="tds-lightbox-button tds-over" data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
           <MorphIcon name={downloaded() ? "check" : "download-simple"} size="menu" />
           <span><TextMorph value={downloaded() ? "Saved" : "Download"} mode="calm" /></span>
-        </button>
-        <button type="button" class="tds-lightbox-button tds-over" data-action="copy" data-ack={copied()} aria-label={copied() === "yes" ? "Copied" : "Copy"} title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={(event) => void copy(event.currentTarget)}>
+        </Pressable>
+        <Pressable class="tds-lightbox-button tds-over" data-action="copy" data-ack={copied()} aria-label={copied() === "yes" ? "Copied" : "Copy"} title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={(event) => void copy(event.currentTarget)}>
           <MorphIcon name={copied() === "yes" ? "check" : "copy"} size="menu" />
           <span><TextMorph value={copied() === "yes" ? "Copied" : copied() === "no" ? "Couldn’t copy" : "Copy"} mode="calm" /></span>
-        </button>
-        <button type="button" class="tds-lightbox-button tds-over" data-action="close" aria-label="Close" onClick={() => close()}>
+        </Pressable>
+        <Pressable class="tds-lightbox-button tds-over" data-action="close" aria-label="Close" onClick={() => close()}>
           <Icon name="x" size="menu" />
-        </button>
+        </Pressable>
       </div>
       <div
         ref={(el) => {
@@ -544,47 +534,48 @@ function Viewer(props: { opening: Opening }) {
       />
       <Show when={isImage(item().name) && !failed()[item().id]}>
         <div class="tds-lightbox-zoom tds-over" role="group" aria-label="Zoom">
-          <button type="button" aria-label="Zoom out" disabled={zoom() <= 1} onClick={() => zoomTo(untrack(zoom) / limit["zoom-step"])}>
+          <Pressable aria-label="Zoom out" disabled={zoom() <= 1} onClick={() => zoomTo(untrack(zoom) / limit["zoom-step"])}>
             <Icon name="minus" size="chip" />
-          </button>
+          </Pressable>
           <span class="num"><TextMorph value={Math.round(zoom() * 100) + "%"} mode="calm" /></span>
-          <button type="button" aria-label="Zoom in" onClick={() => zoomTo(untrack(zoom) * limit["zoom-step"])}>
+          <Pressable aria-label="Zoom in" onClick={() => zoomTo(untrack(zoom) * limit["zoom-step"])}>
             <Icon name="plus" size="chip" />
-          </button>
-          <button type="button" data-preset="" aria-pressed={zoom() === 1 ? "true" : "false"} onClick={() => zoomTo(1)}>100%</button>
-          <button type="button" data-preset="" aria-pressed={zoom() === 2 ? "true" : "false"} onClick={() => zoomTo(2)}>200%</button>
-          <button type="button" aria-label="Reset zoom" onClick={() => zoomTo(1)}>
+          </Pressable>
+          <Pressable data-preset="" aria-pressed={zoom() === 1 ? "true" : "false"} onClick={() => zoomTo(1)}>100%</Pressable>
+          <Pressable data-preset="" aria-pressed={zoom() === 2 ? "true" : "false"} onClick={() => zoomTo(2)}>200%</Pressable>
+          <Pressable aria-label="Reset zoom" onClick={() => zoomTo(1)}>
             <Icon name="arrow-counter-clockwise" size="chip" />
-          </button>
+          </Pressable>
         </div>
       </Show>
       <Show when={failed()[item().id]}>
         <div class="tds-lightbox-failed" role="alert">
           <span class="tds-lightbox-failed-glyph"><Icon name={isImage(item().name) ? "image" : "file"} size="menu" /></span>
           <p>{failed()[item().id]}</p>
-          <button type="button" class="tds-lightbox-button tds-over" data-action="retry" onClick={() => retry()}>Try again</button>
+          <Pressable class="tds-lightbox-button tds-over" data-action="retry" onClick={() => retry()}>Try again</Pressable>
         </div>
       </Show>
       <Show when={items.length > 1}>
-        <button type="button" class="tds-lightbox-nav tds-over" data-dir="prev" aria-label="Previous image" onClick={() => show(untrack(index) - 1, -1)}>
+        <Pressable class="tds-lightbox-nav tds-over" data-dir="prev" aria-label="Previous image" onClick={() => show(untrack(index) - 1, -1)}>
           <Icon name="caret-left" size="lightbox-nav" />
-        </button>
-        <button type="button" class="tds-lightbox-nav tds-over" data-dir="next" aria-label="Next image" onClick={() => show(untrack(index) + 1, 1)}>
+        </Pressable>
+        <Pressable class="tds-lightbox-nav tds-over" data-dir="next" aria-label="Next image" onClick={() => show(untrack(index) + 1, 1)}>
           <Icon name="caret-right" size="lightbox-nav" />
-        </button>
+        </Pressable>
         <div class="tds-lightbox-film tds-over" data-edge-fade="x">
           <For each={items} keyed={(entry) => entry.id}>
             {(entry, i) => (
-              <button type="button" data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>
+              <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>
                 <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="tds-lightbox-film-doc">{entry().name.split(".").pop()?.toUpperCase()}</span>}>
                   <img src={fileUrl(entry().id)} alt="" draggable={false} onError={() => fail(untrack(entry))} />
                 </Show>
-              </button>
+              </Pressable>
             )}
           </For>
         </div>
       </Show>
-    </div>
+    </DialogContent>
+    </Dialog>
   )
 }
 

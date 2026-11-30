@@ -204,6 +204,7 @@ export const behavior = {
   columnBottomPx: 112,
   lightboxDocPx: 760,
   submenuOffsetPx: 4,
+  lightbox: { w: 1080, h: 700, min: 160, pixelated: 64, nav: 40, navX: 28 },
   peek: { restMs: 600, swapMs: 80, leaveMs: 160, coolMs: 450 },
   linger: { undo: 6000, delete: 10000, error: 7000 },
 } as const
