@@ -124,7 +124,7 @@ export function Thread() {
           />
         </div>
       </div>
-      <Show when={state()?.phase !== "ready" || state()!.entries.length > 0 || state()!.pending.length > 0} fallback={<div class="tds-transcript grid"><Empty art="hi" /></div>}>
+      <Show when={state()?.phase !== "ready" || state()!.entries.length > 0 || state()!.pending.length > 0} fallback={<div class="absolute inset-0 isolate grid overflow-y-auto overscroll-contain"><Empty art="hi" /></div>}>
         {/* Keep-alive: the last few chats you opened stay mounted (hidden, inert) with their scroll position, so going
             back to one is a visibility flip instead of rebuilding its whole history. New chats mount once. */}
         <For each={kept()} keyed={(id) => id}>

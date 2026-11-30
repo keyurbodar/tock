@@ -82,7 +82,7 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
     setOpen(opening)
     paint(!opening)
     remember()
-    const scroller = el.closest<HTMLElement>(".tds-transcript")
+    const scroller = el.closest<HTMLElement>("[data-timeline-viewport]")
     if (!scroller) return
     scroller.dispatchEvent(new Event("tds-hold"))
     scroller.scrollTop += edge() - before

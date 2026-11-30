@@ -16,6 +16,7 @@ import { Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ChipCard } from "~/components/chat/chip-card"
 import { ScrollPill } from "~/components/chat/scroll-pill"
+import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
@@ -398,15 +399,33 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   )
   return (
     <>
-    <div ref={scroller} class="tds-transcript tds-scroll" data-kept={props.kept ? "" : undefined} inert={props.kept} aria-hidden={props.kept ? "true" : undefined} data-away={away() ? "" : undefined} data-ready={ready() ? "" : undefined} onContextMenu={openLinkMenu} onScroll={onScroll} onWheel={(e) => e.deltaY < 0 && takeOver()} onPointerDown={press} onTouchStart={press}>
+    {/* t3code's timeline scrolls in its ScrollArea. The scroller keeps its place when content above it changes (overflow-anchor), and a kept chat stays laid out but unpainted. */}
+    <div class="absolute inset-0 isolate">
+    <ScrollArea
+      viewportRef={(el) => (scroller = el)}
+      viewportClass="[overflow-anchor:auto] data-kept:invisible data-kept:pointer-events-none data-kept:[content-visibility:hidden]"
+      viewportProps={{
+        "data-timeline-viewport": "",
+        "data-kept": props.kept ? "" : undefined,
+        "data-away": away() ? "" : undefined,
+        "data-ready": ready() ? "" : undefined,
+        inert: props.kept,
+        "aria-hidden": props.kept ? "true" : undefined,
+        onContextMenu: openLinkMenu,
+        onScroll,
+        onWheel: (e) => void (e.deltaY < 0 && takeOver()),
+        onPointerDown: press,
+        onTouchStart: press,
+      }}
+    >
       <Skeleton
         fill
         id={`transcript:${props.sessionId}`}
         label="Loading messages"
         loading={props.state?.phase === "loading" && items().length === 0}
-        sample={() => <div class="tds-column">{SAMPLE.map((item) => view(() => item))}</div>}
+        sample={() => <div data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">{SAMPLE.map((item) => view(() => item))}</div>}
       >
-        <div ref={column} class="tds-column gap-3">
+        <div ref={column} data-timeline-column="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
           <TimelineRowCtx value={rowCtx}>
             <For each={shown()} keyed={(entry) => entry.key}>
               {(entry) => (
@@ -418,9 +437,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           </TimelineRowCtx>
         </div>
       </Skeleton>
+    </ScrollArea>
     </div>
-    {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. */}
-    <div class="tds-fade" data-kept={props.kept ? "" : undefined} data-away={away() ? "" : undefined} aria-hidden="true" />
+    {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. The tail above the composer shows only while there is more chat below. */}
+    <div class={"pointer-events-none absolute inset-0 [contain:strict]" + (props.kept ? " hidden" : "")} aria-hidden="true">
+      <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--background)_52px,transparent)]" />
+      <div class="absolute inset-x-0 bottom-0 h-[calc(var(--composer-reserve,48px)+1px)] bg-background" />
+      <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--background),transparent)] transition-opacity duration-200 ease-out " + (away() ? "opacity-100" : "opacity-0")} />
+    </div>
     <ScrollPill ref={(el) => (jump = el)} shown={away()} count={unseen()} onClick={() => toEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />

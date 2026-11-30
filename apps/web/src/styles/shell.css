@@ -1,9 +1,5 @@
 @layer components {
 
-  .tds-column {
-    display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%;
-    width: calc(100% - var(--tds-size-column-gutter)); max-width: var(--tds-size-column); margin: 0 auto; padding: var(--tds-size-column-top) 0 calc(var(--composer-reserve, var(--tds-size-column-bottom)) + var(--followup-reserve, 0px) + var(--tds-space-12));
-  }
 
   /* composer */
   .tds-composer-wrap {
@@ -43,9 +39,6 @@
 }
 
 @layer components {
-  .tds-transcript {
-    position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; isolation: isolate; /* lint-tokens-ignore: the chat fades through .tds-fade, an overlay, so scrolling never repaints under a mask */
-  }
   :is(.tds-shimmer, [data-shimmer]) { background: linear-gradient(90deg, var(--tds-text-muted) 0%, var(--tds-text-muted) 40%, var(--tds-text-tx) 50%, var(--tds-text-muted) 60%, var(--tds-text-muted) 100%); background-size: 300% 100%; background-clip: text; color: transparent; animation: tds-shimmer var(--tds-dur-shimmer) var(--tds-ease-shimmer) infinite }
   @media (prefers-reduced-motion: reduce) { :is(.tds-shimmer, [data-shimmer]) { animation: none; background: none; color: var(--tds-text-muted) } }
 

@@ -73,7 +73,7 @@
 /* from skills-ui.css */
 @layer utilities {
   [data-narrow] [data-pane="home"], [data-narrow] .tds-sidebar:has(~ [data-pane="thread"]), [data-narrow] .tds-sidebar-handle { display: none }
-  [data-narrow] :is(.tds-column, .tds-composer-wrap, .tds-followups) { padding-inline: var(--tds-space-12) }
+  [data-narrow] :is(.tds-composer-wrap, .tds-followups) { padding-inline: var(--tds-space-12) }
   @media (forced-colors: active) {
     :is(.tds-over, .tds-glass, .tds-field, .tds-attach, .tds-sq, .tds-file-wide, .tds-media-tile, .tds-row[data-selected]):not(:focus-visible) { outline: var(--tds-size-focus-width) solid CanvasText; outline-offset: calc(var(--tds-size-focus-width) * -1) }
   }
@@ -152,23 +152,12 @@
 
 /* from scroll.css */
 @layer components {
-  .tds-transcript { overflow-anchor: auto }
   /* The scroll pill (@tock/ui ScrollPill) sits just above the composer and any follow-ups. */
   .tds-jump { bottom: calc(var(--composer-reserve, var(--tds-size-fade-bottom)) + var(--followup-reserve, 0px) + var(--tds-space-8)) }
-  /* While scrolled up, the transcript fades out below the scroll button's top edge, so the button never sits over a readable bubble. */
-
-  /* No cleared band for the jump button: it floats on glass over the chat, so scrolling up never opens a black strip above the composer. */
-  .tds-fade[data-away] { --jump-clear: 0px }
 }
 
-@property --jump-clear { syntax: "<length>"; inherits: false; initial-value: 0px; }
 
 @layer utilities {
-}
-
-/* Keep-alive (thread.tsx): a kept chat stays laid out with its scroll position but is not painted or reachable. */
-@layer components {
-  .tds-transcript[data-kept] { visibility: hidden; pointer-events: none; content-visibility: hidden }
 }
 
 /* from followups.css */
@@ -187,13 +176,13 @@
 /* Follow-ups belong to the end of the chat: while you are scrolled up they step aside instead of floating over older messages. */
 @layer components {
   .tds-followups { transition: opacity var(--tds-dur-hover) var(--tds-ease-out) }
-  :has(> .tds-transcript[data-away]:not([data-kept])) > .tds-followups, :has(.tds-transcript[data-away]:not([data-kept])) .tds-followups { opacity: 0; pointer-events: none; & > * { pointer-events: none } }
+  :has([data-timeline-viewport][data-away]:not([data-kept])) .tds-followups { opacity: 0; pointer-events: none; & > * { pointer-events: none } }
 }
 
 /* from chat-column.css */
 /* Transcript entrances play only for what arrives after a chat's first paint (A2-03): opening or switching chats shows its history at rest. */
 @layer components {
-  .tds-transcript[data-ready] {
+  [data-timeline-viewport][data-ready] {
     & :is(.tds-sq, .tds-file-wide, .tds-media-tile) { @starting-style { opacity: 0; scale: .94; filter: blur(var(--tds-space-4)) } }
     & .tds-code { @starting-style { opacity: 0; translate: 0 var(--tds-space-10) } }
   }
