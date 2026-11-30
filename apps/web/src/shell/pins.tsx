@@ -82,7 +82,7 @@ export function Pins(props: { show: boolean }) {
   return (
     <>
     <Show when={props.show && !app.sessionsLoaded && pinnedSessions().length === 0 && reserved() > 0}>
-      <div data-pins="" class="mx-2.5 mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-xl" aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px" }} />
+      <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-xl" aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px" }} />
     </Show>
     <Show when={props.show && (pinnedSessions().length > 0 || dropping() !== "")}>
       <Menu
@@ -97,7 +97,7 @@ export function Pins(props: { show: boolean }) {
           if (value === "rename") setRenamingPin(session.id)
         }}
       >
-        <div data-pins="" class="mx-2.5 mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-xl transition-[background-color,box-shadow] data-drop:bg-primary/6 data-drop:ring-1 data-drop:ring-inset data-drop:ring-primary/30" ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
+        <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-xl transition-[background-color,box-shadow] data-drop:bg-primary/6 data-drop:ring-1 data-drop:ring-inset data-drop:ring-primary/30" ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="contents">

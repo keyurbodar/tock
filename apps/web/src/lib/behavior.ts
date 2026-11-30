@@ -1,7 +1,7 @@
 /** Interaction timings and layout thresholds the app's logic reads (undo windows, peek delays, breakpoints). Moved out of
  * the old token package: they are behaviour, not theme. */
 export const behavior = {
-  sidebar: { width: 260, min: 232, max: 420, step: 8, bigStep: 40 },
+  sidebar: { step: 8, bigStep: 40 },
   skeletonRows: 8,
   ackMs: 1200,
   reconnectGraceMs: 2000,

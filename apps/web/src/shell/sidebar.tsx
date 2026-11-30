@@ -31,6 +31,7 @@ import { narrow } from "./narrow"
 import { setShortcutsOpen } from "./shortcuts"
 import { centreOpen, setCentreOpen } from "./centre"
 import { unreadNotes } from "../state/notes"
+import { clampThreadSidebarWidth, resolveInitialThreadSidebarWidth, resolveThreadSidebarMaximumWidth, resolveThreadSidebarMinimumWidth } from "@tock/client/threadSidebarWidth"
 
 /** Axis lock for row swipes: undecided inside a 10px dead zone, then x only for a clearly sideways move (1.4x), y otherwise. */
 const lockAxis = (dx: number, dy: number): "x" | "y" | undefined => (Math.hypot(dx, dy) < 10 ? undefined : Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y")
@@ -73,11 +74,19 @@ export const toggleSidebar = (next = !untrack(sidebarOpen)) => {
 }
 export { sidebarOpen }
 
-/** Sidebar width: dragged on its edge between the token min and max, double-click resets; persisted per browser. */
+/** Sidebar width, t3code's threadSidebarWidth: 16rem by default, at least 13rem, and never so wide the chat drops under
+ * 40rem. The stored width is kept and the rendered one clamped, so a narrow start doesn't shrink it for good. Dragged on
+ * its edge, double-click resets; persisted per browser. */
 const WIDTH_KEY = "tock.sidebar.width"
 const SB = behavior.sidebar
-const clampWidth = (w: number) => Math.round(Math.min(SB.max, Math.max(SB.min, w)))
-const [sidebarWidth, setSidebarWidth] = createSignal(clampWidth(Number(localStorage.getItem(WIDTH_KEY)) || SB.width))
+const MIN_WIDTH = resolveThreadSidebarMinimumWidth(0)
+const storedWidth = Number(localStorage.getItem(WIDTH_KEY))
+const [sidebarWidth, setSidebarWidth] = createSignal(resolveInitialThreadSidebarWidth(storedWidth > 0 ? storedWidth : null))
+const [viewportWidth, setViewportWidth] = createSignal(innerWidth)
+addEventListener("resize", () => setViewportWidth(innerWidth))
+const maxWidth = () => resolveThreadSidebarMaximumWidth(viewportWidth(), MIN_WIDTH)
+const clampWidth = (w: number) => Math.round(clampThreadSidebarWidth(w, MIN_WIDTH, maxWidth()))
+const renderedWidth = () => clampWidth(sidebarWidth())
 
 function ResizeHandle() {
   const [dragging, setDragging] = createSignal(false)
@@ -95,16 +104,16 @@ function ResizeHandle() {
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
-      aria-valuemin={SB.min}
-      aria-valuemax={SB.max}
-      aria-valuenow={sidebarWidth()}
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={maxWidth()}
+      aria-valuenow={renderedWidth()}
       tabindex="0"
       data-dragging={dragging() ? "" : undefined}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         e.preventDefault()
         from = e.clientX
-        base = untrack(sidebarWidth)
+        base = untrack(renderedWidth)
         last = base
         setDragging(true)
         release = beginResize("sidebar")
@@ -121,10 +130,10 @@ function ResizeHandle() {
         localStorage.setItem(WIDTH_KEY, String(last))
       }}
       onPointerCancel={() => (setDragging(false), release())}
-      onDblClick={() => (commit(SB.width), localStorage.setItem(WIDTH_KEY, String(SB.width)))}
+      onDblClick={() => (localStorage.removeItem(WIDTH_KEY), commit(resolveInitialThreadSidebarWidth(null)))}
       onKeyDown={(e) => {
         const step = e.shiftKey ? SB.bigStep : SB.step
-        const next = e.key === "ArrowLeft" ? untrack(sidebarWidth) - step : e.key === "ArrowRight" ? untrack(sidebarWidth) + step : NaN
+        const next = e.key === "ArrowLeft" ? untrack(renderedWidth) - step : e.key === "ArrowRight" ? untrack(renderedWidth) + step : NaN
         if (Number.isNaN(next)) return
         e.preventDefault()
         commit(clampWidth(next))
@@ -219,7 +228,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         if (takeEntering(props.session.id)) el.setAttribute("data-entering", "")
       }}
       data-row-wrap=""
-      class="group/row relative touch-pan-y scroll-my-6 rounded-(--control-radius) [contain-intrinsic-size:auto_--spacing(8)] [content-visibility:auto] data-entering:transition-[opacity,clip-path] data-entering:duration-200 data-entering:starting:opacity-0 data-entering:starting:[clip-path:inset(0_0_100%_0)]"
+      class="group/row relative touch-pan-y scroll-my-6 rounded-md [contain-intrinsic-size:auto_--spacing(9)] [content-visibility:auto] data-entering:transition-[opacity,clip-path] data-entering:duration-200 data-entering:starting:opacity-0 data-entering:starting:[clip-path:inset(0_0_100%_0)]"
       data-id={props.session.id}
       data-lingering={linger() ? "" : undefined}
       data-archived={props.session.meta.archived ? "" : undefined}
@@ -233,7 +242,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         ref={row}
         href={`/t/${props.session.id}`}
         data-row=""
-        class="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-sidebar-row-active active:text-sidebar-foreground data-selected:bg-sidebar-row-selected data-selected:text-sidebar-foreground data-multi:bg-primary/10 data-multi:ring-1 data-multi:ring-inset data-multi:ring-primary/30 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0 transition-opacity"
+        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-muted-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-selected:bg-sidebar-row-active data-selected:text-sidebar-foreground light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-sidebar-border/70 data-multi:bg-sidebar-row-selected data-multi:text-sidebar-foreground light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-sidebar-border/70 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0 transition-opacity"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
@@ -326,10 +335,10 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       </MenuTrigger>
       <Show when={linger()}>
         {(strip) => (
-          <div class="absolute inset-0 flex items-center gap-1 rounded-(--control-radius) bg-sidebar-row-hover ps-3 pe-1 text-muted-foreground text-sm transition-opacity starting:opacity-0 data-failed:text-destructive-foreground" role="group" aria-label={strip().label} data-failed={strip().failed ? "" : undefined}>
+          <div class="absolute inset-0 flex items-center gap-1 rounded-md bg-sidebar-row-hover ps-2.5 pe-1 text-muted-foreground text-sm transition-opacity starting:opacity-0 data-failed:text-destructive-foreground" role="group" aria-label={strip().label} data-failed={strip().failed ? "" : undefined}>
             <span class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
               <Show when={strip().busy}>
-                <span class="tds-spinner" />
+                <span class="inline-block size-3 shrink-0 rounded-full border-[1.5px] border-current border-e-transparent motion-safe:animate-spin" aria-hidden="true" />
               </Show>
               {strip().label}
             </span>
@@ -435,16 +444,16 @@ export function Sidebar() {
   createHotkey(appHotkeys["sidebar.toggle"], () => toggleSidebar())
 
   return (
-    <aside data-app-sidebar="" class="relative min-h-0 w-(--sb-w) flex-none overflow-hidden border-r border-sidebar-border bg-sidebar surface-grain text-sidebar-foreground transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none data-collapsed:w-0 data-collapsed:opacity-0 in-data-resizing:transition-none in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sb-w": `${sidebarWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
-      <div class="relative flex h-full flex-col [contain:layout_paint] in-data-narrow:w-full!" style={{ width: `${sidebarWidth()}px` }}>
+    <aside data-app-sidebar="" class="relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-r border-sidebar-border bg-sidebar surface-grain text-sidebar-foreground transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none data-collapsed:w-0 data-collapsed:opacity-0 in-data-resizing:transition-none in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sidebar-width": `${renderedWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
+      <div class="relative flex h-full flex-col [contain:layout_paint] in-data-narrow:w-full!" style={{ width: "var(--sidebar-width)" }}>
         <div class="flex h-(--workspace-topbar-height) flex-none items-center justify-between px-(--sidebar-content-inset)">
           <IconButton data-sidebar-close="" class="in-data-narrow:invisible" label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>
-            <Icon class="size-4.5" name="sidebar-simple" />
+            <Icon class="size-4" name="sidebar-simple" />
           </IconButton>
-          <span class="flex items-center gap-0.5">
+          <span class="flex items-center gap-1">
             <BellButton />
-            <IconButton label="Search" side="bottom" class="tds-search" onClick={() => setPaletteOpen(true)}>
-              <Icon class="size-4.5" name="magnifying-glass" />
+            <IconButton label="Search" side="bottom" onClick={() => setPaletteOpen(true)}>
+              <Icon class="size-4" name="magnifying-glass" />
             </IconButton>
           </span>
         </div>
@@ -452,15 +461,15 @@ export function Sidebar() {
         <ToastRow show />
         <Pins show />
 
-        <div class="mt-3.5 flex h-8 flex-none items-center gap-0.5 ps-5 pe-2.5 font-medium text-sidebar-muted-foreground text-xs">
-          <span class="min-w-0 flex-1">Channels</span>
-          <IconButton size="icon-xs" label="New channel" side="bottom" onClick={startChat}>
-            <Icon class="size-4.5" name="plus" />
+        <div class="mt-2 flex h-8 flex-none items-center gap-1 px-(--sidebar-content-inset) font-medium text-sidebar-muted-foreground text-xs">
+          <span class="mx-0.5 min-w-0 flex-1 truncate px-2">Channels</span>
+          <IconButton label="New channel" side="bottom" onClick={startChat}>
+            <Icon class="size-4" name="plus" />
           </IconButton>
           <ChannelFilterButton />
         </div>
 
-        <div class="relative min-h-0 flex-1 pt-0.5" onPointerLeave={() => peekLeave()}>
+        <div class="relative min-h-0 flex-1" onPointerLeave={() => peekLeave()}>
           <Show when={app.sessionsLoaded || entries().length > 0} fallback={<SampleRows />}>
             <div class="h-full">
               <Show
@@ -471,10 +480,16 @@ export function Sidebar() {
                   </div>
                 }
               >
-                <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col px-2.5 pb-4 *:flex-none" data-roster="">
+                <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col gap-px p-(--sidebar-content-inset) *:flex-none" data-roster="">
                   <For each={entries()}>
                     {(entry) => {
-                      if (entry.kind === "group") return <div class="flex h-7 items-end ps-2.5 pe-2 pb-1 font-medium text-sidebar-muted-foreground text-xs not-first:mt-2">{entry.label}</div>
+                      if (entry.kind === "group")
+                        return (
+                          <div class="mx-0.5 flex h-8 items-center gap-2 px-2 font-medium text-sidebar-muted-foreground text-xs">
+                            <span class="min-w-0 truncate">{entry.label}</span>
+                            <span class="h-px min-w-2 flex-1 bg-sidebar-border/50" aria-hidden="true" />
+                          </div>
+                        )
                       if (entry.kind === "archive-empty")
                         return (
                           <div>
@@ -483,13 +498,12 @@ export function Sidebar() {
                         )
                       if (entry.kind === "archive")
                         return (
-                          <Button variant="ghost-muted" size="sm" class="mt-3 w-full justify-start gap-1.5 ps-2.5 font-medium text-sidebar-muted-foreground text-xs hover:bg-transparent hover:text-sidebar-foreground" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
-                            <span>Settled</span>
-                            <span class="ms-auto tabular-nums">
-                              {archivedCount()}
-                            </span>
-                            <Icon name={archiveOpen() ? "caret-up" : "caret-down"} class="size-3 flex-none" />
-                          </Button>
+                          <Pressable class="mx-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-left font-medium text-sidebar-muted-foreground text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
+                            <span class="min-w-0 truncate">Settled</span>
+                            <span class="invisible h-px min-w-2 flex-1 bg-sidebar-border/50" aria-hidden="true" />
+                            <span class="font-normal tabular-nums">{archivedCount()}</span>
+                            <Icon name="caret-down" class={"size-3 shrink-0 transition-transform" + (archiveOpen() ? "" : " -rotate-90")} />
+                          </Pressable>
                         )
                       if (entry.kind === "more")
                         return (
@@ -525,7 +539,8 @@ export function Sidebar() {
           </Button>
         </div>
 
-        <footer class="flex h-14 flex-none items-center gap-3 ps-5 pe-3 text-sidebar-foreground text-sm">
+        <footer class="flex flex-none items-center gap-1 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset) text-sm">
+          <div class="flex h-8 min-w-0 flex-1 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) font-medium text-sidebar-muted-foreground/80">
           <span class="grid size-6 flex-none place-items-center rounded-full bg-muted font-medium text-foreground text-xs" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
           <b class="font-medium" title={app.owner?.email}>{app.owner?.name ?? ""}</b>
           {/* t3code's SidebarThreadUndoNotice: fills the footer's free space, never covers the list. */}
@@ -541,11 +556,12 @@ export function Sidebar() {
               )}
             </Show>
           </span>
-          <IconButton label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}>
-            <Icon class="size-4.5" name="keyboard" />
+          </div>
+          <IconButton size="icon" label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}>
+            <Icon class="size-4" name="keyboard" />
           </IconButton>
-          <IconButton label="Settings">
-            <Icon class="size-4.5" name="gear-six" />
+          <IconButton size="icon" label="Settings">
+            <Icon class="size-4" name="gear-six" />
           </IconButton>
         </footer>
       </div>
@@ -569,7 +585,7 @@ function BellButton() {
       aria-pressed={centreOpen() ? "true" : "false"}
       onClick={() => setCentreOpen((open) => !open)}
     >
-      <Icon class="size-4.5" name="bell" />
+      <Icon class="size-4" name="bell" />
       <Show when={unreadNotes() > 0}>
         <i class="absolute top-1 right-1 size-1.5 rounded-full bg-primary" aria-hidden="true" />
       </Show>
@@ -579,11 +595,11 @@ function BellButton() {
 
 function SampleRows() {
   return (
-    <div role="status" aria-label="Loading channels" class="h-full px-2.5">
+    <div role="status" aria-label="Loading channels" class="flex h-full flex-col gap-px p-(--sidebar-content-inset)">
       <For each={Array.from({ length: behavior.skeletonRows })} keyed={false}>
         {(_, index) => (
-          <div class="flex h-8 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset)">
-            <Skeleton class="size-3.5 shrink-0" />
+          <div class="flex h-9 items-center gap-2.5 px-2.5">
+            <Skeleton class="size-4 shrink-0" />
             <Skeleton shape="pill" class={index % 3 === 0 ? "h-2.5 w-2/5" : index % 3 === 1 ? "h-2.5 w-3/5" : "h-2.5 w-1/3"} />
           </div>
         )}

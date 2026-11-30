@@ -87,11 +87,11 @@ export function ChannelFilterButton() {
           <MenuTrigger
             {...trigger}
             controller={controller}
-            class={buttonClass("ghost", "icon-xs", "group/filter relative")}
+            class={buttonClass("ghost", "icon-sm", "group/filter relative")}
             data-filter-active={filtering() ? "" : undefined}
             aria-label="Filter and sort channels"
           >
-            <Icon class="size-4.5" name="funnel-simple" />
+            <Icon class="size-4" name="funnel-simple" />
             <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-full bg-primary opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
           </MenuTrigger>
         )}
