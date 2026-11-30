@@ -40,7 +40,7 @@ export type Step =
 
 export type Item =
   /** ref: the message's durable address, "<entry id>:<message index>" (user) or "<entry id>:<message index>:<block index>" (agent text). Reactions and replies point at it; key stays the render key. Queued bubbles have none yet. */
-  | { readonly kind: "user"; readonly key: string; readonly ref?: string; readonly text: string; readonly images: readonly ImageBlock[]; readonly at: number | null; readonly queued?: boolean }
+  | { readonly kind: "user"; readonly key: string; readonly ref?: string; readonly text: string; readonly images: readonly ImageBlock[]; readonly at: number | null }
   | { readonly kind: "routine"; readonly key: string; readonly name: string; readonly text: string; readonly at: number | null }
   | {
       readonly kind: "work"

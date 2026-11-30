@@ -22,6 +22,7 @@
         "@earendil-works/pi-durable": "~1.6.0",
         "@earendil-works/pi-schema": "~1.6.0",
         "@modelcontextprotocol/client": "2.4.0",
+        "@tock/client": "workspace:*",
         "@tock/protocol": "workspace:*",
         "@tock/tokens": "workspace:*",
         "agents": "^0.34.0",

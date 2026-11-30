@@ -22,7 +22,7 @@ import { QuoteChip, ReplyActions } from "./reply"
 import { app, isWorking, send, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
-function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queued?: boolean; has: (ref: string) => boolean }) {
+function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has: (ref: string) => boolean }) {
   const mine = () => props.item.kind === "user"
   const parts = createMemo(() => splitFiles(props.item.text))
   const quoted = createMemo(() => parseQuote(parts().text))
@@ -30,13 +30,13 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queu
   return (
     <>
       <Show when={parts().files.length > 0}>
-        <div class="tds-ref" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"} data-queued={props.queued ? "" : undefined}>
-          <Attachments files={parts().files} side={mine() ? "me" : "agent"} queued={props.queued} />
+        <div class="tds-ref" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
+          <Attachments files={parts().files} side={mine() ? "me" : "agent"} />
         </div>
       </Show>
       <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
-        <UserBubble ref={(el: HTMLDivElement) => fold.attach(el)} data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined} queued={props.queued}>
+        <UserBubble ref={(el: HTMLDivElement) => fold.attach(el)} data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined}>
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
             {(body) => (
               <div class="tds-prose">
@@ -282,7 +282,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
       <Match when={item().kind === "user" || item().kind === "routine"}>
         <Message sessionId={props.sessionId} side={item().kind === "user" ? "me" : "agent"} target={(item() as { ref?: string }).ref} at={(item() as Extract<Item, { kind: "user" | "routine" }>).at} text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}>
-          <Bubble item={item() as Extract<Item, { kind: "user" | "routine" }>} queued={(item() as { queued?: boolean }).queued === true} has={(ref) => refs().has(ref)} />
+          <Bubble item={item() as Extract<Item, { kind: "user" | "routine" }>} has={(ref) => refs().has(ref)} />
         </Message>
       </Match>
       <Match when={item().kind === "work"}>

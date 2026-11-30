@@ -52,7 +52,7 @@ const failed = new Set<string>()
 export function fadeFavicon(img: HTMLImageElement) {
   const opts = { duration: dur.tooltip, fill: "forwards" as const }
   animate(img, [{ opacity: 0 }, { opacity: 1 }], opts)
-  animate(img.parentElement?.querySelector(".tds-link-fav-glyph"), [{ opacity: 1 }, { opacity: 0 }], opts)
+  animate(img.parentElement?.querySelector("[data-fav-glyph]"), [{ opacity: 1 }, { opacity: 0 }], opts)
 }
 
 /** The globe stays; the box keeps the URL that failed (data-icon-failed) so a journey can report why. */
@@ -66,7 +66,7 @@ export function brokenFavicon(img: HTMLImageElement, host: string) {
 function FaviconMarks(props: { host: string }) {
   return (
     <>
-      <svg class="tds-icon tds-link-fav-glyph">
+      <svg class="tds-icon" data-fav-glyph="">
         <use href="#i-globe" />
       </svg>
       <Show when={!failed.has(props.host)}>

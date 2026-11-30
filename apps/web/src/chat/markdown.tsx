@@ -1,3 +1,6 @@
+import { parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
+import { CitationEmbed } from "~/components/chat/citation"
+import { openCitation } from "./citation"
 import { createFold } from "./fold"
 import { createEffect, createMemo, For, getOwner, Match, onCleanup, onSettled, Switch, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
@@ -48,6 +51,8 @@ const plainLabel = (text: string) => decode(text.replace(/[*_`~]/g, ""))
 
 /** One place decides what a link becomes, as T3Code's MarkdownAnchor: a file chip, a thread chip, a web link with its favicon, or plain text. */
 export function Reference(props: { href: string; text: string; raw: string; children: JSX.Element }) {
+  const citation = parseAssistantCitationHref(props.href)
+  if (citation) return <CitationEmbed citation={citation} href={`/t/${citation.threadId}`} leading trailing onOpen={() => void openCitation(citation)} />
   const file = /^tock-file:([\w-]+)$/.exec(props.href)
   if (file) return <Mention kind="file" value={file[1] + "/" + plainLabel(props.text)} />
   const thread = /^tock-thread:([\w-]+)$/.exec(props.href)

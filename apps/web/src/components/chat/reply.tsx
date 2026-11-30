@@ -25,30 +25,16 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
   )
 }
 
-/** The strip on the composer's top edge: what you're replying to (or the comment you're adding), and a clear button. */
-export function ReplyStrip(props: { verb: string; author: string; excerpt: string; partial?: boolean; comment?: string; ref?: (el: HTMLDivElement) => void; clear: JSX.Element }) {
+/** The strip on the composer's top edge: what you're replying to, and a clear button. */
+export function ReplyStrip(props: { verb: string; author: string; excerpt: string; partial?: boolean; ref?: (el: HTMLDivElement) => void; clear: JSX.Element }) {
   return (
-    <div ref={props.ref} role="group" aria-label={props.comment ? "Comment" : props.verb + " " + props.author} class="flex h-control-sm min-w-0 items-center gap-2 px-3 text-xs text-muted-foreground-1">
-      <Show
-        when={props.comment}
-        fallback={
-          <>
-            <span class="flex-none text-muted-foreground-2">
-              <Icon name={props.partial ? "quotes" : "arrow-bend-up-left"} size="chip" />
-            </span>
-            <span class="min-w-0 flex-1 truncate">
-              {props.verb} <b class="font-medium text-foreground">{props.author}</b> <span class="text-muted-foreground-2">{props.excerpt}</span>
-            </span>
-          </>
-        }
-      >
-        {(comment) => (
-          <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate text-primary" title={props.excerpt}>
-            <Icon name="chat-circle" size="chip" />
-            <span class="truncate">{comment()}</span>
-          </span>
-        )}
-      </Show>
+    <div ref={props.ref} role="group" aria-label={props.verb + " " + props.author} class="flex h-control-sm min-w-0 items-center gap-2 px-3 text-xs text-muted-foreground-1">
+      <span class="flex-none text-muted-foreground-2">
+        <Icon name={props.partial ? "quotes" : "arrow-bend-up-left"} size="chip" />
+      </span>
+      <span class="min-w-0 flex-1 truncate">
+        {props.verb} <b class="font-medium text-foreground">{props.author}</b> <span class="text-muted-foreground-2">{props.excerpt}</span>
+      </span>
       {props.clear}
     </div>
   )

@@ -1,16 +1,17 @@
-import { createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
-import { Icon, type IconName } from "~/components/ui/icon"
+import { createSignal, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { MorphIcon } from "~/components/ui/morph-icon"
 import { IconButton } from "~/components/ui/button"
-import { Textarea } from "~/components/ui/field"
-import { Popover, PopoverContent } from "~/components/ui/popover"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon } from "~/components/ui/menu"
 import { ReplyLine, ReplyStrip } from "~/components/chat/reply"
+import { CiteButton } from "~/components/chat/citation"
 import { flash, scrollBehavior } from "~/lib/motion"
+import { EnvironmentId, MessageId, ThreadId } from "@tock/client/contracts/index"
+import type { AssistantCitation } from "@tock/client/contracts/assistantCitations"
+import { captureAssistantTextSelection, type AssistantCitationSourceAnchor } from "@tock/client/lib/assistantTextSelection"
+import { isSelectionRectVisible, observeSelectionActions, resolveSelectionActionPosition, type SelectionActionPoint } from "@tock/client/lib/selectionActions"
 import { layerOpen } from "../lib/layers"
-import { DoneItem } from "./done-item"
-import { announce } from "../shell/announce"
 import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } from "./quote"
+import { CITATION_ENVIRONMENT } from "./citation"
+import { citeInComposer } from "./composer"
 import { plainText } from "../state/app"
 import { registerActions, type ReplyTarget } from "./message"
 import { unfold } from "./fold"
@@ -57,7 +58,7 @@ export function QuoteChip(props: { source: string; excerpt: string; kind?: Quote
   return <ReplyLine author={authorOf(props.source)} excerpt={props.excerpt} partial={props.partial} gone={!props.exists} thumb={thumb()} onJump={() => void jumpTo(props.source)} />
 }
 
-/** The strip on the composer while you reply or comment; Escape or × clears it. */
+/** The strip on the composer while you reply; Escape or × clears it. */
 export function QuotePreview(props: { sessionId: string }) {
   const clear = () => setQuote(props.sessionId, undefined)
   const onKey = (event: KeyboardEvent) => {
@@ -78,7 +79,6 @@ export function QuotePreview(props: { sessionId: string }) {
             author={authorOf(quote().ref)}
             excerpt={excerpt(quote().text)}
             partial={quote().partial}
-            comment={quote().comment}
             clear={
               <IconButton size="icon-xs" label="Clear reply" onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => (clear(), focusComposer())}>
                 <MorphIcon name="x" size="chip" />
@@ -91,13 +91,7 @@ export function QuotePreview(props: { sessionId: string }) {
   )
 }
 
-const menuItems = (selected: string): readonly { value: string; icon: IconName; label: string }[] => [
-  { value: "reply", icon: "arrow-bend-up-left", label: "Reply" },
-  ...(selected ? [{ value: "quote", icon: "quotes", label: "Quote selection" } as const] : []),
-  { value: "copy", icon: "copy", label: selected ? "Copy selection" : "Copy text" },
-]
-
-const bubbleAt = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".tds-column [data-ref]:not([data-queued])") ?? undefined
+const bubbleAt = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".tds-column [data-ref]") ?? undefined
 
 /** What a reply is to, read off the element it starts from: a code block quotes its first line, media its file names. */
 const fileNames = (el: Element) =>
@@ -118,222 +112,76 @@ export function quoteFrom(el: HTMLElement, text: (ref: string) => string | undef
   return { ref, kind: "text", text: plainText(text(ref) ?? "") }
 }
 
-type Picked = { ref: string; text: string; range: Range }
+type Selected = { citation: AssistantCitation; position: SelectionActionPoint; sourceAnchor: AssistantCitationSourceAnchor }
 
 /**
- * Selection and message actions for one chat: a selection bar over selected text (Comment, Copy, Reply), the comment box
- * under it, the right-click menu, and double-click to reply. Popups are ui-sdk Popovers anchored to the selection, so
- * placement, flipping and dismissal are theirs.
+ * One chat's message actions: Reply and Copy for its messages' rails, double-click to reply, and t3code's
+ * AssistantSelectionToolbar: a selection inside a response offers Cite, which lands a citation chip in the composer.
  */
 export function ReplyActions(props: { sessionId: string; scroller: () => HTMLElement | undefined; text: (ref: string) => string | undefined }) {
   const whole = (ref: string, el?: HTMLElement): Quote => (el ? quoteFrom(el, props.text) : { ref, kind: "text", text: plainText(props.text(ref) ?? "") })
-  const [picked, setPicked] = createSignal<Picked>()
-  const [commenting, setCommenting] = createSignal<Picked>()
-  const [copied, setCopied] = createSignal(false)
-  let frame = 0
-
-  const readSelection = () => {
-    frame = 0
-    if (untrack(commenting)) return
-    const selection = getSelection()
-    const text = selection?.toString().trim() ?? ""
-    const from = bubbleAt(selection?.anchorNode ?? null)
-    const to = bubbleAt(selection?.focusNode ?? null)
-    if (!selection || selection.isCollapsed || !text || !from || from.dataset.ref !== to?.dataset.ref) return void setPicked(undefined)
-    setPicked({ ref: from.dataset.ref!, text, range: selection.getRangeAt(0).cloneRange() })
-  }
-  const onSelection = () => void (frame ||= requestAnimationFrame(readSelection))
-  const menu = createMenuController<{ ref: string; selected: string }>()
-  let target: HTMLElement | undefined
+  const [selection, setSelection] = createSignal<Selected>()
+  let toolbar: HTMLButtonElement | undefined
+  let actions: ReturnType<typeof observeSelectionActions> | undefined
   let leave: (() => void) | undefined
   onCleanup(() => leave?.())
   onSettled(() => {
     leave = registerActions(untrack(() => props.sessionId), {
       reply: (at: ReplyTarget) => reply(untrack(() => props.sessionId), whole(at.ref, bubblesOf(at.ref)[0])),
-      copy: (ref: string) => navigator.clipboard.writeText(props.text(ref) ?? ""),
-      menu: (ref: string, anchor: HTMLElement) => {
-        target = bubblesOf(ref)[0]
-        requestAnimationFrame(() => void menu.open({ payload: { ref, selected: "" }, anchor }))
-      },
+      text: (ref: string) => props.text(ref) ?? "",
     })
   })
-  const onContextMenu = (event: MouseEvent) => {
-    if (event.defaultPrevented || event.shiftKey || (event.target as Element).closest?.("a[data-link=web]")) return
-    const bubble = bubbleAt(event.target as Node)
-    if (!bubble) return
-    target = bubble
-    event.preventDefault()
-    const selection = getSelection()
-    const selected = selection && !selection.isCollapsed && bubbleAt(selection.anchorNode)?.dataset.ref === bubble.dataset.ref ? selection.toString().trim() : ""
-    void menu.open({ payload: { ref: bubble.dataset.ref!, selected }, anchor: { x: event.clientX, y: event.clientY } })
-  }
   const onDblClick = (event: MouseEvent) => {
     if ((event.target as Element).closest?.("a, button")) return
     const bubble = bubbleAt(event.target as Node)
-    const selection = getSelection()
-    if (!bubble?.dataset.ref || (selection && !selection.isCollapsed && selection.toString().trim())) return
+    const selected = getSelection()
+    if (!bubble?.dataset.ref || (selected && !selected.isCollapsed && selected.toString().trim())) return
     reply(props.sessionId, whole(bubble.dataset.ref, bubble))
+  }
+  const update = (viewport: HTMLElement, pointer: SelectionActionPoint | null) => {
+    const captured = captureAssistantTextSelection(viewport, getSelection())
+    const messageId = captured?.source.dataset.assistantCitationSource
+    if (!captured || !messageId) return void setSelection(undefined)
+    const rect = captured.range.getBoundingClientRect()
+    const viewportRect = viewport.getBoundingClientRect()
+    if (!isSelectionRectVisible(rect, [viewportRect])) return void setSelection(undefined)
+    const rects = captured.range.getClientRects()
+    const pointerOnText = pointer !== null && Array.from(rects).some((line) => pointer.x >= line.left - 8 && pointer.x <= line.right + 8 && pointer.y >= line.top - 8 && pointer.y <= line.bottom + 8)
+    setSelection({
+      sourceAnchor: { source: captured.source, range: captured.range, viewport },
+      citation: { version: 1, environmentId: EnvironmentId.make(CITATION_ENVIRONMENT), threadId: ThreadId.make(props.sessionId), messageId: MessageId.make(messageId), ...captured.selector },
+      position: resolveSelectionActionPosition({ bounds: viewportRect, selectionRect: rects.item(rects.length - 1) ?? rect, pointer: pointerOnText ? pointer : null, viewport: { width: innerWidth, height: innerHeight } }),
+    })
   }
   let scroller: HTMLElement | undefined
   onSettled(() => {
     scroller = props.scroller()
-    scroller?.addEventListener("contextmenu", onContextMenu)
-    scroller?.addEventListener("dblclick", onDblClick)
-    document.addEventListener("selectionchange", onSelection)
+    if (!scroller) return
+    const viewport = scroller
+    viewport.dataset.assistantCitationViewport = ""
+    viewport.addEventListener("dblclick", onDblClick)
+    actions = observeSelectionActions({ element: viewport, getActionElement: () => toolbar ?? null, restoreAfterScroll: true, immediateMultiClick: true, onSelection: (pointer) => update(viewport, pointer), onDismiss: () => setSelection(undefined) })
+    document.addEventListener("selectionchange", actions.selectionChanged)
   })
   onCleanup(() => {
-    scroller?.removeEventListener("contextmenu", onContextMenu)
     scroller?.removeEventListener("dblclick", onDblClick)
-    document.removeEventListener("selectionchange", onSelection)
-    cancelAnimationFrame(frame)
+    if (actions) document.removeEventListener("selectionchange", actions.selectionChanged)
+    actions?.dispose()
   })
-
-  // The comment keeps its passage tinted while you write (a CSS highlight).
-  const tint = (range: Range | undefined) => {
-    const highlights = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
-    const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight
-    if (!highlights || !Ctor) return
-    if (range) highlights.set("tds-comment", new Ctor(range))
-    else highlights.delete("tds-comment")
+  const dismiss = () => {
+    actions?.cancel()
+    setSelection(undefined)
   }
-  // Next frame: opened inside the press's own click, the box would read that click as one outside it and close again.
-  const startComment = (at: Picked) => {
-    tint(at.range)
-    setPicked(undefined)
-    requestAnimationFrame(() => setCommenting(at))
+  const cite = () => {
+    const at = selection()
+    if (!at) return
+    citeInComposer(props.sessionId, at.citation, at.sourceAnchor)
+    getSelection()?.removeAllRanges()
+    dismiss()
   }
-  const closeComment = () => (setCommenting(undefined), tint(undefined))
-  const copySelection = (text: string) =>
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true)
-      announce("Copied")
-      setTimeout(() => {
-        setCopied(false)
-        getSelection()?.removeAllRanges()
-        setPicked(undefined)
-      }, 900)
-    })
-  const run = (action: string) => {
-    const payload = menu.getPayload()
-    if (!payload) return
-    if (action === "reply") reply(props.sessionId, whole(payload.ref, target?.dataset.ref === payload.ref ? target : undefined))
-    if (action === "quote") reply(props.sessionId, { ref: payload.ref, text: payload.selected, kind: target?.dataset.kind === "code" ? "code" : "text", partial: true })
-  }
-  const rect = (at: () => Picked | undefined) => ({ getBoundingClientRect: () => at()?.range.getBoundingClientRect() ?? new DOMRect() })
-
   return (
-    <>
-      <Popover open={picked() !== undefined} modal={false} onOpenChange={(open) => !open && setPicked(undefined)}>
-        <PopoverContent anchor={rect(picked)} side="top" initialFocus="none" finalFocus="none" class="p-1" onPointerDown={(event: PointerEvent) => event.preventDefault()}>
-          <div role="toolbar" aria-label="Selection actions" class="flex items-center gap-0.5">
-            <IconButton size="icon-xs" label="Comment" onClick={() => picked() && startComment(picked()!)}>
-              <Icon name="chat-circle" size="menu" />
-            </IconButton>
-            <IconButton size="icon-xs" label={copied() ? "Copied" : "Copy"} onClick={() => picked() && copySelection(picked()!.text)}>
-              <MorphIcon name={copied() ? "check" : "copy"} size="menu" />
-            </IconButton>
-            <IconButton size="icon-xs" label="Reply" onClick={() => picked() && (reply(props.sessionId, whole(picked()!.ref)), getSelection()?.removeAllRanges())}>
-              <Icon name="arrow-bend-up-left" size="menu" />
-            </IconButton>
-          </div>
-        </PopoverContent>
-      </Popover>
-      <Popover open={commenting() !== undefined} onOpenChange={(open) => !open && closeComment()}>
-        <PopoverContent anchor={rect(commenting)} side="bottom" initialFocus="textarea" class="w-xs p-0">
-          <Show when={commenting()}>
-            {(at) => <CommentBox author={authorOf(at().ref)} onClose={closeComment} onSend={(comment) => (reply(props.sessionId, { ref: at().ref, text: at().text, kind: "text", partial: true, comment }), closeComment(), getSelection()?.removeAllRanges())} />}
-          </Show>
-        </PopoverContent>
-      </Popover>
-      <Menu controller={menu} onAction={(value) => run(String(value))}>
-        <MenuContent<{ ref: string; selected: string }> align="start">
-          {(state) => (
-            <For each={menuItems(state.payload?.selected ?? "")} keyed={(item) => item.value}>
-              {(item) => (
-                <Show
-                  when={item().value === "copy"}
-                  fallback={
-                    <MenuItem value={item().value}>
-                      <MenuItemIcon>
-                        <Icon name={item().icon} size="menu" />
-                      </MenuItemIcon>
-                      {item().label}
-                    </MenuItem>
-                  }
-                >
-                  <DoneItem value="copy" icon="copy" label={item().label} done="Copied" failed="Couldn’t copy" run={() => navigator.clipboard.writeText(state.payload?.selected || (props.text(state.payload?.ref ?? "") ?? ""))} close={() => void menu.close()} />
-                </Show>
-              )}
-            </For>
-          )}
-        </MenuContent>
-      </Menu>
-    </>
-  )
-}
-
-/**
- * Capy's comment box: "Quote from <agent>", a formatting row, the field ("Ask <agent> about this") and send. Sending
- * leaves the comment on the composer, its quote inside it.
- */
-function CommentBox(props: { author: string; onSend: (comment: string) => void; onClose: () => void }) {
-  let field!: HTMLTextAreaElement
-  const [text, setText] = createSignal("")
-  const wrap = (before: string, after = before) => {
-    const { selectionStart: a, selectionEnd: b, value } = field
-    field.value = value.slice(0, a) + before + value.slice(a, b) + after + value.slice(b)
-    field.setSelectionRange(a + before.length, b + before.length)
-    setText(field.value)
-    field.focus()
-  }
-  const line = (lead: string) => {
-    const a = field.selectionStart
-    const start = field.value.lastIndexOf("\n", a - 1) + 1
-    field.value = field.value.slice(0, start) + lead + field.value.slice(start)
-    field.setSelectionRange(a + lead.length, a + lead.length)
-    setText(field.value)
-    field.focus()
-  }
-  const send = () => text().trim() && props.onSend(text().trim())
-  const tools: readonly [string, IconName, () => void][] = [
-    ["Link", "link-simple", () => wrap("[", "](url)")],
-    ["Checklist", "list-checks", () => line("- [ ] ")],
-    ["Code", "code", () => wrap("`")],
-  ]
-  return (
-    <div class="flex flex-col" onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), props.onClose())}>
-      <div class="flex h-control-sm items-center justify-between border-b border-border-1 pr-1 pl-3 text-xs text-muted-foreground-1">
-        <span>Quote from {props.author}</span>
-        <IconButton size="icon-xs" label="Close" onClick={() => props.onClose()}>
-          <MorphIcon name="x" size="chip" />
-        </IconButton>
-      </div>
-      <div role="toolbar" aria-label="Formatting" class="flex items-center gap-0.5 px-1 pt-1">
-        <For each={tools}>
-          {(tool) => (
-            <IconButton size="icon-xs" label={tool[0]} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => tool[2]()}>
-              <Icon name={tool[1]} size="chip" />
-            </IconButton>
-          )}
-        </For>
-      </div>
-      <div class="px-3 py-2">
-        <Textarea
-          bare
-          ref={(el: HTMLTextAreaElement) => ((field = el), requestAnimationFrame(() => el.focus()))}
-          placeholder={"Ask " + props.author + " about this"}
-          autoResize
-          value={text()}
-          onValueChange={(value) => setText(value)}
-          submitShortcut="enter"
-          onSubmit={() => send()}
-        />
-      </div>
-      <div class="flex justify-end px-2 pb-2">
-        <IconButton size="icon-xs" variant="default" label="Add comment" disabled={!text().trim()} onClick={send}>
-          <MorphIcon name="arrow-up" size="chip" />
-        </IconButton>
-      </div>
-    </div>
+    <Show when={selection()}>
+      {(at) => <CiteButton ref={(el) => (toolbar = el)} text={at().citation.text} x={at().position.x} y={at().position.y} onCite={cite} onDismiss={dismiss} />}
+    </Show>
   )
 }

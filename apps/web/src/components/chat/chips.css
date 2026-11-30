@@ -1,32 +1,8 @@
-/* Chips and links, Capy's (CDS Chat UX · 04 Messages, Live · chip preview card): an entity reads as link-coloured 13/500
-   text with a 14px glyph, never a pill; a web link is its favicon and words in the link colour; inline code is a
-   translucent chip in mono. The same classes render in sent messages and in the composer's editor. Only CDS tokens. */
+/* Web links in prose, Capy's: a favicon and the words in the link colour. Chips are t3code's ContextChip (components/chat/context-chip.tsx). */
 @layer components {
-  :is(.tds-mention, .tds-mention-link) {
-    display: inline-flex; align-items: baseline; gap: var(--spacing); max-width: 100%; vertical-align: baseline;
-    color: var(--color-text-link); font-weight: var(--font-weight-medium); text-decoration: none; border-radius: var(--radius-sm);
-    transition: color var(--duration-color) var(--ease-in-out), background-color var(--duration-color) var(--ease-in-out);
-  }
-  a:is(.tds-mention, .tds-mention-link) { cursor: pointer }
-  :is(.tds-mention, .tds-mention-link):hover { text-decoration: underline; text-underline-offset: calc(var(--spacing) * 0.5) }
-  .tds-mention[data-gone] { color: var(--color-muted-foreground-2); text-decoration: line-through }
-  .tds-mention-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-  .tds-mention-slot { display: inline-grid; place-items: center; align-self: center; flex: none; width: var(--spacing-icon-sm); height: var(--spacing-icon-sm) }
-  .tds-mention-icon { display: block; width: var(--spacing-icon-sm); height: var(--spacing-icon-sm); fill: currentColor }
-  .tds-mention-avatar { border-radius: var(--radius-full); background: var(--color-muted); color: var(--color-foreground); font-size: var(--text-plan-chip); font-weight: var(--font-weight-semibold) }
-  .tds-mention-thumb { border-radius: var(--radius-xs); object-fit: cover }
-  .tds-mention-slash { color: var(--color-muted-foreground-2) }
-  .tds-mention-favicon { position: relative }
-  .tds-mention-favicon > :is(img, svg) { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--radius-xs) }
-  .tds-mention-lead { display: inline-grid; place-items: center; color: var(--color-muted-foreground-1) }
-  .tds-mention-orb { display: inline-block; width: calc(var(--spacing) * 1.5); height: calc(var(--spacing) * 1.5); border-radius: var(--radius-full); background: var(--color-info) }
-  code.tds-mention { padding: 0 var(--spacing); background: var(--color-secondary); color: var(--color-foreground); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--font-weight-normal) }
   .tds-link { color: var(--color-text-link); text-decoration: none }
   .tds-link:hover { text-decoration: underline; text-underline-offset: calc(var(--spacing) * 0.5) }
   .tds-link-lead { white-space: nowrap }
   .tds-link-fav { position: relative; display: inline-block; width: var(--spacing-icon-sm); height: var(--spacing-icon-sm); margin-right: var(--spacing); vertical-align: -0.15em }
   .tds-link-fav > :is(img, svg) { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--radius-xs); fill: currentColor }
-  .ProseMirror :is(.tds-mention, .tds-mention-link).ProseMirror-selectednode { outline: none; background: var(--color-primary-soft) }
-  .ProseMirror .ProseMirror-selectednode { outline: none }
-  :is(.tds-mention, .tds-mention-link):focus-visible { outline: 2px solid var(--color-ring); outline-offset: 1px }
 }

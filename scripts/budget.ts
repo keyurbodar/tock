@@ -20,7 +20,9 @@ const KB = 1024
 // side; both come back down as the legacy stylesheets, overlay scrollbar and hand-rolled chat code leave.
 // CSS 48 → 49 KB (Nov 30, port/sends): t3code's composer notice (glass surface, seam mask) and error rows, verbatim.
 // JS 380 → 390 KB (Nov 30): tailwind-merge for t3code's cn().
-const BUDGET = { initialJs: 390 * KB, css: 49 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// CSS 49 → 50 KB (Nov 30, port/sends part 3): t3code's citation chip, embed, comment popover and message actions, verbatim.
+// JS 390 → 395 KB (Nov 30, port/sends part 3): t3code's citation logic (assistantCitations, assistantTextSelection, selectionActions) and chips.
+const BUDGET = { initialJs: 395 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

@@ -1,7 +1,9 @@
 import type { JSX } from "@solidjs/web"
-import { Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
 import { Icon } from "~/components/ui/icon"
+import { Button, TipContent } from "~/components/ui/button"
+import { Tooltip, TooltipTrigger } from "@ui-sdk/solid/tooltip"
 
 /**
  * A transcript message and its hover rail (CDS Chat UX · 04 Messages, Live · agent message hover): the rail wakes on hover
@@ -21,24 +23,24 @@ export function MessageRow(props: { side: "me" | "agent"; rail?: JSX.Element; ch
   )
 }
 
-/** The rail itself: the time, then the actions, as one keyboard toolbar. */
+/** The rail itself, t3code's AssistantMessageMeta: the actions, then the time, as one keyboard toolbar. */
 export function MessageRail(props: { time?: string; datetime?: string; children: JSX.Element }) {
   return (
-    <Toolbar aria-label="Message actions" class="flex items-center gap-0.5">
+    <Toolbar aria-label="Message actions" class="flex items-center gap-2 text-xs tabular-nums">
+      {props.children}
       <Show when={props.time}>
-        <time class="px-1 text-xs text-muted-foreground-2 tabular-nums" datetime={props.datetime}>
+        <time class="text-muted-foreground text-xs tabular-nums" datetime={props.datetime}>
           {props.time}
         </time>
       </Show>
-      {props.children}
     </Toolbar>
   )
 }
 
 /** Your message: Tock's rose-tinted ground on Capy's bubble metrics (13/20 text, 12 by 8 padding, 12px radius). */
-export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { queued?: boolean; class?: string }) {
+export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
   return (
-    <div {...props} dir="auto" class={"max-w-5/6 min-w-0 rounded-xl bg-primary-ground px-3 py-2 text-sm leading-markdown text-primary-ground-foreground break-words " + (props.queued ? "opacity-60" : "") + (props.class ? " " + props.class : "")}>
+    <div {...props} dir="auto" class={"max-w-5/6 min-w-0 rounded-xl bg-primary-ground px-3 py-2 text-sm leading-markdown text-primary-ground-foreground break-words" + (props.class ? " " + props.class : "")}>
       {props.children}
     </div>
   )
@@ -87,5 +89,46 @@ export function ErrorRow(props: { title: string; detail?: string; failed?: boole
         <div class="ms-7 pb-1">{props.action}</div>
       </Show>
     </div>
+  )
+}
+
+/** An xs ghost-muted icon button with its tooltip, as t3code's message actions (SharedTooltipTrigger over Button). */
+function ActionButton(props: { label: string; disabled?: boolean; onClick: () => void; children: JSX.Element }) {
+  return (
+    <Tooltip delay={600} closeOnPress={false}>
+      <TooltipTrigger aria-label={props.label} disabled={props.disabled} render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" />} onClick={() => props.onClick()}>
+        {props.children}
+      </TooltipTrigger>
+      <TipContent>{props.label}</TipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * t3code:apps/web/src/components/chat/MessageCopyButton.tsx (variant ghost): copies the message, shows a check for
+ * t3code's 1s copy window, and says Copy message in its tooltip.
+ */
+export function MessageCopyButton(props: { text: () => string | Promise<string>; label?: string }) {
+  const [copied, setCopied] = createSignal(false)
+  const copy = async () => {
+    await navigator.clipboard.writeText(await props.text())
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1000)
+  }
+  return (
+    <ActionButton label={props.label ?? "Copy message"} disabled={copied()} onClick={() => void copy().catch(() => undefined)}>
+      <Show when={copied()} fallback={<Icon name="copy" class="!size-3" />}>
+        <Icon name="check" class="!size-3 text-primary" />
+      </Show>
+    </ActionButton>
+  )
+}
+
+/** t3code's AssistantReplyButton (TimelineAssistantRows.tsx): reply to this response from the composer. */
+export function ReplyButton(props: { onReply: () => void }) {
+  return (
+    <ActionButton label="Reply to this response" onClick={() => props.onReply()}>
+      <Icon name="arrow-bend-up-left" class="!size-3" />
+    </ActionButton>
   )
 }
