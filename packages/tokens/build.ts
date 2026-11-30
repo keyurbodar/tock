@@ -120,8 +120,7 @@ const materials = Object.entries(cds.material).map(([name, m]) => {
     "  backdrop-filter: " + filter + ";",
     "  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {",
     "    background-color: " + m.solid + ";",
-    "    -webkit-backdrop-filter: none;",
-    "    backdrop-filter: none;",
+    ...(m.keepBlur ? [] : ["    -webkit-backdrop-filter: none;", "    backdrop-filter: none;"]),
     "  }",
     "}",
   ].join("\n")

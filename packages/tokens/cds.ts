@@ -116,11 +116,13 @@ export const color = {
  * sets fill, blur and edge together, with an opaque fallback under reduced transparency or more contrast.
  */
 export const material = {
-  over: { fill: "rgba(24,24,21,.86)", blur: "16px", saturate: "1.08", shadow: "inset 0 0 0 1px rgba(255,255,248,.07), 0 16px 48px -8px rgba(0,0,0,.55)", solid: "#181815" },
-  tip: { fill: "rgba(32,32,29,.97)", blur: "16px", saturate: "1", shadow: "inset 0 0 0 1px rgba(255,255,248,.06), 0 6px 16px rgba(0,0,0,.4)", solid: "#20201D" },
-  glass: { fill: "rgba(255,255,248,.05)", blur: "20px", saturate: "1.4", shadow: "inset 0 0 0 1px rgba(255,255,255,.035)", solid: "#181815" },
-  backdrop: { fill: "rgba(8,8,6,.64)", blur: "4px", saturate: "1.15", shadow: "none", solid: "rgba(8,8,6,.64)" },
-  "backdrop-media": { fill: "rgba(8,8,6,.8)", blur: "4px", saturate: "1.15", shadow: "none", solid: "rgba(8,8,6,.8)" },
+  over: { fill: "rgba(24,24,21,.86)", blur: "16px", saturate: "1.08", shadow: "inset 0 0 0 1px rgba(255,255,248,.07), 0 16px 48px -8px rgba(0,0,0,.55)", solid: "#181815", keepBlur: false },
+  tip: { fill: "rgba(32,32,29,.97)", blur: "16px", saturate: "1", shadow: "inset 0 0 0 1px rgba(255,255,248,.06), 0 6px 16px rgba(0,0,0,.4)", solid: "#20201D", keepBlur: false },
+  glass: { fill: "rgba(255,255,248,.05)", blur: "20px", saturate: "1.4", shadow: "inset 0 0 0 1px rgba(255,255,255,.035)", solid: "#181815", keepBlur: false },
+  // A modal backdrop keeps its blur under Reduce Transparency (as Tock's did): blurring what sits behind a dialog only
+  // makes the dialog easier to read. Its fill falls back to overlay.scrim.
+  backdrop: { fill: "rgba(8,8,6,.64)", blur: "4px", saturate: "1.15", shadow: "none", solid: "rgba(8,8,6,.5)", keepBlur: true },
+  "backdrop-media": { fill: "rgba(8,8,6,.8)", blur: "4px", saturate: "1.15", shadow: "none", solid: "rgba(8,8,6,.8)", keepBlur: true },
 } as const
 
 export const radius = { xs: "2px", sm: "3px", md: "6px", lg: "8px", xl: "12px", full: "9999px" } as const
