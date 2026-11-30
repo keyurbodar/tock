@@ -75,7 +75,7 @@ for (const [role, [size, lh, weight, tracking]] of Object.entries(t.type) as [st
   th(`text-${role}--font-weight`, `var(--tds-type-${role}-weight)`)
 }
 
-for (const n of t.space) { v(`space-${n}`, px(n)); th(`spacing-${n}`, `var(--tds-space-${n})`) }
+for (const n of t.space) v(`space-${n}`, px(n))
 th("spacing-full", "100%")
 const textBox = new Set<string>(t["text-box"])
 for (const [k, n] of Object.entries(t.size)) { v(`size-${k}`, textBox.has(k) ? rem(n) : px(n)); th(`spacing-${k}`, `var(--tds-size-${k})`) }

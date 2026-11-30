@@ -469,7 +469,7 @@ export function Sidebar() {
               <Show
                 when={entries().length > 0}
                 fallback={
-                  <div class="px-12 py-36">
+                  <div class="px-3 py-9">
                     <Empty art={filterActive() ? "search" : "hi"} small />
                   </div>
                 }

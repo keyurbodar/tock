@@ -17,10 +17,10 @@ export function Gate() {
   return (
     <div class="fixed inset-0 z-lightbox grid place-items-center bg-scrim tds-veil-glass">
       <form class="tds-dialog tds-over" novalidate onSubmit={unlock} data-shake={state() === "wrong" ? "" : undefined}>
-        <img src="/brand/toast-mascot-128.svg" alt="" class="size-mascot-dialog mb-8 rounded-small" />
+        <img src="/brand/toast-mascot-128.svg" alt="" class="size-mascot-dialog mb-2 rounded-small" />
         <b class="text-dialog text-tx">Unlock Tock</b>
         <span>Enter your access key to open your chats.</span>
-        <label for="gate-key" class="tds-field-label mt-14">
+        <label for="gate-key" class="tds-field-label mt-3.5">
           Access key
         </label>
         <div class="tds-key-field">
@@ -30,7 +30,7 @@ export function Gate() {
         <Show when={state() === "wrong" || state() === "empty"}>
           <span id="gate-error" role="alert" class="text-caption text-failed">{state() === "empty" ? "Enter your access key." : "That key didn’t work. Check it and try again."}</span>
         </Show>
-        <button type="submit" class="tds-key tds-key-cream mt-8 w-full" aria-disabled={state() === "checking" ? "true" : undefined}>
+        <button type="submit" class="tds-key tds-key-cream mt-2 w-full" aria-disabled={state() === "checking" ? "true" : undefined}>
           {state() === "checking" ? "Checking…" : "Unlock"}
         </button>
       </form>

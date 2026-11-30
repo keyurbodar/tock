@@ -30,7 +30,6 @@
     },
     {
       "files": [
-        "apps/web/src/chat/ask.tsx",
         "apps/web/src/chat/attachments.ts",
         "apps/web/src/chat/cards.tsx",
         "apps/web/src/chat/code-highlight.ts",
