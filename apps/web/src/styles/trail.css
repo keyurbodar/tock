@@ -28,6 +28,8 @@
      room, as tall as its rows up to the room there is. Width changes (a long row arriving) glide instead of jumping. */
   .tds-pane-view {
     position: fixed; z-index: var(--tds-z-lay); display: flex; flex-direction: column; min-height: 0;
+    /* An opaque sheet (Keyur's reference): nothing in the chat, streaming or not, shows through it. */
+    background: var(--tds-surface-card); box-shadow: var(--tds-over-shadow);
     border-radius: var(--tds-radius-card); overflow: hidden;
   }
   .tds-pane-head {

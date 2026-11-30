@@ -431,7 +431,8 @@ function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => v
             animate(el, [{ transformOrigin: "0 0", transform: "translate(" + (line.left - box.left) + "px, " + (line.top - box.top) + "px) scale(" + sx + ", " + sy + ")", opacity: 0 }, { transformOrigin: "0 0", transform: "none", opacity: 1 }], { duration: tokens.motion.duration["pane-open"], easing: tokens.motion.curve.sheet })
           })
         }}
-        class="tds-pane-view tds-over"
+        class="tds-pane-view"
+        data-material="solid"
         role="dialog"
         aria-label="Work log"
         data-scrolled={scrolled() ? "" : undefined}
