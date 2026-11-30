@@ -12,7 +12,6 @@ import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
 import { Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
-import { ChipCard } from "~/components/chat/chip-card"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
@@ -59,13 +58,6 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
     </>
   )
 }
-
-/** One finished exchange in the shapes a chat loads into: drawn as the transcript's bones while its messages load. */
-const SAMPLE: readonly Item[] = [
-  { kind: "divider", key: "divider", text: "Today" },
-  { kind: "user", key: "user", text: "Plan the week ahead with me", images: [], at: null },
-  { kind: "text", key: "text", text: "Here is a first pass at the week, with the three things worth a look today.", streaming: false, at: null },
-]
 
 export function Transcript(props: { state: ThreadState | undefined; sessionId: string; kept?: boolean }) {
   let scroller!: HTMLDivElement
@@ -456,7 +448,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <ScrollPill ref={(el) => (jump = el)} shown={away()} count={unseen()} onClick={() => toEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
-    <ChipCard />
     </>
   )
 }

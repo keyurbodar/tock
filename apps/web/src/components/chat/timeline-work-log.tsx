@@ -5,8 +5,8 @@ import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivi
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 import { Icon, type IconName } from "~/components/ui/icon"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip"
-import { Pressable, tooltipPopup } from "~/components/ui/button"
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
+import { Pressable } from "~/components/ui/button"
 import { cn } from "~/lib/utils"
 
 /**
@@ -151,7 +151,7 @@ export function TimelineRowTimestamp(props: { createdAt: string; class?: string;
       >
         {formatDayAwareTimestamp(props.createdAt, "locale", undefined, undefined, m)}
       </TooltipTrigger>
-      <TooltipContent class={tooltipPopup}>{formatChatTimestampTooltip(props.createdAt, "locale", m)}</TooltipContent>
+      <TooltipPopup>{formatChatTimestampTooltip(props.createdAt, "locale", m)}</TooltipPopup>
     </Tooltip>
   )
 }

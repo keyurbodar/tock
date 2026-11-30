@@ -2,8 +2,8 @@ import type { JSX } from "@solidjs/web"
 import { createSignal, Show } from "solid-js"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
 import { Icon } from "~/components/ui/icon"
-import { Button, TipContent } from "~/components/ui/button"
-import { Tooltip, TooltipTrigger } from "@ui-sdk/solid/tooltip"
+import { Button } from "~/components/ui/button"
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 
 /**
  * A transcript message with its actions underneath, as t3code's timeline rows: a user row is `group` with the actions
@@ -61,7 +61,7 @@ export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?:
 /** A centred stamp or divider row (CDS Update, error, and divider rows): time stamps, "N new" with hairlines on each side. */
 export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element }) {
   return (
-    <div role="separator" class={"flex h-control-sm items-center justify-center gap-3 text-xs text-muted-foreground " + (props.tone === "new" ? "text-primary before:h-px before:flex-1 before:bg-primary/40 after:h-px after:flex-1 after:bg-primary/40" : "")}>
+    <div role="separator" class={"flex h-7 items-center justify-center gap-3 text-xs text-muted-foreground " + (props.tone === "new" ? "text-primary before:h-px before:flex-1 before:bg-primary/40 after:h-px after:flex-1 after:bg-primary/40" : "")}>
       {props.children}
     </div>
   )
@@ -75,11 +75,11 @@ export function UpdateRow(props: { side?: "me" | "agent"; children: JSX.Element 
 /** An xs ghost-muted icon button with its tooltip, as t3code's message actions (SharedTooltipTrigger over Button). */
 function ActionButton(props: { label: string; disabled?: boolean; onClick: () => void; children: JSX.Element }) {
   return (
-    <Tooltip delay={600} closeOnPress={false}>
+    <Tooltip closeOnPress={false}>
       <TooltipTrigger aria-label={props.label} disabled={props.disabled} render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" />} onClick={() => props.onClick()}>
         {props.children}
       </TooltipTrigger>
-      <TipContent>{props.label}</TipContent>
+      <TooltipPopup>{props.label}</TooltipPopup>
     </Tooltip>
   )
 }

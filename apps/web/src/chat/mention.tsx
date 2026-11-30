@@ -1,5 +1,5 @@
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
-import { ChipTrigger } from "~/components/chat/chip-card"
+import { Tooltip, TooltipLabel, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClass, documentChipKind, type ContextChipKind } from "~/components/chat/context-chip"
 import type { IconName } from "~/components/ui/icon"
 import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
@@ -114,7 +114,7 @@ export function viewOf(kind: MentionKind | "code" | "link", value: string): View
 }
 
 /**
- * The words a chip's tooltip shows, as t3code does: one shared text tooltip (data-tip, opened after a rest) with what the
+ * The words a chip's tooltip shows, as t3code does: the shared text tooltip (TooltipLabel) with what the
  * chip can't fit (a full address, a file's whole name, a skill's description). Nothing when the label already says it all.
  */
 export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined {
@@ -198,7 +198,6 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
     "data-kind": props.view.kind,
     "data-value": props.view.value,
     "data-gone": props.view.gone ? "" : undefined,
-    "data-tip": props.card === false ? (props.title ?? tipOf(props.view)) : undefined,
   })
   const chip = () => (
     <Switch fallback={<span {...attrs()}><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></span>}>
@@ -211,11 +210,24 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
       </Match>
     </Switch>
   )
-  // Every chip in a message previews on hover (one shared card); chips inside other chrome (work log rows) pass card={false}.
+  // As t3code: a chat chip opens its thread hover card (ThreadContextChip's ThreadChipHoverCard on the glass tooltip); a
+  // chip in other chrome (work log rows, card={false}) names what it can't fit in the shared text tooltip; no other
+  // chip has a hover card.
+  const tip = () => (props.card === false ? (props.title ?? tipOf(props.view)) : undefined)
   return (
-    <Show when={props.card !== false} fallback={chip()}>
-      <ChipTrigger info={{ label: props.view.label, kind: props.view.kind, detail: tipOf(props.view) ?? (props.view.value !== props.view.label ? props.view.value : undefined) }}>{chip()}</ChipTrigger>
-    </Show>
+    <Switch fallback={chip()}>
+      <Match when={props.card !== false && props.view.kind === "channel" && !props.view.gone}>
+        <Tooltip closeOnPress={false}>
+          <TooltipTrigger render={(trigger) => <span {...(trigger as object)}>{chip()}</span>} />
+          <TooltipPopup variant="glass" class="max-w-80 text-left whitespace-normal">
+            <div class="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
+              <div class="min-w-0 truncate text-xs leading-tight font-medium text-foreground">{props.view.label}</div>
+            </div>
+          </TooltipPopup>
+        </Tooltip>
+      </Match>
+      <Match when={tip()}>{(label) => <TooltipLabel label={label()} class="whitespace-pre-wrap" render={(trigger) => <span {...trigger}>{chip()}</span>} />}</Match>
+    </Switch>
   )
 }
 
@@ -239,7 +251,7 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
     : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { class: "tds-icon", "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
     : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, { class: "tds-icon" }, ["use", { href: `#i-${lead.icon}` }]]]
     : null
-  const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}), ...(tipOf(view) ? { "data-tip": tipOf(view)! } : {}) }
+  const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}) }
   return ["span", attrs, ...(slot ? [slot] : []), ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label]]
 }
 

@@ -3,7 +3,6 @@ import { MAIN_THREAD_ID } from "@tock/protocol"
 import { IconButton } from "~/components/ui/button"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
-import { morphInto } from "~/lib/motion"
 import { createAttachments, isReadable } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
 import { QueuedRuns } from "~/components/chat/queued-runs"
@@ -34,11 +33,6 @@ export function Thread() {
   createEffect(
     () => params.id,
     (id) => void untrack(() => subscribe(id)),
-  )
-  let main!: HTMLElement
-  createEffect(
-    () => params.id,
-    () => morphInto(main),
   )
   const state = () => app.threads[params.id]
   const [kept, setKept] = createSignal<string[]>([])
@@ -94,7 +88,6 @@ export function Thread() {
   }
   return (
     <main
-      ref={main}
       id="main"
       tabindex="-1"
       data-backdrop-layer

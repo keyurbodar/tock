@@ -1,7 +1,7 @@
 import type { AssistantCitation } from "@tock/client/contracts/assistantCitations"
 import { findAssistantCitationSourceAnchor, resolveAssistantCitationRange, type AssistantCitationSourceAnchor } from "@tock/client/lib/assistantTextSelection"
 import { toast } from "~/components/ui/toast"
-import { citationPulse } from "~/lib/motion"
+import { citationPulse } from "./citation-pulse"
 
 /** Tock's one environment: citations name it so t3code's three-part address (environment, thread, message) holds. */
 export const CITATION_ENVIRONMENT = "tock"

@@ -102,7 +102,7 @@ function Viewer(props: { opening: Opening }) {
   const current = () => stage.lastElementChild as HTMLElement | null
   const zoomable = () => current() instanceof HTMLImageElement
 
-  const apply = (instant = false) => {
+  const apply = (_instant = false) => {
     const img = current()
     if (!img) return
     const z = untrack(zoom)

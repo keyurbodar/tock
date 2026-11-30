@@ -1,8 +1,8 @@
 import { definePlugin, defineRule } from "@oxlint/plugins"
 
 /**
- * Tock's architecture as lint rules. Apps compose packages: every primitive comes from @tock/ui (built on ui-sdk), every
- * value from @tock/tokens, every animation from @tock/motion. Each message names the fix.
+ * Tock's architecture as lint rules, t3code's layout: every primitive comes from ~/components/ui (built on ui-sdk), and
+ * the only app stylesheet is ./index.css. Values and motion are t3code's Tailwind classes. Each message names the fix.
  */
 
 const PRIMITIVES: Record<string, string> = {
@@ -27,7 +27,6 @@ const ROLES: Record<string, string> = {
   radio: "Radio",
   slider: "Slider",
 }
-const VALUE = /(?:^|[^\w-])-?\d*\.?\d+(?:px|ms|rem|em|vh|vw|deg)\b|#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/i
 
 const noRawPrimitive = defineRule({
   meta: { type: "problem", docs: { description: "Primitives come from @tock/ui, built on ui-sdk." } },
@@ -59,44 +58,6 @@ const noUiSdk = defineRule({
   },
 })
 
-const noAnimate = defineRule({
-  meta: { type: "problem", docs: { description: "Only @tock/motion animates." } },
-  create(context) {
-    return {
-      CallExpression(node) {
-        const callee = node.callee
-        if (callee.type === "MemberExpression" && callee.property.type === "Identifier" && (callee.property.name === "animate" || callee.property.name === "getAnimations"))
-          context.report({ node, message: "Animations live in @tock/motion: use a preset from it." })
-      },
-    }
-  },
-})
-
-const noValues = defineRule({
-  meta: { type: "problem", docs: { description: "Values come from @tock/tokens." } },
-  create(context) {
-    const check = (node: { type: string }, text: string) => {
-      // Tailwind arbitrary values in class strings are how t3code writes one-off values: they stay in the class.
-      if (VALUE.test(text.replace(/\[[^\]]*\]/g, ""))) context.report({ node: node as never, message: "Literal design value " + JSON.stringify(text.slice(0, 40)) + ": use a token (a Tailwind class from @tock/tokens, or a @tock/ui component)." })
-    }
-    return {
-      Literal(node) {
-        if (typeof node.value === "string") check(node, node.value)
-      },
-      TemplateElement(node) {
-        check(node, node.value.raw)
-      },
-      MemberExpression(node) {
-        // Limits (list sizes, byte caps, chars) and stream pacing are behaviour, not design: apps may read those.
-        if (node.object.type !== "Identifier" || node.object.name !== "tokens" || node.property.type !== "Identifier") return
-        if (node.property.name === "limit") return
-        if (node.property.name === "motion" && node.parent?.type === "MemberExpression" && node.parent.property.type === "Identifier" && node.parent.property.name === "stream") return
-        context.report({ node, message: "Apps never compute from design tokens: let a @tock/ui component or a Tailwind class carry the value (behaviour numbers live in @tock/tokens/cds behavior)." })
-      },
-    }
-  },
-})
-
 const noCssImport = defineRule({
   meta: { type: "problem", docs: { description: "Apps have no stylesheets of their own." } },
   create(context) {
@@ -115,8 +76,6 @@ export default definePlugin({
   rules: {
     "no-raw-primitive": noRawPrimitive,
     "no-ui-sdk": noUiSdk,
-    "no-animate": noAnimate,
-    "no-values": noValues,
     "no-css-import": noCssImport,
   },
 })

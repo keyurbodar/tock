@@ -3,7 +3,6 @@ import { createSignal, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { IconButton } from "~/components/ui/button"
 import { ReplyLine, ReplyStrip } from "~/components/chat/reply"
 import { CiteButton } from "~/components/chat/citation"
-import { flash, scrollBehavior } from "~/lib/motion"
 import { EnvironmentId, MessageId, ThreadId } from "@tock/client/contracts/index"
 import type { AssistantCitation } from "@tock/client/contracts/assistantCitations"
 import { captureAssistantTextSelection, type AssistantCitationSourceAnchor } from "@tock/client/lib/assistantTextSelection"
@@ -39,10 +38,8 @@ export async function jumpTo(ref: string) {
   const scroller = first.closest<HTMLElement>("[data-timeline-viewport]")
   const box = first.getBoundingClientRect()
   const view = scroller?.getBoundingClientRect()
-  const play = () => found.forEach((el) => flash(el))
-  if (!scroller || (view && box.top >= view.top && box.bottom <= view.bottom)) return play(), true
-  scroller.addEventListener("scrollend", play, { once: true })
-  first.scrollIntoView({ block: "center", behavior: scrollBehavior() })
+  if (!scroller || (view && box.top >= view.top && box.bottom <= view.bottom)) return true
+  first.scrollIntoView({ block: "center", behavior: "smooth" })
   return true
 }
 

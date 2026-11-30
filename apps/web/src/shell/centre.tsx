@@ -1,8 +1,6 @@
 import { canOfferPush, enablePush } from "../lib/push"
 import { Button, Pressable } from "~/components/ui/button"
-import { behavior } from "~/lib/behavior"
-import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js"
-import { backdropTo, drive, scrub } from "~/lib/motion"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import { Orb } from "~/components/ui/orb"
 import { useNavigate } from "@solidjs/router"
 import { groups, markAllRead, notes, readChat, unreadNotes, type Group, type Note, type Tone } from "../state/notes"
@@ -59,30 +57,7 @@ export function Centre() {
   const [pushed, ackPush] = createAck()
   const [cleared, ackRead] = createAck()
   let panel!: HTMLElement
-  let sheet: ReturnType<typeof drive> | undefined
-  createEffect(open, (next) => sheet?.to(next ? 1 : 0))
-  let unbind = () => {}
-  onCleanup(() => (unbind(), sheet?.stop(), backdropTo("centre", 0)))
-  const bind = (el: HTMLElement) => {
-    panel = el
-    let travel = 0
-    const moved = drive(el, {
-      preset: "glide",
-      backdrop: "centre",
-      tracks: [{ el: () => el, at: (p) => ({ translate: ((p - 1) * (travel ||= el.offsetWidth + el.offsetLeft + parseFloat(getComputedStyle(el).getPropertyValue("--tds-space-24")))).toFixed(2) + "px 0" }) }],
-    })
-    sheet = moved
-    unbind = scrub(el, {
-      axis: "x",
-      distance: el.offsetWidth || behavior.centrePx,
-      from: () => moved.value,
-      onProgress: (p) => moved.set(p),
-      onRelease: (keep, velocity) => {
-        if (!keep && untrack(open)) setOpen(false)
-        moved.to(keep ? 1 : 0, undefined, (velocity * 1000) / (el.offsetWidth || behavior.centrePx))
-      },
-    })
-  }
+  const bind = (el: HTMLElement) => (panel = el)
   const go = (note: Note) => {
     setOpen(false)
     if (note.chat) {
@@ -103,7 +78,7 @@ export function Centre() {
   const sections = () => groups()
   const offset = (list: readonly Group[], at: number) => list.slice(0, at).reduce((sum, group) => sum + group.notes.length, 0)
   return (
-    <aside ref={bind} data-centre="" class="invisible absolute inset-y-0 left-0 z-50 flex w-95 touch-pan-y flex-col gap-2.5 rounded-r-3xl border-r bg-popover px-3.5 py-4.5 shadow-lg translate-x-[calc((var(--p,0)-1)*(100%+--spacing(6)))] data-moving:visible data-open:visible" data-open={open() ? "" : undefined} aria-label="Notifications" aria-hidden={open() ? undefined : "true"} inert={!open()}>
+    <aside ref={bind} data-centre="" data-motion="" class="invisible absolute inset-y-0 left-0 z-50 flex w-95 touch-pan-y flex-col gap-2.5 rounded-r-3xl border-r bg-popover px-3.5 py-4.5 shadow-lg -translate-x-[calc(100%+--spacing(6))] opacity-0 transition-[opacity,translate,visibility] duration-200 ease-in-out data-open:visible data-open:translate-x-0 data-open:opacity-100" data-open={open() ? "" : undefined} aria-label="Notifications" aria-hidden={open() ? undefined : "true"} inert={!open()}>
       <div class="flex items-center justify-between ps-2 pe-1 pb-1 [&>b]:font-semibold [&>b]:text-foreground [&>b]:text-lg">
         <b>Notifications</b>
         <Show when={canOfferPush()}>

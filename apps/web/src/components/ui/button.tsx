@@ -1,7 +1,6 @@
-import type { JSX } from "@solidjs/web"
 import { Show, type ComponentProps } from "solid-js"
 import { Button as Base } from "@ui-sdk/solid/button"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip"
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "~/lib/utils"
 
@@ -69,25 +68,14 @@ export function IconButton(props: BaseProps & { label: string; size?: Extract<Bu
   const cls = () => buttonClass(props.variant ?? "ghost", props.size ?? "icon-sm", props.class)
   return (
     <Show when={props.tip !== false} fallback={<Base data-slot="button" {...props} aria-label={props.label} class={cls()} />}>
-      <Tooltip delay={600} closeOnPress={false}>
+      <Tooltip closeOnPress={false}>
         {/* Our props go to the trigger part, which merges its handlers after ours; the rendered button gets the merged set. */}
         <TooltipTrigger {...(props as object)} aria-label={props.label} class={cls()} render={(trigger) => <Base data-slot="button" {...(trigger as object)} />} />
-        <TipContent side={props.side}>{props.label}</TipContent>
+        <TooltipPopup side={props.side}>{props.label}</TooltipPopup>
       </Tooltip>
     </Show>
   )
 }
-
-/** The tooltip bubble, t3code's (t3code:components/ui/tooltip.tsx TooltipPopup). */
-export function TipContent(props: { side?: "top" | "bottom" | "left" | "right"; children: JSX.Element }) {
-  return (
-    <TooltipContent side={props.side ?? "top"} sideOffset={6} class={tooltipPopup}>
-      {props.children}
-    </TooltipContent>
-  )
-}
-
-export const tooltipPopup = "z-(--z-tooltip) relative flex origin-(--transform-origin) rounded-md text-popover-foreground text-xs transition-[scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-md)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 data-instant:duration-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)] border bg-popover not-dark:bg-clip-padding shadow-md/5 max-w-80 wrap-anywhere whitespace-normal leading-snug px-2 py-1"
 
 /** An unstyled press target on ui-sdk Button, for composites that draw their own surface (media tiles, notification rows). */
 export function Pressable(props: ComponentProps<typeof Base>) {

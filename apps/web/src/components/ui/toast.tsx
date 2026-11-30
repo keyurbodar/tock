@@ -1,27 +1,132 @@
+import { createSignal, Match, Show, Switch } from "solid-js"
 import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle, toast } from "@ui-sdk/solid/toast"
 import { buttonClass } from "./button"
 import { Icon } from "./icon"
+import { TooltipLabel } from "./tooltip"
+import { cn } from "~/lib/utils"
 
 export { toast }
 
+/** Dev-only: the toast API on window, so a browser journey can raise toasts without staging the events behind them. */
+if (import.meta.env.DEV) Object.assign(window, { __toast: toast })
+
 /**
- * Toasts, Capy's (CDS Overlays · Toast): only for things that happen away from you (a chat finishing elsewhere). Your own
- * actions answer on their control instead. Popover ground at radius 8, 13/500 title over a 12px description, a close on
- * hover; they rise in from the bottom right and follow a swipe. ui-sdk Toast owns the queue, timers and focus.
+ * Toasts, t3code's (t3code:apps/web/src/components/ui/toast.tsx @f0a25747, its top-right ToastProvider) on ui-sdk Toast,
+ * which carries Base UI Toast's stacking model: --toast-index (0 for the newest), --toast-offset (the height of the
+ * toasts in front, t3code's offsetY), --toast-height, --toast-front-height (t3code's frontmost height), the swipe
+ * movement, data-front / data-expanded / data-starting-style / data-ending-style / data-swipe-direction, and a visible
+ * limit of three with Base UI's 5 s timeout. The stack peeks 12px per toast, scales by 0.1, expands on hover with a
+ * 12px gap, enters and leaves from the right edge and follows a swipe right or up. t3code's thread-scoped toasts,
+ * expandable details and anchored toasts are left out (Tock has no thread refs or anchored copies).
  */
+const ICON_CLASS = "in-data-[type=error]:text-destructive in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning in-data-[type=loading]:opacity-80"
+
+const toastCornerOrbClass =
+  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-popover/92 text-muted-foreground shadow-sm outline-none backdrop-blur-sm transition-[color,background-color,box-shadow] hover:bg-popover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+
+/** t3code's toast placement for top-right, its only position in the app. */
+const toastRoot = [
+  "dropdown-glass absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25 [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s]",
+  "right-0 left-auto top-0 bottom-auto origin-top",
+  "after:absolute after:left-0 after:h-[calc(var(--toast-gap)+1px)] after:w-full after:top-full",
+  "[--toast-gap:--spacing(3)] [--toast-peek:--spacing(3)] [--toast-scale:calc(max(0,1-(var(--toast-index)*.1)))] [--toast-shrink:calc(1-var(--toast-scale))]",
+  "[--toast-calc-offset-y:calc(var(--toast-offset)+var(--toast-index)*var(--toast-gap)+var(--toast-swipe-y,0px))]",
+  "transform-[translateX(var(--toast-swipe-x,0px))_translateY(calc(var(--toast-swipe-y,0px)+(var(--toast-index)*var(--toast-peek))+(var(--toast-shrink)*var(--toast-calc-height))))_scale(var(--toast-scale))]",
+  "data-expanded:transform-[translateX(var(--toast-swipe-x,0px))_translateY(var(--toast-calc-offset-y))]",
+  "data-starting-style:transform-[translateX(calc(100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+  "data-ending-style:opacity-0",
+  "data-ending-style:not-data-swipe-direction:transform-[translateX(calc(100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+  "data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-x,0px)+100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+  "data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(var(--toast-swipe-y,0px)-100%-var(--toast-inset)))]",
+  "data-swiping:transition-none",
+].join(" ")
+
+/**
+ * The newest toast (data-front) keeps its own height; the ones behind take the front one's height and hide their content
+ * until the stack expands (t3code's visibleIndex > 0 branch and shouldHideCollapsedToastContent).
+ */
+const toastHeight =
+  "data-front:[--toast-calc-height:max(var(--toast-front-height,var(--toast-height)),var(--toast-height))] data-front:h-auto not-data-front:not-data-expanded:[--toast-calc-height:var(--toast-front-height)] not-data-front:not-data-expanded:h-(--toast-calc-height) not-data-front:data-expanded:[--toast-calc-height:max(var(--toast-front-height,var(--toast-height)),var(--toast-height))] not-data-front:data-expanded:h-auto"
+
+function CopyErrorButton(props: { text: string }) {
+  const [copied, setCopied] = createSignal(false)
+  const label = () => (copied() ? "Copied error" : "Copy error")
+  return (
+    <TooltipLabel
+      label={label()}
+      render={(trigger) => (
+        <button
+          {...trigger}
+          type="button"
+          aria-label={label()}
+          class={buttonClass("ghost-muted", "icon-micro", "[--control-icon-color:currentColor] rounded-md text-muted-foreground/80 hover:bg-transparent hover:text-muted-foreground")}
+          onClick={() => void navigator.clipboard.writeText(props.text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 2000)))}
+        >
+          <Show when={copied()} fallback={<Icon name="copy" class="!size-3" />}>
+            <Icon name="check" class="!size-3 text-success" />
+          </Show>
+        </button>
+      )}
+    />
+  )
+}
+
 export function Toaster() {
   return (
-    <ToastRegion class="fixed right-4 bottom-4 z-(--z-toast) flex w-xs flex-col-reverse gap-2 outline-none">
-      {() => (
-        <Toast class="group/toast relative flex flex-col gap-0.5 rounded-lg material-over py-2.5 pr-8 pl-3 translate-x-(--toast-swipe-x) transition-[opacity,translate,scale] duration-(--duration-move) ease-out-quint data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:transition-none">
-          <ToastTitle class="text-sm font-medium text-foreground" />
-          <ToastDescription class="line-clamp-2 text-xs text-muted-foreground-1" />
-          <ToastAction class={buttonClass("default", "xs", "mt-1.5 shrink-0 self-start")} data-slot="toast-action" />
-          <ToastClose aria-label="Dismiss" class="absolute top-2 right-2 flex size-control-xs items-center justify-center rounded-md text-muted-foreground-2 opacity-0 transition-opacity duration-(--duration-color) group-hover/toast:opacity-100 hover:bg-secondary hover:text-foreground focus-visible:opacity-100">
-            <Icon class="size-3" name="x" />
-          </ToastClose>
-        </Toast>
-      )}
+    <ToastRegion
+      side="top"
+      align="end"
+      maxVisible={3}
+      aria-label="Notifications"
+      data-slot="toast-viewport"
+      class="fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:0px] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)] top-[calc(var(--toast-inset)+var(--toast-header-offset))] right-(--toast-inset) outline-none"
+    >
+      {(item: { type?: string; description?: unknown; action?: unknown }) => {
+        const type = () => item.type ?? "default"
+        const copyText = () => (type() === "error" && typeof item.description === "string" ? item.description : null)
+        const trailing = () => copyText() !== null || Boolean(item.action)
+        return (
+          <Toast data-slot="toast" data-motion="" class={cn(toastRoot, toastHeight, "group/toast")}>
+            <div class="absolute z-20 -top-1.5 -right-1.5">
+              <ToastClose aria-label="Dismiss notification" data-slot="toast-close" class={toastCornerOrbClass}>
+                <Icon name="x" class="!size-3" />
+              </ToastClose>
+            </div>
+            <div
+              data-motion=""
+              class={cn(
+                "pointer-events-auto flex min-h-0 items-center justify-between gap-1.5 overflow-y-visible py-3 pl-3.5 text-sm transition-opacity duration-250 [overflow-x:clip] group-data-expanded/toast:opacity-100 group-not-data-front/toast:group-not-data-expanded/toast:pointer-events-none group-not-data-front/toast:group-not-data-expanded/toast:opacity-0",
+                trailing() ? "pr-6" : "pr-3.5",
+              )}
+            >
+              <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5">
+                <div class={cn("flex min-w-0 gap-2", !trailing() && "pr-6")}>
+                  <Show when={type() !== "default"}>
+                    <div class="[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0" data-slot="toast-icon">
+                      <Switch>
+                        <Match when={type() === "success"}><Icon name="check-circle" class={"!h-lh !w-4 " + ICON_CLASS} /></Match>
+                        <Match when={type() === "info"}><Icon name="warning-circle" class={"!h-lh !w-4 rotate-180 " + ICON_CLASS} /></Match>
+                        <Match when={type() === "loading"}><Icon name="arrow-clockwise" class={"!h-lh !w-4 motion-safe:animate-spin " + ICON_CLASS} /></Match>
+                        <Match when={type() === "error" || type() === "warning"}><Icon name="warning-circle" class={"!h-lh !w-4 " + ICON_CLASS} /></Match>
+                      </Switch>
+                    </div>
+                  </Show>
+                  <ToastTitle class="min-w-0 wrap-break-word font-medium" data-slot="toast-title" />
+                </div>
+                <ToastDescription class={cn("min-w-0 select-text wrap-break-word text-muted-foreground", (copyText()?.length ?? 0) >= 180 && "line-clamp-4")} data-slot="toast-description" />
+              </div>
+              <Show when={trailing()}>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <Show when={copyText()}>{(text) => <CopyErrorButton text={text()} />}</Show>
+                  <Show when={item.action}>
+                    <ToastAction data-slot="toast-action" class={buttonClass("default", "xs", "shrink-0")} />
+                  </Show>
+                </div>
+              </Show>
+            </div>
+          </Toast>
+        )
+      }}
     </ToastRegion>
   )
 }

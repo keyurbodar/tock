@@ -27,7 +27,9 @@ const KB = 1024
 // JS 455 → 458 KB (Nov 30, port/sends): t3code's chip palette and the composer's t3code classes, which replace shell.css and chips.css rules.
 // CSS 51 → 50 KB (Nov 30, port/worklog part 3): prose.css and chips.css gone with ChatMarkdown.
 // Words (WASM, sanitizer, emoji table) moved out of the initial JS into markdownWords, loaded right after start.
-const BUDGET = { initialJs: 458 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// CSS 51 → 52 KB (Nov 30, port/sends): t3code's toast stack transforms and tooltip popup classes, verbatim.
+// JS 458 → 420 KB, CSS 52 → 50 KB (Nov 30): the hand-rolled motion library is gone and Words loads lazily.
+const BUDGET = { initialJs: 420 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

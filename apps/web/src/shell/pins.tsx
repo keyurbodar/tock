@@ -5,7 +5,6 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIcon } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
-import { flyTo, settleIn, shrinkAway, watchLayout } from "~/lib/motion"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
 import { app, pinnedSessions, preload, titleOf, updateThread, type Session } from "../state/app"
@@ -28,12 +27,8 @@ export const [dropping, setDropping] = createSignal<"" | "over" | "near">("")
 const PINS_HEIGHT = "tock.pins.height"
 const reserved = () => Number(localStorage.getItem(PINS_HEIGHT)) || 0
 
-/** The pins wrap into as many columns as the sidebar fits; when pins come, go or the columns change, every tile glides from where it was. */
+/** The pins wrap into as many columns as the sidebar fits; the box remembers its height so a reload reserves it. */
 function flow(box: HTMLElement) {
-  // The grid itself (sidebar.css) fits as many columns of at least size.pin-tile-min as the sidebar holds and shares the
-  // row live, so a drag of the sidebar edge reflows the tiles instantly, in the same frame. watchLayout only glides
-  // tiles when pins come, go or are reordered, and never during a live resize, so nothing chases the pointer.
-  watchLayout(box, "[data-pin]")
   const height = new ResizeObserver(() => {
     if (!box.isConnected) {
       if (app.sessionsLoaded && pinnedSessions().length === 0) localStorage.removeItem(PINS_HEIGHT)
@@ -44,25 +39,9 @@ function flow(box: HTMLElement) {
   height.observe(box)
 }
 
-/** The glyph leaves the row and lands in its circle on the sheet curve, then the circle settles .8 → 1.08 → 1, as TDS px2 pin(). */
-function land(circle: HTMLElement, id: string) {
-  const flight = takeFlight(id)
-  if (!flight) return
-  circle.style.opacity = "0"
-  requestAnimationFrame(() => {
-    const to = circle.getBoundingClientRect()
-    const ghost = document.createElement("div")
-    ghost.className = "pointer-events-none fixed z-50 grid place-items-center text-foreground"
-    ghost.innerHTML = flight.glyph
-    Object.assign(ghost.style, { left: `${flight.from.left}px`, top: `${flight.from.top}px`, width: `${flight.from.width}px`, height: `${flight.from.height}px` })
-    document.body.append(ghost)
-    const dx = to.left + to.width / 2 - (flight.from.left + flight.from.width / 2)
-    const dy = to.top + to.height / 2 - (flight.from.top + flight.from.height / 2)
-    flyTo(ghost, dx, dy, () => {
-      circle.style.opacity = ""
-      settleIn(circle)
-    })
-  })
+/** A newly pinned chat lands in its circle at once (t3code has no flight); the flight record is still consumed. */
+function land(_circle: HTMLElement, id: string) {
+  takeFlight(id)
 }
 
 function PinLabel(props: { session: Session }) {
@@ -99,9 +78,7 @@ function PinLabel(props: { session: Session }) {
 export function Pins(props: { show: boolean }) {
   const navigate = useNavigate()
   const params = useParams<{ id?: string }>()
-  const out = (session: Session, el: HTMLElement) => {
-    shrinkAway(el, () => unpin(session))
-  }
+  const out = (session: Session, _el: HTMLElement) => unpin(session)
   return (
     <>
     <Show when={props.show && !app.sessionsLoaded && pinnedSessions().length === 0 && reserved() > 0}>

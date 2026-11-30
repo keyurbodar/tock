@@ -5,7 +5,6 @@ import { TockIcon } from "~/components/ui/tock-icon"
 import { Orb } from "~/components/ui/orb"
 import { createHoverCardController, HoverCard, HoverCardContent } from "~/components/ui/popover"
 import { PeekBody, peekCard } from "~/components/ui/peek"
-import { peekSwap } from "~/lib/motion"
 import { behavior } from "~/lib/behavior"
 import { glyphOf } from "../lib/glyph"
 import { shortTime } from "../lib/time"
@@ -35,7 +34,8 @@ async function show(session: Session, row: HTMLElement, where: Place) {
   shownId = session.id
   warm = true
   void card.open({ payload: session, anchor: row })
-  if (swapping) queueMicrotask(() => peekSwap(document.querySelector("[data-slot=peek-body]")))
+  // Peek keeps its own swap (a Tock feature the user kept): the new chat's lines come up out of a 2px blur in 220ms.
+  if (swapping) queueMicrotask(() => document.querySelector("[data-slot=peek-body]")?.animate([{ opacity: 0.35, filter: "blur(2px)" }, { opacity: 1, filter: "blur(0px)" }], { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" }))
 }
 
 /** Resting on a row shows its peek; once one is open, moving to the next row swaps it in place. */
