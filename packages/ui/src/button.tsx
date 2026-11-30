@@ -50,3 +50,8 @@ export function TipContent(props: { side?: "top" | "bottom" | "left" | "right"; 
     </TooltipContent>
   )
 }
+
+/** An unstyled press target on ui-sdk Button, for composites that draw their own surface (media tiles, notification rows). */
+export function Pressable(props: ComponentProps<typeof Base>) {
+  return <Base {...props} />
+}

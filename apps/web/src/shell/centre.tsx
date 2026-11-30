@@ -1,4 +1,5 @@
 import { canOfferPush, enablePush } from "../lib/push"
+import { Button, Pressable } from "@tock/ui/button"
 import { behavior } from "@tock/tokens/cds"
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { backdropTo, drive, scrub } from "@tock/motion"
@@ -17,7 +18,7 @@ export { open as centreOpen, setOpen as setCentreOpen }
 
 function Card(props: { note: Note; tone: Tone; index: number; onOpen: () => void }) {
   return (
-    <button type="button" class="tds-note" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
+    <Pressable class="tds-note" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
       <span class="tds-note-tint" data-tone={props.tone}>
         <Orb status={props.tone} />
       </span>
@@ -26,7 +27,7 @@ function Card(props: { note: Note; tone: Tone; index: number; onOpen: () => void
         <span dir="auto">{props.note.body}</span>
       </span>
       <i class="num"><TextMorph value={shortTime(props.note.at, minute())} mode="calm" /></i>
-    </button>
+    </Pressable>
   )
 }
 
@@ -107,9 +108,9 @@ export function Centre() {
       <div class="tds-centre-head">
         <b>Notifications</b>
         <Show when={canOfferPush()}>
-          <button
-            type="button"
-            class="tds-centre-read"
+          <Button
+            size="xs"
+            variant="ghost"
             data-ack={pushed()}
             onClick={(event) => {
               const button = event.currentTarget
@@ -118,11 +119,11 @@ export function Centre() {
             }}
           >
             <TextMorph value={pushed() === "yes" ? "Alerts On" : pushed() === "no" ? "Couldn’t Turn On" : "Turn On Alerts"} mode="calm" />
-          </button>
+          </Button>
         </Show>
-        <button
-          type="button"
-          class="tds-centre-read"
+        <Button
+          size="xs"
+          variant="ghost"
           data-ack={cleared()}
           disabled={unreadNotes() === 0 && !cleared()}
           onClick={(event) => {
@@ -131,7 +132,7 @@ export function Centre() {
           }}
         >
           <TextMorph value={cleared() ? "All Read" : "Mark All Read"} mode="calm" />
-        </button>
+        </Button>
       </div>
       <div class="tds-centre-body tds-scroll" data-edge-fade="y">
         <Show when={notes.list.length > 0} fallback={<Empty art="quiet" small />}>

@@ -1,4 +1,6 @@
 import { createSignal, Show } from "solid-js"
+import { Input } from "@tock/ui/field"
+import { Button } from "@tock/ui/button"
 import { Icon } from "@tock/ui/icon"
 import { socket } from "../lib/socket"
 
@@ -25,14 +27,14 @@ export function Gate() {
         </label>
         <div class="tds-key-field">
           <Icon name="key" size="menu" class="text-muted-foreground-1" />
-          <input id="gate-key" type="password" name="key" autocomplete="current-password" placeholder="Paste your key" aria-invalid={state() === "wrong" || state() === "empty" ? "true" : undefined} aria-describedby={state() === "wrong" || state() === "empty" ? "gate-error" : undefined} value={key()} onInput={(e) => (setKey(e.currentTarget.value), setState("idle"))} autofocus />
+          <Input bare id="gate-key" type="password" name="key" autocomplete="current-password" placeholder="Paste your key" aria-invalid={state() === "wrong" || state() === "empty" ? "true" : undefined} aria-describedby={state() === "wrong" || state() === "empty" ? "gate-error" : undefined} value={key()} onValueChange={(next) => (setKey(next), setState("idle"))} autofocus />
         </div>
         <Show when={state() === "wrong" || state() === "empty"}>
           <span id="gate-error" role="alert" class="text-caption text-failed">{state() === "empty" ? "Enter your access key." : "That key didn’t work. Check it and try again."}</span>
         </Show>
-        <button type="submit" class="tds-key tds-key-cream mt-2 w-full" aria-disabled={state() === "checking" ? "true" : undefined}>
+        <Button type="submit" variant="primary" size="base" class="mt-2 w-full" aria-disabled={state() === "checking" ? "true" : undefined}>
           {state() === "checking" ? "Checking…" : "Unlock"}
-        </button>
+        </Button>
       </form>
     </div>
   )

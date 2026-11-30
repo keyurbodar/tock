@@ -1,4 +1,8 @@
+// oxlint-disable tock/no-values -- builds sandboxed preview frame documents (HTML and font specimens) as strings
 import { createSignal, For, onCleanup, Show, untrack, type Accessor } from "solid-js"
+import { Slider } from "@tock/ui/slider"
+import { IconButton } from "@tock/ui/button"
+import { behavior } from "@tock/tokens/cds"
 import type { JSX } from "@solidjs/web"
 import { tokens } from "@tock/tokens"
 import { Icon } from "@tock/ui/icon"
@@ -253,20 +257,10 @@ function Audio(props: { url: string; name: string; onFail: (message: string) => 
   let audio!: HTMLAudioElement
   return (
     <div class="tds-preview-audio">
-      <button type="button" class="tds-lightbox-button tds-over" aria-label={playing() ? "Pause" : "Play"} onClick={() => (audio.paused ? void audio.play() : audio.pause())}>
+      <IconButton size="sm" variant="soft" label={playing() ? "Pause" : "Play"} onClick={() => (audio.paused ? void audio.play() : audio.pause())}>
         <Icon name={playing() ? "pause" : "play"} size="menu" />
-      </button>
-      <input
-        type="range"
-        class="tds-preview-track"
-        aria-label="Seek"
-        min="0"
-        max={duration() || 0}
-        step="any"
-        value={elapsed()}
-        style={{ "--progress": (duration() > 0 ? Math.min(100, (elapsed() / duration()) * 100) : 0) + "%" }}
-        onInput={(event) => (audio.currentTime = Number(event.currentTarget.value))}
-      />
+      </IconButton>
+      <Slider label="Seek" min={0} max={duration() || 0} step={0.1} value={elapsed()} onValueChange={(at) => (audio.currentTime = at)} />
       <span class="num">{clock(elapsed()) + " / " + clock(duration())}</span>
       <audio
         ref={audio}
@@ -298,7 +292,7 @@ function Pdf(props: { url: string; name: string; onFail: (message: string) => vo
     .then(async (pdf) => {
       onPages(pdf.numPages)
       for (let n = 1; n <= Math.min(pdf.numPages, tokens.limit["pdf-pages"]) && doc.isConnected !== false; n++) {
-        const page = await renderPage(pdf, n, tokens.size["lightbox-doc"])
+        const page = await renderPage(pdf, n, behavior.lightboxDocPx)
         page.className = "tds-lightbox-page"
         page.dataset.page = String(n)
         doc.append(page)

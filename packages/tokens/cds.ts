@@ -201,4 +201,6 @@ export const behavior = {
   fileTilePx: 40,
   centrePx: 380,
   fold: { clamp: 320, fade: 72, more: 22 },
+  columnBottomPx: 112,
+  lightboxDocPx: 760,
 } as const

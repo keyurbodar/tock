@@ -1,4 +1,5 @@
 import { createFold } from "./fold"
+import { behavior } from "@tock/tokens/cds"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
 import { afterLayout, scrollBehavior, Skeleton } from "@tock/motion"
 import { TextMorph } from "@tock/motion"
@@ -94,8 +95,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const upward = next.height >= baseline.height && next.top < baseline.top - 1
     baseline = next
     if (upward) takeOver()
-    if (!held && distance() <= tokens.size["column-bottom"]) following = true
-    setAway(!following && distance() > tokens.size["column-bottom"])
+    if (!held && distance() <= behavior.columnBottomPx) following = true
+    setAway(!following && distance() > behavior.columnBottomPx)
   }
   /**
    * The one scroll owner while a reply grows (t3code's follow, ClaudeDevs "Now"): each frame glides scrollTop a share of
@@ -144,7 +145,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!held) return
     held = false
     const selected = document.getSelection()
-    if (distance() <= tokens.size["column-bottom"] && (!selected || selected.isCollapsed || !scroller.contains(selected.anchorNode))) following = true
+    if (distance() <= behavior.columnBottomPx && (!selected || selected.isCollapsed || !scroller.contains(selected.anchorNode))) following = true
   }
   const onSelect = () => {
     const selected = document.getSelection()
@@ -166,7 +167,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    */
   const grow = new ResizeObserver(() => {
     if (following) follow()
-    else setAway(distance() > tokens.size["column-bottom"])
+    else setAway(distance() > behavior.columnBottomPx)
   })
   /** Show more and Show less hold the reader's place: the bubble they opened stays put instead of the chat chasing its end, unless a reply is streaming there. */
   const hold = () => {

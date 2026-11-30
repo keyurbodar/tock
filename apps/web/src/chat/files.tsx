@@ -1,4 +1,5 @@
 import { createSignal, For, Show, untrack } from "solid-js"
+import { Pressable } from "@tock/ui/button"
 import { behavior } from "@tock/tokens/cds"
 import { createStore } from "solid-js"
 import { Icon } from "@tock/ui/icon"
@@ -86,7 +87,7 @@ function MediaTile(props: { file: SentFile; more: number; onOpen: (el: HTMLEleme
   const [broken, setBroken] = createSignal(false)
   const video = () => kindOf(props.file.name) === "video"
   return (
-    <button type="button" class="tds-media-tile" data-kind={video() ? "video" : "image"} data-broken={broken() ? "" : undefined} data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={broken() ? `${props.file.name} can’t be shown` : `Open ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
+    <Pressable class="tds-media-tile" data-kind={video() ? "video" : "image"} data-broken={broken() ? "" : undefined} data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={broken() ? `${props.file.name} can’t be shown` : `Open ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
       <Show
         when={video()}
         fallback={
@@ -104,7 +105,7 @@ function MediaTile(props: { file: SentFile; more: number; onOpen: (el: HTMLEleme
       <Show when={props.more > 0}>
         <span class="tds-media-more num">+{props.more}</span>
       </Show>
-    </button>
+    </Pressable>
   )
 }
 

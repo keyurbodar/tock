@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { Pressable } from "@tock/ui/button"
 import { behavior } from "@tock/tokens/cds"
 import type { JSX } from "@solidjs/web"
 
@@ -107,7 +108,7 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
   const streamedOpen = untrack(live)
   const more = (): JSX.Element => (
     <Show when={state() !== undefined && !(streamedOpen && open())}>
-      <button type="button" class="tds-more" aria-controls={id} aria-expanded={open() ? "true" : "false"} aria-label={open() ? "Show less" : "Show more"} onClick={(event) => toggle(event)} />
+      <Pressable class="tds-more" aria-controls={id} aria-expanded={open() ? "true" : "false"} aria-label={open() ? "Show less" : "Show more"} onClick={(event: MouseEvent) => toggle(event)} />
     </Show>
   )
   return { attach, more }

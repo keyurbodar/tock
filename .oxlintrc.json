@@ -31,13 +31,7 @@
     {
       "files": [
         "apps/web/src/chat/composer.tsx",
-        "apps/web/src/chat/files.tsx",
-        "apps/web/src/chat/fold.tsx",
         "apps/web/src/chat/lightbox.tsx",
-        "apps/web/src/chat/previews.tsx",
-        "apps/web/src/chat/transcript.tsx",
-        "apps/web/src/shell/centre.tsx",
-        "apps/web/src/shell/gate.tsx",
         "apps/web/src/shell/peek.tsx",
         "apps/web/src/shell/pins.tsx",
         "apps/web/src/shell/session-stack.tsx",
