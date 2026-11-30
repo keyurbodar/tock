@@ -67,6 +67,8 @@ export function visualRuntime(cfg: VisualConfig) {
     if (kind === "percent") return (Math.abs(value) <= 1 ? value * 100 : value).toFixed(Math.max(0, digits - 2)) + "%"
     if (kind === "currency") return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: Math.abs(value) >= 10000 ? "compact" : "standard", maximumFractionDigits: digits || 0 }).format(value)
     if (kind === "compact") return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value)
+    // A year (or any whole four-digit value) reads 2025, never 2,025.
+    if (!digits && Number.isInteger(value) && Math.abs(value) >= 1000 && Math.abs(value) < 10000) return String(value)
     return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })
   }
   const labelled = (el: Element, control: HTMLElement) => {
