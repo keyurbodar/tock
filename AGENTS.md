@@ -1,6 +1,10 @@
 # Tock
 
-- Design source of truth: the TDS boards. Follow them before assuming anything.
-- Every size, colour, duration, curve and z-index lives in `packages/tokens/tokens.json`; `bun scripts/lint-tokens.ts` must pass.
-- Verify every web change with the `verify-tock` skill in `.agents/skills/verify-tock/SKILL.md` (`bun scripts/verify.ts`), and look at its screenshots, before calling it done.
-- Server changes: `cd apps/server && npx vitest run`.
+Packages own everything; apps only compose them.
+
+- `packages/tokens`: every value (colour, type, space, size, radius, icon, motion, z, limits). Generated from CDS.
+- `packages/ui`: every component, built on `@ui-sdk/solid`. No other primitives exist.
+- `packages/motion`: every animation primitive and preset.
+- `packages/protocol`: wire types shared by server and web.
+
+The linter is the rulebook: `bun run check` must pass before any push or deploy.
