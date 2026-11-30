@@ -369,8 +369,12 @@ export async function subscribe(sessionId: string) {
   // paints if it lands first (warm writes only into an empty thread).
   void warm(sessionId)
   try {
-    const result = await socket.request<{ messages: readonly EntryRecord[]; steps?: StepsById; queued?: QueuedSend[] }>("chat.subscribe", { sessionId })
+    const result = await socket.request<{ messages: readonly EntryRecord[]; steps?: StepsById; queued?: QueuedSend[]; live?: LiveState | null }>("chat.subscribe", { sessionId })
     thread(sessionId, (state) => {
+      // Live frames reach only the socket watching this chat, so a run that ended while another chat was open never
+      // cleared it here: the subscribe reply's pi.live is the truth on (re)open.
+      state.live = result.live ?? null
+      if (!state.live?.generation) state.parting = null
       withEntries(sessionId, state, result.messages)
       state.pending = settleQueue(state.pending, result.queued ?? [])
       state.steps = { ...state.steps, ...result.steps }
@@ -429,11 +433,19 @@ async function deliver(item: Outgoing) {
   } catch (cause) {
     if (cause instanceof RequestError && cause.code === "disconnected") return
     void idb.del("outbox", item.id)
-    const error = cause instanceof Error ? cause.message : "Message not sent. Check your connection and send it again."
+    // t3code: only an acknowledged send replaces its optimistic row, so a failed one leaves, its text goes back to the
+    // composer, and the thread's error banner says why.
+    const error = (cause instanceof Error && cause.message) || "Failed to send message."
     thread(item.sessionId, (state) => {
       state.pending = state.pending.filter((entry) => entry.id !== item.id)
       state.error = error
     })
+    dispatchEvent(new CustomEvent("tds-send-failed", { detail: { sessionId: item.sessionId, text: item.text } }))
+    setApp((s) => {
+      const known = s.sessions.find((session) => session.id === item.sessionId)
+      if (known) Object.assign(known, { busy: false })
+    })
+    void refreshSessions()
   } finally {
     delivering.delete(item.id)
   }
@@ -449,6 +461,9 @@ async function flushOutbox() {
     if (socket.state === "open") void deliver(item)
   }
 }
+
+/** t3code's setThreadError(threadId, null): the banner's dismiss. */
+export const clearError = (sessionId: string) => thread(sessionId, (state) => void (state.error = null))
 
 export async function answerAsk(sessionId: string, answer: string) {
   try {

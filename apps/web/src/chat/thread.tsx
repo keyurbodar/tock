@@ -6,7 +6,9 @@ import { morphInto } from "@tock/motion"
 import { tokens } from "@tock/tokens"
 import { createAttachments, isReadable } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
-import { abort, app, isWorking, newThreadId, send, subscribe, titleOf } from "../state/app"
+import { abort, app, clearError, isWorking, newThreadId, send, subscribe, titleOf } from "../state/app"
+import { ThreadErrorBanner } from "@tock/ui/chat/thread-error-banner"
+import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer, fillComposer } from "./composer"
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
@@ -70,6 +72,14 @@ export function Thread() {
     if (s?.live?.runFailure && s.live.runFailure.reason !== "aborted") return "failed"
     return undefined
   }
+  /** t3code's ChatBannerLane: the thread's error, unless dismissed this session (a new error, or the same one later, shows again). */
+  const [dismissTick, setDismissTick] = createSignal(0)
+  const bannerKey = () => getThreadErrorBannerKey(params.id, state()?.error ?? null)
+  const bannerError = () => {
+    dismissTick()
+    const error = state()?.error ?? null
+    return shouldShowThreadErrorBanner(params.id, error, isThreadErrorBannerDismissedForSession(bannerKey())) ? error : null
+  }
   const attachments = createAttachments()
   const [dragging, setDragging] = createSignal(false)
   const [unreadable, setUnreadable] = createSignal(false)
@@ -101,6 +111,18 @@ export function Thread() {
       }}
     >
       <Header title={params.id === MAIN_THREAD_ID ? "toast" : titleOf(session())} glyph={params.id !== MAIN_THREAD_ID && (session() || (state()?.entries.length ?? 0) > 0) ? glyphOf(session() ?? { id: params.id }) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />
+      <div class="absolute inset-x-0 top-(--tds-size-header) z-30">
+        <div class="chat-banner-lane pointer-events-none absolute top-0 z-30 flex flex-col">
+          <ThreadErrorBanner
+            error={bannerError()}
+            onDismiss={() => {
+              dismissThreadErrorBannerForSession(untrack(bannerKey))
+              clearError(untrack(() => params.id))
+              setDismissTick((tick) => tick + 1)
+            }}
+          />
+        </div>
+      </div>
       <Show when={state()?.phase !== "ready" || state()!.entries.length > 0 || state()!.pending.length > 0} fallback={<div class="tds-transcript grid"><Empty art="hi" /></div>}>
         {/* Keep-alive: the last few chats you opened stay mounted (hidden, inert) with their scroll position, so going
             back to one is a visibility flip instead of rebuilding its whole history. New chats mount once. */}

@@ -1,0 +1,34 @@
+import { Show } from "solid-js"
+import { getThreadErrorBannerMessage } from "@tock/client/chat/ThreadErrorBanner"
+import { Alert, AlertAction, AlertDescription } from "../alert"
+import { IconButton } from "../button"
+import { ExpandableText } from "../expandable-text"
+import { Icon } from "../icon"
+
+/**
+ * t3code:apps/web/src/components/chat/ThreadErrorBanner.tsx. Tock has no ChatGPT plan, so the usage-limit variants
+ * (copy admin request, usage button) are not ported; every error is the error variant.
+ */
+export function ThreadErrorBanner(props: { error: string | null; onDismiss?: () => void }) {
+  return (
+    <Show when={props.error}>
+      {(error) => (
+        <div class="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">
+          <Alert variant="error" surface="glass" controlAlignment="first-line">
+            <Icon name="warning-circle" size="chip" />
+            <AlertDescription>
+              <ExpandableText text={error()} collapsedText={getThreadErrorBannerMessage(error())} />
+            </AlertDescription>
+            <Show when={props.onDismiss}>
+              <AlertAction>
+                <IconButton label="Dismiss error" variant="ghost" size="icon-xs" tip={false} onClick={() => props.onDismiss?.()}>
+                  <Icon name="x" size="chip" />
+                </IconButton>
+              </AlertAction>
+            </Show>
+          </Alert>
+        </div>
+      )}
+    </Show>
+  )
+}

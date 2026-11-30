@@ -16,7 +16,8 @@
     "torph": "0.1.4",
     "skullet": "0.0.3",
     "@tock/protocol": "workspace:*",
-    "@tock/motion": "workspace:*"
+    "@tock/motion": "workspace:*",
+    "@tock/client": "workspace:*"
   },
   "peerDependencies": {
     "solid-js": "2.0.4",
