@@ -5,7 +5,6 @@
     transition: background-color var(--tds-dur-hover) var(--tds-ease-out), box-shadow var(--tds-dur-hover) var(--tds-ease-out);
     & .tds-field-body { min-height: 0; align-items: stretch; padding-top: var(--tds-size-sheet-grip-hit) }
     & .tds-editor { max-height: none }
-    & .tds-mic { align-self: flex-end }
   }
   .tds-composer-row { position: relative }
   /* Leaving sheet mode snaps the field back to its resting height under the clip, so its height transition sits out one style pass. */

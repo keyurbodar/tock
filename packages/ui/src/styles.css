@@ -66,33 +66,12 @@
   .tds-morph-text { display: inline-block; white-space: nowrap; font-variant-numeric: tabular-nums }
   .tds-morph-text[data-was] { position: relative }
   .tds-morph-text[data-was]::after { content: attr(data-was); position: absolute; inset-block-start: 0; inset-inline-start: 0; opacity: 0; pointer-events: none }
-
-  .tds-hoverfill { transition: background-color var(--tds-dur-hover) var(--tds-ease-out), color var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-hover) var(--tds-ease-out) }
   .tds-press { transition: var(--tds-press-transition) }
   .tds-press:not(:disabled, [data-disabled]):active { scale: var(--tds-press); transition: scale var(--tds-dur-press) var(--tds-ease-out) }
 }
 
 @layer components {
-  .tds-tint { display: grid; place-items: center; flex: none; border-radius: var(--tds-radius-pill) }
-  .tds-tint-done { background: var(--tds-wash-done); color: var(--tds-status-done) }
-  .tds-tint-working { background: var(--tds-wash-working); color: var(--tds-status-working) }
-  .tds-tint-needs { background: var(--tds-wash-needs); color: var(--tds-status-needs) }
-  .tds-tint-failed { background: var(--tds-wash-failed); color: var(--tds-status-failed) }
-  .tds-tint-rose { background: var(--tds-wash-rose); color: var(--tds-accent-rose) }
-  .tds-tint-mono { background: var(--tds-wash-mono); color: var(--tds-text-tx2) }
-
-  .tds-key {
-    display: inline-flex; align-items: center; justify-content: center; gap: var(--tds-space-7);
-    height: var(--tds-size-key); padding: 0 var(--tds-space-14); border-radius: var(--tds-radius-button);
-    font-size: var(--tds-type-menu-size); font-weight: var(--tds-weight-medium); letter-spacing: var(--tds-type-menu-tracking);
-    background: var(--tds-key-fill); color: var(--tds-text-tx); box-shadow: var(--tds-key-shadow);
-    transition: scale var(--tds-dur-press) var(--tds-ease-out), filter var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-hover) var(--tds-ease-out);
-  }
-  @media (hover: hover) and (pointer: fine) { .tds-key:hover:not(:disabled) { filter: brightness(1.1) } }
-  .tds-key:active:not(:disabled) { scale: var(--tds-press) }
-  .tds-key:disabled { opacity: .5 }
-  .tds-key-cream { background: var(--tds-key-cream-fill); color: var(--tds-text-on-cream); box-shadow: var(--tds-key-cream-shadow) }
-  .tds-key-danger { color: var(--tds-status-failed) }
+  @media (hover: hover) and (pointer: fine) { }
 
   /* The material layer. Every floating surface takes exactly one of these; lint-tokens rejects backdrop-filter anywhere else
      and any overlay content element without one. Components may override fill and shadow, never the blur. */
@@ -107,7 +86,6 @@
     box-shadow: var(--tds-over-shadow);
   }
   .tds-glass { --material: blur(var(--tds-pill-blur)) saturate(var(--tds-pill-saturate)) }
-  .tds-veil-glass { background-color: var(--tds-backdrop-scrim); -webkit-backdrop-filter: blur(var(--tds-backdrop-blur)); backdrop-filter: blur(var(--tds-backdrop-blur)) }
   /* Backdrop: the blurred scrim behind modal surfaces (palette, dialogs, drawers, sheets, lightbox). The blur is static; only the layer's opacity animates. */
   /* Written out rather than through --material: Safari has dropped a prefixed backdrop-filter that resolves through a
      custom property holding a whole filter list, which left the palette and the drop shell as a flat dim. */
@@ -151,7 +129,6 @@
 @layer utilities {
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     .tds-over, .tds-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--tds-surface-card); background-image: none }
-    .tds-veil-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--tds-overlay-scrim); background-image: none }
     /* A modal backdrop keeps its blur under Reduce Transparency: blurring what sits behind a dialog only makes the dialog
        easier to read, which is what the setting asks for. It gets a heavier scrim on top. */
     .tds-backdrop { background-color: var(--tds-overlay-scrim) }

@@ -1,15 +1,4 @@
 @layer components {
-  /* Telegram-accurate reply & quote system: flush composer dock, clickable bubble quote card, and crisp selection toolbar. */
-  /* Reply and quote, Telegram's model. One card shape everywhere: tinted with the accent, the bar is its left edge, the
-     author sits in the accent over one line of the original. Code quotes in mono, media leads with a thumbnail, and a
-     quoted selection carries a quote glyph in its top corner. */
-  .tds-quote-body { display: grid; flex: 1; min-width: 0; gap: 0; text-align: start }
-  .tds-quote-author {
-    min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-    font-size: var(--tds-type-meta-size); font-weight: var(--tds-weight-medium); line-height: var(--tds-type-meta-lh); color: var(--tds-duet-accent);
-  }
-  .tds-quote-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-duet-t1) }
-  [data-kind="code"] > .tds-quote-body .tds-quote-text, [data-kind="code"] .tds-quote-card .tds-quote-text { font-family: var(--tds-font-mono); font-size: var(--tds-type-code-size); letter-spacing: 0 }
 
   /* Composer: the reply strip docks into the top of the field, as one panel: a reply (or quote) glyph in the gutter,
      the quote card, and × at the end. The field below loses its top corners so the two read as one. */

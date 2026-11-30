@@ -34,7 +34,6 @@
     text-align: center; color: var(--tds-text-muted); font-size: var(--tds-type-secondary-size); line-height: var(--tds-type-secondary-lh);
     & > .tds-icon { color: var(--tds-status-failed) }
     & b { font-size: var(--tds-type-body-size); font-weight: var(--tds-weight-semibold); color: var(--tds-text-tx) }
-    & .tds-empty-button { margin-top: var(--tds-space-8) }
   }
   .tds-fault[data-surface="transcript"] { flex: 1; min-height: 0 }
   .tds-fault[data-surface="sidebar"] { flex: none; width: var(--tds-size-sidebar); background: var(--tds-surface-side) }

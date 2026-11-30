@@ -2,17 +2,7 @@
 }
 
 @layer components {
-  .tds-scrim {
-    position: fixed; inset: 0; z-index: var(--tds-z-veil); contain: strict; will-change: opacity;
-    /* Claude's overlay: the app behind dims and goes soft. The blur is static on the scrim, and only the scrim's opacity
-       animates, so the blur fades in and out with it at compositor cost. */
-    background: var(--tds-backdrop-scrim);
-    transition: opacity var(--tds-dur-backdrop-in) var(--tds-ease-out);
-    &:is([data-starting-style], [data-ending-style], [data-closed]) { opacity: 0 }
-    &:is([data-ending-style], [data-closed]) { transition-duration: var(--tds-dur-backdrop-out) }
-    &[data-closed] { pointer-events: none }
-  }
-  @media (prefers-reduced-motion: reduce) { .tds-scrim { transition: none } }
+  @media (prefers-reduced-motion: reduce) { }
 }
 
 @layer components {
@@ -22,7 +12,6 @@
 
 @layer components {
   .tds-menu { padding: var(--tds-space-4) }
-  .tds-menu-sep { margin: var(--tds-space-4) var(--tds-space-8) }
   .tds-menu-keys { font-size: var(--tds-type-meta-size); color: var(--tds-text-faint) }
   :root[data-input="keyboard"] .tds-menu[data-starting-style] { opacity: 1; scale: 1 }
 }

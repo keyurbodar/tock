@@ -14,7 +14,6 @@
 @keyframes tds-sq-sweep { from { background-position: 100% 0 } to { background-position: -150% 0 } }
 @keyframes tds-breathe { 50% { opacity: .5; scale: .88 } }
 
-
 @keyframes tds-shake { 20%, 60% { translate: -4px 0 } 40%, 80% { translate: 4px 0 } }
 
 .tds-shimmer {
@@ -26,7 +25,6 @@
   animation: tds-shimmer var(--tds-dur-loop) linear infinite;
 }
 .tds-word { animation: tds-word var(--tds-dur-word) var(--tds-ease-word) backwards }
-.tds-shake { animation: tds-shake var(--tds-dur-swap) var(--tds-ease-std) }
 .tds-flight-dot {
   position: fixed; z-index: var(--tds-z-flight); width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
   background: var(--tds-accent-rose); box-shadow: 0 0 0 3px var(--tds-wash-rose); pointer-events: none;
@@ -62,8 +60,6 @@
   @media (prefers-reduced-motion: reduce) { [data-backdrop-layer] { scale: none !important } }
 }
 
-
-
 /* Edge fade (edge.ts): a scrolling box fades only the edges content continues past. One mask for every axis: the
    vertical and horizontal ramps intersect, and an unset side is 0, so it stays fully opaque. */
 [data-edge-fade] {
@@ -78,7 +74,6 @@
     linear-gradient(to right, transparent, black var(--edge-x-l), black calc(100% - var(--edge-x-r)), transparent);
   mask-composite: intersect;
 }
-
 
 /* Tooltip (tooltip.ts): TDS s-tip. Positioned by --x/--y through translate (so the scale origin stays on the trigger side), fading from .97 at its trigger. */
 @layer components {
@@ -101,7 +96,6 @@
 /* Live resize (resize.ts): while a pane edge or the window is dragged, every transition and animation stops so layout
    follows the pointer 1:1. Anything that tweens on a size change would otherwise restart each frame and judder. */
 html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[data-resizing] *::after { transition: none !important }
-
 
 /* A disabled control never presses (better-motion): the global guard beats every component's :active scale. */
 :is(:disabled, [aria-disabled="true"], [data-disabled]):active { scale: none !important }

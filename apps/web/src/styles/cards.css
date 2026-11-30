@@ -1,26 +1,5 @@
 @layer components {
 
-  /* KcQuestions: numbered full-width options, 1 of 2 with dots */
-  .tds-ask-step { display: flex; align-items: center; gap: var(--tds-space-8); margin-left: auto; font-size: var(--tds-type-secondary-size); color: var(--tds-text-faint) }
-  .tds-ask-dots { display: flex; gap: var(--tds-space-5) }
-  .tds-ask-dots i { width: var(--tds-size-ask-step-dot); height: var(--tds-size-ask-step-dot); border-radius: var(--tds-radius-pill); background: var(--tds-wash-mono) }
-  .tds-ask-dots i[data-on] { background: var(--tds-accent-rose) }
-  .tds-ask-opts { display: flex; flex-direction: column; gap: var(--tds-space-8); margin-top: var(--tds-space-14) }
-  /* A long option wraps inside its own key, left-aligned beside its number, instead of spilling out of a fixed height. */
-  .tds-ask .tds-ask-opt { justify-content: flex-start; gap: var(--tds-space-10); width: 100%; height: auto; min-height: var(--tds-size-ask-option); padding: var(--tds-space-8) var(--tds-space-14) var(--tds-space-8) var(--tds-space-10); text-align: left; white-space: normal }
-  .tds-ask-opt[data-on] { box-shadow: inset 0 0 0 1.5px var(--tds-accent-rose), var(--tds-key-shadow) }
-  .tds-ask-num {
-    display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tds-size-key); height: var(--tds-size-key);
-    border-radius: var(--tds-radius-key); background: var(--tds-wash-mono); font-size: var(--tds-type-micro-size); color: var(--tds-text-muted);
-  }
-  .tds-ask-opt[data-on] .tds-ask-num { background: var(--tds-accent-rose); color: var(--tds-surface-ink) }
-
-  /* KcAfter .ub: Undo on the answered line */
-  .tds-undo {
-    height: var(--tds-size-undo-key); margin-left: var(--tds-space-4); padding: 0 var(--tds-space-10); border-radius: var(--tds-radius-pill);
-    background: var(--tds-wash-mono); color: var(--tds-text-tx2); font-size: var(--tds-type-caption-size); font-weight: var(--tds-weight-medium);
-  }
-
   /* SysFields .s-fl > label: every field has a label above it */
   .tds-field-label { align-self: stretch; padding-inline-start: var(--tds-space-12); text-align: left; font-size: var(--tds-type-menu-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx2) }
 
@@ -35,17 +14,4 @@
 
 @layer components {
   @media (hover: hover) and (pointer: fine) { }
-
-  /* Secret and feedback asks. */
-  .tds-ask-secret { display: flex; flex-direction: column; gap: var(--tds-space-8) }
-  .tds-ask-secret-field {
-    display: flex; align-items: center; gap: var(--tds-space-8); height: var(--tds-size-ask-key); padding: 0 var(--tds-space-4) 0 var(--tds-space-10);
-    border-radius: var(--tds-radius-ask-key); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-hairline);
-    &:focus-within { box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-duet-edge-focus) }
-    &[data-failed] { box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-status-failed) }
-    input { flex: 1; min-width: 0; height: 100%; background: transparent; color: var(--tds-text-tx); font-family: var(--tds-font-mono); font-size: var(--tds-type-code-size); outline: none }
-  }
-  .tds-ask-secret-name { flex: none; padding: var(--tds-space-2) var(--tds-space-6); border-radius: var(--tds-radius-small); background: var(--tds-overlay-fill-10); font-family: var(--tds-font-mono); font-size: var(--tds-type-meta-size); color: var(--tds-text-tx2) }
-  .tds-ask-secret-note { margin: 0; font-size: var(--tds-type-meta-size); color: var(--tds-text-muted) }
-  .tds-ask-thumbs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--tds-space-8); margin-bottom: var(--tds-space-6) }
 }

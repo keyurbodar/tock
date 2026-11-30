@@ -19,24 +19,12 @@
   .tds-header-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: var(--tds-size-header-title) }
   .tds-header-title :is(.tds-skeleton, [skullet-reveal], [skullet-pane]) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .tds-header-title :is(.tds-morph-text, [torph-item]) { display: inline !important }
-  .tds-header-status {
-    display: flex; flex: none; align-items: center; gap: var(--tds-space-6); padding-left: 0;
-    font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-duet-t2);
-  }
-  .tds-header-status[data-on] { padding-left: var(--tds-space-4) }
-  .tds-header-orb {
-    display: grid; place-items: center; flex: none; width: 0; height: var(--tds-size-orb-header); opacity: 0; scale: .9;
-    transition: opacity var(--tds-dur-mid) var(--tds-ease-duet), scale var(--tds-dur-mid) var(--tds-ease-duet);
-  }
-  .tds-header-status[data-on] .tds-header-orb { width: var(--tds-size-orb-header); opacity: 1; scale: 1 }
-  .tds-header-status:not([data-on]) { gap: 0 }
 
   .tds-header-actions { display: flex; align-items: center; gap: var(--tds-space-4) }
   ::highlight(tds-find) { background-color: var(--tds-overlay-find); color: inherit }
   ::highlight(tds-find-on) { background-color: var(--tds-overlay-find-on); color: var(--tds-text-tx) }
 
   .tds-word-wait { opacity: 0 }
-  .tds-optical-down { translate: 0 calc(var(--tds-optical-arrow-up-y) * -1) }
 
   .tds-empty {
     display: flex; flex-direction: column; align-items: center; text-align: center; margin: auto;
@@ -49,10 +37,6 @@
     & img { width: var(--tds-size-empty-art-sm) }
     & b { margin-top: var(--tds-space-14); font-size: var(--tds-type-dialog-size) }
     & span { font-size: var(--tds-type-menu-size) }
-  }
-  .tds-empty-button {
-    display: inline-flex; align-items: center; gap: var(--tds-space-6); height: var(--tds-size-banner); margin-top: var(--tds-space-16); padding: 0 var(--tds-space-14);
-    border-radius: var(--tds-radius-pill); background: var(--tds-text-tx); color: var(--tds-surface-main); font-size: var(--tds-type-body-size); font-weight: var(--tds-type-pill-weight);
   }
   @media (prefers-reduced-motion: reduce) { .tds-empty { animation: none } }
 }

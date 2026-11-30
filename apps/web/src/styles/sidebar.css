@@ -170,15 +170,8 @@
     all: unset; width: 100%; box-sizing: border-box; padding: 0 var(--tds-space-4); margin-inline: calc(var(--tds-space-4) * -1);
     border-radius: var(--tds-radius-link); background: var(--tds-duet-raised); color: var(--tds-duet-t1); caret-color: var(--tds-duet-accent);
   }
-  /* Channels filter menu (shell/channel-filter.tsx), Claude's: a setting on the left, its value in grey on the right, a
-     caret into the choices; a choice carries a check. The button keeps its glyph and gains a small accent dot while any
-     filter narrows the list, so the state reads without the icon itself changing colour. */
-  .tds-fm { min-width: 248px }
-  .tds-fm-row { display: flex; align-items: center; gap: var(--tds-space-12) }
   .tds-fm-name { flex: none; color: var(--tds-duet-t1) }
   .tds-fm-value { margin-left: auto; color: var(--tds-duet-t2); white-space: nowrap }
-  .tds-fm-row .tds-menu-caret { margin-left: 0; padding-left: 0 }
-  .tds-fm-choice { display: flex; align-items: center; gap: var(--tds-space-16) }
   .tds-fm-check { display: grid; place-items: center; width: var(--tds-icon-chip); margin-left: auto; color: var(--tds-duet-t1) }
   .tds-ib[data-size="sec"] { position: relative }
   .tds-fm-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--tds-duet-accent); box-shadow: 0 0 0 2px var(--tds-duet-bg); scale: var(--tds-press); opacity: 0; transition: scale var(--tds-dur-hover) var(--tds-ease-out), opacity var(--tds-dur-hover) var(--tds-ease-out) }
@@ -227,7 +220,6 @@
   .tds-bulk button[data-danger] { color: var(--tds-status-failed) }
 
   .tds-menu-keys { margin-left: auto; padding-left: var(--tds-space-18); color: var(--tds-text-faint); font-size: var(--tds-type-label-size) }
-  .tds-menu-sub { display: flex; align-items: center }
   .tds-menu-caret { margin-left: auto; color: var(--tds-text-faint) }
 }
 

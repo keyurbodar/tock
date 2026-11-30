@@ -8,10 +8,6 @@
     background-image: linear-gradient(100deg, transparent 30%, var(--tds-overlay-fill-8) 50%, transparent 70%); background-size: 250% 100%;
     animation: tds-sq-sweep var(--tds-dur-shimmer) linear infinite;
   }
-  .tds-sq-foot {
-    display: flex; align-items: center; gap: var(--tds-space-6); margin-top: auto; color: color-mix(in oklab, var(--tds-chip-accent) 80%, var(--tds-text-tx));
-    & .tds-icon { width: var(--tds-icon-chip); height: var(--tds-icon-chip) }
-  }
   .tds-sq-pill {
     display: inline-flex; align-items: center; height: var(--tds-space-18); padding: 0 var(--tds-space-6); border-radius: var(--tds-radius-kbd);
     background: var(--tds-overlay-fill-8); color: var(--tds-text-muted); font-size: var(--tds-type-glyph-size); font-weight: var(--tds-weight-semibold); letter-spacing: var(--tds-type-glyph-tracking);
@@ -26,13 +22,6 @@
   .tds-sq, .tds-file-wide, .tds-media-tile {
     transition: opacity var(--tds-dur-swap) var(--tds-ease-out), scale var(--tds-dur-swap) var(--tds-ease-out), filter var(--tds-dur-swap) var(--tds-ease-out), box-shadow var(--tds-dur-hover) var(--tds-ease-out);
   }
-  .tds-sq {
-    display: flex; flex-direction: column; gap: var(--tds-space-3); width: var(--tds-size-attach-square); height: var(--tds-size-attach-square); padding: var(--tds-space-10);
-    border-radius: var(--tds-radius-attach); background-color: var(--tds-surface-card); box-shadow: var(--tds-ring-card); color: inherit; text-decoration: none; cursor: pointer;
-    &:active { scale: var(--tds-press-tight) }
-  }
-  .tds-sq-name { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--tds-type-secondary-size); line-height: var(--tds-type-label-lh); font-weight: var(--tds-weight-semibold); color: var(--tds-text-tx) }
-  .tds-sq-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tds-type-label-size); color: var(--tds-text-muted) }
 
   .tds-media { display: flex; gap: var(--tds-space-4) }
   .tds-media-tile {
@@ -56,18 +45,8 @@
   }
   @media (hover: hover) and (pointer: fine) { .tds-media-tile:hover .tds-media-play { opacity: 1 } }
   .tds-media-badge { position: absolute; right: var(--tds-space-6); bottom: var(--tds-space-6); display: flex; align-items: center; height: var(--tds-space-18); padding: 0 var(--tds-space-6); border-radius: var(--tds-radius-pill); background: var(--tds-overlay-veil); font-size: var(--tds-type-label-size); color: var(--tds-text-tx) }
-
-  .tds-file-wide { position: relative; display: flex; align-items: center; width: var(--tds-size-agent-file); max-width: 100%; border-radius: var(--tds-radius-card-sm); background: var(--tds-surface-card); box-shadow: var(--tds-ring-card) }
-  .tds-file-wide-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--tds-space-10); padding: var(--tds-space-8) var(--tds-space-44) var(--tds-space-8) var(--tds-space-8); color: inherit; text-align: left; cursor: pointer }
-  .tds-file-tile { display: grid; place-items: center; flex: none; width: var(--tds-size-file-tile); height: var(--tds-size-file-tile); border-radius: var(--tds-radius-card-glyph); background: color-mix(in oklab, var(--tds-chip-accent) 16%, var(--tds-surface-attach-doc)); color: color-mix(in oklab, var(--tds-chip-accent) 80%, var(--tds-text-tx)) }
-  .tds-file-wide-text { display: flex; flex-direction: column; min-width: 0; gap: var(--tds-space-1); & b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tds-type-secondary-size); font-weight: var(--tds-weight-semibold); color: var(--tds-text-tx) } & > span { font-size: var(--tds-type-label-size); color: var(--tds-text-muted) } }
-  .tds-file-wide-save {
-    position: absolute; right: var(--tds-space-8); display: grid; place-items: center; width: var(--tds-size-lightbox-button); height: var(--tds-size-lightbox-button); border-radius: var(--tds-radius-pill);
-    background: var(--tds-overlay-fill-8); color: var(--tds-text-tx2); opacity: 0; scale: .9; transition: opacity var(--tds-dur-hover) var(--tds-ease-out), scale var(--tds-dur-hover) var(--tds-ease-out);
-  }
-  html[data-kbd] .tds-file-wide-save:focus-visible { opacity: 1; scale: 1 }
-  @media (hover: hover) and (pointer: fine) { .tds-file-wide:hover .tds-file-wide-save { opacity: 1; scale: 1 } }
-  @media (hover: none) { .tds-file-wide-save { opacity: 1; scale: 1 } }
+  @media (hover: hover) and (pointer: fine) { }
+  @media (hover: none) { }
 
   .tds-lightbox-count {
     position: absolute; top: var(--tds-size-lightbox-bar); left: 50%; translate: -50% 0; z-index: 1; display: flex; align-items: center; height: var(--tds-size-lightbox-button);

@@ -33,7 +33,6 @@
     & .tds-lightbox-button { width: var(--tds-size-lightbox-button); padding: 0; justify-content: center }
   }
   .tds-lightbox-doc[data-kind="audio"] { height: auto }
-  .tds-preview-track { flex: 1; min-width: 0; accent-color: var(--tds-text-tx) }
   .tds-preview-notebook[data-edge-fade] {
     display: flex; flex: 1; flex-direction: column; gap: var(--tds-space-16); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--tds-space-20);
     & > .tds-preview-notice { position: sticky; top: 0; z-index: 1 }
