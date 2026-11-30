@@ -1,6 +1,6 @@
 import { createSignal, Show, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from "@ui-sdk/solid/menu"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from "@tock/ui/menu"
 import { Icon } from "@tock/ui/icon"
 import { animate, dur } from "@tock/motion"
 import { tokens } from "@tock/tokens"
@@ -158,13 +158,13 @@ export function LinkMenu() {
   }
   return (
     <Menu controller={linkMenu} onAction={(value) => run(String(value))}>
-      <MenuContent<string> class="tds-menu tds-over" data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
+      <MenuContent<string> data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
         {(state) => (
           <>
             <span class="tds-menu-label">{webHost(state.payload) ?? ""}</span>
-            <MenuSeparator class="tds-menu-sep" />
-            <MenuItem value="open" class="tds-menu-item">
-              <MenuItemIcon class="tds-menu-icon">
+            <MenuSeparator />
+            <MenuItem value="open">
+              <MenuItemIcon>
                 <Icon name="arrow-square-out" size="menu" />
               </MenuItemIcon>
               Open Link

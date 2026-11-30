@@ -8,50 +8,19 @@
     display: flex; align-items: center; gap: var(--tds-space-8); padding: var(--tds-space-8) var(--tds-space-10) var(--tds-space-8) var(--tds-space-14);
     border-radius: 0; background: none; box-shadow: none; color: var(--tds-text-muted); font-size: var(--tds-size-capy-text);
   }
-  .tds-quote-line { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-  .tds-quote-line .tds-quote-author { color: var(--tds-text-tx); font-weight: var(--tds-weight-medium) }
-  .tds-quote-line .tds-quote-text { margin-left: var(--tds-space-6); color: var(--tds-text-muted) }
-  .tds-quote-lead { flex: none; color: var(--tds-text-muted) }
 }
 
 @layer utilities {
 }
 
 @layer utilities {
-  /* Selection bar (Capy): three icon buttons under the selection, Comment, Copy and More. */
-  .tds-select-bar { gap: 0; padding: var(--tds-space-2); border-radius: var(--tds-radius-button-sm) }
-  .tds-select-icon { display: grid; place-items: center; width: var(--tds-size-capy-rail-button); height: var(--tds-size-capy-rail-button); border-radius: var(--tds-radius-button-sm); color: var(--tds-text-muted); transition: var(--tds-press-transition), background-color var(--tds-dur-capy-color) var(--tds-ease-capy-in-out), color var(--tds-dur-capy-color) var(--tds-ease-capy-in-out) }
-  @media (hover: hover) and (pointer: fine) { .tds-select-icon:hover { background: var(--tds-overlay-fill-8); color: var(--tds-text-tx) } }
+  @media (hover: hover) and (pointer: fine) { }
   ::highlight(tds-comment) { background-color: var(--tds-accent-rose-22); color: var(--tds-accent-rose) }
-
-  /* The comment box under the selection. */
-  .tds-comment-box {
-    position: fixed; z-index: var(--tds-z-drop); width: var(--tds-size-comment-box); padding: var(--tds-space-8) var(--tds-space-10) var(--tds-space-8);
-    border-radius: var(--tds-radius-card); background: var(--tds-surface-raise); box-shadow: var(--tds-over-shadow); font-size: var(--tds-size-capy-text);
-    transform-origin: top left; @starting-style { opacity: 0; scale: .97 }
-    transition: opacity var(--tds-dur-capy-move) var(--tds-ease-capy-out), scale var(--tds-dur-capy-move) var(--tds-ease-capy-out);
-  }
-  .tds-comment-head { display: flex; align-items: center; justify-content: space-between; color: var(--tds-text-faint); font-size: var(--tds-type-meta-size) }
-  .tds-comment-tools { display: flex; align-items: center; gap: var(--tds-space-2); margin: var(--tds-space-6) 0 var(--tds-space-4) }
-  .tds-comment-tool { display: grid; place-items: center; width: var(--tds-size-capy-rail-button); height: var(--tds-size-capy-rail-button); border-radius: var(--tds-radius-button-sm); color: var(--tds-text-muted); font-size: var(--tds-type-meta-size) }
-  .tds-comment-tool b[data-glyph="I"] { font-style: italic }
-  .tds-comment-tool b[data-glyph="S"] { text-decoration: line-through }
-  .tds-comment-eye { margin-left: auto }
-  .tds-comment-tool[aria-pressed="true"] { color: var(--tds-text-tx); background: var(--tds-overlay-fill-8) }
-  @media (hover: hover) and (pointer: fine) { .tds-comment-tool:hover { background: var(--tds-overlay-fill-8); color: var(--tds-text-tx) } }
-  .tds-comment-field, .tds-comment-preview { display: block; width: 100%; min-height: var(--tds-size-comment-field); padding: var(--tds-space-4) 0; border: 0; background: none; color: var(--tds-text-tx); font: inherit; resize: none; outline: none; white-space: pre-wrap }
-  .tds-comment-field::placeholder { color: var(--tds-text-faint) }
-  .tds-comment-foot { display: flex; justify-content: flex-end }
-  .tds-comment-send { display: grid; place-items: center; width: var(--tds-size-capy-rail-button); height: var(--tds-size-capy-rail-button); border-radius: var(--tds-radius-button-sm); background: var(--tds-accent-rose); color: var(--tds-text-on-rose); transition: var(--tds-press-transition), opacity var(--tds-dur-capy-color) var(--tds-ease-capy-in-out) }
-  .tds-comment-send:disabled { opacity: .4 }
-
-  /* A comment waiting on the composer: an accent-tinted chip with its text. */
-  .tds-quote-preview[data-comment] .tds-quote-line { color: var(--tds-accent-rose) }
-  .tds-quote-comment { display: inline-flex; align-items: center; gap: var(--tds-space-6); max-width: 100%; padding: var(--tds-space-2) var(--tds-space-8); border-radius: var(--tds-radius-button-sm); background: var(--tds-accent-rose-14); color: var(--tds-accent-rose); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  @media (hover: hover) and (pointer: fine) { }
 }
 
 @layer utilities {
-  @media (hover: hover) and (pointer: fine) { .tds-reply-line:hover .tds-quote-author { color: var(--tds-text-tx) } }
+  @media (hover: hover) and (pointer: fine) { }
 }
 
 @layer utilities {

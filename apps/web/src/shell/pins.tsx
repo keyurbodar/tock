@@ -1,6 +1,6 @@
 import { For, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
-import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIcon } from "@ui-sdk/solid/menu"
+import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIcon } from "@tock/ui/menu"
 import { Icon } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { tokens } from "@tock/tokens"
@@ -135,15 +135,15 @@ export function Pins(props: { show: boolean }) {
             )}
           </For>
         </div>
-        <MenuContent class="tds-menu tds-over" data-edge-fade="y">
-          <MenuItem value="unpin" class="tds-menu-item">
-            <MenuItemIcon class="tds-menu-icon">
+        <MenuContent data-edge-fade="y">
+          <MenuItem value="unpin">
+            <MenuItemIcon>
               <Icon name="push-pin-slash" size="menu" />
             </MenuItemIcon>
             Unpin
           </MenuItem>
-          <MenuItem value="rename" class="tds-menu-item">
-            <MenuItemIcon class="tds-menu-icon">
+          <MenuItem value="rename">
+            <MenuItemIcon>
               <Icon name="pencil-simple" size="menu" />
             </MenuItemIcon>
             Rename…

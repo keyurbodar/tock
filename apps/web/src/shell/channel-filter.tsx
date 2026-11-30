@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/solid/menu"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@tock/ui/menu"
 import { Icon } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { tokens } from "@tock/tokens"
@@ -47,15 +47,15 @@ const controller = createMenuController<undefined>()
 function Setting<T extends string>(props: { name: string; field: keyof ChannelView; list: [T, string][]; value: T }) {
   return (
     <MenuSub delay={tokens.motion.duration["submenu-rest"]}>
-      <MenuSubTrigger class="tds-menu-item tds-menu-sub tds-fm-row">
+      <MenuSubTrigger>
         <span class="tds-fm-name">{props.name}</span>
         <span class="tds-fm-value">{label(props.list, props.value)}</span>
         <Icon name="caret-right" size="chip" class="tds-menu-caret" />
       </MenuSubTrigger>
-      <MenuSubContent class="tds-menu tds-menu-subcontent tds-over tds-fm">
+      <MenuSubContent>
         <For each={props.list}>
           {([value, text]) => (
-            <MenuItem value={`${String(props.field)}:${value}`} class="tds-menu-item tds-fm-choice" data-on={props.value === value ? "" : undefined}>
+            <MenuItem value={`${String(props.field)}:${value}`} data-on={props.value === value ? "" : undefined}>
               <span>{text}</span>
               <span class="tds-fm-check" aria-hidden="true">
                 <Show when={props.value === value}>
@@ -92,19 +92,19 @@ export function ChannelFilterButton() {
         <span class="tds-fm-dot" aria-hidden="true" />
       </MenuTrigger>
       <Menu controller={controller} onAction={(value) => run(String(value))}>
-        <MenuContent class="tds-menu tds-over tds-fm" data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
+        <MenuContent data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
           <Setting name="Status" field="status" list={STATUS} value={view().status} />
           <Setting name="Last activity" field="activity" list={ACTIVITY} value={view().activity} />
-          <MenuSeparator class="tds-menu-sep" />
+          <MenuSeparator />
           <Setting name="Group by" field="group" list={GROUP} value={view().group} />
           <Setting name="Sort by" field="sort" list={SORT} value={view().sort} />
-          <MenuSeparator class="tds-menu-sep" />
-          <MenuItem value="archived" class="tds-menu-item tds-fm-row">
+          <MenuSeparator />
+          <MenuItem value="archived">
             <span class="tds-fm-name">Archived</span>
             <span class="tds-fm-value">{view().archived ? "Shown" : "Hidden"}</span>
           </MenuItem>
           <Show when={filtering() || view().sort !== DEFAULT.sort || view().group !== DEFAULT.group}>
-            <MenuItem value="reset" class="tds-menu-item tds-fm-row">
+            <MenuItem value="reset">
               <span class="tds-fm-name">Reset</span>
             </MenuItem>
           </Show>

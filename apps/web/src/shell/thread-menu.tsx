@@ -2,7 +2,7 @@ import { keysFor } from "./hotkeys"
 import { createSignal, Show } from "solid-js"
 import { afterLayout, animate } from "@tock/motion"
 import { MorphIcon } from "@tock/ui/morph-icon"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/solid/menu"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@tock/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { tokens } from "@tock/tokens"
@@ -262,10 +262,10 @@ const keyText = (ids: Parameters<typeof keysFor>[0]) => {
 
 function Item(props: { value: string; icon?: IconName; label: string; danger?: boolean; keys?: string }) {
   return (
-    <MenuItem value={props.value} class="tds-menu-item" data-danger={props.danger ? "" : undefined}>
+    <MenuItem value={props.value} data-danger={props.danger ? "" : undefined}>
       <Show when={props.icon}>
         {(icon) => (
-          <MenuItemIcon class="tds-menu-icon">
+          <MenuItemIcon>
             <MorphIcon name={icon()} size="menu" />
           </MenuItemIcon>
         )}
@@ -298,7 +298,7 @@ export function ThreadMenu() {
   return (
     <>
       <Menu controller={threadMenu} onAction={(value) => run(String(value))}>
-        <MenuContent<Session> class="tds-menu tds-over" data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
+        <MenuContent<Session> data-edge-fade="y" align="start" sideOffset={tokens.size["menu-offset"]}>
           {(state) => (
             <Show when={state.payload}>
               {(session) => (
@@ -308,7 +308,7 @@ export function ThreadMenu() {
                     <>
                       <Item value="bulk:archive" icon="archive" label={`Archive ${selected().length} Chats`} />
                       <Item value="bulk:read" icon="circle" label="Mark as Read" />
-                      <MenuSeparator class="tds-menu-sep" />
+                      <MenuSeparator />
                       <Item value="bulk:delete" icon="trash" label={`Delete ${selected().length} Chats`} danger />
                     </>
                   }
@@ -318,7 +318,7 @@ export function ThreadMenu() {
                     fallback={
                       <>
                         <Item value="archive" icon="arrow-counter-clockwise" label="Unarchive" />
-                        <MenuSeparator class="tds-menu-sep" />
+                        <MenuSeparator />
                         <Item value="forever" icon="trash" label="Delete Forever" danger />
                       </>
                     }
@@ -327,14 +327,14 @@ export function ThreadMenu() {
                     <Item value="pin" icon={session().meta.pinned ? "push-pin-slash" : "push-pin"} label={session().meta.pinned ? "Unpin" : "Pin"} />
                     <Item value="unread" icon="circle" label={session().meta.unread ? "Mark as Read" : "Mark as Unread"} keys={keyText(["chat.unread"])} />
                     <MenuSub delay={tokens.motion.duration["submenu-rest"]}>
-                      <MenuSubTrigger class="tds-menu-item tds-menu-sub">
+                      <MenuSubTrigger>
                         <span class="tds-menu-icon">
                           <Icon name="bell-slash" size="menu" />
                         </span>
                         Snooze
                         <Icon name="caret-right" size="chip" class="tds-menu-caret" />
                       </MenuSubTrigger>
-                      <MenuSubContent class="tds-menu tds-menu-subcontent tds-over" data-edge-fade="y">
+                      <MenuSubContent data-edge-fade="y">
                         <Item value="snooze:hour" label="1 Hour" />
                         <Item value="snooze:tonight" label="Tonight" />
                         <Item value="snooze:tomorrow" label="Tomorrow" />
@@ -343,7 +343,7 @@ export function ThreadMenu() {
                     </MenuSub>
                     <Item value="move" icon="folder-simple" label="Move to…" />
                     <DoneItem value="link" icon="link-simple" label="Copy Link" done="Link copied" failed="Couldn’t copy" run={() => navigator.clipboard.writeText(`${location.origin}/t/${session().id}`)} close={() => void threadMenu.close()} />
-                    <MenuSeparator class="tds-menu-sep" />
+                    <MenuSeparator />
                     <Item value="archive" icon="archive" label="Archive" keys={keyText(["chat.archive"])} />
                     <Item value="delete" icon="trash" label="Delete" danger />
                   </Show>

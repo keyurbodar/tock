@@ -10,57 +10,20 @@
   }
   .tds-quote-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-duet-t1) }
   [data-kind="code"] > .tds-quote-body .tds-quote-text, [data-kind="code"] .tds-quote-card .tds-quote-text { font-family: var(--tds-font-mono); font-size: var(--tds-type-code-size); letter-spacing: 0 }
-  .tds-quote-thumb { flex: none; width: var(--tds-size-quote-thumb); height: var(--tds-size-quote-thumb); border-radius: var(--tds-radius-button-sm); object-fit: cover }
 
   /* Composer: the reply strip docks into the top of the field, as one panel: a reply (or quote) glyph in the gutter,
      the quote card, and × at the end. The field below loses its top corners so the two read as one. */
   .tds-quote-preview {
     display: flex; align-items: center; gap: var(--tds-space-10); width: 100%;
-    padding: var(--tds-space-8) var(--tds-space-6) var(--tds-space-4) var(--tds-space-12);
+    padding: 0;
     border-radius: var(--tds-radius-composer) var(--tds-radius-composer) 0 0; background: var(--tds-duet-raised);
   }
   .tds-composer-wrap:has(> .tds-quote-preview) .tds-field { border-top-left-radius: 0; border-top-right-radius: 0 }
-  .tds-quote-lead { flex: none; color: var(--tds-duet-accent) }
-  .tds-quote-card {
-    display: flex; align-items: center; gap: var(--tds-space-8); flex: 1; min-width: 0;
-    padding: var(--tds-space-4) var(--tds-space-10) var(--tds-space-4) var(--tds-space-10);
-    border-radius: var(--tds-radius-button-sm); background: var(--tds-accent-quote-fill); box-shadow: inset var(--tds-size-quote-bar) 0 0 var(--tds-duet-accent);
-  }
-  .tds-quote-close {
-    flex: none; display: grid; place-items: center; width: var(--tds-size-reply-hit); height: var(--tds-size-reply-hit);
-    border-radius: var(--tds-radius-pill); color: var(--tds-duet-t2);
-    transition: var(--tds-press-transition), background-color var(--tds-dur-fast) var(--tds-ease-out), color var(--tds-dur-fast) var(--tds-ease-out);
-  }
-  @media (hover: hover) and (pointer: fine) { .tds-quote-close:hover { color: var(--tds-duet-t1); background: var(--tds-duet-hover) } }
-
-  /* In the sent bubble: the same card at the top of the message. */
-  .tds-quote-chip {
-    position: relative; display: flex; align-items: center; gap: var(--tds-space-8); width: 100%; min-width: 0; margin: var(--tds-space-1) 0 var(--tds-space-6);
-    padding: var(--tds-space-4) var(--tds-space-10) var(--tds-space-4) var(--tds-space-10);
-    border-radius: var(--tds-radius-button-sm); background: var(--tds-accent-quote-fill); box-shadow: inset var(--tds-size-quote-bar) 0 0 var(--tds-duet-accent);
-    cursor: pointer; text-align: start;
-    transition: var(--tds-press-transition), background-color var(--tds-dur-fast) var(--tds-ease-out);
-    &[data-gone] { cursor: default; background: var(--tds-overlay-hover); box-shadow: inset var(--tds-size-quote-bar) 0 0 var(--tds-text-faint); & .tds-quote-author { color: var(--tds-text-faint) } }
-  }
-  .tds-quote-mark { position: absolute; top: var(--tds-space-4); right: var(--tds-space-6); color: var(--tds-duet-accent); opacity: .7 }
-  .tds-quote-chip:has(.tds-quote-mark) { padding-right: var(--tds-space-24) }
-  /* The quote never decides how wide a bubble is (Telegram): it takes the message's width, with a sensible floor. */
-  .tds-quote-chip { contain: inline-size; min-width: var(--tds-size-quote-min) }
-  @media (hover: hover) and (pointer: fine) { .tds-quote-chip:not([data-gone]):hover { background: var(--tds-accent-quote-fill-hover) } }
+  @media (hover: hover) and (pointer: fine) { }
+  @media (hover: hover) and (pointer: fine) { }
   .tds-ref { display: flex; flex-direction: column }
   .tds-ref[data-side="me"] { align-items: flex-end }
-
-  .tds-select-bar {
-    position: fixed; z-index: var(--tds-z-lift); display: inline-flex; align-items: center; gap: var(--tds-space-2); padding: var(--tds-space-3);
-    translate: -50% -100%; border-radius: var(--tds-radius-pill); transform-origin: 50% 100%;
-  }
-  .tds-select-bar[data-below] { translate: -50% 0; transform-origin: 50% 0 }
-  .tds-select-action {
-    display: inline-flex; align-items: center; gap: var(--tds-space-5); height: var(--tds-size-reply-hit); padding: 0 var(--tds-space-10);
-    border-radius: var(--tds-radius-pill); font-size: var(--tds-type-caption-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx);
-    transition: var(--tds-press-transition), background-color var(--tds-dur-fast) var(--tds-ease-out);
-  }
-  @media (hover: hover) and (pointer: fine) { .tds-select-action:hover { background: var(--tds-duet-hover) } }
+  @media (hover: hover) and (pointer: fine) { }
 
   .tds-peek-line .tds-peek-quote {
     display: flex; gap: var(--tds-space-6); min-width: 0; margin-bottom: var(--tds-space-3);

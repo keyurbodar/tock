@@ -1,14 +1,16 @@
-import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
-import { Portal } from "@solidjs/web"
-import { layerOpen } from "../lib/layers"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon } from "@ui-sdk/solid/menu"
+import { createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { Icon, type IconName } from "@tock/ui/icon"
-import { ack, dock, enter, flash, scrollBehavior } from "@tock/motion"
+import { MorphIcon } from "@tock/ui/morph-icon"
+import { IconButton } from "@tock/ui/button"
+import { Textarea } from "@tock/ui/field"
+import { Popover, PopoverContent } from "@tock/ui/popover"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon } from "@tock/ui/menu"
+import { ReplyLine, ReplyStrip } from "@tock/ui/chat/reply"
+import { flash, scrollBehavior } from "@tock/motion"
+import { layerOpen } from "../lib/layers"
 import { DoneItem } from "./done-item"
 import { announce } from "../shell/announce"
-import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } from "./quote"
-import { MorphIcon } from "@tock/ui/morph-icon"
 import { plainText } from "../state/app"
 import { registerActions, type ReplyTarget } from "./message"
 import { unfold } from "./fold"
@@ -20,8 +22,9 @@ export function reply(sessionId: string, quote: Quote) {
   requestAnimationFrame(focusComposer)
 }
 
-const bubblesOf = (ref: string) => [...document.querySelectorAll<HTMLElement>(`.tds-column [data-ref="${CSS.escape(ref)}"]`)]
+const bubblesOf = (ref: string) => [...document.querySelectorAll<HTMLElement>('.tds-column [data-ref="' + CSS.escape(ref) + '"]')]
 
+/** Scrolls to a quoted message (mounting the rest of a long chat first) and flashes it. */
 export async function jumpTo(ref: string) {
   let found = bubblesOf(ref)
   if (found.length === 0) {
@@ -35,69 +38,27 @@ export async function jumpTo(ref: string) {
   const scroller = first.closest<HTMLElement>(".tds-transcript")
   const box = first.getBoundingClientRect()
   const view = scroller?.getBoundingClientRect()
-  const visible = view && box.top >= view.top + tokens.size["column-top"] && box.bottom <= view.bottom - tokens.size["column-bottom"]
   const play = () => found.forEach((el) => flash(el))
-  if (visible || !scroller) return play(), true
+  if (!scroller || (view && box.top >= view.top && box.bottom <= view.bottom)) return play(), true
   scroller.addEventListener("scrollend", play, { once: true })
   first.scrollIntoView({ block: "center", behavior: scrollBehavior() })
   return true
 }
 
-/**
- * A reply's quote inside the sent bubble, Telegram's: a tinted card with the accent bar down its left edge, the author in
- * the accent over one line of what was said. A code block quotes in mono, media shows its picture as a thumbnail, and a
- * quoted selection carries a quote glyph in its corner. Clicking scrolls to the original and gives its row a brief band.
- */
+/** The first picture inside a quoted message, for the reply line's thumbnail. */
+const thumbOf = (ref: string) => bubblesOf(ref).map((el) => el.querySelector<HTMLImageElement>("img")?.currentSrc).find(Boolean)
+
+/** A reply's quote above your bubble: who and one line of what they said; it jumps to the original. */
 export function QuoteChip(props: { source: string; excerpt: string; kind?: QuoteKind; partial?: boolean; exists: boolean }) {
   const [thumb, setThumb] = createSignal<string>()
   onSettled(() => {
     if (props.kind === "media" && props.exists) requestAnimationFrame(() => setThumb(thumbOf(props.source)))
   })
-  return (
-    <button
-      type="button"
-      class="tds-reply-line"
-      data-kind={props.kind ?? "text"}
-      data-gone={props.exists ? undefined : ""}
-      disabled={!props.exists}
-      aria-label={props.exists ? `Go to quoted message from ${authorOf(props.source)}` : "Quoted message removed"}
-      onClick={() => void jumpTo(props.source)}
-    >
-      <Icon name={props.partial ? "quotes" : "arrow-bend-up-left"} size="menu" class="tds-quote-lead" />
-      <Show when={thumb()}>{(src) => <img class="tds-quote-thumb" src={src()} alt="" draggable={false} />}</Show>
-      <span class="tds-quote-body">
-        <b class="tds-quote-author">{props.exists ? authorOf(props.source) : "Message removed"}</b>
-        <span class="tds-quote-text">{props.exists ? props.excerpt : "Original message is no longer in this channel"}</span>
-      </span>
-      <Show when={props.partial}>
-        <Icon name="quotes" size="chip" class="tds-quote-mark" />
-      </Show>
-    </button>
-  )
+  return <ReplyLine author={authorOf(props.source)} excerpt={props.excerpt} partial={props.partial} gone={!props.exists} thumb={thumb()} onJump={() => void jumpTo(props.source)} />
 }
 
+/** The strip on the composer while you reply or comment; Escape or × clears it. */
 export function QuotePreview(props: { sessionId: string }) {
-  const [shown, setShown] = createSignal<Quote>()
-  let el: HTMLDivElement | undefined
-  let leaving: Animation | undefined
-
-  createEffect(
-    () => quoteFor(props.sessionId),
-    (quote) => {
-      if (quote) {
-        leaving?.cancel()
-        leaving = undefined
-        const fresh = !untrack(shown)
-        setShown(quote)
-        if (fresh) requestAnimationFrame(() => el && dock.in(el))
-        return
-      }
-      if (!untrack(shown) || !el) return void setShown(undefined)
-      leaving = dock.out(el)
-      leaving.finished.then(() => setShown(undefined), () => undefined)
-    },
-  )
-
   const clear = () => setQuote(props.sessionId, undefined)
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !quoteFor(props.sessionId)) return
@@ -108,43 +69,22 @@ export function QuotePreview(props: { sessionId: string }) {
   }
   addEventListener("keydown", onKey, { capture: true })
   onCleanup(() => removeEventListener("keydown", onKey, { capture: true }))
-
   return (
-    <Show when={shown()}>
+    <Show when={quoteFor(props.sessionId)}>
       {(quote) => (
-        <div ref={el} class="tds-quote-preview" data-kind={quote().kind ?? "text"} data-comment={quote().comment ? "" : undefined} role="group" aria-label={quote().comment ? "Comment" : `Replying to ${authorOf(quote().ref)}`}>
-          <Show
-            when={quote().comment}
-            fallback={
-              <>
-                <Icon name={quote().partial ? "quotes" : "arrow-bend-up-left"} size="menu" class="tds-quote-lead" />
-                <span class="tds-quote-line">
-                  <span class="tds-quote-verb">{quote().partial ? "Quoting" : "Replying to"}</span> <b class="tds-quote-author">{authorOf(quote().ref)}</b>
-                  <span class="tds-quote-text">{excerpt(quote().text)}</span>
-                </span>
-              </>
+        <div class="tds-quote-preview">
+          <ReplyStrip
+            verb={quote().partial ? "Quoting" : "Replying to"}
+            author={authorOf(quote().ref)}
+            excerpt={excerpt(quote().text)}
+            partial={quote().partial}
+            comment={quote().comment}
+            clear={
+              <IconButton size="xs" label="Clear reply" onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => (clear(), focusComposer())}>
+                <MorphIcon name="x" size="chip" />
+              </IconButton>
             }
-          >
-            {(comment) => (
-              <span class="tds-quote-line">
-                <span class="tds-quote-comment" title={excerpt(quote().text)}>
-                  <Icon name="chat-circle" size="chip" />
-                  {comment()}
-                </span>
-              </span>
-            )}
-          </Show>
-          <button
-            type="button"
-            class="tds-press tds-quote-close"
-            aria-label="Clear reply"
-            data-tip="Clear reply"
-            data-tip-side="top"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => (clear(), focusComposer())}
-          >
-            <MorphIcon name="x" size="chip" />
-          </button>
+          />
         </div>
       )}
     </Show>
@@ -167,63 +107,56 @@ export function quoteFrom(el: HTMLElement, text: (ref: string) => string | undef
   if (el.dataset.kind === "code") {
     const code = el.querySelector("code")?.textContent ?? ""
     const lang = el.querySelector<HTMLElement>("[data-lang], .tds-code-lang")?.textContent?.trim()
-    return { ref, kind: "code", text: `${lang ? `${lang}: ` : ""}${code.split("\n").find((line) => line.trim()) ?? "Code"}` }
+    return { ref, kind: "code", text: (lang ? lang + ": " : "") + (code.split("\n").find((line) => line.trim()) ?? "Code") }
   }
   if (el.dataset.kind === "media") {
     const names = fileNames(el)
     const photos = el.querySelectorAll("img").length
-    const label = names.length === 1 ? names[0]! : photos && photos === names.length ? `${photos} photos` : `${Math.max(names.length, 1)} files`
+    const label = names.length === 1 ? names[0]! : photos && photos === names.length ? photos + " photos" : Math.max(names.length, 1) + " files"
     return { ref, kind: "media", text: label }
   }
   return { ref, kind: "text", text: plainText(text(ref) ?? "") }
 }
-/** The first picture inside a quoted message, for the card's thumbnail. */
-const thumbOf = (ref: string) => bubblesOf(ref).map((el) => el.querySelector<HTMLImageElement>("img")?.currentSrc).find(Boolean)
 
+type Picked = { ref: string; text: string; range: Range }
+
+/**
+ * Selection and message actions for one chat: a selection bar over selected text (Comment, Copy, Reply), the comment box
+ * under it, the right-click menu, and double-click to reply. Popups are ui-sdk Popovers anchored to the selection, so
+ * placement, flipping and dismissal are theirs.
+ */
 export function ReplyActions(props: { sessionId: string; scroller: () => HTMLElement | undefined; text: (ref: string) => string | undefined }) {
   const whole = (ref: string, el?: HTMLElement): Quote => (el ? quoteFrom(el, props.text) : { ref, kind: "text", text: plainText(props.text(ref) ?? "") })
-
-  const [picked, setPicked] = createSignal<{ ref: string; text: string; left: number; top: number; below: boolean }>()
-  let bar: HTMLDivElement | undefined
+  const [picked, setPicked] = createSignal<Picked>()
+  const [commenting, setCommenting] = createSignal<Picked>()
+  const [copied, setCopied] = createSignal(false)
   let frame = 0
 
   const readSelection = () => {
     frame = 0
+    if (untrack(commenting)) return
     const selection = getSelection()
     const text = selection?.toString().trim() ?? ""
     const from = bubbleAt(selection?.anchorNode ?? null)
     const to = bubbleAt(selection?.focusNode ?? null)
-    if (!selection || selection.isCollapsed || !text || !from || from.dataset.ref !== to?.dataset.ref || from.closest(".tds-quote-chip")) return void setPicked(undefined)
-    const box = selection.getRangeAt(0).getBoundingClientRect()
-    const settling = from.getAnimations()
-    if (settling.length) void Promise.all(settling.map((animation) => animation.finished)).then(onSelection, () => undefined)
-    const was = untrack(picked)
-    const header = document.querySelector(".tds-header-band")?.getBoundingClientRect().bottom ?? 0
-    const below = box.top - tokens.size["reply-gap"] - tokens.size["select-bar"] < header
-    // Below the selection it still never tucks under the header: a selection scrolled up behind it puts the pair just under.
-    setPicked({ ref: from.dataset.ref!, text, left: box.left + box.width / 2, top: below ? Math.max(box.bottom, header) + tokens.size["reply-gap"] : box.top - tokens.size["reply-gap"], below })
-    if (!was) requestAnimationFrame(() => bar && enter.menu(bar))
+    if (!selection || selection.isCollapsed || !text || !from || from.dataset.ref !== to?.dataset.ref) return void setPicked(undefined)
+    setPicked({ ref: from.dataset.ref!, text, range: selection.getRangeAt(0).cloneRange() })
   }
-
   const onSelection = () => void (frame ||= requestAnimationFrame(readSelection))
-  const onScroll = () => void (untrack(picked) && onSelection())
   const menu = createMenuController<{ ref: string; selected: string }>()
   let target: HTMLElement | undefined
-  // Registered once settled; left on cleanup (never register cleanup inside onSettled: Solid 2 forbids it there).
   let leave: (() => void) | undefined
   onCleanup(() => leave?.())
   onSettled(() => {
     leave = registerActions(untrack(() => props.sessionId), {
-      reply: (target: ReplyTarget) => reply(untrack(() => props.sessionId), whole(target.ref, bubblesOf(target.ref)[0])),
+      reply: (at: ReplyTarget) => reply(untrack(() => props.sessionId), whole(at.ref, bubblesOf(at.ref)[0])),
       copy: (ref: string) => navigator.clipboard.writeText(props.text(ref) ?? ""),
       menu: (ref: string, anchor: HTMLElement) => {
         target = bubblesOf(ref)[0]
-        // Next frame: opened inside the press's own click, the menu read that click as one outside it and closed again.
         requestAnimationFrame(() => void menu.open({ payload: { ref, selected: "" }, anchor }))
       },
     })
   })
-
   const onContextMenu = (event: MouseEvent) => {
     if (event.defaultPrevented || event.shiftKey || (event.target as Element).closest?.("a[data-link=web]")) return
     const bubble = bubbleAt(event.target as Node)
@@ -232,47 +165,30 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     event.preventDefault()
     const selection = getSelection()
     const selected = selection && !selection.isCollapsed && bubbleAt(selection.anchorNode)?.dataset.ref === bubble.dataset.ref ? selection.toString().trim() : ""
-    const at = DOMRect.fromRect({ x: event.clientX, y: event.clientY, width: 0, height: 0 })
-    void menu.open({ payload: { ref: bubble.dataset.ref!, selected }, anchor: { getBoundingClientRect: () => at } as Element })
+    void menu.open({ payload: { ref: bubble.dataset.ref!, selected }, anchor: { x: event.clientX, y: event.clientY } })
   }
-
   const onDblClick = (event: MouseEvent) => {
-    if ((event.target as Element).closest?.("a, button, .tds-quote-chip")) return
+    if ((event.target as Element).closest?.("a, button")) return
     const bubble = bubbleAt(event.target as Node)
-    if (!bubble?.dataset.ref) return
-    const sel = getSelection()
-    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return
+    const selection = getSelection()
+    if (!bubble?.dataset.ref || (selection && !selection.isCollapsed && selection.toString().trim())) return
     reply(props.sessionId, whole(bubble.dataset.ref, bubble))
   }
-
-  const moved = new ResizeObserver(onScroll)
   let scroller: HTMLElement | undefined
   onSettled(() => {
     scroller = props.scroller()
-    scroller?.addEventListener("scroll", onScroll, { passive: true })
     scroller?.addEventListener("contextmenu", onContextMenu)
     scroller?.addEventListener("dblclick", onDblClick)
     document.addEventListener("selectionchange", onSelection)
-    const column = scroller?.querySelector(".tds-column")
-    if (column) moved.observe(column)
   })
   onCleanup(() => {
-    scroller?.removeEventListener("scroll", onScroll)
     scroller?.removeEventListener("contextmenu", onContextMenu)
     scroller?.removeEventListener("dblclick", onDblClick)
     document.removeEventListener("selectionchange", onSelection)
-    moved.disconnect()
     cancelAnimationFrame(frame)
   })
 
-  const take = (quote: Quote) => {
-    reply(props.sessionId, quote)
-    getSelection()?.removeAllRanges()
-  }
-
-  // Comment (Capy): the box opens under the selection, the selection stays tinted while you write (a CSS highlight),
-  // and sending leaves a comment chip on the composer carrying the quote.
-  const [commenting, setCommenting] = createSignal<{ ref: string; text: string; left: number; top: number }>()
+  // The comment keeps its passage tinted while you write (a CSS highlight).
   const tint = (range: Range | undefined) => {
     const highlights = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
     const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight
@@ -280,91 +196,72 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     if (range) highlights.set("tds-comment", new Ctor(range))
     else highlights.delete("tds-comment")
   }
-  const startComment = (at: { ref: string; text: string; left: number; top: number; below: boolean }) => {
-    const selection = getSelection()
-    tint(selection && selection.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined)
-    const box = selection && selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : undefined
-    setCommenting({ ref: at.ref, text: at.text, left: Math.max(8, Math.min(innerWidth - tokens.size["comment-box"] - 8, (box?.left ?? at.left))), top: (box?.bottom ?? at.top) + tokens.size["reply-gap"] })
+  // Next frame: opened inside the press's own click, the box would read that click as one outside it and close again.
+  const startComment = (at: Picked) => {
+    tint(at.range)
     setPicked(undefined)
+    requestAnimationFrame(() => setCommenting(at))
   }
   const closeComment = () => (setCommenting(undefined), tint(undefined))
-  // Copy morphs into a check and "Copied" on the bar itself, holds a beat so you see it, then the bar goes.
-  const [copied, setCopied] = createSignal(false)
-  const copySelection = (text: string, button: Element) => {
+  const copySelection = (text: string) =>
     void navigator.clipboard.writeText(text).then(() => {
       setCopied(true)
-      ack.yes(button)
       announce("Copied")
       setTimeout(() => {
         setCopied(false)
         getSelection()?.removeAllRanges()
         setPicked(undefined)
-      }, tokens.motion.duration["ack-settle"])
+      }, 900)
     })
-  }
-
   const run = (action: string) => {
     const payload = menu.getPayload()
     if (!payload) return
     if (action === "reply") reply(props.sessionId, whole(payload.ref, target?.dataset.ref === payload.ref ? target : undefined))
     if (action === "quote") reply(props.sessionId, { ref: payload.ref, text: payload.selected, kind: target?.dataset.kind === "code" ? "code" : "text", partial: true })
-
   }
+  const rect = (at: () => Picked | undefined) => ({ getBoundingClientRect: () => at()?.range.getBoundingClientRect() ?? new DOMRect() })
 
   return (
     <>
-      <Show when={commenting()}>
-        {(at) => <CommentBox at={at()} onClose={closeComment} onSend={(comment) => (reply(props.sessionId, { ref: at().ref, text: at().text, kind: "text", partial: true, comment }), closeComment(), getSelection()?.removeAllRanges())} />}
-      </Show>
-      <Show when={picked()}>
-        {(at) => (
-          <div
-            ref={bar}
-            class="tds-select-bar tds-over"
-            role="toolbar"
-            aria-label="Selection actions"
-            data-below={at().below ? "" : undefined}
-            style={{ left: `${at().left}px`, top: `${at().top}px` }}
-            onPointerDown={(event) => event.preventDefault()}
-          >
-            <button type="button" class="tds-press tds-select-icon" aria-label="Comment" data-tip="" data-tip-side="top" onClick={() => startComment(at())}>
+      <Popover open={picked() !== undefined} modal={false} onOpenChange={(open) => !open && setPicked(undefined)}>
+        <PopoverContent anchor={rect(picked)} side="top" initialFocus="none" finalFocus="none" class="p-1" onPointerDown={(event: PointerEvent) => event.preventDefault()}>
+          <div role="toolbar" aria-label="Selection actions" class="flex items-center gap-0.5">
+            <IconButton size="xs" label="Comment" onClick={() => picked() && startComment(picked()!)}>
               <Icon name="chat-circle" size="menu" />
-            </button>
-            <button type="button" class="tds-press tds-select-icon" aria-label={copied() ? "Copied" : "Copy"} data-tip="" data-tip-side="top" data-ack={copied() ? "yes" : undefined} onClick={(event) => copySelection(at().text, event.currentTarget)}>
+            </IconButton>
+            <IconButton size="xs" label={copied() ? "Copied" : "Copy"} onClick={() => picked() && copySelection(picked()!.text)}>
               <MorphIcon name={copied() ? "check" : "copy"} size="menu" />
-            </button>
-            <button type="button" class="tds-press tds-select-icon" aria-label="Reply" data-tip="" data-tip-side="top" onClick={() => take(whole(at().ref))}>
-              <Icon name="dots-three" size="menu" />
-            </button>
+            </IconButton>
+            <IconButton size="xs" label="Reply" onClick={() => picked() && (reply(props.sessionId, whole(picked()!.ref)), getSelection()?.removeAllRanges())}>
+              <Icon name="arrow-bend-up-left" size="menu" />
+            </IconButton>
           </div>
-        )}
-      </Show>
+        </PopoverContent>
+      </Popover>
+      <Popover open={commenting() !== undefined} onOpenChange={(open) => !open && closeComment()}>
+        <PopoverContent anchor={rect(commenting)} side="bottom" initialFocus="textarea" class="w-xs p-0">
+          <Show when={commenting()}>
+            {(at) => <CommentBox author={authorOf(at().ref)} onClose={closeComment} onSend={(comment) => (reply(props.sessionId, { ref: at().ref, text: at().text, kind: "text", partial: true, comment }), closeComment(), getSelection()?.removeAllRanges())} />}
+          </Show>
+        </PopoverContent>
+      </Popover>
       <Menu controller={menu} onAction={(value) => run(String(value))}>
-        <MenuContent<{ ref: string; selected: string }> class="tds-menu tds-over" align="start" sideOffset={tokens.size["menu-offset"]}>
+        <MenuContent<{ ref: string; selected: string }> align="start">
           {(state) => (
             <For each={menuItems(state.payload?.selected ?? "")} keyed={(item) => item.value}>
               {(item) => (
                 <Show
                   when={item().value === "copy"}
                   fallback={
-                    <MenuItem value={item().value} class="tds-menu-item">
-                      <MenuItemIcon class="tds-menu-icon">
+                    <MenuItem value={item().value}>
+                      <MenuItemIcon>
                         <Icon name={item().icon} size="menu" />
                       </MenuItemIcon>
                       {item().label}
                     </MenuItem>
                   }
                 >
-                  {/* Copy answers in the menu itself: Copy text rolls to Copied with a check, then the menu closes. */}
-                  <DoneItem
-                    value="copy"
-                    icon="copy"
-                    label={item().label}
-                    done="Copied"
-                    failed="Couldn’t copy"
-                    run={() => navigator.clipboard.writeText(state.payload?.selected || (props.text(state.payload?.ref ?? "") ?? ""))}
-                    close={() => void menu.close()}
-                  />
+                  <DoneItem value="copy" icon="copy" label={item().label} done="Copied" failed="Couldn’t copy" run={() => navigator.clipboard.writeText(state.payload?.selected || (props.text(state.payload?.ref ?? "") ?? ""))} close={() => void menu.close()} />
                 </Show>
               )}
             </For>
@@ -376,13 +273,12 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
 }
 
 /**
- * Capy's comment box: under the selection, "Quote from <agent>", a one-row formatting bar with a preview toggle, the field
- * ("Ask <agent> about this") and send. Sending leaves the comment as a chip on the composer with its quote inside it.
+ * Capy's comment box: "Quote from <agent>", a formatting row, the field ("Ask <agent> about this") and send. Sending
+ * leaves the comment on the composer, its quote inside it.
  */
-function CommentBox(props: { at: { ref: string; text: string; left: number; top: number }; onSend: (comment: string) => void; onClose: () => void }) {
+function CommentBox(props: { author: string; onSend: (comment: string) => void; onClose: () => void }) {
   let field!: HTMLTextAreaElement
   const [text, setText] = createSignal("")
-  const [preview, setPreview] = createSignal(false)
   const wrap = (before: string, after = before) => {
     const { selectionStart: a, selectionEnd: b, value } = field
     field.value = value.slice(0, a) + before + value.slice(a, b) + after + value.slice(b)
@@ -399,53 +295,45 @@ function CommentBox(props: { at: { ref: string; text: string; left: number; top:
     field.focus()
   }
   const send = () => text().trim() && props.onSend(text().trim())
-  const tools: [string, string, () => void][] = [
-    ["Bold", "B", () => wrap("**")],
-    ["Italic", "I", () => wrap("_")],
-    ["Strikethrough", "S", () => wrap("~~")],
-    ["Link", "link", () => wrap("[", "](url)")],
-    ["Bulleted list", "•", () => line("- ")],
-    ["Numbered list", "1.", () => line("1. ")],
+  const tools: readonly [string, IconName, () => void][] = [
+    ["Link", "link-simple", () => wrap("[", "](url)")],
     ["Checklist", "list-checks", () => line("- [ ] ")],
     ["Code", "code", () => wrap("`")],
   ]
   return (
-    <Portal>
-      <div class="tds-comment-box" data-material="solid" role="dialog" aria-label={`Quote from ${authorOf(props.at.ref)}`} style={{ left: props.at.left + "px", top: props.at.top + "px" }} onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), props.onClose())}>
-        <div class="tds-comment-head">
-          <span>Quote from {authorOf(props.at.ref)}</span>
-          <button type="button" class="tds-ib" aria-label="Close" onClick={() => props.onClose()}>
-            <MorphIcon name="x" size="chip" />
-          </button>
-        </div>
-        <div class="tds-comment-tools" role="toolbar" aria-label="Formatting">
-          <For each={tools}>
-            {(tool) => (
-              <button type="button" class="tds-press tds-comment-tool" aria-label={tool[0]} data-tip="" data-tip-side="top" onMouseDown={(event) => event.preventDefault()} onClick={() => tool[2]()}>
-                {tool[1] === "link" ? <Icon name="link-simple" size="chip" /> : tool[1] === "list-checks" ? <Icon name="list-checks" size="chip" /> : tool[1] === "code" ? <Icon name="code" size="chip" /> : <b data-glyph={tool[1]}>{tool[1]}</b>}
-              </button>
-            )}
-          </For>
-          <button type="button" class="tds-press tds-comment-tool tds-comment-eye" aria-label="Preview" aria-pressed={preview() ? "true" : "false"} onClick={() => setPreview((on) => !on)}>
-            <Icon name="eye" size="chip" />
-          </button>
-        </div>
-        <Show when={!preview()} fallback={<div class="tds-comment-preview">{text() || "Nothing to preview"}</div>}>
-          <textarea
-            ref={(el) => ((field = el), requestAnimationFrame(() => el.focus()))}
-            class="tds-comment-field"
-            placeholder={`Ask ${authorOf(props.at.ref)} about this`}
-            value={text()}
-            onInput={(event) => setText(event.currentTarget.value)}
-            onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && !event.isComposing && (event.preventDefault(), send())}
-          />
-        </Show>
-        <div class="tds-comment-foot">
-          <button type="button" class="tds-press tds-comment-send" aria-label="Add comment" disabled={!text().trim()} onClick={send}>
-            <MorphIcon name="arrow-up" size="chip" />
-          </button>
-        </div>
+    <div class="flex flex-col" onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), props.onClose())}>
+      <div class="flex h-control-sm items-center justify-between border-b border-border-1 pr-1 pl-3 text-xs text-muted-foreground-1">
+        <span>Quote from {props.author}</span>
+        <IconButton size="xs" label="Close" onClick={() => props.onClose()}>
+          <MorphIcon name="x" size="chip" />
+        </IconButton>
       </div>
-    </Portal>
+      <div role="toolbar" aria-label="Formatting" class="flex items-center gap-0.5 px-1 pt-1">
+        <For each={tools}>
+          {(tool) => (
+            <IconButton size="xs" label={tool[0]} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => tool[2]()}>
+              <Icon name={tool[1]} size="chip" />
+            </IconButton>
+          )}
+        </For>
+      </div>
+      <div class="px-3 py-2">
+        <Textarea
+          bare
+          ref={(el: HTMLTextAreaElement) => ((field = el), requestAnimationFrame(() => el.focus()))}
+          placeholder={"Ask " + props.author + " about this"}
+          autoResize
+          value={text()}
+          onValueChange={(value) => setText(value)}
+          submitShortcut="enter"
+          onSubmit={() => send()}
+        />
+      </div>
+      <div class="flex justify-end px-2 pb-2">
+        <IconButton size="xs" variant="primary" label="Add comment" disabled={!text().trim()} onClick={send}>
+          <MorphIcon name="arrow-up" size="chip" />
+        </IconButton>
+      </div>
+    </div>
   )
 }

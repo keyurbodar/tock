@@ -50,7 +50,6 @@
         "apps/web/src/chat/preview-read.ts",
         "apps/web/src/chat/previews.tsx",
         "apps/web/src/chat/quote.ts",
-        "apps/web/src/chat/reply.tsx",
         "apps/web/src/chat/stream.ts",
         "apps/web/src/chat/thread.tsx",
         "apps/web/src/chat/transcript.tsx",

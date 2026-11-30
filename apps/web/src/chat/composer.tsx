@@ -2,7 +2,7 @@ import { keysFor } from "../shell/hotkeys"
 import { TextMorph } from "@tock/motion"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
-import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/solid/menu"
+import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@tock/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { MorphIcon } from "@tock/ui/morph-icon"
@@ -911,9 +911,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           <MenuTrigger class="tds-press tds-composer-plus tds-raise-glass" aria-label="Add" data-tip="" data-tip-side="top">
             <Icon name="plus" size="composer" class="tds-plus-glyph" />
           </MenuTrigger>
-          <MenuContent class="tds-menu tds-plus-menu tds-over" data-edge-fade="y" side="top" align="start" sideOffset={tokens.size["menu-offset"]}>
-            <MenuItem value="files" class="tds-menu-item">
-              <MenuItemIcon class="tds-menu-icon">
+          <MenuContent data-edge-fade="y" side="top" align="start" sideOffset={tokens.size["menu-offset"]}>
+            <MenuItem value="files">
+              <MenuItemIcon>
                 <Icon name="image" size="menu" />
               </MenuItemIcon>
               Photos and Files…
@@ -921,21 +921,21 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                 <For each={keysFor(["composer.attach"])}>{(key) => <kbd class="tds-kbd">{key}</kbd>}</For>
               </span>
             </MenuItem>
-            <MenuItem value="screenshot" class="tds-menu-item">
-              <MenuItemIcon class="tds-menu-icon">
+            <MenuItem value="screenshot">
+              <MenuItemIcon>
                 <Icon name="camera" size="menu" />
               </MenuItemIcon>
               Take a Screenshot
             </MenuItem>
-            <MenuItem value="clipboard" class="tds-menu-item">
-              <MenuItemIcon class="tds-menu-icon">
+            <MenuItem value="clipboard">
+              <MenuItemIcon>
                 <Icon name="clipboard-text" size="menu" />
               </MenuItemIcon>
               Paste from Clipboard
             </MenuItem>
             <span class="tds-menu-gap" aria-hidden="true" />
             <MenuSub>
-              <MenuSubTrigger class="tds-menu-item">
+              <MenuSubTrigger>
                 <span class="tds-menu-icon">
                   <Icon name="plug" size="menu" />
                 </span>
@@ -944,11 +944,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                   <Icon name="caret-right" size="chip" />
                 </span>
               </MenuSubTrigger>
-              <MenuSubContent class="tds-menu tds-plus-menu tds-over" data-edge-fade="y">
+              <MenuSubContent data-edge-fade="y">
                 <For each={apps} keyed={(entry) => entry.key}>
                   {(entry) => (
-                    <MenuItem value={entry().key} disabled class="tds-menu-item">
-                      <MenuItemIcon class="tds-menu-icon">
+                    <MenuItem value={entry().key} disabled>
+                      <MenuItemIcon>
                         <Icon name={entry().icon} size="menu" />
                       </MenuItemIcon>
                       {entry().label}

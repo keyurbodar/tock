@@ -34,7 +34,8 @@ export function IconButton(props: BaseProps & { label: string; size?: ButtonSize
   return (
     <Show when={props.tip !== false} fallback={<Base {...props} aria-label={props.label} class={cls()} />}>
       <Tooltip delay={600} closeOnPress={false}>
-        <TooltipTrigger render={(trigger) => <Base {...props} {...trigger} aria-label={props.label} class={cls()} />} />
+        {/* Our props go to the trigger part, which merges its handlers after ours; the rendered button gets the merged set. */}
+        <TooltipTrigger {...(props as object)} aria-label={props.label} class={cls()} render={(trigger) => <Base {...(trigger as object)} />} />
         <TipContent side={props.side}>{props.label}</TipContent>
       </Tooltip>
     </Show>

@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { MenuItem, MenuItemIcon } from "@ui-sdk/solid/menu"
+import { MenuItem, MenuItemIcon } from "@tock/ui/menu"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { TextMorph } from "@tock/motion"
 import type { IconName } from "@tock/ui/icon"
@@ -25,7 +25,7 @@ export function DoneItem(props: {
   return (
     <MenuItem
       value={props.value}
-      class="tds-menu-item"
+     
       data-danger={props.danger ? "" : undefined}
       data-done={state() === "idle" ? undefined : state()}
       closeOnSelect={false}
@@ -42,7 +42,7 @@ export function DoneItem(props: {
         setTimeout(() => props.close(), tokens.motion.duration["ack-settle"])
       }}
     >
-      <MenuItemIcon class="tds-menu-icon">
+      <MenuItemIcon>
         <MorphIcon name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} size="menu" />
       </MenuItemIcon>
       <TextMorph value={state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label} mode="calm" />
