@@ -2,16 +2,18 @@ import { createFold } from "./fold"
 import { behavior } from "@tock/tokens/cds"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
 import { afterLayout, scrollBehavior, Skeleton } from "~/lib/motion"
-import { TextMorph } from "~/lib/motion"
 import { tokens } from "@tock/tokens"
 import { buildItems, type Item } from "./items"
 import { Markdown } from "./markdown"
-import { Trail, Typing, type Work } from "./trail"
+import { tockTimelineInput } from "@tock/client/tock/turnItems"
+import { deriveTimelineEntriesFromVisibleTurnItems } from "@tock/client/timeline/session-logic"
+import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, liveAnswerPreview, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
+import type { RunId } from "@tock/client/contracts/index"
+import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
 import { Message } from "./message"
-import { ErrorRow, Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
-import { Button } from "~/components/ui/button"
+import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ChipCard } from "~/components/chat/chip-card"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { splitFiles } from "./attachments"
@@ -19,7 +21,7 @@ import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
-import { app, isWorking, send, type ThreadState } from "../state/app"
+import { app, isWorking, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
 function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has: (ref: string) => boolean }) {
@@ -55,7 +57,6 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
 const SAMPLE: readonly Item[] = [
   { kind: "divider", key: "divider", text: "Today" },
   { kind: "user", key: "user", text: "Plan the week ahead with me", images: [], at: null },
-  { kind: "work", key: "work", steps: [], active: false, startedAt: 0, endedAt: 2000 },
   { kind: "text", key: "text", text: "Here is a first pass at the week, with the three things worth a look today.", streaming: false, at: null },
 ]
 
@@ -182,7 +183,72 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     toEnd()
   })
   onCleanup(() => grow.disconnect())
-  const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.steps, props.state.parting) : []))
+  /** t3code's timeline (t3code:apps/web/src/components/chat/MessagesTimeline.tsx): the rows t3code derives from this chat's turn items, with the work groups, turn folds and live rows its logic decides. */
+  const [expandedWorkGroupIds, setExpandedWorkGroupIds] = createSignal<ReadonlySet<string>>(new Set())
+  const [expandedRunIds, setExpandedRunIds] = createSignal<ReadonlySet<RunId>>(new Set())
+  let expandedEntries = new Set<string>()
+  createEffect(
+    () => props.sessionId,
+    () => {
+      setExpandedWorkGroupIds(new Set<string>())
+      setExpandedRunIds(new Set<RunId>())
+      expandedEntries = new Set()
+    },
+  )
+  const toggled = <T,>(set: ReadonlySet<T>, value: T) => {
+    const next = new Set(set)
+    if (!next.delete(value)) next.add(value)
+    return next
+  }
+  const timelineInput = createMemo(() =>
+    props.state ? tockTimelineInput({ threadId: props.sessionId, entries: props.state.entries, live: props.state.live, steps: props.state.steps, parting: props.state.parting, now: Date.now() }) : null,
+  )
+  const timelineEntries = createMemo(() => {
+    const input = timelineInput()
+    return input ? deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: [], attachmentUrlById: input.attachmentUrlById }) : []
+  })
+  let stable: StableMessagesTimelineRowsState = { byId: new Map(), result: [] }
+  const rows = createMemo(() => {
+    const input = timelineInput()
+    if (!input) return []
+    stable = computeStableMessagesTimelineRows(
+      deriveMessagesTimelineRows({
+        timelineEntries: timelineEntries(),
+        latestRun: input.latestRun,
+        runningRunId: input.runningRunId,
+        isWorking: input.isWorking,
+        activeTurnStartedAt: input.activeTurnStartedAt,
+        expandedWorkGroupIds: expandedWorkGroupIds(),
+        expandedRunIds: expandedRunIds(),
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      }),
+      stable,
+    )
+    return stable.result
+  })
+  const rowCtx: TimelineRowContextValue = {
+    workspaceRoot: undefined,
+    get isWorking() {
+      return timelineInput()?.isWorking ?? false
+    },
+    get latestRunId() {
+      return timelineInput()?.latestRun?.runId ?? null
+    },
+    get liveAnswerPreview() {
+      return liveAnswerPreview(timelineEntries())
+    },
+    get expandedEntries() {
+      return expandedEntries
+    },
+    onToggleWorkGroup: (groupId) => setExpandedWorkGroupIds((set) => toggled(set, groupId)),
+    onToggleTurnFold: (runId) => setExpandedRunIds((set) => toggled(set, runId)),
+    Markdown: (markdown) => (markdown.inline ? <span>{markdown.text}</span> : <div class={markdown.class}><Markdown text={markdown.text} streaming={markdown.streaming} nested /></div>),
+    renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item)}</Show>,
+  }
+  const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.parting) : []))
+  /** The chat's own message items by the id t3code's rows give them: a user message by its ref, agent text by its key. */
+  const messageItems = createMemo(() => new Map<string, Item>(built().flatMap((item): [string, Item][] => (item.kind === "user" || item.kind === "routine" ? (item.ref ? [[item.ref, item]] : []) : item.kind === "text" ? [[item.key, item]] : []))))
   /** Every message's text by its ref, for replies: what a quote of the whole message says, and whether a quote's source is still here. */
   const refs = createMemo(() => new Map(built().flatMap((item) => (item.kind === "user" || item.kind === "text") && item.ref ? [[item.ref, item.kind === "user" ? (parseQuote(splitFiles(item.text).text)?.body ?? splitFiles(item.text).text) : item.text] as const] : [])))
   const groupOf = (item: Item) => (item.kind === "text" ? item.key.replace(/:\d+$/, "") : item.kind === "user" ? item.key : undefined)
@@ -219,10 +285,36 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const count = new Set(all.slice(at).flatMap((item) => groupOf(item) ?? [])).size
     return [...all.slice(0, at), { kind: "divider", key: "divider:new", text: `${count} new`, tone: "new" } as const, ...all.slice(at)]
   })
+  /**
+   * The transcript: t3code's rows in order, with Tock's own items (asks, cards, time dividers, captions, sends not yet
+   * stored) placed before the next message they came before, or at the end.
+   */
+  type Shown = { readonly key: string; readonly row: MessagesTimelineRow } | { readonly key: string; readonly item: Item }
+  const merged = createMemo((): Shown[] => {
+    const all = items()
+    const rowIndex = new Map<string, number>(rows().flatMap((row, index): [string, number][] => (row.kind === "message" ? [[row.message.id, index]] : [])))
+    const idOf = (item: Item) => (item.kind === "user" || item.kind === "routine" ? item.ref : item.kind === "text" ? item.key : undefined)
+    const before = new Map<number, Item[]>()
+    const tail: Item[] = []
+    let waiting: Item[] = []
+    for (const item of all) {
+      const id = idOf(item)
+      const at = id === undefined ? undefined : rowIndex.get(id)
+      if (at !== undefined) {
+        if (waiting.length) before.set(at, [...(before.get(at) ?? []), ...waiting])
+        waiting = []
+      } else if (id === undefined || !messageItems().has(id)) waiting.push(item)
+    }
+    tail.push(...waiting)
+    return [
+      ...rows().flatMap((row, index): Shown[] => [...(before.get(index) ?? []).map((item) => ({ key: item.key, item })), { key: "row:" + row.id, row }]),
+      ...tail.map((item) => ({ key: item.key, item })),
+    ]
+  })
   const [depth, setDepth] = createSignal<number>(tokens.limit["transcript-window"])
   /** Long chats mount their newest items first and the rest as you scroll up (overflow-anchor keeps your place), so opening a 500-message chat costs what opening a short one does. */
   const shown = createMemo(() => {
-    const all = items()
+    const all = merged()
     return all.length > depth() ? all.slice(all.length - depth()) : all
   })
   createEffect(
@@ -285,9 +377,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           <Bubble item={item() as Extract<Item, { kind: "user" | "routine" }>} has={(ref) => refs().has(ref)} />
         </Message>
       </Match>
-      <Match when={item().kind === "work"}>
-        <Trail work={item() as Work} sessionId={props.sessionId} />
-      </Match>
       <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
         {(ask) => <AskCard sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
       </Match>
@@ -299,19 +388,11 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           </Message>
         )}
       </Match>
-      <Match when={item().kind === "typing"}>
-        <Typing />
-      </Match>
       <Match when={item().kind === "caption"}>
         <UpdateRow side={(item() as Extract<Item, { kind: "caption" }>).side}>{(item() as Extract<Item, { kind: "caption" }>).text}</UpdateRow>
       </Match>
       <Match when={item().kind === "divider"}>
         <Stamp tone={(item() as Extract<Item, { kind: "divider" }>).tone}>{(item() as Extract<Item, { kind: "divider" }>).text}</Stamp>
-      </Match>
-      <Match when={item().kind === "error" && (item() as Extract<Item, { kind: "error" }>)}>
-        {(error) => (
-          <ErrorRow title={error().title} detail={error().detail} failed={error().failed} action={error().retry ? <RetryButton onRetry={() => send(props.sessionId, error().retry!)} /> : undefined} />
-        )}
       </Match>
     </Switch>
   )
@@ -326,9 +407,15 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         sample={() => <div class="tds-column">{SAMPLE.map((item) => view(() => item))}</div>}
       >
         <div ref={column} class="tds-column gap-3">
-          <For each={shown()} keyed={(item) => item.key}>
-            {(item) => view(item)}
-          </For>
+          <TimelineRowCtx value={rowCtx}>
+            <For each={shown()} keyed={(entry) => entry.key}>
+              {(entry) => (
+                <Show when={"row" in entry() ? (entry() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (entry() as { item: Item }).item)}>
+                  {(row) => <TimelineRowContent row={row()} />}
+                </Show>
+              )}
+            </For>
+          </TimelineRowCtx>
         </div>
       </Skeleton>
     </div>
@@ -339,24 +426,5 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <LinkMenu />
     <ChipCard />
     </>
-  )
-}
-
-/** Retry answers on itself: it reads Retrying while the send goes out (the row leaves when the run restarts). */
-function RetryButton(props: { onRetry: () => Promise<unknown> | unknown }) {
-  const [busy, setBusy] = createSignal(false)
-  return (
-    <Button
-      size="xs"
-      variant="secondary"
-      aria-busy={busy() ? "true" : undefined}
-      onClick={() => {
-        if (busy()) return
-        setBusy(true)
-        void Promise.resolve(props.onRetry()).catch(() => setBusy(false))
-      }}
-    >
-      <TextMorph value={busy() ? "Retrying" : "Retry"} mode="calm" />
-    </Button>
   )
 }

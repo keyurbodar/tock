@@ -13,14 +13,14 @@ import { isJsonToolText, toolCallLines, turnItemHasDetail, turnItemOutputText } 
 import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared/toolActivity"
 import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
 import { msg } from "@tock/client/i18n"
-import { Pressable } from "../button"
-import { ScrollArea } from "../scroll-area"
+import { Pressable } from "~/components/ui/button"
+import { ScrollArea } from "~/components/ui/scroll-area"
+import { cn } from "~/lib/utils"
 import {
   ActivityShimmerOverlay,
   ariaBool,
   ChevronRightIcon,
   CircleAlertIcon,
-  cn,
   failedToolIconClassName,
   Lucide,
   TimelineRowTimestamp,
@@ -58,7 +58,7 @@ export interface TimelineRowContextValue {
   /** t3code's ChatMarkdown; the app supplies the renderer. */
   readonly Markdown: (props: { text: string; inline?: boolean; streaming?: boolean; streamingId?: string; lineBreaks?: boolean; class?: string; extensions?: MarkdownExtensions }) => JSX.Element
   /** Message rows are the app's own (bubbles, reactions, replies). */
-  readonly renderMessage: (row: Row<"message">) => JSX.Element
+  readonly renderMessage: (row: () => Row<"message">) => JSX.Element
 }
 
 export const TimelineRowCtx = createContext<TimelineRowContextValue>()
@@ -103,7 +103,7 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
       </Show>
       <Switch>
         <Match when={row().kind === "turn-fold" && (row() as Row<"turn-fold">)}>{(fold) => <TurnFoldTimelineRow row={fold()} />}</Match>
-        <Match when={row().kind === "message" && (row() as Row<"message">)}>{(message) => useRowCtx().renderMessage(message())}</Match>
+        <Match when={row().kind === "message" && (row() as Row<"message">)}>{(message) => useRowCtx().renderMessage(message)}</Match>
         <Match when={row().kind === "working" && (row() as Row<"working">)}>{(working) => <WorkingTimelineRow row={working()} />}</Match>
         <Match when={row().kind === "event" && (row() as Row<"event">)}>{(event) => <V2EventTimelineRow row={event()} />}</Match>
       </Switch>

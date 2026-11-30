@@ -6,7 +6,8 @@ import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@tock/clien
 import { m } from "@tock/client/i18n"
 import { Bot, Brain, Check, ChevronRight, CircleAlert, Code2, Eye, Globe, Hammer, ListTodo, MessageCircle, Search, Smartphone, SquarePen, Terminal, Wrench, X, Zap, type IconNode } from "lucide"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip"
-import { Pressable, tooltipPopup } from "../button"
+import { Pressable, tooltipPopup } from "~/components/ui/button"
+import { cn } from "~/lib/utils"
 
 /**
  * t3code's work log parts (t3code:apps/web/src/components/chat/WorkLog.tsx, TimelineRowParts.tsx,
@@ -15,8 +16,6 @@ import { Pressable, tooltipPopup } from "../button"
  */
 
 export const ariaBool = (value: boolean | undefined) => (value === undefined ? undefined : value ? "true" : "false")
-
-export const cn = (...parts: readonly (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ")
 
 const toKebab = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()
 

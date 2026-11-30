@@ -44,7 +44,7 @@ export interface TockTimelineInput {
   readonly activeTurnStartedAt: string | null;
 }
 
-type ItemBody = DistributiveOmit<OrchestrationV2TurnItem, keyof ItemBase>;
+type ItemBody = DistributiveOmit<OrchestrationV2TurnItem, keyof ItemBase> & { readonly title?: string | null };
 type ItemBase = Pick<
   OrchestrationV2TurnItem,
   | "id"
@@ -200,6 +200,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   if (!running && failure && failure.reason !== "aborted" && lastStop !== "error")
     push("live:failure", lastAt, lastAt, "failed", {
       type: "error",
+      title: "The run stopped",
       failure: { message: failure.detail ?? failure.reason, code: failure.reason, retryable: null, class: "unknown" },
     });
 
