@@ -32,7 +32,7 @@ export function Gate() {
         <Show when={state() === "wrong" || state() === "empty"}>
           <span id="gate-error" role="alert" class="text-caption text-failed">{state() === "empty" ? "Enter your access key." : "That key didn’t work. Check it and try again."}</span>
         </Show>
-        <Button type="submit" variant="primary" size="base" class="mt-2 w-full" aria-disabled={state() === "checking" ? "true" : undefined}>
+        <Button type="submit" variant="default" size="default" class="mt-2 w-full" aria-disabled={state() === "checking" ? "true" : undefined}>
           {state() === "checking" ? "Checking…" : "Unlock"}
         </Button>
       </form>

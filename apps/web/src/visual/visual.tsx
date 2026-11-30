@@ -290,7 +290,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
         <DialogContent class="top-6 h-[calc(100vh-var(--spacing)*12)] max-h-none w-[calc(100vw-var(--spacing)*12)] max-w-none">
           <DialogTitle class="sr-only">{props.title || "Visual"}</DialogTitle>
           <div class="flex h-control-base flex-none items-center justify-end px-1">
-            <DialogClose render={(close) => <IconButton {...(close as object)} label="Close" size="sm">
+            <DialogClose render={(close) => <IconButton {...(close as object)} label="Close" size="icon-sm">
                 <Icon name="x" size="menu" />
               </IconButton>} />
           </div>

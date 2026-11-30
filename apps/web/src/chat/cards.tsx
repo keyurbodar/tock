@@ -36,17 +36,17 @@ function PlanCard(props: { sessionId: string; card: Extract<Card, { type: "plan"
         aside={props.card.steps.length + " steps"}
         actions={
           <>
-            <Button size="xs" variant="primary" disabled={going()} onClick={() => (setGoing(true), void send(props.sessionId, "Go ahead with the plan."))}>
+            <Button size="xs" variant="default" disabled={going()} onClick={() => (setGoing(true), void send(props.sessionId, "Go ahead with the plan."))}>
               <MorphIcon name={going() ? "check" : "play"} size="chip" />
               {going() ? "Going ahead" : "Implement"}
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => void navigator.clipboard.writeText(markdownOf(props.card)).then(() => setCopied(true))}>
+            <Button size="xs" variant="ghost-muted" onClick={() => void navigator.clipboard.writeText(markdownOf(props.card)).then(() => setCopied(true))}>
               <MorphIcon name={copied() ? "check" : "copy"} size="chip" />
               {copied() ? "Copied" : "Copy"}
             </Button>
             <Button
               size="xs"
-              variant="ghost"
+              variant="ghost-muted"
               onClick={() => {
                 const link = document.createElement("a")
                 link.href = URL.createObjectURL(new Blob([markdownOf(props.card)], { type: "text/markdown" }))

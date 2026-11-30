@@ -22,7 +22,7 @@ export function Empty(props: { art: keyof typeof ART; small?: boolean; action?: 
       <span>{ART[props.art].body}</span>
       <Show when={props.action}>
         {(action) => (
-          <Button size="sm" variant="soft" onClick={() => action().run()}>
+          <Button size="sm" variant="secondary" onClick={() => action().run()}>
             <Icon name="plus" size="chip" />
             {action().label}
           </Button>

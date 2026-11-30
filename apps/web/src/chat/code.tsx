@@ -120,10 +120,10 @@ export function CodeBlock(props: { code: string; lang?: string | null; open?: bo
         }
         actions={
           <>
-            <IconButton size="xs" label={wrapped() ? "Disable line wrap" : "Wrap lines"} aria-pressed={wrapped() ? "true" : "false"} onClick={() => setWrapped((on) => !on)}>
+            <IconButton size="icon-xs" label={wrapped() ? "Disable line wrap" : "Wrap lines"} aria-pressed={wrapped() ? "true" : "false"} onClick={() => setWrapped((on) => !on)}>
               <Icon name="arrow-u-down-left" size="code-action" />
             </IconButton>
-            <IconButton size="xs" label={copied() ? "Copied" : "Copy code"} onClick={() => void copy()}>
+            <IconButton size="icon-xs" label={copied() ? "Copied" : "Copy code"} onClick={() => void copy()}>
               <MorphIcon name={copied() ? "check" : "copy"} size="code-action" />
             </IconButton>
           </>

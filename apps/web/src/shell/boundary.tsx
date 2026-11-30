@@ -31,7 +31,7 @@ export function Boundary(props: { surface: Surface; children: JSX.Element }) {
           </Show>
           <b>{COPY[props.surface].title}</b>
           <span>{COPY[props.surface].body}</span>
-          <Button size="sm" variant="soft" onClick={() => reset()}>
+          <Button size="sm" variant="secondary" onClick={() => reset()}>
             Try Again
           </Button>
         </div>

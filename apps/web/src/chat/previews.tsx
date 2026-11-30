@@ -257,7 +257,7 @@ function Audio(props: { url: string; name: string; onFail: (message: string) => 
   let audio!: HTMLAudioElement
   return (
     <div class="tds-preview-audio">
-      <IconButton size="sm" variant="soft" label={playing() ? "Pause" : "Play"} onClick={() => (audio.paused ? void audio.play() : audio.pause())}>
+      <IconButton size="icon-sm" variant="secondary" label={playing() ? "Pause" : "Play"} onClick={() => (audio.paused ? void audio.play() : audio.pause())}>
         <Icon name={playing() ? "pause" : "play"} size="menu" />
       </IconButton>
       <Slider label="Seek" min={0} max={duration() || 0} step={0.1} value={elapsed()} onValueChange={(at) => (audio.currentTime = at)} />

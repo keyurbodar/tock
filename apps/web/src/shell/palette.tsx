@@ -59,7 +59,7 @@ export function Palette() {
   return (
     <Dialog open={open()} onOpenChange={setOpen}>
       <DialogBackdrop />
-      <DialogContent keepMounted initialFocus="input">
+      <DialogContent keepMounted initialFocus="input" class="max-h-105">
         <DialogTitle class="sr-only">Search or run a command</DialogTitle>
         <Command onAction={(value) => run(String(value))}>
           <CommandInput icon={<Icon name="magnifying-glass" size="menu" />} aria-label="Search or run a command" placeholder="Search or run a command" />

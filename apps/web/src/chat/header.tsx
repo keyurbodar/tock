@@ -167,13 +167,13 @@ function Finder(props: { onClose: () => void }) {
       <span class={"text-xs whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-destructive" : "text-muted-foreground-2")}>
         <TextMorph value={!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"} mode="calm" />
       </span>
-      <IconButton size="xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
+      <IconButton size="icon-xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
         <Icon name="caret-up" size="chip" />
       </IconButton>
-      <IconButton size="xs" tip={false} label="Next match" disabled={count() === 0} onClick={() => step(1)}>
+      <IconButton size="icon-xs" tip={false} label="Next match" disabled={count() === 0} onClick={() => step(1)}>
         <Icon name="caret-down" size="chip" />
       </IconButton>
-      <IconButton size="xs" tip={false} label="Close search" onClick={() => props.onClose()}>
+      <IconButton size="icon-xs" tip={false} label="Close search" onClick={() => props.onClose()}>
         <Icon name="x" size="chip" />
       </IconButton>
     </div>

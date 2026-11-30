@@ -80,7 +80,7 @@ export function QuotePreview(props: { sessionId: string }) {
             partial={quote().partial}
             comment={quote().comment}
             clear={
-              <IconButton size="xs" label="Clear reply" onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => (clear(), focusComposer())}>
+              <IconButton size="icon-xs" label="Clear reply" onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => (clear(), focusComposer())}>
                 <MorphIcon name="x" size="chip" />
               </IconButton>
             }
@@ -226,13 +226,13 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
       <Popover open={picked() !== undefined} modal={false} onOpenChange={(open) => !open && setPicked(undefined)}>
         <PopoverContent anchor={rect(picked)} side="top" initialFocus="none" finalFocus="none" class="p-1" onPointerDown={(event: PointerEvent) => event.preventDefault()}>
           <div role="toolbar" aria-label="Selection actions" class="flex items-center gap-0.5">
-            <IconButton size="xs" label="Comment" onClick={() => picked() && startComment(picked()!)}>
+            <IconButton size="icon-xs" label="Comment" onClick={() => picked() && startComment(picked()!)}>
               <Icon name="chat-circle" size="menu" />
             </IconButton>
-            <IconButton size="xs" label={copied() ? "Copied" : "Copy"} onClick={() => picked() && copySelection(picked()!.text)}>
+            <IconButton size="icon-xs" label={copied() ? "Copied" : "Copy"} onClick={() => picked() && copySelection(picked()!.text)}>
               <MorphIcon name={copied() ? "check" : "copy"} size="menu" />
             </IconButton>
-            <IconButton size="xs" label="Reply" onClick={() => picked() && (reply(props.sessionId, whole(picked()!.ref)), getSelection()?.removeAllRanges())}>
+            <IconButton size="icon-xs" label="Reply" onClick={() => picked() && (reply(props.sessionId, whole(picked()!.ref)), getSelection()?.removeAllRanges())}>
               <Icon name="arrow-bend-up-left" size="menu" />
             </IconButton>
           </div>
@@ -304,14 +304,14 @@ function CommentBox(props: { author: string; onSend: (comment: string) => void; 
     <div class="flex flex-col" onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), props.onClose())}>
       <div class="flex h-control-sm items-center justify-between border-b border-border-1 pr-1 pl-3 text-xs text-muted-foreground-1">
         <span>Quote from {props.author}</span>
-        <IconButton size="xs" label="Close" onClick={() => props.onClose()}>
+        <IconButton size="icon-xs" label="Close" onClick={() => props.onClose()}>
           <MorphIcon name="x" size="chip" />
         </IconButton>
       </div>
       <div role="toolbar" aria-label="Formatting" class="flex items-center gap-0.5 px-1 pt-1">
         <For each={tools}>
           {(tool) => (
-            <IconButton size="xs" label={tool[0]} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => tool[2]()}>
+            <IconButton size="icon-xs" label={tool[0]} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => tool[2]()}>
               <Icon name={tool[1]} size="chip" />
             </IconButton>
           )}
@@ -330,7 +330,7 @@ function CommentBox(props: { author: string; onSend: (comment: string) => void; 
         />
       </div>
       <div class="flex justify-end px-2 pb-2">
-        <IconButton size="xs" variant="primary" label="Add comment" disabled={!text().trim()} onClick={send}>
+        <IconButton size="icon-xs" variant="default" label="Add comment" disabled={!text().trim()} onClick={send}>
           <MorphIcon name="arrow-up" size="chip" />
         </IconButton>
       </div>

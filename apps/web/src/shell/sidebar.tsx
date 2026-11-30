@@ -315,7 +315,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
             </span>
             <Show when={strip().undo}>
               {(undo) => (
-                <Button size="xs" variant="ghost" onClick={() => undo()()}>
+                <Button size="xs" variant="ghost-muted" onClick={() => undo()()}>
                   Undo
                 </Button>
               )}
@@ -323,10 +323,10 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
             <Show when={strip().confirm}>
               {(ask) => (
                 <>
-                  <Button size="xs" variant="ghost" onClick={() => ask().no()}>
+                  <Button size="xs" variant="ghost-muted" onClick={() => ask().no()}>
                     Cancel
                   </Button>
-                  <Button size="xs" variant="destructive" onClick={() => ask().yes()}>
+                  <Button size="xs" variant="destructive-outline" onClick={() => ask().yes()}>
                     Delete
                   </Button>
                 </>
@@ -459,7 +459,7 @@ export function Sidebar() {
 
         <div class="tds-sec">
           <span>Channels</span>
-          <IconButton size="xs" label="New channel" side="bottom" onClick={startChat}>
+          <IconButton size="icon-xs" label="New channel" side="bottom" onClick={startChat}>
             <Icon name="plus" size="bar" />
           </IconButton>
           <ChannelFilterButton />
@@ -488,7 +488,7 @@ export function Sidebar() {
                         )
                       if (entry.kind === "archive")
                         return (
-                          <Button variant="ghost" size="sm" class="tds-archive-head w-full justify-start" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
+                          <Button variant="ghost-muted" size="sm" class="tds-archive-head w-full justify-start" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
                             <Icon name="archive" size="chip" class="tds-archive-icon" />
                             <span>Archived</span>
                             <span class="tds-archive-count num">
@@ -510,15 +510,15 @@ export function Sidebar() {
           <b class="num">
             <TextMorph value={`${selected().length} selected`} mode="roll" />
           </b>
-          <Button size="xs" variant="ghost" onClick={() => (markRead(chosen()), setSelected([]))}>
+          <Button size="xs" variant="ghost-muted" onClick={() => (markRead(chosen()), setSelected([]))}>
             <Icon name="circle" size="menu" />
             Read
           </Button>
-          <Button size="xs" variant="ghost" onClick={() => (archive(chosen(), params.id, navigate), setSelected([]))}>
+          <Button size="xs" variant="ghost-muted" onClick={() => (archive(chosen(), params.id, navigate), setSelected([]))}>
             <Icon name="archive" size="menu" />
             Archive
           </Button>
-          <Button size="xs" variant="destructive" onClick={() => (remove(chosen(), params.id, navigate), setSelected([]))}>
+          <Button size="xs" variant="destructive-outline" onClick={() => (remove(chosen(), params.id, navigate), setSelected([]))}>
             <Icon name="trash" size="menu" />
             Delete
           </Button>

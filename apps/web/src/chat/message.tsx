@@ -46,11 +46,11 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
   const rail = () =>
     props.target && actions() ? (
       <MessageRail time={props.at ? timeOf(props.at) : undefined} datetime={props.at ? new Date(props.at).toISOString() : undefined}>
-        <IconButton size="xs" label="Reply" onClick={() => actions()!.reply({ ref: props.target!, side: props.side, text: props.text })}>
+        <IconButton size="icon-xs" label="Reply" onClick={() => actions()!.reply({ ref: props.target!, side: props.side, text: props.text })}>
           <Icon name="arrow-bend-up-left" size="menu" />
         </IconButton>
         <IconButton
-          size="xs"
+          size="icon-xs"
           label={copied() ? "Copied" : "Copy"}
           onClick={() =>
             void actions()!
@@ -63,7 +63,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
         >
           <MorphIcon name={copied() ? "check" : "copy"} size="menu" />
         </IconButton>
-        <IconButton size="xs" label="More" aria-haspopup="menu" onClick={(event: MouseEvent) => actions()!.menu(messageRef(props.target!), event.currentTarget as HTMLElement)}>
+        <IconButton size="icon-xs" label="More" aria-haspopup="menu" onClick={(event: MouseEvent) => actions()!.menu(messageRef(props.target!), event.currentTarget as HTMLElement)}>
           <Icon name="dots-three" size="menu" />
         </IconButton>
       </MessageRail>

@@ -57,7 +57,7 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
             <For each={set.items} keyed={false}>
               {(item, index) => <FollowupChip index={index} label={item().label} description={item().prompt} icon={<TockIcon name={followupIcon(item())} variant="glass" size={16} />} onClick={() => props.onPick(item().prompt)} />}
             </For>
-            <IconButton size="sm" label="Dismiss suggestions" class="opacity-0 group-hover/followups:opacity-100 focus-visible:opacity-100" onClick={() => dismiss(set.key)}>
+            <IconButton size="icon-sm" label="Dismiss suggestions" class="opacity-0 group-hover/followups:opacity-100 focus-visible:opacity-100" onClick={() => dismiss(set.key)}>
               <Icon name="x" size="chip" />
             </IconButton>
           </FollowupRow>

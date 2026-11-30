@@ -348,7 +348,7 @@ function RetryButton(props: { onRetry: () => Promise<unknown> | unknown }) {
   return (
     <Button
       size="xs"
-      variant="soft"
+      variant="secondary"
       aria-busy={busy() ? "true" : undefined}
       onClick={() => {
         if (busy()) return

@@ -85,7 +85,7 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
         <form class="flex flex-col gap-2" onSubmit={(event) => (event.preventDefault(), void save())}>
           <div class="flex items-center gap-1">
             <Input type={shown() ? "text" : "password"} autocomplete="off" spellcheck={false} value={value()} onValueChange={(next) => (setValue(next), setState("idle"))} placeholder={"Paste the value of " + name()} aria-label={"Value for " + name()} aria-invalid={state() === "failed" ? "true" : undefined} />
-            <IconButton size="sm" label={shown() ? "Hide value" : "Show value"} onClick={() => setShown((now) => !now)}>
+            <IconButton size="icon-sm" label={shown() ? "Hide value" : "Show value"} onClick={() => setShown((now) => !now)}>
               <Icon name={shown() ? "eye" : "lock-simple"} size="chip" />
             </IconButton>
           </div>
@@ -94,12 +94,12 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
           </p>
           <AskFoot
             start={
-              <Button size="xs" variant="ghost" onClick={() => (setDone("declined"), void answerAsk(props.sessionId, "declined"))}>
+              <Button size="xs" variant="ghost-muted" onClick={() => (setDone("declined"), void answerAsk(props.sessionId, "declined"))}>
                 Don’t share
               </Button>
             }
             end={
-              <Button size="xs" variant="primary" type="submit" aria-busy={state() === "saving" ? "true" : undefined}>
+              <Button size="xs" variant="default" type="submit" aria-busy={state() === "saving" ? "true" : undefined}>
                 {state() === "saving" ? "Saving…" : "Save to vault"}
               </Button>
             }
@@ -148,7 +148,7 @@ function FeedbackAsk(props: { sessionId: string; ask: Ask; answer: string | unde
         </form>
         <AskFoot
           end={
-            <Button size="xs" variant="primary" disabled={!verdict()} onClick={submit}>
+            <Button size="xs" variant="default" disabled={!verdict()} onClick={submit}>
               Send
             </Button>
           }
@@ -254,7 +254,7 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
                 end={
                   <For each={props.ask.options.toReversed()} keyed={false}>
                     {(option) => (
-                      <Button size="xs" variant={option() === "Approve" ? "primary" : "ghost"} data-option={option()} onClick={() => choose(option())}>
+                      <Button size="xs" variant={option() === "Approve" ? "default" : "ghost-muted"} data-option={option()} onClick={() => choose(option())}>
                         {option()}
                       </Button>
                     )}
@@ -275,13 +275,13 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
               <AskFoot
                 start={
                   <Show when={step() > 0}>
-                    <Button size="xs" variant="ghost" onClick={back}>
+                    <Button size="xs" variant="ghost-muted" onClick={back}>
                       Back
                     </Button>
                   </Show>
                 }
                 end={
-                  <Button size="xs" variant="primary" disabled={!(current().multiple ? ticks().length : other().trim())} onClick={() => settle(current().multiple ? ticks().join(", ") : other())}>
+                  <Button size="xs" variant="default" disabled={!(current().multiple ? ticks().length : other().trim())} onClick={() => settle(current().multiple ? ticks().join(", ") : other())}>
                     {many() && step() < props.ask.questions.length - 1 ? "Next" : "Send"}
                   </Button>
                 }
@@ -300,7 +300,7 @@ function Answered(props: { ask: Ask; value: string; held: boolean; onUndo: () =>
   const denied = () => props.ask.kind === "approval" && props.value === "Deny"
   const undo = () => (
     <Show when={props.held}>
-      <Button size="xs" variant="ghost" onClick={() => props.onUndo()}>
+      <Button size="xs" variant="ghost-muted" onClick={() => props.onUndo()}>
         Undo
       </Button>
     </Show>

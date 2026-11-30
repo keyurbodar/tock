@@ -110,7 +110,7 @@ export function Centre() {
         <Show when={canOfferPush()}>
           <Button
             size="xs"
-            variant="ghost"
+            variant="ghost-muted"
             data-ack={pushed()}
             onClick={(event) => {
               const button = event.currentTarget
@@ -123,7 +123,7 @@ export function Centre() {
         </Show>
         <Button
           size="xs"
-          variant="ghost"
+          variant="ghost-muted"
           data-ack={cleared()}
           disabled={unreadNotes() === 0 && !cleared()}
           onClick={(event) => {
