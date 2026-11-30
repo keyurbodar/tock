@@ -210,6 +210,9 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
     g.remove()
   }
 
+  // t3code's shouldRecedeSidebarThread: a chat you are not on recedes (regular weight, 75% ink) while it works, or once it
+  // is done and read; one that needs you, failed, or is unread stays medium and full ink.
+  const recedes = () => !props.selected && (statusOf(props.session) === "working" || (statusOf(props.session) === "idle" && !props.session.meta.unread))
   return (
     <div
       ref={(el) => {
@@ -230,12 +233,13 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         ref={row}
         href={`/t/${props.session.id}`}
         data-row=""
-        class="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left font-medium text-sm text-sidebar-muted-foreground/80 no-underline outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-sidebar-row-active active:text-sidebar-foreground data-selected:bg-sidebar-row-selected data-selected:text-sidebar-foreground data-unread:text-sidebar-foreground data-multi:bg-primary/10 data-multi:ring-1 data-multi:ring-inset data-multi:ring-primary/30 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0 transition-opacity"
+        class="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-sidebar-row-active active:text-sidebar-foreground data-selected:bg-sidebar-row-selected data-selected:text-sidebar-foreground data-multi:bg-primary/10 data-multi:ring-1 data-multi:ring-inset data-multi:ring-primary/30 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0 transition-opacity"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
         data-status={statusOf(props.session) === "idle" ? undefined : statusOf(props.session)}
         data-unread={props.session.meta.unread ? "" : undefined}
+        data-recede={recedes() ? "" : undefined}
         aria-current={props.selected ? "page" : undefined}
         onPointerEnter={(e) => peekEnter(untrack(() => props.session), e.currentTarget)}
         onPointerLeave={() => peekLeave()}

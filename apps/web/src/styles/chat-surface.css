@@ -9,7 +9,7 @@
   .tds-ttl {
     display: flex; align-items: center; gap: var(--tds-space-8); min-width: 0; height: var(--tds-size-icon-button); padding: 0 var(--tds-space-8) 0 var(--tds-space-9);
     border-radius: var(--tds-radius-button); color: var(--tds-duet-t1);
-    font-size: var(--text-sm); line-height: var(--text-sm--line-height); font-weight: var(--font-weight-medium);
+    font-size: var(--text-sm); line-height: var(--text-sm--line-height);
     transition: var(--tds-press-transition), background-color var(--tds-dur-fast) var(--tds-ease-duet);
     &[aria-expanded="true"] { background: var(--tds-duet-select) }
   }

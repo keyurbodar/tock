@@ -2397,7 +2397,6 @@ html { height: 100%; }
   code, kbd, pre, samp { font-family: var(--font-mono); }
   ::selection { background: var(--tds-accent-rose-28); }
   *, *::before, *::after { box-sizing: border-box }
-  b, strong, th { font-weight: var(--tds-weight-medium) }
   /* Focus rings belong to the keyboard. html[data-kbd] is set by Tab, the arrows or a shortcut and cleared by any pointer
      press (lib/modality.ts), so a click, a tap or focus moved by code never draws one. When it does show it is one crisp
      1px line in the accent, 2px off the edge, following the element's own corners. */
