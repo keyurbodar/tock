@@ -100,7 +100,7 @@ export function ChannelFilterButton() {
           <Setting name="Sort by" field="sort" list={SORT} value={view().sort} />
           <MenuSeparator />
           <MenuItem value="archived">
-            <span class="flex-none text-foreground">Archived</span>
+            <span class="flex-none text-foreground">Settled</span>
             <span class="ms-auto whitespace-nowrap text-muted-foreground">{view().archived ? "Shown" : "Hidden"}</span>
           </MenuItem>
           <Show when={filtering() || view().sort !== DEFAULT.sort || view().group !== DEFAULT.group}>

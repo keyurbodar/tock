@@ -130,7 +130,41 @@ function restore(id: string) {
   setLinger(id, undefined)
   requestAnimationFrame(() => ackOn(wrapOf(id), "Restored"))
 }
+/**
+ * t3code's thread undo notice (t3code:hooks/showThreadUndoNotice, sidebar/SidebarThreadUndoNotice): settling, snoozing
+ * or deleting acts at once, the row leaves for its new place, and the sidebar footer says what happened with Undo (⌘Z)
+ * beside it until the window runs out. Nothing lingers in the list.
+ */
+export interface UndoNotice {
+  readonly action: "Settled" | "Snoozed" | "Deleted"
+  readonly count: number
+  readonly undo: () => void
+}
+export const [undoNotice, setUndoNotice] = createSignal<UndoNotice>()
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let noticeExpire: (() => void) | undefined
+function notify(notice: UndoNotice, ms: number, expire?: () => void) {
+  clearTimeout(noticeTimer)
+  noticeExpire?.()
+  noticeExpire = expire
+  setUndoNotice(notice)
+  announce(notice.action + (notice.count > 1 ? " " + notice.count : "") + ". Press Command Z to undo.")
+  noticeTimer = setTimeout(() => {
+    setUndoNotice(undefined)
+    noticeExpire?.()
+    noticeExpire = undefined
+  }, ms)
+}
+/** Undo the latest thread action (the footer's Undo and ⌘Z). */
 export function undoNewestRow(): boolean {
+  const notice = undoNotice()
+  if (notice) {
+    clearTimeout(noticeTimer)
+    noticeExpire = undefined
+    setUndoNotice(undefined)
+    notice.undo()
+    return true
+  }
   const newest = [...lingering().entries()].filter(([, value]) => value.undo).sort(([, a], [, b]) => b.at - a.at)[0]
   if (!newest) return false
   newest[1].undo!()
@@ -158,10 +192,8 @@ const leave = (ids: readonly string[], current: string | undefined, navigate: Go
 export function archive(sessions: readonly Session[], current: string | undefined, navigate: Go) {
   const ids = sessions.map((session) => session.id)
   leave(ids, current, navigate)
-  for (const id of ids) {
-    void updateThread(id, { archived: true })
-    linger(id, { label: "Archived", undo: () => (void updateThread(id, { archived: false }), restore(id)) }, behavior.linger.undo)
-  }
+  for (const id of ids) void updateThread(id, { archived: true })
+  notify({ action: "Settled", count: ids.length, undo: () => (markEntering(ids), ids.forEach((id) => void updateThread(id, { archived: false }))) }, behavior.linger.undo)
 }
 
 export function remove(sessions: readonly Session[], current: string | undefined, navigate: Go) {
@@ -173,8 +205,11 @@ export function remove(sessions: readonly Session[], current: string | undefined
     setDoomed((list) => list.filter((thread) => thread !== id))
     void deleteThread(id)
   }
-  for (const id of ids)
-    linger(id, { label: "Deleted", undo: () => (setDoomed((list) => list.filter((thread) => thread !== id)), restore(id)) }, behavior.linger.delete, () => finish(id))
+  notify(
+    { action: "Deleted", count: ids.length, undo: () => (markEntering(ids), setDoomed((list) => list.filter((thread) => !ids.includes(thread)))) },
+    behavior.linger.delete,
+    () => ids.forEach(finish),
+  )
 }
 
 /** Delete forever confirms in its own row (no dialog): "Delete forever?" with Delete and Cancel, then it goes. */
@@ -231,7 +266,7 @@ export function snooze(session: Session, which: string, current: string | undefi
   if (!pick) return
   leave([session.id], current, navigate)
   void updateThread(session.id, { snoozedUntil: pick.until() })
-  linger(session.id, { label: "Snoozed " + pick.label, undo: () => (void updateThread(session.id, { snoozedUntil: null }), restore(session.id)) }, behavior.linger.undo)
+  notify({ action: "Snoozed", count: 1, undo: () => (markEntering([session.id]), void updateThread(session.id, { snoozedUntil: null })) }, behavior.linger.undo)
 }
 
 /** Rename, pin, unread, archive and copy link: shared by the row menu, swipes and the keyboard shortcuts. */
@@ -305,7 +340,7 @@ export function ThreadMenu() {
                   when={!bulk(session())}
                   fallback={
                     <>
-                      <Item value="bulk:archive" icon="archive" label={`Archive ${selected().length} Chats`} />
+                      <Item value="bulk:archive" icon="archive" label={`Settle ${selected().length} Chats`} />
                       <Item value="bulk:read" icon="circle" label="Mark as Read" />
                       <MenuSeparator />
                       <Item value="bulk:delete" icon="trash" label={`Delete ${selected().length} Chats`} danger />
@@ -316,7 +351,7 @@ export function ThreadMenu() {
                     when={!session().meta.archived}
                     fallback={
                       <>
-                        <Item value="archive" icon="arrow-counter-clockwise" label="Unarchive" />
+                        <Item value="archive" icon="arrow-counter-clockwise" label="Un-settle" />
                         <MenuSeparator />
                         <Item value="forever" icon="trash" label="Delete Forever" danger />
                       </>
@@ -343,7 +378,7 @@ export function ThreadMenu() {
                     <Item value="move" icon="folder-simple" label="Move to…" />
                     <DoneItem value="link" icon="link-simple" label="Copy Link" done="Link copied" failed="Couldn’t copy" run={() => navigator.clipboard.writeText(`${location.origin}/t/${session().id}`)} close={() => void threadMenu.close()} />
                     <MenuSeparator />
-                    <Item value="archive" icon="archive" label="Archive" keys={keyText(["chat.archive"])} />
+                    <Item value="archive" icon="check" label="Settle" keys={keyText(["chat.archive"])} />
                     <Item value="delete" icon="trash" label="Delete" danger />
                   </Show>
                 </Show>

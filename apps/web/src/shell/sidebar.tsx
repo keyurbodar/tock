@@ -10,7 +10,7 @@ import { MorphIcon } from "~/components/ui/morph-icon"
 import { Orb } from "~/components/ui/orb"
 import { TockIcon } from "~/components/ui/tock-icon"
 import { behavior } from "@tock/tokens/cds"
-import { Button, IconButton } from "~/components/ui/button"
+import { Button, IconButton , Pressable } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
 import { TextMorph } from "~/lib/motion"
 import { glyphOf } from "../lib/glyph"
@@ -20,7 +20,7 @@ import { pressable } from "../lib/keys"
 import { app, newThreadId, titleOf, updateThread, type Session } from "../state/app"
 import { dirOf } from "../lib/dir"
 import { minute } from "../lib/clock"
-import { archive, doomed, lingering, markRead, pin, remove, renaming, selected, setRenaming, setSelected, takeEntering, threadMenu, ThreadMenu } from "./thread-menu"
+import { archive, doomed, lingering, markRead, pin, remove, renaming, selected, setRenaming, setSelected, takeEntering, threadMenu, ThreadMenu, undoNewestRow, undoNotice } from "./thread-menu"
 import { dropping, Pins, setDropping } from "./pins"
 import { hidePeek, Peek, peekEnter, peekLeave, peekToggle } from "./peek"
 import { ToastRow } from "./session-stack"
@@ -34,7 +34,7 @@ import { setShortcutsOpen } from "./shortcuts"
 import { centreOpen, setCentreOpen } from "./centre"
 import { unreadNotes } from "../state/notes"
 
-type Entry = { kind: "row"; session: Session } | { kind: "archive" } | { kind: "archive-empty" } | { kind: "group"; label: string }
+type Entry = { kind: "row"; session: Session } | { kind: "archive" } | { kind: "archive-empty" } | { kind: "more"; count: number } | { kind: "group"; label: string }
 
 const groupEntries = new Map<string, Entry>()
 const groupEntry = (label: string): Entry => {
@@ -305,6 +305,17 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           </Show>
         </span>
       </a>
+      <Show when={!props.session.meta.archived && !linger()}>
+        <Pressable
+          data-row-settle=""
+          aria-label={"Settle " + titleOf(props.session)}
+          class="absolute top-1/2 right-8 inline-flex h-6 -translate-y-1/2 items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100"
+          onClick={() => archive([untrack(() => props.session)], props.current, props.navigate)}
+        >
+          <Icon name="check" size="chip" />
+          Settle
+        </Pressable>
+      </Show>
       <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100 group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0" aria-label={`Actions for ${titleOf(props.session)}`}>
         <Icon name="dots-three" size="channel" />
       </MenuTrigger>
@@ -347,7 +358,11 @@ export function Sidebar() {
   const params = useParams<{ id?: string }>()
   const navigate = useNavigate()
   let roster!: HTMLDivElement
-  const [archiveOpen, setArchiveOpen] = createSignal(false)
+  // t3code's settled shelf (t3code:components/Sidebar.tsx): collapsed it lists only the open chat; expanded it shows the
+  // newest ten and grows by 25 on "Show N more". Open/closed persists per browser, as t3code's does.
+  const [archiveOpen, setArchiveOpenRaw] = createSignal(localStorage.getItem("tock.sidebar.settled-expanded") === "1")
+  const setArchiveOpen = (next: (open: boolean) => boolean) => setArchiveOpenRaw((open) => (localStorage.setItem("tock.sidebar.settled-expanded", next(open) ? "1" : "0"), next(open)))
+  const [settledShown, setSettledShown] = createSignal(10)
   const filterActive = () => filtering()
 
   // A row with an Undo strip stays where it was until the strip folds away, whatever its state already says.
@@ -385,7 +400,10 @@ export function Sidebar() {
     if (!v.archived) return rows
     const archived = list.filter((s) => s.meta.archived && !lingering().has(s.id))
     if (archived.length === 0) return archiveOpen() && !filterActive() ? [...rows, ARCHIVE_HEAD, ARCHIVE_EMPTY] : rows
-    return [...rows, ARCHIVE_HEAD, ...(archiveOpen() ? archived.map(rowEntry) : [])]
+    if (!archiveOpen()) return [...rows, ARCHIVE_HEAD, ...archived.filter((s) => s.id === params.id).map(rowEntry)]
+    const shown = archived.slice(0, settledShown())
+    const rest = archived.length - shown.length
+    return [...rows, ARCHIVE_HEAD, ...shown.map(rowEntry), ...(rest > 0 ? [{ kind: "more", count: rest } as Entry] : [])]
   })
 
   let shownFor: string | undefined
@@ -480,7 +498,7 @@ export function Sidebar() {
                   </div>
                 }
               >
-                <ScrollArea scrollFade viewportRef={(el) => (roster = el)} viewportClass="flex flex-col px-2.5 pb-4 *:flex-none" data-roster="">
+                <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col px-2.5 pb-4 *:flex-none" data-roster="">
                   <For each={entries()}>
                     {(entry) => {
                       if (entry.kind === "group") return <div class="flex h-7 items-end ps-2.5 pe-2 pb-1 font-medium text-sidebar-muted-foreground text-xs not-first:mt-2">{entry.label}</div>
@@ -492,13 +510,19 @@ export function Sidebar() {
                         )
                       if (entry.kind === "archive")
                         return (
-                          <Button variant="ghost-muted" size="sm" class="mt-2 w-full justify-start font-normal text-sidebar-muted-foreground/60 hover:bg-transparent hover:text-sidebar-muted-foreground" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
-                            <Icon name="archive" size="chip" class="flex-none" />
-                            <span>Archived</span>
+                          <Button variant="ghost-muted" size="sm" class="mt-3 w-full justify-start gap-1.5 ps-2.5 font-medium text-sidebar-muted-foreground text-xs hover:bg-transparent hover:text-sidebar-foreground" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
+                            <span>Settled</span>
                             <span class="ms-auto tabular-nums">
                               <TextMorph value={archivedCount()} mode="roll" />
                             </span>
-                            <MorphIcon name={archiveOpen() ? "chevron-down" : "chevron-right"} size="chip" class="flex-none" />
+                            <MorphIcon name={archiveOpen() ? "chevron-up" : "chevron-down"} size="chip" class="flex-none" />
+                          </Button>
+                        )
+                      if (entry.kind === "more")
+                        return (
+                          <Button variant="ghost-muted" size="sm" class="w-full justify-start gap-2.5 ps-2.5 font-normal text-sidebar-muted-foreground text-sm" onClick={() => setSettledShown((count) => count + 25)}>
+                            <Icon name="caret-down" size="chip" class="flex-none" />
+                            <span>Show {entry.count} more</span>
                           </Button>
                         )
                       return <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
@@ -531,7 +555,19 @@ export function Sidebar() {
         <footer class="flex h-14 flex-none items-center gap-3 ps-5 pe-3 text-sidebar-foreground text-sm">
           <span class="grid size-6 flex-none place-items-center rounded-full bg-muted font-medium text-foreground text-xs" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
           <b class="font-medium" title={app.owner?.email}>{app.owner?.name ?? ""}</b>
-          <span class="flex-1" />
+          {/* t3code's SidebarThreadUndoNotice: fills the footer's free space, never covers the list. */}
+          <span data-motion="" class="flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap justify-start gap-x-1 overflow-hidden whitespace-nowrap text-2xs text-sidebar-muted-foreground leading-6" aria-live="polite">
+            <Show when={undoNotice()}>
+              {(notice) => (
+                <span class="contents transition-opacity duration-200 ease-out starting:opacity-0">
+                  <Pressable class="inline-flex min-w-0 shrink cursor-pointer items-center gap-0.5 font-medium text-sidebar-foreground underline-offset-2 hover:underline" onClick={() => undoNewestRow()}>
+                    Undo ⌘Z
+                  </Pressable>
+                  <span>{notice().action + (notice().count > 1 ? " " + notice().count : "") + ","}</span>
+                </span>
+              )}
+            </Show>
+          </span>
           <IconButton label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}>
             <Icon name="keyboard" size="bar" />
           </IconButton>
