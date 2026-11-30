@@ -43,7 +43,6 @@ export interface TockToolsDeps {
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
-  react: (sessionId: string, emoji: string, ref?: string) => Promise<{ ref: string | null; changed: boolean; on: boolean }>;
   /** What one mention in the owner's message names, in words, or null when Tock does not know it. */
   describeMention: (mention: Mention) => string | null;
 }
@@ -107,7 +106,6 @@ const HttpRequestParams = obj({
 const FileReadParams = obj({ id: str() });
 const FileWriteParams = obj({ name: str(), content: str(), mime: opt(str()) });
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
-const ReactParams = obj({ emoji: str({ minLength: 1, maxLength: 32 }), ref: opt(str()) });
 const SuggestFollowupsParams = obj({
   suggestions: arr(obj({ emoji: str(), label: str(), prompt: str() })),
 });
@@ -330,22 +328,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
           { type: "text", text: JSON.stringify({ deleted: await deps.routines.delete(args.id) }) },
         ],
       };
-    },
-  });
-
-  const reactTool = defineTool({
-    name: "react",
-    description:
-      "React to a message with one emoji, the way a person taps a reaction (for thanks, a win or a laugh). You hold one reaction per message: a new emoji replaces your old one, and the emoji you already put there takes it off. Defaults to the owner's latest message; pass ref only to target another one. Cheap and silent: no reply is needed after it.",
-    parameters: ReactParams,
-    replay: "safe",
-    async execute(args, api) {
-      try {
-        const res = await deps.react(String(api.conversationId), args.emoji.trim(), args.ref);
-        return { output: [{ type: "text", text: JSON.stringify(!res.ref ? { reacted: false, reason: "no message to react to" } : res.on ? { reacted: args.emoji, ref: res.ref } : { removed: args.emoji, ref: res.ref }) }] };
-      } catch (err) {
-        return { output: [{ type: "text", text: JSON.stringify({ reacted: false, reason: err instanceof Error ? err.message : String(err) }) }] };
-      }
     },
   });
 
@@ -601,7 +583,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     requestFeedbackTool as unknown as ToolRegistration,
     proposePlanTool as unknown as ToolRegistration,
     showVisualTool as unknown as ToolRegistration,
-    reactTool as unknown as ToolRegistration,
     notifyOwnerTool as unknown as ToolRegistration,
     mcpListTool as unknown as ToolRegistration,
     mcpCallTool as unknown as ToolRegistration,

@@ -743,12 +743,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-code .tds-code-copy[data-glyph='copy']"), Boolean, "the check to morph back", 4000)
     check(js<boolean>("const c = document.querySelector('.tds-code pre code'); return !c.closest('.tds-code').hasAttribute('data-streaming') && c.textContent === c.firstElementChild.textContent && !!c.querySelector('[class^=sh__]')"), "a finished block should be fully highlighted with no plain tail")
   },
-  divider() {
-    seeded()
-    until(() => exists(".tds-divider"), Boolean, "a time divider")
-    check(js<string>("return document.querySelector('.tds-divider-text')?.textContent ?? ''") === "Today", "the first divider should read Today")
-    shot("divider")
-  },
   expand() {
     ab("click", "button[aria-label='New channel']")
     until(() => js<string>("return location.pathname"), (p) => /^\/t\//.test(p), "a thread url")
@@ -1947,6 +1941,60 @@ const journeys: Record<string, () => void | Promise<void>> = {
     ab("mouse", "up")
     until(() => js<string>("return [...document.querySelectorAll('.tds-msg[data-side=me]')].map((b) => b.textContent).join('|')"), (t) => t.includes("grocery list"), "Add to grocery list sends its follow-up")
   },
+  ask() {
+    ab("click", "button[aria-label='New channel']")
+    until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
+    field()
+    ab("keyboard", "type", "please approve the deploy")
+    ab("press", "Enter")
+    until(() => exists(".tds-ask .tds-key[data-option='Approve']"), Boolean, "the approval card", 15000)
+    until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "needs", "the activity line in needs state")
+    check(js<string>("return document.querySelector('.tds-act-text')?.textContent ?? ''").includes("Needs you"), "the activity line says Needs you")
+    check(!exists(".tds-header-status"), "Duet's bar: no run status in the header")
+    check(rect(".tds-ask")!.w <= 460, `the card should be at most 460px wide, got ${rect(".tds-ask")?.w}`)
+    shot("ask-card")
+    // One place to answer: the chat card. The work log keeps a single quiet row for the question, with no buttons of its own.
+    openTrail()
+    until(() => exists(".tds-trail-log .tds-ws[data-status='needs'] .tds-orb[data-status='needs']"), Boolean, "the ask row with the needs mark in the pane")
+    check(!exists(".tds-trail-log .tds-wbtn"), "no duplicate answer buttons in the pane")
+    shot("ask-worklog")
+    ab("click", ".tds-ask .tds-key[data-option='Approve']")
+    until(() => exists(".tds-ask-done"), Boolean, "the answered summary")
+    check(js<string>("return document.querySelector('.tds-ask-done')?.textContent ?? ''").includes("You approved"), "the summary should say You approved")
+    check(!exists(".tds-ask"), "the card should collapse once answered")
+    until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the run to finish", 20000)
+    until(() => exists(".tds-code"), Boolean, "the final reply", 15000)
+    shot("ask-answered")
+  },
+  steps() {
+    ab("click", "button[aria-label='New channel']")
+    until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
+    field()
+    ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
+    ab("press", "Enter")
+    // The work log floats: the chat keeps one activity line, and the sheet opens when you press it.
+    until(() => exists(".tds-act-button"), Boolean, "the live activity line", 15000)
+    toggleTrail()
+    until(() => exists(".tds-trail-log .tds-ws"), Boolean, "the live sheet to open on the press while the turn runs", 15000)
+    const live = js<{ open: string; rows: number }>("return { open: document.querySelector('.tds-act-button').getAttribute('aria-expanded'), rows: document.querySelectorAll('.tds-trail-log .tds-ws').length }")
+    check(live.open === "true" && live.rows >= 1, "while it works the steps show in the floating sheet (" + JSON.stringify(live) + ")")
+    until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the run to finish", 20000)
+    check(exists(".tds-trail-log .tds-ws"), "a trail you watched run stays open when the reply lands, so nothing jumps")
+    ab("eval", "location.reload()")
+    until(() => exists(".tds-act-button"), Boolean, "the chat after a reload", 15000)
+    check(!exists(".tds-trail-log .tds-ws"), "from history the trail opens folded to its Worked for line")
+    openTrail()
+    until(() => exists(".tds-trail-log .tds-ws"), Boolean, "the work log rows")
+    const rows = js<{ h: number; text: string; dur: string }[]>("return [...document.querySelectorAll('.tds-trail-log .tds-ws > .tds-ws-line')].map((l) => ({ h: Math.round(l.getBoundingClientRect().height), text: l.querySelector('.tds-ws-label').textContent.trim(), dur: l.querySelector('.tds-ws-dur')?.textContent ?? '' }))")
+    check(rows.length >= 3 && rows.every((r) => r.h === tokens.size["capy-row"]), "Capy rows: one capy-row text line each (" + rows.map((r) => r.h).join(",") + ")")
+    check(rows.some((r) => /^Searched memory for /.test(r.text)) && rows.some((r) => /^Ran code/.test(r.text)), "rows read as sentences: " + rows.map((r) => r.text).join(" | "))
+    check(rows.filter((r) => !/^Thought/.test(r.text)).every((r) => /^\d+(\.\d)?s$/.test(r.dur)), "every finished tool call shows how long it took: " + rows.map((r) => r.text + "=" + r.dur).join(", "))
+    check(js<number>("return document.querySelectorAll('.tds-trail-log .tds-orb').length") === 0, "a clean run marks nothing: marks are only for failed or waiting steps")
+    const tone = js<{ verb: string; object: string; muted: string; tx2: string }>("const v = document.querySelector('.tds-trail-log .tds-step-verb'); const o = document.querySelector('.tds-trail-log .tds-step-object'); const p = document.createElement('i'); document.body.append(p); p.style.color = 'var(--tds-text-muted)'; const muted = getComputedStyle(p).color; p.style.color = 'var(--tds-text-tx2)'; const tx2 = getComputedStyle(p).color; p.remove(); return { verb: getComputedStyle(v).color, object: getComputedStyle(o).color, muted, tx2 }")
+    check(tone.verb === tone.muted && tone.object === tone.tx2, "the verb is muted and the object brighter: " + JSON.stringify(tone))
+    shot("worklog-steps")
+    toggleTrail()
+  },
   toasts() {
     // In place (Keyur): archiving leaves the row in its slot as "Archived · Undo"; Undo brings the row back there.
     ensureRows(1)
@@ -2376,84 +2424,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(JSON.stringify(layout()) === JSON.stringify(before), "no gap is left behind once the banner hides")
   },
   /** Reactions: the hover rail beside a bubble, the bar of eight above the face, one disc that flies in from the emoji, replaces, and comes off. */
-  react() {
-    const relaunch = (...args: string[]) => ((launchArgs = args.length ? ["--no-sandbox", ...args].join("\n") : undefined), ab("close"), ab("open", BASE), ab("set", "viewport", "1440", "900"), unlock(), ab("open", BASE), reset())
-    relaunch("--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4")
-    try {
-      check(js<boolean>("return matchMedia('(hover: hover) and (pointer: fine)').matches"), "the browser reports a fine pointer that hovers")
-      reactRail()
-    } finally {
-      relaunch()
-    }
-  },
-  /** One reaction per author, on the server: a new emoji replaces yours, a reload shows only it, the sidebar row reads it, and the same emoji again removes it for good. */
-  reactpersist() {
-    const id = seeded()
-    const agent = ".tds-msg[data-side='agent']:has(.tds-msg-rail)"
-    steady(agent)
-    openReact(agent)
-    ab("click", ".tds-react-bar [data-pick='👍']")
-    settledDiscs(agent, "me:👍", "the thumbs-up")
-    openReact(agent)
-    ab("click", ".tds-react-bar [data-pick='😂']")
-    settledDiscs(agent, "me:😂", "the laugh replacing the thumbs-up")
-    ab("open", `${BASE}/t/${id}`)
-    until(() => exists(agent), Boolean, "the chat after a reload", 12000)
-    placed(agent, "agent", settledDiscs(agent, "me:😂", "only the laugh after a reload"))
-    shot("react-persist")
-    openReact(agent)
-    ab("click", ".tds-react-bar [data-pick='😂']")
-    until(() => discs(agent).length, (n) => n === 0, "the same emoji again takes it off")
-    wait(600)
-    ab("open", `${BASE}/t/${id}`)
-    until(() => exists(agent), Boolean, "the chat after a second reload", 12000)
-    wait(800)
-    check(discs(agent).length === 0, "the removal is persisted")
-  },
-  /** toast reacts once too: its disc holds the corner, and when it arrives second your disc slides 20px inward; both survive a reload. */
-  reactagent() {
-    const id = fresh()
-    say("react with 👍")
-    const me = ".tds-msg[data-side='me']:has(.tds-msg-rail)"
-    placed(me, "me", settledDiscs(me, "toast:👍", "toast's thumbs-up on my message", 15000))
-    openReact(me)
-    ab("click", ".tds-react-bar [data-pick='❤️']")
-    placed(me, "me", settledDiscs(me, "toast:👍 me:❤️", "mine joining toast's, inward and on top"))
-    shot("react-agent")
-    field()
-    ab("keyboard", "type", "react with 🎉 when I answer")
-    ab("press", "Enter")
-    until(() => exists(".tds-ask .tds-key[data-option='Approve']"), Boolean, "toast waiting on an answer", 15000)
-    const last = ".tds-msg[data-side='me']:has(.tds-msg-rail):nth-last-child(1 of .tds-msg[data-side='me'])"
-    steady(last)
-    openReact(last)
-    ab("click", ".tds-react-bar [data-pick='🔥']")
-    placed(last, "me", settledDiscs(last, "me:🔥", "my fire first, at the corner"))
-    ab("eval", `window.__slide = []; const o = new MutationObserver(() => { if (!document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=toast]")})) return; o.disconnect(); const tick = () => { const d = document.querySelector(${JSON.stringify(last + " .tds-rx[data-who=me]")}); window.__slide.push(d.getBoundingClientRect().x); (window.__slideAnim ??= []).push(d.getAnimations().length); if (window.__slide.length < 30) requestAnimationFrame(tick) }; tick() }); o.observe(document.body, { subtree: true, childList: true }); true`)
-    ab("click", ".tds-ask .tds-key[data-option='Approve']")
-    placed(last, "me", settledDiscs(last, "toast:🎉 me:🔥", "toast arriving second", 15000))
-    const slide = js<number[]>("return window.__slide")
-    const moving = slide.filter((x, i) => i > 0 && Math.abs(x - slide[i - 1]!) > 0.05).length
-    // The slide is an expo-out glide: most of its 20px lands in the first frames it paints, so count the frames it ran for
-    // (the same disc, animating) and that it travelled the whole step, rather than frames that moved a visible amount.
-    const animating = js<number[]>("return window.__slideAnim").filter((n) => n > 0).length
-    const travel = Math.abs(slide.at(-1)! - slide[0]!)
-    check(slide.length > 5 && moving >= 1 && animating >= 4 && Math.abs(travel - 20) < 1, `your disc slides inward over several frames (${animating} animating frames, ${moving} moving, ${travel.toFixed(1)}px: ${slide.map((x) => x.toFixed(1)).join(" ")})`)
-    shot("react-second")
-    ab("open", `${BASE}/t/${id}`)
-    until(() => exists(last), Boolean, "the chat after a reload", 12000)
-    placed(last, "me", settledDiscs(last, "toast:🎉 me:🔥", "both discs after a reload"))
-    field()
-    ab("keyboard", "type", "react with 🙏")
-    ab("press", "Enter")
-    ab("eval", "document.querySelector(\"button[aria-label='New channel']\").click(); true")
-    until(() => js<string>("return location.pathname"), (p) => p !== `/t/${id}`, "another chat")
-    ab("click", "[data-bell]")
-    until(() => js<string>("return document.querySelector('.tds-centre')?.textContent ?? ''"), (t) => t.includes("toast reacted 🙏"), "a centre note for toast's reaction elsewhere", 15000)
-    shot("react-centre")
-    ab("press", "Escape")
-  },
-  /** Chips (TDS ChipSystem): @ helpers and apps, # channels, / skills, a URL then space; one 20px shape on a 20px line; t3-style wire text; chips in both bubbles; a reload keeps them. */
   chips() {
     ab("eval", "fetch('/api/skills', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'verify-skill', description: 'Checks the chips', bodyMd: 'Say hi.' }) }).then((r) => r.status)")
     ensureRows(2)
@@ -2588,32 +2558,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-centre[data-open]"), (open) => !open, "the centre to close")
     ab("click", ".tds-ask .tds-key[data-option='Approve']")
     until(() => js<string>(`return document.querySelector('${row}')?.dataset.status ?? ''`), (s) => s !== "needs", "the row to leave needs once answered", 8000)
-  },
-  ask() {
-    ab("click", "button[aria-label='New channel']")
-    until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
-    field()
-    ab("keyboard", "type", "please approve the deploy")
-    ab("press", "Enter")
-    until(() => exists(".tds-ask .tds-key[data-option='Approve']"), Boolean, "the approval card", 15000)
-    until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "needs", "the activity line in needs state")
-    check(js<string>("return document.querySelector('.tds-act-text')?.textContent ?? ''").includes("Needs you"), "the activity line says Needs you")
-    check(!exists(".tds-header-status"), "Duet's bar: no run status in the header")
-    check(rect(".tds-ask")!.w <= 460, `the card should be at most 460px wide, got ${rect(".tds-ask")?.w}`)
-    shot("ask-card")
-    // One place to answer: the chat card. The work log keeps a single quiet row for the question, with no buttons of its own.
-    openTrail()
-    until(() => exists(".tds-trail-log .tds-ws[data-status='needs'] .tds-orb[data-status='needs']"), Boolean, "the ask row with the needs mark in the pane")
-    check(!exists(".tds-pane-view .tds-wbtn"), "no duplicate answer buttons in the pane")
-    shot("ask-worklog")
-    ab("press", "Escape")
-    ab("click", ".tds-ask .tds-key[data-option='Approve']")
-    until(() => exists(".tds-ask-done"), Boolean, "the answered summary")
-    check(js<string>("return document.querySelector('.tds-ask-done')?.textContent ?? ''").includes("You approved"), "the summary should say You approved")
-    check(!exists(".tds-ask"), "the card should collapse once answered")
-    until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the run to finish", 20000)
-    until(() => exists(".tds-code"), Boolean, "the final reply", 15000)
-    shot("ask-answered")
   },
   question() {
     ab("click", "button[aria-label='New channel']")
@@ -3173,67 +3117,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-jump[data-on]"), (on) => !on, "the button to leave after jumping to the end")
     ab("eval", "document.querySelectorAll('.verify-older').forEach((d) => d.remove())")
   },
-  newdivider() {
-    fresh()
-    field()
-    ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
-    ab("press", "Enter")
-    until(() => exists(".tds-bubble[data-side='me']"), Boolean, "my bubble")
-    ab("eval", "document.querySelector('.tds-column').insertAdjacentHTML('afterbegin', '<div class=verify-older style=height:2400px></div>')")
-    until(() => (ab("eval", "(() => { const t = document.querySelector('.tds-transcript'); t.scrollTo({ top: 0, behavior: 'instant' }); t.dispatchEvent(new Event('scroll')) })()"), wait(150), exists(".tds-jump[data-on]")), Boolean, "the pill once scrolled up")
-    const label = until(() => text(".tds-divider[data-tone='new'] .tds-divider-text"), (t) => /^\d+ new$/.test(t), "the N new divider", 20000)
-    check(js<string>("return getComputedStyle(document.querySelector('.tds-divider[data-tone=new] .tds-divider-text')).color") === js<string>("const p = document.createElement('i'); p.style.color = 'var(--tds-accent-rose)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c"), "the new divider is rose")
-    ab("click", ".tds-jump")
-    until(() => exists(".tds-jump[data-on]"), (on) => !on, "the pill to leave")
-    ab("eval", "document.querySelector('.tds-divider[data-tone=new]').scrollIntoView({ block: 'center' })")
-    wait(300)
-    shot("divider-new")
-    check(exists(".tds-divider[data-tone='new']"), `the ${label} divider stays after you jump down`)
-    ab("eval", "document.querySelectorAll('.verify-older').forEach((d) => d.remove())")
-    field()
-    ab("keyboard", "type", "thanks")
-    ab("press", "Enter")
-    until(() => exists(".tds-divider[data-tone='new']"), (on) => !on, "the new divider to clear once you send")
-    ab("eval", "import('/src/chat/items.ts').then((m) => { const at = new Date(2026, 10, 27, 9).getTime(); window.__td = [m.timeDivider(at, at + 5 * 60000, at), m.timeDivider(at, at + 2 * 3600000, at), m.timeDivider(at, at + 40 * 60000, at), m.timeDivider(at, at + 5 * 3600000, at)] })")
-    const td = until(() => js<Array<{ text: string; tone?: string } | null> | null>("return window.__td ?? null"), Boolean, "timeDivider samples")
-    check(td![0] === null, "no divider for a short gap")
-    check(td![1]?.text === "2 hours later" && td![1]?.tone === "passed", `a 2h gap in the same sitting reads 2 hours later (got ${JSON.stringify(td![1])})`)
-    check(td![2]?.text === "40 minutes later", `a 40m gap reads 40 minutes later (got ${JSON.stringify(td![2])})`)
-    check(td![3]?.tone === undefined && /PM|AM/.test(td![3]?.text ?? ""), `a 5h gap shows the day and time (got ${JSON.stringify(td![3])})`)
-  },
-  async streamsmooth() {
-    const cdp = await cdpPage()
-    const latency = Number(process.env.STREAM_LATENCY ?? 0)
-    if (latency) await cdp.send("Network.enable"), await cdp.send("Network.emulateNetworkConditions", { offline: false, latency, downloadThroughput: -1, uploadThroughput: -1 })
-    try {
-      for (const rate of [1, 4]) {
-        fresh()
-        field()
-        ab("keyboard", "type", WEATHER)
-        await cdp.send("Emulation.setCPUThrottlingRate", { rate })
-        ab("eval", readFileSync(join(import.meta.dir, "verify-stream.js"), "utf8"))
-        ab("press", "Enter")
-        settled()
-        revealed("streamsmooth at " + rate + "x")
-        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 })
-        const s = js<{ frames: number; shells: number; order: number; shrink: number; drop: number; notes: string[] }>("window.__stream.stop = true; return { ...window.__stream, events: undefined }")
-        console.log("      " + rate + "x streaming frames " + s.frames + " " + JSON.stringify(s.notes))
-        if (process.env.STREAM_EVENTS) console.log("      events " + JSON.stringify(js<string[]>("return window.__stream.events")))
-        check(s.frames > 30, "sampled the stream frame by frame (" + s.frames + " frames)")
-        check(s.shells === 0, "no empty bubble shell shows before its words: " + s.shells + " frames " + JSON.stringify(s.notes))
-        check(s.order === 0, "words reveal in reading order: " + JSON.stringify(s.notes))
-        check(s.shrink === 0, "no streamed bubble shrinks while it streams (reflow flicker): " + JSON.stringify(s.notes))
-        check(s.drop === 0, "the reply never vanishes or shrinks at the live-to-saved swap: " + JSON.stringify(s.notes))
-        shot("streamsmooth-" + rate + "x")
-      }
-    } finally {
-      if (latency) await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }).catch(() => {})
-      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => {})
-      cdp.close()
-    }
-  },
-
-  /** A long reply in a chat that already scrolls: frame by frame, the streaming bubble's bottom edge stays put on screen (the follow moves the chat by exactly what the bubble grew) and its text never jumps a line at once; the bubble's height glides (fit). */
   streamedge() {
     fresh()
     field()
@@ -3398,41 +3281,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     wait(600)
     shot("showmore-jump")
   },
-  anchor() {
-    ab("click", "button[aria-label='New channel']")
-    until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
-    field()
-    ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
-    ab("press", "Enter")
-    until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the run to finish", 20000)
-    wait(400)
-    openTrail()
-    until(() => exists(".tds-trail-log .tds-ws-line:not([aria-disabled])"), Boolean, "an expandable work log row")
-    const line = () => js<number>("return Math.round(document.querySelector('.tds-act-button').getBoundingClientRect().top)")
-    const tall = () => js<number>("return Math.round(document.querySelector('.tds-pane-view').getBoundingClientRect().height)")
-    const l0 = line()
-    const h0 = tall()
-    const key = js<string>("return document.querySelector('.tds-trail-log .tds-ws-line:not([aria-disabled])').closest('.tds-ws').dataset.key")
-    const sel = ".tds-ws[data-key=\"" + key + "\"] > .tds-ws-line"
-    const frames = (code: string) => {
-      js<boolean>("window.__h = []; const t = document.querySelector('.tds-pane-view'); let n = 0; const tick = () => { window.__h.push(Math.round(t.getBoundingClientRect().height)); if (++n < 20) requestAnimationFrame(tick) }; " + code + "; requestAnimationFrame(tick); return true")
-      until(() => js<number>("return window.__h.length"), (n) => n >= 20, "twenty frames")
-      return js<number[]>("return window.__h")
-    }
-    const open = frames("document.querySelector(" + JSON.stringify(sel) + ").click()")
-    const h1 = tall()
-    check(h1 > h0, "the trail grows to fit the expanded row (" + h0 + " -> " + h1 + ")")
-    check(open[0] === h1 && open.every((h) => h === h1), "the row opens in the first frame, no tween (" + open.slice(0, 5).join(", ") + " … " + h1 + ")")
-    check(Math.abs(line() - l0) <= 1 || js<boolean>("return document.querySelector('.tds-transcript').scrollHeight - document.querySelector('.tds-transcript').scrollTop - document.querySelector('.tds-transcript').clientHeight < 2"), "the Worked for line stays put unless the chat follows its end (" + l0 + " -> " + line() + ")")
-    check(js<number>("return +getComputedStyle(document.querySelector('.tds-ws[data-key=\"" + key + "\"] > :is(.tds-ws-thought, .tds-ws-card)')).opacity") === 1, "the row body is fully shown at once")
-    shot("worklog-anchor")
-    const shut = frames("document.querySelector(" + JSON.stringify(sel) + ").click()")
-    check(shut[0] === h0 && shut.every((h) => h === h0), "the row closes in the first frame (" + shut.slice(0, 5).join(", ") + " … " + h0 + ")")
-    shot("worklog-collapsed")
-  },
-
-
-
   files() {
     const work = join(homedir(), ".capy/work")
     const pics = [0, 1, 2, 3, 4].map((i) => png(join(work, `verify-g${i}.png`), 480, 360, [80 + i * 30, 140, 200 - i * 25]))
@@ -3700,35 +3548,6 @@ const journeys: Record<string, () => void | Promise<void>> = {
     check(exists(".tds-toast:not([data-gone])"), "a focused toast timed out")
     shot("a11y-toast-focus")
     ab("eval", "document.activeElement?.blur()")
-  },
-  steps() {
-    ab("click", "button[aria-label='New channel']")
-    until(() => js<string>("return location.pathname"), (p) => /^\/t\/[0-9a-f-]{36}$/.test(p), "a UUID thread url")
-    field()
-    ab("keyboard", "type", "Check the weather in Tokyo and summarise it")
-    ab("press", "Enter")
-    // The work log floats: the chat keeps one activity line, and the sheet opens when you press it.
-    until(() => exists(".tds-act-button"), Boolean, "the live activity line", 15000)
-    toggleTrail()
-    until(() => exists(".tds-trail-log .tds-ws"), Boolean, "the live sheet to open on the press while the turn runs", 15000)
-    const live = js<{ open: string; rows: number }>("return { open: document.querySelector('.tds-act-button').getAttribute('aria-expanded'), rows: document.querySelectorAll('.tds-trail-log .tds-ws').length }")
-    check(live.open === "true" && live.rows >= 1, "while it works the steps show in the floating sheet (" + JSON.stringify(live) + ")")
-    until(() => js<string>("return document.querySelector('.tds-act')?.dataset.state ?? ''"), (s) => s === "done", "the run to finish", 20000)
-    check(exists(".tds-trail-log .tds-ws"), "a trail you watched run stays open when the reply lands, so nothing jumps")
-    ab("eval", "location.reload()")
-    until(() => exists(".tds-act-button"), Boolean, "the chat after a reload", 15000)
-    check(!exists(".tds-trail-log .tds-ws"), "from history the trail opens folded to its Worked for line")
-    openTrail()
-    until(() => exists(".tds-trail-log .tds-ws"), Boolean, "the work log rows")
-    const rows = js<{ h: number; text: string; dur: string }[]>("return [...document.querySelectorAll('.tds-trail-log .tds-ws > .tds-ws-line')].map((l) => ({ h: Math.round(l.getBoundingClientRect().height), text: l.querySelector('.tds-ws-label').textContent.trim(), dur: l.querySelector('.tds-ws-dur')?.textContent ?? '' }))")
-    check(rows.length >= 3 && rows.every((r) => r.h === tokens.size["pane-row"]), "Devin rows: one pane-row text line each (" + rows.map((r) => r.h).join(",") + ")")
-    check(rows.some((r) => /^Searched memory for /.test(r.text)) && rows.some((r) => /^Ran code/.test(r.text)), "rows read as sentences: " + rows.map((r) => r.text).join(" | "))
-    check(rows.filter((r) => !/^Thought/.test(r.text)).every((r) => /^\d+(\.\d)?s$/.test(r.dur)), "every finished tool call shows how long it took: " + rows.map((r) => r.text + "=" + r.dur).join(", "))
-    check(js<number>("return document.querySelectorAll('.tds-pane-view .tds-orb').length") === 0, "a clean run marks nothing: marks are only for failed or waiting steps")
-    const tone = js<{ verb: string; object: string; muted: string; tx2: string }>("const v = document.querySelector('.tds-pane-view .tds-step-verb'); const o = document.querySelector('.tds-pane-view .tds-step-object'); const p = document.createElement('i'); document.body.append(p); p.style.color = 'var(--tds-text-muted)'; const muted = getComputedStyle(p).color; p.style.color = 'var(--tds-text-tx2)'; const tx2 = getComputedStyle(p).color; p.remove(); return { verb: getComputedStyle(v).color, object: getComputedStyle(o).color, muted, tx2 }")
-    check(tone.verb === tone.muted && tone.object === tone.tx2, "the verb is muted and the object brighter: " + JSON.stringify(tone))
-    shot("worklog-steps")
-    toggleTrail()
   },
   longrun() {
     ab("click", "button[aria-label='New channel']")
@@ -5019,10 +4838,10 @@ const journeys: Record<string, () => void | Promise<void>> = {
     tapSocket()
     ab("keyboard", "type", "Use the shorter one")
     ab("press", "Enter")
-    until(() => exists(".tds-bubble[data-side='me'] .tds-quote-chip"), Boolean, "the quote chip in my sent bubble")
+    until(() => exists(".tds-msg[data-side='me'] .tds-reply-line"), Boolean, "the quote chip in my sent bubble")
     until(() => exists(".tds-quote-preview"), (on) => !on, "sending to clear the preview")
     check(js<boolean>(`return window.__frames.some((f) => f.includes('tock-quote:${source}') && f.includes('Use the shorter one'))`), "the send carries the tock-quote blockquote and the message")
-    const chip = js<{ author: string; text: string; body: string }>("const b = [...document.querySelectorAll('.tds-bubble[data-side=me]')].at(-1); return { author: b.querySelector('.tds-quote-author').textContent, text: b.querySelector('.tds-quote-text').textContent, body: b.querySelector('.tds-bubble-rich')?.textContent ?? '' }")
+    const chip = js<{ author: string; text: string; body: string }>("const m = [...document.querySelectorAll('.tds-msg[data-side=me]')].at(-1); return { author: m.querySelector('.tds-reply-line .tds-quote-author').textContent, text: m.querySelector('.tds-reply-line .tds-quote-text').textContent, body: m.querySelector('.tds-bubble-rich')?.textContent ?? '' }")
     check(chip.author === "toast" && chip.text === preview.text && chip.body.trim() === "Use the shorter one", "the chip shows author and excerpt above the text, no markup: " + JSON.stringify(chip))
     until(() => js<string>("return [...document.querySelectorAll('.tds-column .tds-bubble[data-side=agent]')].at(-1)?.textContent ?? ''"), (t) => t.startsWith("On “") && t.includes("Use the shorter one"), "the agent's answer about the quote (the server got the blockquote)", 15000)
     settled()
@@ -5031,7 +4850,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     wait(300)
     ab("eval", `window.__flash = false; const el = document.querySelector('${src}'); const end = performance.now() + 2500; const tick = () => { if (el.closest('.tds-msg')?.hasAttribute('data-jump')) window.__flash = true; if (performance.now() < end && !window.__flash) requestAnimationFrame(tick) }; requestAnimationFrame(tick); true`)
     const before = js<number>("return document.querySelector('.tds-transcript').scrollTop")
-    ab("click", ".tds-bubble[data-side='me'] .tds-quote-chip")
+    ab("click", ".tds-msg[data-side='me'] .tds-reply-line")
     until(() => js<boolean>("return window.__flash"), Boolean, "the source message to flash")
     wait(500)
     const after = js<{ top: number; centre: number; view: number; vh: number }>(`const r = document.querySelector('${src}').getBoundingClientRect(); const v = document.querySelector('.tds-transcript').getBoundingClientRect(); return { top: document.querySelector('.tds-transcript').scrollTop, centre: r.top + r.height / 2, view: v.top, vh: v.height }`)
@@ -5119,7 +4938,7 @@ const journeys: Record<string, () => void | Promise<void>> = {
     until(() => exists(".tds-quote-preview"), Boolean, "the preview")
     ab("keyboard", "type", "Quoted follow up")
     ab("press", "Enter")
-    until(() => exists(".tds-quote-chip"), Boolean, "the sent chip")
+    until(() => exists(".tds-reply-line"), Boolean, "the sent chip")
     const row = `.tds-row-wrap[data-id="${id}"]`
     const clean = (t: string) => !/tock-quote|\]\(|^>/.test(t)
     const rowText = until(() => text(row), (t) => t.length > 0, "the chat's row")

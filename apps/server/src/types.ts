@@ -193,9 +193,6 @@ export type ClientFrame =
   | { id: string; type: "chat.subscribe"; sessionId?: string; cursor?: number }
   | { id: string; type: "chat.abort"; sessionId?: string; operationId?: string }
   | { id: string; type: "ask.answer"; sessionId?: string; answer: string }
-  | { id: string; type: "reaction.set"; sessionId?: string; ref: string; emoji: string; on: boolean }
-  | { id: string; type: "comment.add"; sessionId?: string; ref: string; text: string }
-  | { id: string; type: "comment.delete"; sessionId?: string; commentId: string }
   | { id: string; type: "session.list" }
   | { id: string; type: "owner.get" }
   | { id: string; type: "session.create"; title?: string }

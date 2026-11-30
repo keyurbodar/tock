@@ -5,11 +5,4 @@
     transition: opacity var(--tds-dur-swap) var(--tds-ease-out);
   }
   .tds-caption[data-side="me"] { align-self: flex-end }
-
-  .tds-divider {
-    display: flex; align-items: center; gap: var(--tds-space-14); width: 100%; margin: var(--tds-space-20) 0 var(--tds-space-14);
-    font-size: var(--tds-type-caption-size); color: var(--tds-text-muted);
-  }
-  .tds-divider-rule { flex: 1; height: var(--tds-space-1); background: var(--tds-overlay-hover) }
-  .tds-divider-text { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--tds-space-7) }
 }

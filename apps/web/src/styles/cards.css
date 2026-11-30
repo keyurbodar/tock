@@ -23,14 +23,6 @@
     background: var(--tds-wash-mono); color: var(--tds-text-tx2); font-size: var(--tds-type-caption-size); font-weight: var(--tds-weight-medium);
   }
 
-  /* CxDividersTime: time passed (steam-wave hairlines) and where unread starts (rose) */
-  .tds-divider-wave { flex: 1; display: flex; height: var(--tds-size-divider-wave); overflow: hidden; color: var(--tds-text-faint) }
-  .tds-divider-wave[data-end] { justify-content: flex-end }
-  .tds-divider-wave svg { flex: none; width: calc(var(--tds-size-divider-wave) * 50); height: var(--tds-size-divider-wave) }
-  .tds-divider-wave path { fill: none; stroke: currentColor; stroke-width: var(--tds-size-divider-wave-stroke) }
-  .tds-divider[data-tone="new"] .tds-divider-rule { background: var(--tds-accent-rose-55) }
-  .tds-divider[data-tone="new"] .tds-divider-text { color: var(--tds-accent-rose); font-weight: var(--tds-weight-medium) }
-
   /* SysFields .s-fl > label: every field has a label above it */
   .tds-field-label { align-self: stretch; padding-inline-start: var(--tds-space-12); text-align: left; font-size: var(--tds-type-menu-size); font-weight: var(--tds-weight-medium); color: var(--tds-text-tx2) }
 

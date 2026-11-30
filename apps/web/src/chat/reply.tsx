@@ -10,7 +10,7 @@ import { tokens } from "@tock/tokens"
 import { authorOf, excerpt, quoteFor, setQuote, type Quote, type QuoteKind } from "./quote"
 import { MorphIcon } from "@tock/ui/morph-icon"
 import { plainText } from "../state/app"
-import { registerActions, type ReplyTarget } from "./reactions"
+import { registerActions, type ReplyTarget } from "./message"
 import { unfold } from "./fold"
 
 const focusComposer = () => document.querySelector<HTMLElement>(".tds-composer-wrap .ProseMirror")?.focus()

@@ -37,8 +37,6 @@ export interface SessionSummary {
   readonly mine?: boolean
   /** The question toast is waiting on you for, while an ask is pending. */
   readonly needs?: string | null
-  /** The chat's newest reaction; the row prefers it when it is newer than updatedAt. */
-  readonly reaction?: ReactionPreview | null
 }
 
 export interface TextBlock {
@@ -207,58 +205,6 @@ export type ServerFrame =
   | { readonly id?: string; readonly type: "error"; readonly code: string; readonly message: string }
   | { readonly type: "event"; readonly seq: number; readonly event: string; readonly payload: unknown }
   | { readonly id?: string; readonly type: "pong"; readonly ts: number }
-
-export type ReactionActor = "me" | "toast"
-
-/** One emoji on one message, by one actor. ref is the message's durable address (see chat/items.ts). */
-export interface Reaction {
-  readonly ref: string
-  readonly emoji: string
-  readonly by: ReactionActor
-  readonly at: number
-}
-
-/** A chat's reactions grouped by message ref, at most one per actor, oldest first. Sent with chat.subscribe. */
-export type ReactionsByRef = Readonly<Record<string, readonly Reaction[]>>
-
-/** The newest reaction in a chat, with a short excerpt of the message it landed on, for the sidebar row. */
-export interface ReactionPreview {
-  readonly by: ReactionActor
-  readonly emoji: string
-  readonly excerpt: string
-  readonly at: number
-}
-
-/** A short note left on one message unit (a bubble, code block or attachment). ref uses the same address as reactions. */
-export interface Comment {
-  readonly id: string
-  readonly ref: string
-  readonly text: string
-  readonly by: ReactionActor
-  readonly at: number
-}
-
-/** A chat's comments grouped by ref, oldest first. Sent with chat.subscribe. */
-export type CommentsByRef = Readonly<Record<string, readonly Comment[]>>
-
-/** Sent to the chat's subscribers whenever a comment is added (on) or deleted. */
-export interface CommentEvent {
-  readonly sessionId: string
-  readonly comment: Comment
-  readonly on: boolean
-}
-
-/** Broadcast (never persisted) whenever an actor's one reaction on a ref is set, replaced or removed. previous is the emoji it replaced (or removed). */
-export interface ReactionEvent {
-  readonly sessionId: string
-  readonly ref: string
-  readonly emoji: string
-  readonly by: ReactionActor
-  readonly on: boolean
-  readonly previous: string | null
-  readonly at: number
-  readonly latest: ReactionPreview | null
-}
 
 /** TDS KbSugg: up to three next steps the agent proposes for its turn, through the suggest_followups tool. The call is part of the turn's transcript, so they survive a reload. */
 export const FOLLOWUPS_TOOL = "suggest_followups"

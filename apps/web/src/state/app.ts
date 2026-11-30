@@ -1,12 +1,11 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import type { AssistantMessage, CommentsByRef, ConversationView, EntryRecord, LiveState, QueuedSend, ReactionsByRef, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
+import type { AssistantMessage, ConversationView, EntryRecord, LiveState, QueuedSend, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
 import { settleQueue, type Pending } from "./queue"
 import { mergeSessions } from "./sessions"
-import { loadReactions } from "./reactions"
 import { finishedElsewhere } from "../shell/finished"
 import { announce } from "../shell/announce"
 import { tokens } from "@tock/tokens"
@@ -369,8 +368,7 @@ export async function subscribe(sessionId: string) {
   // paints if it lands first (warm writes only into an empty thread).
   void warm(sessionId)
   try {
-    const result = await socket.request<{ messages: readonly EntryRecord[]; steps?: StepsById; queued?: QueuedSend[]; reactions?: ReactionsByRef; comments?: CommentsByRef }>("chat.subscribe", { sessionId })
-    loadReactions(sessionId, result.reactions, result.comments)
+    const result = await socket.request<{ messages: readonly EntryRecord[]; steps?: StepsById; queued?: QueuedSend[] }>("chat.subscribe", { sessionId })
     thread(sessionId, (state) => {
       withEntries(sessionId, state, result.messages)
       state.pending = settleQueue(state.pending, result.queued ?? [])

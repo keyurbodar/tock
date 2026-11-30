@@ -31,9 +31,7 @@ import { parseClientFrame } from "./core/schemas.js";
 import { allowedSpec, buildModels, chatModelSpec, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
 import { nameChannel } from "./core/namer.js";
 import { StepLog } from "./core/steps.js";
-import { latestUserRef, Reactions } from "./core/reactions.js";
-import { Comments } from "./core/comments.js";
-import { fileParts, MAIN_THREAD_ID, splitMentions, type Mention, type ReactionActor, type ThreadMeta } from "@tock/protocol";
+import { fileParts, MAIN_THREAD_ID, splitMentions, type Mention, type ThreadMeta } from "@tock/protocol";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./core/tools.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
 import type {
@@ -82,8 +80,6 @@ export class TockDO extends DurableObject<Env> {
   private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk }>();
   private readonly threads: ThreadIds;
   private readonly steps: StepLog;
-  private readonly reactions: Reactions;
-  private readonly comments: Comments;
 
   readonly mcpManager = new MCPClientManager("tock", "0.1.0");
 
@@ -121,7 +117,6 @@ export class TockDO extends DurableObject<Env> {
         notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
         scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
-        react: (sessionId, emoji, ref) => this.react(sessionId, emoji, "toast", true, ref),
         describeMention: (mention) => this.describeMention(mention),
       });
       registry.install(ext);
@@ -139,8 +134,6 @@ export class TockDO extends DurableObject<Env> {
     ensureSchema(ctx.storage.sql, env.DEFAULT_TIMEZONE ?? "UTC");
     this.threads = new ThreadIds(ctx.storage.sql);
     this.steps = new StepLog(ctx.storage.sql);
-    this.reactions = new Reactions(ctx.storage.sql);
-    this.comments = new Comments(ctx.storage.sql);
     this.threads.thread(ROOT_SESSION);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.settingsStore = new SettingsStore(ctx.storage.sql);
@@ -485,25 +478,7 @@ export class TockDO extends DurableObject<Env> {
           ask: this.pendingAsks.get(sessionId)?.ask,
           queued: await this.queuedSends(sessionId),
           steps: this.steps.list(sessionId),
-          reactions: this.reactions.list(sessionId),
-          comments: this.comments.list(sessionId),
         };
-      }
-      case "reaction.set":
-        return await this.react(frame.sessionId ?? ROOT_SESSION, frame.emoji, "me", frame.on, frame.ref);
-      case "comment.add": {
-        const sessionId = frame.sessionId ?? ROOT_SESSION;
-        const text = frame.text.trim();
-        if (!text) throw new Error("empty comment");
-        const comment = this.comments.add(sessionId, frame.ref, text, "me");
-        this.broadcastSession(sessionId, "comment", { sessionId, comment, on: true }, false);
-        return comment;
-      }
-      case "comment.delete": {
-        const sessionId = frame.sessionId ?? ROOT_SESSION;
-        const comment = this.comments.delete(sessionId, frame.commentId);
-        if (comment) this.broadcastSession(sessionId, "comment", { sessionId, comment, on: false }, false);
-        return { deleted: comment !== null };
       }
       case "ask.answer":
         return await this.answerAsk(frame.sessionId ?? ROOT_SESSION, frame.answer);
@@ -699,7 +674,6 @@ export class TockDO extends DurableObject<Env> {
           parent: session.parent === undefined ? undefined : this.threads.thread(String(session.parent)),
           meta,
           ...summarizeEntries(entries),
-          reaction: this.reactions.preview(String(session.id), entries),
           needs: this.pendingAsks.get(String(session.id))?.ask.question ?? null,
         };
       }),
@@ -1257,20 +1231,6 @@ export class TockDO extends DurableObject<Env> {
       });
     }
     return rows.length;
-  }
-
-  /**
-   * Sets one actor's reaction (one per actor per message: a new emoji replaces, the same one removes) and tells every
-   * socket, unpersisted: the chat's own subscribers move its badges, the rest update the sidebar row and the
-   * notification centre. ref defaults to the newest user message (the agent's react tool).
-   */
-  async react(sessionId: string, emoji: string, by: ReactionActor, on: boolean, target?: string): Promise<{ ref: string | null; changed: boolean; on: boolean }> {
-    const entries = await this.harness.session(sessionId).messages();
-    const ref = target ?? latestUserRef(entries);
-    if (!ref) return { ref: null, changed: false, on: false };
-    const result = this.reactions.set(sessionId, ref, emoji, by, on);
-    if (result.changed) this.broadcast("reaction", { sessionId, ...result.reaction, on: result.on, previous: result.previous, latest: this.reactions.preview(sessionId, entries) }, false);
-    return { ref, changed: result.changed, on: result.on };
   }
 
   /** A mention in words for the agent: what a chat is called, which file an id is, what a skill does. */

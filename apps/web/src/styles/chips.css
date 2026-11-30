@@ -29,7 +29,7 @@
     font-family: var(--tds-font-sans); font-size: var(--tds-type-mention-size); line-height: var(--tds-type-mention-lh); font-weight: var(--tds-weight-regular);
     white-space: nowrap; text-decoration: none; cursor: default; user-select: none;
     background: color-mix(in srgb, var(--h) 14%, transparent); color: var(--h);
-    transition: background-color var(--tds-dur-mention-hover) var(--tds-ease-react-pop), color var(--tds-dur-mention-hover) var(--tds-ease-react-pop);
+    transition: background-color var(--tds-dur-mention-hover) var(--tds-ease-capy-out), color var(--tds-dur-mention-hover) var(--tds-ease-capy-out);
     &[data-k="skill"] { background: var(--tds-mention-neutral); font-weight: var(--tds-weight-medium) }
     &[data-k="app"] { background: var(--tds-mention-neutral-app) }
     &[data-k="image"] { padding-left: calc(var(--tds-size-mention-pad-start) - var(--tds-size-mention-air)) }
@@ -85,7 +85,7 @@
     display: inline-flex; align-items: center; gap: var(--tds-space-5); height: var(--tds-size-mention); vertical-align: top;
     white-space: nowrap; color: var(--tds-text-tx); text-decoration: none; cursor: pointer; user-select: none;
     background-image: radial-gradient(circle, var(--tds-mention-link-dot) 1px, transparent 1.2px); background-size: var(--tds-space-4) var(--tds-space-2); background-repeat: repeat-x; background-position: 0 calc(100% - var(--tds-space-1));
-    transition: color var(--tds-dur-mention-hover) var(--tds-ease-react-pop);
+    transition: color var(--tds-dur-mention-hover) var(--tds-ease-capy-out);
   }
   @media (hover: hover) and (pointer: fine) {
     .tds-mention-link:hover { color: var(--tds-mention-ink-on); background-image: linear-gradient(var(--tds-mention-link-line), var(--tds-mention-link-line)); background-size: 100% var(--tds-space-1) }

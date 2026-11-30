@@ -89,7 +89,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
   }
   let frame = 0
   const observer = new MutationObserver((records) => {
-    if (records.every((record) => record.target instanceof Element && record.target.closest(".tds-rx-anchor, .tds-msg-rail"))) return
+    if (records.every((record) => record.target instanceof Element && record.target.closest(".tds-msg-rail"))) return
     frame ||= requestAnimationFrame(() => ((frame = 0), scan()))
   })
   onSettled(() => {

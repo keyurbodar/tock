@@ -19,18 +19,6 @@
   /* The stamp: centred, muted, no rules. */
   .tds-stamp { align-self: center; margin: var(--tds-size-capy-block) 0 var(--tds-space-8); font-size: var(--tds-type-meta-size); line-height: var(--tds-type-meta-lh); color: var(--tds-text-faint); font-variant-numeric: tabular-nums }
 
-  /* The section rail: a hairline capsule on the top right of the section you are on: time, Reply, Copy, More. */
-  .tds-msg-rail { gap: 0 }
-  .tds-msg-rail .tds-msg-pill, .tds-msg-rail[data-mode] .tds-msg-pill {
-    order: 2; padding: var(--tds-space-2); gap: 0; border-radius: var(--tds-radius-button-sm);
-    background: var(--tds-surface-main); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-fill-12);
-  }
-  .tds-msg-rail .tds-msg-time, .tds-msg-rail[data-mode="corner"] .tds-msg-time { display: block; order: 1; padding: 0 var(--tds-space-8) 0 var(--tds-space-10) }
-  .tds-msg-rail:has(.tds-msg-pill) { padding: 0; border-radius: var(--tds-radius-button-sm); background: var(--tds-surface-main); box-shadow: inset 0 0 0 var(--tds-size-hairline) var(--tds-overlay-fill-12) }
-  .tds-msg-rail .tds-msg-pill { box-shadow: none; background: none }
-  .tds-msg-rail .tds-msg-action { width: var(--tds-size-capy-rail-button); height: var(--tds-size-capy-rail-button); border-radius: var(--tds-radius-button-sm) }
-  .tds-msg[data-side="me"] > .tds-msg-rail[data-mode="side"] { flex-direction: row }
-
   /* The reply strip on the composer's top edge: arrow, "Replying to <name>", the excerpt on one line, and ×. */
   .tds-quote-preview {
     display: flex; align-items: center; gap: var(--tds-space-8); padding: var(--tds-space-8) var(--tds-space-10) var(--tds-space-8) var(--tds-space-14);
@@ -89,11 +77,6 @@
   .tds-msg[data-side="agent"] .tds-bubble + .tds-bubble, .tds-msg[data-side="agent"] .tds-bubble + [data-react], .tds-msg[data-side="agent"] [data-react] + .tds-bubble { margin-top: var(--tds-space-10) }
   .tds-msg[data-side="me"] .tds-bubble { padding: var(--tds-space-10) var(--tds-space-16) }
 
-  /* The rail is one capsule: no box, border or fill on any button inside it. */
-  .tds-msg-rail .tds-msg-action, .tds-msg-rail .tds-msg-pill { box-shadow: none; border: 0; outline: 0; background: transparent }
-  .tds-msg-rail:has(.tds-msg-pill) { padding: var(--tds-space-2) var(--tds-space-2) var(--tds-space-2) 0 }
-  @media (hover: hover) and (pointer: fine) { .tds-msg-rail .tds-msg-action:hover { background: var(--tds-overlay-fill-8); color: var(--tds-text-tx) } }
-
   /* A reply in your message (Capy): a line above the bubble, the arrow, who, and the excerpt, never a card inside it. */
   .tds-msg[data-side="me"] .tds-reply-line {
     align-self: flex-end; display: flex; align-items: center; gap: var(--tds-space-8); max-width: min(100%, var(--tds-size-capy-user));
@@ -135,7 +118,6 @@
 }
 
 @layer utilities {
-  .tds-msg-rail[data-mode] .tds-msg-pill { box-shadow: none; background: none; padding: 0 }
   /* Paragraph blocks inside your bubble are text, not bubbles of their own. */
   .tds-msg .tds-bubble .tds-bubble { max-width: none; padding: 0; margin: 0; border-radius: 0; background: none; box-shadow: none }
   .tds-msg .tds-bubble .tds-bubble:not(:first-child) { margin-top: var(--tds-space-8) }
