@@ -6,18 +6,30 @@ import { Button, TipContent } from "~/components/ui/button"
 import { Tooltip, TooltipTrigger } from "@ui-sdk/solid/tooltip"
 
 /**
- * A transcript message and its hover rail (CDS Chat UX · 04 Messages, Live · agent message hover): the rail wakes on hover
- * or focus anywhere on the message, with its time and 24px actions. Agent sections carry it on their top right, above the
- * first line; your bubbles carry it under the bubble on the right. Pure CSS placement, so it never measures or jumps.
+ * A transcript message with its actions underneath, as t3code's timeline rows: a user row is `group` with the actions
+ * under the bubble (TimelineUserMessageRow's ACTIONS_REVEAL_CLASS_NAME), an assistant row is `group/assistant` with its
+ * meta row under the text (AssistantMessageMeta). The actions sit in the flow, so moving onto them never leaves the row,
+ * and they fade in over t3code's 200 ms; touch screens always show them. The fade is t3code's, so it opts into motion.
  */
 export function MessageRow(props: { side: "me" | "agent"; rail?: JSX.Element; children: JSX.Element; class?: string }) {
   return (
-    <div class={"group/message relative flex min-w-0 flex-col " + (props.side === "me" ? "items-end" : "items-stretch") + (props.class ? " " + props.class : "")} data-side={props.side}>
+    <div class={(props.side === "me" ? "group flex min-w-0 flex-col items-end gap-1" : "group/assistant flex min-w-0 flex-col items-stretch") + (props.class ? " " + props.class : "")} data-side={props.side}>
       {props.children}
       <Show when={props.rail}>
-        <div class={"pointer-events-none absolute z-(--z-raised) flex opacity-0 transition-opacity duration-(--duration-color) ease-in-out group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 " + (props.side === "me" ? "top-full right-0" : "right-0 bottom-full")}>
-          {props.rail}
-        </div>
+        <Show
+          when={props.side === "agent"}
+          fallback={
+            <div data-motion="" class="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
+              {props.rail}
+            </div>
+          }
+        >
+          <div class="px-1">
+            <div data-motion="" class="mt-0.5 flex items-center gap-2 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100">
+              {props.rail}
+            </div>
+          </div>
+        </Show>
       </Show>
     </div>
   )
@@ -49,7 +61,7 @@ export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?:
 /** A centred stamp or divider row (CDS Update, error, and divider rows): time stamps, "N new" with hairlines on each side. */
 export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element }) {
   return (
-    <div role="separator" class={"flex h-control-sm items-center justify-center gap-3 text-xs text-muted-foreground-2 " + (props.tone === "new" ? "text-primary before:h-px before:flex-1 before:bg-primary/40 after:h-px after:flex-1 after:bg-primary/40" : "")}>
+    <div role="separator" class={"flex h-control-sm items-center justify-center gap-3 text-xs text-muted-foreground " + (props.tone === "new" ? "text-primary before:h-px before:flex-1 before:bg-primary/40 after:h-px after:flex-1 after:bg-primary/40" : "")}>
       {props.children}
     </div>
   )
@@ -57,7 +69,7 @@ export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element })
 
 /** An update line under a turn ("Stopped", "Sends when you're back online"): 12px, muted, on the message's side. */
 export function UpdateRow(props: { side?: "me" | "agent"; children: JSX.Element }) {
-  return <span class={"text-xs text-muted-foreground-2 " + (props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
+  return <span class={"text-xs text-muted-foreground " + (props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
 }
 
 /** An xs ghost-muted icon button with its tooltip, as t3code's message actions (SharedTooltipTrigger over Button). */

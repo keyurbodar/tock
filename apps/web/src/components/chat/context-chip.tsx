@@ -1,3 +1,5 @@
+import { cn } from "~/lib/utils"
+
 /**
  * t3code:apps/web/src/components/ContextChip.tsx: the class strings of an inline chip (a citation, a file, a thread),
  * its label and its small action button, verbatim. Tock draws composer chips as editor nodes, so it takes the classes.
@@ -7,15 +9,28 @@ const contextChipBase =
 
 const contextChipKind = {
   neutral: "[--context-chip-accent:currentColor]",
+  image: "[--context-chip-accent:var(--context-chip-image)]",
+  video: "[--context-chip-accent:var(--context-chip-video)]",
   file: "[--context-chip-accent:var(--context-chip-file)]",
   mention: "[--context-chip-accent:var(--context-chip-mention)]",
+  terminal: "[--context-chip-accent:var(--context-chip-terminal)]",
   skill: "[--context-chip-accent:var(--context-chip-skill)]",
+  model: "[--context-chip-accent:var(--context-chip-model)]",
   thread: "[--context-chip-accent:var(--context-chip-thread)]",
+  environment: "[--context-chip-accent:var(--context-chip-environment)]",
   citation: "[--context-chip-accent:var(--context-chip-citation)]",
+  // PDF red reads as the invalid state, so only the icon carries it.
+  "doc-pdf":
+    "[--context-chip-accent:var(--context-chip-doc-pdf)] [--context-chip-ink:var(--context-chip-message-ink,currentColor)] [--document-icon-stroke:var(--context-chip-message-ink,var(--context-chip-accent))]",
+  "doc-word": "[--context-chip-accent:var(--context-chip-doc-word)]",
+  "doc-spreadsheet": "[--context-chip-accent:var(--context-chip-doc-spreadsheet)]",
+  "doc-slides": "[--context-chip-accent:var(--context-chip-doc-slides)]",
+  "doc-epub": "[--context-chip-accent:var(--context-chip-doc-epub)]",
 } as const
 
-/** t3code's chip states: unresolved (a chip whose target is gone) falls back to the text colour. */
-export const contextChipStateClass = "data-[state=unresolved]:[--context-chip-accent:currentColor]"
+/** t3code's chip states: unresolved falls back to the text colour; invalid takes the invalid accent. */
+export const contextChipStateClass =
+  "data-[state=unresolved]:[--context-chip-accent:currentColor] data-[state=invalid]:[--context-chip-accent:var(--context-chip-invalid,var(--destructive-foreground))] data-[state=invalid]:[--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))]"
 
 /**
  * Tock's chip leads, which t3code's chips have no counterpart for (an avatar letter, a picture, a skill's slash, a site's
@@ -23,16 +38,27 @@ export const contextChipStateClass = "data-[state=unresolved]:[--context-chip-ac
  */
 export const chipLead = {
   slot: "inline-grid size-[1em] flex-none place-items-center self-center",
-  avatar: "rounded-full bg-muted text-[0.6em] font-semibold text-foreground",
-  thumb: "rounded-xs object-cover",
+  avatar: "rounded-full bg-(--context-chip-accent)/17 text-[0.6em] font-semibold",
+  thumb: "rounded-sm object-cover",
   slash: "text-muted-foreground",
-  favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-xs [&>svg]:absolute [&>svg]:inset-0",
-  selected: "[&.ProseMirror-selectednode]:bg-accent [&.ProseMirror-selectednode]:outline-none",
+  favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-sm [&>svg]:absolute [&>svg]:inset-0",
+  selected: "[&.ProseMirror-selectednode]:bg-(--context-chip-accent,var(--color-foreground))/17 [&.ProseMirror-selectednode]:outline-none",
 } as const
+
+/** t3code's documentChipKindForFileName, by extension (Tock has no Pierre icon resolver): office files take their hue. */
+export function documentChipKind(fileName: string): ContextChipKind | undefined {
+  const extension = /\.([a-z0-9]+)$/i.exec(fileName)?.[1]?.toLowerCase()
+  if (extension === "pdf") return "doc-pdf"
+  if (extension === "doc" || extension === "docx" || extension === "rtf" || extension === "odt") return "doc-word"
+  if (extension === "xls" || extension === "xlsx" || extension === "csv" || extension === "ods" || extension === "numbers") return "doc-spreadsheet"
+  if (extension === "ppt" || extension === "pptx" || extension === "key" || extension === "odp") return "doc-slides"
+  if (extension === "epub") return "doc-epub"
+  return undefined
+}
 
 export type ContextChipKind = keyof typeof contextChipKind
 
-export const contextChipClass = (kind: ContextChipKind = "neutral", extra?: string) => contextChipBase + " " + contextChipKind[kind] + (extra ? " " + extra : "")
+export const contextChipClass = (kind: ContextChipKind = "neutral", extra?: string) => cn(contextChipBase, contextChipKind[kind], extra)
 
 export const contextChipLabelClass =
   "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors motion-reduce:transition-none [:is(button:enabled,a):hover>&]:decoration-current"

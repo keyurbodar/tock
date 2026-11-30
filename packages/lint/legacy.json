@@ -1,7 +1,6 @@
 {
   "$comment": "Stylesheets left over from before the t3code port. t3code styles components with Tailwind classes and keeps one index.css; every file here is dissolved into component classes and removed. The list only shrinks: check.ts fails if it grows against origin/main.",
   "css": [
-    "apps/web/src/components/chat/chips.css",
     "apps/web/src/components/chat/code.css",
     "apps/web/src/components/chat/prose.css",
     "apps/web/src/components/chat/visual.css",

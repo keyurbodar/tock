@@ -1,6 +1,6 @@
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
 import { ChipTrigger } from "~/components/chat/chip-card"
-import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClass, type ContextChipKind } from "~/components/chat/context-chip"
+import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClass, documentChipKind, type ContextChipKind } from "~/components/chat/context-chip"
 import type { IconName } from "~/components/ui/icon"
 import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
 import { app, titleOf } from "../state/app"
@@ -162,14 +162,35 @@ function LeadSlot(props: { lead: Lead }) {
   )
 }
 
-/** t3code's ContextChip kind for each of Tock's chips. */
-export const chipKind = (kind: View["kind"]): ContextChipKind =>
-  kind === "file" || kind === "folder" ? "file" : kind === "channel" || kind === "task" ? "thread" : kind === "skill" ? "skill" : kind === "link" || kind === "code" ? "neutral" : "mention"
+/**
+ * t3code's ContextChip kind for each of Tock's chips: a file by its type (an office file takes its document hue), a chat
+ * as a thread, a skill, a helper as the agent it names (t3code's model chip), people, apps and dates as mentions.
+ */
+export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind => {
+  switch (view.kind) {
+    case "file":
+      return documentChipKind(view.label) ?? (isImage(view.label) ? "image" : "file")
+    case "folder":
+      return "file"
+    case "channel":
+    case "task":
+      return "thread"
+    case "skill":
+      return "skill"
+    case "helper":
+      return "model"
+    case "link":
+    case "code":
+      return "neutral"
+    default:
+      return "mention"
+  }
+}
 
 /** One chip, every kind, as t3code's ContextChip: its glyph and label in the chip's ink; a gone target is unresolved. */
 export function MentionChip(props: { view: View; class?: string; title?: string; card?: false }) {
   const attrs = () => ({
-    class: contextChipClass(chipKind(props.view.kind), contextChipStateClass + " " + chipLead.selected + (props.class ? " " + props.class : "")),
+    class: contextChipClass(chipKind(props.view), contextChipStateClass + " " + chipLead.selected + (props.class ? " " + props.class : "")),
     "data-slot": "context-chip",
     "data-state": props.view.gone ? "unresolved" : undefined,
     "data-mention": props.card === false ? undefined : "",
@@ -218,7 +239,7 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
     : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { class: "tds-icon", "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
     : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, { class: "tds-icon" }, ["use", { href: `#i-${lead.icon}` }]]]
     : null
-  const attrs = { class: contextChipClass(chipKind(kind), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}), ...(tipOf(view) ? { "data-tip": tipOf(view)! } : {}) }
+  const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}), ...(tipOf(view) ? { "data-tip": tipOf(view)! } : {}) }
   return ["span", attrs, ...(slot ? [slot] : []), ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label]]
 }
 
@@ -227,7 +248,7 @@ export const GROUP_NAMES: Record<string, string> = { helper: "Helpers", person: 
 
 export function LeadOnly(props: { view: View }) {
   return (
-    <span class={contextChipClass(chipKind(props.view.kind), "text-muted-foreground")} data-k={props.view.look}>
+    <span class={contextChipClass(chipKind(props.view), "text-muted-foreground")} data-k={props.view.look}>
       <LeadSlot lead={props.view.lead} />
     </span>
   )

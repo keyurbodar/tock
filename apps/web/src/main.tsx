@@ -5,9 +5,11 @@ import { installAnimationSync, installEdgeFade, installGrow, installKeyboardInst
 import { App } from "./app"
 import { reportVitals } from "./lib/vitals"
 import { trackModality } from "./lib/modality"
+import { applyContextChipPalette } from "./lib/context-chips"
 import { installServiceWorker } from "./lib/update"
 
 trackModality()
+applyContextChipPalette()
 render(() => <App />, document.getElementById("app")!)
 installGrow()
 installEdgeFade()

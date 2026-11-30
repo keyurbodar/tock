@@ -66,11 +66,11 @@ export function brokenFavicon(img: HTMLImageElement, host: string) {
 function FaviconMarks(props: { host: string }) {
   return (
     <>
-      <svg class="tds-icon" data-fav-glyph="">
+      <svg class="tds-icon absolute inset-0 size-full fill-current" data-fav-glyph="">
         <use href="#i-globe" />
       </svg>
       <Show when={!failed.has(props.host)}>
-        <img src={iconUrl(props.host)} alt="" decoding="async" draggable={false} onLoad={(event) => fadeFavicon(event.currentTarget)} onError={(event) => brokenFavicon(event.currentTarget, untrack(() => props.host))} />
+        <img class="absolute inset-0 size-full rounded-sm" src={iconUrl(props.host)} alt="" decoding="async" draggable={false} onLoad={(event) => fadeFavicon(event.currentTarget)} onError={(event) => brokenFavicon(event.currentTarget, untrack(() => props.host))} />
       </Show>
     </>
   )
@@ -78,7 +78,7 @@ function FaviconMarks(props: { host: string }) {
 
 function Favicon(props: { host: string }) {
   return (
-    <span class="tds-link-fav" aria-hidden="true">
+    <span class="relative ms-[0.25em] me-[0.2em] inline-block size-[14px] [vertical-align:-0.125em]" aria-hidden="true">
       <FaviconMarks host={props.host} />
     </span>
   )
@@ -89,7 +89,7 @@ const lead = (text: string) => LEAD.exec(text)?.[0].length ?? (Array.from(text.s
 
 /** Long words break anywhere, short ones (a PR number) stay whole, as T3Code's breakableExternalLinkText. */
 const breakable = (text: string) =>
-  Array.from(text.matchAll(/\s+|\S+/g), ({ 0: word }) => (word.length <= tokens.limit["link-word"] ? word : <span class="tds-link-break">{word}</span>))
+  Array.from(text.matchAll(/\s+|\S+/g), ({ 0: word }) => (word.length <= tokens.limit["link-word"] ? word : <span class="[overflow-wrap:anywhere]">{word}</span>))
 
 /** A bare URL reads as host and path, cut at the TDS length with one ellipsis. */
 export function shortUrl(href: string) {
@@ -110,8 +110,8 @@ export function isAddressLabel(label: string | null, href: string) {
 }
 
 /**
- * An external link in prose, after T3Code's MarkdownExternalLink. An address is a link token (TDS ChipSystem: words, not
- * a pill, with its favicon and a dotted underline); words keep their flow with the favicon glued to the first characters.
+ * An external link in prose, after T3Code's MarkdownExternalLink. An address is a link token (words, not a pill, with its
+ * favicon); words keep their flow with the favicon glued to the first characters.
  * Both open the shared mention card.
  */
 export function ExternalLink(props: { href: string; host: string; text: string | null; chip: boolean; children?: JSX.Element }) {
@@ -119,11 +119,11 @@ export function ExternalLink(props: { href: string; host: string; text: string |
     <Show
       when={props.chip && props.text}
       fallback={
-        <a class="tds-link" data-link="web" data-shape="words" data-mention="" data-kind="link" data-value={props.href} href={props.href} target="_blank" rel="noopener noreferrer">
+        <a class="text-info-foreground no-underline hover:bg-[radial-gradient(circle,currentcolor_0.75px,transparent_1px)] hover:bg-[size:4px_2px] hover:bg-[position:left_bottom] hover:bg-repeat-x focus-visible:bg-[radial-gradient(circle,currentcolor_0.75px,transparent_1px)] focus-visible:bg-[size:4px_2px] focus-visible:bg-[position:left_bottom] focus-visible:bg-repeat-x" data-link="web" data-shape="words" data-mention="" data-kind="link" data-value={props.href} href={props.href} target="_blank" rel="noopener noreferrer">
           <Show
             when={props.text}
             fallback={
-              <span class="tds-link-break">
+              <span class="[overflow-wrap:anywhere]">
                 <Favicon host={props.host} />
                 {props.children}
               </span>
@@ -131,7 +131,7 @@ export function ExternalLink(props: { href: string; host: string; text: string |
           >
             {(text) => (
               <>
-                <span class="tds-link-lead">
+                <span class="whitespace-nowrap">
                   <Favicon host={props.host} />
                   {text().slice(0, lead(text()))}
                 </span>
@@ -161,7 +161,7 @@ export function LinkMenu() {
       <MenuContent<string> data-edge-fade="y" align="start">
         {(state) => (
           <>
-            <span class="tds-menu-label">{webHost(state.payload) ?? ""}</span>
+            <span class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{webHost(state.payload) ?? ""}</span>
             <MenuSeparator />
             <MenuItem value="open">
               <MenuItemIcon>
