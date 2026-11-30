@@ -424,7 +424,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onTouchStart: press,
       }}
     >
-      <Show when={!(props.state?.phase === "loading" && items().length === 0)}>
         <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
           <TimelineRowCtx value={rowCtx}>
             <For each={shown()} keyed={(entry) => entry.key}>
@@ -436,7 +435,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             </For>
           </TimelineRowCtx>
         </div>
-      </Show>
     </ScrollArea>
     </div>
     {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. The tail above the composer shows only while there is more chat below. */}
