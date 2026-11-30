@@ -286,8 +286,6 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
     <Dynamic
       component={inline ? "span" : "div"}
       class={cn(
-        // t3code sets --font-size-code on the root from its appearance settings (t3code:apps/web/src/appearanceFonts.ts, DEFAULT_CODE_FONT_SIZE 13); Tock has no such setting, so its default rides on the markdown root.
-        "[--font-size-code:13px]",
         "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
         !inline && "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
         props.class,

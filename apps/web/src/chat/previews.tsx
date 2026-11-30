@@ -6,7 +6,8 @@ import type { JSX } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
 import { lang } from "sugar-high/lang"
 import { formatSize } from "./attachments"
-import { CodeBlock } from "./code"
+import { CodeBlock, highlightCode } from "./code"
+import { SUGAR_HIGH } from "~/components/chat/MarkdownCodeBlock"
 import { ChatMarkdown } from "~/components/ChatMarkdown"
 import type { PreviewKind, RenderedMode } from "./preview-kind"
 import { archiveEntries, decodeText, maskFrontmatter, parseDelimited, type ArchiveEntry } from "./preview-read"
@@ -47,23 +48,22 @@ const sourceLang = (props: BodyProps) => {
 }
 
 export function Loading() {
-  return <div class="tds-preview-loading" role="status" aria-label="Loading file">Loading…</div>
+  return <div class="flex min-h-0 flex-1 items-center justify-center px-6 text-xs text-muted-foreground" role="status" aria-label="Loading file">Loading…</div>
 }
 
 /** What t3code shows for a format it has no viewer for, with the way out. */
 export function Unsupported(props: { name: string; reason?: string }) {
   const ext = () => /\.([^./]+)$/.exec(props.name)?.[1] ?? null
   return (
-    <div class="tds-preview-empty" role="status">
-      <span class="tds-lightbox-failed-glyph"><Icon class="size-4" name="file" /></span>
-      <b>No preview for this file</b>
-      <p>{props.reason ? props.reason + " Save it to open in another app." : ext() ? "Save it to open in an app that supports " + ext() + " files." : "Save it to open in an app that supports this format."}</p>
+    <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center" role="status">
+      <p class="text-sm font-medium">No preview for this file</p>
+      <p class="max-w-sm text-xs leading-relaxed text-muted-foreground">{props.reason ? props.reason + " Save it to open in another app." : ext() ? "Save it to open in an app that supports " + ext() + " files." : "Save it to open in an app that supports this format."}</p>
     </div>
   )
 }
 
 function Page(props: { html: string; title: string }) {
-  return <iframe class="tds-preview-page" title={props.title} sandbox="allow-scripts allow-forms allow-popups allow-downloads" referrerpolicy="no-referrer" srcdoc={withPolicy(props.html)} />
+  return <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-white" title={props.title} sandbox="allow-scripts allow-forms allow-popups allow-downloads" referrerpolicy="no-referrer" srcdoc={withPolicy(props.html)} />
 }
 
 /** Pinned so a diagram renders the same tomorrow; the library is too big for our lazy-chunk budget, so the sandboxed frame loads it. */
@@ -89,8 +89,9 @@ function Diagram(props: { text: string; onFail: (message: string) => void }) {
     JSON.stringify(text).replaceAll("<", "\\u003c") +
     ';window.mermaid?mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"}):0;window.mermaid&&mermaid.run({nodes:[document.getElementById("d")]}).then(function(){parent.postMessage("tds-mermaid-ok","*")},function(){parent.postMessage("tds-mermaid-error","*")})</script></body></html>'
   return (
-    <div class="tds-preview-diagram" data-drawn={drawn() ? "" : undefined}>
+    <div class="flex min-h-0 flex-1 items-center justify-center bg-white" data-drawn={drawn() ? "" : undefined}>
       <iframe
+        class="block min-h-0 w-full flex-1 self-stretch border-0 bg-white"
         ref={frame}
         title="Mermaid diagram"
         sandbox="allow-scripts"
@@ -105,15 +106,15 @@ function Table(props: { text: string; delimiter: "," | "\t"; name: string }) {
   const { rows, truncated } = untrack(() => parseDelimited(props.text, props.delimiter))
   const [head, ...body] = rows
   return (
-    <div class="tds-preview-table [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="both">
+    <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-muted/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
       <Show when={truncated}>
-        <p class="tds-preview-notice" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
+        <p class="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
       </Show>
       <table aria-label={untrack(() => props.name)}>
-        <thead><tr><th class="tabular-nums" aria-label="Row" /><For each={head ?? []} keyed={false}>{(cell) => <th>{cell()}</th>}</For></tr></thead>
+        <thead><tr><th class="w-14 min-w-14! text-muted-foreground" aria-label="Row" /><For each={head ?? []} keyed={false}>{(cell) => <th>{cell()}</th>}</For></tr></thead>
         <tbody>
           <For each={body} keyed={false}>
-            {(row, i) => <tr><td class="tabular-nums">{i + 1}</td><For each={row()} keyed={false}>{(cell) => <td>{cell()}</td>}</For></tr>}
+            {(row, i) => <tr><td class="w-14 text-muted-foreground">{i + 1}</td><For each={row()} keyed={false}>{(cell) => <td>{cell()}</td>}</For></tr>}
           </For>
         </tbody>
       </table>
@@ -149,7 +150,7 @@ function Font(props: { blob: Blob; name: string; onFail: (message: string) => vo
   })
   return (
     <Show when={doc()} fallback={<Loading />}>
-      {(html) => <iframe class="tds-preview-page" title={untrack(() => props.name)} sandbox="" srcdoc={withPolicy(html(), "default-src 'none'; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")} />}
+      {(html) => <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-white" title={untrack(() => props.name)} sandbox="" srcdoc={withPolicy(html(), "default-src 'none'; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")} />}
     </Show>
   )
 }
@@ -161,16 +162,16 @@ function Archive(props: { blob: Blob; name: string; onFail: (message: string) =>
   return (
     <Show when={entries()} fallback={<Loading />}>
       {(list) => (
-        <div class="tds-preview-table [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="both">
-          <p class="tds-preview-notice" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
+        <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-muted/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
+          <p class="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
           <table aria-label={name}>
-            <thead><tr><th>Name</th><th class="tabular-nums">Size</th></tr></thead>
+            <thead><tr><th>Name</th><th class="text-right">Size</th></tr></thead>
             <tbody>
               <For each={list()} keyed={false}>
                 {(entry) => (
                   <tr data-directory={entry().directory ? "" : undefined}>
-                    <td><Icon class="size-3" name={entry().directory ? "folder-simple" : "file"} /> {entry().path}</td>
-                    <td class="tabular-nums">{entry().directory ? "" : formatSize(entry().size)}</td>
+                    <td><Icon class="me-1.5 inline-block size-3 align-middle text-muted-foreground" name={entry().directory ? "folder-simple" : "file"} /> {entry().path}</td>
+                    <td class="text-right text-muted-foreground">{entry().directory ? "" : formatSize(entry().size)}</td>
                   </tr>
                 )}
               </For>
@@ -220,25 +221,27 @@ function Notebook(props: { text: string; onFail: (message: string) => void }) {
   return (
     <Show when={parsed}>
       {(book) => (
-        <div class="tds-preview-notebook [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="y">
-          <p class="tds-preview-notice" role="status">Saved outputs only. Code is never executed.</p>
+        <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto">
+          <p class="sticky top-0 z-10 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">Saved outputs only. Code is never executed.</p>
+          <div class="mx-auto max-w-4xl space-y-5 px-5 py-6">
           <For each={book().cells} keyed={false}>
             {(cell) => (
-              <section class="tds-preview-cell" data-type={cell().type}>
-                <Show when={cell().type === "markdown"} fallback={<><span class="tds-preview-count tabular-nums">[{cell().count ?? " "}]</span><CodeBlock code={cell().source} lang={cell().type === "code" ? book().language : "text"} /></>}>
-                  <div class="tds-lightbox-md"><ChatMarkdown text={cell().source} /></div>
+              <section class="min-w-0 overflow-hidden rounded-md border border-border/60" data-type={cell().type}>
+                <Show when={cell().type === "markdown"} fallback={<><span class="block border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums">[{cell().count ?? " "}]</span><pre class={"overflow-x-auto p-4 font-mono text-xs whitespace-pre-wrap break-words " + SUGAR_HIGH} innerHTML={highlightCode(cell().source, cell().type === "code" ? book().language : "text")} /></>}>
+                  <div class="px-4 py-3"><ChatMarkdown text={cell().source} /></div>
                 </Show>
                 <For each={cell().outputs} keyed={false}>
                   {(output) => {
                     const out = untrack(output)
-                    if (out.kind === "image") return <img class="tds-preview-output" src={out.src} alt="Cell output" />
-                    if (out.kind === "html") return <iframe class="tds-preview-output" sandbox="" title="Cell output" srcdoc={withPolicy(out.html, "default-src 'none'; style-src 'unsafe-inline'; img-src data:")} />
-                    return <pre class="tds-preview-output">{out.text}</pre>
+                    if (out.kind === "image") return <img class="box-content max-h-96 max-w-full border-t border-border/60 object-contain p-4" src={out.src} alt="Cell output" />
+                    if (out.kind === "html") return <iframe class="box-content block h-40 w-full border-0 border-t border-border/60 bg-white" sandbox="" title="Cell output" srcdoc={withPolicy(out.html, "default-src 'none'; style-src 'unsafe-inline'; img-src data:")} />
+                    return <pre class="box-content overflow-x-auto border-t border-border/60 p-4 text-xs whitespace-pre-wrap break-words">{out.text}</pre>
                   }}
                 </For>
               </section>
             )}
           </For>
+          </div>
         </div>
       )}
     </Show>
@@ -254,12 +257,12 @@ function Audio(props: { url: string; name: string; onFail: (message: string) => 
   const [duration, setDuration] = createSignal(0)
   let audio!: HTMLAudioElement
   return (
-    <div class="tds-preview-audio">
+    <div class="flex min-h-0 flex-1 items-center justify-center gap-3 p-6">
       <IconButton size="icon-sm" variant="secondary" label={playing() ? "Pause" : "Play"} onClick={() => (audio.paused ? void audio.play() : audio.pause())}>
         <Icon class="size-4" name={playing() ? "pause" : "play"} />
       </IconButton>
       <Slider label="Seek" min={0} max={duration() || 0} step={0.1} value={elapsed()} onValueChange={(at) => (audio.currentTime = at)} />
-      <span class="tabular-nums">{clock(elapsed()) + " / " + clock(duration())}</span>
+      <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{clock(elapsed()) + " / " + clock(duration())}</span>
       <audio
         ref={audio}
         src={untrack(() => props.url)}
@@ -282,16 +285,15 @@ const nativePdf = () => navigator.pdfViewerEnabled && !/iPad|iPhone|iPod|Headles
 
 function Pdf(props: { url: string; name: string; onFail: (message: string) => void; onPages: (pages: number) => void }) {
   const { url, onFail, onPages } = untrack(() => ({ url: props.url, onFail: props.onFail, onPages: props.onPages }))
-  if (nativePdf()) return <iframe class="tds-preview-page" title={untrack(() => props.name)} src={url.split("#", 1)[0] + "#navpanes=0&view=FitH"} />
+  if (nativePdf()) return <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-white" title={untrack(() => props.name)} src={url.split("#", 1)[0] + "#navpanes=0&view=FitH"} />
   const doc = document.createElement("div")
-  doc.className = "tds-lightbox-pdf [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-  doc.dataset.edgeFade = "y"
+  doc.className = "[scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain bg-muted/30 p-4"
   void openPdf(url)
     .then(async (pdf) => {
       onPages(pdf.numPages)
       for (let n = 1; n <= Math.min(pdf.numPages, 40) && doc.isConnected !== false; n++) {
         const page = await renderPage(pdf, n, 760)
-        page.className = "tds-lightbox-page"
+        page.className = "block h-auto! max-w-full flex-none bg-white shadow-sm"
         page.dataset.page = String(n)
         doc.append(page)
       }
@@ -322,16 +324,16 @@ export function FileBody(props: BodyProps): JSX.Element {
       {(read) => (
         <>
           <Show when={read().truncated}>
-            <p class="tds-preview-notice" role="status">{"Preview limited to the first 1 MB of a " + p.blob.size.toLocaleString() + " byte file. Save the file to read it in full."}</p>
+            <p class="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">{"Preview limited to the first 1 MB of a " + p.blob.size.toLocaleString() + " byte file. Save the file to read it in full."}</p>
           </Show>
-          <Show when={!(p.mode || p.kind === "ipynb") || props.view() === "source"} fallback={<div class="tds-lightbox-preview" data-mode={p.mode ?? "notebook"}>{
+          <Show when={!(p.mode || p.kind === "ipynb") || props.view() === "source"} fallback={<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-mode={p.mode ?? "notebook"}>{
             p.kind === "ipynb" ? <Notebook text={read().text} onFail={(m) => p.onFail(m)} />
             : p.mode === "html" ? <Page html={read().text} title={p.name} />
             : p.mode === "mermaid" ? <Diagram text={read().text} onFail={(m) => p.onFail(m)} />
             : p.mode === "table" ? <Table text={read().text} delimiter={p.delimiter!} name={p.name} />
-            : <div class="tds-preview-markdown [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-edge-fade="y"><div class="tds-lightbox-md"><ChatMarkdown text={maskFrontmatter(read().text)} /></div></div>
+            : <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto"><div class="mx-auto max-w-4xl px-6 py-5"><ChatMarkdown text={maskFrontmatter(read().text)} /></div></div>
           }</div>}>
-            <div class="tds-lightbox-source"><CodeBlock code={read().text} lang={p.kind === "ipynb" ? "json" : sourceLang(p)} /></div>
+            <div class="flex min-h-0 min-w-0 flex-1 flex-col"><CodeBlock class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto p-4" code={read().text} lang={p.kind === "ipynb" ? "json" : sourceLang(p)} /></div>
           </Show>
         </>
       )}

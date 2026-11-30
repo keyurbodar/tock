@@ -70,7 +70,7 @@ const [sidebarOpen, setOpen] = createSignal(localStorage.getItem(OPEN_KEY) !== "
 export const toggleSidebar = (next = !untrack(sidebarOpen)) => {
   setOpen(next)
   localStorage.setItem(OPEN_KEY, next ? "1" : "0")
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? "[data-sidebar-close]" : ".tds-header-start > .tds-ib")?.focus({ preventScroll: true }))
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? "[data-sidebar-close]" : "[data-chat-header-start] > button")?.focus({ preventScroll: true }))
 }
 export { sidebarOpen }
 

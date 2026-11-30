@@ -1,6 +1,7 @@
 import { Extension, InputRule, wrappingInputRule, type Editor } from "@tiptap/core"
 import { Blockquote } from "@tiptap/extension-blockquote"
 import { CodeBlock } from "@tiptap/extension-code-block"
+import { SUGAR_HIGH } from "~/components/chat/MarkdownCodeBlock"
 import { Heading } from "@tiptap/extension-heading"
 import { HorizontalRule } from "@tiptap/extension-horizontal-rule"
 import { BulletList, ListItem, OrderedList } from "@tiptap/extension-list"
@@ -185,7 +186,14 @@ export const RichTextExtensions = [
       return [taskInputRule(this.type), bulletToTaskInputRule]
     },
   }).configure({ nested: true }),
-  CodeBlock.extend({ addInputRules: () => [fenceSpaceInputRule] }).configure({ HTMLAttributes: { "data-edge-fade": "both" } }),
+  // t3code:apps/web/src/components/chat/ComposerCodeBlockNodeView.tsx: MarkdownCodeBlockFrame's box with its pre's classes, on the one pre TipTap renders.
+  CodeBlock.extend({ addInputRules: () => [fenceSpaceInputRule] }).configure({
+    HTMLAttributes: {
+      class:
+        "chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32 max-w-full overflow-x-auto px-3 pt-1 pb-2 font-mono text-(length:--font-size-code) whitespace-pre-wrap [overflow-wrap:anywhere] [&_code]:[font:inherit] " +
+        SUGAR_HIGH,
+    },
+  }),
   LinkSource,
   SourceText,
 ]

@@ -1,4 +1,5 @@
 import { formatMention, parseMentions } from "@tock/protocol";
+import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations";
 import { BRUSH, CITIES, DITHER, FLOW, FUNNEL, LATENCY, MEALS } from "./demo-visuals.js";
 import {
   fauxAssistantMessage,
@@ -148,8 +149,8 @@ const scripted: FauxResponseFactory = (context) => {
     }
     if (asked.length < 12) return fauxAssistantMessage(fauxText(`On it. Tell me a little more about ${asked ? `"${asked}"` : "what you need"} and I'll start.`))
     return fauxAssistantMessage([
-      fauxThinking(`Reading the request: ${asked.slice(0, 120)}. I'll check what I already know first, then test the idea in the sandbox before I answer, so the reply rests on something I ran rather than a guess.`),
-      fauxToolCall("memory_search", { query: asked.slice(0, 80) }),
+      fauxThinking(`Reading the request: ${assistantCitationsToPlainText(asked).slice(0, 120)}. I'll check what I already know first, then test the idea in the sandbox before I answer, so the reply rests on something I ran rather than a guess.`),
+      fauxToolCall("memory_search", { query: assistantCitationsToPlainText(asked).slice(0, 80) }),
     ], { stopReason: "toolUse" })
   }
   if (!done.has("codemode"))

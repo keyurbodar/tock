@@ -2374,11 +2374,9 @@ code {
 /* ── TOCK ── Tock-only rules below; the sync keeps them. The legacy imports leave as each stylesheet dissolves. ── */
 @import "@tock/tokens/theme.css";
 @import "@tock/tokens/tokens.css";
-@import "./styles/code.css";
-@import "./components/chat/code.css";
-@import "./styles/chat-surface.css";
-@import "./styles/files.css";
-@import "./styles/attachments.css";
+
+/* t3code sets the code size on the root from its appearance settings (t3code:apps/web/src/appearanceFonts.ts, DEFAULT_CODE_FONT_SIZE 13 in packages/contracts/src/settings.ts); Tock has no such setting, so the default stands. */
+:root { --font-size-code: 13px; }
 
 /* t3code's root rules are unlayered and size body at 100% of html (its app mounts in #root); Tock's shell needs the
    viewport, so html is the viewport here and the mount node fills it. */
@@ -2404,11 +2402,9 @@ html { height: 100%; }
   code, kbd, pre, samp, .tds-mono { font-variant-ligatures: none; font-feature-settings: "kern", "calt" 0, "liga" 0 }
   .num { font-variant-numeric: tabular-nums; }
 }
-@import "./styles/lightbox-docs.css";
 
 /* What motion.css left that is Tock's own: the attachment and file placeholders' sweep (attachments.css, files.css),
    and the live-resize guard (shell/resize.ts): while a pane edge or the window is dragged nothing transitions. */
-@keyframes tds-sq-sweep { from { background-position: 100% 0 } to { background-position: -150% 0 } }
 html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[data-resizing] *::after { transition: none !important }
 
 /* Tock's platform layer (from base.css): a chat that feels installed on a phone (no tap flash, no rubber band, no

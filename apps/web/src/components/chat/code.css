@@ -1,7 +1,0 @@
-/* Syntax colours for sugar-high, on CDS token names (color-code-* is a declared addition). */
-@layer components {
-  .tds-code {
-    --sh-class: var(--color-code-type); --sh-identifier: var(--color-foreground); --sh-sign: var(--color-code-sign); --sh-property: var(--color-code-property);
-    --sh-entity: var(--color-code-entity); --sh-jsxliterals: var(--color-code-jsx); --sh-string: var(--color-code-string); --sh-keyword: var(--color-code-keyword); --sh-comment: var(--color-code-comment);
-  }
-}

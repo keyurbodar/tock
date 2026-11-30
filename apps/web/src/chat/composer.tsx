@@ -119,7 +119,7 @@ interface Commenting {
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-sm leading-relaxed text-foreground caret-primary whitespace-pre-wrap outline-none [&_p]:m-0 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-placeholder [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-[5px] [&_code]:bg-foreground/10 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre]:my-1 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-[10px] [&_pre]:bg-muted [&_pre]:px-2.5 [&_pre]:py-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-foreground/90 [&_blockquote]:shadow-[inset_2px_0_0_color-mix(in_srgb,var(--foreground)_16%,transparent)] [&_a]:text-foreground [&_a]:underline [&_a]:decoration-primary/75 [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-[0.9375rem] [&_:is(h1,h2,h3)]:leading-[calc(20/15)] [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-[-0.006em] [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-foreground/16 [&_hr.ProseMirror-selectednode]:bg-primary [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-primary [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-muted-foreground [&_li[data-checked=true]>div]:line-through"
+  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-sm leading-relaxed text-foreground caret-primary whitespace-pre-wrap outline-none [&_p]:m-0 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-placeholder [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-[5px] [&_code]:bg-foreground/10 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-foreground/90 [&_blockquote]:shadow-[inset_2px_0_0_color-mix(in_srgb,var(--foreground)_16%,transparent)] [&_a]:text-foreground [&_a]:underline [&_a]:decoration-primary/75 [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-[0.9375rem] [&_:is(h1,h2,h3)]:leading-[calc(20/15)] [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-[-0.006em] [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-foreground/16 [&_hr.ProseMirror-selectednode]:bg-primary [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-primary [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-muted-foreground [&_li[data-checked=true]>div]:line-through"
 
 /** The composer on screen: which chat it drafts for, whether its draft is empty, and how to put text in it. */
 let mounted: { key: () => string; isEmpty: () => boolean; fill: (text: string) => void } | undefined
@@ -201,7 +201,6 @@ function ConnectionNotice() {
 
 function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; onRetry: () => void; onOpen: (el: HTMLElement) => void; onPointerDown: (event: PointerEvent, el: HTMLElement) => void; onHover: (el: HTMLElement | null) => void }) {
   let el!: HTMLDivElement
-  const kind = () => fileKind(props.item.name)
   const collapse = () => {
     props.onHover(null)
     el.style.pointerEvents = "none"
@@ -217,25 +216,24 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
   return (
     <div
       ref={(node) => (el = node)}
-      class="tds-attach group/attach relative flex h-16 flex-none items-center gap-2.5 rounded-[14px] bg-muted data-[kind=doc]:w-49 data-[kind=doc]:ps-2.5 data-[kind=doc]:pe-3 data-[kind=image]:w-16 data-[status=failed]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_70%,transparent)] [&[data-kind=image]_img]:size-full [&[data-kind=image]_img]:object-cover data-[kind=image]:data-[status=uploading]:[&_img]:opacity-45 cursor-grab touch-pan-x transition-[opacity,scale,box-shadow,translate] duration-200 ease-out data-dragging:z-5 data-dragging:cursor-grabbing data-dragging:scale-105 data-dragging:shadow-lg data-[kind=image]:data-[status=uploading]:after:absolute data-[kind=image]:data-[status=uploading]:after:inset-0 data-[kind=image]:data-[status=uploading]:after:bg-black/42 data-[kind=image]:data-[status=uploading]:after:content-['']"
+      class="group/attach relative flex h-16 flex-none items-center gap-2.5 rounded-[14px] bg-muted data-[kind=doc]:w-49 data-[kind=doc]:ps-2.5 data-[kind=doc]:pe-3 data-[kind=image]:w-16 data-[status=failed]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_70%,transparent)] [&[data-kind=image]_img]:size-full [&[data-kind=image]_img]:object-cover data-[kind=image]:data-[status=uploading]:[&_img]:opacity-45 cursor-grab touch-pan-x transition-[opacity,scale,box-shadow,translate] duration-200 ease-out data-dragging:z-5 data-dragging:cursor-grabbing data-dragging:scale-105 data-dragging:shadow-lg data-[kind=image]:data-[status=uploading]:after:absolute data-[kind=image]:data-[status=uploading]:after:inset-0 data-[kind=image]:data-[status=uploading]:after:bg-black/42 data-[kind=image]:data-[status=uploading]:after:content-['']"
       data-kind={props.item.preview ? "image" : "doc"}
       data-status={props.item.status}
       data-key={props.item.key}
-      style={{ "--tds-chip-accent": `var(--tds-chip-${kind().kind})` }}
       onPointerDown={(event) => props.onPointerDown(event, el)}
       onPointerEnter={() => props.onHover(el)}
       onPointerLeave={() => props.onHover(null)}
     >
-      <Pressable ref={open} class="tds-attach-open" aria-label={label()} aria-disabled={props.item.fileId ? undefined : "true"} onClick={() => props.item.fileId && props.onOpen(open)}>
+      <Pressable ref={open} class="flex size-full min-w-0 flex-col items-start justify-center gap-0.5 overflow-hidden rounded-[inherit] text-left aria-disabled:cursor-progress" aria-label={label()} aria-disabled={props.item.fileId ? undefined : "true"} onClick={() => props.item.fileId && props.onOpen(open)}>
         <Show
           when={props.item.preview}
           fallback={
             <>
-              <b class="tds-attach-name">{props.item.name}</b>
-              <span class={"tds-attach-line tabular-nums" + (props.item.status === "reading" || props.item.status === "converting" ? " live-tool-shine" : "")}>
+              <b class="block w-full truncate text-sm font-normal text-foreground">{props.item.name}</b>
+              <span class={"block w-full truncate text-xs text-secondary-label tabular-nums group-data-[status=failed]/attach:text-destructive-foreground" + (props.item.status === "reading" || props.item.status === "converting" ? " live-tool-shine" : "")}>
                 {props.item.status === "failed" ? (props.item.error ?? "Upload failed") : props.item.status === "uploading" ? `${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "converting" ? "Converting to JPEG" : props.item.status === "reading" ? readingLabel(props.item.name) : (props.item.meta ?? formatSize(props.item.size))}
               </span>
-              <span class="tds-sq-pill">{extension(props.item.name)}</span>
+              <span class="absolute right-2 bottom-1.5 rounded bg-background/85 px-1 text-3xs text-foreground uppercase">{extension(props.item.name)}</span>
             </>
           }
         >
@@ -247,14 +245,14 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
         </Show>
       </Pressable>
       <Show when={props.item.status === "failed"}>
-        <Pressable class="tds-attach-retry-pill h-5.5 rounded-full bg-foreground/16 px-2 text-xs font-semibold text-foreground" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
+        <Pressable class="absolute right-2 bottom-1.5 z-1 h-5.5 rounded-full group-data-[kind=image]/attach:inset-0 group-data-[kind=image]/attach:m-auto group-data-[kind=image]/attach:w-max bg-foreground/16 px-2 text-xs font-semibold text-foreground" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
           Retry
         </Pressable>
       </Show>
       <Show when={props.item.status === "uploading"}>
-        <span class="tds-attach-progress" aria-hidden="true" style={{ "--upload-share": String(props.item.progress) }} />
+        <span class="pointer-events-none absolute inset-x-2 bottom-1.5 h-0.5 overflow-hidden rounded-full bg-foreground/8 after:absolute after:inset-0 after:origin-left after:scale-x-(--upload-share) after:rounded-[inherit] after:bg-foreground/70 after:transition-transform after:duration-150 after:content-['']" aria-hidden="true" style={{ "--upload-share": String(props.item.progress) }} />
       </Show>
-      <Pressable class="tds-attach-remove absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/78 text-foreground opacity-0 shadow-[0_2px_6px_rgb(0_0_0/40%)] group-data-[status=failed]/attach:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/attach:opacity-100" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
+      <Pressable class="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/78 text-foreground opacity-0 shadow-[0_2px_6px_rgb(0_0_0/40%)] group-data-[status=failed]/attach:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/attach:opacity-100" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
         <Icon class="size-3" name="x" />
       </Pressable>
     </div>
@@ -269,13 +267,13 @@ function Preview(props: { item: Attachment; left: number; bottom: number }) {
       <Show when={props.item.preview}>{(src) => <img class="block h-40 w-full rounded-lg object-cover" src={src()} alt="" draggable={false} />}</Show>
       <div class="flex min-w-0 items-center gap-2.5">
         <Show when={!props.item.preview}>
-          <span class="tds-doc-glyph" style={{ "--tds-chip-accent": `var(--tds-chip-${kind().kind})` }}>
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60">
             <Icon class="size-4" name={kind().icon} />
           </span>
         </Show>
-        <span class="tds-doc-text">
-          <b>{props.item.name}</b>
-          <span class="tds-doc-meta tabular-nums">{props.item.status === "failed" ? props.item.error : (props.item.meta ?? formatSize(props.item.size))}</span>
+        <span class="min-w-0 flex-1">
+          <b class="block truncate text-sm font-medium">{props.item.name}</b>
+          <span class="block text-xs text-muted-foreground tabular-nums">{props.item.status === "failed" ? props.item.error : (props.item.meta ?? formatSize(props.item.size))}</span>
         </span>
       </div>
     </div>
@@ -667,7 +665,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let drag: { key: string; el: HTMLElement; x: number; from: number; to: number; moved: boolean; cards: HTMLElement[]; centers: number[] } | null = null
   const grab = (event: PointerEvent, key: string, el: HTMLElement) => {
     if (event.button !== 0 || !tray) return
-    const cards = [...tray.querySelectorAll<HTMLElement>(".tds-attach")]
+    const cards = [...tray.querySelectorAll<HTMLElement>("[data-key]")]
     drag = { key, el, x: event.clientX, from: cards.indexOf(el), to: cards.indexOf(el), moved: false, cards, centers: cards.map((card) => card.getBoundingClientRect().left + card.offsetWidth / 2) }
   }
   const dragMove = (event: PointerEvent) => {
@@ -1099,7 +1097,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
         <div ref={mountField} class="tds-field group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
           <Show when={props.attachments.items().length > 0}>
-            <div ref={(el) => ((tray = el), 0)} class="tds-attach-tray [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
+            <div ref={(el) => ((tray = el), 0)} class="flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 [scrollbar-width:none] ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
               <For each={props.attachments.items()} keyed={(item) => item.key}>
                 {(item) => (
                   <Card

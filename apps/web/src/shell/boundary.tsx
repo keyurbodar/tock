@@ -2,8 +2,16 @@ import { Errored, Show } from "solid-js"
 import { Button } from "~/components/ui/button"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty"
 
 type Surface = "transcript" | "sidebar" | "composer"
+
+/** Where each surface's error state sits: the transcript's and the sidebar's place, or over the composer. */
+const PLACE: Record<Surface, string> = {
+  transcript: "min-h-0",
+  sidebar: "w-65 flex-none bg-sidebar",
+  composer: "absolute inset-x-0 bottom-0 flex-none py-4",
+}
 
 const COPY: Record<Surface, { title: string; body: string }> = {
   transcript: { title: "That one got burnt", body: "toast couldn’t draw this chat. Your messages are safe. Try again in a moment." },
@@ -26,16 +34,24 @@ export function Boundary(props: { surface: Surface; children: JSX.Element }) {
     <Errored
       fallback={(error, reset) => (
         console.error("[boundary:" + props.surface + "]", typeof error === "function" ? (error as () => unknown)() : error),
-        <div class="tds-fault" role="alert" data-surface={props.surface}>
-          <Show when={props.surface === "composer"} fallback={<img class="mb-1 h-auto w-[150px]" src="/brand/empty/obj-error.svg" alt="" draggable={false} />}>
-            <Icon class="size-4" name="warning-circle" />
-          </Show>
-          <b>{COPY[props.surface].title}</b>
-          <span>{COPY[props.surface].body}</span>
-          <Button size="sm" variant="secondary" onClick={() => reset()}>
-            Try Again
-          </Button>
-        </div>
+        <Empty size="compact" class={PLACE[props.surface]}>
+          <div role="alert" data-surface={props.surface} class="contents">
+            <EmptyHeader>
+              <EmptyMedia>
+                <Show when={props.surface === "composer"} fallback={<img class="h-auto w-[150px]" src="/brand/empty/obj-error.svg" alt="" draggable={false} />}>
+                  <Icon class="size-4 text-destructive" name="warning-circle" />
+                </Show>
+              </EmptyMedia>
+              <EmptyTitle>{COPY[props.surface].title}</EmptyTitle>
+              <EmptyDescription>{COPY[props.surface].body}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button size="sm" variant="secondary" onClick={() => reset()}>
+                Try Again
+              </Button>
+            </EmptyContent>
+          </div>
+        </Empty>
       )}
     >
       <Fault surface={props.surface} />

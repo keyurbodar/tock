@@ -48,10 +48,10 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const status = () => (props.status && props.status !== "done" ? props.status : undefined)
   const title = () => (
     <>
-      <span class={`tds-ttl-icon ${glyph()?.hue ?? ""}`} aria-hidden="true">
-        <Show when={glyph()}>{(g) => <TockIcon name={g().icon} color={g().tone} size={16} />}</Show>
+      <span class={`inline-flex size-3.5 shrink-0 items-center justify-center ${glyph()?.hue ?? ""}`} aria-hidden="true">
+        <Show when={glyph()}>{(g) => <TockIcon name={g().icon} color={g().tone} size={14} />}</Show>
       </span>
-      <span class="tds-header-title" dir={dirOf(props.title)}>
+      <span data-slot="workspace-breadcrumb-text" class="block min-w-0 truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1.5" dir={dirOf(props.title)}>
         <Show when={props.loading !== true} fallback={<Skeleton shape="pill" class="inline-block h-3.5 w-36 align-middle" />}>
           <span>{props.title}</span>
         </Show>
@@ -60,34 +60,34 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   )
   return (
     <>
-      <header class="tds-header">
+      <header data-chat-header class="absolute inset-x-0 top-0 z-20 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) pointer-events-none [&>*]:pointer-events-auto">
         <h1 class="sr-only">{props.title}</h1>
-        <div class="tds-header-start">
+        <div data-chat-header-start class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <Show when={narrow() || !sidebarOpen()}>
             <IconButton label={narrow() ? "Channels" : "Open sidebar"} side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
-              <Icon class="size-4.5" name="sidebar-simple" />
+              <Icon class="size-4" name="sidebar-simple" />
             </IconButton>
           </Show>
-          <Show when={session()} fallback={<span class="tds-ttl" data-static="">{title()}</span>}>
+          <Show when={session()} fallback={<span class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left text-sm font-medium text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{title()}</span>}>
             {(s) => (
-              <MenuTrigger controller={threadMenu} payload={s()} class="tds-ttl" aria-label={`${props.title}, channel options`}>
+              <MenuTrigger controller={threadMenu} payload={s()} class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left text-sm font-medium text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring cursor-pointer" aria-label={`${props.title}, channel options`}>
                 {title()}
-                <Icon name="caret-down" class="size-3.5 tds-ttl-cv" />
+                <Icon name="caret-down" class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100" />
               </MenuTrigger>
             )}
           </Show>
           {/* Duet's bar: the channel's icon, name and menu only. Run status lives on the turn's activity line and the sidebar row. */}
           <span class="sr-only" role="status">{status() ? LABEL[status()!] : ""}</span>
         </div>
-        <div class="tds-header-actions" data-finding={finding() ? "" : undefined}>
+        <div class="flex h-full shrink-0 items-center gap-1" data-finding={finding() ? "" : undefined}>
           <Show when={finding()}>
             <Finder onClose={() => setFinding(false)} />
           </Show>
           <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
-            <Icon class="size-4.5" name="magnifying-glass" />
+            <Icon class="size-4" name="magnifying-glass" />
           </IconButton>
           <IconButton label={shared() === "yes" ? "Link copied" : shared() === "no" ? "Couldn’t copy" : "Share"} side="bottom" onClick={() => void share()}>
-            <Icon class="size-4.5" name={shared() === "yes" ? "check" : "export"} />
+            <Icon class="size-4" name={shared() === "yes" ? "check" : "export"} />
           </IconButton>
         </div>
       </header>
@@ -123,8 +123,8 @@ function Finder(props: { onClose: () => void }) {
     }
     const pick = ranges.length ? ((index % ranges.length) + ranges.length) % ranges.length : 0
     ranges.forEach((range, i) => (i === pick ? current : all).add(range))
-    CSS.highlights.set("tds-find", all)
-    CSS.highlights.set("tds-find-on", current)
+    CSS.highlights.set("t3-thread-find", all)
+    CSS.highlights.set("t3-thread-find-active", current)
     setCount(ranges.length)
     setAt(pick)
     unfold(ranges[pick]?.startContainer)
@@ -133,8 +133,8 @@ function Finder(props: { onClose: () => void }) {
   createEffect(query, (q) => untrack(() => paint(q, 0)))
   const step = (by: number) => paint(query(), at() + by)
   onCleanup(() => {
-    CSS.highlights.delete("tds-find")
-    CSS.highlights.delete("tds-find-on")
+    CSS.highlights.delete("t3-thread-find")
+    CSS.highlights.delete("t3-thread-find-active")
   })
   queueMicrotask(() => input?.focus())
   return (

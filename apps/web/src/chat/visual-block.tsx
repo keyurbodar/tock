@@ -15,7 +15,7 @@ whenIdle(() => void loadVisual())
 export function VisualBlock(props: { title: string; html: string; live: boolean; store?: string; onSend: (text: string) => void }) {
   void loadVisual()
   return (
-    <Show when={Card()} fallback={<div class="tds-visual-wait" aria-busy="true" />}>
+    <Show when={Card()} fallback={<div class="flex flex-col gap-3 text-sm text-muted-foreground" aria-busy="true" />}>
       {(component) => <Dynamic component={component()} title={props.title} html={props.html} live={props.live} store={props.store} onSend={props.onSend} />}
     </Show>
   )

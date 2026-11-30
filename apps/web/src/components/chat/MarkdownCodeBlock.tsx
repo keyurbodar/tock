@@ -9,6 +9,14 @@ import { highlightCode } from "~/chat/code"
  * Tock keeps its own highlighter (sugar-high, ~/chat/code) in t3code's chat-markdown-shiki slot, and its Phosphor icons;
  * Pierre file icons stay out, so the title is the fence's title or language as text.
  */
+/**
+ * Tock's highlighter (sugar-high) paints with these custom properties. Their colours are t3code's dark code theme,
+ * pierre-dark (t3code:apps/web/src/lib/diffRendering.ts DIFF_THEME_NAMES; @pierre/theme themes/pierre-dark.json tokenColors):
+ * entity.name.type, editor.foreground, punctuation, support.type.property-name, entity.name.function, string, keyword, comment.
+ */
+export const SUGAR_HIGH =
+  "[--sh-class:#d568ea] [--sh-identifier:#fafafa] [--sh-sign:#636363] [--sh-property:#636363] [--sh-entity:#9d6afb] [--sh-jsxliterals:#fafafa] [--sh-string:#5ecc71] [--sh-keyword:#ff678d] [--sh-comment:#737373]"
+
 export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: string | null; wrapped?: boolean; actions?: JSX.Element; children: JSX.Element }) {
   return (
     <div
@@ -58,7 +66,7 @@ export function MarkdownCodeBlock(props: { code: string; language: string; fence
         </span>
       }
     >
-      <div class="chat-markdown-shiki [--sh-class:var(--color-code-type)] [--sh-comment:var(--color-code-comment)] [--sh-entity:var(--color-code-entity)] [--sh-identifier:var(--color-foreground)] [--sh-jsxliterals:var(--color-code-jsx)] [--sh-keyword:var(--color-code-keyword)] [--sh-property:var(--color-code-property)] [--sh-sign:var(--color-code-sign)] [--sh-string:var(--color-code-string)]">
+      <div class={"chat-markdown-shiki " + SUGAR_HIGH}>
         <pre class="shiki">
           <code innerHTML={highlightCode(props.code, props.language, !props.isStreaming)} />
         </pre>

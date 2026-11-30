@@ -29,8 +29,8 @@ export function MermaidBlock(props: { code: string; open: boolean }) {
   }
   return (
     <Show when={!props.open && !failed()} fallback={<CodeBlock code={props.code} lang="mermaid" open={props.open} />}>
-      <figure class="tds-diagram" data-react="code" data-react-label="diagram" data-drawn={height() ? "" : undefined}>
-        <iframe ref={(el) => (frame = el)} title="Diagram" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc={doc()} style={{ height: (height() || 0) + "px" }} />
+      <figure class="chat-markdown-mermaid my-[0.65rem] overflow-x-auto border border-transparent" data-language="mermaid" data-react="code" data-react-label="diagram" data-drawn={height() ? "" : undefined}>
+        <iframe class="block w-full border-0" ref={(el) => (frame = el)} title="Diagram" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc={doc()} style={{ height: (height() || 0) + "px" }} />
       </figure>
     </Show>
   )

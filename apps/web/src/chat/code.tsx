@@ -1,10 +1,9 @@
-import { createMemo, createSignal, onCleanup } from "solid-js"
+import { createMemo } from "solid-js"
 import { behavior } from "~/lib/behavior"
 import { highlight, type TokenType } from "sugar-high"
 import { lang } from "sugar-high/lang"
-import { Icon } from "~/components/ui/icon"
-import { IconButton } from "~/components/ui/button"
-import { CodeFrame } from "~/components/chat/code"
+import { cn } from "~/lib/utils"
+import { MarkdownCodeBlock } from "~/components/chat/MarkdownCodeBlock"
 
 /** The fence's first word, as T3Code's languageOfInfoString: `ts title=a.ts` is ts. */
 export const fenceLanguage = (info: string | null | undefined) => (info ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? ""
@@ -74,63 +73,18 @@ export function codeRanges(code: string, info?: string | null): { from: number; 
 }
 
 /**
- * One code block for every surface, after t3code's MarkdownCodeBlock, on @tock/ui CodeFrame: the language (or file) and
- * the wrap and copy actions in its head. While open (its fence has not closed yet) only whole lines are highlighted, so a
- * token landing mid-line re-renders nothing above it.
+ * Code outside a reply (lightbox sources, notebook cells, a mermaid fence that could not draw): t3code's MarkdownCodeBlock,
+ * inside the chat-markdown scope its index.css rules hang on. A fence naming a file shows that path as its title.
  */
-export function CodeBlock(props: { code: string; lang?: string | null; open?: boolean }) {
-  const [copied, setCopied] = createSignal(false)
-  const [wrapped, setWrapped] = createSignal(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => clearTimeout(timer))
+export function CodeBlock(props: { code: string; lang?: string | null; open?: boolean; class?: string }) {
   const fence = createMemo(() => parseFence(props.lang))
-  const settled = createMemo(() => {
-    if (!props.open) return dedent(props.code)
-    const cut = props.code.lastIndexOf("\n")
-    return cut < 0 ? "" : props.code.slice(0, cut + 1)
-  })
-  const html = createMemo(() => highlightCode(settled(), props.lang, !props.open))
-  const tail = () => props.code.slice(settled().length)
-  const copy = async () => {
-    await navigator.clipboard.writeText(props.code.replace(/\n$/, ""))
-    setCopied(true)
-    clearTimeout(timer)
-    timer = setTimeout(() => setCopied(false), behavior.ackMs)
+  const title = () => {
+    const file = fence().file
+    return file ? (file.dir ? file.dir + "/" : "") + file.name : null
   }
-  const file = () => fence().file
   return (
-    <div class="contents" data-react="code">
-      <CodeFrame
-        language={fence().language}
-        streaming={props.open}
-        wrap={wrapped()}
-        titleHint={file() ? (file()!.dir ? file()!.dir + "/" : "") + file()!.name : undefined}
-        title={
-          file() ? (
-            <>
-              <Icon class="size-4" name="file-code" />
-              <span class="text-foreground">{file()!.name}</span>
-              {file()!.dir ? <span class="truncate">{file()!.dir}</span> : null}
-              {file()!.lines ? <span class="tabular-nums">{file()!.lines}</span> : null}
-            </>
-          ) : (
-            fence().language
-          )
-        }
-        actions={
-          <>
-            <IconButton size="icon-xs" label={wrapped() ? "Disable line wrap" : "Wrap lines"} aria-pressed={wrapped() ? "true" : "false"} onClick={() => setWrapped((on) => !on)}>
-              <Icon class="size-4" name="arrow-u-down-left" />
-            </IconButton>
-            <IconButton size="icon-xs" label={copied() ? "Copied" : "Copy code"} onClick={() => void copy()}>
-              <Icon class="size-4" name={copied() ? "check" : "copy"} />
-            </IconButton>
-          </>
-        }
-      >
-        <span innerHTML={html()} />
-        {tail()}
-      </CodeFrame>
+    <div class={cn("chat-markdown w-full min-w-0", props.class)}>
+      <MarkdownCodeBlock code={props.open ? props.code : dedent(props.code)} language={fence().language} fenceTitle={title()} isStreaming={props.open ?? false} />
     </div>
   )
 }

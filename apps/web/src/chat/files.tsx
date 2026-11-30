@@ -1,3 +1,4 @@
+import { cn } from "~/lib/utils"
 import { createSignal, For, Show, untrack } from "solid-js"
 import { Pressable } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
@@ -74,19 +75,24 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 /** A picture that won't decode: a quiet placeholder instead of the browser's broken-image glyph and its alt text. */
 export function MediaBroken() {
   return (
-    <span class="tds-media-broken">
+    <span class="flex size-full min-h-[72px] flex-col items-center justify-center gap-1 px-2 py-3 text-center text-2xs text-muted-foreground/70">
       <Icon class="size-4" name="image" />
       <span>Can’t show this image</span>
     </span>
   )
 }
 
-function MediaTile(props: { file: SentFile; more: number; onOpen: (el: HTMLElement) => void }) {
+function MediaTile(props: { file: SentFile; more: number; single: boolean; count: number; index: number; onOpen: (el: HTMLElement) => void }) {
   const [duration, setDuration] = createSignal<number | null>(null)
   const [broken, setBroken] = createSignal(false)
   const video = () => kindOf(props.file.name) === "video"
   return (
-    <Pressable class="tds-media-tile" data-kind={video() ? "video" : "image"} data-broken={broken() ? "" : undefined} data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={broken() ? `${props.file.name} can’t be shown` : `Open ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
+    <Pressable
+      class={cn(
+        "relative block h-full w-full cursor-zoom-in [&_img]:block [&_img]:transform-gpu [&_video]:block",
+        props.single ? "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-black/9 dark:after:ring-white/12 overflow-hidden rounded-2xl bg-background/70 [&_img]:h-48 [&_img]:w-auto [&_img]:max-w-full [&_img]:min-w-24 [&_img]:object-contain [&_video]:h-48 [&_video]:w-auto [&_video]:max-w-full" : cn("overflow-hidden bg-background [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover", props.count === 3 && props.index === 0 && "row-span-2"),
+      )}
+      data-kind={video() ? "video" : "image"} data-broken={broken() ? "" : undefined} data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={broken() ? `${props.file.name} can’t be shown` : `Open ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
       <Show
         when={video()}
         fallback={
@@ -96,13 +102,13 @@ function MediaTile(props: { file: SentFile; more: number; onOpen: (el: HTMLEleme
         }
       >
         <video src={`${fileUrl(props.file.id)}#t=0.1`} preload="metadata" muted playsinline onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)} />
-        <span class="tds-media-play" aria-hidden="true">
-          <Icon class="size-4" name="play:fill" />
+        <span class="pointer-events-none absolute inset-0 grid place-items-center bg-gradient-to-t from-black/70 via-black/10 to-black/10 text-white" aria-hidden="true">
+          <Icon class="relative z-10 size-4 drop-shadow-md" name="play:fill" />
         </span>
-        <Show when={duration()}>{(seconds) => <span class="tds-media-badge tabular-nums">{clock(seconds())}</span>}</Show>
+        <Show when={duration()}>{(seconds) => <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground tabular-nums">{clock(seconds())}</span>}</Show>
       </Show>
       <Show when={props.more > 0}>
-        <span class="tds-media-more tabular-nums">+{props.more}</span>
+        <span class="absolute inset-0 grid place-items-center bg-background/70 text-sm font-medium text-foreground tabular-nums">+{props.more}</span>
       </Show>
     </Pressable>
   )
@@ -120,26 +126,25 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
       href={fileUrl(props.file.id)}
       target="_blank"
       rel="noreferrer"
-      class="tds-doc shadow-xs/5"
+      class="group/file flex w-64 max-w-full items-center gap-3 rounded-2xl bg-message py-2 ps-2 pe-1 text-message-foreground"
       data-file={props.file.id}
       data-react={`file:${props.file.id}`}
       data-react-label={props.file.name}
       data-state={meta()?.state ?? "loading"}
-      style={{ "--tds-chip-accent": `var(--tds-chip-${chip().kind})` }}
       onClick={(event) => {
         if (!opensInViewer(props.file.name) || event.metaKey || event.ctrlKey) return
         event.preventDefault()
         props.onOpen(event.currentTarget)
       }}
     >
-      <span class="tds-doc-glyph" data-thumb={thumb() ? "" : undefined}>
+      <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60 overflow-hidden data-thumb:bg-white [&_img]:size-full [&_img]:object-cover [&_img]:object-top" data-thumb={thumb() ? "" : undefined}>
         <Show when={thumb()} fallback={<Icon class="size-4" name={chip().icon} />}>
           {(src) => <img src={src()} alt="" draggable={false} />}
         </Show>
       </span>
-      <span class="tds-doc-text">
-        <b>{props.file.name}</b>
-        <span class="tds-doc-meta tabular-nums">
+      <span class="min-w-0 flex-1">
+        <b class="block truncate text-sm font-medium group-hover/file:underline">{props.file.name}</b>
+        <span class="block text-xs text-muted-foreground tabular-nums">
           {line()}
         </span>
       </span>
@@ -155,16 +160,23 @@ export function Attachments(props: { files: readonly SentFile[]; side: "me" | "a
   const shown = () => (layout() === "grid" ? media().slice(0, 4) : media())
   const open = (list: readonly SentFile[], index: number, el: HTMLElement) => openLightbox(list.map((file): LightboxItem => ({ id: file.id, name: file.name })), index, el)
   return (
-    <div class="tds-files" data-side={props.side}>
+    <div class="flex max-w-full flex-col gap-1 data-queued:opacity-55 data-[side=agent]:mt-1.5 data-[side=agent]:items-start data-[side=agent]:self-start data-[side=me]:mt-3.5 data-[side=me]:items-end data-[side=me]:self-end" data-side={props.side}>
       <Show when={media().length > 0}>
-        <div class="tds-media" data-layout={layout()} data-count={shown().length}>
+        <div
+          class={cn(
+            "grid",
+            layout() === "single" ? "max-w-full" : cn("relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-black/9 dark:after:ring-white/12 w-80 max-w-full gap-px overflow-hidden rounded-2xl bg-black/9 dark:bg-white/12", shown().length === 2 ? "auto-rows-[12rem] grid-cols-2" : shown().length === 3 ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]" : "auto-rows-[6rem] grid-cols-2"),
+          )}
+          data-layout={layout()}
+          data-count={shown().length}
+        >
           <For each={shown()} keyed={(file) => file.id}>
-            {(file, index) => <MediaTile file={file()} more={layout() === "grid" && index() === 3 && media().length > 4 ? media().length - 3 : 0} onOpen={(el) => open(media(), index(), el)} />}
+            {(file, index) => <MediaTile file={file()} single={layout() === "single"} count={shown().length} index={index()} more={layout() === "grid" && index() === 3 && media().length > 4 ? media().length - 3 : 0} onOpen={(el) => open(media(), index(), el)} />}
           </For>
         </div>
       </Show>
       <Show when={docs().length > 0}>
-        <div class="tds-docs" data-side={props.side}>
+        <div class="flex flex-wrap gap-2 data-[side=agent]:flex-col data-[side=me]:justify-end" data-side={props.side}>
           <For each={docs()} keyed={(file) => file.id}>
             {(file) => {
               const text = () => docs().filter((entry) => opensInViewer(entry.name))

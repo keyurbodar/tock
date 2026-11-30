@@ -8,7 +8,6 @@ import { Icon } from "~/components/ui/icon"
 const V = { hoverMs: 150, ease: "cubic-bezier(.77,0,.175,1)", bleed: 10, dimDelayMs: 75, tweenMs: 240, drawMs: 760, fadeMs: 200, flashMs: 1500, gap: 12, streamMs: 150, settleMs: 2000, maxHeight: 4000, minHeight: 48 } as const
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
-import "~/components/chat/visual.css"
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { IconButton } from "~/components/ui/button"
 
@@ -146,7 +145,7 @@ function Readout(props: { tip: Tip }) {
     },
   )
   return (
-    <div ref={el} class="tds-visual-tip" style={{ transform: "translate(" + at().x + "px, " + at().y + "px)" }}>
+    <div ref={el} class="pointer-events-none fixed top-0 left-0 z-50 min-w-24 max-w-65 rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md/5 not-dark:bg-clip-padding [&_b]:mb-0.5 [&_b]:block [&_b]:font-medium [&_b]:text-foreground [&_div]:flex [&_div]:items-center [&_div]:gap-1.5 [&_div]:text-muted-foreground [&_i]:size-2 [&_i]:flex-none [&_i]:rounded-xs [&_span]:flex-1 [&_em]:text-foreground [&_em]:not-italic [&_em]:tabular-nums" style={{ transform: "translate(" + at().x + "px, " + at().y + "px)" }}>
       <b>{props.tip.title}</b>
       <For each={props.tip.rows}>
         {(row) => (
@@ -255,7 +254,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
         <iframe
           ref={(el) => (frame = el)}
           onLoad={() => ((loaded = true), props.live && pushStream())}
-          class="tds-visual-frame"
+          class="-ml-2.5 block w-[calc(100%+20px)] border-0 bg-transparent [color-scheme:dark] opacity-0 transition-[opacity,height] duration-200 ease-out data-drawn:opacity-100"
           title={props.title || "Visual"}
           // t3code's policy: an opaque origin (no cookies, no access to the app) that may load libraries, fetch and download.
           sandbox="allow-scripts allow-forms allow-popups allow-downloads"
@@ -275,12 +274,12 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
   let box!: HTMLElement
   const [full, setFull] = createSignal(false)
   return (
-    <section ref={box} class="tds-visual" data-react="visual" data-react-label="visual">
+    <section ref={box} class="relative w-full max-w-190 min-w-0" data-react="visual" data-react-label="visual">
       <Show
         when={props.html}
         fallback={
-          <div class="tds-visual-wait">
-            <span>{props.title}</span>
+          <div class="flex flex-col gap-3 text-sm text-muted-foreground" aria-busy="true">
+            <span class="flex min-h-7 items-center">{props.title}</span>
             <div class="live-tool-shine">Loading</div>
           </div>
         }

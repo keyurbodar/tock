@@ -131,7 +131,7 @@ function Viewer(props: { opening: Opening }) {
   const choose = (next: View) => {
     setView(next)
     const doc = current()
-    if (doc?.classList.contains("tds-lightbox-previewable")) doc.dataset.view = next
+    if (doc?.dataset.previewable !== undefined) doc.dataset.view = next
   }
 
   /**
@@ -199,7 +199,9 @@ function Viewer(props: { opening: Opening }) {
       return img
     }
     const doc = document.createElement("div")
-    doc.className = "tds-lightbox-doc tds-lightbox-previewable"
+    // t3code:components/ui/dialog-styles.ts DIALOG_POPUP_CLASS (rounded-2xl border) around files/AttachmentFilePreview.tsx's body (flex min-h-0 flex-1 flex-col overflow-hidden bg-background); the sizes are the lightbox's own.
+    doc.className = "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-background text-popover-foreground w-[min(760px,calc(100vw-152px))] h-[min(700px,calc(100dvh-192px))] data-[kind=html]:w-[min(1080px,calc(100vw-152px))] data-[kind=pdf]:w-[min(1080px,calc(100vw-152px))] data-[kind=font]:w-[min(1080px,calc(100vw-152px))] data-[kind=archive]:w-[min(1080px,calc(100vw-152px))] data-[kind=mermaid]:w-[min(1080px,calc(100vw-152px))] data-[mode=table]:w-[min(1080px,calc(100vw-152px))] data-[kind=audio]:h-auto in-data-narrow:w-[calc(100vw-32px)]"
+    doc.dataset.previewable = ""
     doc.dataset.kind = named
     doc.dataset.view = untrack(view)
     void load(item, fresh).then(
