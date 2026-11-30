@@ -1,5 +1,6 @@
 import type { ComponentProps } from "solid-js"
 import * as D from "@ui-sdk/solid/dialog"
+import { cn } from "./lib/utils"
 
 /**
  * Dialogs, t3code's (t3code:apps/web/src/components/ui/dialog.tsx, dialog-styles.ts @f0a25747): the dialog-backdrop
@@ -21,7 +22,7 @@ export function DialogContent(props: Omit<ComponentProps<typeof D.DialogContent>
   return (
     <D.DialogContent
       {...props}
-      class={"fixed top-[max(1rem,10vh)] left-1/2 z-(--z-dialog) max-h-[80vh] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden text-foreground " + dialogPopup + (props.class ? " " + props.class : "")}
+      class={cn("fixed top-[max(1rem,10vh)] left-1/2 z-(--z-dialog) max-h-[80vh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 overflow-hidden text-foreground", dialogPopup, props.class)}
     />
   )
 }

@@ -4,7 +4,7 @@ import { createEffect, createSignal, For, Show, untrack } from "solid-js"
 import { dismissLayers } from "./layers"
 import { useNavigate } from "@solidjs/router"
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@tock/ui/dialog"
-import { Command, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, Keys } from "@tock/ui/command"
+import { Command, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut } from "@tock/ui/command"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { TockIcon } from "@tock/ui/tock-icon"
 import { Orb } from "@tock/ui/orb"
@@ -59,7 +59,7 @@ export function Palette() {
   return (
     <Dialog open={open()} onOpenChange={setOpen}>
       <DialogBackdrop />
-      <DialogContent keepMounted initialFocus="input" class="max-h-105">
+      <DialogContent keepMounted initialFocus="input" class="max-h-105 max-w-xl">
         <DialogTitle class="sr-only">Search or run a command</DialogTitle>
         <Command onAction={(value) => run(String(value))}>
           <CommandInput icon={<Icon name="magnifying-glass" size="menu" />} aria-label="Search or run a command" placeholder="Search or run a command" />
@@ -70,11 +70,11 @@ export function Palette() {
               <For each={actions} keyed={false}>
                 {(action) => (
                   <CommandItem value={action().value} disabled={action().disabled}>
-                    <span class="flex size-icon-base flex-none items-center justify-center text-muted-foreground-1">
+                    <CommandItemIcon class="text-muted-foreground">
                       <Icon name={action().icon} size="menu" />
-                    </span>
-                    <span class="min-w-0 flex-1 truncate" dir="auto">{action().label}</span>
-                    <Keys keys={action().keys} />
+                    </CommandItemIcon>
+                    <CommandItemTitle dir="auto">{action().label}</CommandItemTitle>
+                    <CommandShortcut keys={action().keys} />
                   </CommandItem>
                 )}
               </For>
@@ -85,22 +85,22 @@ export function Palette() {
                 <For each={sessions()} keyed={(session) => session.id}>
                   {(session) => (
                     <CommandItem value={"chat:" + session().id} keywords={[plainText(session().preview)]}>
-                      <span class={"flex size-icon-base flex-none items-center justify-center " + glyphOf(session()).hue}>
+                      <CommandItemIcon class={glyphOf(session()).hue}>
                         <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={16} />
-                      </span>
-                      <span class="min-w-0 flex-1 truncate" dir={dirOf(titleOf(session()))}>{titleOf(session())}</span>
-                      <span class="flex-none text-xs text-muted-foreground-2 tabular-nums">
+                      </CommandItemIcon>
+                      <CommandItemTitle dir={dirOf(titleOf(session()))}>{titleOf(session())}</CommandItemTitle>
+                      <CommandItemTime>
                         <Show when={session().busy} fallback={shortTime(session().updatedAt, minute())}>
                           <Orb status="working" />
                         </Show>
-                      </span>
+                      </CommandItemTime>
                     </CommandItem>
                   )}
                 </For>
               </CommandGroup>
             </Show>
           </CommandList>
-          <CommandFoot hints={[[["↑", "↓"], "Move"], [["↵"], "Open"], [["esc"], "Close"]]} />
+          <CommandFoot hints={[[["↑", "↓"], "Navigate"], [["Enter"], "Open"], [["Esc"], "Close"]]} />
         </Command>
       </DialogContent>
     </Dialog>
