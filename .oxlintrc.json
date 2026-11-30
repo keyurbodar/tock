@@ -1,7 +1,89 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": [
+    "./packages/lint/index.ts"
+  ],
   "rules": {
     "no-unassigned-vars": "off",
     "no-unused-expressions": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "apps/web/src/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "tock/no-raw-primitive": "error",
+        "tock/no-ui-sdk": "error",
+        "tock/no-animate": "error",
+        "tock/no-values": "error",
+        "tock/no-css-import": "error"
+      }
+    },
+    {
+      "files": [
+        "packages/motion/**/*.{ts,tsx}",
+        "packages/ui/**/*.{ts,tsx}",
+        "packages/tokens/**/*.ts"
+      ],
+      "rules": {}
+    },
+    {
+      "files": [
+        "apps/web/src/chat/ask.tsx",
+        "apps/web/src/chat/attachments.ts",
+        "apps/web/src/chat/cards.tsx",
+        "apps/web/src/chat/code-highlight.ts",
+        "apps/web/src/chat/code.tsx",
+        "apps/web/src/chat/composer.tsx",
+        "apps/web/src/chat/diagram.tsx",
+        "apps/web/src/chat/done-item.tsx",
+        "apps/web/src/chat/empty.tsx",
+        "apps/web/src/chat/files.tsx",
+        "apps/web/src/chat/fold.tsx",
+        "apps/web/src/chat/followups.tsx",
+        "apps/web/src/chat/header.tsx",
+        "apps/web/src/chat/items.ts",
+        "apps/web/src/chat/lightbox.tsx",
+        "apps/web/src/chat/link.tsx",
+        "apps/web/src/chat/markdown.tsx",
+        "apps/web/src/chat/message.tsx",
+        "apps/web/src/chat/preview-read.ts",
+        "apps/web/src/chat/previews.tsx",
+        "apps/web/src/chat/quote.ts",
+        "apps/web/src/chat/reply.tsx",
+        "apps/web/src/chat/stream.ts",
+        "apps/web/src/chat/thread.tsx",
+        "apps/web/src/chat/trail.tsx",
+        "apps/web/src/chat/transcript.tsx",
+        "apps/web/src/lib/ack.ts",
+        "apps/web/src/main.tsx",
+        "apps/web/src/shell/boundary.tsx",
+        "apps/web/src/shell/centre.tsx",
+        "apps/web/src/shell/channel-filter.tsx",
+        "apps/web/src/shell/finished.ts",
+        "apps/web/src/shell/gate.tsx",
+        "apps/web/src/shell/move-dialog.tsx",
+        "apps/web/src/shell/narrow.ts",
+        "apps/web/src/shell/palette.tsx",
+        "apps/web/src/shell/peek.tsx",
+        "apps/web/src/shell/pins.tsx",
+        "apps/web/src/shell/session-stack.tsx",
+        "apps/web/src/shell/shortcuts.tsx",
+        "apps/web/src/shell/sidebar.tsx",
+        "apps/web/src/shell/thread-menu.tsx",
+        "apps/web/src/shell/toasts.tsx",
+        "apps/web/src/state/app.ts",
+        "apps/web/src/visual/runtime.ts",
+        "apps/web/src/visual/visual.tsx"
+      ],
+      "rules": {
+        "tock/no-raw-primitive": "off",
+        "tock/no-ui-sdk": "off",
+        "tock/no-animate": "off",
+        "tock/no-values": "off",
+        "tock/no-css-import": "off"
+      }
+    }
+  ]
 }

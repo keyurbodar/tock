@@ -1,0 +1,7 @@
+{
+  "name": "@tock/lint",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./index.ts" },
+  "dependencies": { "@oxlint/plugins": "1.95.0" }
+}
