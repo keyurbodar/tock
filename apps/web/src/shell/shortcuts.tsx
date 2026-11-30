@@ -10,7 +10,7 @@ import { layerOpen } from "../lib/layers"
 import { undoNewestRow } from "./thread-menu"
 import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
 
-const overlayOpen = () => layerOpen("[role=dialog], [role=menu], [role=listbox], .tds-centre[data-open], .tds-stack[data-open]")
+const overlayOpen = () => layerOpen("[role=dialog], [role=menu], [role=listbox], [data-centre][data-open]")
 
 const [open, setOpen] = createSignal(false)
 export const setShortcutsOpen = setOpen
@@ -83,7 +83,7 @@ export function Shortcuts() {
         </div>
         <For each={sheet} keyed={false}>
           {(entry) => (
-            <div class={"flex h-control-sm items-center justify-between text-sm " + (status(entry().ids) === "active" ? "text-foreground" : "text-muted-foreground-2")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
+            <div class={"flex h-7 items-center justify-between text-sm " + (status(entry().ids) === "active" ? "text-foreground" : "text-muted-foreground")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
               <span>{entry().label}</span>
               <Keys keys={keysFor(entry().ids)} />
             </div>

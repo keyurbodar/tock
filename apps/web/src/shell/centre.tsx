@@ -18,15 +18,15 @@ export { open as centreOpen, setOpen as setCentreOpen }
 
 function Card(props: { note: Note; tone: Tone; index: number; onOpen: () => void }) {
   return (
-    <Pressable class="tds-note" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
-      <span class="tds-note-tint" data-tone={props.tone}>
+    <Pressable class="relative z-[2] flex w-full items-start gap-2.5 rounded-xl bg-card p-3 text-left transition-[background-color,opacity] delay-[calc(var(--i)*30ms)] hover:bg-accent starting:-translate-y-1.5 starting:opacity-0 data-read:opacity-55" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
+      <span class="grid size-7 flex-none place-items-center rounded-full data-[tone=done]:bg-success/15 data-[tone=done]:text-success data-[tone=failed]:bg-destructive/15 data-[tone=failed]:text-destructive data-[tone=needs]:bg-warning/15 data-[tone=needs]:text-warning" data-tone={props.tone}>
         <Orb status={props.tone} />
       </span>
-      <span class="tds-note-text">
+      <span class="flex min-w-0 flex-1 flex-col gap-0.5 [&>b]:truncate [&>b]:font-medium [&>b]:text-foreground [&>b]:text-sm [&>span]:text-muted-foreground [&>span]:text-sm">
         <b dir="auto">{props.note.title}</b>
         <span dir="auto">{props.note.body}</span>
       </span>
-      <i class="num"><TextMorph value={shortTime(props.note.at, minute())} mode="calm" /></i>
+      <i class="whitespace-nowrap text-muted-foreground text-xs not-italic tabular-nums"><TextMorph value={shortTime(props.note.at, minute())} mode="calm" /></i>
     </Pressable>
   )
 }
@@ -37,18 +37,18 @@ function Stack(props: { group: Group; start: number; onOpen: (note: Note) => voi
   const more = () => props.group.notes.length > 1
   const pick = (note: Note) => (more() && !expanded() ? setExpanded(true) : props.onOpen(note))
   return (
-    <div class="tds-note-group" data-chat={props.group.notes[0]?.chat} data-stacked={more() ? "" : undefined} data-open={expanded() ? "" : undefined}>
+    <div class="group/stack relative cursor-pointer data-stacked:pb-3" data-chat={props.group.notes[0]?.chat} data-stacked={more() ? "" : undefined} data-open={expanded() ? "" : undefined}>
       <Card note={props.group.notes[0]!} tone={props.group.tone} index={props.start} onOpen={() => pick(props.group.notes[0]!)} />
       <Show when={more()}>
-        <div class="tds-note-more">
+        <div class="grid grid-rows-[0fr] transition-[grid-template-rows] duration-200 ease-drawer group-data-open/stack:grid-rows-[1fr] [&>div]:min-h-0 [&>div]:overflow-hidden [&_[data-read],&_button]:mt-1.5">
           <div>
             <For each={props.group.notes.slice(1)} keyed={(note) => note.id}>
               {(note, index) => <Card note={note()} tone={note().tone} index={props.start + index() + 1} onOpen={() => props.onOpen(note())} />}
             </For>
           </div>
         </div>
-        <span class="tds-note-under" />
-        <span class="tds-note-under" data-back="" />
+        <span class="absolute inset-x-2 bottom-1.5 z-[1] h-5 rounded-lg bg-muted transition-[opacity,translate] duration-200 ease-drawer group-data-open/stack:-translate-y-3 group-data-open/stack:opacity-0" />
+        <span class="absolute inset-x-4 bottom-0 z-0 h-5 rounded-lg bg-muted/60 transition-[opacity,translate] duration-200 ease-drawer group-data-open/stack:-translate-y-3 group-data-open/stack:opacity-0" />
       </Show>
     </div>
   )
@@ -104,8 +104,8 @@ export function Centre() {
   const sections = () => groups()
   const offset = (list: readonly Group[], at: number) => list.slice(0, at).reduce((sum, group) => sum + group.notes.length, 0)
   return (
-    <aside ref={bind} class="tds-centre tds-over" data-open={open() ? "" : undefined} aria-label="Notifications" aria-hidden={open() ? undefined : "true"} inert={!open()}>
-      <div class="tds-centre-head">
+    <aside ref={bind} data-centre="" class="invisible absolute inset-y-0 left-0 z-50 flex w-95 touch-pan-y flex-col gap-2.5 rounded-r-3xl border-r bg-popover px-3.5 py-4.5 shadow-lg translate-x-[calc((var(--p,0)-1)*(100%+--spacing(6)))] data-moving:visible data-open:visible" data-open={open() ? "" : undefined} aria-label="Notifications" aria-hidden={open() ? undefined : "true"} inert={!open()}>
+      <div class="flex items-center justify-between ps-2 pe-1 pb-1 [&>b]:font-semibold [&>b]:text-foreground [&>b]:text-lg">
         <b>Notifications</b>
         <Show when={canOfferPush()}>
           <Button
@@ -134,15 +134,15 @@ export function Centre() {
           <TextMorph value={cleared() ? "All Read" : "Mark All Read"} mode="calm" />
         </Button>
       </div>
-      <div class="tds-centre-body tds-scroll" data-edge-fade="y">
+      <div class="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain [scrollbar-width:none]" data-edge-fade="y">
         <Show when={notes.list.length > 0} fallback={<Empty art="quiet" small />}>
           <Show when={sections().needs.length === 0 && unreadNotes() === 0}>
-            <div class="tds-centre-caught">
+            <div>
               <Empty art="inbox" small />
             </div>
           </Show>
           <Show when={sections().needs.length > 0}>
-            <div class="tds-centre-sec">Needs you</div>
+            <div class="px-2 pt-1.5 text-muted-foreground text-xs">Needs you</div>
             <For each={sections().needs} keyed={(group) => group.key}>
               {(group, index) => <Stack group={group()} start={offset(sections().needs, index())} onOpen={go} />}
             </For>
@@ -150,7 +150,7 @@ export function Centre() {
           <For each={sections().days} keyed={(day) => day.label}>
             {(day) => (
               <>
-                <div class="tds-centre-sec">{day().label}</div>
+                <div class="px-2 pt-1.5 text-muted-foreground text-xs">{day().label}</div>
                 <For each={day().groups} keyed={(group) => group.key}>
                   {(group, index) => <Stack group={group()} start={offset(day().groups, index())} onOpen={go} />}
                 </For>

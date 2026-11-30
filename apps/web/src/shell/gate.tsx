@@ -18,19 +18,19 @@ export function Gate() {
   }
   return (
     <div class="fixed inset-0 z-(--z-dialog) grid place-items-center material-backdrop">
-      <form class="tds-dialog tds-over" novalidate onSubmit={unlock} data-shake={state() === "wrong" ? "" : undefined}>
-        <img src="/brand/toast-mascot-128.svg" alt="" class="size-mascot-dialog mb-2 rounded-small" />
-        <b class="text-dialog text-tx">Unlock Tock</b>
+      <form class="dialog-glass flex w-[min(21.25rem,calc(100vw-2rem))] flex-col items-center gap-1.5 rounded-2xl border px-5 pt-5.5 pb-4.5 text-center text-muted-foreground text-sm" novalidate onSubmit={unlock} data-shake={state() === "wrong" ? "" : undefined}>
+        <img src="/brand/toast-mascot-128.svg" alt="" class="mb-2 size-10 rounded-lg" />
+        <b class="font-semibold text-foreground text-lg leading-snug">Unlock Tock</b>
         <span>Enter your access key to open your chats.</span>
-        <label for="gate-key" class="tds-field-label mt-3.5">
+        <label for="gate-key" class="mt-3.5 self-start font-medium text-foreground text-sm">
           Access key
         </label>
-        <div class="tds-key-field">
-          <Icon name="key" size="menu" class="text-muted-foreground-1" />
+        <div class="relative flex w-full items-center gap-2 rounded-lg border border-input bg-background px-3 text-base text-foreground shadow-xs/5 ring-ring/24 transition-shadow has-focus-visible:border-ring has-focus-visible:ring-[3px] has-aria-invalid:border-destructive/36 sm:text-sm dark:bg-input/32 [&_input]:h-8.5 [&_input]:min-w-0 [&_input]:flex-1 [&_input]:bg-transparent [&_input]:outline-none [&_input]:placeholder:text-placeholder sm:[&_input]:h-7.5">
+          <Icon name="key" size="menu" class="text-muted-foreground" />
           <Input bare id="gate-key" type="password" name="key" autocomplete="current-password" placeholder="Paste your key" aria-invalid={state() === "wrong" || state() === "empty" ? "true" : undefined} aria-describedby={state() === "wrong" || state() === "empty" ? "gate-error" : undefined} value={key()} onValueChange={(next) => (setKey(next), setState("idle"))} autofocus />
         </div>
         <Show when={state() === "wrong" || state() === "empty"}>
-          <span id="gate-error" role="alert" class="text-caption text-failed">{state() === "empty" ? "Enter your access key." : "That key didn’t work. Check it and try again."}</span>
+          <span id="gate-error" role="alert" class="text-destructive-foreground text-xs">{state() === "empty" ? "Enter your access key." : "That key didn’t work. Check it and try again."}</span>
         </Show>
         <Button type="submit" variant="default" size="default" class="mt-2 w-full" aria-disabled={state() === "checking" ? "true" : undefined}>
           {state() === "checking" ? "Checking…" : "Unlock"}
