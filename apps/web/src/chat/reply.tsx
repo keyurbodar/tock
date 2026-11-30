@@ -1,9 +1,9 @@
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
+import { Portal } from "@solidjs/web"
 import { layerOpen } from "../lib/layers"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon } from "@ui-sdk/solid/menu"
 import { Icon, type IconName } from "@tock/ui/icon"
 import { ack, dock, enter, flash, scrollBehavior } from "@tock/ui/motion"
-import { TextMorph } from "@tock/ui/text-morph"
 import { DoneItem } from "./done-item"
 import { announce } from "../shell/announce"
 import { tokens } from "@tock/tokens"
@@ -111,15 +111,28 @@ export function QuotePreview(props: { sessionId: string }) {
   return (
     <Show when={shown()}>
       {(quote) => (
-        <div ref={el} class="tds-quote-preview" data-kind={quote().kind ?? "text"} role="group" aria-label={`Replying to ${authorOf(quote().ref)}`}>
-          <Icon name={quote().partial ? "quotes" : "arrow-bend-up-left"} size="composer" class="tds-quote-lead" />
-          <span class="tds-quote-card">
-            <Show when={quote().kind === "media" && thumbOf(quote().ref)}>{(src) => <img class="tds-quote-thumb" src={src()} alt="" draggable={false} />}</Show>
-            <span class="tds-quote-body">
-              <b class="tds-quote-author">{quote().partial ? `Quote from ${authorOf(quote().ref)}` : `Reply to ${authorOf(quote().ref)}`}</b>
-              <span class="tds-quote-text">{excerpt(quote().text)}</span>
-            </span>
-          </span>
+        <div ref={el} class="tds-quote-preview" data-kind={quote().kind ?? "text"} data-comment={quote().comment ? "" : undefined} role="group" aria-label={quote().comment ? "Comment" : `Replying to ${authorOf(quote().ref)}`}>
+          <Show
+            when={quote().comment}
+            fallback={
+              <>
+                <Icon name={quote().partial ? "quotes" : "arrow-bend-up-left"} size="menu" class="tds-quote-lead" />
+                <span class="tds-quote-line">
+                  <span class="tds-quote-verb">{quote().partial ? "Quoting" : "Replying to"}</span> <b class="tds-quote-author">{authorOf(quote().ref)}</b>
+                  <span class="tds-quote-text">{excerpt(quote().text)}</span>
+                </span>
+              </>
+            }
+          >
+            {(comment) => (
+              <span class="tds-quote-line">
+                <span class="tds-quote-comment" title={excerpt(quote().text)}>
+                  <Icon name="chat-circle" size="chip" />
+                  {comment()}
+                </span>
+              </span>
+            )}
+          </Show>
           <button
             type="button"
             class="tds-press tds-quote-close"
@@ -254,6 +267,24 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
     getSelection()?.removeAllRanges()
   }
 
+  // Comment (Capy): the box opens under the selection, the selection stays tinted while you write (a CSS highlight),
+  // and sending leaves a comment chip on the composer carrying the quote.
+  const [commenting, setCommenting] = createSignal<{ ref: string; text: string; left: number; top: number }>()
+  const tint = (range: Range | undefined) => {
+    const highlights = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
+    const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight
+    if (!highlights || !Ctor) return
+    if (range) highlights.set("tds-comment", new Ctor(range))
+    else highlights.delete("tds-comment")
+  }
+  const startComment = (at: { ref: string; text: string; left: number; top: number; below: boolean }) => {
+    const selection = getSelection()
+    tint(selection && selection.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined)
+    const box = selection && selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : undefined
+    setCommenting({ ref: at.ref, text: at.text, left: Math.max(8, Math.min(innerWidth - tokens.size["comment-box"] - 8, (box?.left ?? at.left))), top: (box?.bottom ?? at.top) + tokens.size["reply-gap"] })
+    setPicked(undefined)
+  }
+  const closeComment = () => (setCommenting(undefined), tint(undefined))
   // Copy morphs into a check and "Copied" on the bar itself, holds a beat so you see it, then the bar goes.
   const [copied, setCopied] = createSignal(false)
   const copySelection = (text: string, button: Element) => {
@@ -279,6 +310,9 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
 
   return (
     <>
+      <Show when={commenting()}>
+        {(at) => <CommentBox at={at()} onClose={closeComment} onSend={(comment) => (reply(props.sessionId, { ref: at().ref, text: at().text, kind: "text", partial: true, comment }), closeComment(), getSelection()?.removeAllRanges())} />}
+      </Show>
       <Show when={picked()}>
         {(at) => (
           <div
@@ -290,19 +324,14 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
             style={{ left: `${at().left}px`, top: `${at().top}px` }}
             onPointerDown={(event) => event.preventDefault()}
           >
-            <button type="button" class="tds-press tds-select-action" onClick={() => take({ ref: at().ref, text: at().text, kind: "text", partial: true })}>
-              <Icon name="quotes" size="chip" />
-              <span>Quote</span>
+            <button type="button" class="tds-press tds-select-icon" aria-label="Comment" data-tip="" data-tip-side="top" onClick={() => startComment(at())}>
+              <Icon name="chat-circle" size="menu" />
             </button>
-            <button type="button" class="tds-press tds-select-action" onClick={() => take(whole(at().ref))}>
-              <Icon name="arrow-bend-up-left" size="chip" />
-              <span>Reply</span>
+            <button type="button" class="tds-press tds-select-icon" aria-label={copied() ? "Copied" : "Copy"} data-tip="" data-tip-side="top" data-ack={copied() ? "yes" : undefined} onClick={(event) => copySelection(at().text, event.currentTarget)}>
+              <MorphIcon name={copied() ? "check" : "copy"} size="menu" />
             </button>
-            <button type="button" class="tds-press tds-select-action" data-ack={copied() ? "yes" : undefined} onClick={(event) => copySelection(at().text, event.currentTarget)}>
-              <MorphIcon name={copied() ? "check" : "copy"} size="chip" />
-              <span>
-                <TextMorph value={copied() ? "Copied" : "Copy"} mode="calm" />
-              </span>
+            <button type="button" class="tds-press tds-select-icon" aria-label="Reply" data-tip="" data-tip-side="top" onClick={() => take(whole(at().ref))}>
+              <Icon name="dots-three" size="menu" />
             </button>
           </div>
         )}
@@ -340,5 +369,80 @@ export function ReplyActions(props: { sessionId: string; scroller: () => HTMLEle
         </MenuContent>
       </Menu>
     </>
+  )
+}
+
+/**
+ * Capy's comment box: under the selection, "Quote from <agent>", a one-row formatting bar with a preview toggle, the field
+ * ("Ask <agent> about this") and send. Sending leaves the comment as a chip on the composer with its quote inside it.
+ */
+function CommentBox(props: { at: { ref: string; text: string; left: number; top: number }; onSend: (comment: string) => void; onClose: () => void }) {
+  let field!: HTMLTextAreaElement
+  const [text, setText] = createSignal("")
+  const [preview, setPreview] = createSignal(false)
+  const wrap = (before: string, after = before) => {
+    const { selectionStart: a, selectionEnd: b, value } = field
+    field.value = value.slice(0, a) + before + value.slice(a, b) + after + value.slice(b)
+    field.setSelectionRange(a + before.length, b + before.length)
+    setText(field.value)
+    field.focus()
+  }
+  const line = (lead: string) => {
+    const a = field.selectionStart
+    const start = field.value.lastIndexOf("\n", a - 1) + 1
+    field.value = field.value.slice(0, start) + lead + field.value.slice(start)
+    field.setSelectionRange(a + lead.length, a + lead.length)
+    setText(field.value)
+    field.focus()
+  }
+  const send = () => text().trim() && props.onSend(text().trim())
+  const tools: [string, string, () => void][] = [
+    ["Bold", "B", () => wrap("**")],
+    ["Italic", "I", () => wrap("_")],
+    ["Strikethrough", "S", () => wrap("~~")],
+    ["Link", "link", () => wrap("[", "](url)")],
+    ["Bulleted list", "•", () => line("- ")],
+    ["Numbered list", "1.", () => line("1. ")],
+    ["Checklist", "list-checks", () => line("- [ ] ")],
+    ["Code", "code", () => wrap("`")],
+  ]
+  return (
+    <Portal>
+      <div class="tds-comment-box" data-material="solid" role="dialog" aria-label={`Quote from ${authorOf(props.at.ref)}`} style={{ left: props.at.left + "px", top: props.at.top + "px" }} onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), props.onClose())}>
+        <div class="tds-comment-head">
+          <span>Quote from {authorOf(props.at.ref)}</span>
+          <button type="button" class="tds-ib" aria-label="Close" onClick={() => props.onClose()}>
+            <MorphIcon name="x" size="chip" />
+          </button>
+        </div>
+        <div class="tds-comment-tools" role="toolbar" aria-label="Formatting">
+          <For each={tools}>
+            {(tool) => (
+              <button type="button" class="tds-press tds-comment-tool" aria-label={tool[0]} data-tip="" data-tip-side="top" onMouseDown={(event) => event.preventDefault()} onClick={() => tool[2]()}>
+                {tool[1] === "link" ? <Icon name="link-simple" size="chip" /> : tool[1] === "list-checks" ? <Icon name="list-checks" size="chip" /> : tool[1] === "code" ? <Icon name="code" size="chip" /> : <b data-glyph={tool[1]}>{tool[1]}</b>}
+              </button>
+            )}
+          </For>
+          <button type="button" class="tds-press tds-comment-tool tds-comment-eye" aria-label="Preview" aria-pressed={preview() ? "true" : "false"} onClick={() => setPreview((on) => !on)}>
+            <Icon name="eye" size="chip" />
+          </button>
+        </div>
+        <Show when={!preview()} fallback={<div class="tds-comment-preview">{text() || "Nothing to preview"}</div>}>
+          <textarea
+            ref={(el) => ((field = el), requestAnimationFrame(() => el.focus()))}
+            class="tds-comment-field"
+            placeholder={`Ask ${authorOf(props.at.ref)} about this`}
+            value={text()}
+            onInput={(event) => setText(event.currentTarget.value)}
+            onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && !event.isComposing && (event.preventDefault(), send())}
+          />
+        </Show>
+        <div class="tds-comment-foot">
+          <button type="button" class="tds-press tds-comment-send" aria-label="Add comment" disabled={!text().trim()} onClick={send}>
+            <MorphIcon name="arrow-up" size="chip" />
+          </button>
+        </div>
+      </div>
+    </Portal>
   )
 }

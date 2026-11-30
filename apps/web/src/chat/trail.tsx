@@ -3,8 +3,6 @@ import type { JSX } from "@solidjs/web"
 import { Icon } from "@tock/ui/icon"
 import { Orb } from "@tock/ui/orb"
 import { TextMorph } from "@tock/ui/text-morph"
-import { animate, fit, prefersReducedMotion, type Fit } from "@tock/ui/motion"
-import { Portal } from "@solidjs/web"
 import { tokens } from "@tock/tokens"
 import { ASK_TOOLS, type Item, type Step } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
@@ -240,46 +238,10 @@ export function Trail(props: { work: Work; sessionId: string }) {
     () => props.work.active,
     (active) => void (active && setWatched(true)),
   )
-  // Floating (Keyur): the pane opens when you ask for it and floats over the turn instead of pushing the reply down.
-  // It also opens by itself when a step needs your answer, so a question is never hidden behind the line.
+  // Capy: the work log opens in place under its "Worked for" line and stays where it is; it never floats.
   const open = () => chosen() ?? false
   void watched
-  // The sheet floats over the chat (Keyur's reference): the chat column's width, from under the header to just above the
-  // composer, fixed while the chat scrolls under it. Placed from the column's box when it opens and on resize.
-  const [frame, setFrame] = createSignal<Frame>({ top: 0, left: 0, max: 0, wide: 0 })
   let host!: HTMLDivElement
-  let pane: HTMLDivElement | undefined
-  /**
-   * Docked on the right of the chat (Keyur): under the header, clear of the composer, its right edge a gutter in from the
-   * chat's. It sizes to what it holds: as wide as its longest row (between pane-min and pane-width, never wider than
-   * the chat leaves), as tall as its rows up to the room there is, then it scrolls. Docked, it never follows the chat as
-   * it scrolls, so nothing lags behind a frame.
-   */
-  const place = () => {
-    const main = (host.closest("[data-pane=thread]") ?? document.body).getBoundingClientRect()
-    const gap = tokens.size["pane-gap"]
-    const roof = (document.querySelector(".tds-header")?.getBoundingClientRect().bottom ?? main.top) + gap
-    const floor = (document.querySelector(".tds-composer-wrap")?.getBoundingClientRect().top ?? innerHeight) - gap
-    const inset = tokens.size["pane-inset"]
-    // Keyur's reference (screenshot 55): one steady sheet from under the header down to the composer, starting at the
-    // chat column's left, as wide as the column allows. It opens at its full size, so it never pops up as a thin strip
-    // and then jumps as steps arrive; the steps scroll inside it.
-    const line = host.getBoundingClientRect()
-    const left = Math.max(main.left + inset, line.left - inset)
-    const next = { top: Math.round(roof), left: Math.round(left), max: Math.round(Math.max(tokens.size["pane-row"] * 4 + tokens.size["pane-chrome"], floor - roof)), wide: Math.round(Math.min(tokens.size["pane-width"], main.right - inset - left)) }
-    const cur = untrack(frame)
-    if (cur.top !== next.top || cur.left !== next.left || cur.max !== next.max || cur.wide !== next.wide) setFrame(next)
-  }
-  addEventListener("resize", () => untrack(open) && place())
-  const outside = (e: PointerEvent) => !host.contains(e.target as Node) && !pane?.contains(e.target as Node) && !(e.target as Element).closest?.(".tds-menu, [role=menu]") && setChosen(false)
-  const escape = (e: KeyboardEvent) => e.key === "Escape" && untrack(open) && (e.stopPropagation(), setChosen(false))
-  createEffect(open, (on) => {
-    if (!on) return
-    place()
-    document.addEventListener("pointerdown", outside, true)
-    document.addEventListener("keydown", escape, true)
-    return () => (document.removeEventListener("pointerdown", outside, true), document.removeEventListener("keydown", escape, true))
-  })
   const [arrive, setArrive] = createSignal(false)
   const state = () => (needs(props.work) ? "needs" : props.work.active ? "live" : failed(props.work) ? "failed" : "done")
   const headline = () => {
@@ -344,7 +306,6 @@ export function Trail(props: { work: Work; sessionId: string }) {
           aria-label={open() ? "Hide the work log" : "Show the work log"}
           onClick={() => {
             setArrive(false)
-            if (!untrack(open)) place()
             setChosen(!untrack(open))
             requestAnimationFrame(() => setArrive(true))
           }}
@@ -360,16 +321,7 @@ export function Trail(props: { work: Work; sessionId: string }) {
         </button>
       </div>
       <Show when={open() && props.work.steps.length > 0}>
-        <Portal>
-        <PaneBody
-          ref={(el) => (pane = el)}
-          from={() => host.querySelector(".tds-act-button")}
-          frame={frame()}
-          onClose={() => setChosen(false)}
-          title={<>{props.work.active ? "Working for " : state() === "failed" ? "Failed after " : "Worked for "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}
-          summary={summarize(props.work.steps.flatMap((step) => (step.kind === "tool" ? [step.call] : [])))}
-          live={props.work.active}
-        >
+        <div class="tds-trail-log" data-live={props.work.active ? "" : undefined}>
         <div class="tds-ws-list" ref={() => requestAnimationFrame(() => setArrive(true))} data-arrive={arrive() ? "" : undefined}>
           <For each={grouped().order} keyed={(item) => item.key}>
             {(item) => (
@@ -387,91 +339,9 @@ export function Trail(props: { work: Work; sessionId: string }) {
             )}
           </For>
         </div>
-        </PaneBody>
-        </Portal>
+        </div>
       </Show>
     </div>
-  )
-}
-
-type Frame = { top: number; left: number; max: number; wide: number }
-
-/**
- * The floating pane (Option A of Keyur's board), portaled over the chat so nothing in the transcript can paint over it.
- * It opens at a steady floor height and grows with its steps (fit) up to the room under the header, then scrolls inside. The header names the run and gains a hairline once you scroll. While the run is live
- * it stays pinned to the newest step; scroll up and it leaves you there, with a Latest pill to come back.
- */
-function PaneBody(props: { children: JSX.Element; frame: Frame; onClose: () => void; title: JSX.Element; summary: string; live: boolean; ref: (el: HTMLDivElement) => void; from: () => Element | null }) {
-  let body!: HTMLDivElement
-  let list!: HTMLDivElement
-  let sized: Fit | undefined
-  const [stuck, setStuck] = createSignal(true)
-  const [scrolled, setScrolled] = createSignal(false)
-  const follow = new ResizeObserver(() => {
-    if (untrack(stuck)) body.scrollTop = body.scrollHeight
-  })
-  onSettled(() => {
-    // Kat's sheet: it opens at a steady floor (never a thin strip) and glides taller as steps arrive, up to the room
-    // under the header, then scrolls inside.
-    sized = fit(body, list, { max: () => props.frame.max - tokens.size["pane-chrome"] })
-    follow.observe(list)
-  })
-  onCleanup(() => (sized?.stop(), follow.disconnect()))
-  const release = () => setStuck(false)
-  const latest = () => {
-    setStuck(true)
-    body.scrollTop = body.scrollHeight
-  }
-  return (
-    <>
-      <div
-        ref={(el) => {
-          props.ref(el)
-          // It grows out of its "Worked for" line into the dock: a FLIP from the line's box, in the frame it opens.
-          requestAnimationFrame(() => {
-            const line = props.from()?.getBoundingClientRect()
-            if (!line || prefersReducedMotion()) return
-            const box = el.getBoundingClientRect()
-            const sx = Math.max(line.width / box.width, tokens.motion["pane-from"])
-            const sy = Math.max(line.height / box.height, tokens.motion["pane-from"])
-            animate(el, [{ transformOrigin: "0 0", transform: "translate(" + (line.left - box.left) + "px, " + (line.top - box.top) + "px) scale(" + sx + ", " + sy + ")", opacity: 0 }, { transformOrigin: "0 0", transform: "none", opacity: 1 }], { duration: tokens.motion.duration["pane-open"], easing: tokens.motion.curve.sheet })
-          })
-        }}
-        class="tds-pane-view"
-        data-material="solid"
-        role="dialog"
-        aria-label="Work log"
-        data-scrolled={scrolled() ? "" : undefined}
-        style={{ top: props.frame.top + "px", left: props.frame.left + "px", width: props.frame.wide + "px", "max-height": props.frame.max + "px" }}
-      >
-        <div class="tds-pane-head">
-          <span class="tds-pane-title">{props.title}</span>
-          <span class="tds-pane-summary">{props.summary}</span>
-          <button type="button" class="tds-ib tds-pane-close" aria-label="Close the work log" onClick={() => props.onClose()}>
-            <Icon name="x" size="menu" />
-          </button>
-        </div>
-        <div
-          ref={body}
-          class="tds-pane-body"
-          data-edge-fade="y"
-          onWheel={(e) => e.deltaY < 0 && release()}
-          onTouchStart={release}
-          onScroll={() => {
-            setScrolled(body.scrollTop > 0)
-            setStuck(body.scrollHeight - body.scrollTop - body.clientHeight <= tokens.size["pane-stick"])
-          }}
-        >
-          <div ref={list} class="tds-pane-list">{props.children}</div>
-        </div>
-        <Show when={props.live && !stuck()}>
-          <button type="button" class="tds-pane-latest tds-glass" onClick={latest}>
-            Latest
-            <Icon name="arrow-down" size="chip" />
-          </button>
-        </Show>
-      </div>
-    </>
   )
 }
 

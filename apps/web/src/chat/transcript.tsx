@@ -47,8 +47,6 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; queu
   )
 }
 
-const WAVE = `M0 6${"q7.5 -6 15 0t15 0".repeat(20)}`
-
 /** One finished exchange in the shapes a chat loads into: drawn as the transcript's bones while its messages load. */
 const SAMPLE: readonly Item[] = [
   { kind: "divider", key: "divider", text: "Today" },
@@ -308,15 +306,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         <span class="tds-caption" data-side={(item() as Extract<Item, { kind: "caption" }>).side}>{(item() as Extract<Item, { kind: "caption" }>).text}</span>
       </Match>
       <Match when={item().kind === "divider"}>
-        <div class="tds-divider" role="separator" data-tone={(item() as Extract<Item, { kind: "divider" }>).tone}>
-          <Show when={(item() as Extract<Item, { kind: "divider" }>).tone === "passed"} fallback={<span class="tds-divider-rule" />}>
-            <span class="tds-divider-wave"><svg viewBox="0 0 600 12" aria-hidden="true"><path d={WAVE} /></svg></span>
-          </Show>
-          <span class="tds-divider-text">{(item() as Extract<Item, { kind: "divider" }>).text}</span>
-          <Show when={(item() as Extract<Item, { kind: "divider" }>).tone === "passed"} fallback={<span class="tds-divider-rule" />}>
-            <span class="tds-divider-wave" data-end=""><svg viewBox="0 0 600 12" aria-hidden="true"><path d={WAVE} /></svg></span>
-          </Show>
-        </div>
+        <div class="tds-stamp" role="separator">{(item() as Extract<Item, { kind: "divider" }>).text}</div>
       </Match>
       <Match when={item().kind === "error" && (item() as Extract<Item, { kind: "error" }>)}>
         {(error) => (

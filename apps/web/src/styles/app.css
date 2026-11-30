@@ -78,3 +78,4 @@
   .num { font-variant-numeric: tabular-nums; }
 }
 @import "./lightbox-docs.css";
+@import "./capy.css";

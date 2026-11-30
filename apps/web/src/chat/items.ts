@@ -170,20 +170,13 @@ const dayLabel = (at: number, now: number) => {
 }
 const MINUTE = 60_000
 /**
- * TDS CxDividersTime: a day divider once per day; a wavy "2 hours later" for a gap inside the same sitting
- * (limit.divider-passed-min up to limit.divider-sitting-hours); the day with the time after a longer gap.
+ * Capy's chat stamp: no dividers, only a centred, muted time after a gap. The same day reads "2:37 PM"; another day
+ * reads "Yesterday 3:06 AM" or "Wed, Nov 26 9:12 PM".
  */
 export function timeDivider(previous: number | null, at: number, now: number): { text: string; tone?: "passed" } | undefined {
-  if (previous === null || day(previous) !== day(at)) return { text: dayLabel(at, now) }
-  const gap = at - previous
-  if (gap < tokens.limit["divider-passed-min"] * MINUTE) return undefined
-  if (gap < tokens.limit["divider-sitting-hours"] * HOUR) {
-    const hours = Math.floor(gap / HOUR)
-    const minutes = Math.floor(gap / MINUTE)
-    return { text: hours ? `${hours} ${hours === 1 ? "hour" : "hours"} later` : `${minutes} minutes later`, tone: "passed" }
-  }
+  if (previous !== null && day(previous) === day(at) && at - previous < tokens.limit["divider-passed-min"] * MINUTE) return undefined
   const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-  return { text: `${new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}, ${time}` }
+  return { text: day(at) === day(now) ? time : dayLabel(at, now) + " " + time }
 }
 
 interface Work {
