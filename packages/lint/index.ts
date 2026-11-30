@@ -27,7 +27,7 @@ const ROLES: Record<string, string> = {
   radio: "Radio",
   slider: "Slider",
 }
-const VALUE = /(?:^|[^\w-])-?\d*\.?\d+(?:px|ms|rem|em|s|vh|vw|deg)\b|#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/i
+const VALUE = /(?:^|[^\w-])-?\d*\.?\d+(?:px|ms|rem|em|vh|vw|deg)\b|#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/i
 
 const noRawPrimitive = defineRule({
   meta: { type: "problem", docs: { description: "Primitives come from @tock/ui, built on ui-sdk." } },

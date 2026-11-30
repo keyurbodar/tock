@@ -31,12 +31,6 @@
 }
 
 @layer utilities {
-  /* Capy's work log: the "Worked for" line sits centred and opens its steps in place beneath it. */
-  .tds-trail-log {
-    display: grid; padding: var(--tds-space-8) 0 var(--tds-space-4); font-size: var(--tds-size-capy-text); line-height: var(--tds-size-capy-lh);
-    @starting-style { opacity: 0; grid-template-rows: 0fr }
-    transition: opacity var(--tds-dur-worklog) var(--tds-ease-capy-out), grid-template-rows var(--tds-dur-worklog) var(--tds-ease-capy-out);
-  }
 }
 
 @layer utilities {
@@ -89,18 +83,6 @@
   }
   @media (hover: hover) and (pointer: fine) { .tds-reply-line:hover .tds-quote-author { color: var(--tds-text-tx) } }
 
-  /* Steps (Capy CDS 23 · 03): one sentence per row on the column's edge, no rail; the verb and words muted, files and
-     links in accent, the time faint; a caret only when there is more; a thought opens under a hairline rule. */
-  .tds-ws-list { margin: 0; padding: 0; box-shadow: none; gap: var(--tds-space-2) }
-  .tds-ws-line { min-height: var(--tds-size-capy-row); padding: 0; font-size: var(--tds-size-capy-text); line-height: var(--tds-size-capy-lh); color: var(--tds-text-muted) }
-  .tds-ws-line::after { display: none }
-  .tds-ws-label { max-width: none; color: var(--tds-text-muted) }
-  .tds-ws[data-kind="group"] > .tds-ws-line .tds-ws-label { color: var(--tds-text-muted) }
-  .tds-ws[data-nested] > .tds-ws-line { padding-left: var(--tds-space-12) }
-  .tds-ws-dur, .tds-ws-detail { color: var(--tds-text-faint) }
-  .tds-ws-thought, .tds-ws-stream { margin: var(--tds-space-2) 0 var(--tds-space-6) var(--tds-space-2); padding-left: var(--tds-space-12); box-shadow: inset var(--tds-size-hairline) 0 0 var(--tds-overlay-fill-12); color: var(--tds-text-muted); font-size: var(--tds-size-capy-text); line-height: var(--tds-size-capy-lh) }
-  .tds-ws-card { margin: var(--tds-space-4) 0 var(--tds-space-8); border-radius: var(--tds-radius-button-sm); background: var(--tds-overlay-hover); box-shadow: none }
-  .tds-trail-log { padding: var(--tds-space-6) 0 var(--tds-space-2) }
 
   /* Capy's divider for unread and system activity: centred text between two hairlines. */
   .tds-stamp[data-tone="new"] { display: flex; align-items: center; gap: var(--tds-space-12); align-self: stretch; color: var(--tds-accent-rose) }
@@ -114,7 +96,6 @@
   .tds-msg[data-side="me"] .tds-bubble-rich :is(p, ul, ol, pre, blockquote) { margin-block: 0 }
   .tds-msg[data-side="me"] .tds-bubble-rich > :not(:first-child) { margin-top: var(--tds-space-8) }
   .tds-msg[data-side="me"] .tds-bubble-rich hr { margin-block: var(--tds-space-12); border: 0; height: var(--tds-size-hairline); background: var(--tds-overlay-fill-12) }
-  .tds-trail-log { padding-bottom: var(--tds-space-10) }
 }
 
 @layer utilities {

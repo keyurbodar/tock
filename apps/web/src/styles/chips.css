@@ -107,7 +107,4 @@
     font-family: var(--tds-font-mono); font-size: var(--tds-type-mention-code-size); line-height: var(--tds-type-mention-lh);
     box-decoration-break: clone; -webkit-box-decoration-break: clone;
   }
-
-  /* The work log names files with the same chip, without a card. */
-  .tds-ws-file { max-width: 100% }
 }

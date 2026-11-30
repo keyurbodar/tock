@@ -54,10 +54,7 @@ export type Item =
 
 export type Card =
   | { readonly type: "plan"; readonly title: string; readonly steps: readonly string[]; readonly notes: string | undefined }
-  | { readonly type: "routine"; readonly routine: Readonly<Record<string, unknown>>; readonly name: string; readonly schedule: string; readonly scheduleType: string; readonly prompt: string; readonly enabled: boolean }
-  | { readonly type: "reminder"; readonly note: string; readonly at: number }
   | { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
-  | { readonly type: "subagent"; readonly task: string; readonly status: "running" | "done" | "failed" | "cancelled"; readonly result: string | undefined; readonly startedAt: number | null; readonly endedAt: number | null }
 
 export interface Ask {
   readonly kind: "approval" | "question" | "secret" | "feedback"
@@ -128,36 +125,17 @@ export const answerOf = (result: ToolResultMessage | undefined): string | undefi
   }
 }
 
-const resultText = (result: ToolResultMessage | undefined) => (result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
-const parseResult = (result: ToolResultMessage | undefined): Record<string, unknown> | undefined => {
-  try {
-    const parsed: unknown = JSON.parse(resultText(result))
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined
-  } catch {
-    return undefined
-  }
-}
-
 /** The card a tool call leaves in the chat, if it is one that does. */
-export function cardOf(call: ToolCallBlock, result: ToolResultMessage | undefined, status: "running" | "done" | "failed" | "cancelled", startedAt: number | null, endedAt: number | null): Card | undefined {
+export function cardOf(call: ToolCallBlock, result: ToolResultMessage | undefined, status: "running" | "done" | "failed" | "cancelled"): Card | undefined {
   const args = call.arguments
   const s = (value: unknown) => (typeof value === "string" ? value : "")
   if (call.name === "propose_plan") {
     const steps = Array.isArray(args.steps) ? args.steps.filter((step): step is string => typeof step === "string") : []
     return steps.length ? { type: "plan", title: s(args.title) || "Plan", steps, notes: s(args.notes) || undefined } : undefined
   }
-  if (call.name === "routine_upsert" && status === "done" && !result?.isError) {
-    const saved = parseResult(result) ?? (args as Record<string, unknown>)
-    return { type: "routine", routine: saved, name: s(saved.name) || s(args.name), schedule: s(saved.schedule) || s(args.schedule), scheduleType: s(saved.scheduleType) || s(args.scheduleType), prompt: s(saved.prompt) || s(args.prompt), enabled: saved.enabled !== false && saved.enabled !== 0 }
-  }
-  if (call.name === "schedule_followup" && status === "done" && !result?.isError) {
-    const delay = typeof args.delaySeconds === "number" ? args.delaySeconds : 0
-    return { type: "reminder", note: s(args.note), at: (endedAt ?? startedAt ?? Date.now()) + delay * 1000 }
-  }
   // A visual shows while it is written (a placeholder) and once it passed the contract; a rejected one leaves no card,
   // because the model fixes it and calls again.
   if (call.name === "show_visual") return status === "running" || status === "done" ? { type: "visual", title: s(args.title), html: s(args.html), live: status === "running", id: s(args.id) || undefined, store: undefined } : undefined
-  if (call.name === "spawn_subagent") return { type: "subagent", task: s(args.task), status, result: status === "running" ? undefined : resultText(result) || undefined, startedAt, endedAt }
   return undefined
 }
 
@@ -294,7 +272,7 @@ export function buildItems(
       if (ASK_TOOLS.has(block.name) && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
       // A visual holds its place (a titled placeholder) while the model is still writing it.
       if (!streaming || block.name === "show_visual") {
-        const card = cardOf(block, result, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done", record?.startedAt ?? message.timestamp ?? null, unfinished ? null : (record?.endedAt ?? result?.timestamp ?? null))
+        const card = cardOf(block, result, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done")
         if (card?.type === "visual" && !streaming) {
           const store = card.id ?? blockKey
           const at = card.id === undefined ? undefined : visualAt.get(card.id)

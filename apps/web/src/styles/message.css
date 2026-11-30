@@ -8,7 +8,6 @@
   .tds-msg[data-side="me"] + .tds-msg[data-side="agent"] > :first-child,
   .tds-msg[data-side="agent"] + .tds-msg[data-side="me"] > :first-child,
   .tds-work + .tds-msg > :first-child, .tds-msg + .tds-work { margin-top: var(--tds-space-14) }
-  .tds-trail + .tds-msg > :first-child { margin-top: var(--tds-space-10) }
 
   .tds-msg-rail {
     position: absolute; z-index: 2; left: 0; top: 0; display: flex; align-items: center;

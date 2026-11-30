@@ -64,6 +64,4 @@
   }
   .tds-wbtn[data-primary] { background: var(--tds-text-tx); color: var(--tds-surface-backdrop) }
   .tds-wbtn:disabled { opacity: .5 }
-  .tds-act[data-state="needs"] .tds-act-text { color: var(--tds-text-tx) }
-  .tds-ws[data-status="needs"] .tds-ws-label { color: var(--tds-text-tx) }
 }

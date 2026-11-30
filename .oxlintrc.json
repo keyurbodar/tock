@@ -54,7 +54,6 @@
         "apps/web/src/chat/reply.tsx",
         "apps/web/src/chat/stream.ts",
         "apps/web/src/chat/thread.tsx",
-        "apps/web/src/chat/trail.tsx",
         "apps/web/src/chat/transcript.tsx",
         "apps/web/src/lib/ack.ts",
         "apps/web/src/main.tsx",

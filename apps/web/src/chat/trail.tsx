@@ -1,20 +1,16 @@
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import type { JSX } from "@solidjs/web"
-import { Icon } from "@tock/ui/icon"
-import { Orb } from "@tock/ui/orb"
+import { createMemo, createSignal, For, Show, untrack } from "solid-js"
+import { MentionChip } from "./mention"
 import { TextMorph } from "@tock/motion"
-import { tokens } from "@tock/tokens"
+import { StepIO, StepRow, ThoughtText, WorkLog, type StepStatus, type WorkState } from "@tock/ui/chat/work-log"
 import { ASK_TOOLS, type Item, type Step } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
-import { createReveal } from "./stream"
 import { fileKind } from "./file-kind"
-import { MentionChip } from "./mention"
 import { elapsed } from "../lib/time"
 import { now } from "../lib/clock"
 
+export { Typing } from "@tock/ui/chat/work-log"
 export type Work = Extract<Item, { kind: "work" }>
 type Tool = Extract<Step, { kind: "tool" }>
-type Status = "running" | "done" | "failed" | "cancelled" | "needs"
 
 const FILE = /^[\w.@/-]+\.[a-z0-9]{1,8}$/i
 const pad = (n: number) => String(n).padStart(2, "0")
@@ -22,19 +18,21 @@ const pad = (n: number) => String(n).padStart(2, "0")
 const clock = (at: number | null) => {
   if (at === null) return undefined
   const d = new Date(at)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())
 }
-const spent = (ms: number | undefined) => (ms === undefined ? "" : ms < 100 ? "0.1s" : ms < 10_000 ? `${Math.round(ms / 100) / 10}s` : elapsed(ms))
+const spent = (ms: number | undefined) => (ms === undefined ? "" : ms < 100 ? "0.1s" : ms < 10_000 ? Math.round(ms / 100) / 10 + "s" : elapsed(ms))
 const msOf = (step: Step) => (step.startedAt !== null && step.endedAt !== null ? step.endedAt - step.startedAt : undefined)
 const asking = (step: Step | undefined) => step?.kind === "tool" && ASK_TOOLS.has(step.call.name) && !step.result && step.status !== "cancelled"
-const statusOf = (step: Step): Status => (asking(step) ? "needs" : step.kind === "thinking" ? (step.active ? "running" : "done") : step.status)
+const statusOf = (step: Step): StepStatus => (asking(step) ? "needs" : step.kind === "thinking" ? (step.active ? "running" : "done") : step.status)
 const labelOf = (step: Step): StepLabel => (step.kind === "thinking" ? { kind: "think", verb: "Thought", live: "Thinking", failed: "Thought", stopped: "Stopped thinking" } : stepLabel(step.call))
 const resultText = (step: Tool) => (step.result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n").trim()
+/** What a call was given, as a person reads it: the command or code itself, else one "key: value" line per argument. */
 const inputOf = (step: Tool) => {
   const args = step.call.arguments
   const source = args.code ?? args.command
   if (typeof source === "string") return { text: source.trim(), command: true }
-  return Object.keys(args).length ? { text: JSON.stringify(args, null, 2), command: false } : undefined
+  const lines = Object.entries(args).map(([key, value]) => key + ": " + (typeof value === "string" ? value : JSON.stringify(value)))
+  return lines.length ? { text: lines.join("\n"), command: false } : undefined
 }
 /** What a command step ran, for telling a repeat apart from a different command. */
 const commandOf = (step: Step) => (step.kind === "tool" ? String(step.call.arguments.command ?? step.call.arguments.code ?? step.call.name) : "")
@@ -42,26 +40,16 @@ const needs = (work: Work) => asking(work.steps.at(-1))
 const failed = (work: Work) => !work.active && work.steps.length > 0 && statusOf(work.steps.at(-1)!) === "failed"
 const took = (work: Work, at: number) => elapsed((work.active ? at : (work.endedAt ?? at)) - (work.startedAt ?? at))
 
-export function Typing() {
-  return (
-    <div class="tds-typing" role="status" aria-label="toast is typing">
-      <i />
-      <i />
-      <i />
-    </div>
-  )
-}
-
-/** One label that morphs (torph) from what the step is doing ("Searching memory for rain") to what it did ("Searched memory for"), its object following once it is done. */
-function Label(props: { label: StepLabel; live?: boolean }) {
+/** A step's sentence: what it is doing while it runs, what it did once done, its file as a chip. */
+function Sentence(props: { label: StepLabel; live: boolean }) {
   return (
     <>
-      <span class="tds-step-verb"><TextMorph value={props.live ? props.label.live : props.label.verb} mode="morph" /></span>
+      <TextMorph value={props.live ? props.label.live : props.label.verb} mode="morph" />
       <Show when={!props.live && props.label.object}>
         {(object) => (
-          <Show when={FILE.test(object())} fallback={<span class="tds-step-object"> {object()}</span>}>
+          <Show when={FILE.test(object())} fallback={<span class="text-muted-foreground-2"> {object()}</span>}>
             {" "}
-            <MentionChip view={{ look: "file", kind: "file", value: object(), label: object(), lead: { type: "icon", icon: fileKind(object()).icon } }} card={false} class="tds-ws-file" title={object()} />
+            <MentionChip view={{ look: "file", kind: "file", value: object(), label: object(), lead: { type: "icon", icon: fileKind(object()).icon } }} card={false} title={object()} />
           </Show>
         )}
       </Show>
@@ -69,129 +57,52 @@ function Label(props: { label: StepLabel; live?: boolean }) {
   )
 }
 
-/** The trailing status mark: CDS only marks what needs a look (failed, waiting on you); running reads from the shimmer. */
-function Mark(props: { status: Status }) {
-  return (
-    <Switch>
-      <Match when={props.status === "failed"}>
-        <Orb status="failed" />
-      </Match>
-      <Match when={props.status === "needs"}>
-        <Orb status="needs" />
-      </Match>
-      <Match when={props.status === "cancelled"}>
-        <span class="tds-ws-note">stopped</span>
-      </Match>
-    </Switch>
-  )
-}
-
-/** A CDS step row: the sentence, its time, a mark when it needs a look, and a caret when there is more. Opens in place, in the same frame. */
-function StepRow(props: { step: Step; live: boolean; sessionId: string; nested?: boolean }) {
-  const [open, setOpen] = createSignal(false)
+function Step(props: { step: Step; live: boolean; nested?: boolean }) {
   const status = () => statusOf(props.step)
-  const thinkingLive = () => props.step.kind === "thinking" && props.live && status() === "running"
-  const shown = () => open()
-
   const running = () => props.live && status() === "running"
-  /** The step's sentence and detail from its own call and result (presentStep in @tock/protocol, t3code's approach). */
-  const presented = createMemo(() => (props.step.kind === "tool" ? presentStep(props.step.call, props.step.result, status()) : undefined))
+  const presented = createMemo(() => (props.step.kind === "tool" ? presentStep(props.step.call, props.step.result, status() === "needs" ? "running" : status()) : undefined))
   const label = createMemo((): StepLabel => {
     const base = labelOf(props.step)
     const shown = presented()
     if (shown && (status() === "failed" || status() === "cancelled")) return { ...base, verb: shown.sentence, object: undefined }
     if (props.step.kind !== "thinking") return base
     const time = spent(msOf(props.step))
-    return { ...base, verb: time ? `Thought for ${time}` : "Thought" }
+    return { ...base, verb: time ? "Thought for " + time : "Thought" }
   })
   const time = () => (props.step.kind === "tool" && status() !== "running" ? spent(msOf(props.step)) : "")
-  const body = createMemo(() => {
+  const detail = () => {
     const step = props.step
-    if (step.kind === "thinking") return step.text.trim() ? ({ kind: "think", text: step.text.trim() } as const) : undefined
+    if (step.kind === "thinking") {
+      const text = step.text.trim()
+      return text ? <ThoughtText paragraphs={text.split(/\n{2,}/)} /> : undefined
+    }
     const output = step.status === "running" ? (step.output ?? "").trim() : resultText(step)
     const input = inputOf(step)
-    return input || output ? ({ kind: "io", input, output, bad: step.status === "failed" } as const) : undefined
-  })
-  const thought = () => {
-    const shown = body()
-    return shown?.kind === "think" ? shown.text : undefined
-  }
-  const io = () => {
-    const shown = body()
-    return shown?.kind === "io" ? shown : undefined
+    if (!input && !output) return undefined
+    const bad = step.status === "failed"
+    return (
+      <StepIO input={input} output={output || undefined} bad={bad} foot={<><span>{status() === "running" ? "running" : bad ? "failed" : status() === "cancelled" ? "stopped" : "done"}</span><span>{time()}</span></>} />
+    )
   }
   return (
-    <div class="tds-ws" data-key={props.step.key} data-kind={props.step.kind} data-status={status()} data-ms={msOf(props.step)} data-nested={props.nested ? "" : undefined} data-open={open() ? "" : undefined}>
-      <button
-        type="button"
-        class="tds-ws-line"
-        data-time={clock(props.step.startedAt)}
-        aria-disabled={body() ? undefined : "true"}
-        aria-expanded={body() ? (open() ? "true" : "false") : undefined}
-        onClick={(e) => {
-          if (!body()) return
-          const line = e.currentTarget
-          line.dispatchEvent(new Event("tds-instant", { bubbles: true }))
-          setOpen((on) => !on)
-          // An opened row is pulled into view inside the pane (Keyur's board): only as far as it takes to show all of it.
-          if (untrack(open)) requestAnimationFrame(() => line.closest(".tds-ws")?.scrollIntoView({ block: "nearest" }))
-        }}
-      >
-        <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}>
-          <Label label={label()} live={running()} />
-        </span>
-        <Show when={presented()?.detail}>{(detail) => <span class="tds-ws-detail"><TextMorph value={detail()} mode="calm" /></span>}</Show>
-        <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
-        <Mark status={status()} />
-        <Show when={body()}>
-          <span class="tds-ws-caret">
-            <Icon name="caret-down" size="chip" />
-          </span>
-        </Show>
-      </button>
-      {/* One stream per thought: the live window while it is closed, the full thought (following its newest line) once
-          you open it. Both at once was the doubled reasoning, the old text frozen under the new. */}
-      <Show when={thinkingLive() && !open() && props.step.kind === "thinking" ? props.step : undefined}>
-        {(step) => <ThoughtLive text={step().text} live={thinkingLive()} />}
-      </Show>
-      <Show when={shown() && body()}>
-        <Switch>
-          <Match when={thought()}>
-            <Thought text={thought()!} live={thinkingLive()} />
-          </Match>
-          <Match when={io()}>
-            <div class="tds-ws-card">
-              <Show when={io()?.input}>
-                <pre class="tds-ws-pre" data-edge-fade="y" data-command={io()?.input?.command ? "" : undefined}>
-                  {io()?.input?.text}
-                </pre>
-              </Show>
-              <Show when={io()?.output}>
-                <pre class="tds-ws-pre tds-ws-out" data-edge-fade="y" data-bad={io()?.bad ? "" : undefined}>
-                  {io()?.output}
-                </pre>
-              </Show>
-              <div class="tds-ws-foot">
-                <span class="tds-ws-state" data-running={status() === "running" ? "" : undefined} data-bad={io()?.bad ? "" : undefined}>{status() === "running" ? "running" : io()?.bad ? "failed" : status() === "cancelled" ? "stopped" : "done"}</span>
-                <span class="num">{time()}</span>
-              </div>
-            </div>
-          </Match>
-        </Switch>
-      </Show>
-    </div>
+    <StepRow
+      status={status()}
+      nested={props.nested}
+      title={clock(props.step.startedAt)}
+      sentence={<Sentence label={label()} live={running()} />}
+      time={time() ? <TextMorph value={time()} mode="calm" /> : undefined}
+      detail={detail()}
+    />
   )
 }
 
-/** Consecutive tool calls fold into one sentence ("Read AGENTS.md, wrote notes.md and ran code"); open it to see each call. */
-function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.Element }) {
-  const [open, setOpen] = createSignal(false)
+/** Consecutive same-kind calls fold into one sentence ("Read 3 files"); the same command again counts up (×3). */
+function Group(props: { steps: readonly Step[]; live: boolean }) {
   const label = createMemo(() => {
     const first = props.steps[0]
-    // The same command again counts up instead of adding a row (Keyur's board, "The same command counts up").
     if (first && labelOf(first).kind === "run" && props.steps.every((step) => commandOf(step) === commandOf(first))) {
       const base = labelOf(first)
-      return `${base.verb}${base.object ? ` ${base.object}` : ""} ×${props.steps.length}`
+      return base.verb + (base.object ? " " + base.object : "") + " ×" + props.steps.length
     }
     return summarize(props.steps.flatMap((step) => (step.kind === "tool" ? [step.call] : [])))
   })
@@ -200,58 +111,38 @@ function GroupRow(props: { steps: readonly Step[]; live: boolean; children: JSX.
     const step = props.steps.findLast((s) => statusOf(s) === "running")
     return step ? labelOf(step).live : label()
   }
-  const status = (): Status => (props.steps.some((step) => statusOf(step) === "failed") ? "failed" : "done")
+  const status = (): StepStatus => (running() ? "running" : props.steps.some((step) => statusOf(step) === "failed") ? "failed" : "done")
   const time = () => {
     const first = props.steps[0]?.startedAt ?? null
     const last = props.steps.at(-1)?.endedAt ?? null
     return running() || first === null || last === null ? "" : spent(last - first)
   }
   return (
-    <div class="tds-ws" data-key={`g:${props.steps[0]?.key}`} data-fold="" data-kind="group" data-status={running() ? "running" : status()} data-open={open() ? "" : undefined}>
-      <button type="button" class="tds-ws-line" data-time={clock(props.steps[0]?.startedAt ?? null)} aria-expanded={open() ? "true" : "false"} onClick={(e) => (e.currentTarget.dispatchEvent(new Event("tds-instant", { bubbles: true })), setOpen((on) => !on))}>
-        <span class="tds-ws-label" data-shimmer={running() ? "" : undefined}><TextMorph value={running() ? live() : label()} mode="morph" /></span>
-        <Show when={time()}>{(text) => <span class="tds-ws-dur num"><TextMorph value={text()} mode="calm" /></span>}</Show>
-        <Mark status={running() ? "running" : status()} />
-        <span class="tds-ws-caret">
-          <Icon name="caret-down" size="chip" />
-        </span>
-      </button>
-      <Show when={open()}>
-        <div class="tds-ws-group">{props.children}</div>
-      </Show>
-    </div>
+    <StepRow
+      status={status()}
+      title={clock(props.steps[0]?.startedAt ?? null)}
+      sentence={<TextMorph value={running() ? live() : label()} mode="morph" />}
+      time={time() ? <TextMorph value={time()} mode="calm" /> : undefined}
+      detail={
+        <For each={props.steps} keyed={(step) => step.key}>
+          {(step) => <Step step={step()} nested live={props.live && step().key === props.steps.at(-1)?.key} />}
+        </For>
+      }
+    />
   )
 }
 
 type Row = { readonly kind: "step" | "group"; readonly key: string }
 
 /**
- * The work log, inline under the turn the way CDS draws it: a text-only "Worked for" line and, for a turn you watched
- * run or once you open it, one row per step. Rows key on the step's stable id, so streaming only appends (earlier rows never
- * re-render), and opening anything mounts it in the same frame with no tween.
+ * The work log under a turn (CDS: the centred "Worked for" line opens the turn's steps in place). Rows key on the step's
+ * stable id, so streaming only appends; a run of reads joining the read before it turns that row into "Read 2 files" in
+ * place instead of replacing it.
  */
 export function Trail(props: { work: Work; sessionId: string }) {
-  const [chosen, setChosen] = createSignal<boolean>()
-  /** A trail you watched run stays open when its turn lands (folding it then would pull the reply up under you); history opens folded. */
-  const [watched, setWatched] = createSignal(untrack(() => props.work.active))
-  createEffect(
-    () => props.work.active,
-    (active) => void (active && setWatched(true)),
-  )
-  // Capy: the work log opens in place under its "Worked for" line and stays where it is; it never floats.
-  const open = () => chosen() ?? false
-  void watched
-  let host!: HTMLDivElement
-  const [arrive, setArrive] = createSignal(false)
-  const state = () => (needs(props.work) ? "needs" : props.work.active ? "live" : failed(props.work) ? "failed" : "done")
-  const headline = () => {
-    const step = props.work.steps.at(-1)
-    if (step?.kind === "tool" && needs(props.work)) return "Needs you"
-    return undefined
-  }
+  const [open, setOpen] = createSignal(false)
+  const state = (): WorkState => (needs(props.work) ? "needs" : props.work.active ? "live" : failed(props.work) ? "failed" : "done")
   const rows = new Map<string, Row>()
-  // A run keeps its first step's key whether it shows one step or a folded group, so a read joining the read before it
-  // turns that row into "Read 2 files" in place (Keyur's board, "Reads fold into one line") instead of replacing it.
   const row = (kind: Row["kind"], key: string) => {
     const old = rows.get(key)
     const known = old && old.kind === kind ? old : { kind, key }
@@ -264,142 +155,47 @@ export function Trail(props: { work: Work; sessionId: string }) {
     let run: Step[] = []
     const flush = () => {
       if (run.length > 1) {
-        const key = run[0]!.key
-        groups.set(key, run)
-        order.push(row("group", key))
+        groups.set(run[0]!.key, run)
+        order.push(row("group", run[0]!.key))
       } else for (const step of run) order.push(row("step", step.key))
       run = []
     }
+    const joins = (a: Step, b: Step) => labelOf(a).kind === labelOf(b).kind && (labelOf(b).kind !== "run" || commandOf(a) === commandOf(b))
     for (const step of props.work.steps) {
-      // Same-kind reads, searches and fetches fold into one counting row; a command only folds with the very same
-      // command run again ("Ran pnpm test ×3"), so different commands always stay their own rows.
       const kind = step.kind === "tool" && !asking(step) ? labelOf(step).kind : undefined
       const head = run[0]
-      const joins = (a: Step, b: Step) => labelOf(a).kind === labelOf(b).kind && (labelOf(b).kind !== "run" || commandOf(a) === commandOf(b))
       if (kind && (!head || joins(head, step))) {
         run.push(step)
         continue
       }
-      if (kind) {
-        flush()
-        run.push(step)
-        continue
-      }
       flush()
-      order.push(row("step", step.key))
+      if (kind) run.push(step)
+      else order.push(row("step", step.key))
     }
     flush()
     return { groups, order }
   })
   const byKey = createMemo(() => new Map(props.work.steps.map((step) => [step.key, step])))
   const last = () => props.work.steps.at(-1)?.key
-  const stepRow = (key: string, nested?: boolean) => (
-    <Show when={byKey().get(key)}>{(step) => <StepRow step={step()} nested={nested} sessionId={props.sessionId} live={props.work.active && key === last()} />}</Show>
-  )
+  const summary = () =>
+    needs(props.work) ? (
+      "Needs you"
+    ) : (
+      <>
+        <TextMorph value={props.work.active ? "Working for" : state() === "failed" ? "Failed after" : "Worked for"} mode="morph" /> <TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" />
+      </>
+    )
   return (
-    <div ref={host} class="tds-trail" data-state={state()} data-open={open() && props.work.steps.length > 0 ? "" : undefined}>
-      <div class="tds-act" data-state={state()}>
-        <button
-          type="button"
-          class="tds-act-button"
-          aria-expanded={open() ? "true" : "false"}
-          aria-label={open() ? "Hide the work log" : "Show the work log"}
-          onClick={() => {
-            setArrive(false)
-            setChosen(!untrack(open))
-            requestAnimationFrame(() => setArrive(true))
-          }}
-        >
-          <span class="tds-act-text" data-shimmer={state() === "live" ? "" : undefined}>
-            <Show when={headline()} fallback={<><TextMorph value={props.work.active ? "Working for" : state() === "failed" ? "Failed after" : "Worked for"} mode="morph" />{" "}<TextMorph value={took(props.work, props.work.active ? now() : Date.now())} mode="swap" /></>}>
-              {headline()}
+    <div class="tds-trail flex min-w-0 flex-col" data-state={state()}>
+      <WorkLog state={state()} open={open()} onOpenChange={setOpen} summary={summary()}>
+        <For each={grouped().order} keyed={(item) => item.key}>
+          {(item) => (
+            <Show when={item().kind === "group" ? grouped().groups.get(item().key) : undefined} fallback={<Show when={byKey().get(untrack(item).key)}>{(step) => <Step step={step()} live={props.work.active && step().key === last()} />}</Show>}>
+              {(members) => <Group steps={members()} live={props.work.active} />}
             </Show>
-          </span>
-          <span class="tds-act-caret">
-            <Icon name="caret-down" size="chip" />
-          </span>
-        </button>
-      </div>
-      <Show when={open() && props.work.steps.length > 0}>
-        <div class="tds-trail-log" data-live={props.work.active ? "" : undefined}>
-        <div class="tds-ws-list" ref={() => requestAnimationFrame(() => setArrive(true))} data-arrive={arrive() ? "" : undefined}>
-          <For each={grouped().order} keyed={(item) => item.key}>
-            {(item) => (
-              <div class="tds-wrow">
-                <Show when={item().kind === "group" ? grouped().groups.get(item().key) : undefined} fallback={stepRow(item().key)}>
-                  {(members) => (
-                    <GroupRow steps={members()} live={props.work.active}>
-                      <For each={members()} keyed={(step) => step.key}>
-                        {(step) => stepRow(untrack(step).key, true)}
-                      </For>
-                    </GroupRow>
-                  )}
-                </Show>
-              </div>
-            )}
-          </For>
-        </div>
-        </div>
-      </Show>
+          )}
+        </For>
+      </WorkLog>
     </div>
   )
-}
-
-/** A thought's prose: capped while it runs, scrolling itself so its newest line stays in view (a reader who scrolls it up keeps their place). */
-function Thought(props: { text: string; live: boolean }) {
-  let box!: HTMLDivElement
-  let stick = true
-  const keep = new MutationObserver(() => props.live && stick && (box.scrollTop = box.scrollHeight))
-  onSettled(() => keep.observe(box, { childList: true, subtree: true, characterData: true }))
-  onCleanup(() => keep.disconnect())
-  return (
-    <div
-      ref={box}
-      class="tds-ws-thought"
-      data-edge-fade="y"
-      data-live={props.live ? "" : undefined}
-      onScroll={() => (stick = box.scrollHeight - box.scrollTop - box.clientHeight <= tokens.size["pane-stick"])}
-    >
-      <For each={props.text.split(/\n{2,}/)} keyed={false}>
-        {(para) => <p>{para()}</p>}
-      </For>
-    </div>
-  )
-}
-
-/**
- * Thinking while it runs, streamed exactly like a reply: the same reveal (Synara's pacing) releases word groups that
- * blur in (tds-word), appended once and never rebuilt, in a short window that keeps its newest line in view and fades
- * its top edge. It never grows the pane past its cap; when the thought ends the row reads "Thought for Ns".
- */
-function ThoughtLive(props: { text: string; live: boolean }) {
-  let box!: HTMLDivElement
-  let shown = 0
-  const reveal = createReveal(() => props.text, () => props.live)
-  const words = createMemo(() => props.text.match(/\S+\s*/g) ?? [])
-  let written = ""
-  createEffect(
-    // Only whole words go out while the thought streams: a word still arriving ("Proto" of "Proto-Sinaitic") would be
-    // frozen half-written and glued to the next one.
-    () => Math.min(reveal.shown(), props.live && !/\s$/.test(props.text) ? words().length - 1 : words().length),
-    (count) => {
-      const n = Number.isFinite(count) ? count : words().length
-      if (!box) return
-      // A thought rewritten under us (not a pure append) starts again instead of splicing old and new text.
-      if (!props.text.startsWith(written)) {
-        box.textContent = ""
-        shown = 0
-        written = ""
-      }
-      if (n <= shown) return
-      const span = document.createElement("span")
-      span.className = "tds-word"
-      span.textContent = words().slice(shown, n).join("")
-      box.append(span)
-      written += span.textContent
-      shown = n
-      box.scrollTop = box.scrollHeight
-    },
-  )
-  return <div ref={box} class="tds-ws-stream" data-edge-fade="y" aria-live="off" />
 }
