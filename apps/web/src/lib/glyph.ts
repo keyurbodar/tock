@@ -1,4 +1,4 @@
-import type { IconName } from "@tock/ui/icon"
+import type { IconName } from "~/components/ui/icon"
 import type { ChannelTone, ThreadMeta } from "@tock/protocol"
 
 /** Each Tock tone's text hue class. */

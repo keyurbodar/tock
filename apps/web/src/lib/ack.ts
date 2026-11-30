@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js"
 import { behavior } from "@tock/tokens/cds"
-import { ack } from "@tock/motion"
+import { ack } from "~/lib/motion"
 import { announce } from "../shell/announce"
 
 /**

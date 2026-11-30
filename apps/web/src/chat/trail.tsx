@@ -1,14 +1,14 @@
 import { createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { MentionChip } from "./mention"
-import { TextMorph } from "@tock/motion"
-import { StepIO, StepRow, ThoughtText, WorkLog, type StepStatus, type WorkState } from "@tock/ui/chat/work-log"
+import { TextMorph } from "~/lib/motion"
+import { StepIO, StepRow, ThoughtText, WorkLog, type StepStatus, type WorkState } from "~/components/chat/work-log"
 import { ASK_TOOLS, type Item, type Step } from "./items"
 import { presentStep, stepLabel, summarize, type StepLabel } from "./steps"
 import { fileKind } from "./file-kind"
 import { elapsed } from "../lib/time"
 import { now } from "../lib/clock"
 
-export { Typing } from "@tock/ui/chat/work-log"
+export { Typing } from "~/components/chat/work-log"
 export type Work = Extract<Item, { kind: "work" }>
 type Tool = Extract<Step, { kind: "tool" }>
 

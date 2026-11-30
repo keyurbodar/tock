@@ -1,7 +1,7 @@
 import { createSignal, Show } from "solid-js"
-import { Input } from "@tock/ui/field"
-import { Button } from "@tock/ui/button"
-import { Icon } from "@tock/ui/icon"
+import { Input } from "~/components/ui/field"
+import { Button } from "~/components/ui/button"
+import { Icon } from "~/components/ui/icon"
 import { socket } from "../lib/socket"
 
 export function Gate() {

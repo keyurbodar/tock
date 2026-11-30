@@ -56,6 +56,8 @@ function uiSdk(): Plugin {
 
 export default defineConfig({
   plugins: [solid(), tailwind(), preloadFonts(), uiSdk()],
+  // t3code's ~ alias: imports read "~/components/ui/button", "~/lib/utils".
+  resolve: { alias: { "~": join(import.meta.dirname, "src") } },
   optimizeDeps: { exclude: ["@ui-sdk/core"] },
   server: {
     port: 5173,

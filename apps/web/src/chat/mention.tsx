@@ -1,6 +1,6 @@
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
-import { ChipTrigger } from "@tock/ui/chat/chip-card"
-import type { IconName } from "@tock/ui/icon"
+import { ChipTrigger } from "~/components/chat/chip-card"
+import type { IconName } from "~/components/ui/icon"
 import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
 import { app, titleOf } from "../state/app"
 import { fileUrl, isImage } from "./attachments"

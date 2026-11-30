@@ -15,11 +15,12 @@ const walk = (dir: string): string[] =>
   readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]))
 
 const legacy = JSON.parse(read("packages/lint/legacy.json")) as { css: string[] }
-for (const file of walk("apps/web/src")) if (file.endsWith(".css") && !legacy.css.includes(file)) problems.push(file + ": apps carry no CSS. Style through @tock/ui components and token classes.")
+for (const file of walk("apps/web/src")) if (file.endsWith(".css") && !legacy.css.includes(file)) problems.push(file + ": no new stylesheets. Style the component with Tailwind classes, as t3code does.")
 
 const lintLegacy = (text: string) => (JSON.parse(text) as { overrides: { files: string[]; rules: Record<string, string> }[] }).overrides.filter((o) => Object.values(o.rules).every((v) => v === "off")).flatMap((o) => o.files)
+// Counted, not matched by path, so moving a legacy file (the t3code layout move) is not an addition.
 const shrinkOnly = (name: string, now: string[], before: string[]) => {
-  for (const file of now) if (!before.includes(file)) problems.push(name + ": " + file + " was added to the legacy list. The list only shrinks; build it on @tock/ui instead.")
+  if (now.length > before.length) problems.push(name + " grew from " + before.length + " to " + now.length + " entries. The list only shrinks; style the component with Tailwind classes instead.")
 }
 try {
   const base = (path: string) => execSync("git show origin/main:" + path, { cwd: root, stdio: ["ignore", "pipe", "ignore"] }).toString()

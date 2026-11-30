@@ -1,7 +1,7 @@
 import { Errored, Show } from "solid-js"
-import { Button } from "@tock/ui/button"
+import { Button } from "~/components/ui/button"
 import type { JSX } from "@solidjs/web"
-import { Icon } from "@tock/ui/icon"
+import { Icon } from "~/components/ui/icon"
 
 type Surface = "transcript" | "sidebar" | "composer"
 

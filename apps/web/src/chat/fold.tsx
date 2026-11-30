@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
-import { Pressable } from "@tock/ui/button"
+import { Pressable } from "~/components/ui/button"
 import { behavior } from "@tock/tokens/cds"
 import type { JSX } from "@solidjs/web"
 

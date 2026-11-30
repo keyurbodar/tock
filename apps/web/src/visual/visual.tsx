@@ -1,13 +1,13 @@
 // oxlint-disable tock/no-values -- the host hands the sandboxed visual frame its theme, timings and sizes as plain values
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
-import { Icon } from "@tock/ui/icon"
+import { Icon } from "~/components/ui/icon"
 import { tokens } from "@tock/tokens"
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
-import "@tock/ui/chat/visual.css"
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@tock/ui/dialog"
-import { IconButton } from "@tock/ui/button"
+import "~/components/chat/visual.css"
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
+import { IconButton } from "~/components/ui/button"
 
 /**
  * A visual the agent drew (show_visual): an SVG or canvas body fragment in an opaque-origin sandbox, framed by the host.

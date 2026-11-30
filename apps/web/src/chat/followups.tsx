@@ -1,8 +1,8 @@
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js"
-import { Icon } from "@tock/ui/icon"
-import { TockIcon } from "@tock/ui/tock-icon"
-import { IconButton } from "@tock/ui/button"
-import { FollowupChip, FollowupRow } from "@tock/ui/chat/followups"
+import { Icon } from "~/components/ui/icon"
+import { TockIcon } from "~/components/ui/tock-icon"
+import { IconButton } from "~/components/ui/button"
+import { FollowupChip, FollowupRow } from "~/components/chat/followups"
 import { followupIcon } from "./followup-icons"
 import type { Followup } from "@tock/protocol"
 

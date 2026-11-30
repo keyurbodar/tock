@@ -1,9 +1,9 @@
 import { Show } from "solid-js"
 import { getThreadErrorBannerMessage } from "@tock/client/chat/ThreadErrorBanner"
-import { Alert, AlertAction, AlertDescription } from "../alert"
-import { IconButton } from "../button"
-import { ExpandableText } from "../expandable-text"
-import { Icon } from "../icon"
+import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert"
+import { IconButton } from "~/components/ui/button"
+import { ExpandableText } from "~/components/ui/expandable-text"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * t3code:apps/web/src/components/chat/ThreadErrorBanner.tsx. Tock has no ChatGPT plan, so the usage-limit variants

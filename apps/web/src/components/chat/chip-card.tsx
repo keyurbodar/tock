@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { Show } from "solid-js"
 import { createHoverCardController, HoverCard, HoverCardContent, HoverCardTrigger } from "@ui-sdk/solid/hover-card"
-import { popup } from "../menu"
+import { popup } from "~/components/ui/menu"
 
 /** What a chip's preview card shows (CDS Live · chip preview card): its label, a line about it, and where it goes. */
 export interface ChipInfo {

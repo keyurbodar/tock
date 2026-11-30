@@ -1,5 +1,5 @@
 import { createEffect } from "solid-js"
-import TockIcons, { type TockVariant } from "../vendor/tock-icons/index.js"
+import TockIcons, { type TockVariant } from "../../../vendor/tock-icons/index.js"
 
 export type { TockVariant }
 

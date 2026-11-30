@@ -1,7 +1,7 @@
 import { createRoot, runWithOwner, untrack, type Owner } from "solid-js"
 import { insert, type JSX } from "@solidjs/web"
 import type { Token, Tokens } from "marked"
-import { Icon } from "@tock/ui/icon"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * The open block of a streaming reply, rendered append-only. Each reveal step re-lexes only the revealed prefix of that

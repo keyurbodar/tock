@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js"
-import { IconButton } from "../button"
-import { Icon } from "../icon"
+import { IconButton } from "~/components/ui/button"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * t3code:apps/web/src/components/chat/QueuedRunsControl.tsx: sends held behind the running turn, above the composer,

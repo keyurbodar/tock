@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { Show } from "solid-js"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
-import { Icon } from "../icon"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * A transcript message and its hover rail (CDS Chat UX · 04 Messages, Live · agent message hover): the rail wakes on hover

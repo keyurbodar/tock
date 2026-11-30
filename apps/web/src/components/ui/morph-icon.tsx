@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, untrack } from "solid-js"
-import { animate } from "@tock/motion"
+import { animate } from "~/lib/motion"
 import { tokens } from "@tock/tokens"
 import { Icon, type DuetName, type IconName, type IconSize } from "./icon"
 

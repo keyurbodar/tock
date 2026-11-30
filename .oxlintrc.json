@@ -23,10 +23,26 @@
     },
     {
       "files": [
-        "packages/ui/**/*.{ts,tsx}"
+        "apps/web/src/components/ui/**/*.{ts,tsx}",
+        "apps/web/src/components/chat/**/*.{ts,tsx}"
       ],
       "rules": {
+        "tock/no-raw-primitive": "off",
+        "tock/no-ui-sdk": "off",
+        "tock/no-values": "off",
+        "tock/no-css-import": "off",
         "tock/no-animate": "error"
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/lib/motion/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "tock/no-animate": "off",
+        "tock/no-values": "off",
+        "tock/no-css-import": "off",
+        "tock/no-raw-primitive": "error"
       }
     }
   ]

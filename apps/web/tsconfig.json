@@ -5,7 +5,12 @@
     "jsxImportSource": "@solidjs/web",
     "types": [
       "vite/client"
-    ]
+    ],
+    "paths": {
+      "~/*": [
+        "./src/*"
+      ]
+    }
   },
   "include": [
     "src"

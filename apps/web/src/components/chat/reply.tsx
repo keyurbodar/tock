@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web"
 import { Show } from "solid-js"
-import { Icon } from "../icon"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * Replies, Capy's (CDS Chat UX · 04 Messages, Jam chat): a reply line above your bubble (the arrow, who, one line of what

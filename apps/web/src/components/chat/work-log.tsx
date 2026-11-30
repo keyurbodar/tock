@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { Show } from "solid-js"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
-import { Icon } from "../icon"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * Capy's work log (CDS Chat UX 02/03, Live · work log expanded): a centred 12px line under the turn ("Worked for 20s") that

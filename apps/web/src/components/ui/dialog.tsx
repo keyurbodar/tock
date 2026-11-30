@@ -1,6 +1,6 @@
 import type { ComponentProps } from "solid-js"
 import * as D from "@ui-sdk/solid/dialog"
-import { cn } from "./lib/utils"
+import { cn } from "~/lib/utils"
 
 /**
  * Dialogs, t3code's (t3code:apps/web/src/components/ui/dialog.tsx, dialog-styles.ts @f0a25747): the dialog-backdrop

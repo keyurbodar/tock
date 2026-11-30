@@ -3,7 +3,7 @@ import { Show, type ComponentProps } from "solid-js"
 import { Button as Base } from "@ui-sdk/solid/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "./lib/utils"
+import { cn } from "~/lib/utils"
 
 /**
  * Buttons, t3code's (t3code:apps/web/src/components/ui/button.tsx @f0a25747): its base, sizes and variants verbatim, on

@@ -1,6 +1,6 @@
 import { Show } from "solid-js"
 import { Button as Base } from "@ui-sdk/solid/button"
-import { Icon } from "../icon"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * Capy's scroll-to-end pill (CDS Live · Thread · scrolled up): a 28px popover-ground circle over the composer's top edge

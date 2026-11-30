@@ -1,4 +1,4 @@
-import type { IconName } from "@tock/ui/icon"
+import type { IconName } from "~/components/ui/icon"
 import { tokens } from "@tock/tokens"
 import { isImage } from "./attachments"
 

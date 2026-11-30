@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
 import { Button as Base } from "@ui-sdk/solid/button"
-import { Icon, type IconName } from "../icon"
+import { Icon, type IconName } from "~/components/ui/icon"
 
 /**
  * Capy's Clarify card (CDS Chat UX · Clarify, measured): the popover ground at 560 wide with a 12px inset; a 12px header

@@ -91,5 +91,5 @@ export type FillName = ${union(fill)}
 export type DuetName = ${union(duet)}
 export type IconName = LineName | \`\${FillName}:fill\` | \`\${DuetName}:duotone\`
 `
-await writeFile(new URL("../src/icons.gen.ts", import.meta.url), out)
+await writeFile(new URL("../src/components/ui/icons.gen.ts", import.meta.url), out)
 console.log(`icons: ${symbols.length} symbols, sprite ${sprite.length} bytes`)

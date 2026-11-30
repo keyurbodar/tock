@@ -1,9 +1,9 @@
 import { createSignal } from "solid-js"
 import type { JSX } from "@solidjs/web"
-import { Icon } from "@tock/ui/icon"
-import { MorphIcon } from "@tock/ui/morph-icon"
-import { IconButton } from "@tock/ui/button"
-import { MessageRail, MessageRow } from "@tock/ui/chat/message"
+import { Icon } from "~/components/ui/icon"
+import { MorphIcon } from "~/components/ui/morph-icon"
+import { IconButton } from "~/components/ui/button"
+import { MessageRail, MessageRow } from "~/components/chat/message"
 
 export interface ReplyTarget {
   readonly ref: string

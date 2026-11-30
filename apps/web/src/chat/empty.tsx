@@ -1,6 +1,6 @@
 import { Show } from "solid-js"
-import { Button } from "@tock/ui/button"
-import { Icon } from "@tock/ui/icon"
+import { Button } from "~/components/ui/button"
+import { Icon } from "~/components/ui/icon"
 
 const ART = {
   hi: { title: "Say hi to toast", body: "Start a channel about anything. toast keeps working on it while you get on with your day." },

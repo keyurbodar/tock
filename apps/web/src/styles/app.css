@@ -3,8 +3,8 @@
 @import "@tock/tokens/t3.css";
 @import "@tock/tokens/theme.css";
 @import "@tock/tokens/tokens.css";
-@import "@tock/motion/motion.css";
-@import "@tock/ui/styles.css";
+@import "../lib/motion/motion.css";
+@import "../components/ui/styles.css";
 @import "./shell.css";
 @import "./sidebar.css";
 @import "./code.css";

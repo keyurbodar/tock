@@ -1,9 +1,9 @@
 import { createSignal, For, Show } from "solid-js"
-import { Icon } from "@tock/ui/icon"
-import { MorphIcon } from "@tock/ui/morph-icon"
+import { Icon } from "~/components/ui/icon"
+import { MorphIcon } from "~/components/ui/morph-icon"
 import { send } from "../state/app"
-import { Button } from "@tock/ui/button"
-import { ToolCardFrame } from "@tock/ui/chat/code"
+import { Button } from "~/components/ui/button"
+import { ToolCardFrame } from "~/components/chat/code"
 import type { Card } from "./items"
 import { VisualBlock } from "./visual-block"
 

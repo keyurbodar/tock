@@ -60,13 +60,12 @@
         "@tiptap/pm": "^3.35",
         "@tiptap/starter-kit": "^3.35",
         "@tock/client": "workspace:*",
-        "@tock/motion": "workspace:*",
         "@tock/protocol": "workspace:*",
         "@tock/tokens": "workspace:*",
-        "@tock/ui": "workspace:*",
         "@ui-sdk/core": "0.1.0-beta.20",
         "@ui-sdk/solid": "0.1.0-beta.20",
         "@ui-sdk/web": "0.1.0-beta.20",
+        "class-variance-authority": "0.7",
         "geist": "1.9.2",
         "heic-to": "1.6.7",
         "inter-ui": "4.1.1",
@@ -75,12 +74,14 @@
         "skullet": "0.0.3",
         "solid-js": "2.0.4",
         "sugar-high": "2.7.0",
+        "tailwind-merge": "3",
         "torph": "0.1.4",
         "virtua": "0.56.0",
         "web-vitals": "6.2.3",
       },
       "devDependencies": {
         "@babel/core": "^7.28.0",
+        "@phosphor-icons/core": "2.1.1",
         "@solidjs/babel-plugin": "2.0.3",
         "@solidjs/vite-plugin": "3.0.1",
         "@tailwindcss/vite": "4.3.5",
@@ -112,19 +113,6 @@
         "@oxlint/plugins": "1.95.0",
       },
     },
-    "packages/motion": {
-      "name": "@tock/motion",
-      "version": "0.2.0",
-      "dependencies": {
-        "@tock/tokens": "workspace:*",
-        "skullet": "0.0.3",
-        "torph": "0.1.4",
-      },
-      "peerDependencies": {
-        "@solidjs/web": "2.0.4",
-        "solid-js": "2.0.4",
-      },
-    },
     "packages/protocol": {
       "name": "@tock/protocol",
       "version": "0.2.0",
@@ -135,29 +123,6 @@
     "packages/tokens": {
       "name": "@tock/tokens",
       "version": "0.2.0",
-    },
-    "packages/ui": {
-      "name": "@tock/ui",
-      "version": "0.2.0",
-      "dependencies": {
-        "@tock/client": "workspace:*",
-        "@tock/motion": "workspace:*",
-        "@tock/protocol": "workspace:*",
-        "@tock/tokens": "workspace:*",
-        "class-variance-authority": "0.7",
-        "skullet": "0.0.3",
-        "tailwind-merge": "3",
-        "torph": "0.1.4",
-      },
-      "devDependencies": {
-        "@phosphor-icons/core": "2.1.1",
-      },
-      "peerDependencies": {
-        "@solidjs/web": "2.0.4",
-        "@ui-sdk/core": "0.1.0-beta.20",
-        "@ui-sdk/solid": "0.1.0-beta.20",
-        "solid-js": "2.0.4",
-      },
     },
   },
   "patchedDependencies": {
@@ -797,15 +762,11 @@
 
     "@tock/lint": ["@tock/lint@workspace:packages/lint"],
 
-    "@tock/motion": ["@tock/motion@workspace:packages/motion"],
-
     "@tock/protocol": ["@tock/protocol@workspace:packages/protocol"],
 
     "@tock/server": ["@tock/server@workspace:apps/server"],
 
     "@tock/tokens": ["@tock/tokens@workspace:packages/tokens"],
-
-    "@tock/ui": ["@tock/ui@workspace:packages/ui"],
 
     "@tock/web": ["@tock/web@workspace:apps/web"],
 

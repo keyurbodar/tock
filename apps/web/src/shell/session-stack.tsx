@@ -1,8 +1,8 @@
 import { createMemo, Show } from "solid-js"
 import { useLocation, useNavigate } from "@solidjs/router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { TextMorph } from "@tock/motion"
-import { Pressable } from "@tock/ui/button"
+import { TextMorph } from "~/lib/motion"
+import { Pressable } from "~/components/ui/button"
 import { statusOf, type ChatStatus } from "../lib/status"
 import { app } from "../state/app"
 

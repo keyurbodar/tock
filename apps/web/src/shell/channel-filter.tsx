@@ -1,8 +1,8 @@
 import { createSignal, For, Show } from "solid-js"
 import { behavior } from "@tock/tokens/cds"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@tock/ui/menu"
-import { Icon } from "@tock/ui/icon"
-import { MorphIcon } from "@tock/ui/morph-icon"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
+import { Icon } from "~/components/ui/icon"
+import { MorphIcon } from "~/components/ui/morph-icon"
 
 /**
  * The Channels filter, Claude's way: one menu off the filter button, each row naming a setting and showing its value on the
