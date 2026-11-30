@@ -85,7 +85,7 @@ const RoutineDeleteParams = obj({ id: str() });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
 const RequestFeedbackParams = obj({ question: str() });
 const ProposePlanParams = obj({ title: str(), steps: arr(str()), notes: opt(str()) });
-const ShowVisualParams = obj({ title: str(), html: str() });
+const ShowVisualParams = obj({ title: str(), html: str(), id: opt(str()) });
 const EmptyParams = obj({});
 const NotifyOwnerParams = obj({
   title: str(),

@@ -56,7 +56,7 @@ export type Card =
   | { readonly type: "plan"; readonly title: string; readonly steps: readonly string[]; readonly notes: string | undefined }
   | { readonly type: "routine"; readonly routine: Readonly<Record<string, unknown>>; readonly name: string; readonly schedule: string; readonly scheduleType: string; readonly prompt: string; readonly enabled: boolean }
   | { readonly type: "reminder"; readonly note: string; readonly at: number }
-  | { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean }
+  | { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
   | { readonly type: "subagent"; readonly task: string; readonly status: "running" | "done" | "failed" | "cancelled"; readonly result: string | undefined; readonly startedAt: number | null; readonly endedAt: number | null }
 
 export interface Ask {
@@ -156,7 +156,7 @@ export function cardOf(call: ToolCallBlock, result: ToolResultMessage | undefine
   }
   // A visual shows while it is written (a placeholder) and once it passed the contract; a rejected one leaves no card,
   // because the model fixes it and calls again.
-  if (call.name === "show_visual") return status === "running" || status === "done" ? { type: "visual", title: s(args.title), html: s(args.html), live: status === "running" } : undefined
+  if (call.name === "show_visual") return status === "running" || status === "done" ? { type: "visual", title: s(args.title), html: s(args.html), live: status === "running", id: s(args.id) || undefined, store: undefined } : undefined
   if (call.name === "spawn_subagent") return { type: "subagent", task: s(args.task), status, result: status === "running" ? undefined : resultText(result) || undefined, startedAt, endedAt }
   return undefined
 }
@@ -226,6 +226,8 @@ export function buildItems(
   parting: AssistantMessage | null = null,
 ): Item[] {
   const items: (Exclude<Item, { kind: "work" }> | Work)[] = []
+  /** Where each visual id was first drawn: drawing the same id again replaces it there (t3code's revisions). */
+  const visualAt = new Map<string, number>()
   let lastAt: number | null = null
   const stamp = (key: string, at: number | null) => {
     if (at === null) return
@@ -300,7 +302,17 @@ export function buildItems(
       // A visual holds its place (a titled placeholder) while the model is still writing it.
       if (!streaming || block.name === "show_visual") {
         const card = cardOf(block, result, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done", record?.startedAt ?? message.timestamp ?? null, unfinished ? null : (record?.endedAt ?? result?.timestamp ?? null))
-        if (card) items.push({ kind: "card", key: `${blockKey}:card`, card, ref: streaming ? undefined : blockKey, at: message.timestamp ?? null })
+        if (card?.type === "visual" && !streaming) {
+          const store = card.id ?? blockKey
+          const at = card.id === undefined ? undefined : visualAt.get(card.id)
+          const old = at === undefined ? undefined : items[at]
+          if (old && old.kind === "card") {
+            items[at!] = { ...old, card: { ...card, store } }
+            return
+          }
+          if (card.id !== undefined) visualAt.set(card.id, items.length)
+          items.push({ kind: "card", key: `${blockKey}:card`, card: { ...card, store }, ref: blockKey, at: message.timestamp ?? null })
+        } else if (card) items.push({ kind: "card", key: `${blockKey}:card`, card, ref: streaming ? undefined : blockKey, at: message.timestamp ?? null })
       }
     })
     const open = turn as Work | undefined

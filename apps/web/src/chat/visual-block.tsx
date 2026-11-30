@@ -12,11 +12,11 @@ let loading: Promise<void> | undefined
 export const loadVisual = () => (loading ??= import("../visual/visual").then((module) => void setCard(() => module.VisualCard)))
 whenIdle(() => void loadVisual())
 
-export function VisualBlock(props: { title: string; html: string; live: boolean; onSend: (text: string) => void }) {
+export function VisualBlock(props: { title: string; html: string; live: boolean; store?: string; onSend: (text: string) => void }) {
   void loadVisual()
   return (
     <Show when={Card()} fallback={<div class="tds-visual-wait" aria-busy="true" />}>
-      {(component) => <Dynamic component={component()} title={props.title} html={props.html} live={props.live} onSend={props.onSend} />}
+      {(component) => <Dynamic component={component()} title={props.title} html={props.html} live={props.live} store={props.store} onSend={props.onSend} />}
     </Show>
   )
 }

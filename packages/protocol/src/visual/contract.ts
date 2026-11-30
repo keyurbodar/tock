@@ -68,6 +68,8 @@ export function visualPrompt(): string {
     "## Visuals (show_visual)",
     "When a chart, diagram, simulation or small explorable model explains something better than words, call show_visual with a short title and an html body fragment. It renders inline above your reply in a sandboxed frame 320 to 760px wide. Never repeat the title in the html, never describe the visual in your reply, and add only what it cannot show. Prefer one strong visual over several weak ones; several are fine when each earns its place.",
     "",
+    "To refine a visual you already drew, call show_visual again with the same id (pass an id the first time, a short slug like \"latency\"): the new version replaces the old one in place and keeps the reader's control values. A new id, or none, draws a new visual.",
+    "",
     "Draw with SVG or canvas; there is no chart library, so compute every path yourself. For controls and data use only these components, never raw button, input, select, textarea or table tags. Always write the closing tag, and write JSON attributes in single quotes:",
     "- app-tabs (switch a few views): name, options, value. Before any chart it sits at the right of the title.",
     "- app-select (one of many): name, label, options, value.",

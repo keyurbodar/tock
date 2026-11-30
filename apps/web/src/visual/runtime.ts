@@ -12,6 +12,8 @@ export interface VisualConfig {
   readonly tween: number
   readonly draw: number
   readonly fade: number
+  /** Control values saved from an earlier visit (or an earlier version of this visual), restored on load. */
+  readonly saved?: Readonly<Record<string, unknown>>
 }
 
 /** The frame's base sheet. Only theme variables: the host sets them from Tock's tokens on :root. */
@@ -46,6 +48,7 @@ export function visualRuntime(cfg: VisualConfig) {
     return el
   }
   const nameOf = (el: Element) => el.getAttribute("name") ?? ""
+  const kept = (name: string): unknown => (cfg.saved && Object.prototype.hasOwnProperty.call(cfg.saved, name) ? cfg.saved[name] : undefined)
   const chevron = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>'
   const tick = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="m2.5 6.25 2.25 2.25L9.5 3.5"/></svg>'
 
@@ -82,7 +85,7 @@ export function visualRuntime(cfg: VisualConfig) {
     "app-tabs"(el) {
       const name = nameOf(el)
       const options = optionsOf(el)
-      let value = el.getAttribute("value") ?? options[0]?.value ?? ""
+      let value = String(kept(name) ?? el.getAttribute("value") ?? options[0]?.value ?? "")
       state[name] = value
       el.textContent = ""
       el.setAttribute("role", "tablist")
@@ -128,7 +131,7 @@ export function visualRuntime(cfg: VisualConfig) {
     "app-select"(el) {
       const name = nameOf(el)
       const options = optionsOf(el)
-      let value = el.getAttribute("value") ?? options[0]?.value ?? ""
+      let value = String(kept(name) ?? el.getAttribute("value") ?? options[0]?.value ?? "")
       state[name] = value
       const trigger = make("button", "vx-trigger")
       trigger.type = "button"
@@ -210,7 +213,7 @@ export function visualRuntime(cfg: VisualConfig) {
       const max = Number(el.getAttribute("max") ?? 100)
       const step = Number(el.getAttribute("step") ?? ((max - min) / 100 >= 1 ? 1 : (max - min) / 100))
       const kind = el.getAttribute("format")
-      let value = Number(el.getAttribute("value") ?? min)
+      let value = Number(kept(name) ?? el.getAttribute("value") ?? min)
       state[name] = value
       el.textContent = ""
       const row = make("div", "vx-row")
@@ -246,7 +249,7 @@ export function visualRuntime(cfg: VisualConfig) {
     },
     "app-toggle"(el) {
       const name = nameOf(el)
-      let on = el.hasAttribute("checked") && el.getAttribute("checked") !== "false"
+      let on = kept(name) !== undefined ? Boolean(kept(name)) : el.hasAttribute("checked") && el.getAttribute("checked") !== "false"
       state[name] = on
       el.textContent = ""
       const button = make("button", "vx-switch")
@@ -264,7 +267,7 @@ export function visualRuntime(cfg: VisualConfig) {
       const numeric = el.getAttribute("type") === "number"
       const input = make("input", "vx-field")
       input.type = numeric ? "number" : "text"
-      input.value = el.getAttribute("value") ?? ""
+      input.value = String(kept(name) ?? el.getAttribute("value") ?? "")
       input.placeholder = el.getAttribute("placeholder") ?? ""
       input.setAttribute("aria-label", el.getAttribute("label") ?? name)
       const read = () => (numeric ? (input.value === "" ? null : Number(input.value)) : input.value)
@@ -713,10 +716,162 @@ export function visualRuntime(cfg: VisualConfig) {
   addEventListener("error", (event) => report((event as ErrorEvent).message))
   addEventListener("message", (event) => {
     const data = event.data as { vx?: number; type?: string; css?: string } | null
-    if (event.source !== parent || !data || data.vx !== 1 || data.type !== "theme" || !data.css) return
+    if (event.source !== parent || !data || data.vx !== 1) return
+    if (data.type === "stream" && typeof (data as { html?: unknown }).html === "string") {
+      // The visual as written so far: everything but the header is replaced; the app's controls build themselves.
+      for (const child of doc.body.querySelectorAll(":scope > :not(.vx-head)")) child.remove()
+      doc.body.insertAdjacentHTML("beforeend", (data as { html: string }).html)
+      return
+    }
+    if (data.type !== "theme" || !data.css) return
     const sheet = doc.getElementById("vx-theme")
     if (sheet) sheet.textContent = data.css
     dispatchEvent(new Event("themechange"))
+  })
+
+  /**
+   * Export, on every visual with no work from the model: the main drawing as an image (copied, or a PNG), as an SVG with
+   * its colours resolved, and the data behind its marks (or its table) as CSV. The app does the copying and downloading.
+   */
+  const mainDrawing = (): SVGSVGElement | HTMLCanvasElement | undefined => {
+    let best: SVGSVGElement | HTMLCanvasElement | undefined
+    let area = 0
+    for (const el of doc.querySelectorAll<SVGSVGElement | HTMLCanvasElement>("body svg, body canvas")) {
+      if (el.closest(".vx-head, app-select, app-tabs, defs") || el.parentElement?.closest("svg")) continue
+      const box = el.getBoundingClientRect()
+      if (box.width * box.height > area) (area = box.width * box.height), (best = el)
+    }
+    return best
+  }
+  const PAINT = ["fill", "stroke", "stroke-width", "stroke-dasharray", "opacity", "fill-opacity", "stroke-opacity", "font-family", "font-size", "font-weight"]
+  const svgText = (svg: SVGSVGElement) => {
+    const copy = svg.cloneNode(true) as SVGSVGElement
+    const from = [svg, ...svg.querySelectorAll("*")]
+    const to = [copy, ...copy.querySelectorAll("*")]
+    from.forEach((el, i) => {
+      const style = getComputedStyle(el)
+      for (const prop of PAINT) to[i]!.setAttribute(prop, style.getPropertyValue(prop))
+      to[i]!.removeAttribute("class")
+    })
+    const box = svg.getBoundingClientRect()
+    copy.setAttribute("xmlns", "http://www.w3.org/2000/svg")
+    copy.setAttribute("width", String(Math.round(box.width)))
+    copy.setAttribute("height", String(Math.round(box.height)))
+    if (!copy.hasAttribute("viewBox")) copy.setAttribute("viewBox", "0 0 " + Math.round(box.width) + " " + Math.round(box.height))
+    return new XMLSerializer().serializeToString(copy)
+  }
+  const pngOf = (drawing: SVGSVGElement | HTMLCanvasElement): Promise<string> =>
+    new Promise((done, fail) => {
+      const scale = 2
+      const box = drawing.getBoundingClientRect()
+      const out = doc.createElement("canvas")
+      out.width = Math.max(1, Math.round(box.width * scale))
+      out.height = Math.max(1, Math.round(box.height * scale))
+      const ctx = out.getContext("2d")
+      if (!ctx) return fail(new Error("no canvas"))
+      ctx.fillStyle = getComputedStyle(doc.documentElement).getPropertyValue("--bg").trim() || "black"
+      ctx.fillRect(0, 0, out.width, out.height)
+      if (drawing instanceof HTMLCanvasElement) {
+        ctx.drawImage(drawing, 0, 0, out.width, out.height)
+        return done(out.toDataURL("image/png"))
+      }
+      const image = new Image()
+      image.onload = () => (ctx.drawImage(image, 0, 0, out.width, out.height), done(out.toDataURL("image/png")))
+      image.onerror = () => fail(new Error("could not draw the svg"))
+      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText(drawing))
+    })
+  const csvCell = (v: string) => (/[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v)
+  const csvOf = () => {
+    const marks = [...doc.querySelectorAll("[data-label]")]
+    if (marks.length) {
+      const seen = new Set<string>()
+      const rows = [["label", "series", "value"]]
+      for (const m of marks) {
+        const row = [m.getAttribute("data-label") ?? "", m.getAttribute("data-series") ?? "", m.getAttribute("data-value") ?? ""]
+        const key = row.join("\u0000")
+        if (!seen.has(key)) (seen.add(key), rows.push(row))
+      }
+      return rows.map((r) => r.map(csvCell).join(",")).join("\n")
+    }
+    const table = doc.querySelector("app-table table")
+    if (!table) return ""
+    return [...table.querySelectorAll("tr")].map((tr) => [...tr.children].map((c) => csvCell(c.textContent ?? "")).join(",")).join("\n")
+  }
+  const fileName = (ext: string) => (cfg.title || "visual").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) + "." + ext
+  const exportAs = async (kind: "copy" | "png" | "svg" | "csv") => {
+    const drawing = mainDrawing()
+    if (kind === "csv") return post({ type: "export", action: "download", name: fileName("csv"), mime: "text/csv", data: csvOf() })
+    if (!drawing) return
+    if (kind === "svg") {
+      if (!(drawing instanceof SVGSVGElement)) return
+      return post({ type: "export", action: "download", name: fileName("svg"), mime: "image/svg+xml", data: svgText(drawing) })
+    }
+    const url = await pngOf(drawing)
+    post({ type: "export", action: kind === "copy" ? "copy" : "download", name: fileName("png"), mime: "image/png", data: url })
+  }
+  const exportMenu = () => {
+    const wrap = make("div")
+    wrap.style.position = "relative"
+    const button = make("button", "vx-expand")
+    button.type = "button"
+    button.setAttribute("aria-label", "Export")
+    button.setAttribute("aria-haspopup", "menu")
+    button.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="2.5" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.1"/><circle cx="9.5" cy="6" r="1.1"/></svg>'
+    wrap.append(button)
+    let menu: HTMLElement | undefined
+    const close = () => {
+      menu?.remove()
+      menu = undefined
+      doc.body.style.paddingBottom = ""
+      removeEventListener("pointerdown", outside, true)
+    }
+    const outside = (event: Event) => !wrap.contains(event.target as Node) && close()
+    button.onclick = () => {
+      if (menu) return close()
+      menu = make("div", "vx-menu")
+      menu.setAttribute("role", "menu")
+      menu.style.left = "auto"
+      menu.style.right = "0"
+      const drawing = mainDrawing()
+      const items: [string, "copy" | "png" | "svg" | "csv", boolean][] = [
+        ["Copy image", "copy", !!drawing],
+        ["Download PNG", "png", !!drawing],
+        ["Download SVG", "svg", drawing instanceof SVGSVGElement],
+        ["Download data (CSV)", "csv", !!doc.querySelector("[data-label], app-table")],
+      ]
+      for (const [label, kind, on] of items) {
+        if (!on) continue
+        const item = make("button", "vx-item")
+        item.type = "button"
+        item.setAttribute("role", "menuitem")
+        const text = make("span", undefined, label)
+        item.append(text)
+        item.onclick = () =>
+          void exportAs(kind).then(
+            () => {
+              // The item answers in place, then the menu goes (no toast for what you just did).
+              text.textContent = kind === "copy" ? "Copied" : "Saved"
+              setTimeout(close, cfg.fade * 3)
+            },
+            () => (text.textContent = "Could not export"),
+          )
+        menu.append(item)
+      }
+      wrap.append(menu)
+      const box = menu.getBoundingClientRect()
+      const room = doc.documentElement.clientHeight - box.bottom - 8
+      if (room < 0) doc.body.style.paddingBottom = -room + 8 + "px"
+      addEventListener("pointerdown", outside, true)
+    }
+    return wrap
+  }
+
+  // App shortcuts reach the app even while a visual has focus (t3code forwards them the same way).
+  addEventListener("keydown", (raw) => {
+    const event = raw as KeyboardEvent
+    const typing = event.target instanceof HTMLElement && event.target.matches("input, textarea, [contenteditable]")
+    if (event.defaultPrevented || (typing && !event.metaKey && !event.ctrlKey)) return
+    if (event.key === "Escape" || event.metaKey || event.ctrlKey) post({ type: "key", key: event.key, code: event.code, meta: event.metaKey, ctrl: event.ctrlKey, shift: event.shiftKey, alt: event.altKey })
   })
 
   doc.addEventListener("DOMContentLoaded", () => {
@@ -724,6 +879,7 @@ export function visualRuntime(cfg: VisualConfig) {
     head.append(make("div", "vx-title", cfg.title))
     const first = doc.body.firstElementChild
     if (first?.tagName === "APP-TABS") head.append(first)
+    head.append(exportMenu())
     if (cfg.expandable) {
       const expand = make("button", "vx-expand")
       expand.type = "button"

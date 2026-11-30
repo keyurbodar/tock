@@ -40,7 +40,25 @@ const themeOf = (host: Element) => {
   return ":root{" + vars.join(";") + "}"
 }
 
-/** The app's fonts as data URLs, fetched once: the sandbox has no network. */
+/** A visual's control values, kept per visual so a reload or a new version of it opens where you left it. */
+const STATE_KEY = "tock.visual."
+const recall = (store: string): Record<string, unknown> | undefined => {
+  try {
+    const raw = localStorage.getItem(STATE_KEY + store)
+    return raw ? (JSON.parse(raw) as Record<string, unknown>) : undefined
+  } catch {
+    return undefined
+  }
+}
+const remember = (store: string, state: unknown) => {
+  try {
+    localStorage.setItem(STATE_KEY + store, JSON.stringify(state))
+  } catch {
+    // A full or blocked storage only loses the memory, never the visual.
+  }
+}
+
+/** The app's fonts as data URLs, fetched once and inlined so the page draws in them from its first frame. */
 let fonts: Promise<string> | undefined
 const inline = (url: string) =>
   fetch(url)
@@ -51,9 +69,17 @@ const fontFaces = () =>
     .then(([sans, code]) => '@font-face{font-family:"Allo";font-weight:400 500;src:url(' + sans + ') format("woff2-variations")}@font-face{font-family:"Paper Mono";font-weight:100 900;src:url(' + code + ') format("woff2-variations")}')
     .catch(() => ""))
 
-const config = (title: string, expandable: boolean): VisualConfig => ({ title, expandable, tween: tokens.motion.duration.panel, draw: tokens.motion.duration["lightbox-open"] * 2, fade: tokens.motion.duration.layout })
+const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: tokens.motion.duration.panel, draw: tokens.motion.duration["lightbox-open"] * 2, fade: tokens.motion.duration.layout })
 
-const documentOf = (title: string, html: string, host: Element, faces: string, expandable: boolean) =>
+/** What a visual still being written can show: its markup with every script held back and the half-written tail cut. */
+const previewOf = (html: string) => {
+  let out = html.replace(/<script\b[\s\S]*?(<\/script>|$)/gi, "")
+  const open = out.lastIndexOf("<")
+  if (open > out.lastIndexOf(">")) out = out.slice(0, open)
+  return out
+}
+
+const documentOf = (title: string, html: string, host: Element, faces: string, expandable: boolean, saved?: Record<string, unknown>) =>
   "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"dark\"><style>" +
   faces +
   "</style><style id=\"vx-theme\">" +
@@ -63,11 +89,23 @@ const documentOf = (title: string, html: string, host: Element, faces: string, e
   "</style><script>(" +
   visualRuntime.toString() +
   ")(" +
-  JSON.stringify(config(title, expandable)).replace(/</g, "\\u003c") +
+  JSON.stringify(config(title, expandable, saved)).replace(/</g, "\\u003c") +
   ")</" +
   "script></head><body>" +
   html +
   "</body></html>"
+
+type Export = { action?: string; name?: string; mime?: string; data?: string }
+/** What a visual exports: a copied image, or a file saved under the visual's title. */
+async function exportFile(item: Export) {
+  if (typeof item.data !== "string" || !item.data) return
+  const blob = item.data.startsWith("data:") ? await (await fetch(item.data)).blob() : new Blob([item.data], { type: item.mime ?? "text/plain" })
+  if (item.action === "copy") return void navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]).catch(() => {})
+  const url = URL.createObjectURL(blob)
+  const link = Object.assign(document.createElement("a"), { href: url, download: item.name ?? "visual" })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), tokens.motion.duration.flash)
+}
 
 type Tip = { x: number; y: number; title: string; rows: { color: string; series: string; value: string }[] }
 
@@ -105,14 +143,55 @@ function Readout(props: { tip: Tip }) {
   )
 }
 
-function Frame(props: { title: string; html: string; host: () => Element; onSend: (text: string) => void; onExpand?: () => void; full?: boolean }) {
+function Frame(props: { title: string; html: string; live?: boolean; store?: string; host: () => Element; onSend: (text: string) => void; onExpand?: () => void; full?: boolean }) {
   const [height, setHeight] = createSignal(0)
   const [tip, setTip] = createSignal<Tip>()
   const hideTip = () => setTip(undefined)
   addEventListener("scroll", hideTip, { capture: true, passive: true })
   onCleanup(() => removeEventListener("scroll", hideTip, { capture: true }))
   const [doc, setDoc] = createSignal<string>()
-  void fontFaces().then((faces) => setDoc(documentOf(props.title, props.html, props.host(), faces, Boolean(props.onExpand))))
+  // Streaming (beyond t3code): while the model is still writing, the page shows what is written so far (its markup and
+  // the app's controls, with the scripts held back) and updates in place; once the call lands it loads whole, once.
+  // A new version of the same visual (show_visual again with its id) rebuilds the page in place; the controls come back
+  // where you left them (saved per visual), so a refinement never resets what you were looking at.
+  let loaded = false
+  let pending = ""
+  let streamTimer: ReturnType<typeof setTimeout> | undefined
+  let settle: ReturnType<typeof setTimeout> | undefined
+  /** Which page the frame was last asked to show: "" (none), "stream", or the whole html. Only the newest ask lands. */
+  let asked = ""
+  let ask = 0
+  const show = (html: string, whole: boolean) => {
+    const key = whole ? html : "stream"
+    if (asked === key || (!whole && asked !== "")) return
+    asked = key
+    const n = ++ask
+    if (whole) {
+      loaded = false
+      clearTimeout(streamTimer)
+      streamTimer = undefined
+    }
+    void fontFaces().then((faces) => n === ask && setDoc(documentOf(props.title, whole ? html : "", props.host(), faces, whole && Boolean(props.onExpand), whole && props.store ? recall(props.store) : undefined)))
+  }
+  const pushStream = () => {
+    streamTimer = undefined
+    // Only while still written: a flush that lands after the whole page loaded would blank it.
+    if (loaded && asked === "stream") frame?.contentWindow?.postMessage({ vx: 1, type: "stream", html: pending }, "*")
+  }
+  onCleanup(() => (clearTimeout(streamTimer), clearTimeout(settle)))
+  createEffect(
+    () => ({ html: props.html, live: props.live ?? false }),
+    ({ html, live }) => {
+      if (!live) return void (clearTimeout(settle), show(html, true))
+      if (asked !== "" && asked !== "stream") return
+      pending = previewOf(html)
+      show(html, false)
+      streamTimer ??= setTimeout(pushStream, tokens.motion.duration.fast)
+      // Once the writing stops the page is whole: load it even while the call is still being checked.
+      clearTimeout(settle)
+      settle = setTimeout(() => show(html, true), tokens.motion.duration["reconnect-grace"])
+    },
+  )
   let frame: HTMLIFrameElement | undefined
   const onMessage = (event: MessageEvent) => {
     if (!frame || event.source !== frame.contentWindow) return
@@ -123,8 +202,17 @@ function Frame(props: { title: string; html: string; host: () => Element; onSend
     if (data.type === "open" && data.url?.startsWith("https://")) open(data.url, "_blank", "noopener,noreferrer")
     if (data.type === "expand") props.onExpand?.()
     // What the frame shows, mirrored on the frame element so the journeys (and devtools) can read an opaque frame.
-    if (data.type === "state") frame.dataset.state = JSON.stringify(data.state)
+    if (data.type === "state") {
+      frame.dataset.state = JSON.stringify(data.state)
+      if (props.store) remember(props.store, data.state)
+    }
     if (data.type === "hover") data.label ? (frame.dataset.hover = data.label) : delete frame.dataset.hover
+    if (data.type === "key") {
+      // A shortcut pressed inside the visual runs as if pressed in the app.
+      const k = data as unknown as { key?: string; code?: string; meta?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean }
+      frame.dispatchEvent(new KeyboardEvent("keydown", { key: String(k.key ?? ""), code: String(k.code ?? ""), metaKey: !!k.meta, ctrlKey: !!k.ctrl, shiftKey: !!k.shift, altKey: !!k.alt, bubbles: true, cancelable: true }))
+    }
+    if (data.type === "export") void exportFile(data as unknown as Export)
     if (data.type === "tip") {
       const t = data as unknown as { on?: boolean; x?: number; y?: number; title?: string; rows?: Tip["rows"] }
       if (!t.on) return void setTip(undefined)
@@ -148,6 +236,7 @@ function Frame(props: { title: string; html: string; host: () => Element; onSend
       {(srcdoc) => (
         <iframe
           ref={(el) => (frame = el)}
+          onLoad={() => ((loaded = true), props.live && pushStream())}
           class="tds-visual-frame"
           title={props.title || "Visual"}
           // t3code's policy: an opaque origin (no cookies, no access to the app) that may load libraries, fetch and download.
@@ -164,13 +253,13 @@ function Frame(props: { title: string; html: string; host: () => Element; onSend
 }
 
 /** A visual in the chat: a placeholder of its eventual size while the agent writes it, then the live frame. */
-export function VisualCard(props: { title: string; html: string; live: boolean; onSend: (text: string) => void }) {
+export function VisualCard(props: { title: string; html: string; live: boolean; store?: string; onSend: (text: string) => void }) {
   let box!: HTMLElement
   const [full, setFull] = createSignal(false)
   return (
     <section ref={box} class="tds-visual" data-react="visual" data-react-label="visual">
       <Show
-        when={!props.live && props.html}
+        when={props.html}
         fallback={
           <div class="tds-visual-wait">
             <span>{props.title}</span>
@@ -178,7 +267,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
           </div>
         }
       >
-        <Frame title={props.title} html={props.html} host={() => box} onSend={props.onSend} onExpand={() => setFull(true)} />
+        <Frame title={props.title} html={props.html} live={props.live} store={props.store} host={() => box} onSend={props.onSend} onExpand={() => setFull(true)} />
       </Show>
       <Show when={full()}>
         <Portal>
@@ -189,7 +278,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
               </button>
             </div>
             <div class="tds-visual-full-body">
-              <Frame title={props.title} html={props.html} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
+              <Frame title={props.title} html={props.html} store={props.store} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
             </div>
           </div>
         </Portal>
