@@ -12,6 +12,7 @@ import { ToolCard } from "./cards"
 import { Message } from "./message"
 import { ErrorRow, Stamp, UpdateRow, UserBubble } from "@tock/ui/chat/message"
 import { Button } from "@tock/ui/button"
+import { ChipCard } from "@tock/ui/chat/chip-card"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
@@ -344,6 +345,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </button>
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
+    <ChipCard />
     </>
   )
 }

@@ -1,4 +1,5 @@
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
+import { ChipTrigger } from "@tock/ui/chat/chip-card"
 import type { IconName } from "@tock/ui/icon"
 import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
 import { app, titleOf } from "../state/app"
@@ -169,9 +170,9 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
     "data-kind": props.view.kind,
     "data-value": props.view.value,
     "data-gone": props.view.gone ? "" : undefined,
-    "data-tip": props.title ?? tipOf(props.view),
+    "data-tip": props.card === false ? (props.title ?? tipOf(props.view)) : undefined,
   })
-  return (
+  const chip = () => (
     <Switch fallback={<span {...attrs()}><LeadSlot lead={props.view.lead} /><span class="tds-mention-label">{props.view.label}</span></span>}>
       <Match when={props.view.look === "code"}><code {...attrs()}>{props.view.label}</code></Match>
       <Match when={props.view.look === "link"}>
@@ -181,6 +182,12 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
         <a {...attrs()} href={`/t/${props.view.value}`}><LeadSlot lead={props.view.lead} /><span class="tds-mention-label">{props.view.label}</span></a>
       </Match>
     </Switch>
+  )
+  // Every chip in a message previews on hover (one shared card); chips inside other chrome (work log rows) pass card={false}.
+  return (
+    <Show when={props.card !== false} fallback={chip()}>
+      <ChipTrigger info={{ label: props.view.label, kind: props.view.kind, detail: tipOf(props.view) ?? (props.view.value !== props.view.label ? props.view.value : undefined) }}>{chip()}</ChipTrigger>
+    </Show>
   )
 }
 
