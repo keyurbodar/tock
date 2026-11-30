@@ -97,3 +97,12 @@ export function resolveCodexArtifactTemplate(
 export function codexArtifactTemplatePresentationLabel(kind: CodexArtifactTemplateKind): string {
   return CODEX_ARTIFACT_TEMPLATE_LABEL_BY_KIND[kind];
 }
+
+export const CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES = [
+  "dataCodexArtifactTemplate",
+  "dataArtifactKind",
+  "dataDisplayName",
+  "dataGalleryKind",
+  "dataSkillDirectory",
+  "dataSkillName",
+] as const;

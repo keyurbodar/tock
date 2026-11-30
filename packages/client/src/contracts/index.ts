@@ -24,6 +24,7 @@ export const CheckpointRef = brand<CheckpointRef>();
 export type CheckpointScopeId = string & Brand<"CheckpointScopeId">;
 export const CheckpointScopeId = brand<CheckpointScopeId>();
 export type ComposerContextRecord = KnownComposerContextRecord | UnknownContextRecord;
+export type EditorLaunchStyle = "goto" | "direct-path" | "line-column";
 export type ElementContextDetails = { readonly pageUrl: string; readonly pageTitle: string | null; readonly tagName: string; readonly selector: string | null; readonly htmlPreview: string; readonly componentName: string | null; readonly source: ElementContextSource | null; readonly styles: string; };
 export type ElementContextRecord = { readonly pageUrl: string; readonly pageTitle: string | null; readonly tagName: string; readonly selector: string | null; readonly htmlPreview: string; readonly componentName: string | null; readonly source: ElementContextSource | null; readonly styles: string; readonly kind: "element"; readonly version: 1; readonly contextId: string & Brand<"ComposerContextId">; readonly label: string; };
 export type ElementContextSource = { readonly functionName: string | null; readonly fileName: string | null; readonly lineNumber: number | null; readonly columnNumber: number | null; };
@@ -266,6 +267,161 @@ const TOOL_LIFECYCLE_ITEM_TYPES = [
 export function isToolLifecycleItemType(value: string): value is ToolLifecycleItemType {
   return TOOL_LIFECYCLE_ITEM_TYPES.includes(value as ToolLifecycleItemType);
 }
+
+// t3code:packages/contracts/src/editor.ts
+type EditorDefinition = {
+  readonly id: string;
+  readonly label: string;
+  readonly commands: readonly [string, ...string[]] | null;
+  readonly baseArgs?: readonly string[];
+  readonly launchStyle: EditorLaunchStyle;
+  readonly remoteScheme?: string;
+  readonly jetbrainsProductCode?: string;
+};
+export const EDITORS = [
+  {
+    id: "cursor",
+    label: "Cursor",
+    commands: ["cursor"],
+    // File and workspace opens must target the IDE even when the Agents Window is active.
+    baseArgs: ["--classic"],
+    launchStyle: "goto",
+    remoteScheme: "cursor",
+  },
+  { id: "trae", label: "Trae", commands: ["trae"], launchStyle: "goto" },
+  { id: "kiro", label: "Kiro", commands: ["kiro"], baseArgs: ["ide"], launchStyle: "goto" },
+  {
+    id: "vscode",
+    label: "VS Code",
+    commands: ["code"],
+    launchStyle: "goto",
+    remoteScheme: "vscode",
+  },
+  {
+    id: "vscode-insiders",
+    label: "VS Code Insiders",
+    commands: ["code-insiders"],
+    launchStyle: "goto",
+    remoteScheme: "vscode-insiders",
+  },
+  {
+    id: "vscodium",
+    label: "VSCodium",
+    commands: ["codium"],
+    launchStyle: "goto",
+    remoteScheme: "vscodium",
+  },
+  {
+    id: "zed",
+    label: "Zed",
+    commands: ["zed", "zeditor"],
+    launchStyle: "direct-path",
+    remoteScheme: "zed",
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    // The IDE ships antigravity-ide; agy is the standalone CLI.
+    commands: ["antigravity-ide", "agy-ide"],
+    launchStyle: "goto",
+  },
+  {
+    id: "idea",
+    label: "IntelliJ IDEA",
+    commands: ["idea"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "IU",
+  },
+  {
+    id: "aqua",
+    label: "Aqua",
+    commands: ["aqua"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "QA",
+  },
+  {
+    id: "clion",
+    label: "CLion",
+    commands: ["clion"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "CL",
+  },
+  {
+    id: "datagrip",
+    label: "DataGrip",
+    commands: ["datagrip"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "DB",
+  },
+  {
+    id: "dataspell",
+    label: "DataSpell",
+    commands: ["dataspell"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "DS",
+  },
+  {
+    id: "goland",
+    label: "GoLand",
+    commands: ["goland"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "GO",
+  },
+  {
+    id: "phpstorm",
+    label: "PhpStorm",
+    commands: ["phpstorm"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "PS",
+  },
+  {
+    id: "pycharm",
+    label: "PyCharm",
+    commands: ["pycharm"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "PY",
+  },
+  {
+    id: "rider",
+    label: "Rider",
+    commands: ["rider"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "RD",
+  },
+  {
+    id: "rubymine",
+    label: "RubyMine",
+    commands: ["rubymine"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "RM",
+  },
+  {
+    id: "rustrover",
+    label: "RustRover",
+    commands: ["rustrover"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "RR",
+  },
+  {
+    id: "webstorm",
+    label: "WebStorm",
+    commands: ["webstorm"],
+    launchStyle: "line-column",
+    jetbrainsProductCode: "WS",
+  },
+  { id: "file-manager", label: "File Manager", commands: null, launchStyle: "direct-path" },
+] as const satisfies ReadonlyArray<EditorDefinition>;
+// `goto` editors share VS Code's `file:line:col` addressing, so their remote schemes also open
+// a local file as `<scheme>://file/<absolute path>[:line[:col]]`. Zed and JetBrains differ.
+export const LOCAL_FILE_LINK_SCHEMES: ReadonlyArray<string> = EDITORS.flatMap((editor) =>
+  editor.launchStyle === "goto" && "remoteScheme" in editor ? [editor.remoteScheme] : [],
+);
+export const isLocalEditorFileUrl = (url: URL): boolean =>
+  LOCAL_FILE_LINK_SCHEMES.includes(url.protocol.slice(0, -1)) &&
+  url.host === "file" &&
+  url.username.length === 0 &&
+  url.password.length === 0 &&
+  url.pathname.length > 1;
 
 // t3code:packages/contracts/src/chatAttachment.ts
 export const PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES = [
