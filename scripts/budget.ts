@@ -14,7 +14,9 @@ const KB = 1024
 // controls themselves; Keyur is fine with a little more size for a faster, smoother app.
 // JS 340 → 365 KB (Nov 30): ui-sdk beta.20 everywhere (the ui chunk grows while hand-built primitives leave the index chunk); lower it as each surface moves onto @tock/ui.
 // CSS 40 → 46 KB (Nov 30): t3code's theme vendored whole (packages/tokens/t3); falls as Tock's legacy app stylesheets leave.
-const BUDGET = { initialJs: 365 * KB, css: 46 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 365 → 370 KB (Nov 30): ui-sdk ScrollArea (t3code's scroll areas) joins the first load; drops back when the hand-rolled
+// overlay scrollbar (@tock/motion scrollbar.ts) leaves after the transcript moves onto ScrollArea.
+const BUDGET = { initialJs: 370 * KB, css: 46 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

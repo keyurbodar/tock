@@ -1,0 +1,61 @@
+import type { JSX } from "@solidjs/web"
+import { Show } from "solid-js"
+import * as S from "@ui-sdk/solid/scroll-area"
+
+/**
+ * Scroll areas, t3code's (t3code:apps/web/src/components/ui/scroll-area.tsx @f0a25747): native scrolling in a viewport
+ * with an optional edge fade (a mask sized by how far content overflows each edge), and 6px overlay thumbs that show
+ * while you hover or scroll. ui-sdk ScrollArea measures the overflow and drives the thumbs.
+ */
+// ui-sdk registers the overflow variables on the root as non-inherited; the viewport takes them with inherit, as its docs say.
+const fade =
+  "[--scroll-area-overflow-y-start:inherit] [--scroll-area-overflow-y-end:inherit] [--scroll-area-overflow-x-start:inherit] [--scroll-area-overflow-x-end:inherit] mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))] focus-visible:mask-none [--fade-size:1.5rem]"
+const hidden = "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+
+export function ScrollArea(
+  own: {
+    class?: string
+    viewportClass?: string
+    viewportRef?: (el: HTMLDivElement) => void
+    scrollFade?: boolean
+    scrollFadePadding?: boolean
+    hideScrollbars?: boolean
+    chainVerticalScroll?: boolean
+    children: JSX.Element
+  },
+) {
+  return (
+    <S.ScrollArea class={"relative size-full min-h-0 overflow-hidden rounded-[inherit]" + (own.class ? " " + own.class : "")}>
+      <S.ScrollAreaViewport
+        ref={own.viewportRef}
+        data-slot="scroll-area-viewport"
+        data-no-scrollbar=""
+        class={
+          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background data-has-overflow-x:overscroll-x-contain " +
+          hidden +
+          (own.chainVerticalScroll ? " overscroll-y-auto" : "") +
+          (own.scrollFade ? " " + fade + (own.scrollFadePadding === false ? " has-focus-visible:mask-none" : " scroll-p-[var(--fade-size)]") : "") +
+          (own.viewportClass ? " " + own.viewportClass : "")
+        }
+      >
+        {own.children}
+      </S.ScrollAreaViewport>
+      <Show when={!own.hideScrollbars}>
+        <ScrollBar orientation="vertical" />
+        <ScrollBar orientation="horizontal" />
+      </Show>
+    </S.ScrollArea>
+  )
+}
+
+export function ScrollBar(props: { orientation: "vertical" | "horizontal" }) {
+  return (
+    <S.ScrollAreaScrollbar
+      orientation={props.orientation}
+      data-slot="scroll-area-scrollbar"
+      class="flex opacity-0 transition-opacity delay-300 data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-0 data-scrolling:delay-0 data-hovering:duration-100 data-scrolling:duration-100"
+    >
+      <S.ScrollAreaThumb data-slot="scroll-area-thumb" class="relative flex-1 rounded-full bg-[var(--app-scrollbar-thumb)] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover)]" />
+    </S.ScrollAreaScrollbar>
+  )
+}

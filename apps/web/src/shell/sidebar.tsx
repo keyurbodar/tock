@@ -28,6 +28,7 @@ import { MoveDialog } from "./move-dialog"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys, typing } from "./hotkeys"
 import { setPaletteOpen } from "./palette"
+import { ScrollArea } from "@tock/ui/scroll-area"
 import { narrow } from "./narrow"
 import { setShortcutsOpen } from "./shortcuts"
 import { centreOpen, setCentreOpen } from "./centre"
@@ -476,7 +477,7 @@ export function Sidebar() {
                   </div>
                 }
               >
-                <div ref={roster} class="tds-roster tds-scroll h-full" tabindex="-1" data-edge-fade="y">
+                <ScrollArea scrollFade viewportRef={(el) => (roster = el)} viewportClass="tds-roster flex flex-col px-2.5 pb-4 *:flex-none">
                   <For each={entries()}>
                     {(entry) => {
                       if (entry.kind === "group") return <div class="tds-ch-group">{entry.label}</div>
@@ -500,7 +501,7 @@ export function Sidebar() {
                       return <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
                     }}
                   </For>
-                </div>
+                </ScrollArea>
               </Show>
             </div>
           </Skeleton>
