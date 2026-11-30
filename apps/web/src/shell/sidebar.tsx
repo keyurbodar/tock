@@ -441,7 +441,7 @@ export function Sidebar() {
   createHotkey(appHotkeys["sidebar.toggle"], () => toggleSidebar())
 
   return (
-    <aside class="tds-sidebar" style={{ "--sb-w": `${sidebarWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
+    <aside data-app-sidebar="" class="tds-sidebar" style={{ "--sb-w": `${sidebarWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
       <div class="tds-sidebar-inner" style={{ width: `${sidebarWidth()}px` }}>
         <div class="tds-sbt">
           <IconButton label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>

@@ -242,7 +242,8 @@
    grain, 32px rows at the control radius and row inset, 14px medium text in the sidebar's muted foreground, and its
    hover, active and selected grounds. Tock keeps its sidebar layout; these are t3code's values on it. */
 @layer components {
-  .tds-sidebar { background-color: var(--sidebar); background-image: var(--surface-grain); background-size: var(--surface-grain-size); color: var(--sidebar-foreground) }
+  /* [data-app-sidebar] on the aside picks up t3code's sidebar palette (true black in dark); its edge is t3code's border-r. */
+  .tds-sidebar { background-color: var(--sidebar); background-image: var(--surface-grain); background-size: var(--surface-grain-size); color: var(--sidebar-foreground); box-shadow: inset -1px 0 0 var(--color-sidebar-border) }
   .tds-row {
     height: 2rem; padding-inline: var(--sidebar-row-content-inset); gap: var(--sidebar-control-gap); border-radius: var(--control-radius);
     font-size: 0.875rem; line-height: 1.25rem; letter-spacing: normal; font-weight: 500;
