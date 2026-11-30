@@ -1,0 +1,28 @@
+{
+  "name": "@tock/client",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pierre/diffs": "1.7.0-beta.4",
+    "@tock/protocol": "workspace:*",
+    "effect": "4.1.5",
+    "unbash": "5.0.0",
+    "zustand": "5.0.11",
+    "@pierre/words": "file:deps/pierre-words-0.2.2-t3.4-7c04b7f1.tgz",
+    "entities": "8.1.0",
+    "property-information": "7.2.0"
+  },
+  "devDependencies": {
+    "@types/hast": "3.0.4",
+    "vitest": "^5.1.1"
+  }
+}

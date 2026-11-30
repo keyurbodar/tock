@@ -27,6 +27,14 @@
       "rules": {
         "tock/no-animate": "error"
       }
+    },
+    {
+      "files": [
+        "packages/client/src/**/*.ts"
+      ],
+      "rules": {
+        "no-control-regex": "off"
+      }
     }
   ]
 }

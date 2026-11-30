@@ -18,7 +18,7 @@
     "lint": "oxlint --deny-warnings apps packages && bun packages/lint/check.ts",
     "fmt": "oxfmt apps packages scripts",
     "fmt:check": "oxfmt --check apps packages scripts",
-    "test": "bun run --cwd apps/server test",
+    "test": "bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
     "check": "bun run tokens && bun run typecheck && bun run lint && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
@@ -31,6 +31,7 @@
     "@types/bun": "1.3.14"
   },
   "patchedDependencies": {
-    "agents@0.34.0": "patches/agents@0.34.0.patch"
+    "agents@0.34.0": "patches/agents@0.34.0.patch",
+    "@pierre/diffs@1.7.0-beta.4": "patches/@pierre__diffs@1.7.0-beta.4.patch"
   }
 }
