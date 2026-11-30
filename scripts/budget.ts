@@ -13,7 +13,8 @@ const KB = 1024
 // CSS 38 → 40 KB (Nov 29): in-place feedback (undo strips, ack rings, t3 toasts) replaced layers with states on the
 // controls themselves; Keyur is fine with a little more size for a faster, smoother app.
 // JS 340 → 365 KB (Nov 30): ui-sdk beta.20 everywhere (the ui chunk grows while hand-built primitives leave the index chunk); lower it as each surface moves onto @tock/ui.
-const BUDGET = { initialJs: 365 * KB, css: 40 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// CSS 40 → 46 KB (Nov 30): t3code's theme vendored whole (packages/tokens/t3); falls as Tock's legacy app stylesheets leave.
+const BUDGET = { initialJs: 365 * KB, css: 46 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

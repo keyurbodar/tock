@@ -11,7 +11,8 @@
     "./tokens.css": "./dist/tokens.css",
     "./theme.css": "./dist/theme.css",
     ".": "./dist/tokens.ts",
-    "./cds": "./cds.ts"
+    "./cds": "./cds.ts",
+    "./t3.css": "./t3/index.css"
   },
   "scripts": {
     "build": "bun build.ts",

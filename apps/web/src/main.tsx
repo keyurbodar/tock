@@ -1,3 +1,4 @@
+import "@fontsource-variable/inter"
 import "./styles/app.css"
 import { render } from "@solidjs/web"
 import { installAnimationSync, installEdgeFade, installGrow, installKeyboardInstant, installLiveResize, installScrollbar, installTooltips } from "@tock/motion"

@@ -41,17 +41,14 @@ for (const pkg of ["apps/web/package.json", "packages/ui/package.json", "package
 }
 if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [...versions].join(", ") + "): pin every @ui-sdk package to one version.")
 
-// Tokens: @tock/tokens defines every CDS token name, and nothing beyond them except its declared additions.
+// Tokens: the theme is t3code's (packages/tokens/t3/index.css, vendored). Tock's generated theme may add names, never
+// redefine one t3code or Tailwind owns, so every value t3code defines stays t3code's.
 {
-  const schema = (JSON.parse(read("packages/tokens/cds-schema.json")) as { names: string[] }).names
+  const names = (css: string) => new Set([...css.matchAll(/(?:^|[\s{;])--([a-z0-9-]+)\s*:/g)].map((m) => m[1]!))
+  const owned = new Set([...names(read("packages/tokens/t3/index.css")), ...names(read("apps/web/node_modules/tailwindcss/theme.css"))])
   const theme = read("packages/tokens/dist/theme.css")
-  const cdsBlock = theme.slice(theme.indexOf("@theme {"))
-  const defined = new Set([...cdsBlock.matchAll(/^  --([a-z0-9-]+):/gm)].map((m) => m[1]!))
-  for (const name of schema) if (!defined.has(name)) problems.push("@tock/tokens is missing CDS token --" + name + ": define it in packages/tokens/cds.ts.")
-  // The additions cds.ts declares (globs like color-code-*), so an addition is declared once, beside its value.
-  const declared = (await import("../tokens/cds")).additions as readonly string[]
-  const additions = new RegExp("^(" + declared.map((glob) => glob.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")).join("|") + ")$")
-  for (const name of defined) if (!schema.includes(name) && !additions.test(name)) problems.push("--" + name + " is not a CDS token or a declared addition: use a CDS name, or add it to cds.ts additions and this check.")
+  for (const name of names(theme)) if (owned.has(name)) problems.push("--" + name + " is t3code's or Tailwind's: packages/tokens must not redefine it (remove it from cds.ts or t3/aliases.ts).")
+  if (!read("packages/tokens/t3/index.css").startsWith("/* vendored from t3code@")) problems.push("packages/tokens/t3/index.css was edited by hand: rerun packages/tokens/t3/sync.ts instead.")
 }
 
 if (problems.length) {
