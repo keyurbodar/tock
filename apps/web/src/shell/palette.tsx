@@ -2,7 +2,9 @@ import { behavior } from "~/lib/behavior"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { formatForDisplay, createHotkey } from "@tanstack/solid-hotkeys"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
-import { dismissLayers } from "./layers"
+import { hidePeek } from "./peek"
+import { setCentreOpen } from "./centre"
+import { closeLayers } from "../lib/layers"
 import { useNavigate, useParams } from "@solidjs/router"
 import { socket } from "../lib/socket"
 import { adoptSessions } from "../state/older-settled"
@@ -54,7 +56,7 @@ export function Palette() {
     navigate("/t/" + id)
   }
   createHotkey(appHotkeys["chats.search"], () => {
-    if (!untrack(open)) dismissLayers()
+    if (!untrack(open)) (hidePeek(), setCentreOpen(false), closeLayers())
     setOpen((current) => !current)
   })
   const params = useParams<{ id?: string }>()

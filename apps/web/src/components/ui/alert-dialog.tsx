@@ -1,4 +1,5 @@
-import { omit, type ComponentProps } from "solid-js"
+import { createEffect, omit, type ComponentProps } from "solid-js"
+import { trackLayer } from "~/lib/layers"
 import type { JSX } from "@solidjs/web"
 import * as A from "@ui-sdk/solid/alert-dialog"
 import { DIALOG_BACKDROP_CLASS, DIALOG_MOBILE_SHEET_CLASS, DIALOG_POPUP_CLASS } from "./dialog-styles"
@@ -10,7 +11,18 @@ import { cn } from "~/lib/utils"
  * dialog backdrop and popup classes, a header and a footer, and no close button, so the dialog answers only through its
  * actions or Escape. ui-sdk puts the popup in the top layer, so t3code's viewport is the popup's placement, as in dialog.tsx.
  */
-export const { AlertDialog, AlertDialogClose } = A
+export const { AlertDialogClose } = A
+
+type AlertDialogProps = ComponentProps<typeof A.AlertDialog>
+/** ui-sdk AlertDialog, reporting its open state to the layers signal (~/lib/layers). */
+export function AlertDialog(props: AlertDialogProps) {
+  const layer = trackLayer()
+  createEffect(
+    () => props.open,
+    (open) => void (open !== undefined && layer(open)),
+  )
+  return <A.AlertDialog {...props} onOpenChange={(...args: Parameters<NonNullable<AlertDialogProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
+}
 
 export function AlertDialogPopup(props: Omit<ComponentProps<typeof A.AlertDialogContent>, "class" | "children"> & { class?: string; children?: JSX.Element }) {
   return (

@@ -1,4 +1,5 @@
-import { omit, Show, type ComponentProps } from "solid-js"
+import { createEffect, omit, Show, type ComponentProps } from "solid-js"
+import { trackLayer } from "~/lib/layers"
 import type { JSX } from "@solidjs/web"
 import * as D from "@ui-sdk/solid/dialog"
 import { Button, buttonClass, type ButtonSize, type ButtonVariant } from "./button"
@@ -15,7 +16,18 @@ import { cn } from "~/lib/utils"
  * bottom edge under a 3rem gap) is the popup's, as viewportPlacement. ui-sdk names the popup's data-slot dialog-content,
  * so t3code's header and panel rules that look for dialog-popup look for dialog-content here.
  */
-export const { Dialog, DialogTrigger, DialogClose } = D
+export const { DialogTrigger, DialogClose } = D
+
+type DialogProps = ComponentProps<typeof D.Dialog>
+/** ui-sdk Dialog, reporting its open state (controlled or not) to the layers signal (~/lib/layers). */
+export function Dialog(props: DialogProps) {
+  const layer = trackLayer()
+  createEffect(
+    () => props.open,
+    (open) => void (open !== undefined && layer(open)),
+  )
+  return <D.Dialog {...props} onOpenChange={(...args: Parameters<NonNullable<DialogProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
+}
 /** The bare ui-sdk content, for the lightbox, which draws and places its own full-screen stage. */
 export const DialogBareContent = D.DialogContent
 
