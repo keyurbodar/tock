@@ -105,7 +105,7 @@ export function HastChildren(props: { nodes: readonly RootContent[]; components:
     <For each={props.nodes} keyed={false}>
       {(node) => (
         <Switch>
-          <Match when={node().type === "text" && (node() as { value: string })}>{(text) => (props.text ? props.text(text().value) : text().value)}</Match>
+          <Match when={node().type === "text" && (node() as { value: string })}>{(text) => <>{props.text ? props.text(text().value) : text().value}</>}</Match>
           <Match when={node().type === "element" && (node() as Element)}>{(element) => <HastElement node={element()} components={props.components} svg={props.svg} text={props.text} />}</Match>
         </Switch>
       )}
