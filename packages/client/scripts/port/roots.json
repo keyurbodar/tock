@@ -30,7 +30,11 @@
   "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
   "apps/web/src/components/chat/markdownFragments.ts",
   "apps/web/src/components/chat/markdownHast.logic.ts",
-  "packages/shared/src/assistantInsights.ts"
+  "packages/shared/src/assistantInsights.ts",
+  "apps/web/src/components/chat/timelineViewport.test.ts",
+  "apps/web/src/components/chat/timelineScrollTarget.ts",
+  "apps/web/src/components/chat/timelineScrollTarget.test.ts",
+  "apps/web/src/components/chat/timelineScrollAnchoring.ts"
  ],
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",

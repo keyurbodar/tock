@@ -95,7 +95,7 @@ const NotifyOwnerParams = obj({
 const McpListParams = obj({ server: opt(str()) });
 const McpCallParams = obj({ server: str(), tool: str(), args: opt(map(unknown())) });
 const SubagentParams = obj({ task: str() });
-const CodemodeParams = obj({ code: str(), params: opt(map(unknown())) });
+const CodemodeParams = obj({ code: str(), params: opt(map(unknown())), description: opt(str()) });
 const DevPluginRunParams = obj({ name: str(), args: opt(map(unknown())) });
 const HttpRequestParams = obj({
   method: union([lit("GET"), lit("POST"), lit("PUT"), lit("PATCH"), lit("DELETE")]),
@@ -522,7 +522,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const codemodeTool = defineTool({
     name: "codemode",
     description:
-      "Execute TypeScript in the @earendil-works/djs WASM sandbox with tock.* APIs (fetch, callMcp, memory, files, scheduleFollowup, notify).",
+      "Execute TypeScript in the @earendil-works/djs WASM sandbox with tock.* APIs (fetch, callMcp, memory, files, scheduleFollowup, notify). Pass description: a few words on what this run does (for example \"Fetch a month of stories\"); the owner sees it in the work log.",
     parameters: CodemodeParams,
     async execute(args, api) {
       const res = await deps.djs.runCode(args.code, args.params ?? {}, {

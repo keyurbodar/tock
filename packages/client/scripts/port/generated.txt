@@ -64,6 +64,11 @@ src/timeline/session-logic.ts
 src/timeline/test-fixtures.ts
 src/timeline/textDirection.ts
 src/timeline/timelineRowContext.ts
+src/timeline/timelineScrollAnchoring.ts
+src/timeline/timelineScrollTarget.test.ts
+src/timeline/timelineScrollTarget.ts
+src/timeline/timelineViewport.test.ts
+src/timeline/timelineViewport.ts
 src/timeline/timestampFormat.ts
 src/timeline/types.ts
 src/userMessage.ts

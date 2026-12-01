@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web"
-import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch, untrack, useContext } from "solid-js"
+import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { m } from "@tock/client/i18n"
 import type { RunId, OrchestrationV2TurnItem } from "@tock/client/contracts/index"
@@ -50,10 +50,14 @@ export interface TimelineRowContextValue {
   readonly isWorking: boolean
   readonly latestRunId: RunId | null
   readonly liveAnswerPreview: string | null
+  /** An ask waits on the owner (t3code's pendingApprovals): nothing is thinking then. */
+  readonly awaitingOwner: boolean
   /** Work entries the reader opened, kept across re-renders (t3code's workGroupViewState.expandedEntries). */
   readonly expandedEntries: Set<string>
   readonly onToggleWorkGroup: (groupId: string, rowId: string) => void
   readonly onToggleTurnFold: (runId: RunId) => void
+  /** t3code's onToggleWorkEntry: an entry opening or closing keeps its row still. */
+  readonly onToggleWorkEntry: (entryId: string, collapsed: boolean) => void
   /** t3code's ChatMarkdown; the app supplies the renderer. */
   readonly Markdown: (props: { text: string; inline?: boolean; streaming?: boolean; streamingId?: string; lineBreaks?: boolean; class?: string; extensions?: MarkdownExtensions }) => JSX.Element
   /** Message rows are the app's own (bubbles, reactions, replies). */
@@ -188,8 +192,28 @@ export function WorkGroupSection(props: { anchorKey: string; groupedEntries: Wor
 }
 
 /** t3code virtualizes this list (LegendList); Tock's groups are short, so it is a plain scroll area with the same bounds. */
+/** t3code's compactWorkEntryHeight: one collapsed row. */
+const COMPACT_WORK_ENTRY_HEIGHT = 24
+
 function ExpandedWorkGroupEntries(props: { entries: WorkLogEntry[] }) {
   let viewport: HTMLDivElement | undefined
+  let region: HTMLDivElement | undefined
+  /** t3code's expandedContentHeight: what opened entries add beyond one row each, so opening one grows the box instead of scrolling it. */
+  const [expandedContentHeight, setExpandedContentHeight] = createSignal(0)
+  const updateExpandedContentHeight = () => {
+    let height = 0
+    for (const row of region?.querySelectorAll<HTMLElement>(":scope > [data-work-entry-id]") ?? []) {
+      if (!row.querySelector(':scope > [aria-expanded="true"]')) continue
+      height += Math.max(0, row.offsetHeight - COMPACT_WORK_ENTRY_HEIGHT)
+    }
+    setExpandedContentHeight(height)
+  }
+  onSettled(() => {
+    if (!region) return
+    const observer = new ResizeObserver(updateExpandedContentHeight)
+    observer.observe(region)
+    return () => observer.disconnect()
+  })
   let previous = untrack(() => props.entries)
   createEffect(
     () => props.entries,
@@ -206,10 +230,10 @@ function ExpandedWorkGroupEntries(props: { entries: WorkLogEntry[] }) {
         scrollFade
         hideScrollbars
         viewportRef={(el) => (viewport = el)}
-        class="max-h-[min(18rem,50dvh)]"
+        style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
         viewportClass="scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        <div role="region" aria-label={m(msg("Tool calls"))} data-tool-group-scroll="">
+        <div ref={(el) => (region = el)} role="region" aria-label={m(msg("Tool calls"))} data-tool-group-scroll="">
           <For each={props.entries} keyed={(entry) => entry.id}>
             {(entry) => <WorkEntryLogRow workEntry={entry()} />}
           </For>
@@ -252,7 +276,9 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
 
 export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
   const ctx = useRowCtx()
-  const activity = () => <LiveActivityRow label={props.row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))} iconName="brain" active shimmer />
+  // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
+  const live = () => !ctx.awaitingOwner
+  const activity = () => <LiveActivityRow label={props.row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))} iconName="brain" active={live()} shimmer={live()} />
   return (
     <Show when={props.row.groupId} fallback={activity()}>
       {(groupId) => (
@@ -395,6 +421,7 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
   const [expanded, setExpanded] = createSignal(untrack(() => ctx.expandedEntries.has(props.workEntry.id)))
   const toggleExpanded = () => {
     const next = !expanded()
+    ctx.onToggleWorkEntry(entry().id, !next)
     if (next) ctx.expandedEntries.add(entry().id)
     else ctx.expandedEntries.delete(entry().id)
     setExpanded(next)

@@ -15,6 +15,7 @@ const hidden = "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scr
 export function ScrollArea(
   own: {
     class?: string
+    style?: JSX.CSSProperties
     viewportClass?: string
     viewportRef?: (el: HTMLDivElement) => void
     /** Attributes and handlers for the scrolling element itself (data hooks, inert, scroll and pointer listeners). */
@@ -27,7 +28,7 @@ export function ScrollArea(
   },
 ) {
   return (
-    <S.ScrollArea class={"relative size-full min-h-0 overflow-hidden rounded-[inherit]" + (own.class ? " " + own.class : "")}>
+    <S.ScrollArea style={own.style} class={"relative size-full min-h-0 overflow-hidden rounded-[inherit]" + (own.class ? " " + own.class : "")}>
       <S.ScrollAreaViewport
         {...(own.viewportProps as object)}
         ref={own.viewportRef}

@@ -30,7 +30,8 @@ const KB = 1024
 // CSS 51 → 52 KB (Nov 30, port/sends): t3code's toast stack transforms and tooltip popup classes, verbatim.
 // JS 458 → 420 KB, CSS 52 → 50 KB (Nov 30): the hand-rolled motion library is gone and Words loads lazily.
 // JS 420 → 422 KB (Dec 1): t3code's menu, dialog and popover parts (checkbox, radio, sub-menu, header, panel, footer, command dialog) add 1.7 KB gz.
-const BUDGET = { initialJs: 422 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 422 -> 424 KB (Dec 1): t3code's follow state machine, scroll-target and disclosure-reveal logic (timelineViewport, timelineScrollTarget, timelineScrollAnchoring) add 0.6 KB gz.
+const BUDGET = { initialJs: 424 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

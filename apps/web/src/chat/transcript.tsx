@@ -1,11 +1,14 @@
 import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import { buildItems, type Item } from "./items"
+import { buildItems, hasPendingAsk, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItems } from "@tock/client/timeline/session-logic"
-import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, liveAnswerPreview, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
+import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, liveAnswerPreview, resolveTimelineIsAtEnd, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
+import { FOLLOWING, navigationReleasesFollow, transitionTimelineFollow, type TimelineFollow, type TimelineFollowEvent, type TimelineNavigation } from "@tock/client/timeline/timelineViewport"
+import { isTimelineScrollTarget } from "@tock/client/timeline/timelineScrollTarget"
+import { CHAT_TIMELINE_ANCHOR_OFFSET, resolveDisclosureRevealScrollDelta } from "@tock/client/timeline/timelineScrollAnchoring"
 import type { RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
@@ -22,14 +25,18 @@ import { QuoteChip, ReplyActions } from "./reply"
 import { app, isWorking, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
-/** How close to the end counts as at the end, and how a long chat mounts: its newest items first, more as you near the top. */
-const COLUMN_BOTTOM_PX = 112
+/** How a long chat mounts: its newest items first, more as you near the top. */
 const TRANSCRIPT_WINDOW = 16
 const TRANSCRIPT_STEP = 20
 const TRANSCRIPT_EDGE_PX = 1600
 /** While a reply grows and you follow, each frame closes this share of the gap to the end; a jump bigger than FOLLOW_SNAP_PX lands at once. */
 const FOLLOW_SHARE = 0.24
 const FOLLOW_SNAP_PX = 1200
+/** t3code (useTimelineFollow.ts showScrollDebouncer, timelineViewport.ts SCROLLBAR_HIT_PX and its scroll keys). */
+const SCROLL_PILL_DEBOUNCE_MS = 150
+const SCROLLBAR_HIT_PX = 16
+const UP_KEYS = new Set(["PageUp", "Home", "ArrowUp"])
+const DOWN_KEYS = new Set(["PageDown", "End", "ArrowDown", " "])
 
 /** t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx USER_MESSAGE_MARKDOWN. */
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true }
@@ -62,20 +69,56 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
 export function Transcript(props: { state: ThreadState | undefined; sessionId: string; kept?: boolean }) {
   let scroller!: HTMLDivElement
   let column!: HTMLDivElement
-  let following = true
-  let held = false
+  /** t3code's follow state (timelineViewport.ts): following the end, or released by the reader until they come back to it. */
+  let follow: TimelineFollow = FOLLOWING
+  const following = () => follow.mode === "following"
+  const dispatch = (event: TimelineFollowEvent) => {
+    const before = follow
+    follow = transitionTimelineFollow(follow, event)
+    return before !== follow
+  }
   let baseline = { top: 0, height: 0 }
   const [away, setAway] = createSignal(false)
   /** Entrances play only for what arrives after a chat's first paint, so opening or switching chats shows the history at rest. */
   const [ready, setReady] = createSignal(false)
   const distance = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+  /** t3code's resolveTimelineIsAtEnd: within the re-arm threshold of the end. */
+  const atEnd = () => resolveTimelineIsAtEnd({ contentLength: scroller.scrollHeight, scroll: scroller.scrollTop, scrollLength: scroller.clientHeight }) === true
+  /** t3code shows the pill a debounce after the reader leaves the end, and hides it at once. */
+  let pillTimer: ReturnType<typeof setTimeout> | undefined
+  const showPill = (show: boolean) => {
+    clearTimeout(pillTimer)
+    if (!show) return void setAway(false)
+    pillTimer = setTimeout(() => setAway(true), SCROLL_PILL_DEBOUNCE_MS)
+  }
+  onCleanup(() => clearTimeout(pillTimer))
   const toEnd = (smooth = false) => {
-    following = true
-    setAway(false)
+    follow = FOLLOWING
+    showPill(false)
     const height = scroller.scrollHeight
     const top = smooth ? scroller.scrollTop : Math.max(0, height - scroller.clientHeight)
     scroller.scrollTo({ top: height, behavior: "instant" })
     baseline = { top, height }
+  }
+  /** t3code's onIsAtEndChange: while following, leaving the end is the follow catching up; once released, the end band re-arms. */
+  let wasAtEnd = true
+  const onIsAtEndChange = (isAtEnd: boolean) => {
+    if (!isAtEnd && following()) return showPill(false)
+    if (!dispatch({ type: isAtEnd ? "reachedEnd" : "leftEnd" })) return
+    showPill(!following())
+  }
+  const syncAtEnd = () => {
+    const now = atEnd()
+    if (now === wasAtEnd) return
+    wasAtEnd = now
+    onIsAtEndChange(now)
+  }
+  /** t3code's attachTimelineViewport: what the reader did, and whether it carries the view away from the live end. */
+  const navigate = (navigation: TimelineNavigation) => {
+    if (!navigationReleasesFollow(navigation, { contentScrollsUp: () => scroller.scrollTop > 0, awayFromEnd: () => !atEnd() })) return
+    if (!dispatch({ type: "navigated" })) return
+    cancelAnimationFrame(glide)
+    glide = 0
   }
   /** The scrollTop the follow glide last wrote: its own scroll events skip the reader-intent checks and their layout reads. */
   let ours = -1
@@ -91,23 +134,40 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       setDepth((now) => now + TRANSCRIPT_STEP)
       if (pinnedTop) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight - fromEnd))
     }
+    // Only a frame's input reaches the timeline unseen; any other unexplained upward move is the browser clamping.
     const next = { top: scroller.scrollTop, height: scroller.scrollHeight }
     const upward = next.height >= baseline.height && next.top < baseline.top - 1
     baseline = next
-    if (upward) takeOver()
-    if (!held && distance() <= COLUMN_BOTTOM_PX) following = true
-    setAway(!following && distance() > COLUMN_BOTTOM_PX)
+    if (upward && frameHasInput()) navigate({ source: "scroll" })
+    syncAtEnd()
   }
+  const frameHasInput = () => scroller.querySelector("iframe:hover") !== null || (document.activeElement instanceof HTMLIFrameElement && scroller.contains(document.activeElement))
+  const onWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || !isTimelineScrollTarget(event.target, scroller, event.deltaY, event)) return
+    navigate({ source: "wheel", direction: event.deltaY < 0 ? "up" : "down" })
+  }
+  /** Scrollbar drags produce no wheel or touch events; only a press at the scroller's trailing edge counts. */
+  const onPointerDown = (event: PointerEvent) =>
+    navigate({ source: "pointer", onScrollbar: event.target === scroller && scroller.getBoundingClientRect().right - event.clientX <= Math.max(SCROLLBAR_HIT_PX, scroller.offsetWidth - scroller.clientWidth) })
+  const onKeyDown = (event: KeyboardEvent) => {
+    const direction = UP_KEYS.has(event.key) ? "up" : DOWN_KEYS.has(event.key) ? "down" : null
+    if (direction === null || event.defaultPrevented || !(event.target instanceof Node) || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (!scroller.contains(event.target) && event.target !== document.body && event.target !== document.documentElement) return
+    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]")) return
+    if (scroller.contains(event.target) && !isTimelineScrollTarget(event.target, scroller, direction === "up" ? -1 : 1)) return
+    navigate({ source: "key", key: event.key, direction })
+  }
+  addEventListener("keydown", onKeyDown)
+  onCleanup(() => removeEventListener("keydown", onKeyDown))
   /**
-   * The one scroll owner while a reply grows (t3code's follow, ClaudeDevs "Now"): each frame glides scrollTop a share of
-   * the way to the end (motion.stream.follow), so the newest line rises steadily instead of jumping a line per chunk. A
-   * jump bigger than follow-snap (a sent message, a whole block at once) lands at once. It only runs while a reply is
-   * streaming and you are following; anything that grows the chat at rest (follow-ups, the composer) still snaps.
+   * The one scroll owner while a reply grows and you follow (t3code's maintainScrollAtEnd, animated while working): each
+   * frame glides scrollTop a share of the way to the end, so the newest line rises steadily instead of jumping a line per
+   * chunk. A jump bigger than follow-snap (a sent message, a whole block at once) lands at once.
    */
   let glide = 0
   const step = () => {
     glide = 0
-    if (!following) return
+    if (!following()) return
     const gap = distance()
     if (gap <= 1) return
     if (gap > FOLLOW_SNAP_PX) return toEnd()
@@ -116,51 +176,48 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     baseline = { top: ours, height: baseline.height }
     glide = requestAnimationFrame(step)
   }
-  const follow = () => {
+  const followEnd = () => {
     if (!glide) glide = requestAnimationFrame(step)
   }
   onCleanup(() => cancelAnimationFrame(glide))
-  /** The reader takes over the moment they wheel, touch, press, drag or select in the chat; following resumes only when they come back to the end themselves. */
-  const takeOver = () => {
-    following = false
-    cancelAnimationFrame(glide)
-    glide = 0
-  }
-  const press = () => {
-    held = true
-    takeOver()
-  }
-  const release = () => {
-    if (!held) return
-    held = false
-    const selected = document.getSelection()
-    if (distance() <= COLUMN_BOTTOM_PX && (!selected || selected.isCollapsed || !scroller.contains(selected.anchorNode))) following = true
-  }
-  const onSelect = () => {
-    const selected = document.getSelection()
-    if (selected && !selected.isCollapsed && scroller.contains(selected.anchorNode)) takeOver()
-  }
-  addEventListener("pointerup", release)
-  addEventListener("pointercancel", release)
-  addEventListener("touchend", release)
-  document.addEventListener("selectionchange", onSelect)
-  onCleanup(() => {
-    removeEventListener("pointerup", release)
-    removeEventListener("pointercancel", release)
-    removeEventListener("touchend", release)
-    document.removeEventListener("selectionchange", onSelect)
-  })
   /**
    * Growth while you follow always glides (follow snaps only jumps past follow-snap). Snapping at rest closed the gap the
    * glide still trailed when a reply ended in one frame: the jump Keyur saw at the very end of a stream.
    */
   const grow = new ResizeObserver(() => {
-    if (following) follow()
-    else setAway(distance() > COLUMN_BOTTOM_PX)
+    if (following()) followEnd()
+    syncAtEnd()
   })
-  /** Show more and Show less hold the reader's place: the bubble they opened stays put instead of the chat chasing its end, unless a reply is streaming there. */
-  const hold = () => {
-    if (!isWorking(untrack(() => props.state))) following = false
+  /** Show more and Show less are commands (t3code's viewport.navigate): at rest they release the end, so the bubble you opened stays put. */
+  const hold = () => navigate({ source: "command", releasesFollow: !isWorking(untrack(() => props.state)) })
+  /**
+   * t3code's preserveDisclosurePosition: opening or closing a work group, a turn or an entry keeps that row still instead
+   * of the chat chasing its end, except while a turn streams and you follow it. An opened row then scrolls just enough to
+   * show what it revealed above the composer (resolveDisclosureRevealScrollDelta), never past its own top.
+   */
+  const preserveDisclosure = (anchorKey: string, reveal?: { readonly entryId?: string; readonly contentKey?: string }) => {
+    if (isWorking(untrack(() => props.state)) && following()) return
+    navigate({ source: "command", releasesFollow: true })
+    if (!reveal) return
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const row = column.querySelector<HTMLElement>(`[data-timeline-row-id="${CSS.escape(anchorKey)}"]`)
+        if (!row) return
+        const entry = reveal.entryId ? row.querySelector<HTMLElement>(`[data-work-entry-id="${CSS.escape(reveal.entryId)}"]`) : null
+        const content = reveal.contentKey ? column.querySelector<HTMLElement>(`[data-timeline-row-id="${CSS.escape(reveal.contentKey)}"]`) : null
+        const bounds = (entry ?? row).getBoundingClientRect()
+        const viewport = scroller.getBoundingClientRect()
+        const delta = resolveDisclosureRevealScrollDelta({
+          rowTop: bounds.top,
+          rowBottom: content?.getBoundingClientRect().bottom ?? bounds.bottom,
+          viewportTop: viewport.top,
+          viewportBottom: viewport.bottom,
+          composerOverlayHeight: parseFloat(getComputedStyle(column).paddingBottom) || 0,
+          anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+        })
+        if (delta > 0) scroller.scrollBy({ top: delta, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+      }),
+    )
   }
   onSettled(() => {
     scroller.addEventListener("tock:hold", hold)
@@ -225,11 +282,24 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     get liveAnswerPreview() {
       return liveAnswerPreview(timelineEntries())
     },
+    get awaitingOwner() {
+      return props.state ? hasPendingAsk(props.state.entries) : false
+    },
     get expandedEntries() {
       return expandedEntries
     },
-    onToggleWorkGroup: (groupId) => setExpandedWorkGroupIds((set) => toggled(set, groupId)),
-    onToggleTurnFold: (runId) => setExpandedRunIds((set) => toggled(set, runId)),
+    onToggleWorkGroup: (groupId, rowId) => {
+      preserveDisclosure(rowId, expandedWorkGroupIds().has(groupId) ? undefined : { contentKey: `${groupId}:details` })
+      setExpandedWorkGroupIds((set) => toggled(set, groupId))
+    },
+    onToggleTurnFold: (runId) => {
+      preserveDisclosure(`turn-fold:${runId}`)
+      setExpandedRunIds((set) => toggled(set, runId))
+    },
+    onToggleWorkEntry: (entryId, collapsed) => {
+      const rowId = column.querySelector(`[data-work-entry-id="${CSS.escape(entryId)}"]`)?.closest("[data-timeline-row-id]")?.getAttribute("data-timeline-row-id")
+      if (rowId) preserveDisclosure(rowId, collapsed ? undefined : { entryId })
+    },
     Markdown: (markdown) => <ChatMarkdown text={markdown.text} inline={markdown.inline} isStreaming={markdown.streaming} streamingId={markdown.streamingId} lineBreaks={markdown.lineBreaks} class={markdown.class} extensions={markdown.extensions} />,
     renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item)}</Show>,
   }
@@ -323,11 +393,11 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => fill(),
   )
   onCleanup(() => cancelIdle(idle))
-  /** Messages that arrived while you were scrolled up: counted from the moment the pill appears. */
-  const messages = createMemo(() => new Set(items().flatMap((item) => (item.kind === "text" ? [item.key.replace(/:\d+$/, "")] : item.kind === "user" ? [item.key] : []))).size)
-  const [mark, setMark] = createSignal(0)
-  createEffect(away, (on) => void (on && setMark(untrack(messages))))
-  const unseen = () => (away() ? Math.max(0, messages() - mark()) : 0)
+  /** t3code's scrollToEndSummary: what waits at the end while the pill shows, the queued messages. */
+  const pillSummary = () => {
+    const queued = props.state?.pending.filter((item) => item.status === "queued").length ?? 0
+    return queued === 0 ? null : `${queued} queued`
+  }
   const all = () => setDepth(Number.POSITIVE_INFINITY)
   addEventListener("tock:transcript-all", all)
   onCleanup(() => removeEventListener("tock:transcript-all", all))
@@ -407,9 +477,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         "aria-hidden": props.kept ? "true" : undefined,
         onContextMenu: openLinkMenu,
         onScroll,
-        onWheel: (e) => void (e.deltaY < 0 && takeOver()),
-        onPointerDown: press,
-        onTouchStart: press,
+        onWheel,
+        onPointerDown,
+        onTouchMove: () => navigate({ source: "touch" }),
       }}
     >
         <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
@@ -431,7 +501,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       <div class="absolute inset-x-0 bottom-0 h-[calc(var(--composer-reserve,48px)+1px)] bg-background" />
       <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--background),transparent)] transition-opacity duration-200 ease-out " + (away() ? "opacity-100" : "opacity-0")} />
     </div>
-    <ScrollPill ref={(el) => (jump = el)} shown={away()} count={unseen()} onClick={() => toEnd(true)} />
+    <ScrollPill ref={(el) => (jump = el)} shown={away()} summary={pillSummary()} onClick={() => toEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>

@@ -65,6 +65,17 @@ const FORMATS = `Every format, in one reply.
 const STORY = [REPLY, REPLY.replace("Here's what I found, and the change is small.", "One more pass, on the retry path."), REPLY.replace("Here's what I found, and the change is small.", "And the last one, on logout.")].join("\n\n")
 
 /** One paragraph long enough to fold behind Show more. */
+/** A deep tool run, for the work-log journeys: a long thought before each of eight codemode passes, as a real model writes them. */
+const DEEP_THOUGHTS = [
+  "The user wants a deep codemode job, proving capability. Let me design something genuinely non-trivial: pull a month of stories, rank them, and check the ranking against a second source before I report anything.",
+  "1000 hits, sorted by points descending (relevance default?). Actually the default search returns sorted by relevance, so I need the date-sorted endpoint and my own ranking pass over the raw points.",
+  "A month with points>10 has 5099 stories, and the API returns only the top 1000 sorted by points (min 10), so I have to window by week and merge the windows myself.",
+  "Subrequest budget: 35 max per codemode call. So batch across calls: 35 subrequests per call, I can do four weeks in two calls if each week fits in seventeen pages.",
+  "Week one came back with 1212 stories; the second page repeats the last three of the first, so pagination overlaps by a few items and I should dedupe by id before counting.",
+  "Dedupe left 1203 unique stories for week one. The points distribution is long-tailed: the median is 14 and the top one percent carries a third of all points, so a mean would mislead.",
+  "Cross-checking the top 20 against the front-page archive: 18 of 20 appear, the two misses were flagged and removed, which explains the gap rather than a ranking bug.",
+  "Everything lines up. I'll write the summary: the method, the four weekly windows, the dedupe, the cross-check and the two flagged stories, with the numbers that matter.",
+]
 const SPRAWL = Array.from({ length: 24 }, (_, i) => `Point ${i + 1}: the retry path waits for the token refresh before it sends the request again, so nothing races the login.`).join(" ")
 
 const scripted: FauxResponseFactory = (context) => {
@@ -96,6 +107,11 @@ const scripted: FauxResponseFactory = (context) => {
   for (const [cue, tool, args, closing] of cards)
     if (cue.test(asked)) return done.has(tool) ? fauxAssistantMessage(fauxText(closing)) : fauxAssistantMessage([fauxToolCall(tool, args)], { stopReason: "toolUse" })
   const answered = context.messages.slice(lastUser + 1).find((m) => m.role === "toolResult" && m.toolName === "ask_owner")
+  if (/deep job/i.test(asked)) {
+    const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length
+    if (ran >= DEEP_THOUGHTS.length) return fauxAssistantMessage(fauxText("Done: four weekly windows, 4,812 unique stories after dedupe, and the top 20 check out against the front page."))
+    return fauxAssistantMessage([fauxThinking([DEEP_THOUGHTS[ran]!, ...DEEP_THOUGHTS.filter((_, i) => i !== ran).slice(0, 3)].join(" ")), fauxToolCall("codemode", { description: ["Plan the ranking", "Fetch the date-sorted stories", "Window the month by week", "Batch the subrequests", "Fetch week one", "Dedupe and rank week one", "Cross-check the front page", "Write the summary"][ran] ?? "Run the next pass", code: "const end = Date.now() + 1500; while (Date.now() < end) {} return " + JSON.stringify("pass " + (ran + 1) + " done") })], { stopReason: "toolUse" })
+  }
   if (/long job/i.test(asked)) {
     const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length
     if (ran >= 30) return fauxAssistantMessage(fauxText("The long job finished: 30 steps, nothing failed."))
