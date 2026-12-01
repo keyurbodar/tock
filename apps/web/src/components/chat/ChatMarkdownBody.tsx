@@ -90,7 +90,7 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
   h6: heading(6),
   p: function MarkdownParagraph(props) {
     const renderer = useRenderer()
-    const files = () => filesOnly(props.node)
+    const files = createMemo(() => filesOnly(props.node))
     return (
       <Dynamic component={files() ? "div" : "p"} {...(files() ? {} : hastAttributes(props.node))}>
         {files() ? <Attachments files={files()!} side={renderer.side} /> : <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={mentionText} />}

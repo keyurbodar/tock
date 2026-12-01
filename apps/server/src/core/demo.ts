@@ -60,7 +60,23 @@ const FORMATS = `Every format, in one reply.
 | Name | Count |
 | :--- | ---: |
 | Apples | 3 |
-| Pears | 12 |`
+| Pears | 12 |
+
+> [!NOTE]
+> Notes carry context worth knowing.
+
+> [!WARNING]
+> Warnings flag something risky.
+
+<details><summary>More detail</summary>
+
+The body stays folded until you open it.
+
+</details>
+
+\`★ Insight ─────────────────────────────────────\`
+Insights explain why the code is shaped this way.
+\`─────────────────────────────────────────────────\``
 
 const STORY = [REPLY, REPLY.replace("Here's what I found, and the change is small.", "One more pass, on the retry path."), REPLY.replace("Here's what I found, and the change is small.", "And the last one, on logout.")].join("\n\n")
 
@@ -145,7 +161,7 @@ const scripted: FauxResponseFactory = (context) => {
     if (asked.startsWith("Write one long paragraph")) return fauxAssistantMessage(fauxText(SPRAWL))
     if (asked.startsWith("Send the files back")) {
       const files = asked.match(/\[[^\]\n]+\]\(tock-file:[\w-]+\)/g) ?? []
-      return fauxAssistantMessage(fauxText(files.length ? `Here they are, cleaned up and ready.\n\n${files.join("\n")}\n\nShout if any of them needs another pass.` : "There were no files to send back."))
+      return fauxAssistantMessage(fauxText(files.length ? `Here they are, cleaned up and ready.\n\n${files.join("\n")}\n\nI also tidied ${files[0]} while I was there. Shout if any of them needs another pass.` : "There were no files to send back."))
     }
     if (asked.length < 12) return fauxAssistantMessage(fauxText(`On it. Tell me a little more about ${asked ? `"${asked}"` : "what you need"} and I'll start.`))
     return fauxAssistantMessage([

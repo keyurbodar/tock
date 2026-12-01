@@ -125,7 +125,7 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
       href={fileUrl(props.file.id)}
       target="_blank"
       rel="noreferrer"
-      class="group/file flex w-64 max-w-full items-center gap-3 rounded-2xl bg-message py-2 ps-2 pe-1 text-message-foreground"
+      class="group/file flex w-64 max-w-full items-center gap-3 rounded-2xl bg-message py-2 ps-2 pe-1 text-message-foreground!"
       data-file={props.file.id}
       data-react={`file:${props.file.id}`}
       data-react-label={props.file.name}
@@ -179,7 +179,7 @@ export function Attachments(props: { files: readonly SentFile[]; side: "me" | "a
           <For each={docs()} keyed={(file) => file.id}>
             {(file) => {
               const text = () => docs().filter((entry) => opensInViewer(entry.name))
-              const onOpen = (el: HTMLElement) => open(text(), text().indexOf(file()), el)
+              const onOpen = (el: HTMLElement) => open(text(), text().findIndex((entry) => entry.id === file().id), el)
               return (
                 <DocCard file={file()} onOpen={onOpen} />
               )
