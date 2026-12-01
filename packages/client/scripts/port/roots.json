@@ -35,7 +35,11 @@
   "apps/web/src/pierre-icons.test.ts",
   "apps/web/src/markdown-clipboard.ts",
   "apps/web/src/markdown-clipboard.test.ts",
-  "apps/web/src/components/chat/tablePng.ts"
+  "apps/web/src/components/chat/tablePng.ts",
+  "apps/web/src/components/chat/timelineViewport.test.ts",
+  "apps/web/src/components/chat/timelineScrollTarget.ts",
+  "apps/web/src/components/chat/timelineScrollTarget.test.ts",
+  "apps/web/src/components/chat/timelineScrollAnchoring.ts"
  ],
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",

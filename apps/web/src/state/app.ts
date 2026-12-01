@@ -153,8 +153,11 @@ function applyDeltas() {
       const leaving = state.live?.generation?.message
       state.live = live
       if (view.before === undefined) withEntries(sessionId, state, view.entries)
-      if (live?.generation?.message) state.parting = null
-      else if (leaving && !saved(state.entries, leaving)) state.parting = leaving
+      // The message that just finished stays until its entry lands, even when the next one is already streaming: dropping
+      // it in between took the run's first steps out of the work log for a frame, which re-keyed and collapsed the group.
+      const streaming = live?.generation?.message
+      if (leaving && leaving.timestamp !== streaming?.timestamp && !saved(state.entries, leaving)) state.parting = leaving
+      if (state.parting && (saved(state.entries, state.parting) || state.parting.timestamp === streaming?.timestamp)) state.parting = null
       state.phase = "ready"
       const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (live.runFailure.detail ?? live.runFailure.reason) : undefined
       if (failure) state.error = failure

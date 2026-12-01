@@ -263,7 +263,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
           referrerpolicy="no-referrer"
           srcdoc={srcdoc()}
           data-drawn={height() ? "" : undefined}
-          style={props.full ? undefined : { height: Math.max(height(), V.minHeight) + "px" }}
+          style={{ height: Math.max(height(), V.minHeight) + "px" }}
         />
       )}
     </Show>

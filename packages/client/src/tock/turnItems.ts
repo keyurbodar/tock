@@ -161,8 +161,12 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const status: OrchestrationV2TurnItemStatus = unfinished ? "running" : cancelled ? "interrupted" : result?.message.isError ? "failed" : "completed";
       const output = unfinished ? slot?.output : result && resultText(result.message);
       const record = source.steps[block.id];
+      // t3code labels a tool by the title its provider gives (session-logic: title ?? toolName); Tock's tools carry it as a
+      // description argument.
+      const description = typeof block.arguments.description === "string" ? block.arguments.description.trim() : "";
       push(block.id, record?.startedAt ?? at, unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null), status, {
         type: "dynamic_tool",
+        title: description === "" ? null : description,
         toolName: block.name,
         input: block.arguments,
         ...(output === undefined ? {} : { output }),
@@ -187,9 +191,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   );
   const unsaved = (message: AssistantMessage) => message.timestamp === undefined || !savedAt.has(message.timestamp);
   const generation = source.live?.generation;
-  if (generation?.message) {
-    if (unsaved(generation.message)) assistant(generation.message, "live", true);
-  } else if (source.parting && unsaved(source.parting)) assistant(source.parting, "live", false);
+  // The message that just finished keeps its place until its entry lands, also while the next one streams.
+  if (source.parting && unsaved(source.parting) && source.parting.timestamp !== generation?.message?.timestamp) assistant(source.parting, "parting", false);
+  if (generation?.message && unsaved(generation.message)) assistant(generation.message, "live", true);
   if (generation?.retry)
     push("live:retry", source.now, null, "running", {
       type: "error",

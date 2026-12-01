@@ -538,8 +538,8 @@ export function Sidebar() {
             Read
           </Button>
           <Button size="xs" variant="ghost-muted" onClick={() => (archive(chosen(), params.id, navigate), setSelected([]))}>
-            <Icon class="size-4" name="archive" />
-            Archive
+            <Icon class="size-4" name="check" />
+            Settle
           </Button>
           <Button size="xs" variant="destructive-outline" onClick={() => (remove(chosen(), params.id, navigate), setSelected([]))}>
             <Icon class="size-4" name="trash" />
