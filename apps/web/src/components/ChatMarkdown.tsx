@@ -60,8 +60,14 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
   const inline = untrack(() => props.inline ?? false)
   const extensions = () => props.extensions ?? NO_EXTENSIONS
   const source = createMemo(() => props.text.replace(TOCK_LINK, "](/tock-$1/$2)"))
-  // Streaming re-renders only the last block; extensions that read the whole message need the whole text.
-  const streamingBlocks = createMemo(() => (props.isStreaming === true && !inline && extensions() === NO_EXTENSIONS ? (splitStreamedBlocks(source()) ?? [source()]) : null))
+  // Streaming re-renders only the last block; extensions that read the whole message need the whole text. t3code renders a
+  // finished reply as one block; a reply that streamed here keeps its blocks after the stream ends, since each block renders
+  // exactly as it does inside the whole text (splitMarkdownBlocks' contract), so committing the stream changes no DOM.
+  let streamed = false
+  const streamingBlocks = createMemo(() => {
+    streamed = streamed || props.isStreaming === true
+    return streamed && !inline && extensions() === NO_EXTENSIONS ? (splitStreamedBlocks(source()) ?? [source()]) : null
+  })
   const markdown = createMemo(() =>
     wordsOptions(extensions(), {
       math: false,

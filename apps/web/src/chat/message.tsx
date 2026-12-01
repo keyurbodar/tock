@@ -53,11 +53,15 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     ) : undefined
   return (
     <MessageRow side={props.side} rail={rail()}>
-      <Show when={props.side === "agent" && props.target} fallback={props.children}>
-        <div data-assistant-citation-source={props.target} data-assistant-citation-thread={props.sessionId} data-assistant-citation-environment={CITATION_ENVIRONMENT}>
-          {props.children}
-        </div>
-      </Show>
+      {/* One wrapper whether or not the message has its ref yet: a streamed reply gets its ref when it commits, and
+          wrapping it only then re-created the whole reply in that frame. */}
+      <div
+        data-assistant-citation-source={props.side === "agent" ? props.target : undefined}
+        data-assistant-citation-thread={props.side === "agent" && props.target ? props.sessionId : undefined}
+        data-assistant-citation-environment={props.side === "agent" && props.target ? CITATION_ENVIRONMENT : undefined}
+      >
+        {props.children}
+      </div>
     </MessageRow>
   )
 }

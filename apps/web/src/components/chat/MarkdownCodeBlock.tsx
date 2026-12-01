@@ -1,6 +1,6 @@
 import { PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
 import { TooltipLabel } from "~/components/ui/tooltip"
-import { createSignal, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { IconButton } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
@@ -73,7 +73,33 @@ function MarkdownCodeBlockTitleContent(props: { fenceTitle: string | null; langu
   )
 }
 
+/**
+ * t3code:apps/web/src/lib/incrementalHighlighting.ts createIncrementalHighlightedDocument on Tock's highlighter: lines a
+ * stream has completed stay as they were and only the unfinished tail is highlighted per chunk. sugar-high has no stream
+ * tokenizer, so the completed prefix is re-tokenized once per finished line (never per chunk), which keeps multi-line
+ * comments and strings correct. Text that is not an extension of the last call starts over.
+ */
+function createIncrementalHighlightedLines() {
+  let previous = ""
+  let stable: string[] = []
+  return (code: string, language: string): string[] => {
+    if (!code.startsWith(previous)) stable = []
+    previous = code
+    const cut = code.lastIndexOf("\n")
+    const completed = cut < 0 ? 0 : code.slice(0, cut).split("\n").length
+    if (completed !== stable.length) stable = completed === 0 ? [] : highlightCode(code.slice(0, cut), language, false).split("\n")
+    const tail = code.slice(cut + 1)
+    return tail ? [...stable, highlightCode(tail, language, false)] : stable
+  }
+}
+
 export function MarkdownCodeBlock(props: { code: string; language: string; fenceTitle: string | null; isStreaming: boolean }) {
+  // t3code's SuspenseShikiCodeBlock: a block that streamed keeps its line renderer after the stream ends, so swapping to
+  // cached HTML cannot clear a selection; a finished block that never streamed takes the cached HTML.
+  let streamed = false
+  const hasStreamed = createMemo(() => (streamed = streamed || props.isStreaming))
+  const incremental = createIncrementalHighlightedLines()
+  const lines = () => (props.isStreaming ? incremental(props.code, props.language) : highlightCode(props.code, props.language).split("\n"))
   const [copied, setCopied] = createSignal(false)
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null)
   const wrapped = () => wrapOverride() ?? true
@@ -105,7 +131,18 @@ export function MarkdownCodeBlock(props: { code: string; language: string; fence
     >
       <div class={"chat-markdown-shiki " + SUGAR_HIGH}>
         <pre class="shiki">
-          <code innerHTML={highlightCode(props.code, props.language, !props.isStreaming)} />
+          <Show when={hasStreamed()} fallback={<code innerHTML={highlightCode(props.code, props.language)} />}>
+            <code>
+              <For each={lines()} keyed={false}>
+                {(line, index) => (
+                  <>
+                    {index > 0 ? "\n" : ""}
+                    <span innerHTML={line()} />
+                  </>
+                )}
+              </For>
+            </code>
+          </Show>
         </pre>
       </div>
     </MarkdownCodeBlockFrame>
