@@ -103,7 +103,7 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
         event.clipboardData.setData("text/html", payload.html)
       }}
     >
-      <Show when={markdownModule()} fallback={<p class="whitespace-pre-wrap">{source()}</p>}>
+      <Show when={markdownModule()} fallback={<Dynamic component={inline ? "span" : "p"} class="whitespace-pre-wrap">{source()}</Dynamic>}>
         {(module) => <Dynamic component={module().MarkdownBlocks} state={state} blocks={blocks()} markdown={markdown()} streaming={props.isStreaming ?? false} />}
       </Show>
     </Dynamic>

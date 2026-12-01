@@ -2,6 +2,7 @@ import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
 import { buildItems, hasPendingAsk, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
+import { markdownModule } from "~/components/chat/markdownRenderer"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItems } from "@tock/client/timeline/session-logic"
@@ -484,8 +485,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       }}
     >
         <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
+          {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
-            <For each={shown()} keyed={(entry) => entry.key}>
+            <For each={markdownModule() ? shown() : []} keyed={(entry) => entry.key}>
               {(entry) => (
                 <Show when={"row" in entry() ? (entry() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (entry() as { item: Item }).item)}>
                   {(row) => <TimelineRowContent row={row()} />}

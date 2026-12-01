@@ -126,11 +126,7 @@ socket.onState((connection) => {
   void Promise.all([...(open ? [subscribe(open)] : []), ...waiting.map(reload)]).then(flushOutbox)
 })
 
-/**
- * Live deltas arrive per token; the store takes them in order on a frame, at most once per word-step (the reveal's own
- * cadence), so a streaming reply renders and lays out once per reveal step instead of once per token. Arrived words are
- * hidden until the reveal reaches them, so applying them a step later never shows.
- */
+/** Live deltas arrive per token; the store takes them in order once per frame, so a streaming reply renders and lays out once per frame instead of once per token. */
 const deltas: { sessionId: string; value: ConversationView }[] = []
 const stepQueue: { sessionId: string; steps: StepRecord[] }[] = []
 let flushing = false
