@@ -150,6 +150,13 @@ const clientFrameSchema = union([
     answer: str({ minLength: 1, maxLength: 500 }),
   }),
   obj({ id: str({ minLength: 1 }), type: lit("session.list") }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("session.settled"),
+    before: obj({ settledAt: int({ minimum: 0 }), threadId: opt(str({ minLength: 1 })) }),
+    limit: int({ minimum: 0, maximum: 100 }),
+  }),
+  obj({ id: str({ minLength: 1 }), type: lit("session.search"), query: str({ minLength: 1, maxLength: 200 }), limit: opt(int({ minimum: 1, maximum: 50 })) }),
   obj({ id: str({ minLength: 1 }), type: lit("owner.get") }),
   obj({ id: str({ minLength: 1 }), type: lit("session.create"), title: opt(str()) }),
   obj({

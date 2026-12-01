@@ -43,6 +43,12 @@ const clip = (text: string, max: number) => {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 
+/** A message the owner just sent, as the list's title (when the chat has none yet) and preview, without reading the history. */
+export function summarizeSend(text: string): Pick<SessionSummary, "title" | "preview"> {
+  const plain = plainMarkdown(text);
+  return { title: clip(plain, TITLE_MAX), preview: clip(plain, PREVIEW_MAX) };
+}
+
 export function summarizeEntries(entries: readonly SummaryEntry[]): SessionSummary {
   let title = "";
   let preview = "";

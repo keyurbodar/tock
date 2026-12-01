@@ -185,7 +185,10 @@ export interface ThreadMeta {
   readonly pinnedAt: number | null
   readonly folder: string | null
   readonly snoozedUntil: number | null
+  /** Settled (t3code's settledOverride "settled"): by hand, or automatically after a week without activity. */
   readonly archived: boolean
+  /** When it settled, null while it is not settled. The settled shelf and its server pages order by it, newest first. */
+  readonly settledAt: number | null
   /** Derived on the server: an assistant message newer than readAt, or the owner marked it unread. */
   readonly unread: boolean
   readonly title: string | null
@@ -194,6 +197,19 @@ export interface ThreadMeta {
 export interface ThreadSummary extends SessionSummary {
   readonly status: ThreadStatus
   readonly meta: ThreadMeta
+}
+
+/** t3code's OrchestrationV2OlderSettledThreads: where session.list cut settled chats, and how many are older. */
+export interface OlderSettled {
+  /** Settle time of the cut: settled chats strictly older are left out and read with session.settled. */
+  readonly before: number
+  readonly count: number
+}
+
+/** session.list: every chat but the settled ones older than the cut. */
+export interface SessionList {
+  readonly threads: readonly (SessionSummary & { readonly meta: ThreadMeta })[]
+  readonly olderSettled: OlderSettled | null
 }
 
 export interface ServerEvent {

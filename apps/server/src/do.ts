@@ -3,8 +3,8 @@ import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
 import { PiHarness, ROOT_SESSION } from "agents/harness/pi";
-import { isThreadId, ThreadIds } from "./core/threads.js";
-import { summarizeEntries } from "./core/summary.js";
+import { isThreadId, ThreadIds, type SettledCursor, type ThreadRow } from "./core/threads.js";
+import { summarizeEntries, summarizeSend } from "./core/summary.js";
 import { MCPClientManager } from "agents/mcp/client";
 import { createRegistry, Harness, type ConversationWatch, type InboxItem, type TaskId } from "@earendil-works/pi-durable";
 import {
@@ -368,15 +368,15 @@ export class TockDO extends DurableObject<Env> {
    * reports the read cursor past it. With no client open at all, the owner hears about it through push.
    */
   private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
-    if (failure?.reason === "aborted") return;
     const entries = await this.harness.session(sessionId).messages();
-    const reply = entries.flatMap((entry) => entry.model ?? []).findLast((message) => message.role === "assistant");
-    const at = typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
-    const threadId = this.threads.thread(sessionId);
-    const meta = this.threads.replied(threadId, at);
-    if (meta) this.broadcastMeta(threadId, meta);
-    if (this.viewed(sessionId) || this.ctx.getWebSockets().length > 0 || this.backgroundSessions.has(sessionId)) return;
     const summary = summarizeEntries(entries);
+    const threadId = this.threads.thread(sessionId);
+    const reply = entries.flatMap((entry) => entry.model ?? []).findLast((message) => message.role === "assistant");
+    const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
+    const meta = this.threads.replied(threadId, at, summary);
+    if (meta) this.broadcastMeta(threadId, meta);
+    if (failure?.reason === "aborted") return;
+    if (this.viewed(sessionId) || this.ctx.getWebSockets().length > 0 || this.backgroundSessions.has(sessionId)) return;
     await this.notifyOwner(meta?.title || summary.title || "Tock", failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished", failure ? "urgent" : "normal", sessionId);
   }
 
@@ -497,6 +497,8 @@ export class TockDO extends DurableObject<Env> {
         const sessionId = frame.sessionId ?? ROOT_SESSION;
         this.backgroundSessions.delete(sessionId);
         this.lastUserQuery.set(sessionId, frame.text);
+        const resumed = this.threads.sent(this.threads.thread(sessionId), summarizeSend(frame.text), Date.now());
+        if (resumed) this.broadcastMeta(this.threads.thread(sessionId), resumed);
         if (frame.model || frame.thinkingLevel) {
           await this.configureSession(sessionId, {
             model: frame.model,
@@ -528,6 +530,10 @@ export class TockDO extends DurableObject<Env> {
       }
       case "session.list":
         return await this.listSessionSummaries();
+      case "session.settled":
+        return this.listed(this.threads.settledPage(frame.before satisfies SettledCursor, frame.limit), await this.busySessions());
+      case "session.search":
+        return this.listed(this.threads.search(frame.query, frame.limit ?? 20), await this.busySessions());
       case "owner.get": {
         const email = (ws.deserializeAttachment() as WsAttachment | null)?.owner ?? "owner";
         const local = email.split("@")[0] || email;
@@ -666,26 +672,36 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
-  private async listSessionSummaries() {
+  /** Sessions the harness reports busy; every session it knows is bound to a thread id on the way. */
+  private async busySessions(): Promise<ReadonlySet<string>> {
     const sessions = await this.harness.sessions.list();
-    const listed = await Promise.all(
-      sessions.map(async (session) => {
-        const id = this.threads.thread(String(session.id));
-        const meta = this.threads.meta(id);
-        if (!meta) return undefined;
-        const entries = await this.harness.session(session.id).messages();
-        return {
-          ...session,
-          id,
-          parent: session.parent === undefined ? undefined : this.threads.thread(String(session.parent)),
-          meta,
-          ...summarizeEntries(entries),
-          needs: this.pendingAsks.get(String(session.id))?.ask.question ?? null,
-          needsKind: this.pendingAsks.get(String(session.id))?.ask.kind ?? null,
-        };
-      }),
-    );
-    return listed.filter((session) => session !== undefined);
+    for (const session of sessions) this.threads.thread(String(session.id));
+    return new Set(sessions.filter((session) => session.busy).map((session) => String(session.id)));
+  }
+
+  private listed(rows: readonly ThreadRow[], busy: ReadonlySet<string>) {
+    return rows.map(({ session, ...row }) => ({
+      ...row,
+      busy: busy.has(session),
+      needs: this.pendingAsks.get(session)?.ask.question ?? null,
+      needsKind: this.pendingAsks.get(session)?.ask.kind ?? null,
+    }));
+  }
+
+  /**
+   * The sidebar's list, as t3code's shell snapshot: every chat from its summary row (never its transcript), with
+   * settled chats past the newest NEWEST_SETTLED_KEPT left out and counted in `olderSettled`; session.settled pages
+   * them. Auto-settle runs first, as t3code's settlement sweep does, so the list is never staler than the request.
+   */
+  private async listSessionSummaries() {
+    const busy = await this.busySessions();
+    for (const { id, session } of this.threads.unsummarized()) this.threads.summarize(id, summarizeEntries(await this.harness.session(session).messages()));
+    const held = (session: string) => busy.has(session) || this.pendingAsks.has(session) || this.queuedSessions.has(session);
+    const settled = this.threads.autoSettle(Date.now(), held);
+    if (settled.length) this.broadcast("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) }, false);
+    const cut = this.threads.settledCut();
+    const rows = this.threads.list().filter((row) => !cut || !row.meta.archived || (row.meta.settledAt ?? 0) >= cut.before);
+    return { threads: this.listed(rows, busy), olderSettled: cut };
   }
 
   private async syncSessionModel(sessionId: string): Promise<void> {

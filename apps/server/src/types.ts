@@ -194,6 +194,8 @@ export type ClientFrame =
   | { id: string; type: "chat.abort"; sessionId?: string; operationId?: string }
   | { id: string; type: "ask.answer"; sessionId?: string; answer: string }
   | { id: string; type: "session.list" }
+  | { id: string; type: "session.settled"; before: { settledAt: number; threadId?: string }; limit: number }
+  | { id: string; type: "session.search"; query: string; limit?: number }
   | { id: string; type: "owner.get" }
   | { id: string; type: "session.create"; title?: string }
   | { id: string; type: "thread.update"; threadId: string; title?: string | null; pinned?: boolean; archived?: boolean; unread?: boolean; folder?: string | null; snoozedUntil?: number | null }
