@@ -38,6 +38,9 @@ function remember(key: string, tree: Root) {
 const [words, setWords] = createSignal<typeof import("./markdownWords")>()
 void import("./markdownWords").then((module) => setWords(() => module))
 
+/** The loaded Words chunk, for the element renderers and copy serializer that ship with it. */
+export const markdownModule = words
+
 /** html-url-attributes' entries for the URL attributes chat markdown can carry. */
 const URL_ATTRIBUTES: Record<string, readonly string[] | null> = {
   href: ["a", "area", "base", "link"],

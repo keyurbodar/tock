@@ -2,6 +2,7 @@ src/clock.ts
 src/contracts/index.ts
 src/githubEmojiAliases.ts
 src/handoff.ts
+src/imageAttachmentSize.ts
 src/markdownImages.ts
 src/mediaReference.ts
 src/mediaSource.ts
@@ -16,6 +17,7 @@ src/shared/composerContextReferences.ts
 src/shared/fileLinks.ts
 src/shared/htmlRender.ts
 src/shared/image.ts
+src/shared/imageDimensions.ts
 src/shared/markdownGithubAlerts.ts
 src/shared/markdownHast.ts
 src/shared/markdownLinks.ts
@@ -51,6 +53,11 @@ src/timeline/TimelineWorkEntryRow.logic.ts
 src/timeline/TimelineWorkGroupRows.logic.ts
 src/timeline/filePathDisplay.ts
 src/timeline/lib/contextChipAccents.ts
+src/timeline/lib/imageCanvas.ts
+src/timeline/lib/imageCompression.ts
+src/timeline/lib/imageCompression.worker.ts
+src/timeline/markdown-clipboard.test.ts
+src/timeline/markdown-clipboard.ts
 src/timeline/markdown/markdownText.ts
 src/timeline/markdown/wordsHast.ts
 src/timeline/markdown/wordsWasm.d.ts
@@ -64,6 +71,7 @@ src/timeline/pierre-icons.test.ts
 src/timeline/pierre-icons.ts
 src/timeline/session-logic.test.ts
 src/timeline/session-logic.ts
+src/timeline/tablePng.ts
 src/timeline/test-fixtures.ts
 src/timeline/textDirection.ts
 src/timeline/timelineRowContext.ts

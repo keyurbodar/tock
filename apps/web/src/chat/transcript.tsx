@@ -363,6 +363,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             streamingId={(item() as Extract<Item, { kind: "text" }>).key}
             lineBreaks={shouldPreserveAssistantLineBreaks((item() as Extract<Item, { kind: "text" }>).text)}
             headingLevelOffset={MESSAGE_HEADING_LEVEL}
+            renderInsights
             address={(item() as Extract<Item, { kind: "text" }>).ref}
           />
         </Message>

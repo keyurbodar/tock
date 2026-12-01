@@ -32,7 +32,10 @@
   "apps/web/src/components/chat/markdownHast.logic.ts",
   "packages/shared/src/assistantInsights.ts",
   "apps/web/src/pierre-icons.ts",
-  "apps/web/src/pierre-icons.test.ts"
+  "apps/web/src/pierre-icons.test.ts",
+  "apps/web/src/markdown-clipboard.ts",
+  "apps/web/src/markdown-clipboard.test.ts",
+  "apps/web/src/components/chat/tablePng.ts"
  ],
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",

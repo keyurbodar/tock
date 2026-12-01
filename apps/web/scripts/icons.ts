@@ -11,13 +11,15 @@ import { resolve } from "node:path"
 const line = [
   "chat-circle", "folder-simple", "bell", "keyboard", "gear-six", "magnifying-glass", "note-pencil", "plus", "export", "arrow-up", "arrow-down",
   "stop", "minus", "dots-three", "archive", "trash", "push-pin", "push-pin-slash", "pencil-simple", "circle", "bell-slash", "link-simple", "x",
-  "check", "warning-circle", "hand", "arrow-counter-clockwise", "paperclip", "image", "file", "file-pdf", "file-text", "file-code", "file-audio",
-  "file-video", "file-zip", "text-align-left", "download-simple", "copy", "arrow-u-down-left", "arrow-square-out", "prohibit", "wifi-slash",
+  "check", "warning-circle", "hand", "arrow-counter-clockwise", "paperclip", "image", "file", "file-pdf", "file-text", "file-audio",
+  "download-simple", "copy", "arrow-u-down-left", "arrow-square-out", "prohibit", "wifi-slash",
   "caret-down", "caret-up", "caret-right", "caret-left", "arrow-right", "globe", "terminal-window", "code", "brain", "browser", "cloud", "key",
   "plug", "clock", "lightning", "calendar-check", "sparkle", "arrow-clockwise", "camera", "clipboard-text", "github-logo", "notion-logo",
   "google-drive-logo", "hash", "at", "command", "eye", "question", "play", "pause", "broom", "palette", "airplane-tilt", "chart-line-up",
-  "currency-dollar", "file-doc", "file-xls", "file-ppt", "git-branch", "plugs-connected", "paper-plane-tilt", "bookmark-simple", "smiley",
+  "currency-dollar", "git-branch", "plugs-connected", "paper-plane-tilt", "bookmark-simple", "smiley",
   "arrow-bend-up-left", "quotes",
+  // t3code's GitHub alert and sidebar status glyphs, from Phosphor regular (@phosphor-icons/core assets).
+  "info", "lightbulb", "chat-centered-text", "warning", "warning-octagon", "star", "circle-dashed",
   // t3code's work log (Tock glyphs for its tool icons).
   "wrench",
   // The Duet chrome set (duet-spec §4).

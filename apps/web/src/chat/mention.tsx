@@ -197,9 +197,9 @@ export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind =>
 }
 
 /** One chip, every kind, as t3code's ContextChip: its glyph and label in the chip's ink; a gone target is unresolved. */
-export function MentionChip(props: { view: View; class?: string; title?: string; card?: false }) {
+export function MentionChip(props: { view: View; class?: string; title?: string; card?: false; kind?: ContextChipKind }) {
   const attrs = () => ({
-    class: contextChipClass(chipKind(props.view), contextChipStateClass + " " + chipLead.selected + (props.class ? " " + props.class : "")),
+    class: contextChipClass(props.kind ?? chipKind(props.view), contextChipStateClass + " " + chipLead.selected + (props.class ? " " + props.class : "")),
     "data-slot": "context-chip",
     "data-state": props.view.gone ? "unresolved" : undefined,
     "data-mention": props.card === false ? undefined : "",
@@ -243,6 +243,15 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
 /** A mention in a sent bubble, rebuilt from its wire text and kept current (a renamed chat renames its chip). */
 export function Mention(props: { kind: MentionKind | "code" | "link"; value: string }) {
   return <MentionChip view={viewOf(props.kind, props.value)} />
+}
+
+/**
+ * t3code's MarkdownFileLink (components/chat/MarkdownFileLink.tsx) for a file a reply links to: a context chip with the
+ * chat-markdown-file-link class, its document hue (documentChipKindForFileName) or the mention hue, the file's Pierre
+ * icon and its name, set left to right.
+ */
+export function MarkdownFileLink(props: { id: string; name: string }) {
+  return <MentionChip view={viewOf("file", props.id + "/" + props.name)} class="chat-markdown-file-link" kind={documentChipKind(props.name) ?? "mention"} />
 }
 
 /**

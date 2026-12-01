@@ -1341,6 +1341,24 @@ function directiveLabel(written: string): string {
 }
 
 /**
+ * Words' HTML for `markdown` as hast, unsanitized and without the chat's additions. Code blocks,
+ * links, list items and math carry source positions.
+ */
+export function markdownTree(
+  markdown: string,
+  options: { skipHtml?: boolean; singleTilde?: boolean; math?: boolean } = {},
+): Root {
+  return parse(markdown, {
+    windowsPaths: true,
+    autolinkBoundaries: true,
+    skipHtml: options.skipHtml === true,
+    singleTilde: options.singleTilde !== false,
+    math: options.math === true,
+    texDelimiters: options.math === true,
+  });
+}
+
+/**
  * The first definition of each label in `markdown`, as one line of Markdown. Words decides which
  * `[label]:` text defines one: each label is looked up before the text so an unclosed trailing
  * block cannot consume the lookups.
