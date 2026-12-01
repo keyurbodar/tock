@@ -24,8 +24,8 @@ export function DialogBackdrop(props: ComponentProps<typeof D.DialogBackdrop> & 
 }
 
 /** t3code's DialogViewport (grid-rows-[1fr_auto_1fr] justify-items-center p-4; max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12) as the popup's placement. */
-const viewportPlacement = "fixed inset-0 z-50 m-auto h-fit max-h-[calc(100%-2rem)] w-[calc(100%-2rem)]"
-const mobileViewportPlacement = "max-sm:mb-0 max-sm:w-full max-sm:max-h-[calc(100%-3rem)]"
+export const viewportPlacement = "fixed inset-0 z-50 m-auto h-fit max-h-[calc(100%-2rem)] w-[calc(100%-2rem)]"
+export const mobileViewportPlacement = "max-sm:mb-0 max-sm:w-full max-sm:max-h-[calc(100%-3rem)]"
 /** The media viewport (z-[60] grid-rows-1 place-items-center px-4 pb-6 pt-6): the popup centred at its own size. */
 const mediaViewportPlacement = "fixed inset-0 z-[60] m-auto h-fit w-fit"
 

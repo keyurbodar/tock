@@ -2,12 +2,12 @@ import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { behavior } from "~/lib/behavior"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import type { AssistantMessage, ConversationView, EntryRecord, LiveState, QueuedSend, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
+import type { AssistantMessage, ConversationView, EntryRecord, LiveState, OlderSettled, QueuedSend, SessionList, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
 import { settleQueue, type Pending } from "./queue"
-import { mergeSessions } from "./sessions"
+import { mergeSessions, olderLoaded } from "./sessions"
 import { observeThread, observeThreads, threadRunEnded } from "../shell/thread-notifications"
 import { announce } from "../shell/announce"
 import { authorOf, excerpt, parseQuote } from "../chat/quote"
@@ -45,7 +45,7 @@ export interface Session extends SessionSummary {
   readonly meta: ThreadMeta
 }
 
-const noMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, unread: false, folder: null, snoozedUntil: null }
+const noMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null }
 
 const ordered = (sessions: Session[]) => sessions.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 
@@ -55,12 +55,14 @@ interface AppState {
   connection: ConnectionState
   sessionsLoaded: boolean
   sessions: Session[]
+  /** Where session.list cut the settled chats, and how many older ones the server holds (t3code's olderSettled). */
+  olderSettled: OlderSettled | null
   threads: Record<string, ThreadState>
 }
 
 const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, steps: {}, fresh: false, readFrom: null, parting: null })
 
-export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], threads: {} })
+export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], olderSettled: null, threads: {} })
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
@@ -290,11 +292,13 @@ function prefetchRecent() {
 export async function refreshSessions() {
   try {
     const asked = Date.now()
-    const list = await socket.request<(SessionSummary & { busy?: boolean; meta?: ThreadMeta })[]>("session.list")
-    const fromServer = list.map((session) => ({ ...session, busy: Boolean(session.busy), meta: { ...noMeta, ...session.meta } }))
-    const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0))
+    const list = await socket.request<SessionList>("session.list")
+    const fromServer = list.threads.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), meta: { ...noMeta, ...session.meta } }))
+    // Older settled chats read in pages this session stay until the shelf reads them again (t3code's page rows).
+    const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
     setApp((s) => {
       reconcile(sessions, "id")(s.sessions)
+      s.olderSettled = list.olderSettled
       s.sessionsLoaded = true
     })
     for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
@@ -502,7 +506,8 @@ export async function cancelQueued(sessionId: string, operationId: string) {
 export async function updateThread(threadId: string, patch: Partial<ThreadMeta>) {
   const before = app.sessions.find((session) => session.id === threadId)
   if (!before) return
-  const optimistic: Partial<ThreadMeta> = patch.pinned === undefined ? patch : { ...patch, pinnedAt: patch.pinned ? (before.meta.pinnedAt ?? Date.now()) : null }
+  const pinned: Partial<ThreadMeta> = patch.pinned === undefined ? patch : { ...patch, pinnedAt: patch.pinned ? (before.meta.pinnedAt ?? Date.now()) : null }
+  const optimistic: Partial<ThreadMeta> = patch.archived === undefined ? pinned : { ...pinned, settledAt: patch.archived ? Date.now() : null }
   const keys = Object.keys(optimistic) as (keyof ThreadMeta)[]
   const prior: Partial<ThreadMeta> = Object.fromEntries(keys.map((key) => [key, before.meta[key]]))
   /** Writes only this update's keys, so an edit made while it was in flight survives; a rollback skips keys changed since. */

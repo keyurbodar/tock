@@ -12,6 +12,8 @@ export const behavior = {
   ackSettleMs: 650,
   readMinMs: 900,
   filesStaleMs: 30000,
+  /** t3code state/queries.ts THREAD_SEARCH_DEBOUNCE_MS: how long typing rests before the palette asks the server. */
+  searchDebounceMs: 120,
   idleFallbackMs: 80,
   submenuRestMs: 100,
   narrowPx: 720,
@@ -24,5 +26,5 @@ export const behavior = {
   composer: { height: 41, max: 140, attachTray: 132, header: 52, sheetTop: 12, hoverCard: 280, menuOffset: 4, dragSlop: 6, cardGap: 8, draftSaveMs: 250, noteMs: 5000, noteErrorMs: 7000, previewOpenMs: 450, strokeCrisp: 1.3333 },
   lightbox: { w: 1080, h: 700, min: 160, pixelated: 64, nav: 40, navX: 28 },
   peek: { restMs: 600, swapMs: 80, leaveMs: 160, coolMs: 450 },
-  linger: { undo: 6000, delete: 10000, error: 7000 },
+  linger: { undo: 6000, delete: 10000 },
 } as const

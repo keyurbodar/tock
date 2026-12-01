@@ -1,15 +1,17 @@
-import { limits } from "~/lib/limits"
+import { behavior } from "~/lib/behavior"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { formatForDisplay, createHotkey } from "@tanstack/solid-hotkeys"
-import { createEffect, createSignal, For, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { dismissLayers } from "./layers"
-import { useNavigate } from "@solidjs/router"
+import { useNavigate, useParams } from "@solidjs/router"
+import { socket } from "../lib/socket"
+import { adoptSessions } from "../state/older-settled"
 import { Dialog, DialogTitle } from "~/components/ui/dialog"
 import { Command, CommandDialogPopup, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut } from "~/components/ui/command"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
 import { Orb } from "~/components/ui/orb"
-import { app, newThreadId, plainText, titleOf } from "../state/app"
+import { app, newThreadId, plainText, titleOf, type Session } from "../state/app"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
 import { shortTime } from "../lib/time"
@@ -28,9 +30,18 @@ const actions: readonly { value: string; label: string; icon: IconName; keys: re
   { value: "action:shortcuts", label: "Keyboard Shortcuts", icon: "keyboard", keys: keysFor(["help.shortcuts"]) },
 ]
 
+/** t3code CommandPalette.logic.ts RECENT_THREAD_LIMIT: the chats an empty search lists. */
+const RECENT_THREAD_LIMIT = 12
+/** Results a typed search lists, from the loaded list and the server's search together. */
+const SEARCH_LIMIT = 20
+
+const matches = (session: Session, needle: string) => titleOf(session).toLowerCase().includes(needle) || plainText(session.preview).toLowerCase().includes(needle)
+
 /**
  * ⌘K: one sheet on @tock/ui Dialog and Command (Capy's palette metrics, Tock's layout). It stays mounted, so opening is a
- * visibility flip and a focus; chat rows mount in idle batches after boot, never on open.
+ * visibility flip and a focus. As t3code's palette: an empty search lists the twelve most recent chats (the open one
+ * left out); a typed search lists the loaded chats that match at once and the server's matches as they arrive, so a
+ * settled chat the sidebar has not loaded is found too.
  */
 export function Palette() {
   const navigate = useNavigate()
@@ -38,29 +49,46 @@ export function Palette() {
     setOpen(false)
     if (value === "action:new") return navigate("/t/" + newThreadId())
     if (value === "action:shortcuts") return setShortcutsOpen(true)
-    navigate("/t/" + value.slice("chat:".length))
+    const id = value.slice("chat:".length)
+    adoptSessions(found().sessions.filter((session) => session.id === id))
+    navigate("/t/" + id)
   }
   createHotkey(appHotkeys["chats.search"], () => {
     if (!untrack(open)) dismissLayers()
     setOpen((current) => !current)
   })
-  const [shown, setShown] = createSignal<number>(limits["palette-first"])
-  const more = () => {
-    const total = app.sessions.length
-    setShown((n) => Math.min(Math.max(total, n), n + limits["palette-batch"]))
-    if (untrack(shown) < app.sessions.length) idle(more)
-  }
-  idle(more)
+  const params = useParams<{ id?: string }>()
+  const [query, setQuery] = createSignal("")
+  const [found, setFound] = createSignal<{ query: string; sessions: readonly Session[] }>({ query: "", sessions: [] })
   createEffect(
-    () => app.sessions.length,
-    () => void (untrack(shown) < app.sessions.length && idle(more)),
+    () => query().trim().toLowerCase(),
+    (needle) => {
+      if (!needle) return
+      const timer = setTimeout(
+        () =>
+          void socket.request<Session[]>("session.search", { query: needle, limit: SEARCH_LIMIT }).then(
+            (rows) => setFound({ query: needle, sessions: rows }),
+            () => undefined,
+          ),
+        behavior.searchDebounceMs,
+      )
+      return () => clearTimeout(timer)
+    },
   )
-  const sessions = () => app.sessions.filter((session) => !session.meta.archived && session.id !== MAIN_THREAD_ID).slice(0, shown())
+  const sessions = createMemo(() => {
+    const needle = query().trim().toLowerCase()
+    const listed = app.sessions.filter((session) => session.id !== MAIN_THREAD_ID)
+    if (!needle) return listed.filter((session) => session.id !== params.id).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, RECENT_THREAD_LIMIT)
+    const local = listed.filter((session) => matches(session, needle))
+    const known = new Set(local.map((session) => session.id))
+    const remote = found().query === needle ? found().sessions.filter((session) => !known.has(session.id) && session.id !== MAIN_THREAD_ID) : []
+    return [...local, ...remote].slice(0, SEARCH_LIMIT)
+  })
   return (
-    <Dialog open={open()} onOpenChange={setOpen}>
+    <Dialog open={open()} onOpenChange={(next) => (setOpen(next), next || setQuery(""))}>
       <CommandDialogPopup keepMounted>
         <DialogTitle class="sr-only">Search or run a command</DialogTitle>
-        <Command onAction={(value) => run(String(value))}>
+        <Command query={query()} onQueryChange={(next) => setQuery(next)} onAction={(value) => run(String(value))}>
           <CommandInput icon={<Icon class="size-4" name="magnifying-glass" />} aria-label="Search or run a command" placeholder="Search or run a command" />
           <CommandList>
             <CommandEmpty>No matches. Try a chat name or a command.</CommandEmpty>
@@ -80,7 +108,7 @@ export function Palette() {
             </CommandGroup>
             <Show when={sessions().length > 0}>
               <CommandGroup>
-                <CommandGroupLabel>Chats</CommandGroupLabel>
+                <CommandGroupLabel>{query().trim() ? "Chats" : "Recent"}</CommandGroupLabel>
                 <For each={sessions()} keyed={(session) => session.id}>
                   {(session) => (
                     <CommandItem value={"chat:" + session().id} keywords={[plainText(session().preview)]}>
@@ -105,5 +133,3 @@ export function Palette() {
     </Dialog>
   )
 }
-
-const idle = (fn: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(() => fn(), { timeout: 400 }) : setTimeout(fn))
