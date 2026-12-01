@@ -1,4 +1,6 @@
 import type { JSX } from "@solidjs/web"
+import { Button } from "~/components/ui/button"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * t3code:apps/web/src/components/chat/ComposerBanner.tsx: the parts Tock's banners use (Attachment, Root on its
@@ -33,11 +35,11 @@ const surface = (variant: ComposerBannerVariant) =>
     "not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-attached-surface)",
   ].join(" ")
 
-export function ComposerBannerAttachment(props: { children: JSX.Element }) {
+export function ComposerBannerAttachment(props: { class?: string; children: JSX.Element }) {
   return (
     <div
       data-slot="composer-banner-attachment"
-      class="mx-auto -mb-[calc(1rem+1px)] w-[calc(100%-2*var(--chat-composer-drawer-inset))]"
+      class={"mx-auto -mb-[calc(1rem+1px)] w-[calc(100%-2*var(--chat-composer-drawer-inset))]" + (props.class ? " " + props.class : "")}
     >
       {props.children}
     </div>
@@ -50,7 +52,7 @@ export function ComposerBannerAttachment(props: { children: JSX.Element }) {
  * stacked-banner selectors are left out. The title and description are plain text here; t3code's details popover for truncated text is
  * not ported.
  */
-export function ComposerNotice(props: { variant?: ComposerBannerVariant; icon: JSX.Element; title: string; description?: string; actions?: JSX.Element }) {
+export function ComposerNotice(props: { variant?: ComposerBannerVariant; icon: JSX.Element; title: string; description?: JSX.Element; actions?: JSX.Element }) {
   const variant = () => props.variant ?? "default"
   return (
     <div
@@ -86,3 +88,15 @@ export function ComposerNotice(props: { variant?: ComposerBannerVariant; icon: J
     </div>
   )
 }
+
+/** t3code's ComposerBanner.Dismiss: a ghost icon-xs button with an X at size-3.5. */
+export function ComposerBannerDismiss(props: { label: string; onClick: () => void }) {
+  return (
+    <Button size="icon-xs" variant="ghost" aria-label={props.label} onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => props.onClick()}>
+      <Icon class="size-3.5" name="x" />
+    </Button>
+  )
+}
+
+/** t3code:ComposerBannerStack.tsx FADE_IN: how a stacked banner appears. */
+export const COMPOSER_BANNER_FADE_IN = "transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none"

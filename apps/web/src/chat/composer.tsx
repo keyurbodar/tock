@@ -33,7 +33,7 @@ import { setShortcutsOpen } from "../shell/shortcuts"
 import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
 import type { MentionAttrs } from "./editor-kit"
 import { extension, formatSize, readingLabel, withFiles, type Attachment, type createAttachments, type Rejection } from "./attachments"
-import { fileKind } from "./file-kind"
+import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { openLightbox } from "./lightbox-state"
 import { MediaBroken } from "./files"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -234,7 +234,10 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
           when={props.item.preview}
           fallback={
             <>
-              <b class="block w-full truncate text-sm font-normal text-foreground">{props.item.name}</b>
+              <span class="flex w-full min-w-0 items-center gap-2 text-sm text-foreground">
+                <PierreEntryIcon pathValue={props.item.name} />
+                <b class="min-w-0 flex-1 truncate font-normal">{props.item.name}</b>
+              </span>
               <span class={"block w-full truncate text-xs text-secondary-label tabular-nums group-data-[status=failed]/attach:text-destructive-foreground" + (props.item.status === "reading" || props.item.status === "converting" ? " live-tool-shine" : "")}>
                 {props.item.status === "failed" ? (props.item.error ?? "Upload failed") : props.item.status === "uploading" ? `${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "converting" ? "Converting to JPEG" : props.item.status === "reading" ? readingLabel(props.item.name) : (props.item.meta ?? formatSize(props.item.size))}
               </span>
@@ -266,14 +269,13 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
 
 /** The tray's hover card (TDS PxHover, files): a bigger look at the file after hover intent. */
 function Preview(props: { item: Attachment; left: number; bottom: number }) {
-  const kind = () => fileKind(props.item.name)
   return (
     <div class="pointer-events-none absolute z-40 flex w-70 origin-bottom-left flex-col gap-2.5 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg/5 transition-[opacity,scale,translate] duration-150 ease-out starting:translate-y-1 starting:scale-96 starting:opacity-0" data-material="solid" aria-hidden="true" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
       <Show when={props.item.preview}>{(src) => <img class="block h-40 w-full rounded-lg object-cover" src={src()} alt="" draggable={false} />}</Show>
       <div class="flex min-w-0 items-center gap-2.5">
         <Show when={!props.item.preview}>
           <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60">
-            <Icon class="size-4" name={kind().icon} />
+            <PierreEntryIcon pathValue={props.item.name} />
           </span>
         </Show>
         <span class="min-w-0 flex-1">

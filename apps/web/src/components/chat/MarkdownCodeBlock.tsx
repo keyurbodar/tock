@@ -1,3 +1,5 @@
+import { PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
+import { TooltipLabel } from "~/components/ui/tooltip"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { IconButton } from "~/components/ui/button"
@@ -27,12 +29,47 @@ export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: st
     >
       <div data-thread-find-ignore="" class="chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 select-none">
         <span class="inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs">
-          <span class="truncate">{props.fenceTitle ?? props.language}</span>
+          <MarkdownCodeBlockTitleContent fenceTitle={props.fenceTitle} language={props.language} />
         </span>
         {props.actions}
       </div>
       {props.children}
     </div>
+  )
+}
+
+/** t3code's MarkdownCodeBlockTitleContent: a fence title with its file icon; a language with a specific Pierre icon shows only the icon, named in a tooltip; any other language as text. */
+function MarkdownCodeBlockTitleContent(props: { fenceTitle: string | null; language: string }) {
+  const fileName = () => pierreIcons()?.syntheticFileNameForLanguageId(props.language)
+  const iconOnly = () => {
+    const name = fileName()
+    return name && pierreIcons()!.hasSpecificPierreIconForFileName(name) ? name : null
+  }
+  return (
+    <Show
+      when={props.fenceTitle}
+      fallback={
+        <Show when={iconOnly()} fallback={<span class="truncate">{props.language}</span>}>
+          {(name) => (
+            <TooltipLabel
+              label={props.language}
+              render={(trigger) => (
+                <span {...trigger} class="inline-flex shrink-0 rounded-sm" aria-label={`Language: ${props.language}`}>
+                  <PierreEntryIcon pathValue={name()} class="size-3.5" />
+                </span>
+              )}
+            />
+          )}
+        </Show>
+      }
+    >
+      {(title) => (
+        <>
+          <PierreEntryIcon pathValue={title()} class="size-3.5" />
+          <span class="truncate">{title()}</span>
+        </>
+      )}
+    </Show>
   )
 }
 

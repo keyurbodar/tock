@@ -1,3 +1,4 @@
+import { pierreIcons } from "~/components/chat/PierreEntryIcon"
 import { cn } from "~/lib/utils"
 
 /**
@@ -45,15 +46,9 @@ export const chipLead = {
   selected: "[&.ProseMirror-selectednode]:bg-(--context-chip-accent,var(--color-foreground))/17 [&.ProseMirror-selectednode]:outline-none",
 } as const
 
-/** t3code's documentChipKindForFileName, by extension (Tock has no Pierre icon resolver): office files take their hue. */
+/** t3code's documentChipKindForFileName (t3code:apps/web/src/pierre-icons.ts): a file whose Pierre icon is a document takes that document's hue; until the icons load a file chip keeps the file hue. */
 export function documentChipKind(fileName: string): ContextChipKind | undefined {
-  const extension = /\.([a-z0-9]+)$/i.exec(fileName)?.[1]?.toLowerCase()
-  if (extension === "pdf") return "doc-pdf"
-  if (extension === "doc" || extension === "docx" || extension === "rtf" || extension === "odt") return "doc-word"
-  if (extension === "xls" || extension === "xlsx" || extension === "csv" || extension === "ods" || extension === "numbers") return "doc-spreadsheet"
-  if (extension === "ppt" || extension === "pptx" || extension === "key" || extension === "odp") return "doc-slides"
-  if (extension === "epub") return "doc-epub"
-  return undefined
+  return pierreIcons()?.documentChipKindForFileName(fileName) as Extract<ContextChipKind, `doc-${string}`> | undefined
 }
 
 export type ContextChipKind = keyof typeof contextChipKind

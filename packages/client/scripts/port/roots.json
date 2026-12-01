@@ -30,7 +30,9 @@
   "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
   "apps/web/src/components/chat/markdownFragments.ts",
   "apps/web/src/components/chat/markdownHast.logic.ts",
-  "packages/shared/src/assistantInsights.ts"
+  "packages/shared/src/assistantInsights.ts",
+  "apps/web/src/pierre-icons.ts",
+  "apps/web/src/pierre-icons.test.ts"
  ],
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",

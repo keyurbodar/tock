@@ -50,6 +50,7 @@ src/timeline/TimelineToolActivityIcon.tsx
 src/timeline/TimelineWorkEntryRow.logic.ts
 src/timeline/TimelineWorkGroupRows.logic.ts
 src/timeline/filePathDisplay.ts
+src/timeline/lib/contextChipAccents.ts
 src/timeline/markdown/markdownText.ts
 src/timeline/markdown/wordsHast.ts
 src/timeline/markdown/wordsWasm.d.ts
@@ -59,6 +60,8 @@ src/timeline/markdownHast.logic.ts
 src/timeline/markdownStreamBlocks.test.ts
 src/timeline/markdownStreamBlocks.ts
 src/timeline/markdownTextDirection.ts
+src/timeline/pierre-icons.test.ts
+src/timeline/pierre-icons.ts
 src/timeline/session-logic.test.ts
 src/timeline/session-logic.ts
 src/timeline/test-fixtures.ts

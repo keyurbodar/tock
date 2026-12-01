@@ -1,7 +1,8 @@
 import { Icon } from "~/components/ui/icon"
 import { createSignal, onCleanup, onSettled, Show, untrack } from "solid-js"
-import { IconButton } from "~/components/ui/button"
-import { ReplyLine, ReplyStrip } from "~/components/chat/reply"
+import { Pressable } from "~/components/ui/button"
+import { ReplyLine } from "~/components/chat/reply"
+import { COMPOSER_BANNER_FADE_IN, ComposerBannerAttachment, ComposerBannerDismiss, ComposerNotice } from "~/components/chat/composer-banner"
 import { CiteButton } from "~/components/chat/citation"
 import { EnvironmentId, MessageId, ThreadId } from "@tock/client/contracts/index"
 import type { AssistantCitation } from "@tock/client/contracts/assistantCitations"
@@ -70,19 +71,20 @@ export function QuotePreview(props: { sessionId: string }) {
   return (
     <Show when={quoteFor(props.sessionId)}>
       {(quote) => (
-        <div class="flex items-center gap-2 py-2 ps-3.5 pe-2.5 text-[13px] text-muted-foreground">
-          <ReplyStrip
-            verb={quote().partial ? "Quoting" : "Replying to"}
-            author={authorOf(quote().ref)}
-            excerpt={excerpt(quote().text)}
-            partial={quote().partial}
-            clear={
-              <IconButton size="icon-xs" label="Clear reply" onMouseDown={(event: MouseEvent) => event.preventDefault()} onClick={() => (clear(), focusComposer())}>
-                <Icon class="size-3" name="x" />
-              </IconButton>
+        // t3code:apps/web/src/components/chat/ChatComposer.tsx replyBannerItems: a ComposerBannerStack item (ReplyIcon,
+        // "Replying to", the quoted words as a button back to the source, Cancel reply) on ComposerBanner.Attachment.
+        <ComposerBannerAttachment class={COMPOSER_BANNER_FADE_IN}>
+          <ComposerNotice
+            icon={<Icon name="arrow-bend-up-left" />}
+            title="Replying to"
+            description={
+              <Pressable class="cursor-pointer hover:text-foreground" onClick={() => void jumpTo(quote().ref)}>
+                {excerpt(quote().text)}
+              </Pressable>
             }
+            actions={<ComposerBannerDismiss label="Cancel reply" onClick={() => (clear(), focusComposer())} />}
           />
-        </div>
+        </ComposerBannerAttachment>
       )}
     </Show>
   )

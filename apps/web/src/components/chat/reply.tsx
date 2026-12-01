@@ -1,10 +1,9 @@
-import type { JSX } from "@solidjs/web"
 import { Show } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 
 /**
  * Replies, Capy's (CDS Chat UX · 04 Messages, Jam chat): a reply line above your bubble (the arrow, who, one line of what
- * they said) that jumps to the original, and the strip on the composer's top edge while you write one.
+ * they said) that jumps to the original. The composer's "Replying to" banner is t3code's (chat/reply.tsx QuotePreview).
  */
 export function ReplyLine(props: { author: string; excerpt: string; partial?: boolean; gone?: boolean; thumb?: string; onJump: () => void }) {
   return (
@@ -25,17 +24,3 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
   )
 }
 
-/** The strip on the composer's top edge: what you're replying to, and a clear button. */
-export function ReplyStrip(props: { verb: string; author: string; excerpt: string; partial?: boolean; ref?: (el: HTMLDivElement) => void; clear: JSX.Element }) {
-  return (
-    <div ref={props.ref} role="group" aria-label={props.verb + " " + props.author} class="flex h-7 min-w-0 items-center gap-2 px-3 text-xs text-muted-foreground">
-      <span class="flex-none text-muted-foreground">
-        <Icon class="size-3" name={props.partial ? "quotes" : "arrow-bend-up-left"} />
-      </span>
-      <span class="min-w-0 flex-1 truncate">
-        {props.verb} <b class="font-medium text-foreground">{props.author}</b> <span class="text-muted-foreground">{props.excerpt}</span>
-      </span>
-      {props.clear}
-    </div>
-  )
-}

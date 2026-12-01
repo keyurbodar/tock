@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, For, Show, untrack } from "soli
 import { useNavigate, useParams } from "@solidjs/router"
 import { MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
-import { Orb } from "~/components/ui/orb"
+import { ORB, Orb, type OrbStatus } from "~/components/ui/orb"
 import { TockIcon } from "~/components/ui/tock-icon"
 import { behavior } from "~/lib/behavior"
 import { Button, IconButton , Pressable } from "~/components/ui/button"
@@ -172,9 +172,12 @@ function RenameField(props: { session: Session }) {
 let suppressClick = false
 const swallowClick = () => ((suppressClick = true), requestAnimationFrame(() => requestAnimationFrame(() => (suppressClick = false))))
 
-const orbOf = (session: Session) => {
+/** t3code's sidebar row status (Sidebar.logic.ts resolveSidebarRowStatus, SidebarThreadRow topStatus): working and waiting-on-you always show; a failure or a finished run shows until it is seen. */
+const orbOf = (session: Session): OrbStatus | undefined => {
   const status = statusOf(session)
-  return status === "working" || status === "needs" ? status : undefined
+  if (status === "working" || status === "needs") return status
+  if (session.meta.unread) return status === "failed" ? "failed" : "done"
+  return undefined
 }
 
 function Row(props: { session: Session; selected: boolean; multi: boolean; current: string | undefined; navigate: (to: string) => void }) {
@@ -314,8 +317,13 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           </Show>
         </span>
         <span class="me-0.5 grid min-w-1.5 flex-none place-items-center transition-opacity empty:hidden group-hover/row:opacity-0 group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0" skullet-ignore="">
-          <Show when={orbOf(props.session)} fallback={<Show when={props.session.meta.unread && !props.selected}><i class="block size-1.5 rounded-full bg-primary" role="img" aria-label="Unread" /></Show>}>
-            {(status) => <Orb status={status()} />}
+          <Show when={orbOf(props.session)}>
+            {(status) => (
+              <span class={"inline-flex items-center gap-1 text-xs font-medium " + ORB[status()].class}>
+                <Orb status={status()} />
+                {ORB[status()].label}
+              </span>
+            )}
           </Show>
         </span>
       </a>

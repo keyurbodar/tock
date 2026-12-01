@@ -1,3 +1,4 @@
+import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
 import { Tooltip, TooltipLabel, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClass, documentChipKind, type ContextChipKind } from "~/components/chat/context-chip"
@@ -23,6 +24,7 @@ export type Lead =
   | { readonly type: "thumb"; readonly src: string }
   | { readonly type: "mark"; readonly icon: IconName }
   | { readonly type: "favicon"; readonly host: string }
+  | { readonly type: "pierre"; readonly path: string }
   | { readonly type: "none" }
 
 export interface View {
@@ -98,7 +100,7 @@ export function viewOf(kind: MentionKind | "code" | "link", value: string): View
       const { id, name } = fileParts(value)
       const gone = fileMeta(id, name)?.state === "missing"
       if (isImage(name)) return { look: "image", kind, value, label: name, lead: { type: "thumb", src: fileUrl(id) }, gone }
-      return { look: kind, kind, value, label: name, lead: { type: "icon", icon: "file" }, gone }
+      return { look: kind, kind, value, label: name, lead: { type: "pierre", path: name }, gone }
     }
     case "folder":
       return { look: kind, kind, value, label: value, lead: { type: "icon", icon: "folder-simple" } }
@@ -148,6 +150,13 @@ function LeadSlot(props: { lead: Lead }) {
             <Show when={!failedIcons.has((lead() as { host: string }).host)}>
               <img src={iconUrl((lead() as { host: string }).host)} alt="" decoding="async" draggable={false} onLoad={(event) => fadeFavicon(event.currentTarget)} onError={(event) => (failedIcons.add((untrack(lead) as { host: string }).host), brokenFavicon(event.currentTarget, (untrack(lead) as { host: string }).host))} />
             </Show>
+          </span>
+        )}
+      </Match>
+      <Match when={props.lead.type === "pierre" && props.lead}>
+        {(lead) => (
+          <span class={chipLead.slot} data-lead="pierre" aria-hidden="true">
+            <PierreEntryIcon pathValue={(lead() as { path: string }).path} class="size-[1em]" />
           </span>
         )}
       </Match>

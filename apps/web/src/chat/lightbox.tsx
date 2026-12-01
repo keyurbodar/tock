@@ -1,3 +1,4 @@
+import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { limits } from "~/lib/limits"
 import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
@@ -560,7 +561,7 @@ function Viewer(props: { opening: Opening }) {
           <For each={items} keyed={(entry) => entry.id}>
             {(entry, i) => (
               <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>
-                <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="grid size-full place-items-center bg-white/10 font-semibold text-[10px] text-white/80">{entry().name.split(".").pop()?.toUpperCase()}</span>}>
+                <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="grid size-full place-items-center bg-muted/60"><PierreEntryIcon pathValue={entry().name} class="m-auto size-3.5" /></span>}>
                   <img src={fileUrl(entry().id)} alt="" draggable={false} onError={() => fail(untrack(entry))} />
                 </Show>
               </Pressable>

@@ -5,7 +5,7 @@ import { behavior } from "~/lib/behavior"
 import { createStore } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { extension, fileUrl, formatSize, isImage, lineCount } from "./attachments"
-import { fileKind } from "./file-kind"
+import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { previewKind } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
 import { pdfThumb } from "../lib/pdf"
@@ -117,7 +117,6 @@ function MediaTile(props: { file: SentFile; more: number; single: boolean; count
 /** A sent document as one compact press target: a type-tinted glyph, the name, and "Markdown · 54 B · 4 lines" in quiet tabular type. Text opens in the lightbox, anything else in a new tab. */
 function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
   const meta = () => fileMeta(props.file.id, props.file.name)
-  const chip = () => fileKind(props.file.name)
   const [thumb, setThumb] = createSignal<string | null>(null)
   untrack(() => isPdf(props.file.name) && void pdfThumb(fileUrl(props.file.id), behavior.fileTilePx).then(setThumb))
   const line = () => (meta()?.state === "missing" ? "Unavailable" : [typeName(props.file.name), meta()?.state === "ready" ? describe(meta()) : ""].filter(Boolean).join(" · "))
@@ -138,7 +137,7 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
       }}
     >
       <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60 overflow-hidden data-thumb:bg-white [&_img]:size-full [&_img]:object-cover [&_img]:object-top" data-thumb={thumb() ? "" : undefined}>
-        <Show when={thumb()} fallback={<Icon class="size-4" name={chip().icon} />}>
+        <Show when={thumb()} fallback={<PierreEntryIcon pathValue={props.file.name} />}>
           {(src) => <img src={src()} alt="" draggable={false} />}
         </Show>
       </span>
