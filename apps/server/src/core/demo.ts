@@ -12,7 +12,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai"
 
-export const DEMO_MODEL = "tock/demo"
+export { DEMO_MODEL } from "./models.js"
 
 const textOf = (message: Message | undefined): string => {
   if (!message || message.role !== "user") return ""

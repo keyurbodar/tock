@@ -6,11 +6,11 @@ import { PiHarness, ROOT_SESSION } from "agents/harness/pi";
 import { isThreadId, ThreadIds, type SettledCursor, type ThreadRow } from "./core/threads.js";
 import { summarizeEntries, summarizeSend } from "./core/summary.js";
 import { MCPClientManager } from "agents/mcp/client";
-import { createRegistry, Harness, type ConversationWatch, type InboxItem, type TaskId } from "@earendil-works/pi-durable";
+import { createRegistry, Harness, SystemEntry, type ConversationView, type ConversationWatch, type InboxItem, type TaskId } from "@earendil-works/pi-durable";
 import {
   getSupportedThinkingLevels,
   type CredentialStore,
-  type Models,
+  type MutableModels,
   type ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -28,10 +28,10 @@ import { FileStore } from "./core/files.js";
 import { SkillStore } from "./core/skills.js";
 import { constantTimeEqual } from "./core/auth.js";
 import { parseClientFrame } from "./core/schemas.js";
-import { allowedSpec, buildModels, chatModelSpec, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
+import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
 import { nameChannel } from "./core/namer.js";
 import { StepLog } from "./core/steps.js";
-import { fileParts, MAIN_THREAD_ID, splitMentions, type Mention, type ThreadMeta } from "@tock/protocol";
+import { fileParts, MAIN_THREAD_ID, splitMentions, type ConversationDelta, type EntryRecord, type Mention, type ThreadMeta } from "@tock/protocol";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./core/tools.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
 import type {
@@ -48,6 +48,10 @@ import type {
 } from "./types.js";
 
 const MAX_STORED_EVENTS = 200;
+
+/** What a client gets of the transcript: the prompt and tool-position entries pi records for the model are not its business. */
+const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly EntryRecord[] =>
+  entries.filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0])) as unknown as readonly EntryRecord[];
 
 const inputText = (content: unknown): string =>
   typeof content === "string"
@@ -69,9 +73,12 @@ export class TockDO extends DurableObject<Env> {
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
   private readonly notes: NoteStore;
-  private readonly models: Models;
+  private readonly models: MutableModels;
+  /** The dev demo model loads off the constructor (the runtime forbids imports there); every model call waits for it. */
+  private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
   private readonly activeWatches = new Map<string, ConversationWatch>();
+  private readonly streams = new Map<string, { readonly streamId: string; seq: number; sent: Set<unknown>; docs: Readonly<Record<string, unknown>> }>();
   private readonly runningSessions = new Set<string>();
   private readonly queuedSessions = new Set<string>();
   private readonly lastUserQuery = new Map<string, string>();
@@ -79,6 +86,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly naming = new Set<string>();
   private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk }>();
   private readonly threads: ThreadIds;
+  private readonly modelsReadyNow = (): Promise<void> => (this.demoModels ??= installDemoModels(this.models, this.env));
   private readonly steps: StepLog;
 
   readonly mcpManager = new MCPClientManager("tock", "0.1.0");
@@ -120,6 +128,7 @@ export class TockDO extends DurableObject<Env> {
         describeMention: (mention) => this.describeMention(mention),
       });
       registry.install(ext);
+      await this.modelsReadyNow();
       return Harness.open(storage, { models: this.models, registry, onWake }, context);
     },
   });
@@ -151,7 +160,7 @@ export class TockDO extends DurableObject<Env> {
       privateKey: env.VAPID_PRIVATE_KEY,
       subject: env.VAPID_SUBJECT,
     });
-    const built = buildModels(this.vault, env);
+    const built = buildModels(this.vault);
     this.models = built.models;
     this.credentials = built.credentials;
     this.djs = new DjsRuntime(ctx.storage.sql, {
@@ -206,12 +215,17 @@ export class TockDO extends DurableObject<Env> {
       if (cursor < latestSeq) {
         this.replayEvents(server, sessionId, cursor);
       }
-      if (rawCursor !== null && rawCursor !== "") {
+      // A cursor the retained events no longer reach means the socket missed more than a replay can carry (t3code's
+      // truncated resume): only then does the reconnect pay for a snapshot. A client that re-subscribes gets its own.
+      if (cursor < latestSeq && cursor < this.oldestEventSeq()) {
+        const messages = publicEntries(await this.harness.session(sessionId).messages());
+        const stream = this.streamFor(sessionId);
+        for (const entry of messages) stream.sent.add(entry.id);
         this.sendWs(server, {
           type: "event",
           seq: latestSeq,
           event: "session.snapshot",
-          payload: { sessionId: this.threads.thread(sessionId), messages: await this.harness.session(sessionId).messages() },
+          payload: { sessionId: this.threads.thread(sessionId), streamId: stream.streamId, seq: stream.seq, messages, live: (await this.conversationDoc(sessionId, "pi.live")) ?? null },
         });
       }
       return new Response(null, { status: 101, webSocket: client });
@@ -292,12 +306,8 @@ export class TockDO extends DurableObject<Env> {
     this.activeWatches.set(sessionId, watch);
     watch.start(async (call) => {
       if (call.kind === "value") {
-        this.broadcastSession(
-          sessionId,
-          "session.delta",
-          { sessionId, ops: call.ops, value: call.value },
-          false,
-        );
+        const delta = this.deltaOf(sessionId, call.value);
+        if (delta) this.broadcastSession(sessionId, "session.delta", { sessionId, ...delta }, false);
         this.announceRun(sessionId, call.value);
         if (this.queuedSessions.has(sessionId)) await this.announceQueue(sessionId);
         this.trackSteps(sessionId, call.value);
@@ -305,6 +315,33 @@ export class TockDO extends DurableObject<Env> {
         this.broadcastSession(sessionId, "session.error", { sessionId, error: String(call.error) });
       }
     });
+  }
+
+  /** This chat's stream: the sequence sockets see, and what they already hold, so a frame carries only the change. */
+  private streamFor(sessionId: string): { readonly streamId: string; seq: number; sent: Set<unknown>; docs: Readonly<Record<string, unknown>> } {
+    let stream = this.streams.get(sessionId);
+    if (!stream) {
+      stream = { streamId: crypto.randomUUID(), seq: 0, sent: new Set(), docs: {} };
+      this.streams.set(sessionId, stream);
+    }
+    return stream;
+  }
+
+  /**
+   * The next frame for a chat: entries the sockets have not had, and documents whose value changed — never the window
+   * (t3code sends one snapshot, then one event per changed item). pi appends entries and keeps their identity, so an
+   * entry already sent never repeats and a document changes only when its value is replaced.
+   */
+  private deltaOf(sessionId: string, view: ConversationView): ConversationDelta | null {
+    const stream = this.streamFor(sessionId);
+    const entries = publicEntries(view.entries).filter((entry) => !stream.sent.has(entry.id));
+    const docs = Object.fromEntries(Object.entries(view.docs).filter(([kind, doc]) => stream.docs[kind] !== doc));
+    stream.docs = view.docs;
+    // Nothing changed means no frame and no sequence step, so a client's next-seq check stays exact.
+    if (entries.length === 0 && Object.keys(docs).length === 0) return null;
+    stream.seq += 1;
+    for (const entry of entries) stream.sent.add(entry.id);
+    return { streamId: stream.streamId, seq: stream.seq, entries, docs };
   }
 
   /**
@@ -394,6 +431,7 @@ export class TockDO extends DurableObject<Env> {
     if (threadId === MAIN_THREAD_ID || this.threads.named(threadId) || this.naming.has(threadId)) return;
     this.naming.add(threadId);
     try {
+      await this.modelsReadyNow();
       const resolved = resolveModel(this.models, spec, this.env);
       const model = resolved && !String(resolved.api).startsWith("faux") ? resolved : undefined;
       const plain = splitMentions(text).map((part) => (typeof part === "string" ? part : part.kind === "file" ? fileParts(part.value).name : part.kind === "channel" ? "" : part.value)).join("");
@@ -472,6 +510,11 @@ export class TockDO extends DurableObject<Env> {
           ws.serializeAttachment(att);
         }
         await this.ensureSessionWatch(sessionId);
+        const stream = this.streamFor(sessionId);
+        // The socket already holds this exact stream state (a warm cache or a re-attach): nothing to send.
+        const unchanged = frame.streamId === stream.streamId && frame.seq === stream.seq;
+        const messages = unchanged ? [] : publicEntries(await this.harness.session(sessionId).messages());
+        if (!unchanged) for (const entry of messages) stream.sent.add(entry.id);
         const replayed =
           replayFrom !== undefined ? this.replayEvents(ws, sessionId, replayFrom) : 0;
         return {
@@ -479,7 +522,9 @@ export class TockDO extends DurableObject<Env> {
           subscribed: true,
           replayed,
           cursor: this.latestEventSeq(),
-          messages: await this.harness.session(sessionId).messages(),
+          streamId: stream.streamId,
+          seq: stream.seq,
+          ...(unchanged ? { unchanged: true as const } : { messages }),
           ask: this.pendingAsks.get(sessionId)?.ask,
           queued: await this.queuedSends(sessionId),
           live: (await this.conversationDoc(sessionId, "pi.live")) ?? null,
@@ -558,7 +603,7 @@ export class TockDO extends DurableObject<Env> {
       case "thread.delete":
         return { deleted: this.threads.remove(frame.threadId) };
       case "session.messages":
-        return await this.harness.messages({ session: frame.sessionId ?? ROOT_SESSION });
+        return publicEntries(await this.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
       case "settings.get":
         return this.settingsStore.get();
       case "settings.update":
@@ -710,7 +755,7 @@ export class TockDO extends DurableObject<Env> {
     await this.harness.session(sessionId).setModel(parsed);
   }
 
-  listAvailableModels(provider?: string): Array<{
+  async listAvailableModels(provider?: string): Promise<Array<{
     provider: string;
     id: string;
     name: string;
@@ -718,7 +763,8 @@ export class TockDO extends DurableObject<Env> {
     thinkingLevels: ModelThinkingLevel[];
     contextWindow: number;
     cost: { input: number; output: number };
-  }> {
+  }>> {
+    await this.modelsReadyNow();
     const providers = provider ? [provider] : this.models.getProviders().map((p) => p.id);
     const out: Array<{
       provider: string;
@@ -1155,6 +1201,7 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private async consolidateSessionMemory(sessionId: string): Promise<void> {
+    await this.modelsReadyNow();
     const entries = await this.harness.messages({ session: sessionId });
     if (entries.length === 0) return;
     const cfg = this.settingsStore.get();
@@ -1210,6 +1257,13 @@ export class TockDO extends DurableObject<Env> {
       await this.push.deliverOffline(title, body, urgency, sessionId);
     }
     return { delivered: true, queued: false, urgency };
+  }
+
+  private oldestEventSeq(): number {
+    const row = this.ctx.storage.sql
+      .exec<{ seq: number | null }>(`SELECT MIN(seq) AS seq FROM tock_events`)
+      .one();
+    return Number(row.seq ?? 0);
   }
 
   private latestEventSeq(): number {

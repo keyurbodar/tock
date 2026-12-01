@@ -190,7 +190,7 @@ export type ClientFrame =
       model?: string;
       thinkingLevel?: ThinkingLevelOption;
     }
-  | { id: string; type: "chat.subscribe"; sessionId?: string; cursor?: number }
+  | { id: string; type: "chat.subscribe"; sessionId?: string; cursor?: number; streamId?: string; seq?: number }
   | { id: string; type: "chat.abort"; sessionId?: string; operationId?: string }
   | { id: string; type: "ask.answer"; sessionId?: string; answer: string }
   | { id: string; type: "session.list" }

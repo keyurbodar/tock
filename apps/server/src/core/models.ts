@@ -5,11 +5,13 @@ import type {
   CredentialStore,
   Model,
   Models,
+  MutableModels,
 } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Env } from "../types.js";
 import type { Vault } from "./vault.js";
-import { DEMO_MODEL, installDemoModel } from "./demo.js";
+/** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
+export const DEMO_MODEL = "tock/demo";
 
 /** The real model a chat runs on when neither TOCK_MODEL nor the owner's settings name one. */
 export const DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash";
@@ -79,11 +81,21 @@ export function createVaultCredentialStore(vault: Vault): CredentialStore {
   };
 }
 
-export function buildModels(vault: Vault, env: Pick<Env, "DEV_ALLOW_ANON">): { models: Models; credentials: CredentialStore } {
+export function buildModels(vault: Vault): { models: MutableModels; credentials: CredentialStore } {
   const credentials = createVaultCredentialStore(vault);
   const models = builtinModels({ credentials });
-  if (isDev(env)) installDemoModel(models);
+
   return { models, credentials };
+}
+
+/**
+ * Installs the scripted demo model in dev, from its own module: the demo scripts and the visuals they draw are a
+ * development-only payload, so they load on first use instead of riding in every worker bundle. Callers must start this
+ * outside a Durable Object's constructor, where any import is I/O the runtime forbids.
+ */
+export function installDemoModels(models: MutableModels, env: Pick<Env, "DEV_ALLOW_ANON">): Promise<void> {
+  if (!isDev(env)) return Promise.resolve();
+  return import("./demo.js").then(({ installDemoModel }) => installDemoModel(models));
 }
 
 export function parseModelSpec(

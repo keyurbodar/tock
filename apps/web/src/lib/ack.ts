@@ -8,7 +8,7 @@ import { announce } from "../shell/announce"
  * "Saved"), and a screen reader hears the same words a toast would
  * have said. Firing again restarts the hold, so double copies never flicker.
  */
-export function createAck(hold = behavior.ackHoldMs): readonly [Accessor<"yes" | "no" | undefined>, (el: Element | null | undefined, result: "yes" | "no", spoken?: string) => void] {
+export function createAck(hold = behavior.ackMs): readonly [Accessor<"yes" | "no" | undefined>, (el: Element | null | undefined, result: "yes" | "no", spoken?: string) => void] {
   const [state, setState] = createSignal<"yes" | "no">()
   let timer = 0
   onCleanup(() => clearTimeout(timer))
@@ -30,5 +30,5 @@ export function ackOn(el: Element | null | undefined, spoken: string, result: "y
   announce(spoken)
   if (!el) return
   el.setAttribute("data-acked", result)
-  setTimeout(() => el.getAttribute("data-acked") === result && el.removeAttribute("data-acked"), behavior.ackHoldMs)
+  setTimeout(() => el.getAttribute("data-acked") === result && el.removeAttribute("data-acked"), behavior.ackMs)
 }

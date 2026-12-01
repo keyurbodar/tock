@@ -136,6 +136,36 @@ export interface ConversationView {
   readonly docs: Readonly<Record<string, unknown>>
 }
 
+/**
+ * Where a chat's stream stands: the sequence of the last update a socket has, and the id of the stream that produced it.
+ * Both come back on every update, so a client knows it is continuous (t3code's `snapshotSequence` + `afterSequence`) and
+ * a restarted durable object (a new stream id) forces one resync instead of a silent stale view.
+ */
+export interface SessionStream {
+  readonly streamId: string
+  readonly seq: number
+}
+
+/** One chat's change since the previous frame: the entries that are new, and the documents that changed (pi.live). */
+export interface ConversationDelta extends SessionStream {
+  readonly entries: readonly EntryRecord[]
+  readonly docs: Readonly<Record<string, unknown>>
+}
+
+/** Everything a socket needs to render one chat, sent once on subscribe and after a gap (t3code's thread snapshot). */
+export interface SessionSnapshot extends SessionStream {
+  readonly sessionId: string
+  readonly subscribed: true
+  readonly replayed?: number
+  /** The socket already held this exact stream state, so no entries are sent (an unchanged chat costs no bytes). */
+  readonly unchanged?: true
+  readonly messages?: readonly EntryRecord[]
+  readonly live?: LiveState | null
+  readonly steps?: StepsById
+  readonly queued?: readonly QueuedSend[]
+  readonly ask?: unknown
+}
+
 export interface FileMeta {
   readonly id: string
   readonly name: string

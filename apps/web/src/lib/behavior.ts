@@ -3,18 +3,17 @@
 export const behavior = {
   sidebar: { step: 8, bigStep: 40 },
   skeletonRows: 8,
-  ackMs: 1200,
+  /** How long an acknowledgement stays up (a copied line, a row's check): one window, not three. */
+  ackMs: 1400,
   reconnectGraceMs: 2000,
   backOnlineMs: 1920,
   askUndoMs: 4000,
   codeCache: 200,
-  ackHoldMs: 1400,
   ackSettleMs: 650,
   readMinMs: 900,
   filesStaleMs: 30000,
   /** t3code state/queries.ts THREAD_SEARCH_DEBOUNCE_MS: how long typing rests before the palette asks the server. */
   searchDebounceMs: 120,
-  idleFallbackMs: 80,
   submenuRestMs: 100,
   narrowPx: 720,
   fileTilePx: 40,

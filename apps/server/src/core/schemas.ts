@@ -128,6 +128,8 @@ const clientFrameSchema = union([
     type: lit("chat.subscribe"),
     sessionId: opt(str({ minLength: 1 })),
     cursor: opt(int({ minimum: 0 })),
+    streamId: opt(str({ minLength: 1 })),
+    seq: opt(int({ minimum: 0 })),
   }),
   obj({
     id: str({ minLength: 1 }),

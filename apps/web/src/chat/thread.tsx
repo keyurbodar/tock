@@ -1,11 +1,11 @@
 import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { IconButton } from "~/components/ui/button"
-import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { createAttachments, isReadable } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
-import { abort, app, clearError, isWorking, newThreadId, send, subscribe, titleOf } from "../state/app"
+import { abort, app, clearError, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer, fillComposer } from "./composer"
@@ -29,10 +29,16 @@ const sendReply = (sessionId: string, text: string) => {
 
 export function Thread() {
   const params = useParams<{ id: string }>()
+  // The route is the one source of which chat is open: the store reads this signal instead of each module regexing the
+  // pathname, so a search param or a nested route can no longer silently detach read receipts and the stream.
   createEffect(
     () => params.id,
-    (id) => void untrack(() => subscribe(id)),
+    (id) => {
+      setSelectedChat(id)
+      void untrack(() => subscribe(id))
+    },
   )
+  onCleanup(() => setSelectedChat(undefined))
   const state = () => app.threads[params.id]
   const [kept, setKept] = createSignal<string[]>([])
   let recent: string[] = []
