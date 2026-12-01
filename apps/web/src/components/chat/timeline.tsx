@@ -2,7 +2,8 @@ import type { JSX } from "@solidjs/web"
 import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { m } from "@tock/client/i18n"
-import type { RunId, OrchestrationV2TurnItem } from "@tock/client/contracts/index"
+import type { ProviderApprovalDecision, RunId, OrchestrationV2TurnItem, RuntimeRequestId } from "@tock/client/contracts/index"
+import { approvalTextParts, type ApprovalTextPart, type ThreadPendingApproval } from "@tock/client/state/threadRequests"
 import { workEntryDisplayIndicatesToolFailure, workEntrySignalsSevereFailure, workLogEntryIsToolLike, type WorkLogEntry } from "@tock/client/timeline/session-logic"
 import { liveWorkEntryLabel, shouldFollowWorkGroupAppend, workEntryDisplayLabel, workEntryIsVisibleInGroup, workEntryReadOutput, type MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
 import { buildToolCallExpandedBody, sliceThoughtPreviewSource, thoughtPreviewMarkdown, toolGroupSummaryIconName, workEntryIconName, workEntryRawCommand, workToneIcon } from "@tock/client/timeline/TimelineWorkEntryRow.logic"
@@ -13,7 +14,7 @@ import { isJsonToolText, toolCallLines, turnItemHasDetail, turnItemOutputText } 
 import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared/toolActivity"
 import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
 import { msg } from "@tock/client/i18n"
-import { Pressable } from "~/components/ui/button"
+import { InlineButton, Pressable } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { cn } from "~/lib/utils"
 import {
@@ -50,8 +51,12 @@ export interface TimelineRowContextValue {
   readonly isWorking: boolean
   readonly latestRunId: RunId | null
   readonly liveAnswerPreview: string | null
-  /** An ask waits on the owner (t3code's pendingApprovals): nothing is thinking then. */
-  readonly awaitingOwner: boolean
+  /** t3code's pendingApprovals: an approval waiting on the owner pauses the live rows and shows as its own row. */
+  readonly pendingApprovals: ReadonlyMap<string, ThreadPendingApproval>
+  readonly respondingRequestIds: ReadonlySet<string>
+  readonly onRespondToApproval: (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => void
+  /** The card a Tock ask (a secret request) answers in, at its t3code row. */
+  readonly renderAsk: (callId: string) => JSX.Element
   /** Work entries the reader opened, kept across re-renders (t3code's workGroupViewState.expandedEntries). */
   readonly expandedEntries: Set<string>
   readonly onToggleWorkGroup: (groupId: string, rowId: string) => void
@@ -137,11 +142,15 @@ function TurnFoldTimelineRow(props: { row: Row<"turn-fold"> }) {
 // ---- TimelineV2EventRow.tsx / V2LifecycleRow.tsx / TimelineSystemDivider.tsx ----
 
 function V2EventTimelineRow(props: { row: Row<"event"> }) {
+  const ctx = useRowCtx()
   const item = () => props.row.projectedItem.item
   return (
-    <Show when={item().type === "run_interrupt_result" && (item() as Extract<OrchestrationV2TurnItem, { type: "run_interrupt_result" }>)}>
-      {(result) => <TimelineSystemDivider label={m(msg("Run interrupted"))} detail={result().message} icon={<Icon name="stop" class="size-3 shrink-0 self-center" />} wrapDetail />}
-    </Show>
+    <Switch>
+      <Match when={item().type === "run_interrupt_result" && (item() as Extract<OrchestrationV2TurnItem, { type: "run_interrupt_result" }>)}>
+        {(result) => <TimelineSystemDivider label={m(msg("Run interrupted"))} detail={result().message} icon={<Icon name="stop" class="size-3 shrink-0 self-center" />} wrapDetail />}
+      </Match>
+      <Match when={item().type === "secret_request"}>{ctx.renderAsk(item().id)}</Match>
+    </Switch>
   )
 }
 
@@ -169,7 +178,13 @@ export function TimelineSystemDivider(props: { label: string; detail?: string | 
 // ---- TimelineWorkGroupRows.tsx ----
 
 export function WorkGroupSection(props: { anchorKey: string; groupedEntries: WorkLogEntry[]; isExpandedToolGroup: boolean; displayLabel?: string | undefined }) {
-  const nonEmptyEntries = createMemo(() => props.groupedEntries.filter((entry) => workEntryIsVisibleInGroup(entry, props.isExpandedToolGroup)))
+  const ctx = useRowCtx()
+  const nonEmptyEntries = createMemo(() =>
+    props.groupedEntries.filter((entry) => {
+      const item = entry.projectedItem?.item
+      return (item?.type === "approval_request" && ctx.pendingApprovals.has(item.requestId)) || workEntryIsVisibleInGroup(entry, props.isExpandedToolGroup)
+    }),
+  )
   return (
     <Show when={nonEmptyEntries().length > 0}>
       <Switch>
@@ -277,7 +292,7 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
 export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
   const ctx = useRowCtx()
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
-  const live = () => !ctx.awaitingOwner
+  const live = () => ctx.pendingApprovals.size === 0
   const activity = () => <LiveActivityRow label={props.row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))} iconName="brain" active={live()} shimmer={live()} />
   return (
     <Show when={props.row.groupId} fallback={activity()}>
@@ -342,7 +357,12 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   const failed = () => workEntryDisplayIndicatesToolFailure(props.row.entry)
   const thoughtLine = () => (props.row.thought && !props.row.expanded ? liveThoughtLine(sliceThoughtPreviewSource(props.row.thought.detail ?? "")) : "")
   const thoughtIsStatus = () => thoughtLine() !== "" && props.row.entry === props.row.thought
+  const pendingApproval = () => {
+    const item = props.row.entry.projectedItem?.item
+    return item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined
+  }
   return (
+    <Show when={pendingApproval()} fallback={
     <Pressable
       class={cn(
         "group/live-work flex w-full max-w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
@@ -382,6 +402,9 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
         active={props.row.active}
       />
     </Pressable>
+    }>
+      {(approval) => <TimelinePendingApprovalRow approval={approval()} />}
+    </Show>
   )
 }
 
@@ -430,7 +453,12 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
     const item = entry().projectedItem?.item
     return item?.type === "error" && item.status === "failed" ? item : undefined
   }
+  const pendingApproval = () => {
+    const item = entry().projectedItem?.item
+    return item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined
+  }
   return (
+    <Show when={!pendingApproval()} fallback={<TimelinePendingApprovalRow approval={pendingApproval()!} />}>
     <Show when={failureItem()} fallback={<WorkEntryDetailRow workEntry={entry()} displayLabel={props.displayLabel} expanded={expanded()} toggle={toggleExpanded} />}>
       {(failure) => {
         const warning = () => failure().failure.class === "usage_limit"
@@ -450,6 +478,122 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
         )
       }}
     </Show>
+    </Show>
+  )
+}
+
+// ---- TimelinePendingApprovalRow.tsx / ApprovalText.tsx / ComposerPendingApprovalActions.tsx (inline) ----
+
+/** t3code's APPROVAL_PRESENTATION; Tock's asks are permission requests. */
+const APPROVAL_PRESENTATION = {
+  command: { icon: "terminal", label: "Command approval", detailLabel: "Command" },
+  "file-change": { icon: "square-pen", label: "File change approval", detailLabel: "File change" },
+  "file-read": { icon: "eye", label: "File read approval", detailLabel: "File to read" },
+  permission: { icon: "wrench", label: "App permission approval", detailLabel: "Permission request" },
+  "mcp-elicitation": { icon: "hammer", label: "App access approval", detailLabel: "App access request" },
+} satisfies Record<ThreadPendingApproval["requestKind"], { icon: WorkEntryIconName; label: string; detailLabel: string }>
+
+export function TimelinePendingApprovalRow(props: { approval: ThreadPendingApproval }) {
+  const ctx = useRowCtx()
+  const presentation = () => APPROVAL_PRESENTATION[props.approval.requestKind]
+  const canRespond = () => props.approval.responseCapability === "live"
+  return (
+    <WorkLogRow
+      role="group"
+      aria-label={presentation().label}
+      itemType="approval_request"
+      wrapLabel
+      icon={<ToolActivityIconView icon={undefined} fallbackName={presentation().icon} class="block size-4 shrink-0 stroke-2 text-icon-muted" muted />}
+      label={<ApprovalText text={props.approval.detail || presentation().label} label={presentation().detailLabel} />}
+    >
+      <div class="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
+        <Show when={props.approval.appName}>{(appName) => <span class="text-muted-foreground wrap-anywhere">{appName()}</span>}</Show>
+        <Show when={props.approval.reason}>{(reason) => <span class="text-muted-foreground select-text wrap-anywhere">{reason()}</span>}</Show>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Show when={canRespond()} fallback={<span class="text-warning">Provider process is gone. Interrupt or restart the run to respond.</span>}>
+            <span class="inline-flex items-center gap-1 text-warning">
+              <Icon name="shield" aria-hidden="true" class="size-3 shrink-0" />
+              Waiting for approval
+            </span>
+            <span aria-hidden="true" class="text-muted-foreground">
+              ·
+            </span>
+            <For each={(props.approval.options ?? []).filter((option) => option.decision === "decline" || option.decision === "accept")}>
+              {(option) => (
+                <InlineButton
+                  tone={option.decision === "accept" ? "default" : "muted"}
+                  disabled={ctx.respondingRequestIds.has(props.approval.requestId)}
+                  onClick={() => {
+                    if (!ctx.respondingRequestIds.has(props.approval.requestId)) ctx.onRespondToApproval(props.approval.requestId, option.decision)
+                  }}
+                >
+                  <span class="whitespace-normal">{option.label}</span>
+                </InlineButton>
+              )}
+            </For>
+          </Show>
+        </div>
+      </div>
+    </WorkLogRow>
+  )
+}
+
+/** What an approval asks, as it will run: undrawn characters named, a long text shown as its beginning and its end. */
+function ApprovalText(props: { text: string; label?: string; class?: string }) {
+  const [clipped, setClipped] = createSignal(false)
+  const [endClipped, setEndClipped] = createSignal(false)
+  const scan = createMemo(() => approvalTextParts(props.text))
+  const cut = () => scan().hiddenLength > 0
+  return (
+    <>
+      <ApprovalTextBox parts={scan().parts} label={props.label} class={props.class} detail={cut() ? "cut" : "complete"} onClipped={setClipped} />
+      <Show
+        when={cut()}
+        fallback={
+          <Show when={clipped()}>
+            <span class="block font-sans text-xs text-warning-foreground">Scroll to read all of it.</span>
+          </Show>
+        }
+      >
+        <span class="block font-sans text-xs text-warning-foreground">
+          {scan().hiddenLength === 1
+            ? `… ${scan().hiddenLength.toLocaleString()} character in the middle is not shown. The text ends with:`
+            : `… ${scan().hiddenLength.toLocaleString()} characters in the middle are not shown. The text ends with:`}
+        </span>
+        <ApprovalTextBox parts={scan().tail} class={props.class} detail="end" fromEnd onClipped={setEndClipped} />
+        <Show when={clipped() || endClipped()}>
+          <span class="block font-sans text-xs text-warning-foreground">Scroll each part to read all of it.</span>
+        </Show>
+      </Show>
+    </>
+  )
+}
+
+function ApprovalTextBox(props: { parts: ReadonlyArray<ApprovalTextPart>; label?: string | undefined; class?: string | undefined; detail: "complete" | "cut" | "end"; fromEnd?: boolean; onClipped: (clipped: boolean) => void }) {
+  let box: HTMLElement | undefined
+  onSettled(() => {
+    if (!box) return
+    const element = box
+    if (props.fromEnd) element.scrollTop = element.scrollHeight
+    const measure = () => props.onClipped(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  })
+  return (
+    <code
+      ref={(el: HTMLElement) => (box = el)}
+      aria-label={props.label}
+      class={cn(
+        "block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+        props.class,
+      )}
+      data-approval-detail={props.detail}
+      tabindex={0}
+    >
+      <For each={props.parts}>{(part) => (part.named ? <span class="rounded-xs bg-warning-surface text-warning-foreground">{part.text}</span> : part.text)}</For>
+    </code>
   )
 }
 

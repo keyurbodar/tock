@@ -42,6 +42,7 @@ const source = (overrides: Partial<TockTimelineSource> = {}): TockTimelineSource
 
 const rowsOf = (input: ReturnType<typeof tockTimelineInput>) =>
   deriveMessagesTimelineRows({
+    pendingApprovalRequestIds: new Set(input.pendingApprovals.map((approval) => approval.requestId)),
     timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: [] }),
     latestRun: input.latestRun,
     runningRunId: input.runningRunId,
@@ -142,5 +143,103 @@ describe("tockTimelineInput", () => {
     const input = tockTimelineInput(source({ entries: [withImage] }));
     expect(input.visibleTurnItems[0]?.item).toMatchObject({ type: "user_message", text: "Look", attachments: [{ type: "image", id: "i1:0:image:1", mimeType: "image/png" }] });
     expect(input.attachmentUrlById.get("i1:0:image:1")).toBe("data:image/png;base64,AAAA");
+  });
+
+  describe("provider retries", () => {
+    const toolTurn: EntryRecord = {
+      id: "r1",
+      kind: "message",
+      model: [
+        { role: "user", content: "Run the flaky job", timestamp: at(0) },
+        { role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-a", name: "memory_search", arguments: { query: "a" } }] },
+        { role: "toolResult", toolCallId: "call-a", toolName: "memory_search", content: [{ type: "text", text: "ok" }], isError: false, timestamp: at(2) },
+      ],
+    };
+    const failure = (id: string, second: number): EntryRecord => ({
+      id,
+      kind: "message",
+      model: [{ role: "assistant", timestamp: at(second), stopReason: "error", errorMessage: "overloaded (529)", content: [] } as AssistantMessage],
+    });
+    const errorItems = (input: ReturnType<typeof tockTimelineInput>) => input.visibleTurnItems.flatMap(({ item }) => (item.type === "error" ? [item] : []));
+    const running: LiveState = { run: { taskId: "task-1", turns: 2 }, generation: { attempt: 2, retry: { at: at(9), error: "overloaded (529)" } } };
+
+    it("keeps one retrying error item while the provider retries, never one per try", () => {
+      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4)], live: running, now: at(7) }));
+      expect(errorItems(input)).toEqual([expect.objectContaining({ id: "f1:0:error", status: "running", retry: { attempt: 2, maxAttempts: null, retryDelayMs: 2000 } })]);
+      const labels = rowsOf(input).flatMap((row) => (row.kind === "work" || row.kind === "work-live" ? (row.kind === "work" ? row.groupedEntries : [row.entry]) : [])).map((entry) => entry.label);
+      expect(labels.filter((label) => label.startsWith("Provider error"))).toEqual([]);
+      expect(labels).toContain("Retrying provider (2)");
+    });
+
+    it("settles the retries as one failed item: Provider error after n retries", () => {
+      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4), failure("f3", 5), failure("f4", 6)], now: at(10) }));
+      expect(errorItems(input)).toEqual([expect.objectContaining({ id: "f1:0:error", status: "failed", retry: { attempt: 3, maxAttempts: null, retryDelayMs: null } })]);
+      const failed = rowsOf(input).filter((row) => row.kind === "work" && row.groupedEntries.some((entry) => entry.itemType === "error"));
+      expect(failed).toHaveLength(1);
+      expect(failed[0]?.kind === "work" && failed[0].groupedEntries[0]?.label).toBe("Provider error after 3 retries");
+    });
+
+    it("marks the item recovered when a later try answers", () => {
+      const answer: EntryRecord = { id: "ok", kind: "message", model: [{ role: "assistant", timestamp: at(8), stopReason: "stop", content: [{ type: "text", text: "Done." }] }] };
+      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4), answer], now: at(10) }));
+      expect(errorItems(input)).toEqual([expect.objectContaining({ status: "completed", retry: { attempt: 2, maxAttempts: null, retryDelayMs: null } })]);
+      expect(input.latestRun?.status).toBe("completed");
+    });
+
+    it("keeps a single failure without retries as t3code's plain Provider error", () => {
+      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3)], now: at(10) }));
+      expect(errorItems(input)).toEqual([expect.not.objectContaining({ retry: expect.anything() })]);
+      expect(input.latestRun?.status).toBe("failed");
+    });
+
+    it("itemizes a failed run's work like t3code (itemizedFailedRunIds): loose rows, no Worked for fold", () => {
+      const rows = rowsOf(tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3)], now: at(10) })));
+      expect(rows.map((row) => row.kind)).toEqual(["message", "work", "work"]);
+      expect(rows.some((row) => row.kind === "turn-fold")).toBe(false);
+    });
+  });
+
+  describe("asks", () => {
+    const askTurn = (name: string, args: Record<string, unknown>, answer?: string): EntryRecord => ({
+      id: "a1",
+      kind: "message",
+      model: [
+        { role: "user", content: "Ship it", timestamp: at(0) },
+        { role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-stage", name: "codemode", arguments: { description: "Stage the change", code: "return 1" } }] },
+        { role: "toolResult", toolCallId: "call-stage", toolName: "codemode", content: [{ type: "text", text: "staged" }], isError: false, timestamp: at(2) },
+        { role: "assistant", timestamp: at(3), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-ask", name, arguments: args }] },
+        ...(answer === undefined ? [] : [{ role: "toolResult" as const, toolCallId: "call-ask", toolName: name, content: [{ type: "text" as const, text: answer }], isError: false, timestamp: at(5) }]),
+      ],
+    });
+    const waiting: LiveState = { run: { taskId: "task-1", turns: 2 } };
+    const approval = { kind: "approval", question: "Ship the staged change?", summary: "Publishes it." };
+
+    it("records an approval ask as t3code's approval_request and lists it as pending", () => {
+      const input = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting }));
+      const item = input.visibleTurnItems.at(-1)?.item;
+      expect(item).toMatchObject({ type: "approval_request", status: "waiting", requestId: "call-ask", requestKind: "permission", prompt: "Ship the staged change?", reason: "Publishes it." });
+      expect(input.pendingApprovals).toEqual([expect.objectContaining({ requestId: "call-ask", detail: "Ship the staged change?", responseCapability: "live" })]);
+    });
+
+    it("pauses the live work row while an approval waits: the approval is its own row", () => {
+      const rows = rowsOf(tockTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting })));
+      expect(rows.some((row) => row.kind === "work-live" && row.active)).toBe(false);
+      const approvalRow = rows.find((row) => row.kind === "work" && row.groupedEntries.some((entry) => entry.projectedItem?.item.type === "approval_request"));
+      expect(approvalRow?.kind === "work" && approvalRow.groupedEntries).toHaveLength(1);
+    });
+
+    it("drops the approval from pending once answered", () => {
+      const input = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));
+      expect(input.pendingApprovals).toEqual([]);
+      expect(input.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "approval_request", status: "completed" });
+    });
+
+    it("records questions as user_input_request and secrets as secret_request", () => {
+      const question = tockTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
+      expect(question.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "user_input_request", status: "waiting", questions: [{ question: "Which branch?", options: [{ label: "main" }, { label: "dev" }] }] });
+      expect(question.pendingApprovals).toEqual([]);
+      const secret = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')] }));
+      expect(secret.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "secret_request", label: "KEY", reason: "For forecasts", secretStatus: "saved" });
+    });
   });
 });

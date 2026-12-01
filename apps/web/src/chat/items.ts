@@ -18,7 +18,7 @@ export type Item =
   | { readonly kind: "text"; readonly key: string; readonly ref?: string; readonly text: string; readonly streaming: boolean; readonly at: number | null }
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
-  | { readonly kind: "ask"; readonly key: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
+  | { readonly kind: "ask"; readonly key: string; readonly callId: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
   /** A card a tool leaves in the chat (ported from t3code and Synara): a plan, a routine, a reminder, a helper's run. */
   | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
 
@@ -190,7 +190,7 @@ export function buildItems(
       const slot = slots.get(block.id)
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"))
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : aborted.has(block.id)
-      if (ASK_TOOLS.has(block.name) && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
+      if (ASK_TOOLS.has(block.name) && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, callId: block.id, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
       // A visual holds its place (a titled placeholder) while the model is still writing it.
       if (!streaming || block.name === "show_visual") {
         const card = cardOf(block, result, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done")

@@ -1,6 +1,6 @@
 import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
-import { buildItems, hasPendingAsk, type Item } from "./items"
+import { buildItems, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
 import { markdownModule } from "~/components/chat/markdownRenderer"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
@@ -23,7 +23,7 @@ import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
-import { app, isWorking, type ThreadState } from "../state/app"
+import { answerAsk, app, isWorking, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
 /** How a long chat mounts: its newest items first, more as you near the top. */
@@ -265,6 +265,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         activeTurnStartedAt: input.activeTurnStartedAt,
         expandedWorkGroupIds: expandedWorkGroupIds(),
         expandedRunIds: expandedRunIds(),
+        pendingApprovalRequestIds: new Set(input.pendingApprovals.map((approval) => approval.requestId)),
         turnDiffSummaries: [],
         supportsConversationRollback: false,
       }),
@@ -272,6 +273,11 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     )
     return stable.result
   })
+  const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
+  const [responding, setResponding] = createSignal<ReadonlySet<string>>(new Set())
+  /** Asks t3code draws in its own rows (approvals, secret requests) by their call; the rest stay Tock's ask cards. */
+  const askItems = createMemo(() => new Map(built().flatMap((item): [string, Item][] => (item.kind === "ask" ? [[item.callId, item]] : []))))
+  const askInRow = (item: Item) => item.kind === "ask" && (item.ask.kind === "approval" || item.ask.kind === "secret")
   const rowCtx: TimelineRowContextValue = {
     workspaceRoot: undefined,
     get isWorking() {
@@ -283,9 +289,23 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     get liveAnswerPreview() {
       return liveAnswerPreview(timelineEntries())
     },
-    get awaitingOwner() {
-      return props.state ? hasPendingAsk(props.state.entries) : false
+    get pendingApprovals() {
+      return pendingApprovals()
     },
+    get respondingRequestIds() {
+      return responding()
+    },
+    onRespondToApproval: (requestId, decision) => {
+      setResponding((set) => new Set(set).add(requestId))
+      void answerAsk(props.sessionId, decision === "accept" ? "Approve" : "Deny").finally(() =>
+        setResponding((set) => {
+          const next = new Set(set)
+          next.delete(requestId)
+          return next
+        }),
+      )
+    },
+    renderAsk: (callId) => <Show when={askItems().get(callId)}>{(ask) => view(ask as () => Item)}</Show>,
     get expandedEntries() {
       return expandedEntries
     },
@@ -356,6 +376,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const tail: Item[] = []
     let waiting: Item[] = []
     for (const item of all) {
+      if (askInRow(item)) continue
       const id = idOf(item)
       const at = id === undefined ? undefined : rowIndex.get(id)
       if (at !== undefined) {

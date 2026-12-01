@@ -14,6 +14,7 @@ import * as DateTime from "effect/DateTime";
 import {
   MessageId,
   RunId,
+  RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
@@ -21,7 +22,9 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
   type OrchestrationV2TurnItemStatus,
+  type ProviderApprovalOption,
 } from "../contracts";
+import type { ThreadPendingApproval } from "../state/threadRequests";
 import type { TimelineLatestRun } from "../timeline/MessagesTimeline.logic";
 
 /** What Tock's server sends for one chat: the stored entries, the live run and the recorded step times. */
@@ -43,7 +46,44 @@ export interface TockTimelineInput {
   readonly runningRunId: RunId | null;
   readonly isWorking: boolean;
   readonly activeTurnStartedAt: string | null;
+  /** t3code's pendingApprovals: the approvals waiting on the owner, which pause the live work row. */
+  readonly pendingApprovals: ReadonlyArray<ThreadPendingApproval>;
 }
+
+/** The tools that pause for the owner; t3code records them as approval, user input and secret requests. */
+export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"]);
+
+/** What Tock's ask_owner offers, in t3code's approval options (Tock's run reads "Approve" or "Deny"). */
+export const ASK_APPROVAL_OPTIONS: ReadonlyArray<ProviderApprovalOption> = [
+  { decision: "decline", label: "Decline" },
+  { decision: "accept", label: "Approve" },
+];
+
+const askIsApproval = (args: Record<string, unknown>) => {
+  if (args.kind === "question") return false;
+  if (args.kind === "approval") return true;
+  const listed = (value: unknown) => Array.isArray(value) && value.some((option) => typeof option === "string");
+  return !listed(args.options) && !(Array.isArray(args.questions) && args.questions.length > 0);
+};
+
+const askQuestions = (args: Record<string, unknown>, fallback: string) => {
+  const strings = (value: unknown) => (Array.isArray(value) ? value.filter((option): option is string => typeof option === "string") : []);
+  const asked = Array.isArray(args.questions)
+    ? args.questions.flatMap((entry: unknown) =>
+        typeof entry === "object" && entry !== null && "question" in entry && typeof entry.question === "string"
+          ? [{ question: entry.question, options: strings("options" in entry ? entry.options : []), multiSelect: "multiple" in entry && entry.multiple === true }]
+          : [],
+      )
+    : [];
+  const list = asked.length > 0 ? asked : [{ question: fallback, options: strings(args.options), multiSelect: args.multiple === true }];
+  return list.map((question, index) => ({
+    id: `q${index}`,
+    header: "",
+    question: question.question,
+    options: question.options.map((label) => ({ label, description: "" })),
+    multiSelect: question.multiSelect,
+  }));
+};
 
 type ItemBody = DistributiveOmit<OrchestrationV2TurnItem, keyof ItemBase> & { readonly title?: string | null };
 type ItemBase = Pick<
@@ -88,6 +128,25 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   let runStartedAt: number | null = null;
   let lastAt = 0;
   let lastStop: AssistantMessage["stopReason"];
+  const pendingApprovals: ThreadPendingApproval[] = [];
+  /**
+   * t3code keeps one error item per provider turn and updates it while the provider retries (ClaudeAdapterV2 api_retry):
+   * "Retrying provider (n)", then "Provider recovered (n retries)" or "Provider error after n retries". Tock saves each
+   * failed try as its own message, so a run of them is one item.
+   */
+  let errorChain: { readonly id: string; readonly startedAt: number | undefined; endedAt: number | undefined; count: number; message: string } | null = null;
+  const flushErrors = (outcome: "recovered" | "settled" | "retrying", retryDelayMs: number | null = null) => {
+    const chain = errorChain;
+    if (chain === null) return;
+    errorChain = null;
+    const status: OrchestrationV2TurnItemStatus = outcome === "recovered" ? "completed" : outcome === "retrying" ? "running" : "failed";
+    const retries = outcome === "settled" ? chain.count - 1 : chain.count;
+    push(chain.id, chain.startedAt, outcome === "retrying" ? null : (chain.endedAt ?? null), status, {
+      type: "error",
+      failure: { message: chain.message, code: null, retryable: outcome === "settled" ? null : true, class: "provider_error" },
+      ...(retries > 0 ? { retry: { attempt: retries, maxAttempts: null, retryDelayMs } } : {}),
+    });
+  };
   const time = (at: number | undefined | null) => DateTime.makeUnsafe((lastAt = at ?? lastAt));
   const push = (id: string, at: number | undefined | null, endedAt: number | null, status: OrchestrationV2TurnItemStatus, body: ItemBody) => {
     const startedAt = time(at);
@@ -111,6 +170,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   };
 
   const user = (entry: EntryRecord, message: Extract<Message, { role: "user" }>, key: string) => {
+    flushErrors("settled");
     runId = RunId.make(`run:${key}`);
     runStartedAt = message.timestamp ?? lastAt;
     lastStop = undefined;
@@ -137,6 +197,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
 
   const assistant = (message: AssistantMessage, key: string, streaming: boolean) => {
     const at = message.timestamp;
+    if (message.stopReason !== "error" && message.content.length > 0) flushErrors("recovered");
     message.content.forEach((block, index) => {
       const last = index === message.content.length - 1;
       if (block.type === "text") {
@@ -156,6 +217,61 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       }
       if (block.name === FOLLOWUPS_TOOL) return;
       const result = results.get(block.id);
+      if (ASK_TOOLS.has(block.name)) {
+        const answered = result !== undefined;
+        const stopped = !answered && (message.stopReason === "aborted" || (!running && !streaming));
+        const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
+        const record = source.steps[block.id];
+        const args = block.arguments;
+        const text = (value: unknown) => (typeof value === "string" ? value : "");
+        const known = TOOL_SENTENCES[block.name];
+        const title = known ? fillSentence(known.status[askStatus === "waiting" ? "inProgress" : askStatus === "interrupted" ? "stopped" : "completed"], known.object?.(args)) : null;
+        const startedAt = record?.startedAt ?? at;
+        const endedAt = askStatus === "waiting" ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null);
+        const requestId = RuntimeRequestId.make(block.id);
+        if (block.name === "request_secret") {
+          const reply = result ? resultText(result.message) : "";
+          push(block.id, startedAt, endedAt, askStatus, {
+            type: "secret_request",
+            title,
+            label: text(args.name) || "SECRET",
+            reason: text(args.purpose),
+            secretStatus: askStatus === "waiting" ? "pending" : askStatus === "interrupted" ? "cancelled" : /"stored"\s*:\s*true/.test(reply) ? "saved" : "declined",
+            ...(text(args.origin) ? { url: text(args.origin) } : {}),
+            ...(text(args.name) ? { placeholder: text(args.name) } : {}),
+          });
+          return;
+        }
+        if (block.name === "ask_owner" && askIsApproval(args)) {
+          push(block.id, startedAt, endedAt, askStatus, {
+            type: "approval_request",
+            title,
+            requestId,
+            requestKind: "permission",
+            prompt: text(args.question),
+            ...(text(args.summary) ? { reason: text(args.summary) } : {}),
+            options: ASK_APPROVAL_OPTIONS,
+          });
+          if (askStatus === "waiting" && !streaming)
+            pendingApprovals.push({
+              requestId,
+              requestKind: "permission",
+              createdAt: new Date(startedAt ?? lastAt).toISOString(),
+              detail: text(args.question),
+              ...(text(args.summary) ? { reason: text(args.summary) } : {}),
+              options: ASK_APPROVAL_OPTIONS,
+              responseCapability: "live",
+            });
+          return;
+        }
+        push(block.id, startedAt, endedAt, askStatus, {
+          type: "user_input_request",
+          title,
+          requestId,
+          questions: block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question)) : askQuestions(args, text(args.question)),
+        });
+        return;
+      }
       const slot = slots.get(block.id);
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"));
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : result.aborted;
@@ -180,8 +296,12 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     lastStop = message.stopReason;
     if (message.stopReason === "aborted")
       push(`${key}:stopped`, at, at ?? null, "completed", { type: "run_interrupt_result", message: "Stopped" });
-    if (message.stopReason === "error" && message.errorMessage)
-      push(`${key}:error`, at, at ?? null, "failed", { type: "error", failure: { message: message.errorMessage, code: null, retryable: null, class: "provider_error" } });
+    if (message.stopReason === "error" && message.errorMessage) {
+      errorChain ??= { id: `${key}:error`, startedAt: at, endedAt: at, count: 0, message: message.errorMessage };
+      errorChain.count += 1;
+      errorChain.endedAt = at;
+      errorChain.message = message.errorMessage;
+    }
   };
 
   for (const entry of source.entries)
@@ -198,11 +318,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   // The message that just finished keeps its place until its entry lands, also while the next one streams.
   if (source.parting && unsaved(source.parting) && source.parting.timestamp !== generation?.message?.timestamp) assistant(source.parting, "parting", false);
   if (generation?.message && unsaved(generation.message)) assistant(generation.message, "live", true);
-  if (generation?.retry)
+  const retryDelayMs = generation?.retry ? Math.max(0, generation.retry.at - source.now) : null;
+  if (errorChain !== null) flushErrors(running ? "retrying" : "settled", retryDelayMs);
+  else if (generation?.retry)
     push("live:retry", source.now, null, "running", {
       type: "error",
       failure: { message: generation.retry.error, code: null, retryable: true, class: "provider_error" },
-      retry: { attempt: generation.attempt, maxAttempts: null, retryDelayMs: Math.max(0, generation.retry.at - source.now) },
+      retry: { attempt: generation.attempt, maxAttempts: null, retryDelayMs },
     });
   const failure = source.live?.runFailure;
   if (!running && failure && failure.reason !== "aborted" && lastStop !== "error")
@@ -232,6 +354,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     runningRunId: running ? runId : null,
     isWorking: running,
     activeTurnStartedAt: running ? startedAt : null,
+    pendingApprovals,
   };
 }
 

@@ -88,11 +88,11 @@ export function WorkLogButton(props: RowContent & { "aria-label"?: string; "aria
  * Div disclosure permits selectable detail and nested actions. `toggle` goes on
  * the header line only: assistive tech hides a button's children.
  */
-export function WorkLogRow(props: RowContent & { toggle?: LineProps | undefined; onClick?: (() => void) | undefined; children?: JSX.Element; entryId?: string; itemType?: string; visibility?: string }) {
+export function WorkLogRow(props: RowContent & { toggle?: LineProps | undefined; onClick?: (() => void) | undefined; children?: JSX.Element; entryId?: string; itemType?: string; visibility?: string; role?: "group"; "aria-label"?: string }) {
   const grouped = useContext(GroupedRows)
   const detailsId = createUniqueId()
   return (
-    <div class={rowClassName(grouped, props.onClick !== undefined, false)} onClick={() => props.onClick?.()} data-work-entry-id={props.entryId} data-v2-item-type={props.itemType} data-v2-item-visibility={props.visibility}>
+    <div role={props.role} aria-label={props["aria-label"]} class={rowClassName(grouped, props.onClick !== undefined, false)} onClick={() => props.onClick?.()} data-work-entry-id={props.entryId} data-v2-item-type={props.itemType} data-v2-item-visibility={props.visibility}>
       <WorkLogLine aria-controls={props.toggle ? detailsId : undefined} {...props.toggle} icon={props.icon} label={props.label} trailing={props.trailing} wrapLabel={props.wrapLabel} />
       <Show when={props.toggle} fallback={props.children}>
         <div id={detailsId}>{props.children}</div>

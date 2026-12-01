@@ -19,7 +19,7 @@ const line = [
   "currency-dollar", "git-branch", "plugs-connected", "paper-plane-tilt", "bookmark-simple", "smiley",
   "arrow-bend-up-left", "quotes",
   // t3code's GitHub alert and sidebar status glyphs, from Phosphor regular (@phosphor-icons/core assets).
-  "info", "lightbulb", "chat-centered-text", "warning", "warning-octagon", "star", "circle-dashed",
+  "info", "lightbulb", "chat-centered-text", "warning", "warning-octagon", "star", "circle-dashed", "shield",
   // t3code's work log (Tock glyphs for its tool icons).
   "wrench",
   // The Duet chrome set (duet-spec §4).
