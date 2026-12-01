@@ -9,8 +9,9 @@ import { deriveTimelineEntriesFromVisibleTurnItems } from "@tock/client/timeline
 import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, liveAnswerPreview, resolveTimelineIsAtEnd, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
 import { FOLLOWING, navigationReleasesFollow, transitionTimelineFollow, type TimelineFollow, type TimelineFollowEvent, type TimelineNavigation } from "@tock/client/timeline/timelineViewport"
 import { isTimelineScrollTarget } from "@tock/client/timeline/timelineScrollTarget"
-import { CHAT_TIMELINE_ANCHOR_OFFSET, resolveDisclosureRevealScrollDelta } from "@tock/client/timeline/timelineScrollAnchoring"
-import type { RunId } from "@tock/client/contracts/index"
+import { CHAT_TIMELINE_ANCHOR_OFFSET, observeTimelineRun, resolveDisclosureRevealScrollDelta, type TimelineRunObservation } from "@tock/client/timeline/timelineScrollAnchoring"
+import { shouldReleaseTimelineAnchorForToolActivity } from "@tock/client/timeline/ChatView.logic"
+import { MessageId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
@@ -94,6 +95,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   onCleanup(() => clearTimeout(pillTimer))
   const toEnd = (smooth = false) => {
+    releaseAnchor()
     follow = FOLLOWING
     showPill(false)
     const height = scroller.scrollHeight
@@ -117,6 +119,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   /** t3code's attachTimelineViewport: what the reader did, and whether it carries the view away from the live end. */
   const navigate = (navigation: TimelineNavigation) => {
     if (!navigationReleasesFollow(navigation, { contentScrollsUp: () => scroller.scrollTop > 0, awayFromEnd: () => !atEnd() })) return
+    releaseAnchor()
     if (!dispatch({ type: "navigated" })) return
     cancelAnimationFrame(glide)
     glide = 0
@@ -165,10 +168,41 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    * frame glides scrollTop a share of the way to the end, so the newest line rises steadily instead of jumping a line per
    * chunk. A jump bigger than follow-snap (a sent message, a whole block at once) lands at once.
    */
+  /**
+   * t3code's new-turn anchor (useTimelineFollow, observeTimelineRun, ChatList anchoredEndSpace): a run that starts while you
+   * follow pins its user message to the top and the reply grows below it, over end space that shrinks as the reply fills
+   * it. The run's first tool or thought releases it to the live end (shouldReleaseTimelineAnchorForToolActivity), and so
+   * does any navigation.
+   */
+  const [anchorId, setAnchorId] = createSignal<string | null>(null)
+  let anchorSpace!: HTMLDivElement
+  let observedRun: TimelineRunObservation | null = null
+  const releaseAnchor = () => {
+    if (untrack(anchorId) === null) return
+    setAnchorId(null)
+    anchorSpace.style.height = "0px"
+  }
+  /** Sizes the end space and holds the anchored message at the top; false when nothing is anchored. */
+  const placeAnchor = () => {
+    const id = untrack(anchorId)
+    if (id === null) return false
+    const row = column.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`)
+    if (!row) return true
+    // The anchored message sits where a chat's first row does (t3code anchors at the list top plus its anchor offset; Tock's column inset is header plus that offset).
+    const inset = parseFloat(getComputedStyle(column).paddingTop) || 0
+    const space = anchorSpace.offsetHeight
+    const rowTop = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+    const below = scroller.scrollHeight - space - rowTop
+    anchorSpace.style.height = Math.max(0, Math.ceil(scroller.clientHeight - inset - below)) + "px"
+    ours = Math.max(0, rowTop - inset)
+    scroller.scrollTop = ours
+    baseline = { top: scroller.scrollTop, height: scroller.scrollHeight }
+    return true
+  }
   let glide = 0
   const step = () => {
     glide = 0
-    if (!following()) return
+    if (!following() || anchorId() !== null) return
     const gap = distance()
     if (gap <= 1) return
     if (gap > FOLLOW_SNAP_PX) return toEnd()
@@ -186,6 +220,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    * glide still trailed when a reply ended in one frame: the jump Keyur saw at the very end of a stream.
    */
   const grow = new ResizeObserver(() => {
+    if (placeAnchor()) return syncAtEnd()
     if (following()) followEnd()
     syncAtEnd()
   })
@@ -252,6 +287,26 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const input = timelineInput()
     return input ? deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: [], attachmentUrlById: input.attachmentUrlById }) : []
   })
+  createEffect(
+    () => [props.sessionId, props.state !== undefined && props.state.phase !== "loading", timelineInput()?.runningRunId ?? null] as const,
+    ([threadKey, hydrated, runId]) => {
+      const started = observeTimelineRun(observedRun, { threadKey, hydrated, runId, queued: false, messageId: runId === null ? null : MessageId.make(runId.slice("run:".length)) })
+      if (threadKey !== observedRun?.threadKey) releaseAnchor()
+      observedRun = started.observation
+      if (started.anchorMessageId === null || !following()) return
+      showPill(false)
+      setAnchorId(started.anchorMessageId)
+      requestAnimationFrame(() => placeAnchor())
+    },
+  )
+  createEffect(
+    () => shouldReleaseTimelineAnchorForToolActivity({ anchorMessageId: anchorId() === null ? null : MessageId.make(anchorId()!), liveFollowEnabled: following(), runningTurnId: timelineInput()?.runningRunId ?? null, timelineEntries: timelineEntries() }),
+    (release) => {
+      if (!release) return
+      releaseAnchor()
+      followEnd()
+    },
+  )
   let stable: StableMessagesTimelineRowsState = { byId: new Map(), result: [] }
   const rows = createMemo(() => {
     const input = timelineInput()
@@ -426,7 +481,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   createEffect(
     () => props.state?.pending.at(-1)?.id,
     (sent) => {
-      if (sent) requestAnimationFrame(() => toEnd())
+      if (!sent) return
+      const before = untrack(anchorId)
+      // t3code scrolls to the end on send and anchors when the run starts; a run that started before this frame keeps its anchor.
+      requestAnimationFrame(() => {
+        const started = untrack(anchorId)
+        toEnd()
+        if (started === null || started === before) return
+        setAnchorId(started)
+        placeAnchor()
+      })
     },
   )
   createEffect(
@@ -516,6 +580,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
               )}
             </For>
           </TimelineRowCtx>
+          <div ref={anchorSpace} aria-hidden="true" class="shrink-0" />
         </div>
     </ScrollArea>
     </div>

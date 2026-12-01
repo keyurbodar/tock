@@ -486,18 +486,14 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
 
 // ---- TimelinePendingApprovalRow.tsx / ApprovalText.tsx / ComposerPendingApprovalActions.tsx (inline) ----
 
-/** t3code's APPROVAL_PRESENTATION; Tock's asks are permission requests. */
+/** t3code's APPROVAL_PRESENTATION, for the request kind Tock's asks carry (permission). */
 const APPROVAL_PRESENTATION = {
-  command: { icon: "terminal", label: "Command approval", detailLabel: "Command" },
-  "file-change": { icon: "square-pen", label: "File change approval", detailLabel: "File change" },
-  "file-read": { icon: "eye", label: "File read approval", detailLabel: "File to read" },
   permission: { icon: "wrench", label: "App permission approval", detailLabel: "Permission request" },
-  "mcp-elicitation": { icon: "hammer", label: "App access approval", detailLabel: "App access request" },
-} satisfies Record<ThreadPendingApproval["requestKind"], { icon: WorkEntryIconName; label: string; detailLabel: string }>
+} satisfies Partial<Record<ThreadPendingApproval["requestKind"], { icon: WorkEntryIconName; label: string; detailLabel: string }>>
 
 export function TimelinePendingApprovalRow(props: { approval: ThreadPendingApproval }) {
   const ctx = useRowCtx()
-  const presentation = () => APPROVAL_PRESENTATION[props.approval.requestKind]
+  const presentation = () => APPROVAL_PRESENTATION.permission
   const canRespond = () => props.approval.responseCapability === "live"
   return (
     <WorkLogRow

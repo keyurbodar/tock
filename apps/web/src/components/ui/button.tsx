@@ -77,25 +77,22 @@ export function IconButton(props: BaseProps & { label: string; size?: Extract<Bu
   )
 }
 
-/** t3code's inlineButtonVariants: a text-weight button inside running text (approval actions, inline links). */
+/** t3code's inlineButtonVariants (the tones Tock uses): a text-weight button inside running text, as approval actions are. */
 const inlineButtonVariants = cva(
   "inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-medium underline-offset-2 [text-align:var(--inline-button-text-align,center)] [white-space:var(--inline-button-white-space,nowrap)] hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64",
   {
     defaultVariants: { tone: "default" },
     variants: {
-      touchTarget: { padded: "pointer-coarse:min-h-11 pointer-coarse:px-1.5" },
       tone: {
         default: "text-foreground",
         muted: "text-muted-foreground hover:text-foreground",
-        destructive: "text-destructive/80 hover:text-destructive",
-        picker: "gap-1 text-foreground decoration-from-font underline-offset-4 data-popup-open:underline",
       },
     },
   },
 )
 
 export function InlineButton(props: BaseProps & VariantProps<typeof inlineButtonVariants> & { class?: string }) {
-  return <Base data-slot="inline-button" {...omit(props, "tone", "touchTarget", "class")} class={cn(inlineButtonVariants({ tone: props.tone, touchTarget: props.touchTarget }), props.class)} />
+  return <Base data-slot="inline-button" {...omit(props, "tone", "class")} class={cn(inlineButtonVariants({ tone: props.tone }), props.class)} />
 }
 
 /** An unstyled press target on ui-sdk Button, for composites that draw their own surface (media tiles, notification rows). */
