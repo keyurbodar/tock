@@ -43,13 +43,14 @@ for (const pkg of ["apps/web/package.json", "packages/ui/package.json", "package
 if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [...versions].join(", ") + "): pin every @ui-sdk package to one version.")
 
 // Theme: t3code's apps/web/src/index.css is the only theme. Above its TOCK marker it is the vendored file (rerun the sync,
-// never hand-edit), and no source may reach for Tock's old token system: --tds-* variables or the @tock/tokens package.
+// never hand-edit), and no source may reach for Tock's old token system: --tds-* variables, tds-* class or event names, or the @tock/tokens package.
 {
   if (!read("apps/web/src/index.css").startsWith("/* vendored from t3code@")) problems.push("apps/web/src/index.css above the TOCK marker was edited by hand: rerun apps/web/scripts/sync-t3-theme.ts instead.")
   for (const file of walk("apps/web/src")) {
     if (!/[.](tsx?|css)$/.test(file)) continue
     const text = read(file)
     if (/var[(]--tds-|@tock[/]tokens/.test(text)) problems.push(file + ": uses Tock's deleted token system (--tds-* or @tock/tokens). Use t3code's names from apps/web/src/index.css or a Tailwind class.")
+    else if (/tds-/.test(text)) problems.push(file + ": names a tds-* class, event or hook. Tock's tds-* names are gone: hook scripts onto a data-* attribute and name events tock:*.")
   }
 }
 
