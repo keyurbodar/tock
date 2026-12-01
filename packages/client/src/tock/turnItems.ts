@@ -276,7 +276,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"));
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : result.aborted;
       const status: OrchestrationV2TurnItemStatus = unfinished ? "running" : cancelled ? "interrupted" : result?.message.isError ? "failed" : "completed";
-      const output = unfinished ? slot?.output : result && resultText(result.message);
+      const output = unfinished ? slot?.output : result && (result.message.content.some((part) => part.type === "image") ? { content: result.message.content } : resultText(result.message));
       const record = source.steps[block.id];
       // t3code labels a tool by the title its provider gives (session-logic: title ?? toolName); Tock's tools carry it as a
       // description argument.

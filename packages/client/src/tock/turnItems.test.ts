@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { deriveMessagesTimelineRows } from "../timeline/MessagesTimeline.logic";
 import { deriveTimelineEntriesFromVisibleTurnItems } from "../timeline/session-logic";
+import { turnItemOutputImages, turnItemOutputText } from "../work-log/itemDetail";
 import { tockTimelineInput, type TockTimelineSource } from "./turnItems";
 
 const T0 = Date.UTC(2026, 10, 30, 9, 0, 0);
@@ -241,5 +242,20 @@ describe("tockTimelineInput", () => {
       const secret = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')] }));
       expect(secret.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "secret_request", label: "KEY", reason: "For forecasts", secretStatus: "saved" });
     });
+  });
+
+  it("keeps a tool result's images for t3code's inspector (turnItemOutputImages) beside its text", () => {
+    const shot: EntryRecord = {
+      id: "s1",
+      kind: "message",
+      model: [
+        { role: "user", content: "Screenshot it", timestamp: at(0) },
+        { role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-shot", name: "codemode", arguments: { code: "return shot()" } }] },
+        { role: "toolResult", toolCallId: "call-shot", toolName: "codemode", content: [{ type: "text", text: "shot taken" }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }], isError: false, timestamp: at(2) },
+      ],
+    };
+    const item = tockTimelineInput(source({ entries: [shot] })).visibleTurnItems.at(-1)!.item;
+    expect(turnItemOutputText(item)).toBe("shot taken");
+    expect(turnItemOutputImages(item)).toHaveLength(1);
   });
 });

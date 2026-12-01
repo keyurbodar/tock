@@ -3,7 +3,7 @@ import { createContext, createEffect, createMemo, createSignal, For, Match, onCl
 import { Icon } from "~/components/ui/icon"
 import { m } from "@tock/client/i18n"
 import type { ProviderApprovalDecision, RunId, OrchestrationV2TurnItem, RuntimeRequestId } from "@tock/client/contracts/index"
-import { approvalTextParts, type ApprovalTextPart, type ThreadPendingApproval } from "@tock/client/state/threadRequests"
+import type { ApprovalTextPart, ThreadPendingApproval } from "@tock/client/state/threadRequests"
 import { workEntryDisplayIndicatesToolFailure, workEntrySignalsSevereFailure, workLogEntryIsToolLike, type WorkLogEntry } from "@tock/client/timeline/session-logic"
 import { liveWorkEntryLabel, shouldFollowWorkGroupAppend, workEntryDisplayLabel, workEntryIsVisibleInGroup, workEntryReadOutput, type MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
 import { buildToolCallExpandedBody, sliceThoughtPreviewSource, thoughtPreviewMarkdown, toolGroupSummaryIconName, workEntryIconName, workEntryRawCommand, workToneIcon } from "@tock/client/timeline/TimelineWorkEntryRow.logic"
@@ -11,11 +11,13 @@ import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivi
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { liveThoughtLine, toolGroupAction } from "@tock/client/work-log/presentation"
 import { isJsonToolText, toolCallLines, turnItemHasDetail, turnItemOutputText } from "@tock/client/work-log/itemDetail"
+import { toolOutputImages } from "@tock/client/shared/toolOutput"
 import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared/toolActivity"
 import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
 import { msg } from "@tock/client/i18n"
 import { InlineButton, Pressable } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
+import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
 import {
   ActivityShimmerOverlay,
@@ -538,11 +540,17 @@ export function TimelinePendingApprovalRow(props: { approval: ThreadPendingAppro
   )
 }
 
+/** approvalTextParts loads with the first approval; until then the text shows as it is. */
+const [approvalText, setApprovalText] = createSignal<typeof import("@tock/client/state/threadRequests")>()
+let approvalTextLoad: Promise<void> | undefined
+const loadApprovalText = () => (approvalTextLoad ??= import("@tock/client/state/threadRequests").then((module) => void setApprovalText(() => module)))
+
 /** What an approval asks, as it will run: undrawn characters named, a long text shown as its beginning and its end. */
 function ApprovalText(props: { text: string; label?: string; class?: string }) {
   const [clipped, setClipped] = createSignal(false)
   const [endClipped, setEndClipped] = createSignal(false)
-  const scan = createMemo(() => approvalTextParts(props.text))
+  void loadApprovalText()
+  const scan = createMemo(() => approvalText()?.approvalTextParts(props.text) ?? { parts: [{ text: props.text }], tail: [], hiddenLength: 0 })
   const cut = () => scan().hiddenLength > 0
   return (
     <>
@@ -709,48 +717,94 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
 
 const monoClassName = "font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed whitespace-pre-wrap break-words select-text"
 
-/** t3code highlights JSON, HTML and TypeScript values with Shiki; Tock shows them as plain text, t3code's fallback. */
-function StructuredValue(props: { value: unknown }) {
-  const text = () => (typeof props.value === "string" ? props.value : JSON.stringify(props.value, null, 2))
+/** t3code's SyntaxTokens: the plain text shows until its highlighter has loaded (its Suspense fallback). Tock's highlighter is sugar-high in t3code's dark code theme colours (SUGAR_HIGH), loaded with the markdown chunk. */
+function SyntaxTokens(props: { text: string; language: "json" | "typescript" | "html" }) {
   return (
-    <Show when={text()}>
-      <pre class={cn("max-h-80 overflow-auto text-muted-foreground", monoClassName)}>{text()}</pre>
+    <Show when={markdownModule()} fallback={props.text}>
+      {(module) => <span class={module().SUGAR_HIGH} innerHTML={module().highlightCode(props.text, props.language)} />}
     </Show>
   )
 }
 
-function V2ItemInspector(props: { item: OrchestrationV2TurnItem }) {
-  const call = () => (props.item.type === "dynamic_tool" ? toolCallLines({ args: props.item.input }) : null)
-  const output = () => turnItemOutputText(props.item)
+function StructuredValue(props: { value: unknown; highlightJson?: boolean; language?: "typescript" | "html" | "json" }) {
+  const text = () => (typeof props.value === "string" ? props.value : JSON.stringify(props.value, null, 2))
+  const language = () => props.language ?? (props.highlightJson && isJsonToolText(text()) ? "json" : undefined)
   return (
-    <div class="space-y-2 text-xs" data-v2-item-inspector={props.item.type}>
-      <Show when={call()}>
-        {(lines) => (
-          <div class={cn("space-y-1.5", monoClassName)}>
-            <Show when={lines().args}>
-              {(args) => (
-                <div class="text-foreground/85">
-                  <For each={args()}>
-                    {(arg) => (
-                      <div>
-                        <span class="text-muted-foreground">{arg[0]} </span>
-                        <Show when={arg[0] === "html" || (arg[0] === "code" && isJavaScriptReplTool(props.item.type === "dynamic_tool" ? props.item.toolName : null)) || isJsonToolText(arg[1])} fallback={arg[1]}>
-                          <StructuredValue value={arg[1]} />
-                        </Show>
-                      </div>
-                    )}
-                  </For>
+    <Show when={text()}>
+      <pre class={cn("max-h-80 overflow-auto text-muted-foreground", monoClassName)}>
+        <Show when={language()} fallback={text()}>
+          {(lang) => <SyntaxTokens text={text()} language={lang()} />}
+        </Show>
+      </pre>
+    </Show>
+  )
+}
+
+/** Tock's tool results carry their images inline, so t3code's asset fetch is the data URL itself. */
+function ToolOutputImages(props: { item: OrchestrationV2TurnItem }) {
+  const images = () => (props.item.type === "dynamic_tool" ? toolOutputImages(props.item.output).filter((image) => image.data) : [])
+  return (
+    <For each={images()}>
+      {(image) => <img src={`data:${image.mimeType};base64,${image.data}`} alt="Tool output image" loading="lazy" class="block h-auto max-h-64 max-w-full rounded-md object-contain" />}
+    </For>
+  )
+}
+
+/** t3code's ToolOutput: Tock's items hold their whole output (turnItemNeedsDetailFetch is false), so nothing loads and an empty output shows nothing. */
+function ToolOutput(props: { item: OrchestrationV2TurnItem }) {
+  return <Show when={turnItemOutputText(props.item)}>{(output) => <StructuredValue value={output()} highlightJson />}</Show>
+}
+
+/** Tock's codemode runs JavaScript, as t3code's js and node_repl.js tools do. */
+const CODEMODE_TOOL = "codemode"
+
+function ToolCallBody(props: { item: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }> }) {
+  const call = () => toolCallLines({ args: props.item.input })
+  return (
+    <div class={cn("space-y-1.5", monoClassName)}>
+      <ToolOutputImages item={props.item} />
+      <Show when={call().args}>
+        {(args) => (
+          <div class="text-foreground/85">
+            <For each={args()}>
+              {(arg) => (
+                <div>
+                  <span class="text-muted-foreground">{arg[0]} </span>
+                  <Switch fallback={arg[1]}>
+                    <Match when={arg[0] === "html"}>
+                      <StructuredValue value={arg[1]} language="html" />
+                    </Match>
+                    <Match when={arg[0] === "code" && (isJavaScriptReplTool(props.item.toolName) || props.item.toolName === CODEMODE_TOOL)}>
+                      <StructuredValue value={arg[1]} language="typescript" />
+                    </Match>
+                    <Match when={isJsonToolText(arg[1])}>
+                      <StructuredValue value={arg[1]} language="json" />
+                    </Match>
+                  </Switch>
                 </div>
               )}
-            </Show>
-            <Show when={lines().argsText}>{(text) => <StructuredValue value={text()} />}</Show>
-            <Show when={output()} fallback={<div class="text-muted-foreground italic">{m(msg("No output."))}</div>}>
-              {(text) => <StructuredValue value={text()} />}
-            </Show>
+            </For>
           </div>
         )}
       </Show>
-      <Show when={props.item.type === "error" && props.item}>{(item) => <StructuredValue value={(item() as Extract<OrchestrationV2TurnItem, { type: "error" }>).failure.message} />}</Show>
+      <Show when={call().argsText}>{(text) => <StructuredValue value={text()} highlightJson />}</Show>
+      <ToolOutput item={props.item} />
+    </div>
+  )
+}
+
+function V2ItemInspector(props: { item: OrchestrationV2TurnItem }) {
+  const item = () => props.item
+  return (
+    <div class="space-y-2 text-xs" data-v2-item-inspector={item().type}>
+      <Switch>
+        <Match when={item().type === "dynamic_tool" && (item() as Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>)}>{(tool) => <ToolCallBody item={tool()} />}</Match>
+        <Match when={item().type === "approval_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "approval_request" }>)}>{(approval) => <StructuredValue value={approval().prompt} />}</Match>
+        <Match when={item().type === "user_input_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>)}>
+          {(request) => <StructuredValue value={request().questions.map((question) => [question.question, ...question.options.map((option) => `• ${option.label}`)].join("\n")).join("\n\n")} />}
+        </Match>
+        <Match when={item().type === "error" && (item() as Extract<OrchestrationV2TurnItem, { type: "error" }>)}>{(error) => <StructuredValue value={error().failure.message} />}</Match>
+      </Switch>
     </div>
   )
 }
