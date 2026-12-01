@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { buttonClass } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
+import { createMenuController, Menu, MenuCheckboxItem, MenuContent, MenuGroupLabel, MenuItem, MenuItemLabel, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 
 /**
@@ -49,23 +49,23 @@ function Setting<T extends string>(props: { name: string; field: keyof ChannelVi
   return (
     <MenuSub delay={behavior.submenuRestMs}>
       <MenuSubTrigger>
-        <span class="flex-none text-foreground">{props.name}</span>
-        <span class="ms-auto whitespace-nowrap text-muted-foreground">{label(props.list, props.value)}</span>
-        <Icon name="caret-right" class="size-3 ms-auto text-muted-foreground" />
+        <span class="flex-1">{props.name}</span>
+        <span class="min-w-0 max-w-32 truncate text-xs text-muted-foreground">{label(props.list, props.value)}</span>
       </MenuSubTrigger>
       <MenuSubContent>
-        <For each={props.list}>
-          {([value, text]) => (
-            <MenuItem value={`${String(props.field)}:${value}`} data-on={props.value === value ? "" : undefined}>
-              <span>{text}</span>
-              <span class="ms-auto grid w-4 place-items-center text-foreground" aria-hidden="true">
-                <Show when={props.value === value}>
-                  <Icon class="size-3" name="check" />
-                </Show>
-              </span>
-            </MenuItem>
-          )}
-        </For>
+        <MenuRadioGroup value={props.value} onValueChange={(next) => next !== props.value && setChannelView({ [props.field]: next } as Partial<ChannelView>)}>
+          <MenuGroupLabel>{props.name}</MenuGroupLabel>
+          <For each={props.list}>
+            {([value, text]) => (
+              <MenuRadioItem value={value}>
+                <span class="flex min-w-0 items-center gap-2">
+                  <span class="min-w-0 flex-1 truncate">{text}</span>
+                  <MenuRadioItemIndicator />
+                </span>
+              </MenuRadioItem>
+            )}
+          </For>
+        </MenuRadioGroup>
       </MenuSubContent>
     </MenuSub>
   )
@@ -73,10 +73,7 @@ function Setting<T extends string>(props: { name: string; field: keyof ChannelVi
 
 export function ChannelFilterButton() {
   const run = (action: string) => {
-    if (action === "archived") return setChannelView({ archived: !view().archived })
-    if (action === "reset") return setChannelView({ ...DEFAULT })
-    const [field, value] = action.split(":") as [keyof ChannelView, string]
-    setChannelView({ [field]: value } as Partial<ChannelView>)
+    if (action === "reset") setChannelView({ ...DEFAULT })
   }
   return (
     <>
@@ -97,20 +94,19 @@ export function ChannelFilterButton() {
         )}
       />
       <Menu controller={controller} onAction={(value) => run(String(value))}>
-        <MenuContent data-edge-fade="y" align="start">
+        <MenuContent align="start">
           <Setting name="Status" field="status" list={STATUS} value={view().status} />
           <Setting name="Last activity" field="activity" list={ACTIVITY} value={view().activity} />
           <MenuSeparator />
           <Setting name="Group by" field="group" list={GROUP} value={view().group} />
           <Setting name="Sort by" field="sort" list={SORT} value={view().sort} />
           <MenuSeparator />
-          <MenuItem value="archived">
-            <span class="flex-none text-foreground">Settled</span>
-            <span class="ms-auto whitespace-nowrap text-muted-foreground">{view().archived ? "Shown" : "Hidden"}</span>
-          </MenuItem>
+          <MenuCheckboxItem value="archived" checked={view().archived} onCheckedChange={(checked) => setChannelView({ archived: checked })}>
+            Show settled
+          </MenuCheckboxItem>
           <Show when={filtering() || view().sort !== DEFAULT.sort || view().group !== DEFAULT.group}>
             <MenuItem value="reset">
-              <span class="flex-none text-foreground">Reset</span>
+              <MenuItemLabel>Reset</MenuItemLabel>
             </MenuItem>
           </Show>
         </MenuContent>

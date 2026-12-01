@@ -86,7 +86,7 @@ export async function openCitation(citation: AssistantCitation) {
   let anchor = findAssistantCitationSourceAnchor(document, citation)
   let source = [...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]")].find((element) => element.dataset.assistantCitationSource === citation.messageId && element.dataset.assistantCitationThread === citation.threadId)
   if (!source) {
-    dispatchEvent(new Event("tds-transcript-all"))
+    dispatchEvent(new Event("tock:transcript-all"))
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
     anchor = findAssistantCitationSourceAnchor(document, citation)
     source = [...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]")].find((element) => element.dataset.assistantCitationSource === citation.messageId && element.dataset.assistantCitationThread === citation.threadId)

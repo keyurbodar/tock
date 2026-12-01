@@ -1,4 +1,4 @@
-import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from "~/components/ui/menu"
+import { createMenuController, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemLabel, MenuSeparator } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { DoneItem } from "./done-item"
 
@@ -45,19 +45,17 @@ export function LinkMenu() {
   }
   return (
     <Menu controller={linkMenu} onAction={(value) => run(String(value))}>
-      <MenuContent<string> data-edge-fade="y" align="start">
+      <MenuContent<string> align="start">
         {(state) => (
-          <>
-            <span class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{webHost(state.payload) ?? ""}</span>
+          <MenuGroup>
+            <MenuGroupLabel>{webHost(state.payload) ?? ""}</MenuGroupLabel>
             <MenuSeparator />
             <MenuItem value="open">
-              <MenuItemIcon>
-                <Icon class="size-4" name="arrow-square-out" />
-              </MenuItemIcon>
-              Open Link
+              <Icon name="arrow-square-out" />
+              <MenuItemLabel>Open Link</MenuItemLabel>
             </MenuItem>
             <DoneItem value="copy" icon="link-simple" label="Copy Link" done="Link copied" failed="Couldn’t copy" run={() => navigator.clipboard.writeText(state.payload ?? "")} close={() => void linkMenu.close()} />
-          </>
+          </MenuGroup>
         )}
       </MenuContent>
     </Menu>

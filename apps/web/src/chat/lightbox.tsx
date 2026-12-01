@@ -3,7 +3,7 @@ import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { behavior } from "~/lib/behavior"
 import { buttonClass, Pressable } from "~/components/ui/button"
-import { Dialog, DialogContent } from "~/components/ui/dialog"
+import { Dialog, DialogBareContent } from "~/components/ui/dialog"
 import { render } from "@solidjs/web"
 import { fileUrl, formatSize, isImage } from "./attachments"
 import { FileBody, type View } from "./previews"
@@ -460,11 +460,10 @@ function Viewer(props: { opening: Opening }) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-    <DialogContent
-      bare
+    <DialogBareContent
       ref={mount}
       initialFocus="none"
-      class="group/lightbox fixed inset-0 z-(--z-dialog) flex flex-col items-center justify-center bg-transparent outline-none"
+      class="group/lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-transparent outline-none"
       data-material="solid"
       tabindex="-1"
       aria-label={item().name}
@@ -569,7 +568,7 @@ function Viewer(props: { opening: Opening }) {
           </For>
         </div>
       </Show>
-    </DialogContent>
+    </DialogBareContent>
     </Dialog>
   )
 }

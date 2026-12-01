@@ -2,6 +2,9 @@ import type { ComponentProps } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { For } from "solid-js"
 import * as C from "@ui-sdk/solid/command"
+import * as D from "@ui-sdk/solid/dialog"
+import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from "./dialog-styles"
+import { cn } from "~/lib/utils"
 
 /**
  * The command palette, t3code's (t3code:apps/web/src/components/ui/command.tsx, autocomplete.tsx, input.tsx, kbd.tsx,
@@ -11,6 +14,32 @@ import * as C from "@ui-sdk/solid/command"
  * filtering, highlight and keyboard.
  */
 export const { CommandGroup } = C
+
+/**
+ * t3code's CommandDialogPopup: the dialog backdrop, then the popup at max-h-105 max-w-xl. Its CommandDialogViewport
+ * (flex-col items-center px-4, 4vh then 10vh from the top on sm and up) has no element of its own, because ui-sdk puts
+ * the popup in the top layer; its placement is the popup's.
+ */
+export function CommandDialogPopup(props: Omit<ComponentProps<typeof D.DialogContent>, "class" | "children"> & { class?: string; children?: JSX.Element }) {
+  return (
+    <>
+      <D.DialogBackdrop class={cn(DIALOG_BACKDROP_CLASS, "data-ending-style:pointer-events-none")} />
+      <D.DialogContent
+        container={document.body}
+        initialFocus="input"
+        {...(props as object)}
+        class={cn(
+          DIALOG_POPUP_CLASS,
+          "pointer-events-auto max-h-105 max-w-xl text-foreground data-ending-style:pointer-events-none",
+          "fixed inset-x-0 top-[max(--spacing(4),4vh)] bottom-auto z-50 mx-auto my-0 w-[calc(100%-2rem)] max-h-[min(--spacing(105),calc(100%-2*max(--spacing(4),4vh)))] sm:top-[10vh] sm:max-h-[min(--spacing(105),80vh)]",
+          props.class,
+        )}
+      >
+        {props.children}
+      </D.DialogContent>
+    </>
+  )
+}
 
 export function Command(props: ComponentProps<typeof C.Command>) {
   return <C.Command {...props} class="flex min-h-0 flex-1 flex-col" />

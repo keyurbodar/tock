@@ -1,22 +1,80 @@
-import type { ComponentProps } from "solid-js"
+import { omit, type ComponentProps } from "solid-js"
 import * as P from "@ui-sdk/solid/popover"
 import * as H from "@ui-sdk/solid/hover-card"
+import { cn } from "~/lib/utils"
 
 /**
- * Popovers and hover cards, t3code's (t3code:apps/web/src/components/ui/popover.tsx, preview-card.tsx @f0a25747): the
- * popover ground with a 1px border, its inner highlight line and a soft drop; scales from 98%.
+ * Popovers, t3code's (t3code:apps/web/src/components/ui/popover.tsx @f0a25747), and hover cards, t3code's preview card
+ * (preview-card.tsx), on ui-sdk Popover and HoverCard. ui-sdk puts the popup itself in the top layer, so t3code's
+ * positioner classes (z-[130], max-h/max-w of the available space) sit on the popup, which wraps its content in t3code's
+ * viewport div with the padding presets.
  */
-export const popoverPopup =
-  "z-(--z-popover) relative flex flex-col origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding text-popover-foreground outline-none transition-[scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)] shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] max-h-(--available-height) max-w-(--available-width)"
+export const { Popover, PopoverTrigger, PopoverClose, createPopoverController } = P
 
-export const { Popover, PopoverTrigger, PopoverClose, PopoverTitle, PopoverDescription, createPopoverController } = P
+const popoverPopupWidthClass = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" } as const
 
-export function PopoverContent(props: ComponentProps<typeof P.PopoverContent>) {
-  return <P.PopoverContent sideOffset={6} {...props} class={popoverPopup + (typeof props.class === "string" ? " " + props.class : "")} />
+const popoverViewportPaddingClass = {
+  default: "py-4 [--viewport-inline-padding:--spacing(4)]",
+  compact: "py-2 [--viewport-inline-padding:--spacing(3)]",
+  none: "rounded-[calc(var(--radius-lg)-1px)] py-0 [--viewport-inline-padding:0px]",
+} as const
+
+export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & { padding?: keyof typeof popoverViewportPaddingClass; width?: keyof typeof popoverPopupWidthClass }) {
+  const width = () => props.width ?? "auto"
+  return (
+    <P.PopoverContent
+      container={document.body}
+      side="bottom"
+      align="center"
+      sideOffset={4}
+      alignOffset={0}
+      {...omit(props, "class", "children", "padding", "width")}
+      class={cn(
+        "z-[130] max-h-(--available-height) max-w-(--available-width) transition-transform data-instant:transition-none",
+        "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg text-popover-foreground outline-none transition-[width,height,scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] has-data-[slot=calendar]:rounded-xl has-data-[slot=calendar]:before:rounded-[calc(var(--radius-xl)-1px)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+        "dropdown-glass",
+        "will-change-[scale]",
+        "[-webkit-app-region:no-drag]",
+        "shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
+        width() !== "auto" && ["max-w-[calc(100vw-2rem)]", popoverPopupWidthClass[width()]],
+        props.class as string,
+      )}
+    >
+      <div
+        data-slot="popover-viewport"
+        class={cn(
+          "relative size-full max-h-(--available-height) overflow-clip px-(--viewport-inline-padding) has-data-[slot=calendar]:p-2 data-instant:transition-none **:data-current:data-ending-style:opacity-0 **:data-current:data-starting-style:opacity-0 **:data-previous:data-ending-style:opacity-0 **:data-previous:data-starting-style:opacity-0 **:data-current:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-previous:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-current:opacity-100 **:data-previous:opacity-100 **:data-current:transition-opacity **:data-previous:transition-opacity",
+          popoverViewportPaddingClass[props.padding ?? "default"],
+          "not-data-transitioning:overflow-y-auto",
+        )}
+      >
+        {props.children as never}
+      </div>
+    </P.PopoverContent>
+  )
+}
+export { PopoverContent as PopoverPopup }
+
+export function PopoverTitle(props: ComponentProps<typeof P.PopoverTitle>) {
+  return <P.PopoverTitle {...omit(props, "class")} class={cn("font-semibold text-sm leading-none", props.class as string)} />
 }
 
 export const { HoverCard, HoverCardTrigger, createHoverCardController } = H
 
-export function HoverCardContent<P = unknown>(props: ComponentProps<typeof H.HoverCardContent<P>>) {
-  return <H.HoverCardContent<P> sideOffset={8} {...props} class={popoverPopup + (typeof props.class === "string" ? " " + props.class : "")} />
+/** t3code's PreviewCardPopup: above, start-aligned, 6px out. */
+export function HoverCardContent<Payload = unknown>(props: ComponentProps<typeof H.HoverCardContent<Payload>>) {
+  return (
+    <H.HoverCardContent<Payload>
+      container={document.body}
+      side="top"
+      align="start"
+      sideOffset={6}
+      {...omit(props, "class")}
+      class={cn(
+        "z-[140] max-w-(--available-width)",
+        "origin-(--transform-origin) rounded-lg border bg-popover text-popover-foreground shadow-lg outline-none transition-[scale,opacity] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        props.class as string,
+      )}
+    />
+  )
 }

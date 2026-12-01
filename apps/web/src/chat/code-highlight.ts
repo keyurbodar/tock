@@ -5,7 +5,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import { codeRanges } from "./code"
 
-const key = new PluginKey<DecorationSet>("tds-code-highlight")
+const key = new PluginKey<DecorationSet>("code-highlight")
 
 /** Colours every fence in the draft as you type, after T3Code's composerCodeBlockHighlight: one cache entry per block's language and text, so a keystroke re-tokenizes only the block it lands in. */
 export const CodeHighlight = Extension.create({

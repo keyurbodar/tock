@@ -8,8 +8,8 @@ import { Icon } from "~/components/ui/icon"
 const V = { hoverMs: 150, ease: "cubic-bezier(.77,0,.175,1)", bleed: 10, dimDelayMs: 75, tweenMs: 240, drawMs: 760, fadeMs: 200, flashMs: 1500, gap: 12, streamMs: 150, settleMs: 2000, maxHeight: 4000, minHeight: 48 } as const
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
-import { IconButton } from "~/components/ui/button"
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
+import { buttonClass } from "~/components/ui/button"
 
 /**
  * A visual the agent drew (show_visual): an SVG or canvas body fragment in an opaque-origin sandbox, framed by the host.
@@ -289,16 +289,18 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
         <Frame title={props.title} html={props.html} live={props.live} store={props.store} host={() => box} onSend={props.onSend} onExpand={() => setFull(true)} />
       </Show>
       <Dialog open={full()} onOpenChange={setFull}>
-        <DialogBackdrop />
-        <DialogContent class="top-6 h-[calc(100vh-var(--spacing)*12)] max-h-none w-[calc(100vw-var(--spacing)*12)] max-w-none">
+        <DialogContent variant="media" showCloseButton={false} bottomStickOnMobile={false}>
           <DialogTitle class="sr-only">{props.title || "Visual"}</DialogTitle>
-          <div class="flex h-8 flex-none items-center justify-end px-1">
-            <DialogClose render={(close) => <IconButton {...(close as object)} label="Close" size="icon-sm">
-                <Icon class="size-4" name="x" />
-              </IconButton>} />
-          </div>
-          <div class="min-h-0 flex-1 overflow-auto px-4 pb-4">
-            <Frame title={props.title} html={props.html} store={props.store} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
+          <div class="relative w-[min(92vw,1176px)]">
+            <DialogClose aria-label="Close" class={buttonClass("media-close", "icon-xs", "absolute right-0 -top-10 z-20")}>
+              <Icon name="x" />
+            </DialogClose>
+            <div class="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
+              <Frame title={props.title} html={props.html} store={props.store} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
+            </div>
+            <div class="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80">
+              <span class="truncate">{props.title || "Visual"}</span>
+            </div>
           </div>
         </DialogContent>
       </Dialog>

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js"
 import { behavior } from "~/lib/behavior"
-import { MenuItem, MenuItemIcon } from "~/components/ui/menu"
+import { MenuItem, MenuItemLabel } from "~/components/ui/menu"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { announce } from "../shell/announce"
 
@@ -23,8 +23,7 @@ export function DoneItem(props: {
   return (
     <MenuItem
       value={props.value}
-     
-      data-danger={props.danger ? "" : undefined}
+      variant={props.danger ? "destructive" : "default"}
       data-done={state() === "idle" ? undefined : state()}
       closeOnSelect={false}
       onSelect={async () => {
@@ -40,10 +39,8 @@ export function DoneItem(props: {
         setTimeout(() => props.close(), behavior.ackSettleMs)
       }}
     >
-      <MenuItemIcon>
-        <Icon class="size-4" name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} />
-      </MenuItemIcon>
-      {state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label}
+      <Icon name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} />
+      <MenuItemLabel>{state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label}</MenuItemLabel>
     </MenuItem>
   )
 }

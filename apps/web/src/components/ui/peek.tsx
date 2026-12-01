@@ -13,9 +13,9 @@ export interface PeekLineData {
   readonly quote?: { readonly author: string; readonly excerpt: string }
 }
 
-/** Open, the card glides between rows (top/left move with the swap timing) instead of jumping. tds-peek opts it out of
+/** Open, the card glides between rows (top/left move with the swap timing) instead of jumping. data-peek opts it out of
  * the instant rule in @tock/motion's motion.css, as the peek always was. */
-export const peekCard = "tds-peek w-[330px] rounded-xl p-3.5 material-over data-open:transition-[top,left] data-open:duration-220 data-open:ease-[cubic-bezier(.32,.72,0,1)]"
+export const peekCard = "w-[330px] rounded-xl p-3.5 data-open:transition-[top,left] data-open:duration-220 data-open:ease-[cubic-bezier(.32,.72,0,1)]"
 
 export function PeekBody(props: { icon: JSX.Element; title: string; meta: JSX.Element; lines: readonly PeekLineData[]; empty?: string; foot: JSX.Element; onOpen: () => void }) {
   return (

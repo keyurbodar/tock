@@ -445,7 +445,7 @@ async function deliver(item: Outgoing) {
       state.pending = state.pending.filter((entry) => entry.id !== item.id)
       state.error = error
     })
-    dispatchEvent(new CustomEvent("tds-send-failed", { detail: { sessionId: item.sessionId, text: item.text } }))
+    dispatchEvent(new CustomEvent("tock:send-failed", { detail: { sessionId: item.sessionId, text: item.text } }))
     setApp((s) => {
       const known = s.sessions.find((session) => session.id === item.sessionId)
       if (known) Object.assign(known, { busy: false })

@@ -16,5 +16,4 @@ export function dismissLayers() {
   hidePeek()
   setCentreOpen(false)
   for (const menu of document.querySelectorAll<HTMLElement>('[role="menu"]')) menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
-  document.dispatchEvent(new CustomEvent("tds-dismiss-layers"))
 }

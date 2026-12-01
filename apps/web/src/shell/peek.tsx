@@ -76,6 +76,7 @@ export function Peek() {
         side={place() === "below" ? "bottom" : "right"}
         align="start"
         class={peekCard}
+        data-peek=""
         onPointerEnter={() => ((over = true), clearTimeout(timer))}
         onPointerLeave={() => ((over = false), peekLeave())}
       >

@@ -2,7 +2,7 @@ import { keysFor } from "./hotkeys"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { behavior } from "~/lib/behavior"
 import { createSignal, Show } from "solid-js"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "~/components/ui/menu"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuItemLabel, MenuSeparator, MenuShortcut, MenuSub, MenuSubContent, MenuSubTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { app, deleteThread, pinThread, titleOf, updateThread, type Session } from "../state/app"
@@ -266,18 +266,10 @@ const keyText = (ids: Parameters<typeof keysFor>[0]) => {
 
 function Item(props: { value: string; icon?: IconName; label: string; danger?: boolean; keys?: string }) {
   return (
-    <MenuItem value={props.value} data-danger={props.danger ? "" : undefined}>
-      <Show when={props.icon}>
-        {(icon) => (
-          <MenuItemIcon>
-            <Icon class="size-4" name={icon()} />
-          </MenuItemIcon>
-        )}
-      </Show>
-      {props.label}
-      <Show when={props.keys}>
-        <span class="ms-auto ps-4 text-muted-foreground text-xs">{props.keys}</span>
-      </Show>
+    <MenuItem value={props.value} variant={props.danger ? "destructive" : "default"}>
+      <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
+      <MenuItemLabel>{props.label}</MenuItemLabel>
+      <Show when={props.keys}>{(keys) => <MenuShortcut>{keys()}</MenuShortcut>}</Show>
     </MenuItem>
   )
 }
@@ -302,7 +294,7 @@ export function ThreadMenu() {
   return (
     <>
       <Menu controller={threadMenu} onAction={(value) => run(String(value))}>
-        <MenuContent<Session> data-edge-fade="y" align="start">
+        <MenuContent<Session> align="start">
           {(state) => (
             <Show when={state.payload}>
               {(session) => (
@@ -332,13 +324,10 @@ export function ThreadMenu() {
                     <Item value="unread" icon="circle" label={session().meta.unread ? "Mark as Read" : "Mark as Unread"} keys={keyText(["chat.unread"])} />
                     <MenuSub delay={behavior.submenuRestMs}>
                       <MenuSubTrigger>
-                        <span class="grid place-items-center text-muted-foreground">
-                          <Icon class="size-4" name="bell-slash" />
-                        </span>
-                        Snooze
-                        <Icon name="caret-right" class="size-3 ms-auto text-muted-foreground" />
+                        <Icon name="bell-slash" />
+                        <MenuItemLabel>Snooze</MenuItemLabel>
                       </MenuSubTrigger>
-                      <MenuSubContent data-edge-fade="y">
+                      <MenuSubContent>
                         <Item value="snooze:hour" label="1 Hour" />
                         <Item value="snooze:tonight" label="Tonight" />
                         <Item value="snooze:tomorrow" label="Tomorrow" />

@@ -19,7 +19,6 @@ export function beginResize(owner = "pane") {
   return () => {
     holders.delete(owner)
     sync()
-    window.dispatchEvent(new Event("tds-resize-end"))
   }
 }
 
@@ -33,7 +32,6 @@ export function installLiveResize(quiet = 150) {
       windowTimer = window.setTimeout(() => {
         holders.delete("window")
         sync()
-        window.dispatchEvent(new Event("tds-resize-end"))
       }, quiet)
     },
     { passive: true },

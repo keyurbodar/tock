@@ -49,7 +49,7 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
       if (untrack(long)) streamed.add(untrack(text))
     })
   }
-  const id = `tds-fold-${++ids}`
+  const id = `fold-${++ids}`
   let el: HTMLElement | undefined
   onCleanup(() => el && observer.unobserve(el))
   const remember = () => {
@@ -84,7 +84,7 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
     remember()
     const scroller = el.closest<HTMLElement>("[data-timeline-viewport]")
     if (!scroller) return
-    scroller.dispatchEvent(new Event("tds-hold"))
+    scroller.dispatchEvent(new Event("tock:hold"))
     scroller.scrollTop += edge() - before
   }
   const attach = (node: HTMLElement) => {

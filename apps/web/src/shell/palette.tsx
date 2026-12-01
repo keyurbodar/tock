@@ -4,8 +4,8 @@ import { formatForDisplay, createHotkey } from "@tanstack/solid-hotkeys"
 import { createEffect, createSignal, For, Show, untrack } from "solid-js"
 import { dismissLayers } from "./layers"
 import { useNavigate } from "@solidjs/router"
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "~/components/ui/dialog"
-import { Command, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut } from "~/components/ui/command"
+import { Dialog, DialogTitle } from "~/components/ui/dialog"
+import { Command, CommandDialogPopup, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut } from "~/components/ui/command"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
 import { Orb } from "~/components/ui/orb"
@@ -58,8 +58,7 @@ export function Palette() {
   const sessions = () => app.sessions.filter((session) => !session.meta.archived && session.id !== MAIN_THREAD_ID).slice(0, shown())
   return (
     <Dialog open={open()} onOpenChange={setOpen}>
-      <DialogBackdrop />
-      <DialogContent keepMounted initialFocus="input" class="max-h-105 max-w-xl">
+      <CommandDialogPopup keepMounted>
         <DialogTitle class="sr-only">Search or run a command</DialogTitle>
         <Command onAction={(value) => run(String(value))}>
           <CommandInput icon={<Icon class="size-4" name="magnifying-glass" />} aria-label="Search or run a command" placeholder="Search or run a command" />
@@ -102,7 +101,7 @@ export function Palette() {
           </CommandList>
           <CommandFoot hints={[[["↑", "↓"], "Navigate"], [["Enter"], "Open"], [["Esc"], "Close"]]} />
         </Command>
-      </DialogContent>
+      </CommandDialogPopup>
     </Dialog>
   )
 }

@@ -15,7 +15,7 @@ import { plainText } from "../state/app"
 import { registerActions, type ReplyTarget } from "./message"
 import { unfold } from "./fold"
 
-const focusComposer = () => document.querySelector<HTMLElement>(".tds-composer-wrap .ProseMirror")?.focus()
+const focusComposer = () => document.querySelector<HTMLElement>("[data-composer-wrap] .ProseMirror")?.focus()
 
 export function reply(sessionId: string, quote: Quote) {
   setQuote(sessionId, quote)
@@ -28,7 +28,7 @@ const bubblesOf = (ref: string) => [...document.querySelectorAll<HTMLElement>('[
 export async function jumpTo(ref: string) {
   let found = bubblesOf(ref)
   if (found.length === 0) {
-    dispatchEvent(new Event("tds-transcript-all"))
+    dispatchEvent(new Event("tock:transcript-all"))
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
     found = bubblesOf(ref)
   }
@@ -60,7 +60,7 @@ export function QuotePreview(props: { sessionId: string }) {
   const clear = () => setQuote(props.sessionId, undefined)
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !quoteFor(props.sessionId)) return
-    if (layerOpen('.tds-suggest, .tds-held, [role="menu"], [role="dialog"], .tds-peek')) return
+    if (layerOpen('[data-suggest], [data-held], [role="menu"], [role="dialog"], [data-peek]')) return
     event.preventDefault()
     event.stopPropagation()
     clear()
@@ -70,7 +70,7 @@ export function QuotePreview(props: { sessionId: string }) {
   return (
     <Show when={quoteFor(props.sessionId)}>
       {(quote) => (
-        <div class="tds-quote-preview flex items-center gap-2 py-2 ps-3.5 pe-2.5 text-[13px] text-muted-foreground">
+        <div class="flex items-center gap-2 py-2 ps-3.5 pe-2.5 text-[13px] text-muted-foreground">
           <ReplyStrip
             verb={quote().partial ? "Quoting" : "Replying to"}
             author={authorOf(quote().ref)}
@@ -97,7 +97,7 @@ export function quoteFrom(el: HTMLElement, text: (ref: string) => string | undef
   const ref = el.dataset.ref!
   if (el.dataset.kind === "code") {
     const code = el.querySelector("code")?.textContent ?? ""
-    const lang = el.querySelector<HTMLElement>("[data-lang], .tds-code-lang")?.textContent?.trim()
+    const lang = el.querySelector<HTMLElement>("[data-lang]")?.textContent?.trim()
     return { ref, kind: "code", text: (lang ? lang + ": " : "") + (code.split("\n").find((line) => line.trim()) ?? "Code") }
   }
   if (el.dataset.kind === "media") {

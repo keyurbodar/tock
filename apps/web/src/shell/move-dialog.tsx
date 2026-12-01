@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "~/components/ui/dialog"
-import { Command, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from "~/components/ui/command"
+import { Dialog, DialogTitle } from "~/components/ui/dialog"
+import { Command, CommandDialogPopup, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from "~/components/ui/command"
 import { Icon } from "~/components/ui/icon"
 import { app, titleOf, updateThread } from "../state/app"
 import { moving, setMoving } from "./thread-menu"
@@ -13,7 +13,7 @@ interface Choice {
   readonly fresh: boolean
 }
 
-/** Move to…: a folder picker on @tock/ui Dialog and Command, with a New Folder row for a name that does not exist yet. */
+/** Move to…: a folder picker on t3code's CommandDialogPopup and Command, with a New Folder row for a name that does not exist yet. */
 export function MoveDialog() {
   const [query, setQuery] = createSignal("")
   const choices = createMemo<Choice[]>(() => {
@@ -36,8 +36,7 @@ export function MoveDialog() {
   }
   return (
     <Dialog open={moving() !== undefined} onOpenChange={(next) => !next && close()}>
-      <DialogBackdrop />
-      <DialogContent initialFocus="input" class="max-w-md">
+      <CommandDialogPopup>
         <DialogTitle class="sr-only">Move to a folder</DialogTitle>
         <Command filter={false} onAction={(value) => pick(String(value))}>
           <CommandInput icon={<Icon class="size-4" name="magnifying-glass" />} aria-label="Folder name" placeholder={"Move “" + titleOf(moving()) + "” to…"} onInput={(e: InputEvent) => setQuery((e.currentTarget as HTMLInputElement).value)} />
@@ -63,7 +62,7 @@ export function MoveDialog() {
           </CommandList>
           <CommandFoot hints={[[["↑", "↓"], "Move"], [["↵"], "Choose"], [["esc"], "Close"]]} />
         </Command>
-      </DialogContent>
+      </CommandDialogPopup>
     </Dialog>
   )
 }

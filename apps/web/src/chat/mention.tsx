@@ -248,8 +248,8 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
     lead.type === "avatar" ? ["span", { class: chipLead.slot + " " + chipLead.avatar, "aria-hidden": "true" }, lead.text]
     : lead.type === "thumb" ? ["img", { class: chipLead.slot + " " + chipLead.thumb, src: lead.src, alt: "", draggable: "false" }]
     : lead.type === "slash" ? ["span", { class: chipLead.slot + " " + chipLead.slash, "aria-hidden": "true" }, "/"]
-    : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { class: "tds-icon", "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
-    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, { class: "tds-icon" }, ["use", { href: `#i-${lead.icon}` }]]]
+    : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
+    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, {}, ["use", { href: `#i-${lead.icon}` }]]]
     : null
   const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}) }
   return ["span", attrs, ...(slot ? [slot] : []), ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label]]

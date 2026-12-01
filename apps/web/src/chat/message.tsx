@@ -52,7 +52,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
       </MessageRail>
     ) : undefined
   return (
-    <MessageRow side={props.side} rail={rail()} class="tds-msg">
+    <MessageRow side={props.side} rail={rail()}>
       <Show when={props.side === "agent" && props.target} fallback={props.children}>
         <div data-assistant-citation-source={props.target} data-assistant-citation-thread={props.sessionId} data-assistant-citation-environment={CITATION_ENVIRONMENT}>
           {props.children}

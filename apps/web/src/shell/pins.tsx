@@ -2,7 +2,7 @@ import { For, Show, untrack } from "solid-js"
 import { Input } from "~/components/ui/field"
 import { Pressable } from "~/components/ui/button"
 import { useNavigate, useParams } from "@solidjs/router"
-import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIcon } from "~/components/ui/menu"
+import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemLabel } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { TockIcon } from "~/components/ui/tock-icon"
 import { glyphOf } from "../lib/glyph"
@@ -112,18 +112,14 @@ export function Pins(props: { show: boolean }) {
             )}
           </For>
         </div>
-        <MenuContent data-edge-fade="y">
+        <MenuContent>
           <MenuItem value="unpin">
-            <MenuItemIcon>
-              <Icon class="size-4" name="push-pin-slash" />
-            </MenuItemIcon>
-            Unpin
+            <Icon name="push-pin-slash" />
+            <MenuItemLabel>Unpin</MenuItemLabel>
           </MenuItem>
           <MenuItem value="rename">
-            <MenuItemIcon>
-              <Icon class="size-4" name="pencil-simple" />
-            </MenuItemIcon>
-            Rename…
+            <Icon name="pencil-simple" />
+            <MenuItemLabel>Rename…</MenuItemLabel>
           </MenuItem>
         </MenuContent>
       </Menu>

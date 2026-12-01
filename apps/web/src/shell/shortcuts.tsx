@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "~/components/ui/dialog"
+import { Dialog, DialogContent, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog"
 import { Keys } from "~/components/ui/command"
 import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
 import { abort, app, isWorking, newThreadId } from "../state/app"
@@ -75,20 +75,22 @@ export function Shortcuts() {
 
   return (
     <Dialog modal="trap-focus" open={open()} onOpenChange={(next) => setOpen(next)}>
-      <DialogBackdrop />
-      <DialogContent class="max-w-md gap-0.5 p-4">
-        <div class="mb-2 flex items-center justify-between">
-          <DialogTitle class="text-sm font-medium text-foreground">Keyboard shortcuts</DialogTitle>
-          <Keys keys={["?"]} />
-        </div>
-        <For each={sheet} keyed={false}>
-          {(entry) => (
-            <div class={"flex h-7 items-center justify-between text-sm " + (status(entry().ids) === "active" ? "text-foreground" : "text-muted-foreground")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
-              <span>{entry().label}</span>
-              <Keys keys={keysFor(entry().ids)} />
-            </div>
-          )}
-        </For>
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div class="flex flex-col">
+            <For each={sheet} keyed={false}>
+              {(entry) => (
+                <div class={"flex h-7 items-center justify-between text-sm " + (status(entry().ids) === "active" ? "text-foreground" : "text-muted-foreground")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
+                  <span>{entry().label}</span>
+                  <Keys keys={keysFor(entry().ids)} />
+                </div>
+              )}
+            </For>
+          </div>
+        </DialogPanel>
       </DialogContent>
     </Dialog>
   )

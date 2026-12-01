@@ -4,7 +4,7 @@ import { FilePicker, SuggestList, SuggestOption } from "~/components/ui/suggest"
 import { Button, Pressable } from "~/components/ui/button"
 import { Keys } from "~/components/ui/command"
 import { TooltipLabel } from "~/components/ui/tooltip"
-import { popup, row } from "~/components/ui/menu"
+import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
 import { behavior } from "~/lib/behavior"
 const C = behavior.composer
@@ -20,7 +20,7 @@ import { resolveAssistantCitationCommentDismissal } from "@tock/client/chat/assi
 import { observeAssistantCitationCommentSource, openCitation } from "./citation"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
-import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
+import { Menu, MenuContent, MenuItem, MenuItemDetail, MenuItemLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } from "./mention"
@@ -90,11 +90,11 @@ const sentPrompts = (sessionId: string): string[] => {
   return out
 }
 
-export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tds-composer-fill", { detail: text }))
+export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tock:composer-fill", { detail: text }))
 
 /** t3code's onCite: the citation lands as a chip at the caret of its chat's composer, its comment editor open on the cited words. */
 export const citeInComposer = (sessionId: string, citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) =>
-  dispatchEvent(new CustomEvent("tds-composer-cite", { detail: { sessionId, citation, sourceAnchor } }))
+  dispatchEvent(new CustomEvent("tock:composer-cite", { detail: { sessionId, citation, sourceAnchor } }))
 
 /** The comment editor's anchor, as t3code's AssistantCitationChip: the cited words' last line, clamped to the response. */
 const sourceRect = (anchor: AssistantCitationSourceAnchor) => () => {
@@ -130,7 +130,7 @@ const refills = new Map<string, string>()
  * t3code's failed send (useComposerSend): the message goes back into its chat's composer. A draft typed meanwhile keeps
  * the composer, so a toast that stays until dismissed holds the failed message instead, with Copy message.
  */
-addEventListener("tds-send-failed", (event) => {
+addEventListener("tock:send-failed", (event) => {
   const { sessionId, text } = (event as CustomEvent<{ sessionId: string; text: string }>).detail
   restoreFailedSend(sessionId, text)
 })
@@ -268,7 +268,7 @@ function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; o
 function Preview(props: { item: Attachment; left: number; bottom: number }) {
   const kind = () => fileKind(props.item.name)
   return (
-    <div class="tds-attach-preview pointer-events-none absolute z-40 flex w-70 origin-bottom-left flex-col gap-2.5 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg/5 transition-[opacity,scale,translate] duration-150 ease-out starting:translate-y-1 starting:scale-96 starting:opacity-0" data-material="solid" aria-hidden="true" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
+    <div class="pointer-events-none absolute z-40 flex w-70 origin-bottom-left flex-col gap-2.5 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg/5 transition-[opacity,scale,translate] duration-150 ease-out starting:translate-y-1 starting:scale-96 starting:opacity-0" data-material="solid" aria-hidden="true" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
       <Show when={props.item.preview}>{(src) => <img class="block h-40 w-full rounded-lg object-cover" src={src()} alt="" draggable={false} />}</Show>
       <div class="flex min-w-0 items-center gap-2.5">
         <Show when={!props.item.preview}>
@@ -372,10 +372,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   })
   onSettled(() => reserve.observe(wrap))
   onCleanup(() => reserve.disconnect())
-  createEffect(empty, (isEmpty) => queueMicrotask(() => dispatchEvent(new CustomEvent("tds-composer-empty", { detail: isEmpty }))))
+  createEffect(empty, (isEmpty) => queueMicrotask(() => dispatchEvent(new CustomEvent("tock:composer-empty", { detail: isEmpty }))))
   const fill = (event: Event) => untrack(() => editor?.chain().setContent((event as CustomEvent<string>).detail, { emitUpdate: true }).focus("end").run())
-  addEventListener("tds-composer-fill", fill)
-  onCleanup(() => removeEventListener("tds-composer-fill", fill))
+  addEventListener("tock:composer-fill", fill)
+  onCleanup(() => removeEventListener("tock:composer-fill", fill))
   const self = { key: () => key, isEmpty: () => editor?.isEmpty ?? true, fill: (text: string) => void editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run() }
   mounted = self
   onCleanup(() => mounted === self && (mounted = undefined))
@@ -415,8 +415,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     editor.chain().insertContentAt(pos, [{ type: "citation", attrs: { href: formatAssistantCitationHref(citation) } }, { type: "text", text: " " }]).run()
     openComment({ pos, citation, anchor: { getBoundingClientRect: sourceRect(sourceAnchor) }, side: "bottom", source: sourceAnchor })
   }
-  addEventListener("tds-composer-cite", onCite)
-  onCleanup(() => (removeEventListener("tds-composer-cite", onCite), tint?.()))
+  addEventListener("tock:composer-cite", onCite)
+  onCleanup(() => (removeEventListener("tock:composer-cite", onCite), tint?.()))
   /** The chip's pencil opens its comment editor; its words go to the cited response. */
   const onChipPress = (event: MouseEvent) => {
     const chip = (event.target as Element | null)?.closest<HTMLElement>("[data-assistant-citation-chip]")
@@ -465,7 +465,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let key = ""
   let teardown = () => {}
   const stop = () => props.working && blank()
-  const add = (files: Iterable<File>) => attach(props.attachments, files, wrap.querySelector(".tds-composer-plus")?.getBoundingClientRect())
+  const add = (files: Iterable<File>) => attach(props.attachments, files, wrap.querySelector("[data-composer-plus]")?.getBoundingClientRect())
 
   const save = (forKey: string) => {
     clearTimeout(saveTimer)
@@ -714,7 +714,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   createEffect(
     () => [active(), suggestions().length] as const,
     ([index]) => {
-      const row = list?.querySelectorAll<HTMLElement>(".tds-menu-item")[index]
+      const row = list?.querySelectorAll<HTMLElement>("[role=option]")[index]
       if (row) setGlide({ top: row.offsetTop, height: row.offsetHeight })
     },
   )
@@ -781,7 +781,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           if (html && !STRUCTURED_HTML.test(html)) return false
           return pasteMarkdown(html ? htmlToMarkdown(html) : value)
         },
-        attributes: { class: "tds-input " + inputRich, role: "textbox", "aria-multiline": "true", "aria-label": "Message toast", enterkeyhint: "send" },
+        attributes: { class: inputRich, role: "textbox", "aria-multiline": "true", "aria-label": "Message toast", enterkeyhint: "send" },
         handleKeyDown: (view, event) => {
           // t3code's prompt history: Up in an empty composer (or while stepping through history) brings back what you
           // sent in this chat, newest first; Down steps forward and past the newest back to the draft you had.
@@ -963,10 +963,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   }
 
   return (
-    <div ref={wrap} class="tds-composer-wrap group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
+    <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
       <div ref={veil} class="dialog-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
       <Show when={trigger() && suggestions().length > 0}>
-        <SuggestList ref={(el) => (list = el)} class={cn(popup, "tds-suggest absolute z-40 w-70 origin-[--spacing(3.5)_100%]")} kind={trigger()?.char === "/" ? "command" : "mention"} label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: 0, transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
+        <SuggestList ref={(el) => (list = el)} class={cn(menuPopupClass, menuViewportClass, "absolute z-40 w-70 flex-col origin-[--spacing(3.5)_100%]")} data-suggest="" kind={trigger()?.char === "/" ? "command" : "mention"} label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: 0, transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
           <span class="pointer-events-none absolute inset-x-1.25 top-0 z-0 rounded-sm bg-accent transition-[translate,height] duration-150 ease-out" aria-hidden="true" style={{ translate: `0 ${glide().top}px`, height: `${glide().height}px` }} />
           <For each={suggestions()} keyed={(item) => item.key}>
             {(item, index) => (
@@ -974,7 +974,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               <Show when={item().group !== undefined && item().group !== suggestions()[index() - 1]?.group}>
                 <span class="block truncate px-2 py-1.5 text-xs font-medium text-muted-foreground">{item().group}</span>
               </Show>
-              <SuggestOption class={row + " relative z-1 data-highlighted:bg-transparent"} active={index() === active()} onHover={() => void setActive(index())} onPick={() => item().run()}>
+              <SuggestOption class={menuItemClass + " relative z-1 data-highlighted:bg-transparent"} active={index() === active()} onHover={() => void setActive(index())} onPick={() => item().run()}>
                 <span class="flex size-4 shrink-0 items-center justify-center text-secondary-label">
                   <Show when={item().view} fallback={<Icon class="size-4" name={item().icon ?? "command"} />}>{(view) => <LeadOnly view={view()} />}</Show>
                 </span>
@@ -990,7 +990,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <Show when={previewed()}>{(current) => <Preview item={current().item} left={current().left} bottom={current().bottom} />}</Show>
       <Show when={held() && pending().length > 0}>
-        <div class="tds-held mx-auto mb-2 flex w-fit max-w-full items-center gap-2 rounded-full py-1.5 ps-3 pe-1.5 text-xs text-muted-foreground dropdown-glass shadow-lg/5 [&_b]:truncate [&_b]:font-medium [&_b]:text-foreground" role="status" aria-live="polite">
+        <div data-held="" class="mx-auto mb-2 flex w-fit max-w-full items-center gap-2 rounded-full py-1.5 ps-3 pe-1.5 text-xs text-muted-foreground dropdown-glass shadow-lg/5 [&_b]:truncate [&_b]:font-medium [&_b]:text-foreground" role="status" aria-live="polite">
           <span class="inline-block size-3 shrink-0 rounded-full border-[1.5px] border-current border-e-transparent text-info motion-safe:animate-spin" aria-hidden="true" />
           <b>{heldLabel()}</b>
           <span>Edit or press Esc to cancel</span>
@@ -1000,13 +1000,13 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         </div>
       </Show>
       <Show when={tooLong()}>
-        <p class="tds-composer-alert mb-2 text-xs text-destructive-foreground" role="alert">
+        <p class="mb-2 text-xs text-destructive-foreground" role="alert">
           {(length() - limits["prompt-chars"]).toLocaleString()} characters over the limit. Attach long text as a file instead.
         </p>
       </Show>
       <Show when={note()}>
         {(current) => (
-          <p class="tds-composer-alert mb-2 text-xs text-destructive-foreground data-[tone=mono]:text-muted-foreground" data-tone={current().tone} role="status">
+          <p class="mb-2 text-xs text-destructive-foreground data-[tone=mono]:text-muted-foreground" data-tone={current().tone} role="status">
             {current().text}
           </p>
         )}
@@ -1039,59 +1039,46 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Popover>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
-      <form class="tds-composer-row group/row relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field'_'plus_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
+      <form class="group/row relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field'_'plus_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
         <FilePicker ref={(el) => (picker = el)} multiple onFiles={add} />
         <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => void plus(String(value))}>
           <TooltipLabel
             label="Add"
             render={(trigger) => (
-              <MenuTrigger {...trigger} class="tds-composer-plus group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-lg bg-transparent text-muted-foreground shadow-none [grid-area:plus] aria-expanded:text-foreground pointer-fine:hover:bg-accent pointer-fine:hover:text-foreground active:scale-[0.97]" aria-label="Add">
+              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-lg bg-transparent text-muted-foreground shadow-none [grid-area:plus] aria-expanded:text-foreground pointer-fine:hover:bg-accent pointer-fine:hover:text-foreground active:scale-[0.97]" aria-label="Add">
                 <Icon name="plus" class="size-4.5 group-aria-expanded/plus:rotate-45" />
               </MenuTrigger>
             )}
           />
-          <MenuContent data-edge-fade="y" side="top" align="start" sideOffset={C.menuOffset}>
+          <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
             <MenuItem value="files">
-              <MenuItemIcon>
-                <Icon class="size-4" name="image" />
-              </MenuItemIcon>
-              Photos and Files…
-              <span class="ms-auto ps-4.5">
+              <Icon name="image" />
+              <MenuItemLabel>Photos and Files…</MenuItemLabel>
+              <span class="ms-auto ps-4">
                 <Keys keys={keysFor(["composer.attach"])} />
               </span>
             </MenuItem>
             <MenuItem value="screenshot">
-              <MenuItemIcon>
-                <Icon class="size-4" name="camera" />
-              </MenuItemIcon>
-              Take a Screenshot
+              <Icon name="camera" />
+              <MenuItemLabel>Take a Screenshot</MenuItemLabel>
             </MenuItem>
             <MenuItem value="clipboard">
-              <MenuItemIcon>
-                <Icon class="size-4" name="clipboard-text" />
-              </MenuItemIcon>
-              Paste from Clipboard
+              <Icon name="clipboard-text" />
+              <MenuItemLabel>Paste from Clipboard</MenuItemLabel>
             </MenuItem>
-            <span class="block h-2" aria-hidden="true" />
+            <MenuSeparator />
             <MenuSub>
               <MenuSubTrigger>
-                <span class="-mx-0.5 flex size-4.5 shrink-0 items-center justify-center text-muted-foreground opacity-80 sm:size-4">
-                  <Icon class="size-4" name="plug" />
-                </span>
-                From an App
-                <span class="ms-auto grid place-items-center ps-4.5 text-muted-foreground">
-                  <Icon class="size-3" name="caret-right" />
-                </span>
+                <Icon name="plug" />
+                <MenuItemLabel>From an App</MenuItemLabel>
               </MenuSubTrigger>
-              <MenuSubContent data-edge-fade="y">
+              <MenuSubContent>
                 <For each={apps} keyed={(entry) => entry.key}>
                   {(entry) => (
                     <MenuItem value={entry().key} disabled>
-                      <MenuItemIcon>
-                        <Icon class="size-4" name={entry().icon} />
-                      </MenuItemIcon>
-                      {entry().label}
-                      <span class="ms-auto ps-4.5 text-xs text-muted-foreground">Soon</span>
+                      <Icon name={entry().icon} />
+                      <MenuItemLabel>{entry().label}</MenuItemLabel>
+                      <MenuItemDetail class="text-xs">Soon</MenuItemDetail>
                     </MenuItem>
                   )}
                 </For>
@@ -1100,7 +1087,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </MenuContent>
         </Menu>
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="tds-field group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
+        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
           <Show when={props.attachments.items().length > 0}>
             <div ref={(el) => ((tray = el), 0)} class="flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 [scrollbar-width:none] ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
               <For each={props.attachments.items()} keyed={(item) => item.key}>
@@ -1121,11 +1108,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               </For>
             </div>
           </Show>
-          <div class="tds-field-body flex min-w-0 flex-1 items-end ps-3.25 pe-13 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
-            <div ref={mount} class="tds-editor [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 flex-1 cursor-text overflow-y-auto max-h-35 group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
+          <div class="flex min-w-0 flex-1 items-end ps-3.25 pe-13 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
+            <div ref={mount} class="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 flex-1 cursor-text overflow-y-auto max-h-35 group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
               <div
                 ref={(el) => (shell = el)}
-                class={"tds-input relative wrap-break-word whitespace-break-spaces [font-feature-settings:'liga'_0] [font-variant-ligatures:none] " + inputRich}
+                class={"relative wrap-break-word whitespace-break-spaces [font-feature-settings:'liga'_0] [font-variant-ligatures:none] " + inputRich}
                 data-shell=""
                 contenteditable="plaintext-only"
                 role="textbox"
@@ -1156,7 +1143,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <TooltipLabel
           label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type="submit" class="tds-send grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info data-stop:bg-transparent data-stop:text-destructive pointer-fine:[&:not([data-empty])]:hover:text-foreground" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
+            <Pressable {...trigger} type="submit" class="grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info data-stop:bg-transparent data-stop:text-destructive pointer-fine:[&:not([data-empty])]:hover:text-foreground" onClick={(event) => stop() && (event.preventDefault(), event.detail <= 1 && props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
               <Icon class="size-5" name={stop() ? "stop" : "arrow-elbow-down-left"} />
             </Pressable>
           )}

@@ -79,15 +79,15 @@ function Diagram(props: { text: string; onFail: (message: string) => void }) {
   let frame!: HTMLIFrameElement
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return
-    if (event.data === "tds-mermaid-ok") setDrawn(true)
-    else if (event.data === "tds-mermaid-error") onFail("This Mermaid diagram could not be rendered. Show its source to read it.")
+    if (event.data === "tock:mermaid-ok") setDrawn(true)
+    else if (event.data === "tock:mermaid-error") onFail("This Mermaid diagram could not be rendered. Show its source to read it.")
   }
   addEventListener("message", onMessage)
   onCleanup(() => removeEventListener("message", onMessage))
   const doc =
-    '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:transparent}body{display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}svg{max-width:100%;max-height:100%;height:auto}</style></head><body><pre class="mermaid" id="d"></pre><script src="' + MERMAID + '" onerror="parent.postMessage(\'tds-mermaid-error\',\'*\')"></script><script>document.getElementById("d").textContent=' +
+    '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:transparent}body{display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}svg{max-width:100%;max-height:100%;height:auto}</style></head><body><pre class="mermaid" id="d"></pre><script src="' + MERMAID + '" onerror="parent.postMessage(\'tock:mermaid-error\',\'*\')"></script><script>document.getElementById("d").textContent=' +
     JSON.stringify(text).replaceAll("<", "\\u003c") +
-    ';window.mermaid?mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"}):0;window.mermaid&&mermaid.run({nodes:[document.getElementById("d")]}).then(function(){parent.postMessage("tds-mermaid-ok","*")},function(){parent.postMessage("tds-mermaid-error","*")})</script></body></html>'
+    ';window.mermaid?mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"}):0;window.mermaid&&mermaid.run({nodes:[document.getElementById("d")]}).then(function(){parent.postMessage("tock:mermaid-ok","*")},function(){parent.postMessage("tock:mermaid-error","*")})</script></body></html>'
   return (
     <div class="flex min-h-0 flex-1 items-center justify-center bg-white" data-drawn={drawn() ? "" : undefined}>
       <iframe
@@ -129,7 +129,7 @@ function Font(props: { blob: Blob; name: string; onFail: (message: string) => vo
   onCleanup(() => clearTimeout(timer))
   void (async () => {
     if (blob.size > 10 * 1024 * 1024) throw new Error("Font previews are limited to 10 MB.")
-    await new FontFace("tds-file-preview", await blob.arrayBuffer()).load()
+    await new FontFace("tock-file-preview", await blob.arrayBuffer()).load()
     const data = await new Promise<string>((done, fail) => {
       const reader = new FileReader()
       reader.onload = () => done(String(reader.result))

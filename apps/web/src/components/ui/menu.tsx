@@ -1,51 +1,179 @@
-import type { ComponentProps } from "solid-js"
+import { omit, Show, type ComponentProps } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import * as M from "@ui-sdk/solid/menu"
+import { buttonVariants } from "./button"
+import { Icon } from "./icon"
+import { cn } from "~/lib/utils"
 
 /**
- * Menus, t3code's (t3code:apps/web/src/components/ui/menu.tsx @f0a25747): the dropdown glass popup with its 4px viewport,
- * min-h-7 rows that highlight on accent, muted icons, hairline separators. ui-sdk Menu owns focus, typeahead, submenus
- * and dismissal; ui-sdk draws one popup element, so t3code's popup and viewport classes sit on it together.
+ * Menus, t3code's (t3code:apps/web/src/components/ui/menu.tsx @f0a25747) on ui-sdk Menu, which owns focus, typeahead,
+ * submenus and dismissal. Each part keeps t3code's classes; ui-sdk names the parts' data-slot itself (menu-content, menu-item, menu-trigger…), and the
+ * elements drawn here keep t3code's (menu-item-label, menu-shortcut, menu-item-detail). ui-sdk puts the popup itself in the top
+ * layer, so t3code's positioner (z-[130]) has no element of its own; the popup carries t3code's popup classes and
+ * wraps its items in t3code's scrolling viewport div. It renders into the body, as t3code's portal does, so it inherits
+ * the page's type and not the trigger's.
  */
-type Cls<S> = string | ((state: S) => string | undefined) | undefined
-const cx = <S,>(base: string, extra: Cls<S>) => (typeof extra === "function" ? (state: S) => base + " " + (extra(state) ?? "") : base + (extra ? " " + extra : ""))
+type Cls<S> = JSX.ClassValue | ((state: S) => JSX.ClassValue)
+const withClass = <S,>(base: string, extra: Cls<S> | undefined) => (typeof extra === "function" ? (state: S) => cn(base, extra(state) as string) : cn(base, extra as string))
 
-export const popup =
-  "z-(--z-popover) dropdown-glass relative flex flex-col origin-(--transform-origin) rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] outline-none focus:outline-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] max-w-[calc(100vw-2rem)] min-w-[min(10rem,calc(100vw-2rem))] max-h-(--available-height) overflow-y-auto p-1"
-export const row =
-  "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0 data-open:bg-accent data-open:text-accent-foreground"
+/** t3code's MenuPopup classes, for a popup ui-sdk Menu doesn't draw (the composer's suggestion list). */
+export const menuPopupClass =
+  "dropdown-glass relative flex origin-(--transform-origin) rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] outline-none focus:outline-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] [-webkit-app-region:no-drag] max-w-[calc(100vw-2rem)]"
+/** t3code's MenuPopup viewport: the scrolling box inside the popup. */
+export const menuViewportClass = "max-h-(--available-height) w-full overflow-y-auto p-1"
+/** t3code's MenuItem classes. */
+export const menuItemClass =
+  "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0"
 
 export const { Menu, MenuTrigger, MenuContextTrigger, MenuSub, MenuGroup, MenuRadioGroup, MenuItems, createMenuController } = M
 
-export function MenuContent<P = unknown>(props: ComponentProps<typeof M.MenuContent<P>>) {
-  return <M.MenuContent<P> sideOffset={4} {...props} class={cx(popup, props.class as Cls<never>) as never} />
+type PopupProps<P> = ComponentProps<typeof M.MenuContent<P>> & { width?: "default" | "content" }
+
+/** t3code's MenuPopup: bottom, centred, 4px out; the popup holds t3code's viewport div around the items. */
+export function MenuContent<P = unknown>(props: PopupProps<P>) {
+  return (
+    <M.MenuContent<P>
+      container={document.body}
+      side="bottom"
+      align="center"
+      sideOffset={4}
+      {...omit(props, "class", "children", "width")}
+      class={withClass(cn(menuPopupClass, "z-[130]", props.width === "content" ? "w-max min-w-0" : "min-w-[min(10rem,calc(100vw-2rem))]"), props.class)}
+    >
+      {(state) => <div class={menuViewportClass}>{typeof props.children === "function" ? (props.children as (s: typeof state) => JSX.Element)(state) : props.children}</div>}
+    </M.MenuContent>
+  )
 }
-export function MenuSubContent<P = unknown>(props: ComponentProps<typeof M.MenuContent<P>>) {
-  return <M.MenuSubContent<P> {...props} class={cx(popup, props.class as Cls<never>) as never} />
+export { MenuContent as MenuPopup }
+
+/** t3code's MenuSubPopup: at the inline end, flush, aligned to the trigger's start 5px up. */
+export function MenuSubContent<P = unknown>(props: PopupProps<P>) {
+  return (
+    <M.MenuSubContent<P>
+      side="end"
+      align="start"
+      sideOffset={0}
+      alignOffset={props.align === "center" ? undefined : -5}
+      {...omit(props, "class", "children", "width")}
+      class={withClass(cn(menuPopupClass, "z-[130]", props.width === "content" ? "w-max min-w-0" : "min-w-[min(10rem,calc(100vw-2rem))]"), props.class)}
+    >
+      {(state) => <div class={menuViewportClass}>{typeof props.children === "function" ? (props.children as (s: typeof state) => JSX.Element)(state) : props.children}</div>}
+    </M.MenuSubContent>
+  )
 }
-export function MenuItem(props: ComponentProps<typeof M.MenuItem>) {
-  return <M.MenuItem {...props} class={cx(row, props.class as Cls<never>) as never} />
+export { MenuSubContent as MenuSubPopup }
+
+export function MenuItem(props: ComponentProps<typeof M.MenuItem> & { inset?: boolean; density?: "default" | "touch"; variant?: "default" | "destructive" | "ghost" }) {
+  return (
+    <M.MenuItem
+      data-density={props.density ?? "default"}
+      data-inset={props.inset ? "" : undefined}
+      data-variant={props.variant ?? "default"}
+      {...omit(props, "class", "inset", "density", "variant")}
+      class={withClass(
+        cn(
+          menuItemClass,
+          props.variant === "ghost" && buttonVariants({ variant: "ghost", size: "compact", className: "h-auto min-h-7 w-full sm:text-xs" }),
+          props.density === "touch" && "min-h-10 sm:min-h-10",
+        ),
+        props.class,
+      )}
+    />
+  )
 }
-export function MenuCheckboxItem(props: ComponentProps<typeof M.MenuCheckboxItem>) {
-  return <M.MenuCheckboxItem {...props} class={cx(row, props.class as Cls<never>) as never} />
+
+export function MenuItemLabel(props: JSX.HTMLAttributes<HTMLSpanElement> & { class?: string }) {
+  return <span data-slot="menu-item-label" {...props} class={cn("min-w-0 truncate in-data-[density=touch]:[text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:in-data-[density=touch]:py-[0.5em]", props.class)} />
 }
+
+/** t3code's checkbox row: a 1rem check column, then the label. */
+export function MenuCheckboxItem(props: ComponentProps<typeof M.MenuCheckboxItem> & { variant?: "default" | "icon" }) {
+  return (
+    <M.MenuCheckboxItem
+      {...omit(props, "class", "children", "variant")}
+      class={withClass(
+        cn(
+          "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-sm py-1 ps-2 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          "grid-cols-[1rem_minmax(0,1fr)] pe-4",
+          props.variant === "icon" && "grid-cols-[0.625rem_minmax(0,1fr)]",
+        ),
+        props.class,
+      )}
+    >
+      <M.MenuItemIndicator class={cn("col-start-1", props.variant === "icon" && "-mx-0.5")}>
+        <svg class={props.variant === "icon" ? "size-3.5" : undefined} fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M5.252 12.7 10.2 18.63 18.748 5.37" />
+        </svg>
+      </M.MenuItemIndicator>
+      <span class="col-start-2">{props.children as JSX.Element}</span>
+    </M.MenuCheckboxItem>
+  )
+}
+
 export function MenuRadioItem(props: ComponentProps<typeof M.MenuRadioItem>) {
-  return <M.MenuRadioItem {...props} class={cx(row + " data-checked:bg-foreground/[0.08]", props.class as Cls<never>) as never} />
+  return (
+    <M.MenuRadioItem
+      {...omit(props, "class", "children")}
+      class={withClass(
+        "[&_svg]:-mx-0.5 flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center rounded-sm px-2 py-1 text-base text-foreground outline-none data-checked:bg-foreground/[0.08] data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        props.class,
+      )}
+    >
+      <span class="min-w-0 flex-1">{props.children as JSX.Element}</span>
+    </M.MenuRadioItem>
+  )
 }
-export function MenuSubTrigger(props: ComponentProps<typeof M.MenuSubTrigger>) {
-  return <M.MenuSubTrigger {...props} class={cx(row + " data-popup-open:bg-accent data-popup-open:text-accent-foreground", props.class as Cls<never>) as never} />
+
+export function MenuRadioItemIndicator(props: { class?: string; children?: JSX.Element }) {
+  return (
+    <M.MenuItemIndicator aria-hidden="true" class={cn("flex shrink-0", props.class)}>
+      <Show when={props.children} fallback={<Icon name="check" class="size-3.5" />}>
+        {props.children}
+      </Show>
+    </M.MenuItemIndicator>
+  )
 }
-export function MenuItemIcon(props: ComponentProps<typeof M.MenuItemIcon>) {
-  return <M.MenuItemIcon {...props} class={cx("-mx-0.5 flex size-4.5 shrink-0 items-center justify-center text-muted-foreground opacity-80 sm:size-4", props.class as Cls<never>) as never} />
+
+export function MenuGroupLabel(props: ComponentProps<typeof M.MenuGroupLabel> & { inset?: boolean }) {
+  return (
+    <M.MenuGroupLabel
+      data-inset={props.inset ? "" : undefined}
+      {...omit(props, "class", "inset")}
+      class={withClass("px-2 py-1.5 font-medium text-muted-foreground text-xs data-inset:ps-9 sm:data-inset:ps-8", props.class)}
+    />
+  )
 }
-export function MenuItemIndicator(props: ComponentProps<typeof M.MenuItemIndicator>) {
-  return <M.MenuItemIndicator {...props} class={cx("ms-auto flex shrink-0 items-center", props.class as Cls<never>) as never} />
-}
+
 export function MenuSeparator(props: ComponentProps<typeof M.MenuSeparator>) {
-  return <M.MenuSeparator {...props} class={cx("mx-2 my-1 h-px bg-border", props.class as Cls<never>) as never} />
+  return <M.MenuSeparator {...omit(props, "class")} class={withClass("mx-2 my-1 h-px bg-border", props.class)} />
 }
-export function MenuGroupLabel(props: ComponentProps<typeof M.MenuGroupLabel>) {
-  return <M.MenuGroupLabel {...props} class={cx("px-2 py-1.5 font-medium text-muted-foreground text-xs", props.class as Cls<never>) as never} />
+
+/** t3code's MenuShortcut: a key chord at the row's end. */
+export function MenuShortcut(props: JSX.HTMLAttributes<HTMLElement> & { class?: string }) {
+  return <kbd data-slot="menu-shortcut" {...props} class={cn("ms-auto font-medium font-sans text-secondary-label text-xs tracking-widest", props.class)} />
 }
-export function MenuShortcut(props: ComponentProps<typeof M.MenuShortcut>) {
-  return <M.MenuShortcut {...props} class={cx("ms-auto font-medium font-sans text-secondary-label text-xs tracking-widest", props.class as Cls<never>) as never} />
+
+/** t3code's MenuItemDetail: a trailing value on a row, read as text at the row's size. */
+export function MenuItemDetail(props: JSX.HTMLAttributes<HTMLSpanElement> & { class?: string }) {
+  return <span data-slot="menu-item-detail" {...props} class={cn("ms-auto shrink-0 ps-4 text-secondary-label tabular-nums", props.class)} />
+}
+
+export function MenuSubTrigger(props: ComponentProps<typeof M.MenuSubTrigger> & { inset?: boolean; density?: "default" | "touch" }) {
+  return (
+    <M.MenuSubTrigger
+      data-density={props.density ?? "default"}
+      data-inset={props.inset ? "" : undefined}
+      {...omit(props, "class", "children", "inset", "density")}
+      class={withClass(
+        cn(
+          "[&>svg:not(:last-child)]:-mx-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-accent data-popup-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-popup-open:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0",
+          props.density === "touch" && "min-h-10 sm:min-h-10",
+        ),
+        props.class,
+      )}
+    >
+      {props.children as JSX.Element}
+      <Icon name="caret-right" class="-me-0.5 ms-auto opacity-80" />
+    </M.MenuSubTrigger>
+  )
 }

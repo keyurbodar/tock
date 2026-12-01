@@ -39,7 +39,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
       e.preventDefault()
       setFinding(true)
-      document.querySelector<HTMLInputElement>(".tds-find input")?.select()
+      document.querySelector<HTMLInputElement>("[data-find] input")?.select()
     }
   }
   addEventListener("keydown", onKey)
@@ -105,7 +105,7 @@ function Finder(props: { onClose: () => void }) {
   const [count, setCount] = createSignal(0)
   let ranges: Range[] = []
   let input: HTMLInputElement | undefined
-  queueMicrotask(() => dispatchEvent(new Event("tds-transcript-all")))
+  queueMicrotask(() => dispatchEvent(new Event("tock:transcript-all")))
   const paint = (q: string, index: number) => {
     const root = document.querySelector("[data-timeline-viewport]:not([data-kept]) [data-timeline-column]")
     const all = new Highlight()
@@ -141,7 +141,7 @@ function Finder(props: { onClose: () => void }) {
   })
   queueMicrotask(() => input?.focus())
   return (
-    <div class="flex h-7 min-w-0 items-center gap-1 rounded-md bg-input pr-0.5 pl-2 shadow-xs/5" role="search">
+    <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-md bg-input pr-0.5 pl-2 shadow-xs/5" role="search">
       <span class="text-muted-foreground">
         <Icon class="size-4" name="magnifying-glass" />
       </span>
