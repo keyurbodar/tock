@@ -1,3 +1,4 @@
+import { fillSentence, TOOL_SENTENCES } from "@tock/protocol/work-log/sentences";
 import {
   FOLLOWUPS_TOOL,
   type AssistantMessage,
@@ -163,10 +164,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const record = source.steps[block.id];
       // t3code labels a tool by the title its provider gives (session-logic: title ?? toolName); Tock's tools carry it as a
       // description argument.
+      // Tock's own tools speak in Tock's step sentences ("Searched memory for rain"), the title t3code's provider would give.
       const description = typeof block.arguments.description === "string" ? block.arguments.description.trim() : "";
+      const known = TOOL_SENTENCES[block.name];
+      const sentence = known ? fillSentence(known.status[status === "running" ? "inProgress" : status === "interrupted" ? "stopped" : status === "failed" ? "failed" : "completed"], known.object?.(block.arguments)) : null;
       push(block.id, record?.startedAt ?? at, unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null), status, {
         type: "dynamic_tool",
-        title: description === "" ? null : description,
+        title: description !== "" ? description : sentence,
         toolName: block.name,
         input: block.arguments,
         ...(output === undefined ? {} : { output }),

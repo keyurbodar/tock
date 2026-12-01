@@ -123,10 +123,25 @@ const scripted: FauxResponseFactory = (context) => {
   for (const [cue, tool, args, closing] of cards)
     if (cue.test(asked)) return done.has(tool) ? fauxAssistantMessage(fauxText(closing)) : fauxAssistantMessage([fauxToolCall(tool, args)], { stopReason: "toolUse" })
   const answered = context.messages.slice(lastUser + 1).find((m) => m.role === "toolResult" && m.toolName === "ask_owner")
+  // Tool-call journeys for the work-log audit: a tool that throws, three tools at once with one long output, an approval
+  // in the middle of a run, and a provider error after work has started.
+  if (/flaky job/i.test(asked)) {
+    const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length
+    if (ran === 0) return fauxAssistantMessage([fauxThinking("First I'll probe the endpoint; it may not exist yet."), fauxToolCall("codemode", { description: "Probe the endpoint", code: "throw new Error('404 from /v2/stories: endpoint not found')" })], { stopReason: "toolUse" })
+    if (ran === 1) return fauxAssistantMessage([fauxThinking("The probe failed, so I'll read memory twice and dump the raw log in parallel."), fauxToolCall("memory_search", { query: "stories endpoint" }), fauxToolCall("memory_search", { query: "ranking notes" }), fauxToolCall("codemode", { description: "Dump the raw log", code: "return Array.from({ length: 200 }, (_, i) => 'line ' + (i + 1) + ': https://example.com/item/' + i + ' fetched in ' + (i % 7) + 'ms').join('\\n')" })], { stopReason: "toolUse" })
+    if (/provider error/i.test(asked)) return fauxAssistantMessage([], { stopReason: "error", errorMessage: "The provider returned an overloaded error (529) mid-run." })
+    return fauxAssistantMessage(fauxText("Done: the probe failed (no /v2 endpoint), memory had two notes, and the raw log is in the work log."))
+  }
+  if (/approval mid job/i.test(asked)) {
+    const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length
+    if (ran === 0) return fauxAssistantMessage([fauxThinking("I'll stage the change before asking to ship it."), fauxToolCall("codemode", { description: "Stage the change", code: "return 'staged'" })], { stopReason: "toolUse" })
+    if (!answered) return fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "approval", question: "Ship the staged change?", summary: "Publishes the staged change to production." })], { stopReason: "toolUse" })
+    return fauxAssistantMessage(fauxText("Shipped after your approval."))
+  }
   if (/deep job/i.test(asked)) {
     const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length
     if (ran >= DEEP_THOUGHTS.length) return fauxAssistantMessage(fauxText("Done: four weekly windows, 4,812 unique stories after dedupe, and the top 20 check out against the front page."))
-    return fauxAssistantMessage([fauxThinking([DEEP_THOUGHTS[ran]!, ...DEEP_THOUGHTS.filter((_, i) => i !== ran).slice(0, 3)].join(" ")), fauxToolCall("codemode", { description: ["Plan the ranking", "Fetch the date-sorted stories", "Window the month by week", "Batch the subrequests", "Fetch week one", "Dedupe and rank week one", "Cross-check the front page", "Write the summary"][ran] ?? "Run the next pass", code: "const end = Date.now() + 1500; while (Date.now() < end) {} return " + JSON.stringify("pass " + (ran + 1) + " done") })], { stopReason: "toolUse" })
+    return fauxAssistantMessage([fauxThinking([DEEP_THOUGHTS[ran]!, ...DEEP_THOUGHTS.filter((_, i) => i !== ran).slice(0, 3)].join(" ")), fauxToolCall("codemode", { description: ["Plan the ranking", "Fetch the date-sorted stories", "Window the month by week", "Batch the subrequests", "Fetch week one", "Dedupe and rank week one", "Cross-check the front page", "Write the summary"][ran] ?? "Run the next pass", code: "return " + JSON.stringify("pass " + (ran + 1) + " done") })], { stopReason: "toolUse" })
   }
   if (/long job/i.test(asked)) {
     const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length

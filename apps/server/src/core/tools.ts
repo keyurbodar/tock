@@ -528,7 +528,8 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       const res = await deps.djs.runCode(args.code, args.params ?? {}, {
         readOnly: deps.isBackgroundSession(String(api.conversationId)),
       });
-      return { output: [{ type: "text", text: codeRunText(res) }] };
+      // A run that threw is a failed tool call, so the work log marks it failed instead of showing the error as output.
+      return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
     },
   });
 
@@ -561,7 +562,8 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         { args: args.args ?? {} },
         { readOnly: deps.isBackgroundSession(String(api.conversationId)) },
       );
-      return { output: [{ type: "text", text: codeRunText(res) }] };
+      // A run that threw is a failed tool call, so the work log marks it failed instead of showing the error as output.
+      return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
     },
   });
 
