@@ -1,3 +1,4 @@
+import { Dynamic } from "@solidjs/web"
 import { createFold } from "./fold"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
 import { buildItems, type Item } from "./items"
@@ -6,7 +7,7 @@ import { markdownModule } from "~/components/chat/markdownRenderer"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItems } from "@tock/client/timeline/session-logic"
-import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, liveAnswerPreview, resolveTimelineIsAtEnd, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
+import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, isTimelineMinimapTurnVisible, liveAnswerPreview, resolveTimelineIsAtEnd, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
 import { FOLLOWING, navigationReleasesFollow, transitionTimelineFollow, type TimelineFollow, type TimelineFollowEvent, type TimelineNavigation } from "@tock/client/timeline/timelineViewport"
 import { isTimelineScrollTarget } from "@tock/client/timeline/timelineScrollTarget"
 import { CHAT_TIMELINE_ANCHOR_OFFSET, observeTimelineRun, resolveDisclosureRevealScrollDelta, type TimelineRunObservation } from "@tock/client/timeline/timelineScrollAnchoring"
@@ -18,13 +19,14 @@ import { ToolCard } from "./cards"
 import { Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
+import { QueuedRuns } from "~/components/chat/queued-runs"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
-import { answerAsk, app, isWorking, type ThreadState } from "../state/app"
+import { answerAsk, app, cancelQueued, isWorking, type ThreadState } from "../state/app"
 import { cancelIdle, whenIdle } from "../lib/idle"
 
 /** How a long chat mounts: its newest items first, more as you near the top. */
@@ -144,6 +146,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     baseline = next
     if (upward && frameHasInput()) navigate({ source: "scroll" })
     syncAtEnd()
+    scheduleMinimapRefresh()
   }
   const frameHasInput = () => scroller.querySelector("iframe:hover") !== null || (document.activeElement instanceof HTMLIFrameElement && scroller.contains(document.activeElement))
   const onWheel = (event: WheelEvent) => {
@@ -190,9 +193,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!row) return true
     // The anchored message sits where a chat's first row does (t3code anchors at the list top plus its anchor offset; Tock's column inset is header plus that offset).
     const inset = parseFloat(getComputedStyle(column).paddingTop) || 0
-    const space = anchorSpace.offsetHeight
-    const rowTop = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
-    const below = scroller.scrollHeight - space - rowTop
+    const offset = scroller.scrollTop - scroller.getBoundingClientRect().top
+    const rowTop = row.getBoundingClientRect().top + offset
+    // The column fills the viewport (min-h-full), so the content ends where the end space starts, not at scrollHeight.
+    const below = anchorSpace.getBoundingClientRect().top + offset + (parseFloat(getComputedStyle(column).paddingBottom) || 0) - rowTop
     anchorSpace.style.height = Math.max(0, Math.ceil(scroller.clientHeight - inset - below)) + "px"
     ours = Math.max(0, rowTop - inset)
     scroller.scrollTop = ours
@@ -220,6 +224,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    * glide still trailed when a reply ended in one frame: the jump Keyur saw at the very end of a stream.
    */
   const grow = new ResizeObserver(() => {
+    scheduleMinimapRefresh()
     if (placeAnchor()) return syncAtEnd()
     if (following()) followEnd()
     syncAtEnd()
@@ -328,6 +333,75 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     )
     return stable.result
   })
+  /**
+   * t3code's timeline minimap (MessagesTimeline refreshMinimap, measureTimelineGutter): one strip per turn, lit while any of
+   * the turn is in view; the current turn is the first user message below the target offset, else the one being read.
+   */
+  const minimapItems = createMemo(() => markdownModule()?.deriveTimelineMinimapItems(rows()) ?? [])
+  const minimapStrips = new Map<string, HTMLSpanElement>()
+  const [minimapCurrentIndex, setMinimapCurrentIndex] = createSignal<number | null>(null)
+  const [minimapAtEnd, setMinimapAtEnd] = createSignal(false)
+  const [minimapSideGutter, setMinimapSideGutter] = createSignal(0)
+  let minimapFrame = 0
+  const refreshMinimap = () => {
+    const items = untrack(minimapItems)
+    if (items.length === 0 || props.kept) return
+    const viewport = scroller.getBoundingClientRect()
+    setMinimapSideGutter(column.getBoundingClientRect().left - viewport.left)
+    const indexById = new Map(untrack(rows).map((row, index) => [row.id, index]))
+    // The column's top inset is the header plus t3code's target offset: rows above it read as scrolled past.
+    const inset = (parseFloat(getComputedStyle(column).paddingTop) || 0) - TIMELINE_MINIMAP_TARGET_OFFSET
+    const range = (top: number) => {
+      let start: number | null = null
+      let end: number | null = null
+      for (const element of column.querySelectorAll<HTMLElement>(":scope > [data-timeline-row-id]")) {
+        const index = indexById.get(element.dataset.timelineRowId!)
+        if (index === undefined) continue
+        const rect = element.getBoundingClientRect()
+        if (rect.top < viewport.bottom && rect.top + Math.max(1, rect.height) > top) {
+          start ??= index
+          end = index
+        }
+      }
+      return { start, end }
+    }
+    const visible = range(viewport.top + inset)
+    const stripsInView = new Map<HTMLSpanElement, boolean>()
+    for (const [index, item] of items.entries()) {
+      const strip = minimapStrips.get(item.id)
+      if (!strip) continue
+      const inView = isTimelineMinimapTurnVisible(item.rowIndex, items[index + 1]?.rowIndex, visible.start, visible.end)
+      stripsInView.set(strip, inView || stripsInView.get(strip) === true)
+    }
+    for (const [strip, inView] of stripsInView) if (strip.dataset.inView !== String(inView)) strip.dataset.inView = String(inView)
+    const current = range(viewport.top + inset + TIMELINE_MINIMAP_TARGET_OFFSET + 1)
+    setMinimapCurrentIndex(resolveTimelineMinimapCurrentIndex({ visibleStart: current.start, visibleEnd: current.end, rowIndices: items.map((item) => item.rowIndex) }))
+    setMinimapAtEnd(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 1)
+  }
+  const scheduleMinimapRefresh = () => {
+    if (minimapFrame) return
+    minimapFrame = requestAnimationFrame(() => {
+      minimapFrame = 0
+      refreshMinimap()
+    })
+  }
+  onCleanup(() => cancelAnimationFrame(minimapFrame))
+  createEffect(minimapItems, () => scheduleMinimapRefresh())
+  /** t3code scrolls the turn's user message to its target offset; Tock's offset sits under the header, where a chat's first row does. */
+  const selectMinimapItem = (item: { readonly id: string }) => {
+    navigate({ source: "command", releasesFollow: true })
+    const land = () => {
+      const row = column.querySelector<HTMLElement>(`[data-timeline-row-id="${CSS.escape(item.id)}"]`)
+      if (!row) return false
+      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - (parseFloat(getComputedStyle(column).paddingTop) || 0)
+      scroller.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+      return true
+    }
+    if (!land()) {
+      setDepth(Number.POSITIVE_INFINITY)
+      requestAnimationFrame(() => requestAnimationFrame(land))
+    }
+  }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
   const [responding, setResponding] = createSignal<ReadonlySet<string>>(new Set())
   /** Asks t3code draws in its own rows (approvals, secret requests) by their call; the rest stay Tock's ask cards. */
@@ -551,7 +625,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   return (
     <>
     {/* t3code's timeline scrolls in its ScrollArea. The scroller keeps its place when content above it changes (overflow-anchor), and a kept chat stays laid out but unpainted. */}
-    <div class="absolute inset-0 isolate">
+    <div class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible" data-kept={props.kept ? "" : undefined}>
     <ScrollArea
       viewportRef={(el) => (scroller = el)}
       viewportClass="[overflow-anchor:auto] data-kept:invisible data-kept:pointer-events-none data-kept:[content-visibility:hidden]"
@@ -569,7 +643,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onTouchMove: () => navigate({ source: "touch" }),
       }}
     >
-        <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col justify-end gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             <For each={markdownModule() ? shown() : []} keyed={(entry) => entry.key}>
@@ -580,6 +654,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
               )}
             </For>
           </TimelineRowCtx>
+          {/* t3code renders queued sends as the timeline's list footer (MessagesTimeline footer, QueuedRunsControl). */}
+          <Show when={!props.kept}>
+            <QueuedRuns items={(props.state?.pending ?? []).filter((item) => item.status === "queued")} onRemove={(id) => void cancelQueued(props.sessionId, id)} />
+          </Show>
           <div ref={anchorSpace} aria-hidden="true" class="shrink-0" />
         </div>
     </ScrollArea>
@@ -590,6 +668,22 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       <div class="absolute inset-x-0 bottom-0 h-[calc(var(--composer-reserve,48px)+1px)] bg-background" />
       <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--background),transparent)] transition-opacity duration-200 ease-out " + (away() ? "opacity-100" : "opacity-0")} />
     </div>
+    <Show when={!props.kept && markdownModule()}>
+      {(words) => (
+        <Dynamic
+          component={words().TimelineMinimap}
+          items={minimapItems()}
+          hasPersistentGutter={resolveTimelineMinimapHasPersistentGutter(minimapSideGutter())}
+          hitStrip={resolveTimelineMinimapHitStrip(minimapSideGutter())}
+          currentIndex={minimapCurrentIndex()}
+          atEnd={minimapAtEnd()}
+          stripMap={minimapStrips}
+          preview={(item) => words().resolveTimelineMinimapPreview(item)}
+          onWheel={(event) => words().forwardWheelToTimeline(event, scroller)}
+          onSelect={selectMinimapItem}
+        />
+      )}
+    </Show>
     <ScrollPill ref={(el) => (jump = el)} shown={away()} summary={pillSummary()} onClick={() => toEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />

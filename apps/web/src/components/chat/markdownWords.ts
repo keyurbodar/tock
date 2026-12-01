@@ -12,6 +12,10 @@ export { MarkdownBlocks } from "./ChatMarkdownBody"
 // The work log's item inspector highlights code with the same highlighter and colours (timeline.tsx SyntaxTokens).
 export { highlightCode } from "~/chat/code"
 export { SUGAR_HIGH } from "./MarkdownCodeBlock"
+// The timeline minimap reads turns and previews them with Words (t3code timelineMinimapItems).
+export { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "@tock/client/timeline/timelineMinimapItems"
+export { TimelineMinimap } from "./TimelineMinimap"
+export { forwardWheelToTimeline } from "./timelineMinimapWheel"
 
 // t3code:apps/web/src/components/ChatMarkdown.tsx safeUrl and markdownUrlTransform, for the link kinds Tock renders.
 const SAFE_PROTOCOL = /^(?:https?|ircs?|mailto|xmpp)$/i

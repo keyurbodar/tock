@@ -31,7 +31,10 @@ const KB = 1024
 // JS 458 → 420 KB, CSS 52 → 50 KB (Nov 30): the hand-rolled motion library is gone and Words loads lazily.
 // JS 420 → 422 KB (Dec 1): t3code's menu, dialog and popover parts (checkbox, radio, sub-menu, header, panel, footer, command dialog) add 1.7 KB gz.
 // JS 422 -> 424 KB (Dec 1): t3code's follow state machine, scroll-target and disclosure-reveal logic (timelineViewport, timelineScrollTarget, timelineScrollAnchoring) add 0.6 KB gz.
-const BUDGET = { initialJs: 424 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 424 -> 428 KB (Dec 1): t3code's work log parity left 0 KB of room (pending approval row and approval text, the item inspector,
+// provider-retry items, new-turn anchoring, all at 424.0) and t3code's timeline minimap (TimelineMinimap, its items and wheel
+// forwarding) is the next port; the raise is for those, not headroom to spend elsewhere.
+const BUDGET = { initialJs: 428 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

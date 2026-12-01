@@ -2,6 +2,7 @@
  * The structural checks oxlint can't express. Run by `bun run check`.
  * - apps/web carries no stylesheets beyond the legacy list, and that list (and the lint override list) only shrinks.
  * - one ui-sdk version across every @ui-sdk package.
+ * - no onCleanup inside a ref callback (Solid throws, and the surface's boundary takes the whole chat down).
  */
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -28,6 +29,24 @@ try {
   shrinkOnly(".oxlintrc.json", lintLegacy(read(".oxlintrc.json")), lintLegacy(base(".oxlintrc.json")))
 } catch {
   // origin/main has no legacy list yet: this commit introduces it.
+}
+
+// Solid throws CLEANUP_IN_FORBIDDEN_SCOPE for onCleanup inside a ref callback, and the transcript boundary then shows
+// "That one got burnt" for the whole chat (the minimap's strip refs did this). Register cleanups in the component body.
+const refBody = (text: string, at: number) => {
+  let depth = 0
+  for (let index = at; index < text.length; index += 1) {
+    if (text[index] === "{") depth += 1
+    else if (text[index] === "}" && --depth === 0) return text.slice(at, index)
+  }
+  return text.slice(at)
+}
+for (const file of walk("apps/web/src")) {
+  if (!file.endsWith(".tsx")) continue
+  const text = read(file)
+  for (const match of text.matchAll(/\bref=\{/g))
+    if (/\bonCleanup\(/.test(refBody(text, match.index + 4)))
+      problems.push(file + ": onCleanup inside a ref callback throws in Solid (CLEANUP_IN_FORBIDDEN_SCOPE). Keep the node in a variable and clean up from the component body (onSettled or createEffect).")
 }
 
 const versions = new Set<string>()
