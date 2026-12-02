@@ -503,19 +503,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   onCleanup(() => cancelAnimationFrame(minimapFrame))
   createEffect(minimapItems, () => scheduleMinimapRefresh())
-  /** t3code scrolls the turn's user message to its target offset; Tock's offset sits under the header, where a chat's first row does. */
-  const selectMinimapItem = (item: { readonly id: string }) => {
+  /** t3code's minimap selection (MessagesTimeline.tsx:1558-1565): the list scrolls the turn's row to the target offset itself. */
+  const selectMinimapItem = (item: { readonly rowIndex: number }) => {
     navigate({ source: "command", releasesFollow: true })
-    const land = () => {
-      const row = column.querySelector<HTMLElement>(`[data-timeline-row-id="${CSS.escape(item.id)}"]`)
-      if (!row) return false
-      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - inset
-      scroller.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
-      return true
-    }
-    if (land()) return
-    reveal("row:" + item.id, "start")
-    requestAnimationFrame(() => requestAnimationFrame(land))
+    void timelineListRef.scrollToIndex({ index: item.rowIndex, animated: !matchMedia("(prefers-reduced-motion: reduce)").matches, viewPosition: 0, viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET })
   }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
   const [responding, setResponding] = createSignal<ReadonlySet<string>>(new Set())
