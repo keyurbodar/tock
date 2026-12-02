@@ -180,7 +180,7 @@ const orbOf = (session: Session): OrbStatus | undefined => {
 
 function Row(props: { session: Session; selected: boolean; multi: boolean; current: string | undefined; navigate: (to: string) => void }) {
   const glyph = () => glyphOf(props.session)
-  let row!: HTMLAnchorElement
+  let row!: HTMLDivElement
   let start: { x: number; y: number; id: number; mouse: boolean } | undefined
   let dragging = false
   let ghost: HTMLElement | undefined
@@ -231,9 +231,10 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         e.currentTarget.querySelector<HTMLElement>("[data-row-more]")?.click()
       }}
     >
-      <a
+      <div
         ref={row}
-        href={`/t/${props.session.id}`}
+        role="button"
+        tabindex="0"
         data-row=""
         class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-muted-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground group-hover/row:pe-24 group-data-archived/row:group-hover/row:pe-9 group-has-[[data-row-more][aria-expanded=true]]/row:pe-24 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-selected:bg-sidebar-row-active data-selected:text-sidebar-foreground light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-sidebar-border/70 data-multi:bg-sidebar-row-selected data-multi:text-sidebar-foreground light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-sidebar-border/70 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground transition-opacity"
         draggable={false}
@@ -306,6 +307,15 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           warmSync(id)
           props.navigate(`/t/${id}`)
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            if (renaming() === untrack(() => props.session.id)) return
+            e.preventDefault()
+            const id = untrack(() => props.session.id)
+            warmSync(id)
+            props.navigate(`/t/${id}`)
+          }
+        }}
         onDblClick={(e) => (e.target as HTMLElement).closest("[data-row-title]") && setRenaming(untrack(() => props.session.id))}
       >
         <span data-row-icon="" class={"grid size-4 flex-none place-items-center " + glyph().hue}>
@@ -326,7 +336,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
             )}
           </Show>
         </span>
-      </a>
+      </div>
       <Show when={!props.session.meta.archived}>
         <Pressable
           data-row-settle=""

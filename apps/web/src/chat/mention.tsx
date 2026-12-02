@@ -266,18 +266,25 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
         <a {...attrs()} data-link="web" data-shape="chip" href={props.view.value} target="_blank" rel="noopener noreferrer"><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></a>
       </Match>
       <Match when={props.view.kind === "channel" && !props.view.gone}>
-        <a
+        <span
           {...attrs()}
-          href={`/t/${props.view.value}`}
+          role="button"
+          tabindex="0"
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
             e.preventDefault()
             navigate(`/t/${props.view.value}`)
           }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault()
+              navigate(`/t/${props.view.value}`)
+            }
+          }}
         >
           <LeadSlot lead={props.view.lead} />
           <span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span>
-        </a>
+        </span>
       </Match>
     </Switch>
   )
