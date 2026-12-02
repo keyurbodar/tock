@@ -1,12 +1,13 @@
 import type { PDFDocumentProxy } from "pdfjs-dist"
+import { lazyModule } from "./lazy"
 
-let lib: Promise<typeof import("pdfjs-dist")> | undefined
 /** pdf.js and its worker load only when a PDF is on screen. */
-const pdfjs = () =>
-  (lib ??= Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]).then(([pdf, worker]) => {
+const pdfjs = lazyModule(() =>
+  Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]).then(([pdf, worker]) => {
     pdf.GlobalWorkerOptions.workerSrc = worker.default
     return pdf
-  }))
+  }),
+)
 
 export const openPdf = async (url: string): Promise<PDFDocumentProxy> => (await pdfjs()).getDocument({ url }).promise
 
