@@ -34,11 +34,14 @@ const failure = (name: string, found: boolean | undefined) => {
   return "Document unavailable. The file may have been moved or deleted."
 }
 
+/** A draft tile's object URL, or the uploaded file's own address (t3code's ExpandedImageItem.src). */
+const sourceOf = (item: LightboxItem) => item.src ?? fileUrl(item.id)
+
 /** Warms the browser cache so the next arrow press lands on a decoded picture (as T3Code preloads neighbours). */
 function preload(item: LightboxItem | undefined) {
   if (!item) return
   const img = new Image()
-  img.src = fileUrl(item.id)
+  img.src = sourceOf(item)
   void img.decode().catch(() => undefined)
 }
 
@@ -70,7 +73,7 @@ function Viewer(props: { opening: Opening }) {
   const load = (item: LightboxItem, fresh = false) => {
     const known = blobs.get(item.id)
     if (known && !fresh) return known
-    const made = fetch(fileUrl(item.id), fresh ? { cache: "reload" } : undefined).then((response) => {
+    const made = fetch(sourceOf(item), fresh ? { cache: "reload" } : undefined).then((response) => {
       setFound((all) => ({ ...all, [item.id]: response.ok }))
       if (!response.ok) throw new Error("missing")
       return response.blob()
@@ -85,11 +88,11 @@ function Viewer(props: { opening: Opening }) {
    */
   const sizeOf = (item: LightboxItem) => {
     if (untrack(sizes)[item.id] !== undefined || blobs.has(item.id)) return
-    const url = new URL(fileUrl(item.id), location.href).href
+    const url = new URL(sourceOf(item), location.href).href
     // The card already downloaded it: the browser knows its size without asking again.
     const timing = performance.getEntriesByName(url).at(-1) as PerformanceResourceTiming | undefined
     if (timing?.decodedBodySize) return void setSizes((all) => ({ ...all, [item.id]: timing.decodedBodySize }))
-    void fetch(fileUrl(item.id), { method: "HEAD" }).then(
+    void fetch(sourceOf(item), { method: "HEAD" }).then(
       (response) => {
         setFound((all) => ({ ...all, [item.id]: response.ok }))
         const bytes = Number(response.headers.get("content-length"))
@@ -167,7 +170,7 @@ function Viewer(props: { opening: Opening }) {
     const named = previewKind(item.name)
     if (named === "video") {
       const video = document.createElement("video")
-      video.src = fileUrl(item.id)
+      video.src = sourceOf(item)
       video.controls = true
       video.autoplay = true
       video.playsInline = true
@@ -178,7 +181,7 @@ function Viewer(props: { opening: Opening }) {
     }
     if (named === "image") {
       const img = document.createElement("img")
-      img.src = fileUrl(item.id)
+      img.src = sourceOf(item)
       img.alt = item.name
       img.draggable = false
       img.className = PICTURE
@@ -187,7 +190,7 @@ function Viewer(props: { opening: Opening }) {
       img.decoding = "sync"
       // Whether the file is there decides the message ("unavailable" or "not a valid image"), so ask before saying.
       img.onerror = () =>
-        void fetch(fileUrl(item.id), { method: "HEAD" }).then(
+        void fetch(sourceOf(item), { method: "HEAD" }).then(
           (response) => (setFound((all) => ({ ...all, [item.id]: response.ok })), fail(item)),
           () => fail(item),
         )
@@ -226,7 +229,7 @@ function Viewer(props: { opening: Opening }) {
                 mode={mode}
                 delimiter={delimiter}
                 blob={blob}
-                url={kind === "pdf" ? fileUrl(item.id) : url}
+                url={kind === "pdf" ? sourceOf(item) : url}
                 view={view}
                 onFail={(message) => fail(item, message)}
                 onText={(text, truncated) => setTexts((all) => ({ ...all, [item.id]: { text, truncated } }))}
@@ -426,7 +429,7 @@ function Viewer(props: { opening: Opening }) {
   const download = (button: Element) => {
     const current = untrack(item)
     const link = document.createElement("a")
-    link.href = fileUrl(current.id)
+    link.href = sourceOf(current)
     link.download = current.name
     link.click()
     ackDownload(button, "yes", "Saved " + current.name + " to Downloads")
@@ -439,9 +442,9 @@ function Viewer(props: { opening: Opening }) {
       if (read) await writeTextToClipboard(read.text, target)
       else {
         try {
-          await writeBlobToClipboard(await (await fetch(fileUrl(current.id))).blob(), target)
+          await writeBlobToClipboard(await (await fetch(sourceOf(current))).blob(), target)
         } catch {
-          await writeTextToClipboard(new URL(fileUrl(current.id), location.href).href, target)
+          await writeTextToClipboard(new URL(sourceOf(current), location.href).href, target)
         }
       }
       ackCopy(button, "yes", "Copied " + current.name)
@@ -563,7 +566,7 @@ function Viewer(props: { opening: Opening }) {
             {(entry, i) => (
               <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>
                 <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="grid size-full place-items-center bg-muted/60"><PierreEntryIcon pathValue={entry().name} class="m-auto size-3.5" /></span>}>
-                  <img src={fileUrl(entry().id)} alt="" draggable={false} onError={() => fail(untrack(entry))} />
+                  <img src={sourceOf(entry())} alt="" draggable={false} onError={() => fail(untrack(entry))} />
                 </Show>
               </Pressable>
             )}

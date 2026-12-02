@@ -32,18 +32,17 @@ import { announce } from "../shell/announce"
 import { setShortcutsOpen } from "../shell/shortcuts"
 import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
 import type { MentionAttrs } from "./editor-kit"
-import { extension, formatSize, readingLabel, withFiles, type Attachment, type createAttachments, type Rejection } from "./attachments"
+import { extension, withFiles, type createAttachments, type Rejection } from "./attachments"
 import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
 import { resolveComposerMenuActiveItemId } from "@tock/client/chat/composerMenuHighlight"
 import { clipboardHtmlImageContent, imagesToAttachBesidePastedText, shouldHandleComposerAttachmentPaste } from "@tock/client/chat/composerAttachmentFiles"
 import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type ComposerPromptHistoryEntry, type ComposerPromptHistoryMessage, type ComposerPromptHistoryPosition } from "@tock/client/chat/composerPromptHistory"
-import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { openLightbox } from "./lightbox-state"
-import { MediaBroken } from "./files"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "../shell/hotkeys"
 import { writeTextToClipboard } from "~/components/ui/copy"
 import { QuotePreview } from "./reply"
+import { ComposerAttachmentFileList, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 
 type Kit = typeof import("./editor-kit")
@@ -73,7 +72,7 @@ export function refuse(rejected: readonly Rejection[]) {
   noteComposer(rejected.length > 1 ? `${first.title}, and ${rejected.length - 1} more. ${first.hint}` : `${first.title}. ${first.hint}`)
 }
 
-export const attach = (attachments: Attachments, files: Iterable<File>, from?: DOMRect) => refuse(attachments.add(files, from))
+export const attach = (attachments: Attachments, files: Iterable<File>) => refuse(attachments.add(files))
 
 /** What you sent in a chat, oldest first, as t3code's composerPromptHistory builds it (automations skipped, quotes and
  * legacy context stripped, a run of the same prompt collapsed onto its newest message). */
@@ -205,89 +204,6 @@ function ConnectionNotice() {
   )
 }
 
-function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; onRetry: () => void; onOpen: (el: HTMLElement) => void; onPointerDown: (event: PointerEvent, el: HTMLElement) => void; onHover: (el: HTMLElement | null) => void }) {
-  let el!: HTMLDivElement
-  const collapse = () => {
-    props.onHover(null)
-    el.style.pointerEvents = "none"
-    props.onRemove()
-  }
-  const retry = (event: MouseEvent) => {
-    event.stopPropagation()
-    props.onRetry()
-  }
-  let open!: HTMLButtonElement
-  const [broken, setBroken] = createSignal(false)
-  const label = () => (props.item.status === "uploading" ? `${props.item.name}, uploading ${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "failed" ? `${props.item.name}, upload failed` : `Open ${props.item.name}`)
-  return (
-    <div
-      ref={(node) => (el = node)}
-      class="group/attach relative flex h-16 flex-none items-center gap-2.5 rounded-[14px] bg-muted data-[kind=doc]:w-49 data-[kind=doc]:ps-2.5 data-[kind=doc]:pe-3 data-[kind=image]:w-16 data-[status=failed]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_70%,transparent)] [&[data-kind=image]_img]:size-full [&[data-kind=image]_img]:object-cover data-[kind=image]:data-[status=uploading]:[&_img]:opacity-45 cursor-grab touch-pan-x transition-[opacity,scale,box-shadow,translate] duration-200 ease-out data-dragging:z-5 data-dragging:cursor-grabbing data-dragging:scale-105 data-dragging:shadow-lg data-[kind=image]:data-[status=uploading]:after:absolute data-[kind=image]:data-[status=uploading]:after:inset-0 data-[kind=image]:data-[status=uploading]:after:bg-black/42 data-[kind=image]:data-[status=uploading]:after:content-['']"
-      data-kind={props.item.preview ? "image" : "doc"}
-      data-status={props.item.status}
-      data-key={props.item.key}
-      onPointerDown={(event) => props.onPointerDown(event, el)}
-      onPointerEnter={() => props.onHover(el)}
-      onPointerLeave={() => props.onHover(null)}
-    >
-      <Pressable ref={open} class="flex size-full min-w-0 flex-col items-start justify-center gap-0.5 overflow-hidden rounded-[inherit] text-left aria-disabled:cursor-progress" aria-label={label()} aria-disabled={props.item.fileId ? undefined : "true"} onClick={() => props.item.fileId && props.onOpen(open)}>
-        <Show
-          when={props.item.preview}
-          fallback={
-            <>
-              <span class="flex w-full min-w-0 items-center gap-2 text-sm text-foreground">
-                <PierreEntryIcon pathValue={props.item.name} />
-                <b class="min-w-0 flex-1 truncate font-normal">{props.item.name}</b>
-              </span>
-              <span class={"block w-full truncate text-xs text-secondary-label tabular-nums group-data-[status=failed]/attach:text-destructive-foreground" + (props.item.status === "reading" || props.item.status === "converting" ? " live-tool-shine" : "")}>
-                {props.item.status === "failed" ? (props.item.error ?? "Upload failed") : props.item.status === "uploading" ? `${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "converting" ? "Converting to JPEG" : props.item.status === "reading" ? readingLabel(props.item.name) : (props.item.meta ?? formatSize(props.item.size))}
-              </span>
-              <span class="absolute right-2 bottom-1.5 rounded bg-background/85 px-1 text-3xs text-foreground uppercase">{extension(props.item.name)}</span>
-            </>
-          }
-        >
-          {(src) => (
-            <Show when={!broken()} fallback={<MediaBroken />}>
-              <img src={src()} alt="" draggable={false} onError={() => setBroken(true)} />
-            </Show>
-          )}
-        </Show>
-      </Pressable>
-      <Show when={props.item.status === "failed"}>
-        <Pressable class="absolute right-2 bottom-1.5 z-1 h-5.5 rounded-full group-data-[kind=image]/attach:inset-0 group-data-[kind=image]/attach:m-auto group-data-[kind=image]/attach:w-max bg-foreground/16 px-2 text-xs font-semibold text-foreground" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
-          Retry
-        </Pressable>
-      </Show>
-      <Show when={props.item.status === "uploading"}>
-        <span class="pointer-events-none absolute inset-x-2 bottom-1.5 h-0.5 overflow-hidden rounded-full bg-foreground/8 after:absolute after:inset-0 after:origin-left after:scale-x-(--upload-share) after:rounded-[inherit] after:bg-foreground/70 after:transition-transform after:duration-150 after:content-['']" aria-hidden="true" style={{ "--upload-share": String(props.item.progress) }} />
-      </Show>
-      <Pressable class="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/78 text-foreground opacity-0 shadow-[0_2px_6px_rgb(0_0_0/40%)] group-data-[status=failed]/attach:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/attach:opacity-100" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
-        <Icon class="size-3" name="x" />
-      </Pressable>
-    </div>
-  )
-}
-
-/** The tray's hover card (TDS PxHover, files): a bigger look at the file after hover intent. */
-function Preview(props: { item: Attachment; left: number; bottom: number }) {
-  return (
-    <div class="pointer-events-none absolute z-40 flex w-70 origin-bottom-left flex-col gap-2.5 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg/5 transition-[opacity,scale,translate] duration-150 ease-out starting:translate-y-1 starting:scale-96 starting:opacity-0" data-material="solid" aria-hidden="true" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
-      <Show when={props.item.preview}>{(src) => <img class="block h-40 w-full rounded-lg object-cover" src={src()} alt="" draggable={false} />}</Show>
-      <div class="flex min-w-0 items-center gap-2.5">
-        <Show when={!props.item.preview}>
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60">
-            <PierreEntryIcon pathValue={props.item.name} />
-          </span>
-        </Show>
-        <span class="min-w-0 flex-1">
-          <b class="block truncate text-sm font-medium">{props.item.name}</b>
-          <span class="block text-xs text-muted-foreground tabular-nums">{props.item.status === "failed" ? props.item.error : (props.item.meta ?? formatSize(props.item.size))}</span>
-        </span>
-      </div>
-    </div>
-  )
-}
-
 interface Suggestion {
   readonly key: string
   readonly group?: string
@@ -370,7 +286,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   }
   const highlight = (id: string) => setHighlighted({ id, searchKey: trigger()?.query ?? "" })
   const [caret, setCaret] = createSignal({ left: 0, bottom: 0 })
-  const [preview, setPreview] = createSignal<{ key: string; left: number; bottom: number } | null>(null)
   const [glide, setGlide] = createSignal({ top: 0, height: 0 })
   let picker!: HTMLInputElement
   createHotkey(appHotkeys["composer.attach"], () => picker.click())
@@ -450,13 +365,27 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   }
   let list: HTMLDivElement | undefined
   let editorEl: HTMLDivElement | undefined
-  let tray: HTMLDivElement | undefined
   const blank = () => empty() && props.attachments.items().length === 0
   const pending = () => props.attachments.items().filter((item) => item.status === "converting" || item.status === "uploading" || item.status === "reading")
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
   /** t3code's composerSubmission: the prompt and everything citations expand to, against the server's limit. */
   const [tooLong, setTooLong] = createSignal<string | null>(null)
   const [height, setHeight] = createSignal<number>(C.height)
+  /** The strip wraps (t3code's media row does), so its height is measured rather than the old fixed tray constant. */
+  const [trayHeight, setTrayHeight] = createSignal(0)
+  const stripObserver = new ResizeObserver(([entry]) => setTrayHeight(Math.ceil(entry!.borderBoxSize[0]!.blockSize)))
+  let stripEl: HTMLDivElement | undefined
+  createEffect(
+    () => props.attachments.items().length,
+    (count) => {
+      if (count > 0 && stripEl) stripObserver.observe(stripEl)
+      else {
+        stripObserver.disconnect()
+        setTrayHeight(0)
+      }
+    },
+  )
+  onCleanup(() => stripObserver.disconnect())
   let editor: Editor | undefined
   let kit: Kit | undefined
   let shell: HTMLDivElement | undefined
@@ -481,11 +410,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   }
   const unbind: (() => void)[] = []
   let saveTimer: ReturnType<typeof setTimeout> | undefined
-  let hoverTimer: ReturnType<typeof setTimeout> | undefined
   let key = ""
   let teardown = () => {}
   const stop = () => props.working && blank()
-  const add = (files: Iterable<File>) => attach(props.attachments, files, wrap.querySelector("[data-composer-plus]")?.getBoundingClientRect())
+  const add = (files: Iterable<File>) => attach(props.attachments, files)
 
   const save = (forKey: string) => {
     clearTimeout(saveTimer)
@@ -552,7 +480,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       return
     }
     setHeld(false)
-    setPreview(null)
     props.onSend(withFiles(text(), props.attachments.files()))
     props.attachments.clear()
     load(undefined)
@@ -674,60 +601,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     if (!href) return false
     editor.chain().focus().insertContent([{ type: "mention", attrs: { kind: "link", value: href, label: "" } }, { type: "text", text: " " }]).run()
     return true
-  }
-
-  const hover = (key: string, el: HTMLElement | null) => {
-    clearTimeout(hoverTimer)
-    if (!el || drag) return setPreview(null)
-    hoverTimer = setTimeout(() => {
-      const box = el.getBoundingClientRect()
-      const host = wrap.getBoundingClientRect()
-      setPreview({ key, left: Math.max(0, Math.min(box.left - host.left, host.width - C.hoverCard)), bottom: host.bottom - box.top + C.menuOffset * 2 })
-    }, C.previewOpenMs)
-  }
-
-  let drag: { key: string; el: HTMLElement; x: number; from: number; to: number; moved: boolean; cards: HTMLElement[]; centers: number[] } | null = null
-  const grab = (event: PointerEvent, key: string, el: HTMLElement) => {
-    if (event.button !== 0 || !tray) return
-    const cards = [...tray.querySelectorAll<HTMLElement>("[data-key]")]
-    drag = { key, el, x: event.clientX, from: cards.indexOf(el), to: cards.indexOf(el), moved: false, cards, centers: cards.map((card) => card.getBoundingClientRect().left + card.offsetWidth / 2) }
-  }
-  const dragMove = (event: PointerEvent) => {
-    if (!drag) return
-    const dx = event.clientX - drag.x
-    if (!drag.moved && Math.abs(dx) < C.dragSlop) return
-    if (!drag.moved) {
-      drag.moved = true
-      drag.el.dataset.dragging = ""
-      clearTimeout(hoverTimer)
-      setPreview(null)
-    }
-    drag.el.style.translate = `${dx}px 0`
-    const center = drag.centers[drag.from]! + dx
-    const to = drag.centers.filter((other, index) => index !== drag!.from && other < center).length
-    drag.to = to
-    const shift = drag.el.offsetWidth + C.cardGap
-    drag.cards.forEach((card, index) => {
-      if (card === drag!.el) return
-      const moves = drag!.from < index && index <= to ? -shift : to <= index && index < drag!.from ? shift : 0
-      card.style.translate = moves ? `${moves}px 0` : ""
-    })
-  }
-  const drop = () => {
-    if (!drag) return
-    const done = drag
-    drag = null
-    if (!done.moved) return
-    addEventListener("click", (event) => (event.stopPropagation(), event.preventDefault()), { capture: true, once: true })
-    for (const card of done.cards) {
-      card.style.transition = "none"
-      card.style.translate = ""
-      delete card.dataset.dragging
-    }
-    props.attachments.move(done.key, done.to)
-    requestAnimationFrame(() => {
-      for (const card of done.cards) card.style.transition = ""
-    })
   }
 
   createEffect(
@@ -929,16 +802,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     }
     document.addEventListener("keydown", onKey)
     document.addEventListener("pointerdown", outside)
-    window.addEventListener("pointermove", dragMove)
-    window.addEventListener("pointerup", drop)
-    window.addEventListener("pointercancel", drop)
     teardown = () => {
       observer?.disconnect()
       document.removeEventListener("keydown", onKey)
       document.removeEventListener("pointerdown", outside)
-      window.removeEventListener("pointermove", dragMove)
-      window.removeEventListener("pointerup", drop)
-      window.removeEventListener("pointercancel", drop)
     }
   }
 
@@ -977,7 +844,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     save(key)
     teardown()
     for (const off of unbind) off()
-    clearTimeout(hoverTimer)
     editor?.destroy()
     editor = undefined
     editorEl = undefined
@@ -999,12 +865,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const waiting = pending()
     return waiting.length > 1 ? `Sending when ${waiting.length} files finish` : `Sending when ${waiting[0]?.name ?? "the file"} finishes`
   }
-  const previewed = () => {
-    const current = preview()
-    const item = current && props.attachments.items().find((entry) => entry.key === current.key)
-    return item && current ? { item, left: current.left, bottom: current.bottom } : null
-  }
-
   return (
     <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
       <div ref={veil} class="dialog-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
@@ -1031,7 +891,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </For>
         </SuggestList>
       </Show>
-      <Show when={previewed()}>{(current) => <Preview item={current().item} left={current().left} bottom={current().bottom} />}</Show>
       <Show when={held() && pending().length > 0}>
         <div data-held="" class="mx-auto mb-2 flex w-fit max-w-full items-center gap-2 rounded-full py-1.5 ps-3 pe-1.5 text-xs text-muted-foreground dropdown-glass shadow-lg/5 [&_b]:truncate [&_b]:font-medium [&_b]:text-foreground" role="status" aria-live="polite">
           <span class="inline-block size-3 shrink-0 rounded-full border-[1.5px] border-current border-e-transparent text-info motion-safe:animate-spin" aria-hidden="true" />
@@ -1132,25 +991,26 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </MenuContent>
         </Menu>
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
+        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
           <Show when={props.attachments.items().length > 0}>
-            <div ref={(el) => ((tray = el), 0)} class="flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 [scrollbar-width:none] ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
-              <For each={props.attachments.items()} keyed={(item) => item.key}>
-                {(item) => (
-                  <Card
-                    item={item()}
-                    from={props.attachments.origin(item().key)}
-                    onRemove={() => props.attachments.remove(item().key)}
-                    onRetry={() => props.attachments.retry(item().key)}
-                    onOpen={(el) => {
-                      const ready = props.attachments.items().filter((entry) => entry.fileId)
-                      openLightbox(ready.map((entry) => ({ id: entry.fileId!, name: entry.name })), ready.findIndex((entry) => entry.key === item().key), el)
-                    }}
-                    onPointerDown={(event, el) => grab(event, item().key, el)}
-                    onHover={(el) => hover(item().key, el)}
-                  />
-                )}
-              </For>
+            <div ref={(el) => (stripEl = el)} class="flex-none px-3.25 pt-3" data-composer-attachments="">
+              <ComposerAttachmentMediaRow
+                images={mediaAttachments(props.attachments.items())}
+                onExpandImage={(preview, from) =>
+                  openLightbox(preview.images.map((image, at) => ({ id: `draft-${at}`, name: image.name, src: image.src ?? undefined })), preview.index, from)
+                }
+                onRemoveImage={(key) => props.attachments.remove(key)}
+                onRetry={(key) => props.attachments.retry(key)}
+              />
+              <ComposerAttachmentFileList
+                files={fileAttachments(props.attachments.items())}
+                onPreviewFile={(key, from) => {
+                  const item = props.attachments.items().find((entry) => entry.key === key)
+                  if (item?.fileId) openLightbox([{ id: item.fileId, name: item.name }], 0, from)
+                }}
+                onRemoveFile={(key) => props.attachments.remove(key)}
+                onRetry={(key) => props.attachments.retry(key)}
+              />
             </div>
           </Show>
           <div class="flex min-w-0 flex-1 items-end ps-3.25 pe-13 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">

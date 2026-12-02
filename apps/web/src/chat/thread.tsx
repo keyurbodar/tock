@@ -104,7 +104,7 @@ export function Thread() {
         e.preventDefault()
         depth = 0
         setDragging(false)
-        attach(attachments, [...(e.dataTransfer?.files ?? [])], new DOMRect(e.clientX, e.clientY, 1, 1))
+        attach(attachments, [...(e.dataTransfer?.files ?? [])])
       }}
     >
       <Header title={params.id === MAIN_THREAD_ID ? "toast" : titleOf(session())} glyph={params.id !== MAIN_THREAD_ID && (session() || (state()?.entries.length ?? 0) > 0) ? glyphOf(session() ?? { id: params.id }) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />

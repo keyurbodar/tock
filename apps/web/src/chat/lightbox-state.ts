@@ -3,6 +3,8 @@ import { createSignal, untrack } from "solid-js"
 export interface LightboxItem {
   readonly id: string
   readonly name: string
+  /** A draft's object URL (t3code's ExpandedImageItem.src) for a file the composer holds but has not uploaded yet. */
+  readonly src?: string
 }
 
 export interface Opening {

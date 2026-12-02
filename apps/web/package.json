@@ -35,7 +35,6 @@
     "@ui-sdk/solid": "0.1.0-beta.20",
     "@ui-sdk/web": "0.1.0-beta.20",
     "class-variance-authority": "0.7",
-    "heic-to": "1.6.7",
     "pdfjs-dist": "6.5.438",
     "property-information": "7.2.0",
     "solid-js": "2.0.4",
