@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

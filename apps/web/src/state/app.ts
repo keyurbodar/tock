@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { behavior } from "~/lib/behavior"
@@ -625,7 +626,7 @@ async function deliver(item: Outgoing) {
     void idb.del("outbox", item.id)
     thread(item.sessionId, (state) => void (state.pending = settleQueue(state.pending, receipt.queued ?? [], { id: item.id, fresh: receipt.accepted })))
   } catch (cause) {
-    if (cause instanceof RequestError && cause.code === "disconnected") return
+    if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
     void idb.del("outbox", item.id)
     // t3code: only an acknowledged send replaces its optimistic row, so a failed one leaves, its text goes back to the
     // composer, and the thread's error banner says why.

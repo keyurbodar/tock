@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import type { ServerEvent } from "@tock/protocol"
 
 export type ConnectionState = "connecting" | "open" | "closed" | "unauthorized"
@@ -38,14 +39,7 @@ export function visibleTimeout(ms: number, expired: () => void): () => void {
   return () => clearTimeout(timer)
 }
 
-export class RequestError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message)
-  }
-}
+export class RequestError extends Schema.TaggedError<RequestError>()("RequestError", { code: Schema.String, message: Schema.String }) {}
 
 export class Socket {
   private ws: WebSocket | null = null
@@ -113,7 +107,7 @@ export class Socket {
     const entry = this.pending.get(id)
     if (!entry) return
     this.pending.delete(id)
-    entry.reject(new RequestError("timeout", "The server didn’t answer. Try again."))
+    entry.reject(new RequestError({ code: "timeout", message: "The server didn’t answer. Try again." }))
   }
 
   /** Pings over the socket (the Durable Object answers "pong" without waking); no pong in time means the socket is half-open, so it is dropped and reconnects. */
@@ -177,7 +171,7 @@ export class Socket {
     if (ws.readyState <= WebSocket.OPEN) ws.close()
     for (const [, entry] of this.pending) {
       entry.cancel()
-      entry.reject(new RequestError("disconnected", "Connection lost"))
+      entry.reject(new RequestError({ code: "disconnected", message: "Connection lost" }))
     }
     this.pending.clear()
     this.queue = []
@@ -219,7 +213,7 @@ export class Socket {
     if (!entry) return
     this.pending.delete(frame.id)
     entry.cancel()
-    if (frame.type === "error") entry.reject(new RequestError(frame.code ?? "error", frame.message ?? "Request failed"))
+    if (frame.type === "error") entry.reject(new RequestError({ code: frame.code ?? "error", message: frame.message ?? "Request failed" }))
     else entry.resolve(frame.data)
   }
 }
