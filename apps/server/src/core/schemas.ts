@@ -42,10 +42,6 @@ export const settingsPatchSchema = obj({
   morningBriefTime: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
 });
 
-export const httpModelsRefreshSchema = obj({
-  providers: opt(arr(str({ minLength: 1 }))),
-});
-
 export const httpProviderCredentialSchema = obj({
   apiKey: str({ minLength: 1 }),
 });
@@ -63,10 +59,6 @@ export const httpSkillUpsertSchema = obj({
   description: opt(str()),
   bodyMd: str({ minLength: 1 }),
   files: opt(map(str())),
-});
-
-export const httpSkillImportSchema = obj({
-  source: str({ minLength: 1 }),
 });
 
 export const httpMcpOAuthSchema = obj({
@@ -299,11 +291,9 @@ const clientFrameSchema = union([
 
 export const validators = {
   settingsPatch: compile(settingsPatchSchema),
-  httpModelsRefresh: compile(httpModelsRefreshSchema),
   httpProviderCredential: compile(httpProviderCredentialSchema),
   httpSecretSet: compile(httpSecretSetSchema),
   httpSkillUpsert: compile(httpSkillUpsertSchema),
-  httpSkillImport: compile(httpSkillImportSchema),
   httpMcpOAuth: compile(httpMcpOAuthSchema),
   httpCodemode: compile(httpCodemodeSchema),
   httpSessionConfigure: compile(httpSessionConfigureSchema),

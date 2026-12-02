@@ -1,8 +1,9 @@
-import { createSignal, onCleanup, Show } from "solid-js"
+import { Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { serializeTableElementToCsv, serializeTableElementToHtml, serializeTableElementToMarkdown } from "@tock/client/timeline/markdown-clipboard"
 import { buttonClass } from "~/components/ui/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
+import { createCopy } from "~/components/ui/copy"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui/menu"
 import { ScrollArea } from "~/components/ui/scroll-area"
@@ -25,31 +26,17 @@ const TABLE_COPY_SERIALIZERS: Record<TableTextFormat, (table: Element) => string
 /** t3code:apps/web/src/components/chat/MarkdownTable.tsx: the table in a scroll-fade area and its copy menu (Markdown, CSV, HTML, PNG). */
 export function MarkdownTable(props: { attributes: Record<string, string>; children: JSX.Element }) {
   let container!: HTMLDivElement
-  const [copied, setCopied] = createSignal(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => clearTimeout(timer))
-  const done = () => {
-    setCopied(true)
-    clearTimeout(timer)
-    timer = setTimeout(() => setCopied(false), 1200)
-  }
-  const canCopyPng = typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function"
+  const { copied, copy: write, copyPng } = createCopy({ timeout: 1200, target: { target: "the table", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the table." } })
   const copy = (format: TableTextFormat | "png") => {
     const table = container.querySelector("table")
     if (!table) return
     if (format === "png") {
       // The clipboard write starts inside the click; the PNG renderer loads on first use.
-      const png = import("@tock/client/timeline/tablePng").then((module) => module.renderTablePng(table))
-      return void navigator.clipboard.write([new ClipboardItem({ "image/png": png })]).then(done, () => undefined)
+      copyPng(() => import("@tock/client/timeline/tablePng").then((module) => module.renderTablePng(table)))
+      return
     }
     const text = TABLE_COPY_SERIALIZERS[format](table)
-    // Plain-text targets get the markup; rich targets (mail, docs, wikis) paste a real table.
-    if (format === "html" && canCopyPng) {
-      return void navigator.clipboard
-        .write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }), "text/html": new Blob([`<meta charset="utf-8">${text}`], { type: "text/html" }) })])
-        .then(done, () => undefined)
-    }
-    void navigator.clipboard.writeText(text).then(done, () => undefined)
+    write(text, format === "html" ? { "text/html": `<meta charset="utf-8">${text}` } : undefined)
   }
   return (
     <div ref={container} class="chat-markdown-table-container">
@@ -71,7 +58,7 @@ export function MarkdownTable(props: { attributes: Record<string, string>; child
             <MenuItem value="markdown">Copy as Markdown</MenuItem>
             <MenuItem value="csv">Copy as CSV</MenuItem>
             <MenuItem value="html">Copy as HTML</MenuItem>
-            <Show when={canCopyPng}>
+            <Show when={typeof ClipboardItem !== "undefined"}>
               <MenuItem value="png">Copy as PNG</MenuItem>
             </Show>
           </MenuContent>

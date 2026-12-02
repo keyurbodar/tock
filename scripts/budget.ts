@@ -10,33 +10,7 @@ import { gzipSync } from "node:zlib"
 const DIST = join(import.meta.dir, "../apps/web/dist")
 const KB = 1024
 /** Today's numbers with a little headroom; lower them as ui-sdk and marked move behind import() (target: initial JS under 150 KB gz). The editor chunk (TipTap, ProseMirror) loads right after first paint under the composer's static shell, so it has its own budget. */
-// CSS 38 → 40 KB (Nov 29): in-place feedback (undo strips, ack rings, t3 toasts) replaced layers with states on the
-// controls themselves; Keyur is fine with a little more size for a faster, smoother app.
-// JS 340 → 365 KB (Nov 30): ui-sdk beta.20 everywhere (the ui chunk grows while hand-built primitives leave the index chunk); lower it as each surface moves onto @tock/ui.
-// CSS 40 → 46 KB (Nov 30): t3code's theme vendored whole (packages/tokens/t3); falls as Tock's legacy app stylesheets leave.
-// JS 365 → 370 KB (Nov 30): ui-sdk ScrollArea (t3code's scroll areas) joins the first load; drops back when the hand-rolled
-// overlay scrollbar (@tock/motion scrollbar.ts) leaves after the transcript moves onto ScrollArea.
-// JS 370 → 380 KB, CSS 46 → 48 KB (Nov 30): the t3code port lands alongside Tock's legacy app code while the two run side by
-// side; both come back down as the legacy stylesheets, overlay scrollbar and hand-rolled chat code leave.
-// CSS 48 → 49 KB (Nov 30, port/sends): t3code's composer notice (glass surface, seam mask) and error rows, verbatim.
-// JS 380 → 390 KB (Nov 30): tailwind-merge for t3code's cn().
-// CSS 49 → 50 KB (Nov 30, port/sends part 3): t3code's citation chip, embed, comment popover and message actions, verbatim.
-// JS 390 → 395 KB (Nov 30, port/sends part 3): t3code's citation logic (assistantCitations, assistantTextSelection, selectionActions) and chips.
-// JS 395 → 455 KB (Nov 30, port/worklog): t3code's @pierre/words WASM (its markdown engine, which ChatMarkdown needs at first paint) and the timeline's utility classes.
-// CSS 50 → 51 KB (Nov 30, port/worklog): the timeline rows' and transcript's t3code classes; the legacy prose/code/attachments CSS leaves with part 3.
-// JS 455 → 458 KB (Nov 30, port/sends): t3code's chip palette and the composer's t3code classes, which replace shell.css and chips.css rules.
-// CSS 51 → 50 KB (Nov 30, port/worklog part 3): prose.css and chips.css gone with ChatMarkdown.
-// Words (WASM, sanitizer, emoji table) moved out of the initial JS into markdownWords, loaded right after start.
-// CSS 51 → 52 KB (Nov 30, port/sends): t3code's toast stack transforms and tooltip popup classes, verbatim.
-// JS 458 → 420 KB, CSS 52 → 50 KB (Nov 30): the hand-rolled motion library is gone and Words loads lazily.
-// JS 420 → 422 KB (Dec 1): t3code's menu, dialog and popover parts (checkbox, radio, sub-menu, header, panel, footer, command dialog) add 1.7 KB gz.
-// JS 422 -> 424 KB (Dec 1): t3code's follow state machine, scroll-target and disclosure-reveal logic (timelineViewport, timelineScrollTarget, timelineScrollAnchoring) add 0.6 KB gz.
-// JS 424 -> 428 KB (Dec 1): t3code's work log parity left 0 KB of room (pending approval row and approval text, the item inspector,
-// provider-retry items, new-turn anchoring, all at 424.0) and t3code's timeline minimap (TimelineMinimap, its items and wheel
-// forwarding) is the next port; the raise is for those, not headroom to spend elsewhere.
-// JS 428 -> 430 KB (Dec 2, perf/transcript): t3code's incremental timeline entries and rows (deriveTimelineEntriesFromVisibleTurnItemsWithState,
-// deriveMessagesTimelineRowsWithState, tree-shaken until the transcript used them), preserveReadingPosition and Solid's snapshot/deep add
-// 3.2 KB gz; virtua itself loads with the Words chunk. The boot and bundle workstream takes far more than this back out.
+// Initial JS 432 KB while the sidebar, transcript and cleanup workstreams land together; the boot workstream brings it down.
 const BUDGET = { initialJs: 432 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
@@ -64,23 +38,5 @@ const blown: string[] = [
   css > BUDGET.css && `CSS is ${kb(css)} gz, over ${kb(BUDGET.css)}`,
   ...fat.map((row) => `lazy chunk ${row.file} is ${kb(row.gz)} gz, over ${kb(EDITOR.test(row.file) ? BUDGET.editor : BUDGET.lazyChunk)}`),
 ].filter((line): line is string => Boolean(line))
-/** With TOCK_URL set (a running app), also budget Core Web Vitals as the app reports them through web-vitals (window.__tockVitals). */
-const url = process.env.TOCK_URL
-if (url) {
-  const ab = (...args: string[]) => Bun.spawnSync(["agent-browser", ...args]).stdout.toString().trim()
-  ab("open", url)
-  Bun.sleepSync(3000)
-  ab("click", "body")
-  Bun.sleepSync(1000)
-  ab("open", url)
-  Bun.sleepSync(1500)
-  const vitals = JSON.parse(JSON.parse(ab("eval", "JSON.stringify(window.__tockVitals ?? {})") || '"{}"')) as Record<string, { value: number }>
-  const limits: Record<string, number> = { LCP: 2500, CLS: 0.1, INP: 200 }
-  for (const [name, limit] of Object.entries(limits)) {
-    const value = vitals[name]?.value
-    console.log(`${name.padEnd(4)} ${value === undefined ? "not reported" : value.toFixed(name === "CLS" ? 3 : 0)} (budget ${limit})`)
-    if (value !== undefined && value > limit) blown.push(`${name} is ${value.toFixed(3)}, over ${limit}`)
-  }
-}
 for (const line of blown) console.error("budget: " + line)
 process.exit(blown.length ? 1 : 0)

@@ -1,20 +1,14 @@
 {
  "roots": [
   "packages/client-runtime/src/work-log/commandLabel.ts",
-  "packages/client-runtime/src/work-log/embeddedScripts.ts",
   "packages/client-runtime/src/work-log/itemDetail.ts",
   "packages/client-runtime/src/work-log/presentation.ts",
-  "packages/client-runtime/src/work-log/scrollAnchor.ts",
   "packages/client-runtime/src/work-log/t3ToolSentences.ts",
   "packages/client-runtime/src/work-log/toolPresentation.ts",
-  "packages/client-runtime/src/work-log/userInput.ts",
   "packages/client-runtime/src/work-log/commandLabel.test.ts",
-  "packages/client-runtime/src/work-log/embeddedScripts.test.ts",
   "packages/client-runtime/src/work-log/itemDetail.test.ts",
   "packages/client-runtime/src/work-log/presentation.test.ts",
-  "packages/client-runtime/src/work-log/scrollAnchor.test.ts",
   "packages/client-runtime/src/work-log/toolPresentation.test.ts",
-  "packages/client-runtime/src/work-log/userInput.test.ts",
   "apps/web/src/session-logic.ts",
   "apps/web/src/session-logic.test.ts",
   "apps/web/src/components/chat/MessagesTimeline.logic.ts",
@@ -24,7 +18,6 @@
   "apps/web/src/test-fixtures.ts",
   "apps/web/src/markdown/wordsWasm.d.ts",
   "apps/web/src/components/chat/TimelineWorkEntryRow.logic.ts",
-  "apps/web/src/components/chat/TimelineWorkGroupRows.logic.ts",
   "apps/web/src/timestampFormat.ts",
   "apps/web/src/components/chat/markdownStreamBlocks.ts",
   "apps/web/src/components/chat/markdownStreamBlocks.test.ts",
@@ -48,6 +41,10 @@
   "react": "stubs/react.ts"
  },
  "keep": [
-  "shared/assistantCitations.ts"
+  "shared/assistantCitations.ts",
+  "state/threadRequests.ts",
+  "work-log/commandLabel.ts",
+  "work-log/commandLabel.test.ts",
+  "shared/composerContextReferences.ts"
  ]
 }

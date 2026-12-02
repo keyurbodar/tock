@@ -19,36 +19,14 @@ const observer = new ResizeObserver((entries) => {
 
 let ids = 0
 /**
- * The live reply's blocks remount under their committed key when the stream ends, a word or so ahead of what the live
- * copy last showed: a long live block whose text starts the new block's text hands its open state across.
- */
-type Live = { text: () => string; long: () => boolean }
-const streaming = new Set<Live>()
-const streamed = new Set<string>()
-const continues = (body: string, shown: string) => shown !== "" && body.startsWith(shown)
-
-/**
  * Duet's Show more: a bubble taller than size.bubble-clamp stops there, its last lines fade, and a quiet text button
  * under the fade opens it in place. Opening keeps the bubble's top where it was, closing keeps the button under the
- * pointer (its label's bottom edge), so the transcript never jumps. Nothing folds while it streams, and a reply that streamed in front of you
- * stays open when it ends rather than snapping shut under your eyes.
+ * pointer (its label's bottom edge), so the transcript never jumps.
  */
-export function createFold(key: () => string | undefined, live: () => boolean = () => false, text: () => string = () => "") {
+export function createFold(key: () => string | undefined) {
   const saved = untrack(() => folds.get(key() ?? ""))
-  const body = untrack(text)
-  const ended = saved ? undefined : [...streamed].find((shown) => continues(body, shown))
-  if (ended !== undefined) streamed.delete(ended)
-  const handed = ended !== undefined || (!saved && [...streaming].some((other) => untrack(other.long) && continues(body, untrack(other.text))))
   const [long, setLong] = createSignal(saved?.long ?? false)
-  const [open, setOpen] = createSignal(saved?.open ?? (untrack(live) || handed))
-  if (untrack(live)) {
-    const self: Live = { text, long }
-    streaming.add(self)
-    onCleanup(() => {
-      streaming.delete(self)
-      if (untrack(long)) streamed.add(untrack(text))
-    })
-  }
+  const [open, setOpen] = createSignal(saved?.open ?? false)
   const id = `fold-${++ids}`
   let el: HTMLElement | undefined
   onCleanup(() => el && observer.unobserve(el))
@@ -62,11 +40,8 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
     if (next === undefined) delete el.dataset.fold
     else el.dataset.fold = next
   }
-  const state = () => (long() && !live() ? !open() : undefined)
+  const state = () => (long() ? !open() : undefined)
   createEffect(state, paint)
-  createEffect(live, (on) => {
-    if (on) setOpen(true)
-  })
   const show = () => {
     if (untrack(open)) return
     setOpen(true)
@@ -104,10 +79,8 @@ export function createFold(key: () => string | undefined, live: () => boolean = 
     paint(untrack(state))
     observer.observe(node)
   }
-  /** A reply that streamed in front of you ends open without growing a Show less row under it (the end of a stream changes nothing on screen); it folds like any other once it mounts again. */
-  const streamedOpen = untrack(live)
   const more = (): JSX.Element => (
-    <Show when={state() !== undefined && !(streamedOpen && open())}>
+    <Show when={state() !== undefined}>
       <Pressable data-fold-toggle="" class="-mb-1.25 box-content block h-5.5 cursor-pointer pb-1.25 text-start text-xs leading-5.5 text-muted-foreground select-none pointer-fine:hover:text-foreground" aria-controls={id} aria-expanded={open() ? "true" : "false"} onClick={(event: MouseEvent) => toggle(event)}>
         {open() ? "Show less" : "Show more"}
       </Pressable>

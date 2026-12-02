@@ -249,7 +249,8 @@ export const followupsOf = (args: Record<string, unknown>): readonly Followup[] 
     })
     .slice(0, FOLLOWUPS_MAX)
 export * from "./mentions"
-export * from "./work-log"
+export * from "./work-log/codeRun"
+export * from "./work-log/sentences"
 
 /** The main toast chat (Duet's "Claude" row): one fixed thread the agent row opens; it never shows in the channel list. */
 export const MAIN_THREAD_ID = "00000000-0000-4000-8000-000000000001"

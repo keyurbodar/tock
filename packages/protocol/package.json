@@ -10,8 +10,5 @@
   },
   "scripts": {
     "typecheck": "tsgo --noEmit"
-  },
-  "dependencies": {
-    "zod": "4.6.7"
   }
 }

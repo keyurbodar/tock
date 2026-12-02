@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web"
 /**
  * The suggestion list a text editor drives (the composer's @, # and / menus). Focus stays in the editor, so this is the
  * ARIA listbox-with-active-descendant pattern ui-sdk has no part for (its Combobox and Autocomplete own their input).
- * It lives here, in @tock/ui, so apps never write the roles themselves.
+ * It lives here, in ~/components/ui, so apps never write the roles themselves.
  */
 export function SuggestList(props: { label: string; kind?: string; ref?: (el: HTMLDivElement) => void; children: JSX.Element; class?: string; style?: JSX.CSSProperties }) {
   return (

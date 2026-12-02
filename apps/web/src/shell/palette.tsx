@@ -40,7 +40,7 @@ const SEARCH_LIMIT = 20
 const matches = (session: Session, needle: string) => titleOf(session).toLowerCase().includes(needle) || plainText(session.preview).toLowerCase().includes(needle)
 
 /**
- * ⌘K: one sheet on @tock/ui Dialog and Command (Capy's palette metrics, Tock's layout). It stays mounted, so opening is a
+ * ⌘K: one sheet on ~/components/ui Dialog and Command (Capy's palette metrics, Tock's layout). It stays mounted, so opening is a
  * visibility flip and a focus. As t3code's palette: an empty search lists the twelve most recent chats (the open one
  * left out); a typed search lists the loaded chats that match at once and the server's matches as they arrive, so a
  * settled chat the sidebar has not loaded is found too.

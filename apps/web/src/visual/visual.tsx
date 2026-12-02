@@ -2,6 +2,7 @@ import { limits } from "~/lib/limits"
 // oxlint-disable tock/no-values -- the host hands the sandboxed visual frame its theme, timings and sizes as plain values
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
+import { writeBlobToClipboard } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 
 /** Visuals are Tock's own (t3code has none): their frame's timings, bleed and height bounds. */
@@ -119,7 +120,7 @@ type Export = { action?: string; name?: string; mime?: string; data?: string }
 async function exportFile(item: Export) {
   if (typeof item.data !== "string" || !item.data) return
   const blob = item.data.startsWith("data:") ? await (await fetch(item.data)).blob() : new Blob([item.data], { type: item.mime ?? "text/plain" })
-  if (item.action === "copy") return void navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]).catch(() => {})
+  if (item.action === "copy") return void writeBlobToClipboard(blob, { target: item.name ?? "the visual", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy " + (item.name ?? "the visual") }).catch(() => {})
   const url = URL.createObjectURL(blob)
   const link = Object.assign(document.createElement("a"), { href: url, download: item.name ?? "visual" })
   link.click()

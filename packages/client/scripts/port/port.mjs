@@ -220,7 +220,7 @@ for (const abs of wanted.keys()) {
   const finalDest = !p.all && dest.endsWith(".tsx") && !/<[A-Za-z]/.test(result.replace(/<[A-Za-z]+(\[\])?>/g, "")) ? dest.slice(0, -1) : dest;
   fs.mkdirSync(path.dirname(finalDest), { recursive: true });
   fs.writeFileSync(finalDest, result.trimEnd() + "\n");
-  report.push((p.all ? "FULL " : "PICK ") + path.relative(T3, abs) + " -> " + path.relative(OUT, dest) + (p.all ? "" : "  [" + [...wanted.get(abs)].join(",") + "]"));
+  report.push((p.all ? "FULL " : "PICK ") + path.relative(T3, abs) + " -> " + path.relative(OUT, finalDest) + (p.all ? "" : "  [" + [...wanted.get(abs)].join(",") + "]"));
 }
 fs.writeFileSync("contract-names.json", JSON.stringify([...contractNames].sort()));
 console.log(report.sort().join("\n"));

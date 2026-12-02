@@ -12,7 +12,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@pierre/diffs": "1.7.0-beta.4",
     "@pierre/trees": "1.0.0",
     "@pierre/words": "file:deps/pierre-words-0.2.2-t3.4-7c04b7f1.tgz",
     "@tock/protocol": "workspace:*",
@@ -20,7 +19,6 @@
     "entities": "8.1.0",
     "hast-util-sanitize": "5.0.2",
     "property-information": "7.2.0",
-    "unbash": "5.0.0",
     "zustand": "5.0.11"
   },
   "devDependencies": {

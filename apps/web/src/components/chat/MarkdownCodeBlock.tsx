@@ -1,8 +1,9 @@
 import { PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
 import { TooltipLabel } from "~/components/ui/tooltip"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { IconButton } from "~/components/ui/button"
+import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 import { highlightCode } from "~/chat/code"
 
@@ -100,17 +101,10 @@ export function MarkdownCodeBlock(props: { code: string; language: string; fence
   const hasStreamed = createMemo(() => (streamed = streamed || props.isStreaming))
   const incremental = createIncrementalHighlightedLines()
   const lines = () => (props.isStreaming ? incremental(props.code, props.language) : highlightCode(props.code, props.language).split("\n"))
-  const [copied, setCopied] = createSignal(false)
+  const { copied, copy } = createCopy({ timeout: 1200, target: { target: "the code", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the code." } })
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null)
   const wrapped = () => wrapOverride() ?? true
-  let timer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => clearTimeout(timer))
-  const handleCopy = () =>
-    void navigator.clipboard.writeText(props.code.endsWith("\n") ? props.code.slice(0, -1) : props.code).then(() => {
-      setCopied(true)
-      clearTimeout(timer)
-      timer = setTimeout(() => setCopied(false), 1200)
-    })
+  const handleCopy = () => copy(props.code.endsWith("\n") ? props.code.slice(0, -1) : props.code)
   return (
     <MarkdownCodeBlockFrame
       language={props.language}

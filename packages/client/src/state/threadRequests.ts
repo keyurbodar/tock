@@ -1,5 +1,8 @@
 // Ported from t3code:packages/client-runtime/src/state/threadRequests.ts (declarations Tock reaches, approvalTextParts; bodies verbatim).
-import type { OrchestrationV2RuntimeRequest, OrchestrationV2UserInputQuestion, ProviderApprovalFullAccessOverride, ProviderApprovalOption, ProviderApprovalPushHooks, ProviderRequestKind, RuntimeRequestId } from "../contracts";
+import type { OrchestrationV2RuntimeRequest, OrchestrationV2UserInputQuestion, ProviderApprovalOption, ProviderApprovalPushHooks, ProviderRequestKind, RuntimeRequestId } from "../contracts";
+
+/** Tock's own: how a chat that cannot ask again resolves a full-access approval (the contract file is regenerated, so it lives here). */
+export type ProviderApprovalFullAccessOverride = "ask_rule" | "provider_check";
 
 export interface ThreadPendingApproval {
   readonly requestId: RuntimeRequestId;
