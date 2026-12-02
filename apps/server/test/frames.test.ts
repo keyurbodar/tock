@@ -51,4 +51,13 @@ describe("a frame the server cannot read", () => {
     expect(await tock.call("settings.get")).toMatchObject({ maxSubagents: expect.any(Number) });
     tock.close();
   }, 20_000);
+
+  it("serves multiple concurrent sockets without head-of-line deadlock", async () => {
+    const first = await connect("concurrent-ws@test");
+    const second = await connect("concurrent-ws@test");
+    expect(await second.call("owner.get")).toMatchObject({ email: "concurrent-ws@test" });
+    expect(await first.call("owner.get")).toMatchObject({ email: "concurrent-ws@test" });
+    first.close();
+    second.close();
+  }, 10_000);
 });

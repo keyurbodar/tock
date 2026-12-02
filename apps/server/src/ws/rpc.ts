@@ -154,7 +154,9 @@ export const start = (command: TockCommands): RpcHost => {
   const server = SocketServer.SocketServer.of({
     address: address as never,
     run: (handler: (socket: Socket.Socket) => Effect.Effect<unknown, never, Scope.Scope>) =>
-      Stream.runForEach(Stream.fromQueue(sockets), (socket) => Effect.scoped(handler(socket))).pipe(Effect.orDie, Effect.andThen(Effect.never)),
+      Stream.runForEach(Stream.fromQueue(sockets), (socket) =>
+        Effect.forkDetach(Effect.scoped(handler(socket))),
+      ).pipe(Effect.orDie, Effect.andThen(Effect.never)),
   } as unknown as Parameters<typeof SocketServer.SocketServer.of>[0])
 
   const layer = Layer.effect(RpcServer.Protocol)(
