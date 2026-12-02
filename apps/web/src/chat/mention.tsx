@@ -99,8 +99,10 @@ export function viewOf(kind: MentionKind | "code" | "link", value: string): View
       return { look: kind, kind, value, label: value, lead: { type: "slash" }, gone: skillsLoaded() && !skillList().some((skill) => skill.name === value) }
     case "file": {
       const { id, name } = fileParts(value)
-      const gone = fileMeta(id, name)?.state === "missing"
-      if (isImage(name)) return { look: "image", kind, value, label: name, lead: { type: "thumb", src: fileUrl(id) }, gone }
+      const pending = id.startsWith("pending:")
+      const gone = !pending && fileMeta(id, name)?.state === "missing"
+      const preview = uploadedFilePreviews.get(id)
+      if (isImage(name)) return { look: "image", kind, value, label: name, lead: { type: "thumb", src: preview ?? fileUrl(id) }, gone }
       return { look: kind, kind, value, label: name, lead: { type: "pierre", path: name }, gone }
     }
     case "folder":
@@ -205,9 +207,11 @@ export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind =>
 }
 
 const uploadedFileSizes = new Map<string, number>()
+const uploadedFilePreviews = new Map<string, string>()
 
-export const rememberFileSize = (id: string, size: number) => {
+export const rememberFileSize = (id: string, size: number, preview?: string | null) => {
   if (id && size > 0) uploadedFileSizes.set(id, size)
+  if (id && preview) uploadedFilePreviews.set(id, preview)
 }
 
 const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined => {
