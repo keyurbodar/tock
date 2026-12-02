@@ -13,6 +13,8 @@ import * as DateTime from "effect/DateTime";
 
 import {
   MessageId,
+  NodeId,
+  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ScheduledTaskId,
@@ -20,6 +22,7 @@ import {
   TurnItemId,
   type ChatImageAttachment,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2RunAttempt,
   type OrchestrationV2TurnItem,
   type OrchestrationV2TurnItemStatus,
   type ProviderApprovalOption,
@@ -41,6 +44,7 @@ export interface TockTimelineSource {
 /** t3code's own inputs: the projected turn items session-logic turns into timeline entries, and the run state. */
 export interface TockTimelineInput {
   readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly attachmentUrlById: ReadonlyMap<string, string>;
   readonly latestRun: TimelineLatestRun | null;
   readonly runningRunId: RunId | null;
@@ -161,6 +165,10 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   let runStartedAt: number | null = null;
   let lastAt = 0;
   let lastStop: AssistantMessage["stopReason"];
+  let attemptOrdinal = 1;
+  let attemptStartIndex = 0;
+  let steeredFromRunId: RunId | null = null;
+  const attempts: OrchestrationV2RunAttempt[] = [];
   const pendingApprovals: ThreadPendingApproval[] = [];
   /**
    * t3code keeps one error item per provider turn and updates it while the provider retries (ClaudeAdapterV2 api_retry):
@@ -208,8 +216,17 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
 
   const user = (entry: EntryRecord, message: Extract<Message, { role: "user" }>, key: string) => {
     flushErrors("settled");
-    runId = RunId.make(`run:${key}`);
-    runStartedAt = message.timestamp ?? lastAt;
+    const isSteer = steeredFromRunId !== null;
+    if (isSteer) {
+      runId = steeredFromRunId;
+      steeredFromRunId = null;
+      attemptOrdinal += 1;
+    } else {
+      runId = RunId.make(`run:${key}`);
+      runStartedAt = message.timestamp ?? lastAt;
+      attemptOrdinal = 1;
+    }
+    attemptStartIndex = items.length + 1;
     lastStop = undefined;
     const blocks = typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
     const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
@@ -225,14 +242,14 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       messageId: MessageId.make(key),
       text: routine !== undefined && text.startsWith(ROUTINE_TAG(routine)) ? text.slice(ROUTINE_TAG(routine).length) : text,
       attachments,
-      inputIntent: "turn_start",
+      inputIntent: isSteer ? "steer" : "turn_start",
       createdBy: routine === undefined ? "user" : "system",
       creationSource: routine === undefined ? "web" : "server",
       ...(routine === undefined ? {} : { scheduledTaskId: ScheduledTaskId.make(routine) }),
     });
   };
 
-  const assistant = (message: AssistantMessage, key: string, streaming: boolean) => {
+  const assistant = (message: AssistantMessage, key: string, streaming: boolean, followedByUser = false) => {
     const at = message.timestamp;
     if (message.stopReason !== "error" && message.content.length > 0) flushErrors("recovered");
     message.content.forEach((block, index) => {
@@ -355,8 +372,32 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     });
     if (streaming) return;
     lastStop = message.stopReason;
-    if (message.stopReason === "aborted")
-      push(`${key}:stopped`, at, at ?? null, "completed", { type: "run_interrupt_result", message: "Stopped" });
+    if (message.stopReason === "aborted") {
+      if (followedByUser && runId !== null) {
+        const attemptId = RunAttemptId.make(`${runId}:attempt:${attemptOrdinal}`);
+        const rootNodeId = NodeId.make(`node:${attemptId}`);
+        const completedAt = DateTime.makeUnsafe(at ?? lastAt);
+        for (let i = attemptStartIndex; i < items.length; i += 1) {
+          const item = items[i]!;
+          if (item.runId === runId && item.type !== "user_message") {
+            items[i] = { ...item, nodeId: rootNodeId } as OrchestrationV2TurnItem;
+          }
+        }
+        attempts.push({
+          id: attemptId,
+          runId,
+          attemptOrdinal,
+          rootNodeId,
+          status: "superseded",
+          startedAt: DateTime.makeUnsafe(runStartedAt ?? lastAt),
+          completedAt,
+          updatedAt: completedAt,
+        } as unknown as OrchestrationV2RunAttempt);
+        steeredFromRunId = runId;
+      } else {
+        push(`${key}:stopped`, at, at ?? null, "completed", { type: "run_interrupt_result", message: "Stopped" });
+      }
+    }
     if (message.stopReason === "error" && message.errorMessage) {
       errorChain ??= { id: `${key}:error`, startedAt: at, endedAt: at, count: 0, message: message.errorMessage };
       errorChain.count += 1;
@@ -365,15 +406,22 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     }
   };
 
-  position = 0;
+  const flat: Array<{ entry: EntryRecord; message: Message; key: string }> = [];
   for (const entry of source.entries)
     (entry.model ?? []).forEach((message, index) => {
-      const key = `${entry.id}:${index}`;
-      position += 1;
-      reading = position;
-      if (message.role === "user") user(entry, message, key);
-      else if (message.role === "assistant") assistant(message, key, false);
+      flat.push({ entry, message, key: `${entry.id}:${index}` });
     });
+  position = 0;
+  for (let i = 0; i < flat.length; i += 1) {
+    const { entry, message, key } = flat[i]!;
+    position += 1;
+    reading = position;
+    if (message.role === "user") user(entry, message, key);
+    else if (message.role === "assistant") {
+      const next = flat.slice(i + 1).find((item) => item.message.role === "user" || item.message.role === "assistant");
+      assistant(message, key, false, next?.message.role === "user");
+    }
+  }
   reading = Number.POSITIVE_INFINITY;
   const savedAt = new Set(
     source.entries.flatMap((entry) => (entry.model ?? []).flatMap((m) => (m.role === "assistant" && m.timestamp !== undefined ? [m.timestamp] : []))),
@@ -414,6 +462,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         };
   return {
     visibleTurnItems,
+    attempts,
     attachmentUrlById,
     latestRun,
     runningRunId: running ? runId : null,

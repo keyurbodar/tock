@@ -83,7 +83,7 @@ const keepUnchanged = <T,>(key: (value: T) => string) => {
 /** t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx USER_MESSAGE_MARKDOWN. */
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true }
 
-function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has: (ref: string) => boolean }) {
+function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has: (ref: string) => boolean; steered?: boolean }) {
   const mine = () => props.item.kind === "user"
   const parts = createMemo(() => splitFiles(props.item.text))
   const quoted = createMemo(() => parseQuote(parts().text))
@@ -97,7 +97,7 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
       </Show>
       <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
-        <UserBubble ref={(el: HTMLDivElement) => fold.attach(el)} data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined}>
+        <UserBubble steered={props.steered} ref={(el: HTMLDivElement) => fold.attach(el)} data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined}>
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
             {(body) => <ChatMarkdown text={body()} class="text-message-foreground user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
@@ -434,7 +434,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const timelineEntries = createMemo(() => {
     const input = timelineInput()
     if (!input) return []
-    entriesProjection = deriveTimelineEntriesFromVisibleTurnItemsWithState({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: NO_OPTIMISTIC_MESSAGES, attachmentUrlById: input.attachmentUrlById }, entriesProjection)
+    entriesProjection = deriveTimelineEntriesFromVisibleTurnItemsWithState({ visibleTurnItems: input.visibleTurnItems, attempts: input.attempts, optimisticMessages: NO_OPTIMISTIC_MESSAGES, attachmentUrlById: input.attachmentUrlById }, entriesProjection)
     return entriesProjection.entries
   })
   /** t3code's useIncrementalTimelineRows and useStableRows: a streamed text update patches its message rows from the previous projection instead of deriving every row again, and unchanged rows keep their identity. */
@@ -805,7 +805,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
       <Match when={item().kind === "user" || item().kind === "routine"}>
         <Message sessionId={props.sessionId} side={item().kind === "user" ? "me" : "agent"} target={(item() as { ref?: string }).ref} at={(item() as Extract<Item, { kind: "user" | "routine" }>).at} text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}>
-          <Bubble item={item() as Extract<Item, { kind: "user" | "routine" }>} has={(ref) => refs().has(ref)} />
+          <Bubble item={item() as Extract<Item, { kind: "user" | "routine" }>} has={(ref) => refs().has(ref)} steered={row?.()?.message.inputIntent === "steer" || row?.()?.message.inputIntent === "promoted_queued_to_steer"} />
         </Message>
       </Match>
       <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
