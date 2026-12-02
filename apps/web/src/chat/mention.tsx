@@ -338,15 +338,15 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
       const colors = mod!.ICON_COLORS[resolved.token ?? "default"] ?? mod!.ICON_COLORS.default!
       return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 16 16", class: "size-3.5 shrink-0", style: `color: light-dark(${colors[0]}, ${colors[1]})` }, ["use", { href: `#${resolved.name}` }]]]
     }
-    return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 256 256", class: "size-3.5 shrink-0 text-current opacity-85" }, ["use", { href: entryKind === "directory" ? "#i-folder-simple" : "#i-file" }]]]
+    return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 256 256", class: "size-3.5 shrink-0 fill-current opacity-85" }, ["use", { href: entryKind === "directory" ? "#i-folder-simple" : "#i-file" }]]]
   }
   const slot =
     lead.type === "avatar" ? ["span", { class: chipLead.slot + " " + chipLead.avatar, "aria-hidden": "true" }, lead.text]
     : lead.type === "thumb" ? ["img", { class: chipLead.slot + " " + chipLead.thumb, src: lead.src, alt: "", draggable: "false" }]
     : lead.type === "slash" ? ["span", { class: chipLead.slot + " " + chipLead.slash, "aria-hidden": "true" }, "/"]
-    : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
+    : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { "data-fav-glyph": "", class: "fill-current" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
     : lead.type === "pierre" ? pierreSlot(lead.path, kind === "folder" ? "directory" : "file")
-    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, { viewBox: "0 0 256 256", class: "size-3.5 shrink-0 text-current" }, ["use", { href: `#i-${lead.icon}` }]]]
+    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, { viewBox: "0 0 256 256", class: "size-3.5 shrink-0 fill-current" }, ["use", { href: `#i-${lead.icon}` }]]]
     : null
   const tip = tipOf(view)
   const size = fileSizeLabel(view)

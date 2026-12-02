@@ -151,7 +151,7 @@ function ComposerCommandMenuItem(props: {
         "data-highlighted:bg-foreground/[0.09] data-highlighted:text-foreground",
       )}
     >
-      <Show when={props.item.path}>{(path) => <PierreEntryIcon pathValue={path()} kind="file" />}</Show>
+      <Show when={!props.item.view && props.item.path}>{(path) => <PierreEntryIcon pathValue={path()} kind="file" />}</Show>
       <Show when={props.item.view}>
         {(view) => (
           <span class="flex size-4 shrink-0 items-center justify-center text-secondary-label">
@@ -159,10 +159,10 @@ function ComposerCommandMenuItem(props: {
           </span>
         )}
       </Show>
-      <Show when={props.item.kind === "thread"}>
+      <Show when={!props.item.view && props.item.kind === "thread"}>
         <Icon aria-hidden="true" class="size-4 shrink-0 text-secondary-label" name="hash" />
       </Show>
-      <Show when={props.item.kind === "slash-command"}>
+      <Show when={!props.item.view && props.item.kind === "slash-command"}>
         <Icon aria-hidden="true" class="size-4 shrink-0 text-secondary-label" name="command" />
       </Show>
       <span class="flex min-w-0 flex-1 items-center gap-2">

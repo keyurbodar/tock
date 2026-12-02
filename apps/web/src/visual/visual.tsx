@@ -257,6 +257,27 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
     }
     if (data.type === "error") console.warn("visual:", data.message)
   }
+  const [near, setNear] = createSignal(false)
+  createEffect(
+    () => props.host(),
+    (host) => {
+      if (!(host instanceof HTMLElement) || typeof IntersectionObserver === "undefined") {
+        setNear(true)
+        return
+      }
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            setNear(true)
+            observer.disconnect()
+          }
+        },
+        { rootMargin: "200px 0px" },
+      )
+      observer.observe(host)
+      onCleanup(() => observer.disconnect())
+    },
+  )
   addEventListener("message", onMessage)
   onCleanup(() => removeEventListener("message", onMessage))
   return (
@@ -268,7 +289,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
         </Portal>
       )}
     </Show>
-    <Show when={doc()}>
+    <Show when={(near() || props.live) && doc()}>
       {(srcdoc) => (
         <iframe
           ref={(el) => (frame = el)}
