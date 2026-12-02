@@ -6,6 +6,16 @@
  */
 export const IMAGE_ATTACHMENT_MAX_EDGE = 2000;
 
+export type DownscalableImageMimeType = "image/png" | "image/jpeg";
+
+/** t3code:packages/client-runtime/src/imageAttachmentSize.ts:10-15 (verbatim). */
+export function downscalableImageMimeType(mimeType: string): DownscalableImageMimeType | null {
+  const normalized = mimeType.toLowerCase();
+  if (normalized === "image/png") return "image/png";
+  if (normalized === "image/jpeg" || normalized === "image/jpg") return "image/jpeg";
+  return null;
+}
+
 export function fitImageAttachmentSize(size: {
   readonly width: number;
   readonly height: number;

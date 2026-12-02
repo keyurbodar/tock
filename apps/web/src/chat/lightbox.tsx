@@ -7,8 +7,9 @@ import { buttonClass, Pressable } from "~/components/ui/button"
 import { Dialog, DialogBareContent } from "~/components/ui/dialog"
 import { render } from "@solidjs/web"
 import { fileUrl, formatSize, isImage } from "./attachments"
-import { FileBody, type View } from "./previews"
-import { previewDelimiter, previewKind, renderedMode, type PreviewKind, type RenderedMode } from "./preview-kind"
+import { AttachmentImage } from "~/components/chat/AttachmentImage"
+import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
+import { previewDelimiter, previewKind, renderedMode } from "./preview-kind"
 import { createAck } from "../lib/ack"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/components/ui/copy"
 import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox-state"
@@ -34,11 +35,14 @@ const failure = (name: string, found: boolean | undefined) => {
   return "Document unavailable. The file may have been moved or deleted."
 }
 
+/** A draft tile's object URL, or the uploaded file's own address (t3code's ExpandedImageItem.src). */
+const sourceOf = (item: LightboxItem) => item.src ?? fileUrl(item.id)
+
 /** Warms the browser cache so the next arrow press lands on a decoded picture (as T3Code preloads neighbours). */
 function preload(item: LightboxItem | undefined) {
   if (!item) return
   const img = new Image()
-  img.src = fileUrl(item.id)
+  img.src = sourceOf(item)
   void img.decode().catch(() => undefined)
 }
 
@@ -54,8 +58,6 @@ function Viewer(props: { opening: Opening }) {
   const [sizes, setSizes] = createSignal<Record<string, number>>({})
   const [found, setFound] = createSignal<Record<string, boolean>>({})
   const [pages, setPages] = createSignal<Record<string, number>>({})
-  const [view, setView] = createSignal<View>("preview")
-  const [kinds, setKinds] = createSignal<Record<string, { kind: PreviewKind; mode: RenderedMode | null }>>({})
   const [texts, setTexts] = createSignal<Record<string, { text: string; truncated: boolean }>>({})
   const [dims, setDims] = createSignal<Record<string, string>>({})
   const fail = (item: LightboxItem, message?: string) => setFailed((all) => ({ ...all, [item.id]: message ?? failure(item.name, untrack(found)[item.id]) }))
@@ -70,7 +72,7 @@ function Viewer(props: { opening: Opening }) {
   const load = (item: LightboxItem, fresh = false) => {
     const known = blobs.get(item.id)
     if (known && !fresh) return known
-    const made = fetch(fileUrl(item.id), fresh ? { cache: "reload" } : undefined).then((response) => {
+    const made = fetch(sourceOf(item), fresh ? { cache: "reload" } : undefined).then((response) => {
       setFound((all) => ({ ...all, [item.id]: response.ok }))
       if (!response.ok) throw new Error("missing")
       return response.blob()
@@ -85,11 +87,11 @@ function Viewer(props: { opening: Opening }) {
    */
   const sizeOf = (item: LightboxItem) => {
     if (untrack(sizes)[item.id] !== undefined || blobs.has(item.id)) return
-    const url = new URL(fileUrl(item.id), location.href).href
+    const url = new URL(sourceOf(item), location.href).href
     // The card already downloaded it: the browser knows its size without asking again.
     const timing = performance.getEntriesByName(url).at(-1) as PerformanceResourceTiming | undefined
     if (timing?.decodedBodySize) return void setSizes((all) => ({ ...all, [item.id]: timing.decodedBodySize }))
-    void fetch(fileUrl(item.id), { method: "HEAD" }).then(
+    void fetch(sourceOf(item), { method: "HEAD" }).then(
       (response) => {
         setFound((all) => ({ ...all, [item.id]: response.ok }))
         const bytes = Number(response.headers.get("content-length"))
@@ -130,12 +132,6 @@ function Viewer(props: { opening: Opening }) {
     apply()
   }
 
-  const choose = (next: View) => {
-    setView(next)
-    const doc = current()
-    if (doc?.dataset.previewable !== undefined) doc.dataset.view = next
-  }
-
   /**
    * A picture smaller than the minimum box grows to it (crisp pixels when it is tiny), and a strip too thin to read
    * keeps its short side and scrolls along its long one instead of shrinking to a sliver.
@@ -167,7 +163,7 @@ function Viewer(props: { opening: Opening }) {
     const named = previewKind(item.name)
     if (named === "video") {
       const video = document.createElement("video")
-      video.src = fileUrl(item.id)
+      video.src = sourceOf(item)
       video.controls = true
       video.autoplay = true
       video.playsInline = true
@@ -177,20 +173,32 @@ function Viewer(props: { opening: Opening }) {
       return video
     }
     if (named === "image") {
-      const img = document.createElement("img")
-      img.src = fileUrl(item.id)
-      img.alt = item.name
-      img.draggable = false
-      img.className = PICTURE
+      // t3code's AttachmentImage: HEIC and TIFF never paint natively, so their load error starts the decode worker.
+      const holder = document.createElement("div")
+      mounted.push(
+        render(
+          () => (
+            <AttachmentImage
+              name={item.name}
+              src={sourceOf(item)}
+              alt={item.name}
+              class={PICTURE}
+              // Whether the file is there decides the message ("unavailable" or "not a valid image"), so ask before saying.
+              onError={() =>
+                void fetch(sourceOf(item), { method: "HEAD" }).then(
+                  (response) => (setFound((all) => ({ ...all, [item.id]: response.ok })), fail(item)),
+                  () => fail(item),
+                )
+              }
+            />
+          ),
+          holder,
+        ),
+      )
+      const img = holder.firstElementChild as HTMLImageElement
       img.dataset.picture = ""
       // Paint it in the frame it is first composited in: the bytes are already in the cache from the card.
       img.decoding = "sync"
-      // Whether the file is there decides the message ("unavailable" or "not a valid image"), so ask before saying.
-      img.onerror = () =>
-        void fetch(fileUrl(item.id), { method: "HEAD" }).then(
-          (response) => (setFound((all) => ({ ...all, [item.id]: response.ok })), fail(item)),
-          () => fail(item),
-        )
       const known = () => {
         setDims((all) => ({ ...all, [item.id]: img.naturalWidth.toLocaleString() + " × " + img.naturalHeight.toLocaleString() }))
         fitSmall(img)
@@ -205,7 +213,6 @@ function Viewer(props: { opening: Opening }) {
     doc.className = "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-background text-popover-foreground w-[min(760px,calc(100vw-152px))] h-[min(700px,calc(100dvh-192px))] data-[kind=html]:w-[min(1080px,calc(100vw-152px))] data-[kind=pdf]:w-[min(1080px,calc(100vw-152px))] data-[kind=font]:w-[min(1080px,calc(100vw-152px))] data-[kind=archive]:w-[min(1080px,calc(100vw-152px))] data-[kind=mermaid]:w-[min(1080px,calc(100vw-152px))] data-[mode=table]:w-[min(1080px,calc(100vw-152px))] data-[kind=audio]:h-auto in-data-narrow:w-[calc(100vw-32px)]"
     doc.dataset.previewable = ""
     doc.dataset.kind = named
-    doc.dataset.view = untrack(view)
     void load(item, fresh).then(
       (blob) => {
         if (!doc.isConnected && untrack(closing)) return
@@ -214,21 +221,19 @@ function Viewer(props: { opening: Opening }) {
         const mode = renderedMode(kind, delimiter)
         doc.dataset.kind = kind
         if (mode) doc.dataset.mode = mode
-        setKinds((all) => ({ ...all, [item.id]: { kind, mode } }))
         const url = URL.createObjectURL(blob)
         mounted.push(() => URL.revokeObjectURL(url))
+        // t3code's AttachmentFilePreview owns the document: its subheader carries the name, size and actions, its body
+        // the format's preview. The viewer's dark bar steps aside for it.
         mounted.push(
           render(
             () => (
-              <FileBody
+              <AttachmentFilePreview
                 name={item.name}
-                kind={kind}
-                mode={mode}
-                delimiter={delimiter}
+                sizeBytes={blob.size}
                 blob={blob}
-                url={kind === "pdf" ? fileUrl(item.id) : url}
-                view={view}
-                onFail={(message) => fail(item, message)}
+                url={kind === "pdf" ? sourceOf(item) : url}
+                onClose={() => close()}
                 onText={(text, truncated) => setTexts((all) => ({ ...all, [item.id]: { text, truncated } }))}
                 onPages={(count) => setPages((all) => ({ ...all, [item.id]: count }))}
               />
@@ -261,7 +266,6 @@ function Viewer(props: { opening: Opening }) {
     const img = picture(items[next]!)
     pan = { x: 0, y: 0 }
     setZoom(1)
-    setView("preview")
     setIndex(next)
     delete stage.dataset.edgeFade
     stage.scrollTo(0, 0)
@@ -420,13 +424,18 @@ function Viewer(props: { opening: Opening }) {
   }
 
   const item = () => items[index()]!
+  /** A picture or clip keeps the viewer's own chrome; every other kind is t3code's file surface, which brings its own. */
+  const isDocument = () => {
+    const kind = previewKind(item().name)
+    return kind !== "image" && kind !== "video"
+  }
   // Download and Copy answer on their own buttons ("Saved", "Copied" with a check), not with a toast behind the viewer.
   const [downloaded, ackDownload] = createAck()
   const [copied, ackCopy] = createAck()
   const download = (button: Element) => {
     const current = untrack(item)
     const link = document.createElement("a")
-    link.href = fileUrl(current.id)
+    link.href = sourceOf(current)
     link.download = current.name
     link.click()
     ackDownload(button, "yes", "Saved " + current.name + " to Downloads")
@@ -439,25 +448,15 @@ function Viewer(props: { opening: Opening }) {
       if (read) await writeTextToClipboard(read.text, target)
       else {
         try {
-          await writeBlobToClipboard(await (await fetch(fileUrl(current.id))).blob(), target)
+          await writeBlobToClipboard(await (await fetch(sourceOf(current))).blob(), target)
         } catch {
-          await writeTextToClipboard(new URL(fileUrl(current.id), location.href).href, target)
+          await writeTextToClipboard(new URL(sourceOf(current), location.href).href, target)
         }
       }
       ackCopy(button, "yes", "Copied " + current.name)
     } catch {
       ackCopy(button, "no", "Couldn’t copy " + current.name)
     }
-  }
-
-  /** The Preview / Source toggle and its labels, for the kinds t3code renders: Markdown, Mermaid, HTML, CSV/TSV and notebooks. */
-  const toggle = (id: string) => {
-    const known = kinds()[id]
-    if (!known || (!known.mode && known.kind !== "ipynb")) return undefined
-    const mode = known.mode ?? "notebook"
-    const name = { markdown: "Preview", mermaid: "Diagram", html: "Page", table: "Table", notebook: "Notebook" }[mode]
-    const what = { markdown: "markdown", mermaid: "Mermaid", html: "HTML", table: "table", notebook: "notebook" }[mode]
-    return { name, preview: mode === "mermaid" ? "Show rendered diagram" : mode === "markdown" ? "Show rendered markdown" : mode === "table" ? "Show table" : mode === "html" ? "Show rendered page" : "Show notebook", source: "Show " + what + " source" }
   }
 
   return (
@@ -477,6 +476,7 @@ function Viewer(props: { opening: Opening }) {
       }}
     >
       <div ref={veil} class="absolute inset-0 -z-10 bg-black/75 opacity-0 will-change-[opacity] [contain:strict]" aria-hidden="true" />
+      <Show when={!isDocument()}>
       <div class="absolute inset-x-6 top-5 z-[1] flex items-center gap-2 opacity-0 transition-opacity duration-200 group-data-ready/lightbox:opacity-100 in-data-narrow:inset-x-4 in-data-narrow:gap-1.5 motion-reduce:transition-none">
         <b class="font-semibold text-sm text-white">{item().name}</b>
         <em class="me-auto flex gap-2.5 text-white/75 text-xs not-italic tabular-nums in-data-narrow:gap-1.5 in-data-narrow:[&>span:not([data-count])]:hidden">
@@ -489,20 +489,6 @@ function Viewer(props: { opening: Opening }) {
           <Show when={pages()[item().id]}>{(count) => <span>{count() === 1 ? "1 page" : count() + " pages"}</span>}</Show>
           <Show when={dims()[item().id]}>{(size) => <span data-dims="">{size()}</span>}</Show>
         </em>
-        <Show when={!failed()[item().id] && toggle(item().id)}>
-          {(labels) => (
-          <div class="flex flex-none items-center gap-0.5 rounded-full bg-black/65 p-0.5 ring-1 ring-white/20 *:[button]:inline-flex *:[button]:h-7 *:[button]:items-center *:[button]:gap-1.5 *:[button]:rounded-full *:[button]:px-2.5 *:[button]:text-white/70 *:[button]:text-xs *:[button]:hover:text-white *:[button]:aria-pressed:bg-white/15 *:[button]:aria-pressed:text-white in-data-narrow:*:[button]:px-2 in-data-narrow:[&_span]:hidden" role="group" aria-label="View">
-            <Pressable aria-label="Preview" title={labels().preview} aria-pressed={view() === "preview" ? "true" : "false"} onClick={() => choose("preview")}>
-              <Icon class="size-3" name="eye" />
-              <span>{labels().name}</span>
-            </Pressable>
-            <Pressable aria-label="Source" title={labels().source} aria-pressed={view() === "source" ? "true" : "false"} onClick={() => choose("source")}>
-              <Icon class="size-3" name="code" />
-              <span>Source</span>
-            </Pressable>
-          </div>
-          )}
-        </Show>
         <Pressable class={buttonClass("media-close", "sm", "flex-none rounded-full in-data-narrow:size-8 in-data-narrow:px-0 in-data-narrow:*:[span]:hidden")} data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
           <Icon class="size-4" name={downloaded() ? "check" : "download-simple"} />
           <span>{downloaded() ? "Saved" : "Download"}</span>
@@ -515,6 +501,7 @@ function Viewer(props: { opening: Opening }) {
           <Icon class="size-4" name="x" />
         </Pressable>
       </div>
+      </Show>
       <div
         ref={(el) => {
           stage = el
@@ -563,7 +550,7 @@ function Viewer(props: { opening: Opening }) {
             {(entry, i) => (
               <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>
                 <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="grid size-full place-items-center bg-muted/60"><PierreEntryIcon pathValue={entry().name} class="m-auto size-3.5" /></span>}>
-                  <img src={fileUrl(entry().id)} alt="" draggable={false} onError={() => fail(untrack(entry))} />
+                  <img src={sourceOf(entry())} alt="" draggable={false} onError={() => fail(untrack(entry))} />
                 </Show>
               </Pressable>
             )}

@@ -5,23 +5,18 @@ import type { JSX } from "@solidjs/web"
  * ARIA listbox-with-active-descendant pattern ui-sdk has no part for (its Combobox and Autocomplete own their input).
  * It lives here, in ~/components/ui, so apps never write the roles themselves.
  */
-export function SuggestList(props: { label: string; kind?: string; ref?: (el: HTMLDivElement) => void; children: JSX.Element; class?: string; style?: JSX.CSSProperties }) {
+export function SuggestList(props: { label: string; kind?: string; ref?: (el: HTMLDivElement) => void; children: JSX.Element; class?: string; style?: JSX.CSSProperties; onScroll?: (event: Event & { currentTarget: HTMLDivElement }) => void }) {
   return (
-    <div ref={props.ref} role="listbox" aria-label={props.label} data-kind={props.kind} class={props.class} style={props.style}>
+    <div ref={props.ref} role="listbox" aria-label={props.label} data-kind={props.kind} class={props.class} style={props.style} onScroll={props.onScroll}>
       {props.children}
     </div>
   )
 }
 
-export function SuggestOption(props: { active: boolean; onHover: () => void; onPick: () => void; class?: string; children: JSX.Element }) {
+export function SuggestOption(props: { active: boolean; onHover: () => void; onPick: () => void; class?: string; children: JSX.Element; ref?: (el: HTMLDivElement) => void; id?: string; "data-composer-item-id"?: string }) {
   return (
-    <div role="option" class={props.class} aria-selected={props.active ? "true" : "false"} data-highlighted={props.active ? "" : undefined} onPointerMove={() => props.onHover()} onMouseDown={(event) => (event.preventDefault(), props.onPick())}>
+    <div ref={props.ref} id={props.id} data-composer-item-id={props["data-composer-item-id"]} role="option" class={props.class} aria-selected={props.active ? "true" : "false"} data-highlighted={props.active ? "" : undefined} onPointerMove={() => props.onHover()} onMouseDown={(event) => (event.preventDefault(), props.onPick())}>
       {props.children}
     </div>
   )
-}
-
-/** A hidden native file picker, opened by whatever control holds its ref. */
-export function FilePicker(props: { ref: (el: HTMLInputElement) => void; multiple?: boolean; onFiles: (files: File[]) => void }) {
-  return <input ref={props.ref} type="file" multiple={props.multiple} hidden onChange={(event) => (props.onFiles([...(event.currentTarget.files ?? [])]), (event.currentTarget.value = ""))} />
 }

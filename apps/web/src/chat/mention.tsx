@@ -1,6 +1,7 @@
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
-import { Tooltip, TooltipLabel, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip"
 import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClass, documentChipKind, type ContextChipKind } from "~/components/chat/context-chip"
 import type { IconName } from "~/components/ui/icon"
 import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
@@ -232,7 +233,9 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
           </TooltipPopup>
         </Tooltip>
       </Match>
-      <Match when={tip()}>{(label) => <TooltipLabel label={label()} class="whitespace-pre-wrap" render={(trigger) => <span {...trigger}>{chip()}</span>} />}</Match>
+      {/* t3code's file and link chips take the app's one shared tooltip (shared-tooltip.tsx): 600 ms rest, 100 ms to
+          travel into it, at once again right after another closed, and closed by a scroll. */}
+      <Match when={tip()}>{(label) => <SharedTooltipTrigger label={label()} className="pointer-events-auto whitespace-pre-wrap" render={(trigger) => <span {...trigger}>{chip()}</span>} />}</Match>
     </Switch>
   )
 }

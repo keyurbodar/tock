@@ -1,0 +1,253 @@
+import { For, Show } from "solid-js"
+import { cn } from "~/lib/utils"
+import { Button } from "~/components/ui/button"
+import { Icon } from "~/components/ui/icon"
+import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
+import { ComposerImageThumbnail } from "~/components/chat/ComposerImageThumbnail"
+import { AttachmentImage } from "~/components/chat/AttachmentImage"
+import { isHeicImageFile } from "@tock/client/timeline/lib/imageCompression"
+import { formatSize, isImage, isVideo, readingLabel, type Attachment } from "~/chat/attachments"
+import { attachVideoThumbnail, buildExpandedImagePreview, type ExpandedImagePreview } from "~/chat/ExpandedImagePreview"
+import { prepareVideoFirstFrame } from "@tock/client/lib/videoFirstFrame"
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip"
+
+/**
+ * Ported from t3code:apps/web/src/components/chat/ComposerAttachmentStrip.tsx:67-97 (the fallback and the video tile's
+ * first frame), :141-437 (the media row) and :440-542 (the file list). t3code reads attachments from its draft store
+ * and upload queue; Tock's Attachment (apps/web/src/chat/attachments.ts) carries the same facts inline, so the state
+ * lookups (uploadsByImageId, composerFileNeedsReattach, fileStagingLimit) become the item's own status. Snap-shot
+ * frames, the queued-message row and the resting previews have no Tock data (see the map).
+ */
+
+/** t3code:ComposerAttachmentStrip.tsx:67-78 (ComposerImageFallback). */
+function ComposerImageFallback() {
+  return (
+    <span role="img" aria-label="Image attachment" class="flex size-full items-center justify-center p-3 text-secondary-label">
+      <Icon aria-hidden="true" class="size-4" name="image" />
+    </span>
+  )
+}
+
+/** t3code:ComposerAttachmentStrip.tsx:80-97 (ComposerVideoThumbnail): the clip's first frame under the Play icon. */
+function ComposerVideoThumbnail(props: { file: File }) {
+  return (
+    <video
+      ref={(el) => attachVideoThumbnail(el, props.file)}
+      muted
+      playsinline
+      preload="metadata"
+      aria-hidden="true"
+      onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
+      class="pointer-events-none absolute inset-0 size-full object-cover"
+    />
+  )
+}
+
+/** t3code's upload progress text for both rows (useAttachmentUploadProgress falls back to the size). */
+const progressLabel = (item: Attachment) => (item.status === "uploading" ? `${formatSize(item.size * item.progress)} of ${formatSize(item.size)}` : formatSize(item.size))
+
+/** t3code:ComposerAttachmentStrip.tsx:141-437 (ComposerAttachmentMediaRow): image and video tiles above the editor. */
+export function ComposerAttachmentMediaRow(props: {
+  readonly images: ReadonlyArray<Attachment>
+  readonly videos: ReadonlyArray<Attachment>
+  readonly onExpandImage: (preview: ExpandedImagePreview, from: HTMLElement) => void
+  readonly onRemoveImage: (key: string) => void
+  readonly onRetry: (key: string) => void
+  readonly onRemoveFile: (key: string) => void
+}) {
+  return (
+    <div class={cn("mb-3 flex max-w-full gap-2", "flex-wrap")}>
+      <For each={props.images}>
+        {(image) => (
+          <div
+            data-chat-composer-expanded-image="true"
+            class={cn("group/attachment shrink-0 snap-start bg-background", "relative h-16 w-16 overflow-hidden rounded-lg border border-border/80")}
+          >
+            <Show when={image.file}>
+              <button
+                type="button"
+                class="h-full w-full cursor-zoom-in"
+                aria-label={`Preview ${image.name}`}
+                onClick={(event) => {
+                  const preview = buildExpandedImagePreview(props.images, image.key)
+                  if (preview) props.onExpandImage(preview, event.currentTarget)
+                }}
+              >
+                <ComposerImageThumbnail
+                  file={image.file!}
+                  alt={image.name}
+                  className="h-full w-full object-cover"
+                  fallback={
+                    isHeicImageFile({ name: image.name, type: image.mime }) ? (
+                      <AttachmentImage name={image.name} mimeType={image.mime} src={image.preview ?? undefined} alt="" class="h-full w-full object-cover" />
+                    ) : (
+                      <ComposerImageFallback />
+                    )
+                  }
+                />
+              </button>
+            </Show>
+            <Show when={image.status === "converting" || image.status === "uploading"}>
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
+                {image.status === "uploading" ? progressLabel(image) : "Preparing"}
+              </span>
+            </Show>
+            <Show when={image.status === "failed"}>
+              <Button
+                variant="overlay"
+                size="icon-xs"
+                class="absolute bottom-1 left-1"
+                onClick={() => props.onRetry(image.key)}
+                aria-label={`Retry upload for ${image.name}`}
+              >
+                <Icon name="arrow-clockwise" />
+              </Button>
+            </Show>
+            <span class="absolute right-1 top-1 flex">
+              <Button variant="media-close" size="icon-xs" onClick={() => props.onRemoveImage(image.key)} aria-label={`Remove ${image.name}`}>
+                <Icon name="x" />
+              </Button>
+            </span>
+          </div>
+        )}
+      </For>
+      <For each={props.videos}>
+        {(file) => (
+          <div class="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg border border-border/80 bg-black">
+            <button
+              type="button"
+              class="flex h-full w-full cursor-zoom-in flex-col items-center justify-center gap-1 px-1 text-white"
+              aria-label={`Play ${file.name}`}
+              onClick={(event) => {
+                if (!file.file) return
+                const preview = buildExpandedImagePreview([file], file.key)
+                if (preview) props.onExpandImage(preview, event.currentTarget)
+              }}
+            >
+              <Show when={file.file}>
+                {(bytes) => (
+                  <>
+                    <ComposerVideoThumbnail file={bytes()} />
+                    <span class="pointer-events-none absolute inset-0 bg-linear-to-t from-black/70 via-black/10 to-black/10" />
+                  </>
+                )}
+              </Show>
+              <Icon class="relative z-10 size-4 fill-current drop-shadow-md" name="play" />
+            </button>
+            <Show when={file.status === "uploading"}>
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">{progressLabel(file)}</span>
+            </Show>
+            <Show when={file.status === "failed"}>
+              <Button
+                variant="overlay"
+                size="icon-xs"
+                class="absolute bottom-1 left-1"
+                onClick={() => props.onRetry(file.key)}
+                aria-label={`Retry upload for ${file.name}`}
+              >
+                <Icon name="arrow-clockwise" />
+              </Button>
+            </Show>
+            <Button variant="media-close" size="icon-xs" class="absolute right-1 top-1" onClick={() => props.onRemoveFile(file.key)} aria-label={`Remove ${file.name}`}>
+              <Icon name="x" />
+            </Button>
+          </div>
+        )}
+      </For>
+    </div>
+  )
+}
+
+/** t3code:ComposerAttachmentStrip.tsx:440-542 (ComposerAttachmentFileList): every other attachment, listed under the media row. */
+export function ComposerAttachmentFileList(props: {
+  readonly files: ReadonlyArray<Attachment>
+  readonly onPreviewFile: (key: string, from: HTMLElement) => void
+  readonly onRemoveFile: (key: string) => void
+  readonly onRetry: (key: string) => void
+}) {
+  return (
+    <div class="mb-3 flex flex-col gap-1">
+      <For each={props.files}>
+        {(file) => (
+          <div class="flex min-w-0 items-center gap-2 py-1 text-sm text-foreground">
+            <PierreEntryIcon pathValue={file.name} kind="file" />
+            <button
+              type="button"
+              class="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2"
+              onClick={(event) => props.onPreviewFile(file.key, event.currentTarget)}
+            >
+              {file.name}
+            </button>
+            <span class="shrink-0 text-xs text-secondary-label">
+              {file.status === "failed" ? (file.error ?? "Upload failed") : file.status === "reading" || file.status === "converting" ? readingLabel(file.name) : progressLabel(file)}
+            </span>
+            <Show when={file.status === "failed"}>
+              <Button variant="ghost" size="icon-xs" onClick={() => props.onRetry(file.key)} aria-label={`Retry upload for ${file.name}`}>
+                <Icon name="arrow-clockwise" />
+              </Button>
+            </Show>
+            <Button variant="ghost" size="icon-xs" onClick={() => props.onRemoveFile(file.key)} aria-label={`Remove ${file.name}`}>
+              <Icon name="x" />
+            </Button>
+          </div>
+        )}
+      </For>
+    </div>
+  )
+}
+
+/** t3code splits the draft's attachments into images, videos and files at creation; Tock's Attachment keeps one list. */
+export const mediaAttachments = (items: ReadonlyArray<Attachment>) => items.filter((item) => isImage(item.name, item.mime))
+export const videoAttachments = (items: ReadonlyArray<Attachment>) => items.filter((item) => !isImage(item.name, item.mime) && isVideo(item.name, item.mime))
+export const fileAttachments = (items: ReadonlyArray<Attachment>) => items.filter((item) => !isImage(item.name, item.mime) && !isVideo(item.name, item.mime))
+
+/**
+ * t3code:ComposerAttachmentStrip.tsx:722-751 (ComposerAttachInput), kept outside the composer footer: the picker
+ * blurs the editor and the footer unmounts, and a detached input never delivers its change event.
+ */
+export function ComposerAttachInput(props: {
+  readonly ref: (el: HTMLInputElement) => void
+  readonly addComposerAttachments: (files: File[]) => Promise<boolean>
+  readonly focusComposer: () => void
+}) {
+  return (
+    <input
+      ref={props.ref}
+      type="file"
+      multiple
+      class="hidden"
+      onChange={(event) => {
+        const files = Array.from(event.currentTarget.files ?? [])
+        event.currentTarget.value = ""
+        // Inserting a chip refocuses the editor after the draft renders; focusing synchronously
+        // here would report the editor's stale text over the prompt that was just written.
+        void props.addComposerAttachments(files).then((inserted) => {
+          if (!inserted) props.focusComposer()
+        })
+      }}
+    />
+  )
+}
+
+/** t3code:ComposerAttachmentStrip.tsx:753-777 (ComposerAttachButton). */
+export function ComposerAttachButton(props: { readonly onOpenPicker: () => void }) {
+  return (
+    <SharedTooltipTrigger
+      render={(trigger) => (
+        <Button
+          {...trigger}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={props.onOpenPicker}
+          aria-label="Attach files"
+        >
+          {/* The clip's weight sits in its upper loop; 1px down reads as centered on the row. */}
+          <Icon class="translate-y-px" name="paperclip" />
+        </Button>
+      )}
+      label="Attach files"
+    />
+  )
+}

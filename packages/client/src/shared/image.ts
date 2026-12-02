@@ -38,3 +38,15 @@ export function imageMimeType(attachment: {
           .toLowerCase(),
       ) ?? null);
 }
+
+/** Ported from t3code:packages/shared/src/image.ts (isSvgAttachment); Tock's composer intake reaches it. */
+export function isSvgAttachment(attachment: {
+  readonly name: string
+  readonly mimeType: string
+}): boolean {
+  const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? ""
+  return (
+    mimeType === "image/svg+xml" ||
+    ((mimeType === "" || GENERIC_MIME_TYPES.has(mimeType)) && /\.svg$/i.test(attachment.name))
+  )
+}

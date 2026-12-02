@@ -10,6 +10,7 @@ import { narrow } from "./shell/narrow"
 import { Gate } from "./shell/gate"
 import { Shortcuts } from "./shell/shortcuts"
 import { Toaster } from "~/components/ui/toast"
+import { SharedTooltipProvider } from "~/components/ui/shared-tooltip"
 import { lazyModule } from "~/lib/lazy"
 import { closeOpenedThreadToasts } from "./shell/thread-notifications"
 import { useLocation } from "@solidjs/router"
@@ -30,6 +31,9 @@ function Shell(props: { children?: JSX.Element }) {
   const location = useLocation()
   createEffect(() => location.pathname, closeOpenedThreadToasts)
   return (
+    // t3code's root mounts one shared tooltip for every trigger: a tooltip per trigger made opening a chat pay for
+    // tooltips nobody hovers (t3code:apps/web/src/routes/__root.tsx:147-151).
+    <SharedTooltipProvider>
     <div class="relative flex h-full overflow-hidden bg-background" data-narrow={narrow() ? "" : undefined}>
       <a class="fixed start-3 top-3 z-[150] -translate-x-[200vw] rounded-md bg-popover px-3 py-1.5 text-foreground text-sm no-underline focus-visible:translate-x-0" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
         Skip to chat
@@ -47,6 +51,7 @@ function Shell(props: { children?: JSX.Element }) {
         <Gate />
       </Show>
     </div>
+    </SharedTooltipProvider>
   )
 }
 

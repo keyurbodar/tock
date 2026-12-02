@@ -1,14 +1,15 @@
 import { limits } from "~/lib/limits"
 import { keysFor } from "../shell/hotkeys"
-import { FilePicker, SuggestList, SuggestOption } from "~/components/ui/suggest"
+import { ComposerCommandMenu, type ComposerCommandItem, type ComposerCommandKind, type ComposerTriggerKind } from "~/components/chat/ComposerCommandMenu"
+import { ComposerCommandMenuLayer } from "~/components/chat/ComposerCommandMenuLayer"
 import { Button, Pressable } from "~/components/ui/button"
 import { Keys } from "~/components/ui/command"
 import { TooltipLabel } from "~/components/ui/tooltip"
-import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
-import { cn } from "~/lib/utils"
 import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
+import { ComposerBannerStack } from "~/components/chat/ComposerBannerStack"
+import { heldComposerSendBannerItem } from "~/components/chat/ComposerHeldSendBanner"
 import { socket, visibleTimeout } from "../lib/socket"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { Popover, PopoverContent } from "~/components/ui/popover"
@@ -23,7 +24,7 @@ import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemDetail, MenuItemLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "~/components/ui/icon"
-import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } from "./mention"
+import { APPS, GROUP_NAMES, HELPERS, skillList, viewOf, type View } from "./mention"
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { pressable } from "../lib/keys"
@@ -32,14 +33,17 @@ import { announce } from "../shell/announce"
 import { setShortcutsOpen } from "../shell/shortcuts"
 import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
 import type { MentionAttrs } from "./editor-kit"
-import { extension, formatSize, readingLabel, withFiles, type Attachment, type createAttachments, type Rejection } from "./attachments"
-import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
+import { extension, withFiles, type createAttachments, type Rejection } from "./attachments"
+import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
+import { resolveComposerMenuActiveItemId } from "@tock/client/chat/composerMenuHighlight"
+import { clipboardHtmlImageContent, imagesToAttachBesidePastedText, shouldHandleComposerAttachmentPaste } from "@tock/client/chat/composerAttachmentFiles"
+import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type ComposerPromptHistoryEntry, type ComposerPromptHistoryMessage, type ComposerPromptHistoryPosition } from "@tock/client/chat/composerPromptHistory"
 import { openLightbox } from "./lightbox-state"
-import { MediaBroken } from "./files"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "../shell/hotkeys"
 import { writeTextToClipboard } from "~/components/ui/copy"
 import { QuotePreview } from "./reply"
+import { ComposerAttachButton, ComposerAttachInput, ComposerAttachmentFileList, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 
 type Kit = typeof import("./editor-kit")
@@ -69,25 +73,22 @@ export function refuse(rejected: readonly Rejection[]) {
   noteComposer(rejected.length > 1 ? `${first.title}, and ${rejected.length - 1} more. ${first.hint}` : `${first.title}. ${first.hint}`)
 }
 
-export const attach = (attachments: Attachments, files: Iterable<File>, from?: DOMRect) => refuse(attachments.add(files, from))
+export const attach = (attachments: Attachments, files: Iterable<File>) => refuse(attachments.add(files))
 
-/** Puts text in the composer, replacing the draft, focused with the caret at the end (a picked follow-up). */
-/** What you sent in a chat, newest first, without repeats (quoted replies keep only your words). */
-const sentPrompts = (sessionId: string): string[] => {
-  const seen = new Set<string>()
-  const out: string[] = []
-  const entries = app.threads[sessionId]?.entries ?? []
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const model = entries[i]!.model ?? []
-    for (let j = model.length - 1; j >= 0; j--) {
-      const message = model[j]!
+/** What you sent in a chat, oldest first, as t3code's composerPromptHistory builds it (automations skipped, quotes and
+ * legacy context stripped, a run of the same prompt collapsed onto its newest message). */
+const sentPrompts = (sessionId: string): ComposerPromptHistoryEntry[] => {
+  const messages: ComposerPromptHistoryMessage[] = []
+  for (const entry of app.threads[sessionId]?.entries ?? [])
+    for (const [index, message] of (entry.model ?? []).entries()) {
       if (message.role !== "user") continue
-      const raw = typeof message.content === "string" ? message.content : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
-      const text = raw.replace(/^> \[[^\n]*\]\(tock-quote:[^)]*\)\s*/, "").trim()
-      if (text && !seen.has(text)) (seen.add(text), out.push(text))
+      messages.push({
+        id: `${entry.id}:${index}`,
+        role: message.role,
+        text: typeof message.content === "string" ? message.content : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n"),
+      })
     }
-  }
-  return out
+  return buildComposerPromptHistoryEntries(messages)
 }
 
 export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tock:composer-fill", { detail: text }))
@@ -204,89 +205,6 @@ function ConnectionNotice() {
   )
 }
 
-function Card(props: { item: Attachment; from?: DOMRect; onRemove: () => void; onRetry: () => void; onOpen: (el: HTMLElement) => void; onPointerDown: (event: PointerEvent, el: HTMLElement) => void; onHover: (el: HTMLElement | null) => void }) {
-  let el!: HTMLDivElement
-  const collapse = () => {
-    props.onHover(null)
-    el.style.pointerEvents = "none"
-    props.onRemove()
-  }
-  const retry = (event: MouseEvent) => {
-    event.stopPropagation()
-    props.onRetry()
-  }
-  let open!: HTMLButtonElement
-  const [broken, setBroken] = createSignal(false)
-  const label = () => (props.item.status === "uploading" ? `${props.item.name}, uploading ${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "failed" ? `${props.item.name}, upload failed` : `Open ${props.item.name}`)
-  return (
-    <div
-      ref={(node) => (el = node)}
-      class="group/attach relative flex h-16 flex-none items-center gap-2.5 rounded-[14px] bg-muted data-[kind=doc]:w-49 data-[kind=doc]:ps-2.5 data-[kind=doc]:pe-3 data-[kind=image]:w-16 data-[status=failed]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_70%,transparent)] [&[data-kind=image]_img]:size-full [&[data-kind=image]_img]:object-cover data-[kind=image]:data-[status=uploading]:[&_img]:opacity-45 cursor-grab touch-pan-x transition-[opacity,scale,box-shadow,translate] duration-200 ease-out data-dragging:z-5 data-dragging:cursor-grabbing data-dragging:scale-105 data-dragging:shadow-lg data-[kind=image]:data-[status=uploading]:after:absolute data-[kind=image]:data-[status=uploading]:after:inset-0 data-[kind=image]:data-[status=uploading]:after:bg-black/42 data-[kind=image]:data-[status=uploading]:after:content-['']"
-      data-kind={props.item.preview ? "image" : "doc"}
-      data-status={props.item.status}
-      data-key={props.item.key}
-      onPointerDown={(event) => props.onPointerDown(event, el)}
-      onPointerEnter={() => props.onHover(el)}
-      onPointerLeave={() => props.onHover(null)}
-    >
-      <Pressable ref={open} class="flex size-full min-w-0 flex-col items-start justify-center gap-0.5 overflow-hidden rounded-[inherit] text-left aria-disabled:cursor-progress" aria-label={label()} aria-disabled={props.item.fileId ? undefined : "true"} onClick={() => props.item.fileId && props.onOpen(open)}>
-        <Show
-          when={props.item.preview}
-          fallback={
-            <>
-              <span class="flex w-full min-w-0 items-center gap-2 text-sm text-foreground">
-                <PierreEntryIcon pathValue={props.item.name} />
-                <b class="min-w-0 flex-1 truncate font-normal">{props.item.name}</b>
-              </span>
-              <span class={"block w-full truncate text-xs text-secondary-label tabular-nums group-data-[status=failed]/attach:text-destructive-foreground" + (props.item.status === "reading" || props.item.status === "converting" ? " live-tool-shine" : "")}>
-                {props.item.status === "failed" ? (props.item.error ?? "Upload failed") : props.item.status === "uploading" ? `${formatSize(props.item.size * props.item.progress)} of ${formatSize(props.item.size)}` : props.item.status === "converting" ? "Converting to JPEG" : props.item.status === "reading" ? readingLabel(props.item.name) : (props.item.meta ?? formatSize(props.item.size))}
-              </span>
-              <span class="absolute right-2 bottom-1.5 rounded bg-background/85 px-1 text-3xs text-foreground uppercase">{extension(props.item.name)}</span>
-            </>
-          }
-        >
-          {(src) => (
-            <Show when={!broken()} fallback={<MediaBroken />}>
-              <img src={src()} alt="" draggable={false} onError={() => setBroken(true)} />
-            </Show>
-          )}
-        </Show>
-      </Pressable>
-      <Show when={props.item.status === "failed"}>
-        <Pressable class="absolute right-2 bottom-1.5 z-1 h-5.5 rounded-full group-data-[kind=image]/attach:inset-0 group-data-[kind=image]/attach:m-auto group-data-[kind=image]/attach:w-max bg-foreground/16 px-2 text-xs font-semibold text-foreground" onPointerDown={(event) => event.stopPropagation()} onClick={retry}>
-          Retry
-        </Pressable>
-      </Show>
-      <Show when={props.item.status === "uploading"}>
-        <span class="pointer-events-none absolute inset-x-2 bottom-1.5 h-0.5 overflow-hidden rounded-full bg-foreground/8 after:absolute after:inset-0 after:origin-left after:scale-x-(--upload-share) after:rounded-[inherit] after:bg-foreground/70 after:transition-transform after:duration-150 after:content-['']" aria-hidden="true" style={{ "--upload-share": String(props.item.progress) }} />
-      </Show>
-      <Pressable class="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/78 text-foreground opacity-0 shadow-[0_2px_6px_rgb(0_0_0/40%)] group-data-[status=failed]/attach:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/attach:opacity-100" aria-label={`Remove ${props.item.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={collapse}>
-        <Icon class="size-3" name="x" />
-      </Pressable>
-    </div>
-  )
-}
-
-/** The tray's hover card (TDS PxHover, files): a bigger look at the file after hover intent. */
-function Preview(props: { item: Attachment; left: number; bottom: number }) {
-  return (
-    <div class="pointer-events-none absolute z-40 flex w-70 origin-bottom-left flex-col gap-2.5 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg/5 transition-[opacity,scale,translate] duration-150 ease-out starting:translate-y-1 starting:scale-96 starting:opacity-0" data-material="solid" aria-hidden="true" style={{ left: `${props.left}px`, bottom: `${props.bottom}px` }}>
-      <Show when={props.item.preview}>{(src) => <img class="block h-40 w-full rounded-lg object-cover" src={src()} alt="" draggable={false} />}</Show>
-      <div class="flex min-w-0 items-center gap-2.5">
-        <Show when={!props.item.preview}>
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60">
-            <PierreEntryIcon pathValue={props.item.name} />
-          </span>
-        </Show>
-        <span class="min-w-0 flex-1">
-          <b class="block truncate text-sm font-medium">{props.item.name}</b>
-          <span class="block text-xs text-muted-foreground tabular-nums">{props.item.status === "failed" ? props.item.error : (props.item.meta ?? formatSize(props.item.size))}</span>
-        </span>
-      </div>
-    </div>
-  )
-}
-
 interface Suggestion {
   readonly key: string
   readonly group?: string
@@ -295,12 +213,6 @@ interface Suggestion {
   readonly view?: View
   readonly icon?: IconName
   readonly run: () => void
-}
-
-/** The typed part of a label, brightened (TDS ChipSystem menu). */
-const marked = (label: string, query: string) => {
-  const at = query ? label.toLowerCase().indexOf(query.toLowerCase()) : -1
-  return at < 0 ? label : [label.slice(0, at), <mark>{label.slice(at, at + query.length)}</mark>, label.slice(at + query.length)]
 }
 
 const commands = [
@@ -351,19 +263,28 @@ async function screenshot(): Promise<File | null> {
 export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void; onStop: () => void }) {
   const navigate = useNavigate()
   const [empty, setEmpty] = createSignal(true)
-  const [length, setLength] = createSignal(0)
   const [plusOpen, setPlusOpen] = createSignal(false)
   const [held, setHeld] = createSignal(false)
   const [trigger, setTrigger] = createSignal<Trigger | null>(null)
-  const [active, setActive] = createSignal(0)
-  const [caret, setCaret] = createSignal({ left: 0, bottom: 0 })
-  const [preview, setPreview] = createSignal<{ key: string; left: number; bottom: number } | null>(null)
-  const [glide, setGlide] = createSignal({ top: 0, height: 0 })
+  /** t3code's composerMenuHighlight: which row the arrow keys are on, by id, so a list that re-filters keeps it. */
+  const [highlighted, setHighlighted] = createSignal<{ id: string; searchKey: string } | null>(null)
+  const activeId = () =>
+    resolveComposerMenuActiveItemId({
+      items: suggestions().map((item) => ({ id: item.key })),
+      highlightedItemId: highlighted()?.id ?? null,
+      currentSearchKey: trigger()?.query ?? null,
+      highlightedSearchKey: highlighted()?.searchKey ?? null,
+    })
+  const active = () => {
+    const at = suggestions().findIndex((item) => item.key === activeId())
+    return at < 0 ? 0 : at
+  }
+  const highlight = (id: string) => setHighlighted({ id, searchKey: trigger()?.query ?? "" })
   let picker!: HTMLInputElement
   createHotkey(appHotkeys["composer.attach"], () => picker.click())
   let wrap!: HTMLDivElement
-  /** Prompt history (t3code): -1 is the draft; 0 the newest message you sent here. */
-  let recall = -1
+  /** Prompt history (t3code's composerPromptHistory): null while you are on your own draft. */
+  let history: ComposerPromptHistoryPosition | null = null
   let stash = ""
   let recalled = ""
   let recalling = false
@@ -435,14 +356,29 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const at = citationAt(pos) ? pos : pos - 1
     openComment({ pos: at, citation, anchor: chip, side: "top" })
   }
-  let list: HTMLDivElement | undefined
+  let formEl!: HTMLFormElement
   let editorEl: HTMLDivElement | undefined
-  let tray: HTMLDivElement | undefined
   const blank = () => empty() && props.attachments.items().length === 0
   const pending = () => props.attachments.items().filter((item) => item.status === "converting" || item.status === "uploading" || item.status === "reading")
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
-  const tooLong = () => length() > limits["prompt-chars"]
+  /** t3code's composerSubmission: the prompt and everything citations expand to, against the server's limit. */
+  const [tooLong, setTooLong] = createSignal<string | null>(null)
   const [height, setHeight] = createSignal<number>(C.height)
+  /** The strip wraps (t3code's media row does), so its height is measured rather than the old fixed tray constant. */
+  const [trayHeight, setTrayHeight] = createSignal(0)
+  const stripObserver = new ResizeObserver(([entry]) => setTrayHeight(Math.ceil(entry!.borderBoxSize[0]!.blockSize)))
+  let stripEl: HTMLDivElement | undefined
+  createEffect(
+    () => props.attachments.items().length,
+    (count) => {
+      if (count > 0 && stripEl) stripObserver.observe(stripEl)
+      else {
+        stripObserver.disconnect()
+        setTrayHeight(0)
+      }
+    },
+  )
+  onCleanup(() => stripObserver.disconnect())
   let editor: Editor | undefined
   let kit: Kit | undefined
   let shell: HTMLDivElement | undefined
@@ -467,11 +403,16 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   }
   const unbind: (() => void)[] = []
   let saveTimer: ReturnType<typeof setTimeout> | undefined
-  let hoverTimer: ReturnType<typeof setTimeout> | undefined
   let key = ""
   let teardown = () => {}
   const stop = () => props.working && blank()
-  const add = (files: Iterable<File>) => attach(props.attachments, files, wrap.querySelector("[data-composer-plus]")?.getBoundingClientRect())
+  const add = (files: Iterable<File>) => attach(props.attachments, files)
+  /** t3code's addComposerAttachments answers whether the draft took anything; a refused file leaves the editor focused. */
+  const addComposerAttachments = (files: File[]) => {
+    const rejected = props.attachments.add(files)
+    refuse(rejected)
+    return Promise.resolve(rejected.length < files.length)
+  }
 
   const save = (forKey: string) => {
     clearTimeout(saveTimer)
@@ -489,7 +430,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const sync = () => {
     if (!editor) return
     setEmpty(editor.isEmpty)
-    setLength(editor.getText().length)
+    setTooLong(getComposerPromptLengthValidationMessage(editor.getText(), limits["prompt-chars"]))
   }
 
   const load = (content: JSONContent | undefined) => {
@@ -538,7 +479,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       return
     }
     setHeld(false)
-    setPreview(null)
     props.onSend(withFiles(text(), props.attachments.files()))
     props.attachments.clear()
     load(undefined)
@@ -589,6 +529,25 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     ]
   })
 
+  /** Tock's suggestions in t3code's row kinds: a file is a path, a channel a thread, a command or skill a slash command. */
+  const triggerKind = (): ComposerTriggerKind => (trigger()?.char === "/" ? "slash-command" : trigger()?.char === "#" ? "thread" : "path")
+  const itemKind = (): ComposerCommandKind => (trigger()?.char === "/" ? "slash-command" : trigger()?.char === "#" ? "thread" : "path")
+  const commandItems = createMemo<ComposerCommandItem[]>(() =>
+    suggestions().map((item) => {
+      const kind = itemKind()
+      return {
+        id: item.key,
+        kind,
+        label: item.label,
+        description: item.meta,
+        group: item.group,
+        path: kind === "path" ? item.label : undefined,
+        view: item.view,
+        run: item.run,
+      }
+    }),
+  )
+
   const clearTrigger = () => {
     const current = trigger()
     if (!editor || !current) return
@@ -615,13 +574,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const watchTrigger = () => {
     if (!editor) return
     const next = triggerAt(editor.view)
-    const before = untrack(trigger)
-    if (!next || before?.from !== next.from || before.query !== next.query) setActive(0)
+    if (!next) setHighlighted(null)
     setTrigger(next)
-    if (!next) return
-    const at = editor.view.coordsAtPos(next.from)
-    const host = wrap.getBoundingClientRect()
-    setCaret({ left: at.left - host.left, bottom: host.bottom - at.top + C.menuOffset })
   }
 
   const longPaste = (value: string) => {
@@ -661,68 +615,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     editor.chain().focus().insertContent([{ type: "mention", attrs: { kind: "link", value: href, label: "" } }, { type: "text", text: " " }]).run()
     return true
   }
-
-  const hover = (key: string, el: HTMLElement | null) => {
-    clearTimeout(hoverTimer)
-    if (!el || drag) return setPreview(null)
-    hoverTimer = setTimeout(() => {
-      const box = el.getBoundingClientRect()
-      const host = wrap.getBoundingClientRect()
-      setPreview({ key, left: Math.max(0, Math.min(box.left - host.left, host.width - C.hoverCard)), bottom: host.bottom - box.top + C.menuOffset * 2 })
-    }, C.previewOpenMs)
-  }
-
-  let drag: { key: string; el: HTMLElement; x: number; from: number; to: number; moved: boolean; cards: HTMLElement[]; centers: number[] } | null = null
-  const grab = (event: PointerEvent, key: string, el: HTMLElement) => {
-    if (event.button !== 0 || !tray) return
-    const cards = [...tray.querySelectorAll<HTMLElement>("[data-key]")]
-    drag = { key, el, x: event.clientX, from: cards.indexOf(el), to: cards.indexOf(el), moved: false, cards, centers: cards.map((card) => card.getBoundingClientRect().left + card.offsetWidth / 2) }
-  }
-  const dragMove = (event: PointerEvent) => {
-    if (!drag) return
-    const dx = event.clientX - drag.x
-    if (!drag.moved && Math.abs(dx) < C.dragSlop) return
-    if (!drag.moved) {
-      drag.moved = true
-      drag.el.dataset.dragging = ""
-      clearTimeout(hoverTimer)
-      setPreview(null)
-    }
-    drag.el.style.translate = `${dx}px 0`
-    const center = drag.centers[drag.from]! + dx
-    const to = drag.centers.filter((other, index) => index !== drag!.from && other < center).length
-    drag.to = to
-    const shift = drag.el.offsetWidth + C.cardGap
-    drag.cards.forEach((card, index) => {
-      if (card === drag!.el) return
-      const moves = drag!.from < index && index <= to ? -shift : to <= index && index < drag!.from ? shift : 0
-      card.style.translate = moves ? `${moves}px 0` : ""
-    })
-  }
-  const drop = () => {
-    if (!drag) return
-    const done = drag
-    drag = null
-    if (!done.moved) return
-    addEventListener("click", (event) => (event.stopPropagation(), event.preventDefault()), { capture: true, once: true })
-    for (const card of done.cards) {
-      card.style.transition = "none"
-      card.style.translate = ""
-      delete card.dataset.dragging
-    }
-    props.attachments.move(done.key, done.to)
-    requestAnimationFrame(() => {
-      for (const card of done.cards) card.style.transition = ""
-    })
-  }
-
-  createEffect(
-    () => [active(), suggestions().length] as const,
-    ([index]) => {
-      const row = list?.querySelectorAll<HTMLElement>("[role=option]")[index]
-      if (row) setGlide({ top: row.offsetTop, height: row.offsetHeight })
-    },
-  )
 
   /** Focus the editor, or the static shell while the editor chunk is still on its way. */
   const focusField = (at: "end" | null = "end") => {
@@ -776,13 +668,21 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       editorProps: {
         handlePaste: (_view, event) => {
           const files = [...(event.clipboardData?.files ?? [])]
-          if (files.length > 0) {
-            add(files)
-            return true
-          }
           const value = event.clipboardData?.getData("text/plain") ?? ""
-          if (longPaste(value) || pasteLink(value)) return true
           const html = event.clipboardData?.getData("text/html") ?? ""
+          // t3code's paste rules (composerAttachmentFiles.ts: shouldHandleComposerAttachmentPaste): the files win when
+          // there is no text, or the text is only their names, or the HTML is a bare image; a message whose text sits
+          // beside its image keeps both, so the images attach while the text pastes.
+          const htmlContent = clipboardHtmlImageContent(html)
+          if (files.length > 0) {
+            if (shouldHandleComposerAttachmentPaste({ files, plainText: value, htmlIsOnlyImage: htmlContent === "only-image" })) {
+              add(files)
+              return true
+            }
+            const beside = imagesToAttachBesidePastedText({ files, plainText: value, htmlHasImageAndText: htmlContent === "image-and-text" })
+            if (beside.length > 0) add(beside)
+          }
+          if (longPaste(value) || pasteLink(value)) return true
           if (!html) return pasteMarkdown(value)
           if (!STRUCTURED_HTML.test(html)) return false
           // The clipboard port is big and paste is a user-time action: it loads with the markdown chunk, not first paint.
@@ -797,22 +697,32 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           // t3code's prompt history: Up in an empty composer (or while stepping through history) brings back what you
           // sent in this chat, newest first; Down steps forward and past the newest back to the draft you had.
           if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !untrack(trigger)) {
-            const sent = untrack(() => sentPrompts(props.draftKey))
-            const browsing = recall >= 0
-            const atEdge = event.key === "ArrowUp" ? view.state.selection.from <= 1 : view.state.selection.to >= view.state.doc.content.size - 1
-            // While stepping through history nothing has been typed (typing leaves it), so Up and Down keep stepping.
-            if (sent.length && (browsing || (atEdge && event.key === "ArrowUp" && editor?.isEmpty))) {
-              const next = event.key === "ArrowUp" ? Math.min(recall + 1, sent.length - 1) : recall - 1
-              if (next === recall) return false
+            const current = editor?.getMarkdown() ?? ""
+            // t3code's stepComposerPromptHistory: backward from an empty composer takes the newest entry you sent here;
+            // forward past the newest empties the composer; an edited recall is a fresh draft, so it steps nowhere.
+            const step = stepComposerPromptHistory({ direction: event.key === "ArrowUp" ? "backward" : "forward", entries: untrack(() => sentPrompts(props.draftKey)), position: history, currentPrompt: current })
+            if (step) {
               event.preventDefault()
-              if (recall < 0) stash = editor?.getMarkdown() ?? ""
-              recall = next
-              const text = next < 0 ? stash : sent[next]!
+              if (!history) stash = current
+              history = step.position
+              const text = step.prompt
               // The update this fires runs inside run(), so the text it should recognise is set first.
               recalling = true
               editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run()
               recalling = false
-              recalled = editor?.getMarkdown() ?? text
+              recalled = text
+              return true
+            }
+            // Back past the draft you had starts over with it, as t3code's forward step does at the top.
+            if (step === null && history && event.key === "ArrowDown" && current === "") {
+              event.preventDefault()
+              const text = stash
+              history = null
+              stash = ""
+              recalling = true
+              editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run()
+              recalling = false
+              recalled = text
               return true
             }
           }
@@ -820,7 +730,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           if (untrack(trigger) && list.length > 0) {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault()
-              setActive((index) => (index + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length)
+              highlight(list[(active() + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]!.key)
               return true
             }
             if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
@@ -855,7 +765,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       onSelectionUpdate: watchTrigger,
       onUpdate: ({ editor: next, transaction }) => {
         // Typing leaves history; the update our own recall made (it can land a tick later) does not.
-        if (recall >= 0 && !recalling && next.getMarkdown() !== recalled) recall = -1
+        if (history && !recalling && next.getMarkdown() !== recalled) history = null
         if (transaction.docChanged && linkTyped(next.view)) return
         if (untrack(held)) setHeld(false)
         sync()
@@ -897,16 +807,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     }
     document.addEventListener("keydown", onKey)
     document.addEventListener("pointerdown", outside)
-    window.addEventListener("pointermove", dragMove)
-    window.addEventListener("pointerup", drop)
-    window.addEventListener("pointercancel", drop)
     teardown = () => {
       observer?.disconnect()
       document.removeEventListener("keydown", onKey)
       document.removeEventListener("pointerdown", outside)
-      window.removeEventListener("pointermove", dragMove)
-      window.removeEventListener("pointerup", drop)
-      window.removeEventListener("pointercancel", drop)
     }
   }
 
@@ -945,7 +849,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     save(key)
     teardown()
     for (const off of unbind) off()
-    clearTimeout(hoverTimer)
     editor?.destroy()
     editor = undefined
     editorEl = undefined
@@ -963,57 +866,31 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     },
   )
 
-  const heldLabel = () => {
-    const waiting = pending()
-    return waiting.length > 1 ? `Sending when ${waiting.length} files finish` : `Sending when ${waiting[0]?.name ?? "the file"} finishes`
-  }
-  const previewed = () => {
-    const current = preview()
-    const item = current && props.attachments.items().find((entry) => entry.key === current.key)
-    return item && current ? { item, left: current.left, bottom: current.bottom } : null
-  }
-
   return (
     <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
       <div ref={veil} class="dialog-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
-      <Show when={trigger() && suggestions().length > 0}>
-        <SuggestList ref={(el) => (list = el)} class={cn(menuPopupClass, menuViewportClass, "absolute z-40 w-70 flex-col origin-[--spacing(3.5)_100%]")} data-suggest="" kind={trigger()?.char === "/" ? "command" : "mention"} label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: 0, transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
-          <span class="pointer-events-none absolute inset-x-1.25 top-0 z-0 rounded-sm bg-accent transition-[translate,height] duration-150 ease-out" aria-hidden="true" style={{ translate: `0 ${glide().top}px`, height: `${glide().height}px` }} />
-          <For each={suggestions()} keyed={(item) => item.key}>
-            {(item, index) => (
-              <>
-              <Show when={item().group !== undefined && item().group !== suggestions()[index() - 1]?.group}>
-                <span class="block truncate px-2 py-1.5 text-xs font-medium text-muted-foreground">{item().group}</span>
-              </Show>
-              <SuggestOption class={menuItemClass + " relative z-1 data-highlighted:bg-transparent"} active={index() === active()} onHover={() => void setActive(index())} onPick={() => item().run()}>
-                <span class="flex size-4 shrink-0 items-center justify-center text-secondary-label">
-                  <Show when={item().view} fallback={<Icon class="size-4" name={item().icon ?? "command"} />}>{(view) => <LeadOnly view={view()} />}</Show>
-                </span>
-                <span class={"min-w-0 truncate font-sans text-xs font-medium" + (trigger()?.char === "/" ? " max-w-[45%] shrink-0" : " flex-1")}>{marked(item().label, trigger()?.query ?? "")}</span>
-                <Show when={item().meta}>
-                  <span class={"min-w-0 truncate text-left text-xs text-secondary-label" + (trigger()?.char === "/" ? " flex-1" : " flex-none")}>{item().meta}</span>
-                </Show>
-              </SuggestOption>
-              </>
-            )}
-          </For>
-        </SuggestList>
+      <Show when={trigger() && commandItems().length > 0}>
+        <ComposerCommandMenuLayer anchor={formEl}>
+          <ComposerCommandMenu
+            listId="composer-suggestions"
+            items={commandItems()}
+            triggerKind={triggerKind()}
+            label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"}
+            activeItemId={activeId()}
+            onHighlightedItemChange={(id) => id !== null && highlight(id)}
+            onSelect={(item) => (setTrigger(null), item.run())}
+          />
+        </ComposerCommandMenuLayer>
       </Show>
-      <Show when={previewed()}>{(current) => <Preview item={current().item} left={current().left} bottom={current().bottom} />}</Show>
       <Show when={held() && pending().length > 0}>
-        <div data-held="" class="mx-auto mb-2 flex w-fit max-w-full items-center gap-2 rounded-full py-1.5 ps-3 pe-1.5 text-xs text-muted-foreground dropdown-glass shadow-lg/5 [&_b]:truncate [&_b]:font-medium [&_b]:text-foreground" role="status" aria-live="polite">
-          <span class="inline-block size-3 shrink-0 rounded-full border-[1.5px] border-current border-e-transparent text-info motion-safe:animate-spin" aria-hidden="true" />
-          <b>{heldLabel()}</b>
-          <span>Edit or press Esc to cancel</span>
-          <Pressable class="h-5 rounded-full bg-foreground/10 px-2.5 font-medium text-foreground" onMouseDown={(e) => e.preventDefault()} onClick={() => setHeld(false)}>
-            Cancel
-          </Pressable>
-        </div>
+        <ComposerBannerStack items={[heldComposerSendBannerItem({ count: pending().length, onCancel: () => setHeld(false) })]} />
       </Show>
       <Show when={tooLong()}>
-        <p class="mb-2 text-xs text-destructive-foreground" role="alert">
-          {(length() - limits["prompt-chars"]).toLocaleString()} characters over the limit. Attach long text as a file instead.
-        </p>
+        {(message) => (
+          <p class="mb-2 text-xs text-destructive-foreground" role="alert">
+            {message()}
+          </p>
+        )}
       </Show>
       <Show when={note()}>
         {(current) => (
@@ -1050,8 +927,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Popover>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
-      <form class="group/row relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field'_'plus_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
-        <FilePicker ref={(el) => (picker = el)} multiple onFiles={add} />
+      <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
+        <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
+        <span class="mt-2 ml-1 [grid-area:attach]">
+          <ComposerAttachButton onOpenPicker={() => picker.click()} />
+        </span>
         <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => void plus(String(value))}>
           <TooltipLabel
             label="Add"
@@ -1098,25 +978,28 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </MenuContent>
         </Menu>
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? C.attachTray : 0)}px` }}>
+        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
           <Show when={props.attachments.items().length > 0}>
-            <div ref={(el) => ((tray = el), 0)} class="flex h-33 flex-none gap-2 overflow-x-auto pe-2.5 pb-0.5 [scrollbar-width:none] ps-3 [mask:linear-gradient(90deg,transparent,black_--spacing(3),black_calc(100%-(--spacing(3))),transparent)]" data-edge-fade="x">
-              <For each={props.attachments.items()} keyed={(item) => item.key}>
-                {(item) => (
-                  <Card
-                    item={item()}
-                    from={props.attachments.origin(item().key)}
-                    onRemove={() => props.attachments.remove(item().key)}
-                    onRetry={() => props.attachments.retry(item().key)}
-                    onOpen={(el) => {
-                      const ready = props.attachments.items().filter((entry) => entry.fileId)
-                      openLightbox(ready.map((entry) => ({ id: entry.fileId!, name: entry.name })), ready.findIndex((entry) => entry.key === item().key), el)
-                    }}
-                    onPointerDown={(event, el) => grab(event, item().key, el)}
-                    onHover={(el) => hover(item().key, el)}
-                  />
-                )}
-              </For>
+            <div ref={(el) => (stripEl = el)} class="flex-none px-3.25 pt-3" data-composer-attachments="">
+              <ComposerAttachmentMediaRow
+                images={mediaAttachments(props.attachments.items())}
+                videos={videoAttachments(props.attachments.items())}
+                onRemoveFile={(key) => props.attachments.remove(key)}
+                onExpandImage={(preview, from) =>
+                  openLightbox(preview.images.map((image, at) => ({ id: `draft-${at}`, name: image.name, src: image.src ?? undefined })), preview.index, from)
+                }
+                onRemoveImage={(key) => props.attachments.remove(key)}
+                onRetry={(key) => props.attachments.retry(key)}
+              />
+              <ComposerAttachmentFileList
+                files={fileAttachments(props.attachments.items())}
+                onPreviewFile={(key, from) => {
+                  const item = props.attachments.items().find((entry) => entry.key === key)
+                  if (item?.fileId) openLightbox([{ id: item.fileId, name: item.name }], 0, from)
+                }}
+                onRemoveFile={(key) => props.attachments.remove(key)}
+                onRetry={(key) => props.attachments.retry(key)}
+              />
             </div>
           </Show>
           <div class="flex min-w-0 flex-1 items-end ps-3.25 pe-13 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
@@ -1135,7 +1018,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                   const value = event.currentTarget.textContent ?? ""
                   event.currentTarget.firstElementChild?.classList.toggle("is-editor-empty", value === "")
                   setEmpty(value.trim() === "")
-                  setLength(value.length)
                 }}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" || event.isComposing) return

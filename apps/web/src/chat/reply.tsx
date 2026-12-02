@@ -61,7 +61,7 @@ export function QuotePreview(props: { sessionId: string }) {
   const clear = () => setQuote(props.sessionId, undefined)
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !quoteFor(props.sessionId)) return
-    if (layerOpen('[data-suggest], [data-held], [role="menu"], [role="dialog"], [data-peek]')) return
+    if (layerOpen('[data-composer-command-drawer], [data-held], [role="menu"], [role="dialog"], [data-peek]')) return
     event.preventDefault()
     event.stopPropagation()
     clear()

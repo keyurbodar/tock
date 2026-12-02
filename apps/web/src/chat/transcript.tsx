@@ -29,6 +29,7 @@ import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
 import { answerAsk, app, cancelQueued, isWorking, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
+import { TooltipScrollDismissArea } from "~/components/ui/tooltip"
 
 /** While a reply grows and you follow, each frame closes this share of the gap to the end; a jump bigger than FOLLOW_SNAP_PX lands at once. */
 const FOLLOW_SHARE = 0.24
@@ -845,7 +846,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   return (
     <>
     {/* t3code's timeline scrolls in its ScrollArea. The scroller keeps its place when content above it changes (overflow-anchor), and a kept chat stays laid out but unpainted. */}
-    <div class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible" data-kept={props.kept ? "" : undefined}>
+    <TooltipScrollDismissArea class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible" data-kept={props.kept ? "" : undefined}>
     <ScrollArea
       viewportRef={(el) => (scroller = el)}
       viewportClass="[overflow-anchor:none] data-kept:invisible data-kept:pointer-events-none data-kept:[content-visibility:hidden]"
@@ -906,7 +907,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           <div ref={anchorSpace} aria-hidden="true" class="shrink-0" />
         </div>
     </ScrollArea>
-    </div>
+    </TooltipScrollDismissArea>
     {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. The tail above the composer shows only while there is more chat below. */}
     <div class={"pointer-events-none absolute inset-0 [contain:strict]" + (props.kept ? " hidden" : "")} aria-hidden="true">
       <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--background)_52px,transparent)]" />

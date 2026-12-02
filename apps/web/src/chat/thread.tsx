@@ -3,7 +3,7 @@ import { MAIN_THREAD_ID } from "@tock/protocol"
 import { IconButton } from "~/components/ui/button"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
-import { createAttachments, isReadable } from "./attachments"
+import { createAttachments } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
 import { abort, app, clearError, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
@@ -91,13 +91,11 @@ export function Thread() {
   }
   const attachments = () => attachmentsFor(params.id)
   const [dragging, setDragging] = createSignal(false)
-  const [unreadable, setUnreadable] = createSignal(false)
   let depth = 0
   const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false
   const enter = (e: DragEvent) => {
     e.preventDefault()
     depth++
-    setUnreadable([...(e.dataTransfer?.items ?? [])].some((item) => item.kind === "file" && item.type !== "" && !isReadable("", item.type)))
     setDragging(true)
   }
   return (
@@ -115,7 +113,7 @@ export function Thread() {
         e.preventDefault()
         depth = 0
         setDragging(false)
-        attach(attachments(), [...(e.dataTransfer?.files ?? [])], new DOMRect(e.clientX, e.clientY, 1, 1))
+        attach(attachments(), [...(e.dataTransfer?.files ?? [])])
       }}
     >
       <Header title={params.id === MAIN_THREAD_ID ? "toast" : titleOf(session())} glyph={params.id !== MAIN_THREAD_ID && (session() || (state()?.entries.length ?? 0) > 0) ? glyphOf(session() ?? { id: params.id }) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />
@@ -149,14 +147,14 @@ export function Thread() {
         <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments()} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
       </Boundary>
       <Show when={dragging()}>
-        <div class="dialog-backdrop pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center shadow-[inset_0_0_0_1px_var(--primary)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-primary [&>span:last-child]:text-xs [&>span:last-child]:text-muted-foreground data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_60%,transparent)] data-bad:[&_b]:text-destructive" data-bad={unreadable() ? "" : undefined} aria-hidden="true">
+        <div class="dialog-backdrop pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center shadow-[inset_0_0_0_1px_var(--primary)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-primary [&>span:last-child]:text-xs [&>span:last-child]:text-muted-foreground data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_60%,transparent)] data-bad:[&_b]:text-destructive" aria-hidden="true">
           <span class="flex mb-2 gap-0 [&_i]:grid [&_i]:place-items-center [&_i]:bg-muted [&_i]:text-foreground/90 [&_i]:shadow-lg [&_i]:-mx-1 [&_i]:h-14 [&_i]:w-11.5 [&_i]:rounded-[10px] [&_i]:transition-[rotate,translate] [&_i]:duration-200 [&_i]:ease-out [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:first-child]:starting:translate-0 [&_i:first-child]:starting:rotate-0 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10 [&_i:last-child]:starting:translate-0 [&_i:last-child]:starting:rotate-0">
             <i><Icon class="size-4" name="file-pdf" /></i>
             <i><Icon class="size-4" name="image" /></i>
             <i><Icon class="size-4" name="file-text" /></i>
           </span>
-          <b>{unreadable() ? "Tock can’t read some of these" : "Drop files here"}</b>
-          <span>{unreadable() ? "Try a PDF, image, text or code file" : `Images, PDFs, docs, code, audio and video, up to ${limits["file-mb"]} MB each`}</span>
+          <b>Drop files here</b>
+          <span>{`Images, PDFs, docs, code, audio and video, up to ${limits["file-mb"]} MB each`}</span>
         </div>
       </Show>
     </main>
