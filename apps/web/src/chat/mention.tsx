@@ -1,5 +1,6 @@
 import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
+import { useNavigate } from "@solidjs/router"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip"
 import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClass, documentChipKind, type ContextChipKind } from "~/components/chat/context-chip"
@@ -238,6 +239,7 @@ const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): s
 
 /** One chip, every kind, as t3code's ContextChip: its glyph and label in the chip's ink; a gone target is unresolved. */
 export function MentionChip(props: { view: View; class?: string; title?: string; card?: false; kind?: ContextChipKind }) {
+  const navigate = useNavigate()
   const attrs = () => ({
     class: contextChipClass(props.kind ?? chipKind(props.view), contextChipStateClass + " " + chipLead.selected + (props.class ? " " + props.class : "")),
     "data-slot": "context-chip",
@@ -264,7 +266,18 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
         <a {...attrs()} data-link="web" data-shape="chip" href={props.view.value} target="_blank" rel="noopener noreferrer"><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></a>
       </Match>
       <Match when={props.view.kind === "channel" && !props.view.gone}>
-        <a {...attrs()} href={`/t/${props.view.value}`}><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></a>
+        <a
+          {...attrs()}
+          href={`/t/${props.view.value}`}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+            e.preventDefault()
+            navigate(`/t/${props.view.value}`)
+          }}
+        >
+          <LeadSlot lead={props.view.lead} />
+          <span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span>
+        </a>
       </Match>
     </Switch>
   )

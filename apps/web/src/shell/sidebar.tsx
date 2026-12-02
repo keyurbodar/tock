@@ -300,7 +300,11 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
             })
             return
           }
+          if (e.altKey || e.button !== 0) return
+          e.preventDefault()
           if (selected().length) setSelected([])
+          warmSync(id)
+          props.navigate(`/t/${id}`)
         }}
         onDblClick={(e) => (e.target as HTMLElement).closest("[data-row-title]") && setRenaming(untrack(() => props.session.id))}
       >
