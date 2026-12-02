@@ -2,16 +2,35 @@ import type { OwnerSettings, RoutineRecord } from "../types.js";
 
 export const HEARTBEAT_ROUTINE_ID = "builtin:heartbeat";
 export const MORNING_BRIEF_ROUTINE_ID = "builtin:morning_brief";
+export const ROUTINE_OVERLAP_TIMEOUT_MS = 10 * 60_000;
+export const ROUTINE_RETRY_DELAY_S = 120;
+
+export interface RoutineRunRecord {
+  readonly id: string;
+  readonly routineId: string;
+  readonly status: "running" | "done" | "skipped" | "failed";
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly changed: boolean;
+  readonly wokeModel: boolean;
+  readonly error: string | null;
+  readonly summary: string | null;
+}
 
 export type RoutineInput = Omit<
   RoutineRecord,
-  "id" | "lastHash" | "schedulerJobId" | "lastRunAt" | "updatedAt"
-> & { id?: string };
+  "id" | "lastHash" | "schedulerJobId" | "lastRunAt" | "updatedAt" | "channelId" | "watchKind" | "watchTarget"
+> & {
+  id?: string;
+  channelId?: string | null;
+  watchKind?: "script" | "url" | "mcp" | null;
+  watchTarget?: string | null;
+};
 
 export interface RoutineSchedulerLike {
   set(
     when: Date | string | number,
-    callback: "runRoutine",
+    callback: "runRoutine" | "retryRoutine",
     payload: { routineId: string },
   ): Promise<{ id: string }>;
   every(
@@ -36,7 +55,7 @@ export function hhmmToUtcCron(hhmm: string, timezone: string, refDate = new Date
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
-      hour12: false
+      hour12: false,
     }).formatToParts(refDate);
     const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
     const localAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"));
@@ -45,46 +64,51 @@ export function hhmmToUtcCron(hhmm: string, timezone: string, refDate = new Date
       refDate.getUTCMonth(),
       refDate.getUTCDate(),
       refDate.getUTCHours(),
-      refDate.getUTCMinutes()
+      refDate.getUTCMinutes(),
     );
     offsetMinutes = Math.round((localAsUtc - refUtc) / 60_000);
   } catch {
     offsetMinutes = 0;
   }
-  const totalUtcMinutes = ((targetH * 60 + targetM - offsetMinutes) % 1440 + 1440) % 1440;
+  const totalUtcMinutes = (((targetH * 60 + targetM - offsetMinutes) % 1440) + 1440) % 1440;
   const utcH = Math.floor(totalUtcMinutes / 60);
   const utcM = totalUtcMinutes % 60;
   return `${utcM} ${utcH} * * *`;
 }
 
+const COLUMNS =
+  "id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target";
+
 export class RoutineStore {
   private readonly sql: SqlStorage;
   private readonly scheduler: RoutineSchedulerLike;
+  private cache: Map<string, RoutineRecord> | null = null;
 
   constructor(sql: SqlStorage, scheduler: RoutineSchedulerLike) {
     this.sql = sql;
     this.scheduler = scheduler;
   }
 
-  list(): RoutineRecord[] {
+  private ensureCache(): Map<string, RoutineRecord> {
+    if (this.cache) return this.cache;
     const rows = this.sql
-      .exec(
-        `SELECT id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at
-         FROM tock_routines ORDER BY name ASC`,
-      )
+      .exec(`SELECT ${COLUMNS} FROM tock_routines ORDER BY name ASC`)
       .toArray();
-    return rows.map((r) => this.mapRow(r));
+    const map = new Map<string, RoutineRecord>();
+    for (const r of rows) {
+      const rec = this.mapRow(r);
+      map.set(rec.id, rec);
+    }
+    this.cache = map;
+    return map;
+  }
+
+  list(): RoutineRecord[] {
+    return [...this.ensureCache().values()];
   }
 
   get(id: string): RoutineRecord | undefined {
-    const rows = this.sql
-      .exec(
-        `SELECT id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at
-         FROM tock_routines WHERE id = ?`,
-        id,
-      )
-      .toArray();
-    return rows[0] ? this.mapRow(rows[0]) : undefined;
+    return this.ensureCache().get(id);
   }
 
   async upsert(input: RoutineInput): Promise<RoutineRecord> {
@@ -113,8 +137,8 @@ export class RoutineStore {
 
     const now = Date.now();
     this.sql.exec(
-      `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          schedule = excluded.schedule,
@@ -124,7 +148,10 @@ export class RoutineStore {
          quiet_if_unchanged = excluded.quiet_if_unchanged,
          enabled = excluded.enabled,
          scheduler_job_id = excluded.scheduler_job_id,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at,
+         channel_id = excluded.channel_id,
+         watch_kind = excluded.watch_kind,
+         watch_target = excluded.watch_target`,
       id,
       input.name,
       input.schedule,
@@ -137,18 +164,33 @@ export class RoutineStore {
       schedulerJobId,
       existing?.lastRunAt ?? null,
       now,
+      input.channelId ?? null,
+      input.watchKind ?? null,
+      input.watchTarget ?? null,
     );
 
+    this.cache = null;
     return this.get(id)!;
   }
 
-  async syncBuiltins(settings: OwnerSettings): Promise<{ heartbeat: RoutineRecord; morningBrief: RoutineRecord }> {
+  async syncBuiltins(
+    settings: OwnerSettings,
+  ): Promise<{ heartbeat: RoutineRecord; morningBrief: RoutineRecord }> {
     const sync = async (input: RoutineInput): Promise<RoutineRecord> => {
       const current = input.id ? this.get(input.id) : undefined;
-      if (current && current.name === input.name && current.schedule === input.schedule &&
-          current.scheduleType === input.scheduleType && current.prompt === input.prompt &&
-          current.checkScript === input.checkScript && current.quietIfUnchanged === input.quietIfUnchanged &&
-          current.enabled === input.enabled && (!input.enabled || current.schedulerJobId)) return current;
+      if (
+        current &&
+        current.name === input.name &&
+        current.schedule === input.schedule &&
+        current.scheduleType === input.scheduleType &&
+        current.prompt === input.prompt &&
+        current.checkScript === input.checkScript &&
+        current.quietIfUnchanged === input.quietIfUnchanged &&
+        current.enabled === input.enabled &&
+        (!input.enabled || current.schedulerJobId)
+      ) {
+        return current;
+      }
       return this.upsert(input);
     };
     const heartbeat = await sync({
@@ -160,7 +202,7 @@ export class RoutineStore {
         "Run an ambient proactive check: inspect open items, long-term memory commitments, and any connected MCP/API tools for urgent deadlines, blockers, or high-priority updates. If nothing requires the owner's attention right now, stay silent and do not call notify_owner. Only call notify_owner with an appropriate urgency (low, normal, or urgent) when something genuinely matters.",
       checkScript: null,
       quietIfUnchanged: false,
-      enabled: settings.proactiveHeartbeat
+      enabled: settings.proactiveHeartbeat,
     });
 
     const briefCron = hhmmToUtcCron(settings.morningBriefTime ?? "08:00", settings.timezone);
@@ -173,7 +215,7 @@ export class RoutineStore {
         "Compile a concise morning brief for the owner: include any overnight queued notifications provided in the trigger, review open items and upcoming deadlines, check connected MCP/API workspace tools if available, and send one clean summary via notify_owner with urgency 'normal'.",
       checkScript: null,
       quietIfUnchanged: false,
-      enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime)
+      enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime),
     });
 
     return { heartbeat, morningBrief };
@@ -186,46 +228,144 @@ export class RoutineStore {
       await this.scheduler.cancel(existing.schedulerJobId);
     }
     this.sql.exec(`DELETE FROM tock_routines WHERE id = ?`, id);
+    this.sql.exec(`DELETE FROM tock_routine_runs WHERE routine_id = ?`, id);
+    this.cache = null;
     return true;
   }
 
-  markRun(id: string, outputHash: string): { changed: boolean; isFirstRun: boolean } {
+  markRun(id: string, nextHash: string | null): { changed: boolean; isFirstRun: boolean } {
     const existing = this.get(id);
-    const isFirstRun = existing?.lastHash === null || existing?.lastHash === undefined;
-    const changed = existing?.lastHash !== outputHash;
-    if (changed) {
-      this.sql.exec(
-        `UPDATE tock_routines SET last_hash = ?, last_run_at = ? WHERE id = ?`,
-        outputHash,
-        Date.now(),
-        id,
-      );
-    }
+    if (!existing) return { changed: false, isFirstRun: false };
+    const isFirstRun = existing.lastHash === null;
+    const changed = nextHash !== null && existing.lastHash !== nextHash;
+    const now = Date.now();
+    this.sql.exec(
+      `UPDATE tock_routines SET last_hash = ?, last_run_at = ?, updated_at = ? WHERE id = ?`,
+      nextHash,
+      now,
+      now,
+      id,
+    );
+    existing.lastHash = nextHash;
+    existing.lastRunAt = now;
+    existing.updatedAt = now;
     return { changed, isFirstRun };
   }
 
+  hasActiveRun(routineId: string, now = Date.now()): boolean {
+    const cutoff = now - ROUTINE_OVERLAP_TIMEOUT_MS;
+    const row = this.sql
+      .exec<{ id: string }>(
+        `SELECT id FROM tock_routine_runs WHERE routine_id = ? AND status = 'running' AND started_at > ? LIMIT 1`,
+        routineId,
+        cutoff,
+      )
+      .toArray()[0];
+    return Boolean(row);
+  }
+
+  startRun(routineId: string): string {
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.sql.exec(
+      `INSERT INTO tock_routine_runs (id, routine_id, status, started_at, ended_at, changed, woke_model, error, summary)
+       VALUES (?, ?, 'running', ?, NULL, 0, 0, NULL, NULL)`,
+      id,
+      routineId,
+      now,
+    );
+    this.sql.exec(
+      `DELETE FROM tock_routine_runs WHERE routine_id = ? AND id NOT IN (
+         SELECT id FROM tock_routine_runs WHERE routine_id = ? ORDER BY started_at DESC LIMIT 40
+       )`,
+      routineId,
+      routineId,
+    );
+    return id;
+  }
+
+  finishRun(
+    runId: string,
+    outcome: {
+      status: "done" | "skipped" | "failed";
+      changed?: boolean;
+      wokeModel?: boolean;
+      error?: string | null;
+      summary?: string | null;
+    },
+  ): void {
+    this.sql.exec(
+      `UPDATE tock_routine_runs
+       SET status = ?, ended_at = ?, changed = ?, woke_model = ?, error = ?, summary = ?
+       WHERE id = ?`,
+      outcome.status,
+      Date.now(),
+      outcome.changed ? 1 : 0,
+      outcome.wokeModel ? 1 : 0,
+      outcome.error ? outcome.error.slice(0, 500) : null,
+      outcome.summary ? outcome.summary.slice(0, 500) : null,
+      runId,
+    );
+  }
+
+  listRuns(routineId?: string, limit = 25): RoutineRunRecord[] {
+    const rows = routineId
+      ? this.sql
+          .exec(
+            `SELECT * FROM tock_routine_runs WHERE routine_id = ? ORDER BY started_at DESC LIMIT ?`,
+            routineId,
+            limit,
+          )
+          .toArray()
+      : this.sql
+          .exec(`SELECT * FROM tock_routine_runs ORDER BY started_at DESC LIMIT ?`, limit)
+          .toArray();
+    return rows.map((r) => {
+      const st = String(r.status);
+      return {
+        id: String(r.id),
+        routineId: String(r.routine_id),
+        status: st === "done" || st === "skipped" || st === "failed" ? st : "running",
+        startedAt: Number(r.started_at),
+        endedAt: r.ended_at === null ? null : Number(r.ended_at),
+        changed: Number(r.changed) === 1,
+        wokeModel: Number(r.woke_model) === 1,
+        error: r.error === null ? null : String(r.error),
+        summary: r.summary === null ? null : String(r.summary),
+      };
+    });
+  }
+
   private mapRow(r: Record<string, SqlStorageValue>): RoutineRecord {
+    const wk = r.watch_kind;
     return {
       id: String(r.id),
       name: String(r.name),
       schedule: String(r.schedule),
-      scheduleType: (String(r.schedule_type) as RoutineRecord["scheduleType"]) || "cron",
+      scheduleType:
+        r.schedule_type === "interval"
+          ? "interval"
+          : r.schedule_type === "delayed"
+            ? "delayed"
+            : "cron",
       prompt: String(r.prompt),
-      checkScript: r.check_script ? String(r.check_script) : null,
+      checkScript: r.check_script === null ? null : String(r.check_script),
       quietIfUnchanged: Number(r.quiet_if_unchanged) === 1,
-      lastHash: r.last_hash ? String(r.last_hash) : null,
+      lastHash: r.last_hash === null ? null : String(r.last_hash),
       enabled: Number(r.enabled) === 1,
-      schedulerJobId: r.scheduler_job_id ? String(r.scheduler_job_id) : null,
-      lastRunAt:
-        r.last_run_at !== null && r.last_run_at !== undefined ? Number(r.last_run_at) : null,
+      schedulerJobId: r.scheduler_job_id === null ? null : String(r.scheduler_job_id),
+      lastRunAt: r.last_run_at === null ? null : Number(r.last_run_at),
       updatedAt: Number(r.updated_at),
+      channelId: r.channel_id ? String(r.channel_id) : null,
+      watchKind: wk === "script" || wk === "url" || wk === "mcp" ? wk : null,
+      watchTarget: r.watch_target ? String(r.watch_target) : null,
     };
   }
 }
 
 export async function sha256Hex(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  return Array.from(new Uint8Array(buf))
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(bytes))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }

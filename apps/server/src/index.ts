@@ -3,8 +3,31 @@ import { parseJsonBody, validators } from "./core/schemas.js";
 import type { Env } from "./types.js";
 import { handleLink } from "./core/links.js";
 import { fixtureFetch } from "./dev/links.js";
+import { handleInboundMcpRequest } from "./mcp/server.js";
+import { searchMcpRegistry, INTEGRATIONS } from "./core/mcp-catalog.js";
 
 export { TockDO } from "./do.js";
+export { OAuthStore } from "./mcp/oauth-store.js";
+
+function locationHintFor(request: Request): DurableObjectLocationHint | undefined {
+  const cf = (request as Request & { cf?: { continent?: string } }).cf;
+  switch (cf?.continent) {
+    case "NA":
+      return "enam";
+    case "EU":
+      return "weur";
+    case "AS":
+      return "apac";
+    case "OC":
+      return "oc";
+    case "SA":
+      return "sam";
+    case "AF":
+      return "afr";
+    default:
+      return undefined;
+  }
+}
 
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 
@@ -56,6 +79,9 @@ export default {
       if (!asset.headers.get("content-type")?.startsWith("text/html")) return asset;
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
+
+    const inboundMcp = await handleInboundMcpRequest(request, env);
+    if (inboundMcp) return inboundMcp;
 
     if (url.pathname === "/api/health") {
       return Response.json({ ok: true, service: "tock" });
@@ -122,7 +148,8 @@ export default {
       return new Response(response.body, { status: response.status, headers: { ...Object.fromEntries(response.headers), "cache-control": "no-store" } });
     }
 
-    const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(auth.owner));
+    const hint = locationHintFor(request);
+    const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(auth.owner), hint ? { locationHint: hint } : undefined);
 
     if (url.pathname.startsWith("/mcp/oauth/")) {
       return stub.fetch(request);
@@ -249,6 +276,29 @@ export default {
       return Response.json(
         await stub.connectMcpOAuth(parsed.value.name, parsed.value.url, url.origin),
       );
+    }
+
+    if (url.pathname === "/api/mcp/catalog" && request.method === "GET") {
+      return Response.json({ integrations: INTEGRATIONS });
+    }
+
+    if (url.pathname === "/api/mcp/registry" && request.method === "GET") {
+      const query = url.searchParams.get("q") ?? "";
+      const cursor = url.searchParams.get("cursor") ?? undefined;
+      return Response.json(await searchMcpRegistry(query, cursor));
+    }
+
+    if (url.pathname === "/api/mcp/grants" && request.method === "GET" && env.OAUTH_STORE) {
+      const store = env.OAUTH_STORE.get(env.OAUTH_STORE.idFromName("singleton"));
+      return Response.json({ grants: await store.listGrants(auth.owner) });
+    }
+
+    const revokeGrantMatch = url.pathname.match(/^\/api\/mcp\/grants\/([^/]+)$/);
+    if (revokeGrantMatch && request.method === "DELETE" && env.OAUTH_STORE) {
+      const store = env.OAUTH_STORE.get(env.OAUTH_STORE.idFromName("singleton"));
+      return Response.json({
+        revoked: await store.revokeGrant(auth.owner, decodeURIComponent(revokeGrantMatch[1]!)),
+      });
     }
 
     if (url.pathname === "/api/codemode" && request.method === "POST") {

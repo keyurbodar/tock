@@ -266,6 +266,89 @@ const MIGRATIONS: readonly Migration[] = [
     addColumnIfMissing(sql, "tock_threads", "summary_at", "INTEGER");
     sql.exec("UPDATE tock_threads SET settled_at = MAX(reply_at, created_at) WHERE archived = 1 AND settled_at IS NULL");
   },
+  (sql) => {
+    addColumnIfMissing(sql, "tock_mcp_servers", "last_failure_kind", "TEXT");
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_mcp_event_watches (
+      id TEXT PRIMARY KEY,
+      server_name TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      event_name TEXT NOT NULL,
+      args_json TEXT,
+      cursor TEXT,
+      note TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      failures INTEGER NOT NULL DEFAULT 0
+    )`);
+    addColumnIfMissing(sql, "tock_threads", "brief", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "model", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "thinking_level", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "allowed_mcp_json", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "allowed_skills_json", "TEXT");
+    addColumnIfMissing(sql, "tock_threads", "email_alias", "TEXT");
+    addColumnIfMissing(sql, "tock_memory_items", "channel_id", "TEXT");
+    addColumnIfMissing(sql, "tock_open_items", "channel_id", "TEXT");
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_memory_items_channel ON tock_memory_items(channel_id, superseded_by, created_at DESC)`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_open_items_channel ON tock_open_items(channel_id, status, updated_at DESC)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_channel_memory (
+      channel_id TEXT PRIMARY KEY,
+      content TEXT NOT NULL DEFAULT '',
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_channel_memory_revisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      source TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_channel_mem_rev ON tock_channel_memory_revisions(channel_id, id DESC)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_pipelines (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      steps_json TEXT NOT NULL,
+      cron TEXT,
+      scheduler_job_id TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_pipeline_runs (
+      id TEXT PRIMARY KEY,
+      pipeline_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      current_step INTEGER NOT NULL DEFAULT 0,
+      steps_json TEXT NOT NULL,
+      input_text TEXT NOT NULL DEFAULT '',
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      error TEXT
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_pipeline_runs_pipeline ON tock_pipeline_runs(pipeline_id, started_at DESC)`);
+    addColumnIfMissing(sql, "tock_routines", "channel_id", "TEXT");
+    addColumnIfMissing(sql, "tock_routines", "watch_kind", "TEXT");
+    addColumnIfMissing(sql, "tock_routines", "watch_target", "TEXT");
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_routine_runs (
+      id TEXT PRIMARY KEY,
+      routine_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      changed INTEGER NOT NULL DEFAULT 0,
+      woke_model INTEGER NOT NULL DEFAULT 0,
+      error TEXT,
+      summary TEXT
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_routine_runs_routine ON tock_routine_runs(routine_id, started_at DESC)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_workspace_files (
+      path TEXT PRIMARY KEY,
+      content TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`);
+    addColumnIfMissing(sql, "tock_skills", "channels_json", "TEXT");
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

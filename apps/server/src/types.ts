@@ -1,8 +1,13 @@
 import type { NoteInput } from "./core/notes.js";
+import type { ChannelConfigPatch } from "./core/threads.js";
+import type { PipelineDraft } from "./core/pipelines.js";
+import type { McpFailureKind } from "./core/mcp.js";
 import type { TockDO } from "./do.js";
+import type { OAuthStore } from "./mcp/oauth-store.js";
 
 export interface Env {
   TOCK_DO: DurableObjectNamespace<TockDO>;
+  OAUTH_STORE?: DurableObjectNamespace<OAuthStore>;
   FILES?: R2Bucket;
   VAULT_MASTER_KEY: string;
   TOCK_ACCESS_KEY?: string;
@@ -12,6 +17,8 @@ export interface Env {
   DEV_ALLOW_ANON?: string;
   /** Default chat model as provider/id; unset means opencode-go/deepseek-v4.1-flash (tock/demo only under DEV_ALLOW_ANON). */
   TOCK_MODEL?: string;
+  /** Default model for background turns (routines, webhooks, email). */
+  BACKGROUND_MODEL?: string;
   /** Seeded on boot into the vault as llm:opencode-go when that credential is absent. */
   OPENCODE_API_KEY?: string;
   DEFAULT_TIMEZONE?: string;
@@ -65,6 +72,7 @@ export interface MemoryItem {
   kind: "fact" | "decision" | "summary" | "preference";
   content: string;
   sourceSessionId: string | null;
+  channelId?: string | null;
   supersededBy: string | null;
   createdAt: number;
 }
@@ -74,6 +82,7 @@ export interface OpenItem {
   title: string;
   context: string;
   sessionId: string | null;
+  channelId?: string | null;
   status: "open" | "resolved";
   dueAt: number | null;
   updatedAt: number;
@@ -100,6 +109,9 @@ export interface RoutineRecord {
   schedulerJobId: string | null;
   lastRunAt: number | null;
   updatedAt: number;
+  channelId?: string | null;
+  watchKind?: "script" | "url" | "mcp" | null;
+  watchTarget?: string | null;
 }
 
 export interface McpServerRecord {
@@ -114,10 +126,13 @@ export interface McpServerRecord {
   toolCount: number | null;
   checkedAt: number | null;
   lastError: string | null;
+  lastFailureKind?: McpFailureKind | null;
 }
 
 export type McpServerView = Omit<McpServerRecord, "headersJson" | "managerServerId"> & {
   headerNames: string[];
+  connectionState?: string;
+  authUrl?: string;
 };
 
 export interface DevPluginRecord {
@@ -150,6 +165,7 @@ export interface SkillRecord {
   filesJson: string;
   enabled: boolean;
   updatedAt: number;
+  channels?: string[] | null;
 }
 
 export interface PushSubscriptionRecord {
@@ -199,6 +215,7 @@ export type ClientFrame =
   | { id: string; type: "owner.get" }
   | { id: string; type: "session.create"; title?: string }
   | { id: string; type: "thread.update"; threadId: string; title?: string | null; pinned?: boolean; archived?: boolean; unread?: boolean; folder?: string | null; snoozedUntil?: number | null }
+  | { id: string; type: "thread.configure"; threadId: string; patch: ChannelConfigPatch }
   | { id: string; type: "thread.delete"; threadId: string }
   | { id: string; type: "thread.read"; threadId: string; at: number }
   | { id: string; type: "session.messages"; sessionId?: string }
@@ -238,7 +255,14 @@ export type ClientFrame =
   | { id: string; type: "mcp.delete"; idOrName: string }
   | { id: string; type: "mcp.test"; idOrName: string }
   | { id: string; type: "mcp.enable"; idOrName: string; enabled: boolean }
+  | { id: string; type: "mcp.connectOAuth"; name: string; url: string; callbackHost: string }
+  | { id: string; type: "mcp.freshSignIn"; idOrName: string; callbackHost: string }
+  | { id: string; type: "mcp.reconnect"; idOrName: string; callbackHost?: string }
+  | { id: string; type: "mcp.tools"; serverName: string; force?: boolean }
+  | { id: string; type: "mcp.catalog" }
+  | { id: string; type: "mcp.registrySearch"; query: string; cursor?: string }
   | { id: string; type: "routine.list" }
+  | { id: string; type: "routine.runs"; routineId?: string; limit?: number }
   | {
       id: string;
       type: "routine.upsert";
@@ -248,6 +272,15 @@ export type ClientFrame =
       > & { id?: string };
     }
   | { id: string; type: "routine.delete"; routineId: string }
+  | { id: string; type: "pipeline.list" }
+  | { id: string; type: "pipeline.upsert"; pipeline: PipelineDraft }
+  | { id: string; type: "pipeline.delete"; pipelineId: string }
+  | { id: string; type: "pipeline.run"; pipelineId: string; input?: string }
+  | { id: string; type: "pipeline.runs"; pipelineId?: string; limit?: number }
+  | { id: string; type: "workspace.list"; prefix?: string }
+  | { id: string; type: "workspace.read"; path: string }
+  | { id: string; type: "workspace.write"; path: string; content: string }
+  | { id: string; type: "workspace.delete"; path: string }
   | { id: string; type: "proactive.sync" }
   | { id: string; type: "notifications.list" }
   | { id: string; type: "notifications.flush" }
@@ -286,8 +319,8 @@ export type ClientFrame =
   | { id: string; type: "notes.read"; chat?: string; all?: boolean }
   | { id: string; type: "notes.drop"; ids: string[] }
   | { id: string; type: "push.unsubscribe"; endpoint: string }
-  | { id: string; type: "memory.get" }
-  | { id: string; type: "memory.search"; query: string; limit?: number }
+  | { id: string; type: "memory.get"; channelId?: string }
+  | { id: string; type: "memory.search"; query: string; limit?: number; channelId?: string }
   | { id: string; type: "ping" };
 
 export type ServerFrame =

@@ -12,13 +12,23 @@ export interface MemoryRevision {
   createdAt: number;
 }
 
+export interface ChannelMemoryDoc {
+  channelId: string;
+  content: string;
+  version: number;
+  updatedAt: number;
+}
+
 export interface MemoryBatchInput {
   coreContent?: string;
   coreSource?: string;
+  channelId?: string | null;
+  channelContent?: string;
   addItems?: Array<{
     kind: MemoryItem["kind"];
     content: string;
     sourceSessionId?: string | null;
+    channelId?: string | null;
     supersedesId?: string;
   }>;
   upsertOpenItems?: Array<{
@@ -26,6 +36,7 @@ export interface MemoryBatchInput {
     title: string;
     context?: string;
     sessionId?: string | null;
+    channelId?: string | null;
     status?: OpenItem["status"];
     dueAt?: number | null;
   }>;
@@ -33,11 +44,13 @@ export interface MemoryBatchInput {
 
 const consolidationSchema = obj({
   coreContent: opt(str()),
+  channelContent: opt(str()),
   addItems: opt(
     arr(
       obj({
         kind: union([lit("fact"), lit("decision"), lit("summary"), lit("preference")]),
         content: str({ minLength: 1 }),
+        scope: opt(union([lit("global"), lit("channel")])),
         supersedesId: opt(str()),
       }),
     ),
@@ -48,6 +61,7 @@ const consolidationSchema = obj({
         id: opt(str()),
         title: str({ minLength: 1 }),
         context: opt(str()),
+        scope: opt(union([lit("global"), lit("channel")])),
         status: opt(union([lit("open"), lit("resolved")])),
         dueAt: opt(nullable(num())),
       }),
@@ -87,6 +101,8 @@ export class UnifiedMemory {
   private readonly storage: DurableObjectStorage;
   private readonly sql: SqlStorage;
   private coreCache: { content: string; version: number; updatedAt: number } | null = null;
+  private openItemsCache: OpenItem[] | null = null;
+  private readonly channelCoreCache = new Map<string, ChannelMemoryDoc>();
 
   constructor(storage: DurableObjectStorage) {
     this.storage = storage;
@@ -106,6 +122,27 @@ export class UnifiedMemory {
     return this.coreCache;
   }
 
+  getChannelMemory(channelId: string): ChannelMemoryDoc {
+    const cached = this.channelCoreCache.get(channelId);
+    if (cached) return cached;
+    const row = this.sql
+      .exec<{ content: string; version: number; updated_at: number }>(
+        `SELECT content, version, updated_at FROM tock_channel_memory WHERE channel_id = ?`,
+        channelId,
+      )
+      .toArray()[0];
+    const doc: ChannelMemoryDoc = row
+      ? {
+          channelId,
+          content: String(row.content ?? ""),
+          version: Number(row.version ?? 1),
+          updatedAt: Number(row.updated_at ?? 0),
+        }
+      : { channelId, content: "", version: 0, updatedAt: 0 };
+    this.channelCoreCache.set(channelId, doc);
+    return doc;
+  }
+
   listCoreRevisions(limit = 20): MemoryRevision[] {
     return this.sql
       .exec<{ id: number; version: number; source: string; content: string; created_at: number }>(
@@ -123,81 +160,160 @@ export class UnifiedMemory {
       }));
   }
 
-  restoreCoreRevision(revisionId: number): { restored: boolean; version?: number } {
-    const rows = this.sql
-      .exec<{ content: string }>(
-        `SELECT content FROM tock_memory_revisions WHERE id = ?`,
-        revisionId,
+  listChannelRevisions(channelId: string, limit = 20): MemoryRevision[] {
+    return this.sql
+      .exec<{ id: number; version: number; source: string; content: string; created_at: number }>(
+        `SELECT id, version, source, content, created_at
+         FROM tock_channel_memory_revisions WHERE channel_id = ? ORDER BY id DESC LIMIT ?`,
+        channelId,
+        limit,
       )
-      .toArray();
-    const target = rows[0];
+      .toArray()
+      .map((r) => ({
+        id: Number(r.id),
+        version: Number(r.version),
+        source: String(r.source),
+        content: String(r.content),
+        createdAt: Number(r.created_at),
+      }));
+  }
+
+  restoreCoreRevision(revisionId: number): { restored: boolean; version?: number } {
+    const target = this.sql
+      .exec<{ content: string }>(`SELECT content FROM tock_memory_revisions WHERE id = ?`, revisionId)
+      .toArray()[0];
     if (!target) return { restored: false };
     this.applyBatch({ coreContent: String(target.content), coreSource: `restore:${revisionId}` });
     return { restored: true, version: this.getCore().version };
   }
 
-  listOpenItems(status: OpenItem["status"] = "open"): OpenItem[] {
-    const rows = this.sql
-      .exec(
-        `SELECT id, title, context, session_id, status, due_at, updated_at
-         FROM tock_open_items WHERE status = ? ORDER BY updated_at DESC LIMIT 20`,
-        status,
+  restoreChannelRevision(
+    channelId: string,
+    revisionId: number,
+  ): { restored: boolean; version?: number } {
+    const target = this.sql
+      .exec<{ content: string }>(
+        `SELECT content FROM tock_channel_memory_revisions WHERE channel_id = ? AND id = ?`,
+        channelId,
+        revisionId,
       )
-      .toArray();
-    return rows.map((r) => ({
+      .toArray()[0];
+    if (!target) return { restored: false };
+    this.applyBatch({
+      channelId,
+      channelContent: String(target.content),
+      coreSource: `restore:${revisionId}`,
+    });
+    return { restored: true, version: this.getChannelMemory(channelId).version };
+  }
+
+  listOpenItems(status: OpenItem["status"] = "open", channelId?: string | null): OpenItem[] {
+    if (status === "open" && !channelId && this.openItemsCache) {
+      return this.openItemsCache;
+    }
+    const rows =
+      channelId !== undefined && channelId !== null
+        ? this.sql
+            .exec(
+              `SELECT id, title, context, session_id, channel_id, status, due_at, updated_at
+               FROM tock_open_items
+               WHERE status = ? AND (channel_id IS NULL OR channel_id = ?)
+               ORDER BY CASE WHEN channel_id = ? THEN 0 ELSE 1 END, updated_at DESC LIMIT 20`,
+              status,
+              channelId,
+              channelId,
+            )
+            .toArray()
+        : this.sql
+            .exec(
+              `SELECT id, title, context, session_id, channel_id, status, due_at, updated_at
+               FROM tock_open_items WHERE status = ? ORDER BY updated_at DESC LIMIT 20`,
+              status,
+            )
+            .toArray();
+    const mapped = rows.map((r) => ({
       id: String(r.id),
       title: String(r.title),
       context: String(r.context ?? ""),
       sessionId: r.session_id ? String(r.session_id) : null,
-      status: r.status === "resolved" ? "resolved" : "open",
+      channelId: r.channel_id ? String(r.channel_id) : null,
+      status: r.status === "resolved" ? ("resolved" as const) : ("open" as const),
       dueAt: r.due_at !== null && r.due_at !== undefined ? Number(r.due_at) : null,
       updatedAt: Number(r.updated_at),
     }));
+    if (status === "open" && !channelId) {
+      this.openItemsCache = mapped;
+    }
+    return mapped;
   }
 
-  search(query: string, limit = 6): MemoryItem[] {
+  search(query: string, limit = 6, channelId?: string | null): MemoryItem[] {
     const fts = sanitizeFtsQuery(query);
-    if (!fts) return this.recent(limit);
-    const rows = this.sql
-      .exec(
-        `SELECT m.id, m.kind, m.content, m.source_session_id, m.superseded_by, m.created_at
-         FROM tock_memory_fts f
-         JOIN tock_memory_items m ON m.id = f.id
-         WHERE tock_memory_fts MATCH ? AND m.superseded_by IS NULL
-         ORDER BY bm25(tock_memory_fts) ASC, m.created_at DESC
-         LIMIT ?`,
-        fts,
-        limit,
-      )
-      .toArray();
-    return rows.map((r) => ({
-      id: String(r.id),
-      kind: (String(r.kind) as MemoryItem["kind"]) || "fact",
-      content: String(r.content),
-      sourceSessionId: r.source_session_id ? String(r.source_session_id) : null,
-      supersededBy: r.superseded_by ? String(r.superseded_by) : null,
-      createdAt: Number(r.created_at),
-    }));
+    if (!fts) return this.recent(limit, channelId);
+    const rows = channelId
+      ? this.sql
+          .exec(
+            `SELECT m.id, m.kind, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
+             FROM tock_memory_fts f
+             JOIN tock_memory_items m ON m.id = f.id
+             WHERE tock_memory_fts MATCH ? AND m.superseded_by IS NULL
+               AND (m.channel_id IS NULL OR m.channel_id = ?)
+             ORDER BY CASE WHEN m.channel_id = ? THEN 0 ELSE 1 END, bm25(tock_memory_fts) ASC, m.created_at DESC
+             LIMIT ?`,
+            fts,
+            channelId,
+            channelId,
+            limit,
+          )
+          .toArray()
+      : this.sql
+          .exec(
+            `SELECT m.id, m.kind, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
+             FROM tock_memory_fts f
+             JOIN tock_memory_items m ON m.id = f.id
+             WHERE tock_memory_fts MATCH ? AND m.superseded_by IS NULL
+             ORDER BY bm25(tock_memory_fts) ASC, m.created_at DESC
+             LIMIT ?`,
+            fts,
+            limit,
+          )
+          .toArray();
+    return rows.map((r) => this.mapMemoryItem(r));
   }
 
-  recent(limit = 6): MemoryItem[] {
-    const rows = this.sql
-      .exec(
-        `SELECT id, kind, content, source_session_id, superseded_by, created_at
-         FROM tock_memory_items
-         WHERE superseded_by IS NULL
-         ORDER BY created_at DESC LIMIT ?`,
-        limit,
-      )
-      .toArray();
-    return rows.map((r) => ({
+  recent(limit = 8, channelId?: string | null): MemoryItem[] {
+    const rows = channelId
+      ? this.sql
+          .exec(
+            `SELECT id, kind, content, source_session_id, channel_id, superseded_by, created_at
+             FROM tock_memory_items
+             WHERE superseded_by IS NULL AND (channel_id IS NULL OR channel_id = ?)
+             ORDER BY CASE WHEN channel_id = ? THEN 0 ELSE 1 END, created_at DESC LIMIT ?`,
+            channelId,
+            channelId,
+            limit,
+          )
+          .toArray()
+      : this.sql
+          .exec(
+            `SELECT id, kind, content, source_session_id, channel_id, superseded_by, created_at
+             FROM tock_memory_items WHERE superseded_by IS NULL ORDER BY created_at DESC LIMIT ?`,
+            limit,
+          )
+          .toArray();
+    return rows.map((r) => this.mapMemoryItem(r));
+  }
+
+  private mapMemoryItem(r: Record<string, SqlStorageValue>): MemoryItem {
+    return {
       id: String(r.id),
       kind: (String(r.kind) as MemoryItem["kind"]) || "fact",
       content: String(r.content),
       sourceSessionId: r.source_session_id ? String(r.source_session_id) : null,
+      channelId: r.channel_id ? String(r.channel_id) : null,
       supersededBy: r.superseded_by ? String(r.superseded_by) : null,
       createdAt: Number(r.created_at),
-    }));
+    };
   }
 
   applyBatch(batch: MemoryBatchInput): { addedIds: string[]; openIds: string[] } {
@@ -206,10 +322,10 @@ export class UnifiedMemory {
     const openIds: string[] = [];
 
     this.storage.transactionSync(() => {
-      if (batch.coreContent !== undefined) {
-        const cur = this.getCore();
-        if (batch.coreContent !== cur.content) {
-          const nextVersion = cur.version + 1;
+      if (typeof batch.coreContent === "string") {
+        const current = this.getCore();
+        if (batch.coreContent !== current.content) {
+          const nextVersion = current.version + 1;
           this.sql.exec(
             `UPDATE tock_memory_core SET content = ?, version = ?, updated_at = ? WHERE id = 1`,
             batch.coreContent,
@@ -219,48 +335,87 @@ export class UnifiedMemory {
           this.sql.exec(
             `INSERT INTO tock_memory_revisions (version, source, content, created_at) VALUES (?, ?, ?, ?)`,
             nextVersion,
-            batch.coreSource ?? "update",
+            batch.coreSource ?? "write",
             batch.coreContent,
             now,
           );
           this.sql.exec(
-            `DELETE FROM tock_memory_revisions WHERE id <= (SELECT MAX(id) FROM tock_memory_revisions) - ?`,
+            `DELETE FROM tock_memory_revisions WHERE id NOT IN (SELECT id FROM tock_memory_revisions ORDER BY id DESC LIMIT ?)`,
             MAX_REVISIONS,
           );
           this.coreCache = { content: batch.coreContent, version: nextVersion, updatedAt: now };
         }
       }
 
-      if (batch.addItems && batch.addItems.length > 0) {
-        const existingNormalized = new Set(
+      if (batch.channelId && typeof batch.channelContent === "string") {
+        const current = this.getChannelMemory(batch.channelId);
+        if (batch.channelContent !== current.content) {
+          const nextVersion = current.version + 1;
+          this.sql.exec(
+            `INSERT INTO tock_channel_memory (channel_id, content, version, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(channel_id) DO UPDATE SET
+               content = excluded.content,
+               version = excluded.version,
+               updated_at = excluded.updated_at`,
+            batch.channelId,
+            batch.channelContent,
+            nextVersion,
+            now,
+          );
+          this.sql.exec(
+            `INSERT INTO tock_channel_memory_revisions (channel_id, version, source, content, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
+            batch.channelId,
+            nextVersion,
+            batch.coreSource ?? "write",
+            batch.channelContent,
+            now,
+          );
+          this.sql.exec(
+            `DELETE FROM tock_channel_memory_revisions
+             WHERE channel_id = ? AND id NOT IN (
+               SELECT id FROM tock_channel_memory_revisions WHERE channel_id = ? ORDER BY id DESC LIMIT ?
+             )`,
+            batch.channelId,
+            batch.channelId,
+            MAX_REVISIONS,
+          );
+          this.channelCoreCache.set(batch.channelId, {
+            channelId: batch.channelId,
+            content: batch.channelContent,
+            version: nextVersion,
+            updatedAt: now,
+          });
+        }
+      }
+
+      if ((batch.addItems?.length ?? 0) > 0) {
+        const existingNorm = new Set(
           this.sql
-            .exec<{ content: string }>(
-              `SELECT content FROM tock_memory_items WHERE superseded_by IS NULL`,
+            .exec<{ content: string; channel_id: string | null }>(
+              `SELECT content, channel_id FROM tock_memory_items WHERE superseded_by IS NULL ORDER BY created_at DESC LIMIT 250`,
             )
             .toArray()
-            .map((r) => normalizeFact(String(r.content))),
+            .map((r) => `${r.channel_id ?? ""}:${normalizeFact(String(r.content))}`),
         );
-
-        for (const item of batch.addItems) {
-          const norm = normalizeFact(item.content);
-          if (!norm) continue;
-          if (!item.supersedesId && existingNormalized.has(norm)) continue;
-          existingNormalized.add(norm);
+        for (const item of batch.addItems ?? []) {
+          const itemChannelId = item.channelId ?? null;
+          const normKey = `${itemChannelId ?? ""}:${normalizeFact(item.content)}`;
+          if (!item.supersedesId && existingNorm.has(normKey)) continue;
+          existingNorm.add(normKey);
           const id = crypto.randomUUID();
           this.sql.exec(
-            `INSERT INTO tock_memory_items (id, kind, content, source_session_id, superseded_by, created_at)
-             VALUES (?, ?, ?, ?, NULL, ?)`,
+            `INSERT INTO tock_memory_items (id, kind, content, source_session_id, channel_id, superseded_by, created_at)
+             VALUES (?, ?, ?, ?, ?, NULL, ?)`,
             id,
             item.kind,
             item.content,
             item.sourceSessionId ?? null,
+            itemChannelId,
             now,
           );
-          this.sql.exec(
-            `INSERT INTO tock_memory_fts (id, content) VALUES (?, ?)`,
-            id,
-            item.content,
-          );
+          this.sql.exec(`INSERT INTO tock_memory_fts (id, content) VALUES (?, ?)`, id, item.content);
           if (item.supersedesId) {
             this.sql.exec(
               `UPDATE tock_memory_items SET superseded_by = ? WHERE id = ?`,
@@ -273,67 +428,89 @@ export class UnifiedMemory {
         }
       }
 
-      for (const open of batch.upsertOpenItems ?? []) {
-        const id = open.id || crypto.randomUUID();
-        this.sql.exec(
-          `INSERT INTO tock_open_items (id, title, context, session_id, status, due_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
-             title = excluded.title,
-             context = excluded.context,
-             session_id = excluded.session_id,
-             status = excluded.status,
-             due_at = excluded.due_at,
-             updated_at = excluded.updated_at`,
-          id,
-          open.title,
-          open.context ?? "",
-          open.sessionId ?? null,
-          open.status ?? "open",
-          open.dueAt ?? null,
-          now,
-        );
-        openIds.push(id);
+      if ((batch.upsertOpenItems?.length ?? 0) > 0) {
+        const existingByNorm = new Map<string, string>();
+        for (const o of this.listOpenItems("open")) {
+          existingByNorm.set(`${o.channelId ?? ""}:${normalizeFact(o.title)}`, o.id);
+        }
+        for (const open of batch.upsertOpenItems ?? []) {
+          const itemChannelId = open.channelId ?? null;
+          const dedupeKey = `${itemChannelId ?? ""}:${normalizeFact(open.title)}`;
+          const id = open.id || existingByNorm.get(dedupeKey) || crypto.randomUUID();
+          existingByNorm.set(dedupeKey, id);
+          this.sql.exec(
+            `INSERT INTO tock_open_items (id, title, context, session_id, channel_id, status, due_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               context = excluded.context,
+               session_id = excluded.session_id,
+               channel_id = excluded.channel_id,
+               status = excluded.status,
+               due_at = excluded.due_at,
+               updated_at = excluded.updated_at`,
+            id,
+            open.title,
+            open.context ?? "",
+            open.sessionId ?? null,
+            itemChannelId,
+            open.status ?? "open",
+            open.dueAt ?? null,
+            now,
+          );
+          openIds.push(id);
+        }
+        this.openItemsCache = null;
       }
     });
 
     return { addedIds, openIds };
   }
 
-  renderStableContext(): string {
+  renderStableContext(channelId?: string | null): string {
     const parts: string[] = [];
     const core = this.getCore();
     if (core.content.trim()) {
       parts.push(`## Core Memory\n${core.content.trim()}`);
     }
-    const open = this.listOpenItems("open");
+    if (channelId) {
+      const ch = this.getChannelMemory(channelId);
+      if (ch.content.trim()) {
+        parts.push(`## Channel Memory\n${ch.content.trim()}`);
+      }
+    }
+    const allOpen = this.listOpenItems("open");
+    const open = channelId
+      ? allOpen.filter((o) => !o.channelId || o.channelId === channelId)
+      : allOpen;
     if (open.length > 0) {
-      const lines = open.map(
-        (o) => `- [${o.id.slice(0, 8)}] ${o.title}${o.context ? ` — ${o.context}` : ""}`,
-      );
+      const lines = open.map((o) => {
+        const tag = o.channelId ? "[channel] " : "";
+        return `- [${o.id.slice(0, 8)}] ${tag}${o.title}${o.context ? ` — ${o.context}` : ""}`;
+      });
       parts.push(`## Open Items\n${lines.join("\n")}`);
     }
     return parts.join("\n\n");
   }
 
-  renderQueryRecall(queryText: string, limit = 6): string {
+  renderQueryRecall(queryText: string, limit = 6, channelId?: string | null): string {
     const trimmed = queryText.trim();
     if (!trimmed) return "";
-    const hits = this.search(trimmed, limit);
+    const hits = this.search(trimmed, limit, channelId);
     if (hits.length === 0) return "";
-    const lines = hits.map((h) => `- (${h.kind}) ${h.content}`);
+    const lines = hits.map((h) => {
+      const scope = h.channelId ? "channel" : "global";
+      return `- (${h.kind}, ${scope}) ${h.content}`;
+    });
     return `## Relevant Memory\n${lines.join("\n")}`;
   }
 
-  renderAutoContext(queryText: string): string {
+  renderAutoContext(queryText: string, channelId?: string | null): string {
     const parts: string[] = [];
-    const stable = this.renderStableContext();
+    const stable = this.renderStableContext(channelId);
     if (stable) parts.push(stable);
-    const hits = this.search(queryText, 6);
-    if (hits.length > 0) {
-      const lines = hits.map((h) => `- (${h.kind}) ${h.content}`);
-      parts.push(`## Relevant Memory\n${lines.join("\n")}`);
-    }
+    const recall = this.renderQueryRecall(queryText, 6, channelId);
+    if (recall) parts.push(recall);
     return parts.join("\n\n");
   }
 
@@ -343,18 +520,21 @@ export class UnifiedMemory {
     sessionId: string,
     transcriptText: string,
     redact?: (text: string) => Promise<string>,
+    channelId?: string | null,
   ): Promise<{ updated: boolean; addedFacts: number; updatedOpen: number }> {
     const scrubbedTranscript = redact ? await redact(transcriptText) : transcriptText;
     const currentCore = this.getCore().content;
-    const currentOpen = this.listOpenItems("open");
+    const currentChannel = channelId ? this.getChannelMemory(channelId).content : "";
+    const currentOpen = this.listOpenItems("open", channelId);
     const systemPrompt = [
-      "You consolidate personal agent memory across threads. Return strict JSON only with shape:",
-      '{"coreContent":"optional updated compact markdown dossier under 1200 words","addItems":[{"kind":"fact|decision|summary|preference","content":"..."}],"upsertOpenItems":[{"id":"optional","title":"...","context":"...","status":"open|resolved"}]}',
-      "Preserve active projects, preferences, and ongoing tasks so any new chat immediately knows them. Never store secrets or tokens. Omit unchanged fields.",
+      "You consolidate personal agent memory across channels. Return strict JSON only with shape:",
+      '{"coreContent":"optional updated compact global owner dossier under 1200 words","channelContent":"optional updated compact channel-specific summary under 600 words","addItems":[{"kind":"fact|decision|summary|preference","content":"...","scope":"global|channel"}],"upsertOpenItems":[{"id":"optional","title":"...","context":"...","scope":"global|channel","status":"open|resolved"}]}',
+      "Put owner-wide facts/preferences in global scope and project/channel-specific details in channel scope. Never store secrets or tokens. Omit unchanged fields.",
     ].join("\n");
 
     const userPrompt = [
-      `Current Core Memory:\n${currentCore || "(empty)"}`,
+      `Current Global Core Memory:\n${currentCore || "(empty)"}`,
+      ...(channelId ? [`Current Channel Memory (${channelId}):\n${currentChannel || "(empty)"}`] : []),
       `Current Open Items:\n${JSON.stringify(currentOpen)}`,
       `Recent Transcript (session ${sessionId}):\n${scrubbedTranscript.slice(-8000)}`,
     ].join("\n\n");
@@ -385,25 +565,39 @@ export class UnifiedMemory {
           : parsed.coreContent.trim()
         : undefined;
 
+    const channelContent =
+      channelId && typeof parsed.channelContent === "string" && parsed.channelContent.trim()
+        ? redact
+          ? await redact(parsed.channelContent.trim())
+          : parsed.channelContent.trim()
+        : undefined;
+
     const addItems = await Promise.all(
       (parsed.addItems ?? []).map(async (i) => ({
-        ...i,
+        kind: i.kind,
         content: redact ? await redact(i.content) : i.content,
+        supersedesId: i.supersedesId,
         sourceSessionId: sessionId,
+        channelId: i.scope === "channel" && channelId ? channelId : null,
       })),
     );
 
     const upsertOpenItems = await Promise.all(
       (parsed.upsertOpenItems ?? []).map(async (o) => ({
-        ...o,
+        id: o.id,
         title: redact ? await redact(o.title) : o.title,
         context: o.context && redact ? await redact(o.context) : o.context,
+        status: o.status,
+        dueAt: o.dueAt,
         sessionId,
+        channelId: o.scope === "channel" && channelId ? channelId : null,
       })),
     );
 
     const res = this.applyBatch({
       coreContent,
+      channelId,
+      channelContent,
       coreSource: `consolidate:${sessionId}`,
       addItems,
       upsertOpenItems,

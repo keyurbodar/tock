@@ -8,6 +8,29 @@ export const isThreadId = (value: string): boolean => THREAD_ID.test(value);
 /** What a client may change. `unread: false` moves the read cursor past the newest reply; `unread: true` marks the chat unread by hand. */
 export type ThreadPatch = Partial<Pick<ThreadMeta, "title" | "pinned" | "archived" | "unread" | "folder" | "snoozedUntil">>;
 
+export interface ChannelConfig {
+  readonly brief: string | null;
+  readonly model: string | null;
+  readonly thinkingLevel: string | null;
+  readonly allowedMcp: readonly string[] | null;
+  readonly allowedSkills: readonly string[] | null;
+  readonly emailAlias: string | null;
+}
+
+export type ChannelConfigPatch = Partial<ChannelConfig>;
+
+const EMAIL_ALIAS_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+
+function parseStringList(raw: string | null): readonly string[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : null;
+  } catch {
+    return null;
+  }
+}
+
 type Row = {
   id: string;
   session: string;
@@ -32,10 +55,16 @@ type Row = {
   updated_at: number | null;
   mine: number;
   summary_at: number | null;
+  brief: string | null;
+  model: string | null;
+  thinking_level: string | null;
+  allowed_mcp_json: string | null;
+  allowed_skills_json: string | null;
+  email_alias: string | null;
 };
 
 const COLUMNS =
-  "id, session, created_at, title, pinned, archived, unread, deleted, folder, snoozed_until, icon, tone, title_source, read_at, reply_at, settled_at, unsettled_at, summary_title, preview, message_count, updated_at, mine, summary_at";
+  "id, session, created_at, title, pinned, archived, unread, deleted, folder, snoozed_until, icon, tone, title_source, read_at, reply_at, settled_at, unsettled_at, summary_title, preview, message_count, updated_at, mine, summary_at, brief, model, thinking_level, allowed_mcp_json, allowed_skills_json, email_alias";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 /** t3code:packages/contracts/src/settings.ts DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS. */
@@ -149,6 +178,7 @@ export class ThreadIds {
       this.#remember({
         id: threadId, session, created_at: now, title: null, pinned: 0, archived: 0, unread: 0, deleted: 0, folder: null, snoozed_until: null, icon: null, tone: null,
         title_source: null, read_at: 0, reply_at: 0, settled_at: null, unsettled_at: null, summary_title: "", preview: "", message_count: 0, updated_at: null, mine: 0, summary_at: now,
+        brief: null, model: null, thinking_level: null, allowed_mcp_json: null, allowed_skills_json: null, email_alias: null,
       });
     }
   }
@@ -290,6 +320,91 @@ export class ThreadIds {
       changed.push({ threadId: row.id, meta: this.#write({ ...row, archived: 1, settled_at: settledAt, unsettled_at: null }) });
     }
     return changed;
+  }
+
+  channelConfig(threadId: string): ChannelConfig | undefined {
+    const row = this.#rows.get(threadId);
+    if (!row || row.deleted) return undefined;
+    return {
+      brief: row.brief,
+      model: row.model,
+      thinkingLevel: row.thinking_level,
+      allowedMcp: parseStringList(row.allowed_mcp_json),
+      allowedSkills: parseStringList(row.allowed_skills_json),
+      emailAlias: row.email_alias,
+    };
+  }
+
+  channelConfigBySession(session: string): { threadId: string; config: ChannelConfig } | undefined {
+    const threadId = this.#threadOf.get(session);
+    if (!threadId) return undefined;
+    const config = this.channelConfig(threadId);
+    return config ? { threadId, config } : undefined;
+  }
+
+  findByEmailAlias(alias: string): { threadId: string; session: string } | undefined {
+    const normalized = alias.trim().toLowerCase();
+    if (!normalized) return undefined;
+    for (const row of this.#rows.values()) {
+      if (!row.deleted && row.email_alias === normalized) {
+        return { threadId: row.id, session: row.session };
+      }
+    }
+    return undefined;
+  }
+
+  configureChannel(threadId: string, patch: ChannelConfigPatch): ChannelConfig {
+    const row = this.#rows.get(threadId);
+    if (!row || row.deleted) throw new Error("unknown_thread");
+    let emailAlias = row.email_alias;
+    if (patch.emailAlias !== undefined) {
+      const cleaned = patch.emailAlias ? patch.emailAlias.trim().toLowerCase() : null;
+      if (cleaned && !EMAIL_ALIAS_RE.test(cleaned)) {
+        throw new Error(`invalid_email_alias:${cleaned}`);
+      }
+      if (cleaned) {
+        for (const other of this.#rows.values()) {
+          if (!other.deleted && other.id !== threadId && other.email_alias === cleaned) {
+            throw new Error(`email_alias_taken:${cleaned}`);
+          }
+        }
+      }
+      emailAlias = cleaned;
+    }
+    const next: Row = {
+      ...row,
+      brief: patch.brief === undefined ? row.brief : patch.brief?.trim() || null,
+      model: patch.model === undefined ? row.model : patch.model?.trim() || null,
+      thinking_level:
+        patch.thinkingLevel === undefined ? row.thinking_level : patch.thinkingLevel?.trim() || null,
+      allowed_mcp_json:
+        patch.allowedMcp === undefined
+          ? row.allowed_mcp_json
+          : patch.allowedMcp === null
+            ? null
+            : JSON.stringify(patch.allowedMcp),
+      allowed_skills_json:
+        patch.allowedSkills === undefined
+          ? row.allowed_skills_json
+          : patch.allowedSkills === null
+            ? null
+            : JSON.stringify(patch.allowedSkills),
+      email_alias: emailAlias,
+    };
+    this.#sql.exec(
+      `UPDATE tock_threads
+       SET brief = ?, model = ?, thinking_level = ?, allowed_mcp_json = ?, allowed_skills_json = ?, email_alias = ?
+       WHERE id = ?`,
+      next.brief,
+      next.model,
+      next.thinking_level,
+      next.allowed_mcp_json,
+      next.allowed_skills_json,
+      next.email_alias,
+      next.id,
+    );
+    this.#remember(next);
+    return this.channelConfig(threadId)!;
   }
 
   remove(threadId: string): boolean {

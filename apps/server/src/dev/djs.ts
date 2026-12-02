@@ -5,6 +5,7 @@ import type { Vault } from "../core/vault.js";
 import type { UnifiedMemory } from "../core/memory.js";
 import type { ExecutionGuards } from "../core/guards.js";
 import type { FileStore } from "../core/files.js";
+import type { WorkspaceStore } from "../core/workspace.js";
 
 export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; ok: boolean; body: string }>;
@@ -14,6 +15,12 @@ export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function readFile(id: string): Promise<{ name: string; mime: string; text: string } | null>;
   function writeFile(name: string, content: string, mime?: string): Promise<{ id: string; name: string; size: number }>;
   function listFiles(): Promise<Array<{ id: string; name: string; mime: string; size: number }>>;
+  function fsRead(path: string): Promise<string | null>;
+  function fsWrite(path: string, content: string): Promise<{ path: string; size: number; updatedAt: number }>;
+  function fsEdit(path: string, oldString: string, newString: string, replaceAll?: boolean): Promise<{ path: string; size: number; updatedAt: number }>;
+  function fsDelete(path: string): Promise<boolean>;
+  function fsList(prefix?: string): Promise<Array<{ path: string; size: number; updatedAt: number }>>;
+  function fsGlob(pattern: string): Promise<Array<{ path: string; size: number; updatedAt: number }>>;
   function scheduleFollowup(delaySeconds: number, note: string): Promise<{ scheduleId: string }>;
   function notify(title: string, body: string, urgency?: "low" | "normal" | "urgent"): Promise<{ delivered: boolean; queued: boolean; urgency: string }>;
 }`;
@@ -23,6 +30,7 @@ export interface DjsHostBridge {
   memory: UnifiedMemory;
   guards: ExecutionGuards;
   files: FileStore;
+  workspace?: WorkspaceStore;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
   callMcpTool?: (server: string, tool: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -236,6 +244,33 @@ export class DjsRuntime {
           return this.bridge.files
             .list()
             .map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size }));
+        },
+        "tock.fsRead": (path: unknown) => {
+          if (!this.bridge.workspace) throw new Error("workspace_not_available");
+          return this.bridge.workspace.read(String(path));
+        },
+        "tock.fsWrite": (path: unknown, content: unknown) => {
+          if (!this.bridge.workspace) throw new Error("workspace_not_available");
+          if (opts?.readOnly) throw new Error("background_read_only: fsWrite blocked");
+          return this.bridge.workspace.write(String(path), String(content));
+        },
+        "tock.fsEdit": (path: unknown, oldStr: unknown, newStr: unknown, replaceAll?: unknown) => {
+          if (!this.bridge.workspace) throw new Error("workspace_not_available");
+          if (opts?.readOnly) throw new Error("background_read_only: fsEdit blocked");
+          return this.bridge.workspace.edit(String(path), String(oldStr), String(newStr), Boolean(replaceAll));
+        },
+        "tock.fsDelete": (path: unknown) => {
+          if (!this.bridge.workspace) throw new Error("workspace_not_available");
+          if (opts?.readOnly) throw new Error("background_read_only: fsDelete blocked");
+          return this.bridge.workspace.delete(String(path));
+        },
+        "tock.fsList": (prefix?: unknown) => {
+          if (!this.bridge.workspace) throw new Error("workspace_not_available");
+          return this.bridge.workspace.list(prefix ? String(prefix) : undefined);
+        },
+        "tock.fsGlob": (pattern: unknown) => {
+          if (!this.bridge.workspace) throw new Error("workspace_not_available");
+          return this.bridge.workspace.glob(String(pattern));
         },
         "tock.notify": async (title: unknown, body: unknown, urgency?: unknown) => {
           const u = urgency === "low" || urgency === "urgent" ? urgency : "normal";

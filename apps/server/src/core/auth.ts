@@ -163,7 +163,7 @@ function presentedKeyDigest(request: Request): string | null {
 }
 
 export function accessCookie(digest: string, maxAgeSeconds: number): string {
-  return `${ACCESS_COOKIE}=${digest}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeSeconds}`;
+  return `${ACCESS_COOKIE}=${digest}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
 }
 
 export function constantTimeEqual(a: string, b: string): boolean {

@@ -21,11 +21,20 @@ import { Vault } from "./core/vault.js";
 import { UnifiedMemory } from "./core/memory.js";
 import { ExecutionGuards } from "./core/guards.js";
 import { McpHub, mcpServerView } from "./core/mcp.js";
+import { INTEGRATIONS, searchMcpRegistry } from "./core/mcp-catalog.js";
 import { SubagentPool } from "./core/subagents.js";
-import { MORNING_BRIEF_ROUTINE_ID, RoutineStore, sha256Hex, type RoutineInput } from "./core/routines.js";
+import {
+  MORNING_BRIEF_ROUTINE_ID,
+  ROUTINE_RETRY_DELAY_S,
+  RoutineStore,
+  sha256Hex,
+  type RoutineInput,
+} from "./core/routines.js";
 import { isWithinQuietHours, PushNotifier } from "./core/push.js";
 import { FileStore } from "./core/files.js";
 import { SkillStore } from "./core/skills.js";
+import { WorkspaceStore } from "./core/workspace.js";
+import { PipelineStore, pipelineStepPrompt, type PipelineRunRecord } from "./core/pipelines.js";
 import { constantTimeEqual } from "./core/auth.js";
 import { parseClientFrame } from "./core/schemas.js";
 import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
@@ -69,6 +78,8 @@ export class TockDO extends DurableObject<Env> {
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
   private readonly skills: SkillStore;
+  private readonly workspace: WorkspaceStore;
+  private readonly pipelines: PipelineStore;
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
@@ -84,18 +95,31 @@ export class TockDO extends DurableObject<Env> {
   private readonly lastUserQuery = new Map<string, string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
-  private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk }>();
+  private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded?: boolean }>();
   private readonly threads: ThreadIds;
   private readonly modelsReadyNow = (): Promise<void> => (this.demoModels ??= installDemoModels(this.models, this.env));
   private readonly steps: StepLog;
   private readonly warned = new Set<string>();
+  private lastEventSeqCache: number | null = null;
 
   readonly mcpManager = new MCPClientManager("tock", "0.1.0");
 
   readonly scheduler = new Scheduler({
     callbacks: {
       runRoutine: async (payload: { routineId: string }) => {
-        await this.executeRoutine(payload.routineId);
+        await this.executeRoutine(payload.routineId, false);
+      },
+      retryRoutine: async (payload: { routineId: string }) => {
+        await this.executeRoutine(payload.routineId, true);
+      },
+      runPipeline: async (payload: { pipelineId: string; input?: string }) => {
+        await this.executePipeline(payload.pipelineId, payload.input ?? "");
+      },
+      pollMcpEvents: async () => {
+        await this.pollMcpEvents();
+      },
+      sweepStuck: async () => {
+        await this.sweepStuck();
       },
       runFollowup: async (payload: { sessionId: string; note: string }) => {
         await this.executeFollowup(payload.sessionId, payload.note);
@@ -120,9 +144,13 @@ export class TockDO extends DurableObject<Env> {
         routines: this.routines,
         files: this.files,
         skills: this.skills,
+        workspace: this.workspace,
         djs: this.djs,
         getLastUserQuery: (convId) => this.lastUserQuery.get(convId) ?? "",
         isBackgroundSession: (convId) => this.backgroundSessions.has(convId),
+        getChannelForSession: (convId) => this.threads.channelConfigBySession(convId),
+        listChannels: () => this.threads.list(),
+        postToChannel: (channelId, text) => this.postToChannel(channelId, text),
         notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
         scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
@@ -154,7 +182,9 @@ export class TockDO extends DurableObject<Env> {
     this.subagents = new SubagentPool(ctx.storage.sql, this.settingsStore);
     this.files = new FileStore(ctx.storage.sql, env.FILES);
     this.skills = new SkillStore(ctx.storage.sql, this.guards);
+    this.workspace = new WorkspaceStore(ctx.storage.sql);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
+    this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
     this.notes = new NoteStore(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.vault, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY,
@@ -169,6 +199,7 @@ export class TockDO extends DurableObject<Env> {
       memory: this.memory,
       guards: this.guards,
       files: this.files,
+      workspace: this.workspace,
       notifyOwner: (title, body, urgency) => this.notifyOwner(title, body, urgency),
       scheduleFollowup: (delay, note) => this.scheduleFollowup(delay, note),
       callMcpTool: (server, tool, args) => this.mcp.callTool(server, tool, args),
@@ -178,6 +209,7 @@ export class TockDO extends DurableObject<Env> {
 
   async onStart(): Promise<void> {
     await this.seedCredentials();
+    await this.mcp.dropOrphanServers();
     await this.routines.syncBuiltins(this.settingsStore.get());
     await this.reattachSocketWatches();
   }
@@ -629,6 +661,7 @@ export class TockDO extends DurableObject<Env> {
           frame.scopes,
           frame.origin,
         );
+        await this.mcp.invalidateSecret(frame.name);
         return { name: frame.name, saved: true };
       case "vault.update":
         await this.vault.update(frame.name, {
@@ -637,11 +670,21 @@ export class TockDO extends DurableObject<Env> {
           description: frame.description,
           origin: frame.origin,
         });
+        await this.mcp.invalidateSecret(frame.name);
+        if (frame.rename) await this.mcp.invalidateSecret(frame.rename);
         return { name: frame.rename ?? frame.name, saved: true };
-      case "vault.delete":
-        return { deleted: this.vault.delete(frame.name) };
+      case "vault.delete": {
+        const deleted = this.vault.delete(frame.name);
+        if (deleted) await this.mcp.invalidateSecret(frame.name);
+        return { deleted };
+      }
+      case "thread.configure": {
+        const config = this.threads.configureChannel(frame.threadId, frame.patch);
+        this.broadcast("thread.configured", { threadId: frame.threadId, config }, false);
+        return config;
+      }
       case "mcp.list":
-        return this.mcp.listServers().map(mcpServerView);
+        return this.mcp.listServerViews();
       case "mcp.upsert":
         return mcpServerView(
           await this.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode),
@@ -652,12 +695,47 @@ export class TockDO extends DurableObject<Env> {
         return mcpServerView(await this.mcp.setEnabled(frame.idOrName, frame.enabled));
       case "mcp.delete":
         return { deleted: await this.mcp.deleteServer(frame.idOrName) };
+      case "mcp.connectOAuth":
+        return await this.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost);
+      case "mcp.freshSignIn":
+        return await this.mcp.freshSignIn(frame.idOrName, frame.callbackHost);
+      case "mcp.reconnect":
+        return await this.mcp.reconnect(frame.idOrName, frame.callbackHost);
+      case "mcp.tools":
+        return { tools: await this.mcp.discoverTools(frame.serverName, frame.force ?? false) };
+      case "mcp.catalog":
+        return { integrations: INTEGRATIONS };
+      case "mcp.registrySearch":
+        return await searchMcpRegistry(frame.query, frame.cursor);
       case "routine.list":
         return this.routines.list();
+      case "routine.runs":
+        return this.routines.listRuns(frame.routineId, frame.limit ?? 25);
       case "routine.upsert":
         return await this.routines.upsert(frame.routine);
       case "routine.delete":
         return { deleted: await this.routines.delete(frame.routineId) };
+      case "pipeline.list":
+        return this.pipelines.list();
+      case "pipeline.upsert":
+        return await this.pipelines.upsert(
+          frame.pipeline,
+          (channelId) => Boolean(this.threads.session(channelId)),
+        );
+      case "pipeline.delete":
+        return { deleted: await this.pipelines.delete(frame.pipelineId) };
+      case "pipeline.run":
+        return await this.executePipeline(frame.pipelineId, frame.input ?? "");
+      case "pipeline.runs":
+        return this.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
+      case "workspace.list":
+        return { files: this.workspace.list(frame.prefix) };
+      case "workspace.read":
+        return { path: frame.path, content: this.workspace.read(frame.path) };
+      case "workspace.write":
+        return this.workspace.write(frame.path, frame.content);
+      case "workspace.delete":
+        return { deleted: this.workspace.delete(frame.path) };
       case "proactive.sync":
         return await this.syncProactiveRoutines();
       case "notifications.list":
@@ -713,11 +791,12 @@ export class TockDO extends DurableObject<Env> {
       case "memory.get":
         return {
           core: this.memory.getCore(),
-          openItems: this.memory.listOpenItems("open"),
-          recent: this.memory.recent(10),
+          ...(frame.channelId ? { channel: this.memory.getChannelMemory(frame.channelId) } : {}),
+          openItems: this.memory.listOpenItems("open", frame.channelId),
+          recent: this.memory.recent(10, frame.channelId),
         };
       case "memory.search":
-        return this.memory.search(frame.query, frame.limit ?? 8);
+        return this.memory.search(frame.query, frame.limit ?? 8, frame.channelId);
     }
   }
 
@@ -1053,14 +1132,31 @@ export class TockDO extends DurableObject<Env> {
     return this.memory.applyBatch(batch);
   }
 
-  async searchMemory(query: string, limit = 6) {
+  async searchMemory(query: string, limit = 6, channelId?: string) {
     await this.lifecycle.start();
-    return this.memory.search(query, limit);
+    return this.memory.search(query, limit, channelId);
   }
 
-  async renderAutoContext(query: string): Promise<string> {
+  async listChannelsForMcp() {
     await this.lifecycle.start();
-    return this.memory.renderAutoContext(query);
+    return this.threads.list().map((c) => ({
+      id: c.id,
+      title: c.meta.title ?? c.title,
+      preview: c.preview,
+      unread: c.meta.unread,
+      archived: c.meta.archived,
+      folder: c.meta.folder,
+    }));
+  }
+
+  async readWorkspaceFile(path: string): Promise<{ path: string; content: string | null }> {
+    await this.lifecycle.start();
+    return { path, content: this.workspace.read(path) };
+  }
+
+  async renderAutoContext(query: string, channelId?: string): Promise<string> {
+    await this.lifecycle.start();
+    return this.memory.renderAutoContext(query, channelId);
   }
 
   async listMemoryRevisions(limit = 20) {
@@ -1137,17 +1233,155 @@ export class TockDO extends DurableObject<Env> {
     to: string,
     subject: string,
     body: string,
-  ): Promise<{ accepted: boolean }> {
+  ): Promise<{ accepted: boolean; channelId?: string }> {
     await this.lifecycle.start();
-    this.backgroundSessions.add(ROOT_SESSION);
+    const localPart = to.split("@")[0]?.trim().toLowerCase() ?? "";
+    const routed = localPart ? this.threads.findByEmailAlias(localPart) : undefined;
+    const targetSession = routed?.session ?? ROOT_SESSION;
+    this.backgroundSessions.add(targetSession);
     const text = `[inbound-email]\nFrom: ${from}\nTo: ${to}\nSubject: ${subject}\n\n${body.slice(0, 8000)}`;
-    this.lastUserQuery.set(ROOT_SESSION, `${subject} ${body.slice(0, 200)}`);
-    await this.syncSessionModel(ROOT_SESSION);
+    this.lastUserQuery.set(targetSession, `${subject} ${body.slice(0, 200)}`);
+    await this.syncSessionModel(targetSession);
     await this.harness.submit(text, {
-      session: ROOT_SESSION,
-      entry: { kind: "tock.email", data: { from, to, subject } },
+      session: targetSession,
+      entry: { kind: "tock.email", data: { from, to, subject, ...(routed ? { channelId: routed.threadId } : {}) } },
     });
-    return { accepted: true };
+    return { accepted: true, ...(routed ? { channelId: routed.threadId } : {}) };
+  }
+
+  private async postToChannel(channelId: string, text: string): Promise<{ ok: boolean; channelId: string }> {
+    const targetSession = this.threads.session(channelId);
+    if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
+    this.backgroundSessions.add(targetSession);
+    this.lastUserQuery.set(targetSession, text);
+    await this.syncSessionModel(targetSession);
+    await this.harness.submit(`[channel-handoff] ${text}`, {
+      session: targetSession,
+      entry: { kind: "tock.handoff", data: { channelId } },
+    });
+    return { ok: true, channelId };
+  }
+
+  private async pollMcpEvents(): Promise<void> {
+    const deliveries = await this.mcp.pollEventWatches();
+    for (const { watch, events } of deliveries) {
+      const targetSession = this.threads.session(watch.channelId) ?? ROOT_SESSION;
+      const summary = JSON.stringify(events).slice(0, 4000);
+      this.backgroundSessions.add(targetSession);
+      this.lastUserQuery.set(targetSession, `${watch.eventName} ${watch.note}`);
+      await this.syncSessionModel(targetSession);
+      await this.harness.submit(
+        `[mcp-event:${watch.serverName}/${watch.eventName}] ${watch.note}\nEvents: ${summary}`,
+        {
+          session: targetSession,
+          entry: { kind: "tock.mcp_event", data: { server: watch.serverName, event: watch.eventName } },
+        },
+      );
+    }
+    if (this.mcp.hasActiveEventWatches()) {
+      await this.scheduler.set(60, "pollMcpEvents", {});
+    }
+  }
+
+  private async sweepStuck(): Promise<void> {
+    const now = Date.now();
+    const FOUR_HOURS = 4 * 3_600_000;
+    const TWENTY_FOUR_HOURS = 24 * 3_600_000;
+    for (const [sessionId, pending] of this.pendingAsks.entries()) {
+      const age = now - pending.createdAt;
+      if (age >= TWENTY_FOUR_HOURS) {
+        await this.answerAsk(sessionId, "expired_no_response").catch(() => {});
+        this.pendingAsks.delete(sessionId);
+      } else if (age >= FOUR_HOURS && !pending.reminded) {
+        pending.reminded = true;
+        await this.notifyOwner(
+          "Waiting on your answer",
+          pending.ask.question.slice(0, 180),
+          "normal",
+          sessionId,
+        ).catch(() => {});
+      }
+    }
+  }
+
+  private async executePipeline(pipelineId: string, inputText: string): Promise<PipelineRunRecord> {
+    const pipeline = this.pipelines.get(pipelineId);
+    if (!pipeline || !pipeline.enabled) {
+      throw new Error(`pipeline_not_found_or_disabled:${pipelineId}`);
+    }
+    let run = this.pipelines.createRun(pipeline, inputText);
+    let currentInput = inputText;
+    let fromLabel = "the user";
+    const steps = [...run.steps];
+
+    for (let i = 0; i < pipeline.steps.length; i++) {
+      const step = pipeline.steps[i]!;
+      const nextStep = pipeline.steps[i + 1];
+      const nextLabel =
+        nextStep?.kind === "channel"
+          ? (this.threads.meta(nextStep.channelId)?.title ?? nextStep.channelId)
+          : "the user";
+
+      if (step.kind === "approval") {
+        steps[i] = { ...steps[i]!, status: "waiting_approval", startedAt: Date.now() };
+        run = { ...run, status: "waiting_approval", currentStep: i, steps };
+        this.pipelines.saveRun(run);
+        await this.notifyOwner(
+          `Pipeline "${pipeline.name}" paused for approval`,
+          step.note || `Step ${i + 1} requires approval.`,
+          "normal",
+        );
+        return run;
+      }
+
+      const targetSession = this.threads.session(step.channelId);
+      if (!targetSession) {
+        const err = `unknown_channel:${step.channelId}`;
+        steps[i] = { ...steps[i]!, status: "failed", error: err, endedAt: Date.now() };
+        run = { ...run, status: "failed", currentStep: i, steps, endedAt: Date.now(), error: err };
+        this.pipelines.saveRun(run);
+        return run;
+      }
+
+      steps[i] = { ...steps[i]!, status: "running", startedAt: Date.now() };
+      run = { ...run, currentStep: i, steps };
+      this.pipelines.saveRun(run);
+
+      const prompt = pipelineStepPrompt({
+        pipeline: pipeline.name,
+        step: i,
+        steps: pipeline.steps.length,
+        instructions: step.instructions,
+        from: fromLabel,
+        input: currentInput,
+        next: nextLabel,
+      });
+      try {
+        const res = await this.chatPrompt(prompt, targetSession);
+        if (res.status !== "done") {
+          const err = res.reason ?? res.status;
+          steps[i] = { ...steps[i]!, status: "failed", error: err, endedAt: Date.now() };
+          run = { ...run, status: "failed", currentStep: i, steps, endedAt: Date.now(), error: err };
+          this.pipelines.saveRun(run);
+          return run;
+        }
+        currentInput = res.text ?? "";
+        fromLabel = this.threads.meta(step.channelId)?.title ?? step.channelId;
+        steps[i] = { ...steps[i]!, status: "done", output: currentInput.slice(0, 4000), endedAt: Date.now() };
+        run = { ...run, steps };
+        this.pipelines.saveRun(run);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        steps[i] = { ...steps[i]!, status: "failed", error: msg, endedAt: Date.now() };
+        run = { ...run, status: "failed", currentStep: i, steps, endedAt: Date.now(), error: msg };
+        this.pipelines.saveRun(run);
+        return run;
+      }
+    }
+
+    run = { ...run, status: "done", endedAt: Date.now() };
+    this.pipelines.saveRun(run);
+    return run;
   }
 
   private async scheduleFollowup(
@@ -1173,61 +1407,107 @@ export class TockDO extends DurableObject<Env> {
 
   private async executeRoutine(
     routineId: string,
+    isRetry = false,
   ): Promise<{ ran: boolean; skippedUnchanged: boolean; wokeModel: boolean }> {
     this.guards.resetSlice();
     const routine = this.routines.get(routineId);
     if (!routine || !routine.enabled) {
       return { ran: false, skippedUnchanged: false, wokeModel: false };
     }
+    if (this.routines.hasActiveRun(routineId)) {
+      return { ran: false, skippedUnchanged: false, wokeModel: false };
+    }
+    const runId = this.routines.startRun(routineId);
+    const targetSession =
+      (routine.channelId ? this.threads.session(routine.channelId) : undefined) ?? ROOT_SESSION;
 
-    let checkPayload = "";
-    if (routine.checkScript) {
-      const checkRes = await this.djs.runCode(routine.checkScript, {}, { readOnly: true });
-      if (!checkRes.ok) {
-        return { ran: true, skippedUnchanged: false, wokeModel: false };
+    try {
+      let checkPayload = "";
+      const scriptSource =
+        routine.watchKind === "script" && routine.watchTarget
+          ? (this.workspace.readScript(routine.watchTarget) ?? routine.checkScript)
+          : routine.checkScript;
+
+      if (routine.watchKind === "url" && routine.watchTarget) {
+        const res = await fetch(routine.watchTarget);
+        if (!res.ok) throw new Error(`watch_url_http_${res.status}`);
+        checkPayload = (await res.text()).slice(0, 16_000);
+        const hash = await sha256Hex(checkPayload);
+        const { changed, isFirstRun } = this.routines.markRun(routine.id, hash);
+        if (routine.quietIfUnchanged && (!changed || isFirstRun)) {
+          this.routines.finishRun(runId, { status: "skipped", changed: false, wokeModel: false });
+          return { ran: true, skippedUnchanged: true, wokeModel: false };
+        }
+      } else if (routine.watchKind === "mcp" && routine.watchTarget) {
+        const [serverName, toolName] = routine.watchTarget.split(":", 2);
+        if (!serverName || !toolName) throw new Error(`invalid_watch_mcp:${routine.watchTarget}`);
+        const res = await this.mcp.callTool(serverName, toolName, {});
+        checkPayload = typeof res === "string" ? res : JSON.stringify(res);
+        const hash = await sha256Hex(checkPayload);
+        const { changed, isFirstRun } = this.routines.markRun(routine.id, hash);
+        if (routine.quietIfUnchanged && (!changed || isFirstRun)) {
+          this.routines.finishRun(runId, { status: "skipped", changed: false, wokeModel: false });
+          return { ran: true, skippedUnchanged: true, wokeModel: false };
+        }
+      } else if (scriptSource) {
+        const checkRes = await this.djs.runCode(scriptSource, {}, { readOnly: true });
+        if (!checkRes.ok) {
+          throw new Error(checkRes.error ?? "check_script_failed");
+        }
+        checkPayload = checkRes.valueJson ?? "";
+        const hash = await sha256Hex(checkPayload);
+        const { changed, isFirstRun } = this.routines.markRun(routine.id, hash);
+        if (routine.quietIfUnchanged && (!changed || isFirstRun)) {
+          this.routines.finishRun(runId, { status: "skipped", changed: false, wokeModel: false });
+          return { ran: true, skippedUnchanged: true, wokeModel: false };
+        }
+      } else {
+        const hash = await sha256Hex(
+          `${routine.id}:${routine.prompt}:${Math.floor(Date.now() / 60_000)}`,
+        );
+        const { changed } = this.routines.markRun(routine.id, hash);
+        if (routine.quietIfUnchanged && !changed) {
+          this.routines.finishRun(runId, { status: "skipped", changed: false, wokeModel: false });
+          return { ran: true, skippedUnchanged: true, wokeModel: false };
+        }
       }
-      checkPayload = checkRes.valueJson ?? "";
-      const hash = await sha256Hex(checkPayload);
-      const { changed, isFirstRun } = this.routines.markRun(routine.id, hash);
-      if (routine.quietIfUnchanged && (!changed || isFirstRun)) {
-        return { ran: true, skippedUnchanged: true, wokeModel: false };
-      }
-    } else {
-      const hash = await sha256Hex(
-        `${routine.id}:${routine.prompt}:${Math.floor(Date.now() / 60_000)}`,
+
+      const cfg = this.settingsStore.get();
+      const bgModel = parseModelSpec(
+        chatModelSpec(this.env, cfg.backgroundModel || this.env.BACKGROUND_MODEL || cfg.model),
       );
-      const { changed } = this.routines.markRun(routine.id, hash);
-      if (routine.quietIfUnchanged && !changed) {
-        return { ran: true, skippedUnchanged: true, wokeModel: false };
+      if (bgModel) {
+        await this.harness.session(targetSession).setModel(bgModel);
       }
-    }
-
-    const bgModel = parseModelSpec(
-      chatModelSpec(this.env, this.settingsStore.get().backgroundModel || this.settingsStore.get().model),
-    );
-    if (bgModel) {
-      await this.harness.session(ROOT_SESSION).setModel(bgModel);
-    }
-    let digestBlock = "";
-    if (routine.id === MORNING_BRIEF_ROUTINE_ID) {
-      const queued = this.push.drainQueued();
-      if (queued.length > 0) {
-        this.broadcast("notification.digest", { count: queued.length, items: queued, ts: Date.now() });
-        digestBlock = `\nOvernight queued notifications (${queued.length}):\n${queued
-          .map((n) => `- [${n.urgency}] ${n.title}: ${n.body}`)
-          .join("\n")}`;
+      let digestBlock = "";
+      if (routine.id === MORNING_BRIEF_ROUTINE_ID) {
+        const queued = this.push.drainQueued();
+        if (queued.length > 0) {
+          this.broadcast("notification.digest", { count: queued.length, items: queued, ts: Date.now() });
+          digestBlock = `\nOvernight queued notifications (${queued.length}):\n${queued
+            .map((n) => `- [${n.urgency}] ${n.title}: ${n.body}`)
+            .join("\n")}`;
+        }
       }
+      const promptBody = checkPayload
+        ? `[routine:${routine.name}] Change detected.\nCheck output: ${checkPayload.slice(0, 3000)}\nInstruction: ${routine.prompt}${digestBlock}`
+        : `[routine:${routine.name}] ${routine.prompt}${digestBlock}`;
+      this.backgroundSessions.add(targetSession);
+      this.lastUserQuery.set(targetSession, routine.prompt);
+      await this.harness.submit(promptBody, {
+        session: targetSession,
+        entry: { kind: "tock.routine", data: { routineId: routine.id, name: routine.name } },
+      });
+      this.routines.finishRun(runId, { status: "done", changed: true, wokeModel: true });
+      return { ran: true, skippedUnchanged: false, wokeModel: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.routines.finishRun(runId, { status: "failed", error: msg });
+      if (!isRetry) {
+        await this.scheduler.set(ROUTINE_RETRY_DELAY_S, "retryRoutine", { routineId }).catch(() => {});
+      }
+      return { ran: true, skippedUnchanged: false, wokeModel: false };
     }
-    const promptBody = checkPayload
-      ? `[routine:${routine.name}] Change detected.\nCheck output: ${checkPayload.slice(0, 3000)}\nInstruction: ${routine.prompt}${digestBlock}`
-      : `[routine:${routine.name}] ${routine.prompt}${digestBlock}`;
-    this.backgroundSessions.add(ROOT_SESSION);
-    this.lastUserQuery.set(ROOT_SESSION, routine.prompt);
-    await this.harness.submit(promptBody, {
-      session: ROOT_SESSION,
-      entry: { kind: "tock.routine", data: { routineId: routine.id, name: routine.name } },
-    });
-    return { ran: true, skippedUnchanged: false, wokeModel: true };
   }
 
   private async consolidateSessionMemory(sessionId: string): Promise<void> {
@@ -1297,22 +1577,27 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private latestEventSeq(): number {
+    if (this.lastEventSeqCache !== null) return this.lastEventSeqCache;
     const row = this.ctx.storage.sql
       .exec<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM tock_events`)
       .one();
-    return Number(row.seq ?? 0);
+    this.lastEventSeqCache = Number(row.seq ?? 0);
+    return this.lastEventSeqCache;
   }
 
   private recordEvent(sessionId: string | null, event: string, payload: unknown): number {
     const payloadJson = JSON.stringify(payload);
-    this.ctx.storage.sql.exec(
-      `INSERT INTO tock_events (session_id, event, payload_json, created_at) VALUES (?, ?, ?, ?)`,
-      sessionId,
-      event,
-      payloadJson,
-      Date.now(),
-    );
-    const seq = this.latestEventSeq();
+    const row = this.ctx.storage.sql
+      .exec<{ seq: number }>(
+        `INSERT INTO tock_events (session_id, event, payload_json, created_at) VALUES (?, ?, ?, ?) RETURNING seq`,
+        sessionId,
+        event,
+        payloadJson,
+        Date.now(),
+      )
+      .one();
+    const seq = Number(row.seq);
+    this.lastEventSeqCache = seq;
     if (seq > MAX_STORED_EVENTS && seq % 50 === 0) {
       this.ctx.storage.sql.exec(`DELETE FROM tock_events WHERE seq <= ?`, seq - MAX_STORED_EVENTS);
     }
@@ -1352,7 +1637,7 @@ export class TockDO extends DurableObject<Env> {
         return `the file "${name}" (file id ${id}; read it with your file tools)`;
       }
       case "skill": {
-        const skill = this.skills.list().find((entry) => entry.name === mention.value);
+        const skill = this.skills.get(mention.value);
         return skill ? `the skill ${skill.name}: ${skill.description} (call skill_read to load it)` : null;
       }
       case "helper":
@@ -1367,7 +1652,7 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private trackAsk(sessionId: string, taskId: TaskId, ask: OwnerAsk | null): void {
-    if (ask) this.pendingAsks.set(sessionId, { taskId, ask });
+    if (ask) this.pendingAsks.set(sessionId, { taskId, ask, createdAt: Date.now() });
     else this.pendingAsks.delete(sessionId);
     this.broadcastSession(sessionId, ask ? "ask.pending" : "ask.settled", { sessionId, ask }, false);
     this.broadcast("session.needs", { sessionId, needs: ask?.question ?? null, needsKind: ask?.kind ?? null }, false);

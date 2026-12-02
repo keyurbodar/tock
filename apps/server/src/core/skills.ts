@@ -57,31 +57,48 @@ async function sha256Hex(text: string): Promise<string> {
 export class SkillStore {
   private readonly sql: SqlStorage;
   private readonly guards: ExecutionGuards;
+  private cache: Map<string, SkillRecord> | null = null;
 
   constructor(sql: SqlStorage, guards: ExecutionGuards) {
     this.sql = sql;
     this.guards = guards;
   }
 
-  list(): SkillRecord[] {
-    return this.sql
+  private ensureCache(): Map<string, SkillRecord> {
+    if (this.cache) return this.cache;
+    const rows = this.sql
       .exec(
-        `SELECT name, description, source, commit_sha, body_md, files_json, enabled, updated_at
+        `SELECT name, description, source, commit_sha, body_md, files_json, enabled, updated_at, channels_json
          FROM tock_skills ORDER BY name ASC`,
       )
-      .toArray()
-      .map((r) => this.mapRow(r));
+      .toArray();
+    const map = new Map<string, SkillRecord>();
+    for (const r of rows) {
+      const rec = this.mapRow(r);
+      map.set(rec.name, rec);
+    }
+    this.cache = map;
+    return map;
+  }
+
+  list(): SkillRecord[] {
+    return [...this.ensureCache().values()];
+  }
+
+  listForChannel(channelId?: string | null, allowedSkills?: readonly string[] | null): SkillRecord[] {
+    const allowSet = allowedSkills ? new Set(allowedSkills) : null;
+    return this.list().filter((s) => {
+      if (!s.enabled) return false;
+      if (allowSet && !allowSet.has(s.name)) return false;
+      if (s.channels && s.channels.length > 0 && channelId && !s.channels.includes(channelId)) {
+        return false;
+      }
+      return true;
+    });
   }
 
   get(name: string): SkillRecord | undefined {
-    const rows = this.sql
-      .exec(
-        `SELECT name, description, source, commit_sha, body_md, files_json, enabled, updated_at
-         FROM tock_skills WHERE name = ?`,
-        name,
-      )
-      .toArray();
-    return rows[0] ? this.mapRow(rows[0]) : undefined;
+    return this.ensureCache().get(name);
   }
 
   upsert(input: {
@@ -92,6 +109,7 @@ export class SkillStore {
     bodyMd: string;
     files?: Record<string, string>;
     enabled?: boolean;
+    channels?: string[] | null;
   }): SkillRecord {
     const parsed = parseFrontmatter(input.bodyMd);
     const name = (input.name || parsed.name || "")
@@ -102,10 +120,16 @@ export class SkillStore {
       throw new Error("skill_name_required");
     }
     const description = input.description ?? parsed.description ?? "";
+    const channelsJson =
+      input.channels === undefined
+        ? null
+        : input.channels === null
+          ? null
+          : JSON.stringify(input.channels);
     const now = Date.now();
     this.sql.exec(
-      `INSERT INTO tock_skills (name, description, source, commit_sha, body_md, files_json, enabled, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tock_skills (name, description, source, commit_sha, body_md, files_json, enabled, updated_at, channels_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(name) DO UPDATE SET
          description = excluded.description,
          source = excluded.source,
@@ -113,7 +137,8 @@ export class SkillStore {
          body_md = excluded.body_md,
          files_json = excluded.files_json,
          enabled = excluded.enabled,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at,
+         channels_json = COALESCE(excluded.channels_json, tock_skills.channels_json)`,
       name,
       description,
       input.source ?? "manual",
@@ -122,28 +147,49 @@ export class SkillStore {
       JSON.stringify(input.files ?? {}),
       input.enabled === false ? 0 : 1,
       now,
+      channelsJson,
     );
+    this.cache = null;
     return this.get(name)!;
   }
 
-  update(name: string, changes: { description: string; bodyMd: string }): SkillRecord {
+  update(
+    name: string,
+    changes: { description: string; bodyMd: string; channels?: string[] | null },
+  ): SkillRecord {
     if (!this.get(name)) throw new Error(`skill_not_found:${name}`);
-    this.sql.exec(
-      `UPDATE tock_skills SET description = ?, body_md = ?, updated_at = ? WHERE name = ?`,
-      changes.description,
-      changes.bodyMd,
-      Date.now(),
-      name,
-    );
+    const channelsJson =
+      changes.channels === undefined
+        ? undefined
+        : changes.channels === null
+          ? null
+          : JSON.stringify(changes.channels);
+    if (channelsJson === undefined) {
+      this.sql.exec(
+        `UPDATE tock_skills SET description = ?, body_md = ?, updated_at = ? WHERE name = ?`,
+        changes.description,
+        changes.bodyMd,
+        Date.now(),
+        name,
+      );
+    } else {
+      this.sql.exec(
+        `UPDATE tock_skills SET description = ?, body_md = ?, channels_json = ?, updated_at = ? WHERE name = ?`,
+        changes.description,
+        changes.bodyMd,
+        channelsJson,
+        Date.now(),
+        name,
+      );
+    }
+    this.cache = null;
     return this.get(name)!;
   }
 
   delete(name: string): boolean {
-    const exists = this.sql
-      .exec(`SELECT name FROM tock_skills WHERE name = ?`, name)
-      .toArray().length;
-    if (exists === 0) return false;
+    if (!this.get(name)) return false;
     this.sql.exec(`DELETE FROM tock_skills WHERE name = ?`, name);
+    this.cache = null;
     return true;
   }
 
@@ -301,8 +347,8 @@ export class SkillStore {
     return installed;
   }
 
-  renderIndex(): string {
-    const active = this.list().filter((s) => s.enabled);
+  renderIndex(channelId?: string | null, allowedSkills?: readonly string[] | null): string {
+    const active = this.listForChannel(channelId, allowedSkills);
     if (active.length === 0) return "";
     return active
       .map(
@@ -321,6 +367,17 @@ export class SkillStore {
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): SkillRecord {
+    let channels: string[] | null = null;
+    if (r.channels_json) {
+      try {
+        const parsed = JSON.parse(String(r.channels_json)) as unknown;
+        if (Array.isArray(parsed)) {
+          channels = parsed.filter((v): v is string => typeof v === "string");
+        }
+      } catch {
+        channels = null;
+      }
+    }
     return {
       name: String(r.name),
       description: String(r.description ?? ""),
@@ -330,6 +387,7 @@ export class SkillStore {
       filesJson: String(r.files_json ?? "{}"),
       enabled: Number(r.enabled) === 1,
       updatedAt: Number(r.updated_at),
+      channels,
     };
   }
 }

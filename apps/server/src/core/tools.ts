@@ -17,13 +17,15 @@ import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earend
 import { codeRunText, FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
 import type { UnifiedMemory } from "./memory.js";
 import type { Vault } from "./vault.js";
-import type { ExecutionGuards } from "./guards.js";
+import { clipToolResult, type ExecutionGuards } from "./guards.js";
 import type { McpHub } from "./mcp.js";
 import type { SubagentPool } from "./subagents.js";
 import type { SettingsStore } from "./settings.js";
 import type { RoutineStore } from "./routines.js";
 import type { FileStore } from "./files.js";
 import type { SkillStore } from "./skills.js";
+import type { WorkspaceStore } from "./workspace.js";
+import type { ChannelConfig, ThreadRow } from "./threads.js";
 import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
 import { TOCK_CODEMODE_DTS, type DjsRuntime } from "../dev/djs.js";
@@ -38,9 +40,13 @@ export interface TockToolsDeps {
   routines: RoutineStore;
   files: FileStore;
   skills: SkillStore;
+  workspace: WorkspaceStore;
   djs: DjsRuntime;
   getLastUserQuery: (conversationId: string) => string;
   isBackgroundSession: (conversationId: string) => boolean;
+  getChannelForSession: (conversationId: string) => { threadId: string; config: ChannelConfig } | undefined;
+  listChannels: () => ThreadRow[];
+  postToChannel: (channelId: string, text: string) => Promise<{ ok: boolean; channelId: string }>;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
@@ -467,10 +473,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     parameters: McpCallParams,
     async execute(args) {
       const result = await deps.mcp.callTool(args.server, args.tool, args.args ?? {});
+      const text = typeof result === "string" ? result : JSON.stringify(result);
       return {
-        output: [
-          { type: "text", text: typeof result === "string" ? result : JSON.stringify(result) },
-        ],
+        output: [{ type: "text", text: clipToolResult(text) }],
       };
     },
   });
@@ -569,6 +574,88 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
+  const fsReadTool = defineTool({
+    name: "fs_read",
+    description: "Read a text file from the durable /workspace filesystem.",
+    parameters: obj({ path: str({ minLength: 1 }) }),
+    replay: "safe",
+    async execute(args) {
+      const text = deps.workspace.read(args.path);
+      return {
+        output: [
+          {
+            type: "text",
+            text: text === null ? JSON.stringify({ error: "not_found", path: args.path }) : clipToolResult(text),
+          },
+        ],
+      };
+    },
+  });
+
+  const fsWriteTool = defineTool({
+    name: "fs_write",
+    description: "Write a text file (or reusable script under /workspace/scripts/*.ts) to /workspace.",
+    parameters: obj({ path: str({ minLength: 1 }), content: str() }),
+    async execute(args) {
+      const entry = deps.workspace.write(args.path, args.content);
+      return { output: [{ type: "text", text: JSON.stringify(entry) }] };
+    },
+  });
+
+  const fsEditTool = defineTool({
+    name: "fs_edit",
+    description: "Replace text inside an existing file in /workspace.",
+    parameters: obj({
+      path: str({ minLength: 1 }),
+      oldString: str({ minLength: 1 }),
+      newString: str(),
+      replaceAll: opt(bool()),
+    }),
+    async execute(args) {
+      const entry = deps.workspace.edit(args.path, args.oldString, args.newString, args.replaceAll ?? false);
+      return { output: [{ type: "text", text: JSON.stringify(entry) }] };
+    },
+  });
+
+  const fsListTool = defineTool({
+    name: "fs_list",
+    description: "List or glob files in the durable /workspace filesystem.",
+    parameters: obj({ prefix: opt(str()), glob: opt(str()) }),
+    replay: "safe",
+    async execute(args) {
+      const entries = args.glob ? deps.workspace.glob(args.glob) : deps.workspace.list(args.prefix);
+      return { output: [{ type: "text", text: JSON.stringify({ files: entries }) }] };
+    },
+  });
+
+  const channelListTool = defineTool({
+    name: "channel_list",
+    description: "List the owner's channels with their ids, titles, previews, and unread flags.",
+    parameters: obj({}),
+    replay: "safe",
+    async execute() {
+      const channels = deps.listChannels().map((c) => ({
+        id: c.id,
+        title: c.meta.title ?? c.title,
+        preview: c.preview,
+        folder: c.meta.folder,
+        unread: c.meta.unread,
+        archived: c.meta.archived,
+      }));
+      return { output: [{ type: "text", text: JSON.stringify({ channels }) }] };
+    },
+  });
+
+  const channelPostTool = defineTool({
+    name: "channel_post",
+    description: "Send a follow-up message or handoff note into another channel by its id.",
+    parameters: obj({ channelId: str({ minLength: 1 }), text: str({ minLength: 1 }) }),
+    async execute(args) {
+      const res = await deps.postToChannel(args.channelId, args.text);
+      return { output: [{ type: "text", text: JSON.stringify(res) }] };
+    },
+  });
+
   const tools: ToolRegistration[] = [
     memorySearchTool,
     memorySaveTool,
@@ -594,18 +681,33 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     spawnSubagentTool,
     codemodeTool,
     devPluginRunTool,
+    fsReadTool,
+    fsWriteTool,
+    fsEditTool,
+    fsListTool,
+    channelListTool,
+    channelPostTool,
   ];
 
-  const stableContextSection = section("tock_context", () => {
+  const stableContextSection = section("tock_context", (api) => {
     const sections: string[] = [];
-    const mem = deps.memory.renderStableContext();
+    const channelInfo = deps.getChannelForSession(String(api.conversationId));
+    const channelId = channelInfo?.threadId ?? null;
+    const channelCfg = channelInfo?.config;
+    if (channelCfg?.brief) {
+      sections.push(`## Channel Brief\n${channelCfg.brief}`);
+    }
+    const mem = deps.memory.renderStableContext(channelId);
     if (mem) sections.push(mem);
     const manifest = deps.vault.renderManifest();
     if (manifest)
       sections.push(`## Vault Handles (origin-locked, never ask for values)\n${manifest}`);
-    const skillIndex = deps.skills.renderIndex();
+    const skillIndex = deps.skills.renderIndex(channelId, channelCfg?.allowedSkills ?? null);
     if (skillIndex) sections.push(`## Installed Skills (call skill_read to load)\n${skillIndex}`);
-    const servers = deps.mcp.listServers().filter((s) => s.enabled);
+    const allowedMcp = channelCfg?.allowedMcp ? new Set(channelCfg.allowedMcp) : null;
+    const servers = deps.mcp
+      .listServers()
+      .filter((s) => s.enabled && (!allowedMcp || allowedMcp.has(s.name)));
     if (servers.length > 0) {
       sections.push(
         `## Connected MCP Servers\n${servers.map((s) => `- ${s.name} (${s.url}) [${s.authMode}]`).join("\n")}`,
@@ -664,8 +766,10 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   });
 
   const dynamicRecallSection = section("tock_recall", (api) => {
-    const query = deps.getLastUserQuery(String(api.conversationId));
-    return deps.memory.renderQueryRecall(query, 6);
+    const convId = String(api.conversationId);
+    const query = deps.getLastUserQuery(convId);
+    const channelId = deps.getChannelForSession(convId)?.threadId ?? null;
+    return deps.memory.renderQueryRecall(query, 6, channelId);
   });
 
   const guardHooks = hook(ToolTask, {
@@ -680,6 +784,10 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         if (violation) {
           return { block: violation };
         }
+      }
+      const budgetAction = deps.guards.checkTurnBudget(convId);
+      if (budgetAction?.kind === "stop") {
+        return { block: budgetAction.note };
       }
       const loop = deps.guards.checkLoop(convId, call.name, call.arguments);
       if (loop.blocked) {
