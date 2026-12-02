@@ -376,9 +376,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (all.length === 0) return true
     if (list === undefined) return false
     const last = all[all.length - 1]!
+    // virtua measures a row when it mounts it; a first frame that has measured none of the last row is still an estimate.
+    const measuredLastRow = (list.cache[0]?.[all.length - 1] ?? 0) > 0
     return (
+      measuredLastRow &&
       column.querySelector(`[data-transcript-key="${CSS.escape(last)}"]`) !== null &&
-      scroller.scrollTop + scroller.clientHeight >= list.scrollSize - 2 &&
+      scroller.scrollHeight - scroller.clientHeight <= scroller.scrollTop + 2 &&
       visualsDrawn()
     )
   }
