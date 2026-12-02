@@ -1,6 +1,6 @@
 import { limits } from "~/lib/limits"
 // oxlint-disable tock/no-values -- the host hands the sandboxed visual frame its theme, timings and sizes as plain values
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createRenderEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { writeBlobToClipboard } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
@@ -10,6 +10,7 @@ const V = { hoverMs: 150, ease: "cubic-bezier(.77,0,.175,1)", bleed: 10, dimDela
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
+import { readVisualHeight, rememberVisualHeight } from "../chat/visual-heights"
 import { buttonClass } from "~/components/ui/button"
 
 /**
@@ -163,8 +164,10 @@ function Readout(props: { tip: Tip }) {
   )
 }
 
-function Frame(props: { title: string; html: string; live?: boolean; store?: string; host: () => Element; onSend: (text: string) => void; onExpand?: () => void; full?: boolean }) {
-  const [height, setHeight] = createSignal(0)
+function Frame(props: { title: string; html: string; live?: boolean; store?: string; cacheKey?: string; host: () => Element; onSend: (text: string) => void; onExpand?: () => void; full?: boolean }) {
+  // t3code's HtmlRenderFrame holds the last measured height per render, so a remount opens at its real size.
+  const [width, setWidth] = createSignal(0)
+  const [height, setHeight] = createSignal(readVisualHeight(props.cacheKey, width()) ?? 0)
   const [tip, setTip] = createSignal<Tip>()
   const hideTip = () => setTip(undefined)
   addEventListener("scroll", hideTip, { capture: true, passive: true })
@@ -213,11 +216,24 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
     },
   )
   let frame: HTMLIFrameElement | undefined
+  const cacheHeight = () => {
+    const box = props.host()
+    const measured = box instanceof HTMLElement ? box.clientWidth : 0
+    if (measured === width()) return
+    setWidth(measured)
+    const cached = readVisualHeight(props.cacheKey, measured)
+    if (cached !== undefined) setHeight(cached)
+  }
+  createRenderEffect(() => props.cacheKey, () => cacheHeight())
   const onMessage = (event: MessageEvent) => {
     if (!frame || event.source !== frame.contentWindow) return
     const data = event.data as { vx?: number; type?: string; h?: number; text?: string; url?: string; message?: string; state?: unknown; label?: string | null } | null
     if (!data || data.vx !== 1) return
-    if (data.type === "size" && typeof data.h === "number") setHeight(Math.min(data.h, V.maxHeight))
+    if (data.type === "size" && typeof data.h === "number") {
+      const measured = Math.min(data.h, V.maxHeight)
+      rememberVisualHeight(props.cacheKey, width(), measured)
+      setHeight(measured)
+    }
     if (data.type === "send" && data.text?.trim()) props.onSend(data.text.trim().slice(0, limits["visual-send"]))
     if (data.type === "open" && data.url?.startsWith("https://")) open(data.url, "_blank", "noopener,noreferrer")
     if (data.type === "expand") props.onExpand?.()
@@ -273,7 +289,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
 }
 
 /** A visual in the chat: a placeholder of its eventual size while the agent writes it, then the live frame. */
-export function VisualCard(props: { title: string; html: string; live: boolean; store?: string; onSend: (text: string) => void }) {
+export function VisualCard(props: { title: string; html: string; live: boolean; store?: string; cacheKey?: string; onSend: (text: string) => void }) {
   let box!: HTMLElement
   const [full, setFull] = createSignal(false)
   return (
@@ -287,7 +303,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
           </div>
         }
       >
-        <Frame title={props.title} html={props.html} live={props.live} store={props.store} host={() => box} onSend={props.onSend} onExpand={() => setFull(true)} />
+        <Frame title={props.title} html={props.html} live={props.live} store={props.store} cacheKey={props.cacheKey} host={() => box} onSend={props.onSend} onExpand={() => setFull(true)} />
       </Show>
       <Dialog open={full()} onOpenChange={setFull}>
         <DialogContent variant="media" showCloseButton={false} bottomStickOnMobile={false}>

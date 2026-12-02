@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { createRenderEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { IconButton } from "~/components/ui/button"
 import { FollowupChip, FollowupRow } from "~/components/chat/followups"
@@ -34,9 +34,11 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
     localStorage.setItem(KEY, JSON.stringify([...dismissed(), current].slice(-200)))
     setGone(dismissed())
   }
-  createEffect(
+  // The reserve is part of the first layout: a passive effect lands a frame after the chips paint, so they would sit on
+  // top of the last paragraph for one frame and then push it up. t3code writes its composer inset in a layout effect.
+  createRenderEffect(
     () => !!shown() || props.working,
-    (busy) => void (busy && document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", RESERVE)),
+    (busy) => void document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", busy ? RESERVE : "0"),
   )
   onCleanup(() => document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", "0"))
   return (

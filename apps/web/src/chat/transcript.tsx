@@ -365,10 +365,39 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   let settleFrame = 0
   let settleFrames = 0
   let settledAs = ""
+  let stableFrames = 0
+  const visualsDrawn = () =>
+    [...column.querySelectorAll<HTMLElement>("[data-react=visual]")].every((card) => card.querySelector("iframe")?.hasAttribute("data-drawn") ?? true)
+  /**
+   * The chat shows only once its end is really laid out: the last row is mounted, the list's measured size has reached the
+   * viewport's end, and every mounted visual card has drawn. A list that has only estimated its first screen has none of
+   * that, and revealing it there is what slid the chat after its first paint.
+   */
+  let mountHeight = 0
+  const endLaidOut = () => {
+    const all = untrack(keys)
+    if (all.length === 0) return true
+    if (list === undefined) return false
+    const last = all[all.length - 1]!
+    // virtua measures a row when it mounts it; a first frame that has measured none of the last row is still an estimate.
+    // Until the first row measures in, the DOM's height is only the column's padding: the list has not laid out at all.
+    const laidOut = scroller.scrollHeight > mountHeight
+    const measuredLastRow = (list.cache[0]?.[all.length - 1] ?? 0) > 0
+    return (
+      laidOut &&
+      measuredLastRow &&
+      column.querySelector(`[data-transcript-key="${CSS.escape(last)}"]`) !== null &&
+      scroller.scrollHeight - scroller.clientHeight <= scroller.scrollTop + 2 &&
+      visualsDrawn()
+    )
+  }
   const settle = () => {
     settleFrame = 0
-    const loaded = list !== undefined && (keys().length > 0 || props.state?.phase !== "loading")
+    // A thread with no rows has not loaded: revealing it now would pin the end of an empty column and then ride the rows
+    // down as they measure in, which is the switch jump. The parent shows its empty state for a thread that has none.
+    const loaded = list !== undefined && keys().length > 0
     if (loaded) {
+      if (mountHeight === 0) mountHeight = scroller.scrollHeight
       if (saved && !saved.atEnd) {
         ours = saved.top
         scroller.scrollTop = saved.top
@@ -376,7 +405,11 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         dispatch({ type: "navigated" })
       } else toEnd()
       const now = `${scroller.scrollHeight}:${scroller.scrollTop}:${untrack(keys).length}`
-      if (now === settledAs || ++settleFrames > SETTLE_MAX_FRAMES) {
+      stableFrames = now === settledAs ? stableFrames + 1 : 0
+      // A visual card reserves its measured height (visual-heights.ts, t3code's measuredContentHeights) or reports it once
+      // its page loads. The chat is revealed only after every mounted card has drawn, or the view lands in the wrong place
+      // and slides after the first paint as the frames grow.
+      if ((stableFrames >= 2 && endLaidOut()) || ++settleFrames > SETTLE_MAX_FRAMES) {
         setPositioned(true)
         wasAtEnd = atEnd()
         showPill(!following())

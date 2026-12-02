@@ -15,7 +15,7 @@ export function ToolCard(props: { sessionId: string; card: Card }) {
     <>
       <Show when={props.card.type === "plan" && (props.card as Extract<Card, { type: "plan" }>)}>{(card) => <PlanCard sessionId={props.sessionId} card={card()} />}</Show>
       <Show when={props.card.type === "visual" && (props.card as Extract<Card, { type: "visual" }>)}>
-        {(card) => <VisualBlock title={card().title} html={card().html} live={card().live} store={card().store} onSend={(text) => void send(props.sessionId, text)} />}
+        {(card) => <VisualBlock title={card().title} html={card().html} live={card().live} store={card().store} cacheKey={card().store ?? card().title} onSend={(text) => void send(props.sessionId, text)} />}
       </Show>
     </>
   )
