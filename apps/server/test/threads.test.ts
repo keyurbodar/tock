@@ -38,7 +38,8 @@ async function connect(owner: string) {
   return { ws, request, frames };
 }
 
-type Listed = { id: string; meta: { title: string | null; pinned: boolean; archived: boolean; unread: boolean } };
+type Listed = { id: string; title: string; preview: string; messageCount: number; updatedAt: number | null; mine: boolean; meta: { title: string | null; pinned: boolean; archived: boolean; unread: boolean; settledAt?: number | null } };
+type List = { threads: Listed[]; olderSettled: { before: number; count: number } | null };
 
 describe("thread metadata", () => {
   it("renames, pins, archives and deletes a thread by its public id", async () => {
@@ -47,23 +48,30 @@ describe("thread metadata", () => {
     expect((await request("chat.send", { sessionId: threadId, text: "hello" })).type).toBe("ok");
 
     const before = Date.now();
-    const updated = await request("thread.update", { threadId, title: "  Trip notes ", pinned: true, archived: true, unread: true, folder: " Work ", snoozedUntil: 42 });
+    const updated = await request("thread.update", { threadId, title: "  Trip notes ", pinned: true, unread: true, folder: " Work ", snoozedUntil: 42 });
     const meta = (updated.data as { meta: Listed["meta"] & { pinnedAt: number; icon: string | null; tone: string | null; readAt: number } }).meta;
-    expect(meta).toEqual({ title: "Trip notes", titleSource: "user", icon: meta.icon, tone: meta.tone, readAt: meta.readAt, pinned: true, pinnedAt: meta.pinnedAt, archived: true, unread: true, folder: "Work", snoozedUntil: 42 });
+    expect(meta).toEqual({ title: "Trip notes", titleSource: "user", icon: meta.icon, tone: meta.tone, readAt: meta.readAt, pinned: true, pinnedAt: meta.pinnedAt, archived: false, settledAt: null, unread: true, folder: "Work", snoozedUntil: 42 });
     expect(meta.pinnedAt).toBeGreaterThanOrEqual(before);
 
     const repinned = await request("thread.update", { threadId, pinned: true });
     expect((repinned.data as { meta: { pinnedAt: number } }).meta.pinnedAt).toBe(meta.pinnedAt);
 
-    const listed = (await request("session.list")).data as Listed[];
-    expect(listed.find((s) => s.id === threadId)?.meta).toEqual(meta);
+    const listed = (await request("session.list")).data as List;
+    expect(listed.threads.find((s) => s.id === threadId)?.meta).toEqual(meta);
+
+    // t3code thread.settle: settling clears the pin and the snooze, and dates the settle; thread.pin brings it back.
+    const settled = (await request("thread.update", { threadId, archived: true })).data as { meta: Listed["meta"] & { settledAt: number | null; snoozedUntil: number | null } };
+    expect(settled.meta).toMatchObject({ archived: true, pinned: false, snoozedUntil: null });
+    expect(settled.meta.settledAt).toBeGreaterThanOrEqual(before);
+    const pinnedBack = (await request("thread.update", { threadId, pinned: true })).data as { meta: Listed["meta"] & { settledAt: number | null } };
+    expect(pinnedBack.meta).toMatchObject({ archived: false, settledAt: null, pinned: true });
 
     const unpinned = await request("thread.update", { threadId, pinned: false, folder: null, snoozedUntil: null });
     expect((unpinned.data as { meta: unknown }).meta).toMatchObject({ pinned: false, pinnedAt: null, folder: null, snoozedUntil: null });
 
     expect((await request("thread.delete", { threadId })).data).toEqual({ deleted: true });
-    const after = (await request("session.list")).data as Listed[];
-    expect(after.some((s) => s.id === threadId)).toBe(false);
+    const after = (await request("session.list")).data as List;
+    expect(after.threads.some((s) => s.id === threadId)).toBe(false);
     expect((await request("thread.update", { threadId, pinned: false })).type).toBe("error");
     ws.close();
   });
@@ -83,8 +91,8 @@ describe("thread metadata", () => {
     const renamed = await request("thread.update", { threadId, title: "Lisbon" });
     expect((renamed.data as { meta: { title: string; titleSource: string } }).meta).toMatchObject({ title: "Lisbon", titleSource: "user", icon: "airplane-tilt" });
     await request("chat.send", { sessionId: threadId, text: "and a hotel too" });
-    const listed = (await request("session.list")).data as Listed[];
-    expect(listed.find((s) => s.id === threadId)?.meta.title).toBe("Lisbon");
+    const listed = (await request("session.list")).data as List;
+    expect(listed.threads.find((s) => s.id === threadId)?.meta.title).toBe("Lisbon");
     ws.close();
   });
 
@@ -95,8 +103,8 @@ describe("thread metadata", () => {
     const unread = await until(frames, (f) => f.type === "event" && f.event === "thread.meta" && (f.payload as { meta: { unread: boolean } }).meta.unread);
     const readAt = (unread.payload as { meta: { readAt: number } }).meta.readAt;
     expect(readAt).toBe(0);
-    const listed = (await request("session.list")).data as Listed[];
-    expect(listed.find((s) => s.id === threadId)?.meta.unread).toBe(true);
+    const listed = (await request("session.list")).data as List;
+    expect(listed.threads.find((s) => s.id === threadId)?.meta.unread).toBe(true);
     const read = await request("thread.read", { threadId, at: Date.now() });
     expect((read.data as { meta: { unread: boolean; readAt: number } }).meta.unread).toBe(false);
     const stale = await request("thread.read", { threadId, at: 1 });

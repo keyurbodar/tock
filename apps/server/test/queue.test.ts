@@ -128,7 +128,7 @@ describe("queued sends", () => {
     await c.until(() => c.frames.find((f) => f.event === "session.needs" && (f.payload as { needs: unknown }).needs === null), "session.needs cleared");
     const sub = await c.request("chat.subscribe", { sessionId });
     expect((sub.data as { ask?: unknown }).ask).toBeUndefined();
-    const listed = (await c.request("session.list")).data as Array<{ id: string; needs?: unknown }>;
+    const listed = ((await c.request("session.list")).data as { threads: Array<{ id: string; needs?: unknown }> }).threads;
     const row = listed.find((s) => s.id === sessionId);
     expect(row).toBeDefined();
     expect(row?.needs ?? null).toBeNull();

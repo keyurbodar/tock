@@ -141,7 +141,6 @@ export type ProjectScript = { readonly name: string; readonly icon: ProjectScrip
 export type ProjectScriptIcon = "play" | "test" | "lint" | "configure" | "build" | "debug";
 export type ProjectTrackedFolder = { readonly name: string; readonly path: string; readonly discovered?: boolean | undefined; };
 export type ProviderApprovalDecision = "cancel" | "accept" | "decline" | "acceptForSession" | "acceptAlways";
-export type ProviderApprovalFullAccessOverride = "ask_rule" | "provider_check";
 export type ProviderApprovalOption = { readonly label: string; readonly decision: ProviderApprovalDecision; readonly warning?: string | undefined; };
 export type ProviderApprovalPushHooks = { readonly branch: string; readonly files: readonly string[]; readonly commands: readonly { readonly name: string; readonly command: string; }[]; };
 export type ProviderDriverKind = string & Brand<"ProviderDriverKind">;

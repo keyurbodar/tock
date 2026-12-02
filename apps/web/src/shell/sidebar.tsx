@@ -7,20 +7,21 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { ORB, Orb, type OrbStatus } from "~/components/ui/orb"
-import { TockIcon } from "~/components/ui/tock-icon"
 import { behavior } from "~/lib/behavior"
 import { Button, IconButton , Pressable } from "~/components/ui/button"
-import { Input } from "~/components/ui/field"
 import { glyphOf } from "../lib/glyph"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 import { ChannelFilterButton, channelView, filtering } from "./channel-filter"
 import { pressable } from "../lib/keys"
-import { app, newThreadId, titleOf, updateThread, type Session } from "../state/app"
+import { app, newThreadId, titleOf, type Session } from "../state/app"
 import { dirOf } from "../lib/dir"
 import { minute } from "../lib/clock"
-import { archive, doomed, lingering, markRead, pin, remove, renaming, selected, setRenaming, setSelected, takeEntering, threadMenu, ThreadMenu, undoNewestRow, undoNotice } from "./thread-menu"
+import { archive, doomed, markRead, pin, remove, RenameField, renaming, selected, setRenaming, setSelected, takeEntering, threadMenu, ThreadMenu, undoNewestRow, undoNotice } from "./thread-menu"
+import { ConfirmDialogHost } from "./confirm-dialog"
 import { dropping, Pins, setDropping } from "./pins"
 import { hidePeek, Peek, peekEnter, peekLeave, peekToggle } from "./peek"
+import { isListedSettledThread, settledShelfFrontier, sortSettledThreads, unloadedOlderSettledCount, wantedOlderSettledPages } from "@tock/client/state/olderSettledThreads"
+import { olderSettledPages, readOlderSettledPage, retryOlderSettled } from "../state/older-settled"
 import { ToastRow } from "./session-stack"
 import { MoveDialog } from "./move-dialog"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -36,7 +37,8 @@ import { clampThreadSidebarWidth, resolveInitialThreadSidebarWidth, resolveThrea
 /** Axis lock for row swipes: undecided inside a 10px dead zone, then x only for a clearly sideways move (1.4x), y otherwise. */
 const lockAxis = (dx: number, dy: number): "x" | "y" | undefined => (Math.hypot(dx, dy) < 10 ? undefined : Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y")
 
-type Entry = { kind: "row"; session: Session } | { kind: "archive" } | { kind: "archive-empty" } | { kind: "more"; count: number } | { kind: "group"; label: string }
+type Shelf = "snoozed" | "settled"
+type Entry = { kind: "row"; session: Session } | { kind: "shelf"; shelf: Shelf } | { kind: "archive-empty" } | { kind: "more"; count: number } | { kind: "group"; label: string }
 
 const groupEntries = new Map<string, Entry>()
 const groupEntry = (label: string): Entry => {
@@ -61,8 +63,30 @@ const rowEntry = (session: Session): Entry => {
   return entry
 }
 const ARCHIVE_EMPTY: Entry = { kind: "archive-empty" }
-/** One head for the archive: the count beside it rolls in place instead of the head remounting for each new count. */
-const ARCHIVE_HEAD: Entry = { kind: "archive" }
+/** One head per shelf: the count beside it rolls in place instead of the head remounting for each new count. */
+const SHELF_HEAD: Record<Shelf, Entry> = { snoozed: { kind: "shelf", shelf: "snoozed" }, settled: { kind: "shelf", shelf: "settled" } }
+
+/** t3code Sidebar.tsx: the settled tail shows ten, and each "Show more" adds 25. */
+const SETTLED_TAIL_INITIAL_COUNT = 10
+const SETTLED_TAIL_PAGE_COUNT = 25
+
+/** t3code's shelf expansion, persisted per browser: collapsed, a shelf lists only the open chat. */
+const shelfOpen = (key: string) => {
+  const [open, setOpen] = createSignal(localStorage.getItem(key) === "1")
+  const toggle = () => {
+    const next = !untrack(open)
+    setOpen(next)
+    try {
+      localStorage.setItem(key, next ? "1" : "0")
+    } catch {}
+  }
+  return [open, toggle] as const
+}
+const [settledOpen, toggleSettled] = shelfOpen("tock.sidebar.settled-expanded")
+const [snoozedOpen, toggleSnoozed] = shelfOpen("tock.sidebar.snoozed-expanded")
+
+/** t3code effectiveSnoozed: a snooze holds until it wakes, or until the chat raises its hand (it needs you). */
+const snoozed = (session: Session, at: number) => (session.meta.snoozedUntil ?? 0) > at && !session.needs
 
 const OPEN_KEY = "tock.sidebar.open"
 const [sidebarOpen, setOpen] = createSignal(localStorage.getItem(OPEN_KEY) !== "0")
@@ -143,32 +167,6 @@ function ResizeHandle() {
   )
 }
 
-function RenameField(props: { session: Session }) {
-  let done = false
-  const commit = (value: string) => {
-    if (done) return
-    done = true
-    setRenaming(undefined)
-    const title = value.trim()
-    if (title && title !== titleOf(props.session)) void updateThread(props.session.id, { title })
-  }
-  return (
-    <Input
-      bare
-      data-rename=""
-      class="-mx-1 w-full rounded-sm bg-card px-1 text-foreground caret-primary outline-none"
-      ref={(el: HTMLInputElement) => queueMicrotask(() => (el.focus(), el.select()))}
-      defaultValue={titleOf(props.session)}
-      aria-label="Channel name"
-      onKeyDown={(e: KeyboardEvent) => {
-        if (e.key === "Enter") commit((e.currentTarget as HTMLInputElement).value)
-        if (e.key === "Escape") ((done = true), setRenaming(undefined))
-      }}
-      onBlur={(e: FocusEvent) => commit((e.currentTarget as HTMLInputElement).value)}
-    />
-  )
-}
-
 let suppressClick = false
 const swallowClick = () => ((suppressClick = true), requestAnimationFrame(() => requestAnimationFrame(() => (suppressClick = false))))
 
@@ -182,9 +180,7 @@ const orbOf = (session: Session): OrbStatus | undefined => {
 
 function Row(props: { session: Session; selected: boolean; multi: boolean; current: string | undefined; navigate: (to: string) => void }) {
   const glyph = () => glyphOf(props.session)
-  const linger = () => lingering().get(props.session.id)
   let row!: HTMLAnchorElement
-  let icon!: HTMLSpanElement
   let start: { x: number; y: number; id: number; mouse: boolean } | undefined
   let dragging = false
   let ghost: HTMLElement | undefined
@@ -213,13 +209,8 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
     const g = ghost
     ghost = undefined
     if (!g) return
-    if (over) {
-      g.remove()
-      const session = untrack(() => props.session)
-      const from = { rect: icon.getBoundingClientRect(), glyph: icon.innerHTML }
-      return pin(session, from)
-    }
     g.remove()
+    if (over) pin(untrack(() => props.session))
   }
 
   // t3code's shouldRecedeSidebarThread: a chat you are not on recedes (regular weight, 75% ink) while it works, or once it
@@ -233,7 +224,6 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       data-row-wrap=""
       class="group/row relative touch-pan-y scroll-my-6 rounded-md [contain-intrinsic-size:auto_--spacing(9)] [content-visibility:auto] data-entering:transition-[opacity,clip-path] data-entering:duration-200 data-entering:starting:opacity-0 data-entering:starting:[clip-path:inset(0_0_100%_0)]"
       data-id={props.session.id}
-      data-lingering={linger() ? "" : undefined}
       data-archived={props.session.meta.archived ? "" : undefined}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -245,7 +235,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         ref={row}
         href={`/t/${props.session.id}`}
         data-row=""
-        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-muted-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-selected:bg-sidebar-row-active data-selected:text-sidebar-foreground light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-sidebar-border/70 data-multi:bg-sidebar-row-selected data-multi:text-sidebar-foreground light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-sidebar-border/70 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0 transition-opacity"
+        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-muted-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-selected:bg-sidebar-row-active data-selected:text-sidebar-foreground light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-sidebar-border/70 data-multi:bg-sidebar-row-selected data-multi:text-sidebar-foreground light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-sidebar-border/70 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground transition-opacity"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
@@ -308,12 +298,12 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         }}
         onDblClick={(e) => (e.target as HTMLElement).closest("[data-row-title]") && setRenaming(untrack(() => props.session.id))}
       >
-        <span data-row-icon="" class={"grid size-4 flex-none place-items-center " + glyph().hue} ref={icon}>
-          <TockIcon name={glyph().icon} color={glyph().tone} size={16} selected={props.selected} />
+        <span data-row-icon="" class={"grid size-4 flex-none place-items-center " + glyph().hue}>
+          <Icon name={glyph().icon} variant="duet" class="size-4" selected={props.selected} />
         </span>
         <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))}>
           <Show when={renaming() === props.session.id} fallback={titleOf(props.session)}>
-            <RenameField session={props.session} />
+            <RenameField session={props.session} label="Channel name" class="-mx-1 w-full rounded-sm bg-card px-1 text-foreground caret-primary outline-none" onClose={() => setRenaming(undefined)} />
           </Show>
         </span>
         <span class="me-0.5 grid min-w-1.5 flex-none place-items-center transition-opacity empty:hidden group-hover/row:opacity-0 group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0" skullet-ignore="">
@@ -327,7 +317,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           </Show>
         </span>
       </a>
-      <Show when={!props.session.meta.archived && !linger()}>
+      <Show when={!props.session.meta.archived}>
         <Pressable
           data-row-settle=""
           aria-label={"Settle " + titleOf(props.session)}
@@ -338,40 +328,9 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           Settle
         </Pressable>
       </Show>
-      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100 group-data-lingering/row:pointer-events-none group-data-lingering/row:opacity-0" aria-label={`Actions for ${titleOf(props.session)}`}>
+      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100" aria-label={`Actions for ${titleOf(props.session)}`}>
         <Icon class="size-4" name="dots-three" />
       </MenuTrigger>
-      <Show when={linger()}>
-        {(strip) => (
-          <div class="absolute inset-0 flex items-center gap-1 rounded-md bg-sidebar-row-hover ps-2.5 pe-1 text-muted-foreground text-sm transition-opacity starting:opacity-0 data-failed:text-destructive-foreground" role="group" aria-label={strip().label} data-failed={strip().failed ? "" : undefined}>
-            <span class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
-              <Show when={strip().busy}>
-                <span class="inline-block size-3 shrink-0 rounded-full border-[1.5px] border-current border-e-transparent motion-safe:animate-spin" aria-hidden="true" />
-              </Show>
-              {strip().label}
-            </span>
-            <Show when={strip().undo}>
-              {(undo) => (
-                <Button size="xs" variant="ghost-muted" onClick={() => undo()()}>
-                  Undo
-                </Button>
-              )}
-            </Show>
-            <Show when={strip().confirm}>
-              {(ask) => (
-                <>
-                  <Button size="xs" variant="ghost-muted" onClick={() => ask().no()}>
-                    Cancel
-                  </Button>
-                  <Button size="xs" variant="destructive-outline" onClick={() => ask().yes()}>
-                    Delete
-                  </Button>
-                </>
-              )}
-            </Show>
-          </div>
-        )}
-      </Show>
     </div>
   )
 }
@@ -380,15 +339,14 @@ export function Sidebar() {
   const params = useParams<{ id?: string }>()
   const navigate = useNavigate()
   let roster!: HTMLDivElement
-  // t3code's settled shelf (t3code:components/Sidebar.tsx): collapsed it lists only the open chat; expanded it shows the
-  // newest ten and grows by 25 on "Show N more". Open/closed persists per browser, as t3code's does.
-  const [archiveOpen, setArchiveOpenRaw] = createSignal(localStorage.getItem("tock.sidebar.settled-expanded") === "1")
-  const setArchiveOpen = (next: (open: boolean) => boolean) => setArchiveOpenRaw((open) => (localStorage.setItem("tock.sidebar.settled-expanded", next(open) ? "1" : "0"), next(open)))
-  const [settledShown, setSettledShown] = createSignal(10)
+  // t3code's sections (t3code:apps/web/src/components/Sidebar.tsx useSidebarThreads, partitionSidebarThreads): pinned
+  // chats are the pin strip; the list is the active chats, then the Snoozed and Settled shelves. A collapsed shelf lists
+  // only the open chat; the settled tail shows ten and grows by 25, and older settled chats load from the server in
+  // pages as the tail needs them (t3code olderSettledShelf).
+  const [settledShown, setSettledShown] = createSignal(SETTLED_TAIL_INITIAL_COUNT)
   const filterActive = () => filtering()
 
-  // A row with an Undo strip stays where it was until the strip folds away, whatever its state already says.
-  const visible = createMemo(() => app.sessions.filter((s) => lingering().has(s.id) || (!doomed().includes(s.id) && !((s.meta.snoozedUntil ?? 0) > minute()))))
+  const visible = createMemo(() => app.sessions.filter((s) => !doomed().includes(s.id)))
   const listed = createMemo(() => {
     const v = channelView()
     const since = v.activity === "all" ? 0 : new Date().setHours(0, 0, 0, 0) - (v.activity === "today" ? 0 : v.activity === "week" ? 6 : 29) * DAY
@@ -404,12 +362,28 @@ export function Sidebar() {
     }
     return visible().filter((s) => (!s.meta.pinned || s.meta.archived) && matches(s))
   })
-  const archivedCount = createMemo(() => listed().filter((s) => s.meta.archived && !lingering().has(s.id)).length)
+  const sections = createMemo(() => {
+    const at = minute()
+    const active: Session[] = []
+    const snoozedList: Session[] = []
+    const settled: Session[] = []
+    for (const s of listed()) (s.meta.archived ? settled : snoozed(s, at) ? snoozedList : active).push(s)
+    return { active, snoozed: snoozedList.sort((a, b) => (a.meta.snoozedUntil ?? 0) - (b.meta.snoozedUntil ?? 0)), settled: sortSettledThreads(settled) }
+  })
+  const settledFrontier = createMemo(() => settledShelfFrontier(app.olderSettled, olderSettledPages()))
+  const listedSettled = createMemo(() => sections().settled.filter((s) => isListedSettledThread(s, settledFrontier())))
+  const settledCount = createMemo(() => sections().settled.length + unloadedOlderSettledCount(app.olderSettled, app.sessions))
+  // t3code useOlderSettledShelfGrowth: reads the next page while the open shelf lists fewer rows than it shows.
+  createEffect(
+    () => wantedOlderSettledPages({ older: app.olderSettled, pages: olderSettledPages(), listedCount: listedSettled().length, visibleCount: settledOpen() && channelView().archived ? settledShown() : 0 }),
+    (wanted) => void (wanted > untrack(olderSettledPages).requested && readOlderSettledPage()),
+  )
+  const routeOnly = (list: readonly Session[]) => list.filter((s) => s.id === params.id)
   const entries = createMemo<Entry[]>(() => {
     const v = channelView()
     const order = (list: Session[]) => (v.sort === "name" ? [...list].sort((a, b) => titleOf(a).localeCompare(titleOf(b))) : list)
-    const list = order(listed())
-    const live = list.filter((s) => !s.meta.archived || lingering().has(s.id))
+    const { active, snoozed: snoozedList } = sections()
+    const live = order(active)
     let rows: Entry[]
     if (v.group === "none") rows = live.map(rowEntry)
     else {
@@ -419,14 +393,20 @@ export function Sidebar() {
       const rank = v.group === "status" ? ["Needs you", "Working", "Failed", "Idle"] : ["Today", "Yesterday", "This week", "This month", "Older"]
       rows = [...buckets.entries()].sort(([a], [b]) => rank.indexOf(a) - rank.indexOf(b)).flatMap(([label, items]) => [groupEntry(label === "Idle" ? "Done" : label), ...items.map(rowEntry)])
     }
+    if (snoozedList.length > 0) rows = [...rows, SHELF_HEAD.snoozed, ...(snoozedOpen() ? snoozedList : routeOnly(snoozedList)).map(rowEntry)]
     if (!v.archived) return rows
-    const archived = list.filter((s) => s.meta.archived && !lingering().has(s.id))
-    if (archived.length === 0) return archiveOpen() && !filterActive() ? [...rows, ARCHIVE_HEAD, ARCHIVE_EMPTY] : rows
-    if (!archiveOpen()) return [...rows, ARCHIVE_HEAD, ...archived.filter((s) => s.id === params.id).map(rowEntry)]
-    const shown = archived.slice(0, settledShown())
-    const rest = archived.length - shown.length
-    return [...rows, ARCHIVE_HEAD, ...shown.map(rowEntry), ...(rest > 0 ? [{ kind: "more", count: rest } as Entry] : [])]
+    if (settledCount() === 0) return settledOpen() && !filterActive() ? [...rows, SHELF_HEAD.settled, ARCHIVE_EMPTY] : rows
+    if (!settledOpen()) return [...rows, SHELF_HEAD.settled, ...routeOnly(sections().settled).map(rowEntry)]
+    const shown = listedSettled().slice(0, settledShown())
+    const route = shown.some((s) => s.id === params.id) ? [] : routeOnly(sections().settled)
+    const hidden = Math.max(0, settledCount() - shown.length - route.length)
+    return [...rows, SHELF_HEAD.settled, ...[...shown, ...route].map(rowEntry), ...(hidden > 0 ? [{ kind: "more", count: hidden } as Entry] : [])]
   })
+  const showMoreSettled = () => {
+    if (olderSettledPages().status === "pending") return
+    retryOlderSettled()
+    setSettledShown((count) => count + SETTLED_TAIL_PAGE_COUNT)
+  }
 
   let shownFor: string | undefined
   createEffect(
@@ -488,7 +468,7 @@ export function Sidebar() {
                   </div>
                 }
               >
-                <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col gap-px p-(--sidebar-content-inset) *:flex-none" data-roster="">
+                <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col gap-px p-(--sidebar-content-inset) *:flex-none" viewportProps={{ "data-roster": "" }}>
                   <For each={entries()}>
                     {(entry) => {
                       if (entry.kind === "group")
@@ -504,20 +484,23 @@ export function Sidebar() {
                             <Empty art="archive" small class="min-h-0 p-4 md:p-4" />
                           </div>
                         )
-                      if (entry.kind === "archive")
+                      if (entry.kind === "shelf") {
+                        const settledShelf = entry.shelf === "settled"
+                        const open = () => (settledShelf ? settledOpen() : snoozedOpen())
                         return (
-                          <Pressable class="mx-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-left font-medium text-sidebar-muted-foreground text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70" aria-expanded={archiveOpen() ? "true" : "false"} onClick={() => setArchiveOpen((open) => !open)}>
-                            <span class="min-w-0 truncate">Settled</span>
+                          <Pressable class="mx-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-left font-medium text-sidebar-muted-foreground text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70" aria-expanded={open() ? "true" : "false"} onClick={() => (settledShelf ? toggleSettled() : toggleSnoozed())}>
+                            <span class="min-w-0 truncate">{settledShelf ? "Settled" : "Snoozed"}</span>
                             <span class="invisible h-px min-w-2 flex-1 bg-sidebar-border/50" aria-hidden="true" />
-                            <span class="font-normal tabular-nums">{archivedCount()}</span>
-                            <Icon name="caret-down" class={"size-3 shrink-0 transition-transform" + (archiveOpen() ? "" : " -rotate-90")} />
+                            <span class="font-normal tabular-nums">{settledShelf ? settledCount() : sections().snoozed.length}</span>
+                            <Icon name="caret-down" class={"size-3 shrink-0 transition-transform" + (open() ? "" : " -rotate-90")} />
                           </Pressable>
                         )
+                      }
                       if (entry.kind === "more")
                         return (
-                          <Button variant="ghost-muted" size="sm" class="w-full justify-start gap-2.5 ps-2.5 font-normal text-sidebar-muted-foreground text-sm" onClick={() => setSettledShown((count) => count + 25)}>
+                          <Button variant="ghost-muted" size="sm" class="w-full justify-start gap-2.5 ps-2.5 font-normal text-sidebar-muted-foreground text-sm aria-disabled:cursor-default" aria-disabled={olderSettledPages().status === "pending" ? "true" : undefined} onClick={showMoreSettled}>
                             <Icon name="caret-down" class="size-3 flex-none" />
-                            <span>Show {entry.count} more</span>
+                            <span>{olderSettledPages().status === "pending" ? "Loading" : olderSettledPages().status === "failed" ? "Could not load older threads. Retry" : `Show ${Math.min(entry.count, SETTLED_TAIL_PAGE_COUNT)} more`}</span>
                           </Button>
                         )
                       return <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
@@ -577,6 +560,7 @@ export function Sidebar() {
         <ResizeHandle />
       </Show>
       <ThreadMenu />
+      <ConfirmDialogHost />
       <MoveDialog />
       <Peek />
     </aside>

@@ -38,7 +38,7 @@ import { openLightbox } from "./lightbox-state"
 import { MediaBroken } from "./files"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "../shell/hotkeys"
-import { hasTable, htmlToMarkdown } from "./markdown-clipboard"
+import { writeTextToClipboard } from "~/components/ui/copy"
 import { QuotePreview } from "./reply"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 
@@ -149,7 +149,7 @@ function restoreFailedSend(sessionId: string, text: string) {
       description: hasText ? "Your new draft was kept. Copy the failed message to send it again." : "Your new draft was kept.",
       timeout: Infinity,
       data: { hideCopyButton: true },
-      ...(hasText ? { action: { label: "Copy message", dismiss: false, onAction: () => void navigator.clipboard.writeText(text).catch(() => undefined) } } : {}),
+      ...(hasText ? { action: { label: "Copy message", dismiss: false, onAction: () => void writeTextToClipboard(text, { target: "the message", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the message." }).catch(() => undefined) } } : {}),
     }),
   )
 }
@@ -322,6 +322,10 @@ const editable = (el: Element | null) => el instanceof HTMLInputElement || el in
 const URL_ONLY = /^https?:\/\/\S+$/
 const STRUCTURED_HTML = /<(table|h[1-6]|ul|ol|blockquote|pre|hr)[\s>]/i
 const MARKDOWN = /(^|\n)(#{1,6} |[-*+] |\d+\. |> |```|---)|~~[^~\n]+~~|\*\*[^*\n]+\*\*|(^|\s)_[^_\n]+_(\s|$)|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)/
+const TABLE_ROW = /^\s*\|.*\|\s*$/
+const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/
+/** Whether Markdown holds a GFM table: the composer has no table node, so a table stays as typed source (t3code markdown-clipboard.ts). */
+const hasTable = (markdown: string) => markdown.split("\n").some((line, index, lines) => TABLE_ROW.test(line) && TABLE_RULE.test(lines[index + 1] ?? ""))
 const pad = (value: number) => String(value).padStart(2, "0")
 
 async function screenshot(): Promise<File | null> {
@@ -780,8 +784,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           const value = event.clipboardData?.getData("text/plain") ?? ""
           if (longPaste(value) || pasteLink(value)) return true
           const html = event.clipboardData?.getData("text/html") ?? ""
-          if (html && !STRUCTURED_HTML.test(html)) return false
-          return pasteMarkdown(html ? htmlToMarkdown(html) : value)
+          if (!html) return pasteMarkdown(value)
+          if (!STRUCTURED_HTML.test(html)) return false
+          // The clipboard port is big and paste is a user-time action: it loads with the markdown chunk, not first paint.
+          void import("@tock/client/timeline/markdown-clipboard").then(
+            (module) => pasteMarkdown(module.serializeRenderedMarkdownFragment(new DOMParser().parseFromString(html, "text/html").body)),
+            () => pasteMarkdown(value),
+          )
+          return true
         },
         attributes: { class: inputRich, role: "textbox", "aria-multiline": "true", "aria-label": "Message toast", enterkeyhint: "send" },
         handleKeyDown: (view, event) => {

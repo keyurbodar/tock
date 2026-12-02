@@ -1,4 +1,5 @@
-import { omit, Show, type ComponentProps } from "solid-js"
+import { createEffect, omit, Show, type ComponentProps } from "solid-js"
+import { trackLayer } from "~/lib/layers"
 import type { JSX } from "@solidjs/web"
 import * as D from "@ui-sdk/solid/dialog"
 import { Button, buttonClass, type ButtonSize, type ButtonVariant } from "./button"
@@ -15,7 +16,18 @@ import { cn } from "~/lib/utils"
  * bottom edge under a 3rem gap) is the popup's, as viewportPlacement. ui-sdk names the popup's data-slot dialog-content,
  * so t3code's header and panel rules that look for dialog-popup look for dialog-content here.
  */
-export const { Dialog, DialogTrigger, DialogClose } = D
+export const { DialogTrigger, DialogClose } = D
+
+type DialogProps = ComponentProps<typeof D.Dialog>
+/** ui-sdk Dialog, reporting its open state (controlled or not) to the layers signal (~/lib/layers). */
+export function Dialog(props: DialogProps) {
+  const layer = trackLayer()
+  createEffect(
+    () => props.open,
+    (open) => void (open !== undefined && layer(open)),
+  )
+  return <D.Dialog {...props} onOpenChange={(...args: Parameters<NonNullable<DialogProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
+}
 /** The bare ui-sdk content, for the lightbox, which draws and places its own full-screen stage. */
 export const DialogBareContent = D.DialogContent
 
@@ -24,8 +36,8 @@ export function DialogBackdrop(props: ComponentProps<typeof D.DialogBackdrop> & 
 }
 
 /** t3code's DialogViewport (grid-rows-[1fr_auto_1fr] justify-items-center p-4; max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12) as the popup's placement. */
-const viewportPlacement = "fixed inset-0 z-50 m-auto h-fit max-h-[calc(100%-2rem)] w-[calc(100%-2rem)]"
-const mobileViewportPlacement = "max-sm:mb-0 max-sm:w-full max-sm:max-h-[calc(100%-3rem)]"
+export const viewportPlacement = "fixed inset-0 z-50 m-auto h-fit max-h-[calc(100%-2rem)] w-[calc(100%-2rem)]"
+export const mobileViewportPlacement = "max-sm:mb-0 max-sm:w-full max-sm:max-h-[calc(100%-3rem)]"
 /** The media viewport (z-[60] grid-rows-1 place-items-center px-4 pb-6 pt-6): the popup centred at its own size. */
 const mediaViewportPlacement = "fixed inset-0 z-[60] m-auto h-fit w-fit"
 

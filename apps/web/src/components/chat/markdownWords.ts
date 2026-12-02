@@ -15,6 +15,7 @@ export { SUGAR_HIGH } from "./MarkdownCodeBlock"
 // The timeline minimap reads turns and previews them with Words (t3code timelineMinimapItems).
 export { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "@tock/client/timeline/timelineMinimapItems"
 export { TimelineMinimap } from "./TimelineMinimap"
+export { Virtualizer } from "virtua/solid"
 export { forwardWheelToTimeline } from "./timelineMinimapWheel"
 
 // t3code:apps/web/src/components/ChatMarkdown.tsx safeUrl and markdownUrlTransform, for the link kinds Tock renders.

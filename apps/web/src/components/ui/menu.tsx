@@ -1,9 +1,10 @@
-import { omit, Show, type ComponentProps } from "solid-js"
+import { omit, Show, untrack, type ComponentProps } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import * as M from "@ui-sdk/solid/menu"
 import { buttonVariants } from "./button"
 import { Icon } from "./icon"
 import { cn } from "~/lib/utils"
+import { trackLayer } from "~/lib/layers"
 
 /**
  * Menus, t3code's (t3code:apps/web/src/components/ui/menu.tsx @f0a25747) on ui-sdk Menu, which owns focus, typeahead,
@@ -25,7 +26,15 @@ export const menuViewportClass = "max-h-(--available-height) w-full overflow-y-a
 export const menuItemClass =
   "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0"
 
-export const { Menu, MenuTrigger, MenuContextTrigger, MenuSub, MenuGroup, MenuRadioGroup, MenuItems, createMenuController } = M
+export const { MenuTrigger, MenuContextTrigger, MenuSub, MenuGroup, MenuRadioGroup, MenuItems, createMenuController } = M
+
+type MenuProps = ComponentProps<typeof M.Menu>
+/** ui-sdk Menu, reporting its open state to the layers signal (~/lib/layers), which can close it through its controller. */
+export function Menu(props: MenuProps) {
+  const controller = untrack(() => props.controller) ?? M.createMenuController()
+  const layer = trackLayer(() => void controller.close())
+  return <M.Menu {...props} controller={controller} onOpenChange={(...args: Parameters<NonNullable<MenuProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
+}
 
 type PopupProps<P> = ComponentProps<typeof M.MenuContent<P>> & { width?: "default" | "content" }
 

@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { send } from "../state/app"
 import { Button } from "~/components/ui/button"
+import { createCopy } from "~/components/ui/copy"
 import { ToolCardFrame } from "~/components/chat/code"
 import type { Card } from "./items"
 import { VisualBlock } from "./visual-block"
@@ -24,7 +25,7 @@ const markdownOf = (card: Extract<Card, { type: "plan" }>) => "# " + card.title 
 
 /** t3code's ProposedPlanCard: the plan's steps, with Implement, Copy and Download, each answering on itself. */
 function PlanCard(props: { sessionId: string; card: Extract<Card, { type: "plan" }> }) {
-  const [copied, setCopied] = createSignal(false)
+  const { copied, copy } = createCopy({ target: { target: "the plan", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the plan." } })
   const [saved, setSaved] = createSignal(false)
   const [going, setGoing] = createSignal(false)
   return (
@@ -39,7 +40,7 @@ function PlanCard(props: { sessionId: string; card: Extract<Card, { type: "plan"
               <Icon class="size-3" name={going() ? "check" : "play"} />
               {going() ? "Going ahead" : "Implement"}
             </Button>
-            <Button size="xs" variant="ghost-muted" onClick={() => void navigator.clipboard.writeText(markdownOf(props.card)).then(() => setCopied(true))}>
+            <Button size="xs" variant="ghost-muted" onClick={() => copy(markdownOf(props.card))}>
               <Icon class="size-3" name={copied() ? "check" : "copy"} />
               {copied() ? "Copied" : "Copy"}
             </Button>

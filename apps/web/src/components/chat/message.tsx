@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web"
-import { createSignal, Show } from "solid-js"
+import { Show } from "solid-js"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
+import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 import { Button } from "~/components/ui/button"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
@@ -89,14 +90,9 @@ function ActionButton(props: { label: string; disabled?: boolean; onClick: () =>
  * t3code's 1s copy window, and says Copy message in its tooltip.
  */
 export function MessageCopyButton(props: { text: () => string | Promise<string>; label?: string }) {
-  const [copied, setCopied] = createSignal(false)
-  const copy = async () => {
-    await navigator.clipboard.writeText(await props.text())
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1000)
-  }
+  const { copied, copy } = createCopy({ timeout: 1000, target: { target: "the message", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the message." } })
   return (
-    <ActionButton label={props.label ?? "Copy message"} disabled={copied()} onClick={() => void copy().catch(() => undefined)}>
+    <ActionButton label={props.label ?? "Copy message"} disabled={copied()} onClick={() => void Promise.resolve(props.text()).then(copy)}>
       <Show when={copied()} fallback={<Icon name="copy" class="!size-3" />}>
         <Icon name="check" class="!size-3 text-primary" />
       </Show>

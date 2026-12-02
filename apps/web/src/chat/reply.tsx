@@ -25,11 +25,11 @@ export function reply(sessionId: string, quote: Quote) {
 
 const bubblesOf = (ref: string) => [...document.querySelectorAll<HTMLElement>('[data-timeline-column] [data-ref="' + CSS.escape(ref) + '"]')]
 
-/** Scrolls to a quoted message (mounting the rest of a long chat first) and flashes it. */
+/** Scrolls to a quoted message (the transcript mounts it first when it is off screen) and flashes it. */
 export async function jumpTo(ref: string) {
   let found = bubblesOf(ref)
   if (found.length === 0) {
-    dispatchEvent(new Event("tock:transcript-all"))
+    dispatchEvent(new CustomEvent("tock:transcript-reveal", { detail: { ref } }))
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
     found = bubblesOf(ref)
   }

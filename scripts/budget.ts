@@ -9,7 +9,7 @@ import { gzipSync } from "node:zlib"
 
 const DIST = join(import.meta.dir, "../apps/web/dist")
 const KB = 1024
-/** Today's numbers with a little headroom; lower them as ui-sdk and marked move behind import() (target: initial JS under 150 KB gz). The editor chunk (TipTap, ProseMirror) loads right after first paint under the composer's static shell, so it has its own budget. */
+/** Today's numbers with a little headroom (initial JS 368.1, CSS 40.2 at the boot work: the static shell, the app CSS with its chunk, the sprite in the document, the icon engine gone and the chat engine lazy). The editor chunk (TipTap, ProseMirror) loads right after first paint under the composer's static shell, so it has its own budget; it took @tiptap/markdown's marked copy when the content chunk group went (bundle.md F3). */
 // CSS 38 → 40 KB (Nov 29): in-place feedback (undo strips, ack rings, t3 toasts) replaced layers with states on the
 // controls themselves; Keyur is fine with a little more size for a faster, smoother app.
 // JS 340 → 365 KB (Nov 30): ui-sdk beta.20 everywhere (the ui chunk grows while hand-built primitives leave the index chunk); lower it as each surface moves onto @tock/ui.
@@ -34,10 +34,18 @@ const KB = 1024
 // JS 424 -> 428 KB (Dec 1): t3code's work log parity left 0 KB of room (pending approval row and approval text, the item inspector,
 // provider-retry items, new-turn anchoring, all at 424.0) and t3code's timeline minimap (TimelineMinimap, its items and wheel
 // forwarding) is the next port; the raise is for those, not headroom to spend elsewhere.
-const BUDGET = { initialJs: 428 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 432 -> 376 KB, CSS 50 -> 42 KB, editor 135 -> 145 KB (Dec 2, P4 boot): the static boot shell and the app CSS travelling with its
+// chunk moved the first content to ~190 ms; the `content` group, the sprite leaving JS and the TockIcon engine leaving took 60 KB gz
+// off the initial graph (373.5 measured with the sidebar, transcript and cleanup work merged). The editor chunk took
+// @tiptap/markdown's marked copy when the content group went (bundle.md F3); pinning one marked version would give it back.
+const BUDGET = { initialJs: 376 * KB, css: 42 * KB, lazyChunk: 60 * KB, editor: 145 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))
+// The app's stylesheet travels with its chunk (t3code's shape), so it is not named by index.html; count it as initial.
+const appJs = [...initial].filter((file) => file.endsWith(".js")).map((file) => file.replace(/-[\w-]+\.js$/, ""))
+for (const file of readdirSync(join(DIST, "assets")))
+  if (file.endsWith(".css") && appJs.includes(file.replace(/-[\w-]+\.css$/, ""))) initial.add(file)
 const gz = (file: string) => gzipSync(readFileSync(join(DIST, "assets", file))).length
 const rows = readdirSync(join(DIST, "assets"))
   .filter((file) => /\.(js|css)$/.test(file))

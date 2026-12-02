@@ -1,8 +1,10 @@
 /* App shell for offline reloads: the HTML shell and the hashed /assets/* it loads. /api, /ws and /mcp never touch a cache.
- * Navigations go to the network first, so a deploy is picked up on the next online load; the cached shell answers only
- * when the network is down (fetched with cache: no-cache, so neither the HTTP cache nor this one can pin an old index).
- * Hashed assets are immutable, so they are served from the cache, and old builds' files age out. A new worker takes
- * over at once (skipWaiting + clients.claim); the page reloads into the new build only when idle (lib/update.ts). */
+ * A navigation is answered from the cached shell straight away and revalidated in the background (cache-first, then
+ * network: caching.md F1 measured 158 ms -> 3 ms of TTFB and 372 -> 216 ms of FCP at 150 ms RTT, and a local-first app
+ * should never make its own shell wait for a round trip). The refreshed shell lands in this cache during that fetch and
+ * is used on the next load; a deploy the user should not sit through is still picked up at once, because a new worker
+ * takes over (skipWaiting + clients.claim) and the page reloads into it only when idle (lib/update.ts).
+ * Hashed assets are immutable, so they are served from the cache, and old builds' files age out. */
 const SHELL = "tock-shell-v1"
 const ASSETS = "tock-assets-v1"
 const KEEP_DAYS = 7
@@ -51,12 +53,18 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== location.origin || live.test(url.pathname)) return
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
-        .then((response) => {
-          if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) event.waitUntil(keepShell(response.clone()))
-          return response
-        })
-        .catch(async () => (await caches.match("/", { cacheName: SHELL })) ?? Response.error()),
+      (async () => {
+        const cached = await caches.match("/", { cacheName: SHELL })
+        const network = fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
+          .then((response) => {
+            if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) event.waitUntil(keepShell(response.clone()))
+            return response
+          })
+          .catch(() => undefined)
+        if (!cached) return (await network) ?? Response.error()
+        event.waitUntil(network)
+        return cached
+      })(),
     )
     return
   }

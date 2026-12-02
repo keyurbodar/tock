@@ -32,11 +32,13 @@ function remember(key: string, tree: Root) {
 }
 
 /**
- * Words (its WASM, the sanitizer and GitHub's emoji table) loads as its own chunk right after the app starts, so it never
- * holds up the first paint; until it lands a message shows its source text.
+ * Words (its WASM, the sanitizer and GitHub's emoji table) is its own chunk, loaded by the first markdown that renders
+ * rather than at boot: the home screen never draws a message, so the chat engine no longer competes with the session
+ * list for the same 1.6 Mbps pipe (startup.md F5). Until it lands a message shows its source text.
  */
 const [words, setWords] = createSignal<typeof import("./markdownWords")>()
-void import("./markdownWords").then((module) => setWords(() => module))
+let loadingWords: Promise<void> | undefined
+export const loadMarkdownWords = () => (loadingWords ??= import("./markdownWords").then((module) => void setWords(() => module)))
 
 /** The loaded Words chunk, for the element renderers and copy serializer that ship with it. */
 export const markdownModule = words
@@ -50,6 +52,7 @@ const URL_ATTRIBUTES: Record<string, readonly string[] | null> = {
 }
 
 export function createMarkdownRenderer(markdown: WordsHastOptions) {
+  loadMarkdownWords()
   const keyPrefix = `${nextRendererId++}\u0000`
   const prepare = (node: Root | Element, urlTransform: (url: string) => string) => {
     for (const child of node.children) {

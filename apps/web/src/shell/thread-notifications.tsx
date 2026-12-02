@@ -1,7 +1,7 @@
 import { createThreadNotificationGate, type ThreadNotificationKind, type ThreadNotificationObservation } from "@tock/client/ThreadNotificationCoordinator.logic"
 import { Icon } from "~/components/ui/icon"
 import { toast } from "~/components/ui/toast"
-import { app, titleOf } from "../state/app"
+import { app, selectedChat, titleOf } from "../state/app"
 
 /**
  * t3code's ThreadNotificationCoordinator (t3code:apps/web/src/components/ThreadNotificationCoordinator.tsx @f0a25747) for
@@ -38,7 +38,7 @@ const closeToasts = (shouldClose: (key: string) => boolean) => {
   }
 }
 
-const activeThread = () => /^\/t\/([^/]+)/.exec(location.pathname)?.[1]
+const activeThread = () => selectedChat()
 
 /** Closes the toasts of the chat a route change opened. */
 export const closeOpenedThreadToasts = (pathname: string) => {

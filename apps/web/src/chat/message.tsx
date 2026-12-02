@@ -1,5 +1,7 @@
-import { createSignal, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
+import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
+import { m } from "@tock/client/i18n"
 import { MessageCopyButton, MessageRail, MessageRow, ReplyButton } from "~/components/chat/message"
 import { CITATION_ENVIRONMENT } from "./citation"
 
@@ -26,15 +28,8 @@ export const registerActions = (sessionId: string, actions: MessageActions) => {
 /** A unit's ref is "<message ref>#<key>"; the message is the part before the #. */
 export const messageRef = (ref: string) => ref.split("#", 1)[0]!
 
-const DAY = 86_400_000
-const dayOf = (at: number) => new Date(at).toDateString()
-/** Capy's rail time: today reads only the time; other days lead with the day. */
-const timeOf = (at: number) => {
-  const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-  const now = Date.now()
-  if (dayOf(at) === dayOf(now)) return time
-  return (dayOf(at) === dayOf(now - DAY) ? "Yesterday" : new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })) + " " + time
-}
+/** The rail time, t3code's timestampFormat: today reads only the time; other days lead with the day. */
+const timeOf = (at: number) => formatDayAwareTimestamp(new Date(at).toISOString(), "locale", Date.now(), undefined, m)
 
 /**
  * A message in the transcript with its hover rail, t3code's message actions: Copy message, Reply to this response and
@@ -42,9 +37,11 @@ const timeOf = (at: number) => {
  */
 export function Message(props: { sessionId: string; side: "me" | "agent"; target?: string; at: number | null; text: string; children: JSX.Element }) {
   const actions = () => actionsBy().get(props.sessionId)
+  /** The rail's time, formatted once per message rather than on every read. */
+  const time = createMemo(() => (props.at ? { text: timeOf(props.at), iso: new Date(props.at).toISOString() } : undefined))
   const rail = () =>
     props.target && actions() ? (
-      <MessageRail time={props.at ? timeOf(props.at) : undefined} datetime={props.at ? new Date(props.at).toISOString() : undefined}>
+      <MessageRail time={time()?.text} datetime={time()?.iso}>
         <MessageCopyButton text={() => actions()!.text(messageRef(props.target!))} />
         <Show when={props.side === "agent"}>
           <ReplyButton onReply={() => actions()!.reply({ ref: props.target!, side: props.side, text: props.text })} />

@@ -1,13 +1,14 @@
 import { Dynamic } from "@solidjs/web"
 import { createFold } from "./fold"
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, deep, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
+import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
 import { buildItems, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
-import { markdownModule } from "~/components/chat/markdownRenderer"
+import { loadMarkdownWords, markdownModule } from "~/components/chat/markdownRenderer"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
-import { tockTimelineInput } from "@tock/client/tock/turnItems"
-import { deriveTimelineEntriesFromVisibleTurnItems } from "@tock/client/timeline/session-logic"
-import { computeStableMessagesTimelineRows, deriveMessagesTimelineRows, isTimelineMinimapTurnVisible, liveAnswerPreview, resolveTimelineIsAtEnd, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
+import { tockTimelineInput, type TockTimelineInput } from "@tock/client/tock/turnItems"
+import { deriveTimelineEntriesFromVisibleTurnItemsWithState, type TimelineEntriesProjection } from "@tock/client/timeline/session-logic"
+import { computeStableMessagesTimelineRows, deriveMessagesTimelineRowsWithState, isTimelineMinimapTurnVisible, sameRowsInput, type MessagesTimelineRowsInput, liveAnswerPreview, resolveTimelineIsAtEnd, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
 import { FOLLOWING, navigationReleasesFollow, transitionTimelineFollow, type TimelineFollow, type TimelineFollowEvent, type TimelineNavigation } from "@tock/client/timeline/timelineViewport"
 import { isTimelineScrollTarget } from "@tock/client/timeline/timelineScrollTarget"
 import { CHAT_TIMELINE_ANCHOR_OFFSET, observeTimelineRun, resolveDisclosureRevealScrollDelta, type TimelineRunObservation } from "@tock/client/timeline/timelineScrollAnchoring"
@@ -16,7 +17,7 @@ import { MessageId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
-import { Message } from "./message"
+import { Message, messageRef } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { QueuedRuns } from "~/components/chat/queued-runs"
@@ -27,12 +28,8 @@ import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
 import { answerAsk, app, cancelQueued, isWorking, type ThreadState } from "../state/app"
-import { cancelIdle, whenIdle } from "../lib/idle"
+import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 
-/** How a long chat mounts: its newest items first, more as you near the top. */
-const TRANSCRIPT_WINDOW = 16
-const TRANSCRIPT_STEP = 20
-const TRANSCRIPT_EDGE_PX = 1600
 /** While a reply grows and you follow, each frame closes this share of the gap to the end; a jump bigger than FOLLOW_SNAP_PX lands at once. */
 const FOLLOW_SHARE = 0.24
 const FOLLOW_SNAP_PX = 1200
@@ -41,6 +38,38 @@ const SCROLL_PILL_DEBOUNCE_MS = 150
 const SCROLLBAR_HIT_PX = 16
 const UP_KEYS = new Set(["PageUp", "Home", "ArrowUp"])
 const DOWN_KEYS = new Set(["PageDown", "End", "ArrowDown", " "])
+
+const NO_OPTIMISTIC_MESSAGES: [] = []
+
+/** Structural equality for derived data: plain records and arrays by content, Effect DateTimes by instant, anything else by identity. */
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
+  if ("epochMilliseconds" in a && "epochMilliseconds" in b) return a.epochMilliseconds === b.epochMilliseconds
+  const proto = Object.getPrototypeOf(a)
+  if (proto !== Object.getPrototypeOf(b) || (proto !== Object.prototype && proto !== Array.prototype && proto !== null)) return false
+  const left = Object.keys(a)
+  if (left.length !== Object.keys(b).length) return false
+  return left.every((key) => sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+}
+
+/**
+ * Keeps each element of a derived list from the previous pass while it is unchanged, as t3code's projection keeps an
+ * unchanged turn item's identity: the incremental row path and the rows themselves then see only what a delta changed.
+ */
+const keepUnchanged = <T,>(key: (value: T) => string) => {
+  let previous = new Map<string, T>()
+  return (next: readonly T[]): T[] => {
+    const before = previous
+    previous = new Map()
+    return next.map((value) => {
+      const old = before.get(key(value))
+      const kept = old !== undefined && sameValue(old, value) ? old : value
+      previous.set(key(value), kept)
+      return kept
+    })
+  }
+}
 
 /** t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx USER_MESSAGE_MARKDOWN. */
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true }
@@ -71,8 +100,16 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
 }
 
 export function Transcript(props: { state: ThreadState | undefined; sessionId: string; kept?: boolean }) {
+  // The rows wait for Words (its WASM and sanitizer build the tree), so opening a chat is what fetches it; a boot without a chat does not.
+  void loadMarkdownWords()
   let scroller!: HTMLDivElement
   let column!: HTMLDivElement
+  /** The virtual list (virtua, the Solid counterpart of t3code's LegendList): row positions, ranges and scroll-to-row. */
+  let list: VirtualizerHandle | undefined
+  /** The column's top inset, header plus t3code's anchor offset: where the list starts in the scroller and where a row lands when it is scrolled to. */
+  const [listStart, setListStart] = createSignal(0)
+  let inset = 0
+  const viewport = () => scroller
   /** t3code's follow state (timelineViewport.ts): following the end, or released by the reader until they come back to it. */
   let follow: TimelineFollow = FOLLOWING
   const following = () => follow.mode === "following"
@@ -134,12 +171,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       return
     }
     ours = -1
-    if (scroller.scrollTop < TRANSCRIPT_EDGE_PX && untrack(depth) < untrack(items).length) {
-      const pinnedTop = scroller.scrollTop < 1
-      const fromEnd = pinnedTop ? scroller.scrollHeight : 0
-      setDepth((now) => now + TRANSCRIPT_STEP)
-      if (pinnedTop) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight - fromEnd))
-    }
     // Only a frame's input reaches the timeline unseen; any other unexplained upward move is the browser clamping.
     const next = { top: scroller.scrollTop, height: scroller.scrollHeight }
     const upward = next.height >= baseline.height && next.top < baseline.top - 1
@@ -192,7 +223,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const row = column.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`)
     if (!row) return true
     // The anchored message sits where a chat's first row does (t3code anchors at the list top plus its anchor offset; Tock's column inset is header plus that offset).
-    const inset = parseFloat(getComputedStyle(column).paddingTop) || 0
     const offset = scroller.scrollTop - scroller.getBoundingClientRect().top
     const rowTop = row.getBoundingClientRect().top + offset
     // The column fills the viewport (min-h-full), so the content ends where the end space starts, not at scrollHeight.
@@ -221,12 +251,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   onCleanup(() => cancelAnimationFrame(glide))
   /**
    * Growth while you follow always glides (follow snaps only jumps past follow-snap). Snapping at rest closed the gap the
-   * glide still trailed when a reply ended in one frame: the jump Keyur saw at the very end of a stream.
+   * glide still trailed when a reply ended in one frame: the jump Keyur saw at the very end of a stream. Until the chat's
+   * first paint the end rows are still measuring in, and a chat opens at rest at its end, so it lands there at once.
    */
   const grow = new ResizeObserver(() => {
     scheduleMinimapRefresh()
     if (placeAnchor()) return syncAtEnd()
-    if (following()) followEnd()
+    if (following()) {
+      if (untrack(ready)) followEnd()
+      else toEnd()
+    }
     syncAtEnd()
   })
   /** Show more and Show less are commands (t3code's viewport.navigate): at rest they release the end, so the bubble you opened stays put. */
@@ -261,13 +295,21 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     )
   }
   onSettled(() => {
+    inset = parseFloat(getComputedStyle(column).paddingTop) || 0
+    setListStart(inset)
+    // t3code turns native anchoring off and keeps the line being read in place itself, unless the view follows the end, a new turn is anchored, or find owns the scroll.
+    stopPreserving = preserveReadingPosition(scroller, () => !following() && untrack(anchorId) === null && !untrack(findActive))
     scroller.addEventListener("tock:hold", hold)
     // border-box: the column's bottom padding is the composer and follow-up reserve; when it grows (chips arrive, the
     // composer gets taller) the chat must keep following the end, and a content-box observer never sees padding change.
     grow.observe(column, { box: "border-box" })
     toEnd()
   })
-  onCleanup(() => grow.disconnect())
+  let stopPreserving = () => {}
+  onCleanup(() => {
+    grow.disconnect()
+    stopPreserving()
+  })
   /** t3code's timeline (t3code:apps/web/src/components/chat/MessagesTimeline.tsx): the rows t3code derives from this chat's turn items, with the work groups, turn folds and live rows its logic decides. */
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = createSignal<ReadonlySet<string>>(new Set())
   const [expandedRunIds, setExpandedRunIds] = createSignal<ReadonlySet<RunId>>(new Set())
@@ -285,12 +327,37 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!next.delete(value)) next.add(value)
     return next
   }
-  const timelineInput = createMemo(() =>
-    props.state ? tockTimelineInput({ threadId: props.sessionId, entries: props.state.entries, live: props.state.live, steps: props.state.steps, parting: props.state.parting, now: Date.now() }) : null,
+  /**
+   * The thread as plain values, read once per change: every derivation below walks the whole history, and reading it
+   * through the store's proxies made each streamed delta pay a tracked read per field of every entry. Stored entries are
+   * append-only records, so their list is tracked by element; the live run, steps and parting reply are tracked deeply.
+   */
+  const entries = createMemo(
+    () => {
+      const list = props.state?.entries
+      if (!list) return []
+      for (let index = 0; index < list.length; index++) void list[index]
+      return snapshot(list)
+    },
+    { equals: false },
   )
+  const plain = <T,>(value: T): T => (value === null || typeof value !== "object" ? value : (deep(value as object), snapshot(value)))
+  const live = createMemo(() => plain(props.state?.live ?? null), { equals: false })
+  const steps = createMemo(() => plain(props.state?.steps ?? {}), { equals: false })
+  const parting = createMemo(() => plain(props.state?.parting ?? null), { equals: false })
+  const stableTurnItems = keepUnchanged((item: TockTimelineInput["visibleTurnItems"][number]) => item.sourceItemId)
+  const timelineInput = createMemo(() => {
+    if (!props.state) return null
+    const input = tockTimelineInput({ threadId: props.sessionId, entries: entries(), live: live(), steps: steps(), parting: parting(), now: Date.now() })
+    return { ...input, visibleTurnItems: stableTurnItems(input.visibleTurnItems) }
+  })
+  /** t3code's useIncrementalTimelineEntries: a streamed update re-derives only the turn items it changed. */
+  let entriesProjection: TimelineEntriesProjection | null = null
   const timelineEntries = createMemo(() => {
     const input = timelineInput()
-    return input ? deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: [], attachmentUrlById: input.attachmentUrlById }) : []
+    if (!input) return []
+    entriesProjection = deriveTimelineEntriesFromVisibleTurnItemsWithState({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: NO_OPTIMISTIC_MESSAGES, attachmentUrlById: input.attachmentUrlById }, entriesProjection)
+    return entriesProjection.entries
   })
   createEffect(
     () => [props.sessionId, props.state !== undefined && props.state.phase !== "loading", timelineInput()?.runningRunId ?? null] as const,
@@ -312,25 +379,26 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       followEnd()
     },
   )
+  /** t3code's useIncrementalTimelineRows and useStableRows: a streamed text update patches its message rows from the previous projection instead of deriving every row again, and unchanged rows keep their identity. */
+  let projection: ReturnType<typeof deriveMessagesTimelineRowsWithState> | null = null
   let stable: StableMessagesTimelineRowsState = { byId: new Map(), result: [] }
   const rows = createMemo(() => {
     const input = timelineInput()
     if (!input) return []
-    stable = computeStableMessagesTimelineRows(
-      deriveMessagesTimelineRows({
-        timelineEntries: timelineEntries(),
-        latestRun: input.latestRun,
-        runningRunId: input.runningRunId,
-        isWorking: input.isWorking,
-        activeTurnStartedAt: input.activeTurnStartedAt,
-        expandedWorkGroupIds: expandedWorkGroupIds(),
-        expandedRunIds: expandedRunIds(),
-        pendingApprovalRequestIds: new Set(input.pendingApprovals.map((approval) => approval.requestId)),
-        turnDiffSummaries: [],
-        supportsConversationRollback: false,
-      }),
-      stable,
-    )
+    const rowsInput: MessagesTimelineRowsInput = {
+      timelineEntries: timelineEntries(),
+      latestRun: input.latestRun,
+      runningRunId: input.runningRunId,
+      isWorking: input.isWorking,
+      activeTurnStartedAt: input.activeTurnStartedAt,
+      expandedWorkGroupIds: expandedWorkGroupIds(),
+      expandedRunIds: expandedRunIds(),
+      pendingApprovalRequestIds: new Set(input.pendingApprovals.map((approval) => approval.requestId)),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    }
+    if (projection === null || !sameRowsInput(projection.input, rowsInput)) projection = deriveMessagesTimelineRowsWithState(rowsInput, projection)
+    stable = computeStableMessagesTimelineRows(projection.rows, stable)
     return stable.result
   })
   /**
@@ -343,29 +411,28 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const [minimapAtEnd, setMinimapAtEnd] = createSignal(false)
   const [minimapSideGutter, setMinimapSideGutter] = createSignal(0)
   let minimapFrame = 0
+  /** t3code's refreshMinimap reads the visible range from the list's cached positions, never from a rect per row. */
   const refreshMinimap = () => {
     const items = untrack(minimapItems)
-    if (items.length === 0 || props.kept) return
-    const viewport = scroller.getBoundingClientRect()
-    setMinimapSideGutter(column.getBoundingClientRect().left - viewport.left)
-    const indexById = new Map(untrack(rows).map((row, index) => [row.id, index]))
-    // The column's top inset is the header plus t3code's target offset: rows above it read as scrolled past.
-    const inset = (parseFloat(getComputedStyle(column).paddingTop) || 0) - TIMELINE_MINIMAP_TARGET_OFFSET
+    if (items.length === 0 || props.kept || !list) return
+    setMinimapSideGutter(column.getBoundingClientRect().left - scroller.getBoundingClientRect().left)
+    const shown = untrack(keys)
+    const rowIndex = untrack(rowIndexByKey)
+    const bottom = scroller.scrollTop + scroller.clientHeight
     const range = (top: number) => {
       let start: number | null = null
       let end: number | null = null
-      for (const element of column.querySelectorAll<HTMLElement>(":scope > [data-timeline-row-id]")) {
-        const index = indexById.get(element.dataset.timelineRowId!)
+      if (!list || shown.length === 0 || top >= bottom) return { start, end }
+      for (let at = list.findItemIndex(top), last = list.findItemIndex(bottom - 1); at <= last; at++) {
+        const index = rowIndex.get(shown[at]!)
         if (index === undefined) continue
-        const rect = element.getBoundingClientRect()
-        if (rect.top < viewport.bottom && rect.top + Math.max(1, rect.height) > top) {
-          start ??= index
-          end = index
-        }
+        start ??= index
+        end = index
       }
       return { start, end }
     }
-    const visible = range(viewport.top + inset)
+    // The column's top inset is the header plus t3code's target offset: rows above it read as scrolled past.
+    const visible = range(scroller.scrollTop + inset - TIMELINE_MINIMAP_TARGET_OFFSET)
     const stripsInView = new Map<HTMLSpanElement, boolean>()
     for (const [index, item] of items.entries()) {
       const strip = minimapStrips.get(item.id)
@@ -374,7 +441,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       stripsInView.set(strip, inView || stripsInView.get(strip) === true)
     }
     for (const [strip, inView] of stripsInView) if (strip.dataset.inView !== String(inView)) strip.dataset.inView = String(inView)
-    const current = range(viewport.top + inset + TIMELINE_MINIMAP_TARGET_OFFSET + 1)
+    const current = range(scroller.scrollTop + inset + 1)
     setMinimapCurrentIndex(resolveTimelineMinimapCurrentIndex({ visibleStart: current.start, visibleEnd: current.end, rowIndices: items.map((item) => item.rowIndex) }))
     setMinimapAtEnd(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 1)
   }
@@ -393,14 +460,13 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const land = () => {
       const row = column.querySelector<HTMLElement>(`[data-timeline-row-id="${CSS.escape(item.id)}"]`)
       if (!row) return false
-      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - (parseFloat(getComputedStyle(column).paddingTop) || 0)
+      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - inset
       scroller.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
       return true
     }
-    if (!land()) {
-      setDepth(Number.POSITIVE_INFINITY)
-      requestAnimationFrame(() => requestAnimationFrame(land))
-    }
+    if (land()) return
+    reveal("row:" + item.id, "start")
+    requestAnimationFrame(() => requestAnimationFrame(land))
   }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
   const [responding, setResponding] = createSignal<ReadonlySet<string>>(new Set())
@@ -453,7 +519,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     Markdown: (markdown) => <ChatMarkdown text={markdown.text} inline={markdown.inline} isStreaming={markdown.streaming} streamingId={markdown.streamingId} lineBreaks={markdown.lineBreaks} class={markdown.class} extensions={markdown.extensions} />,
     renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item)}</Show>,
   }
-  const built = createMemo(() => (props.state ? buildItems(props.state.entries, props.state.live, props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), props.state.parting) : []))
+  /** Items keep their identity while their content is unchanged, so a streamed delta reaches only the live item's row. */
+  const stableItems = keepUnchanged((item: Item) => item.key)
+  const built = createMemo(() => stableItems(props.state ? buildItems(entries(), live(), props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), parting()) : []))
   /** The chat's own message items by the id t3code's rows give them: a user message by its ref, agent text by its key. */
   const messageItems = createMemo(() => new Map<string, Item>(built().flatMap((item): [string, Item][] => (item.kind === "user" || item.kind === "routine" ? (item.ref ? [[item.ref, item]] : []) : item.kind === "text" ? [[item.key, item]] : []))))
   /** Every message's text by its ref, for replies: what a quote of the whole message says, and whether a quote's source is still here. */
@@ -519,39 +587,86 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       ...tail.map((item) => ({ key: item.key, item })),
     ]
   })
-  const [depth, setDepth] = createSignal<number>(TRANSCRIPT_WINDOW)
-  /** Long chats mount their newest items first and the rest as you scroll up (overflow-anchor keeps your place), so opening a 500-message chat costs what opening a short one does. */
-  const shown = createMemo(() => {
-    const all = merged()
-    return all.length > depth() ? all.slice(all.length - depth()) : all
+  /**
+   * The virtual list's data is the entries' keys: a key stays the same string while its row or item changes, so a row
+   * keeps its mount through every delta and only what it shows updates. The array keeps its identity while no key moved.
+   */
+  const byKey = createMemo(() => new Map<string, Shown>(merged().map((entry) => [entry.key, entry])))
+  let lastKeys: readonly string[] = []
+  const keys = createMemo(() => {
+    const next = merged().map((entry) => entry.key)
+    if (next.length === lastKeys.length && next.every((key, index) => key === lastKeys[index])) return lastKeys
+    return (lastKeys = next)
   })
-  createEffect(
-    () => props.sessionId,
-    () => void setDepth(TRANSCRIPT_WINDOW),
-  )
-  /** The rest of a long chat mounts above the fold in idle slices right after it opens, so scrolling back later never waits on a mount. */
-  let idle = 0
-  const fill = () => {
-    cancelIdle(idle)
-    if (untrack(depth) >= untrack(items).length) return
-    idle = whenIdle(() => {
-      setDepth((now) => now + TRANSCRIPT_STEP)
-      fill()
-    })
+  /** Each key's index among t3code's rows, for the minimap's visible range. */
+  const rowIndexByKey = createMemo(() => new Map(rows().map((row, index) => ["row:" + row.id, index])))
+  /** A key's message ref: what reply jumps and citations name. */
+  const refOf = (entry: Shown | undefined) => {
+    if (!entry) return undefined
+    const item = "row" in entry ? (entry.row.kind === "message" ? messageItems().get(entry.row.message.id) : undefined) : entry.item
+    return item && (item.kind === "user" || item.kind === "text" || item.kind === "card" || item.kind === "routine") ? item.ref : undefined
   }
-  createEffect(
-    () => [props.sessionId, items().length] as const,
-    () => fill(),
-  )
-  onCleanup(() => cancelIdle(idle))
+  /**
+   * Rows the list keeps mounted off screen (t3code's alwaysRender): a native selection's rows, the row a reveal scrolls to,
+   * and every row while find in chat walks the transcript's text.
+   */
+  const [selectedKeys, setSelectedKeys] = createSignal<readonly string[]>([])
+  const [revealed, setRevealed] = createSignal<string>()
+  const [findActive, setFindActive] = createSignal(false)
+  const keepMounted = createMemo(() => {
+    const shown = keys()
+    if (findActive()) return shown.map((_, index) => index)
+    const pinned = [...selectedKeys(), revealed()].flatMap((key) => (key === undefined ? [] : [shown.indexOf(key)])).filter((index) => index >= 0)
+    if (pinned.length === 0) return undefined
+    const first = Math.min(...pinned)
+    return Array.from({ length: Math.max(...pinned) - first + 1 }, (_, index) => first + index)
+  })
+  /** Scrolls the list to a key that may not be mounted, and keeps it mounted until the next reveal. */
+  const reveal = (key: string, align: "start" | "center" = "center") => {
+    const index = untrack(keys).indexOf(key)
+    if (index < 0 || !list) return false
+    setRevealed(key)
+    list.scrollToIndex(index, { align })
+    return true
+  }
+  /** t3code's useSelectedTimelineRowIds: a selection's rows (and those between them) stay mounted while it lasts, so its ends never move onto other rows. */
+  const onSelectionChange = () => {
+    if (props.kept) return
+    const selection = document.getSelection()
+    const range = selection && !selection.isCollapsed && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+    const next: string[] = []
+    if (range?.intersectsNode(column)) for (const element of column.querySelectorAll<HTMLElement>("[data-transcript-key]")) if (range.intersectsNode(element)) next.push(element.dataset.transcriptKey!)
+    setSelectedKeys((now) => (now.length === next.length && now.every((key, index) => key === next[index]) ? now : next))
+  }
+  document.addEventListener("selectionchange", onSelectionChange)
+  onCleanup(() => document.removeEventListener("selectionchange", onSelectionChange))
+  /** Reply jumps and citations name a message by its ref; the list scrolls it into view so the caller finds it mounted. */
+  const onReveal = (event: Event) => {
+    const ref = (event as CustomEvent<{ ref: string }>).detail?.ref
+    if (props.kept || !ref) return
+    const map = untrack(byKey)
+    const key = untrack(keys).find((key) => {
+      const own = refOf(map.get(key))
+      return own !== undefined && (own === ref || messageRef(own) === ref)
+    })
+    if (key) reveal(key)
+  }
+  const onFind = (event: Event) => {
+    if (!props.kept) setFindActive(event.type === "tock:transcript-all")
+  }
+  addEventListener("tock:transcript-reveal", onReveal)
+  addEventListener("tock:transcript-all", onFind)
+  addEventListener("tock:transcript-windowed", onFind)
+  onCleanup(() => {
+    removeEventListener("tock:transcript-reveal", onReveal)
+    removeEventListener("tock:transcript-all", onFind)
+    removeEventListener("tock:transcript-windowed", onFind)
+  })
   /** t3code's scrollToEndSummary: what waits at the end while the pill shows, the queued messages. */
   const pillSummary = () => {
     const queued = props.state?.pending.filter((item) => item.status === "queued").length ?? 0
     return queued === 0 ? null : `${queued} queued`
   }
-  const all = () => setDepth(Number.POSITIVE_INFINITY)
-  addEventListener("tock:transcript-all", all)
-  onCleanup(() => removeEventListener("tock:transcript-all", all))
   createEffect(
     () => props.state?.pending.at(-1)?.id,
     (sent) => {
@@ -628,7 +743,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <div class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible" data-kept={props.kept ? "" : undefined}>
     <ScrollArea
       viewportRef={(el) => (scroller = el)}
-      viewportClass="[overflow-anchor:auto] data-kept:invisible data-kept:pointer-events-none data-kept:[content-visibility:hidden]"
+      viewportClass="[overflow-anchor:none] data-kept:invisible data-kept:pointer-events-none data-kept:[content-visibility:hidden]"
       viewportProps={{
         "data-timeline-viewport": "",
         "data-kept": props.kept ? "" : undefined,
@@ -646,13 +761,37 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
-            <For each={markdownModule() ? shown() : []} keyed={(entry) => entry.key}>
-              {(entry) => (
-                <Show when={"row" in entry() ? (entry() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (entry() as { item: Item }).item)}>
-                  {(row) => <TimelineRowContent row={row()} />}
-                </Show>
+            {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
+            <Show when={markdownModule()}>
+              {(words) => (
+                <div class="contents *:pointer-events-auto!">
+                  <Dynamic
+                    component={words().Virtualizer as Component<VirtualizerProps<string>>}
+                    ref={list}
+                    data={keys()}
+                    scrollRef={viewport()}
+                    startMargin={listStart()}
+                    keepMounted={keepMounted()}
+                    onResize={scheduleMinimapRefresh}
+                  >
+                    {(key: string, index: () => number) => {
+                      const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
+                      return (
+                        <div class={"flex flex-col" + (index() === 0 ? "" : " pt-3")} data-transcript-key={key}>
+                          <Show when={entry()}>
+                            {(shown) => (
+                              <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>
+                                {(row) => <TimelineRowContent row={row()} />}
+                              </Show>
+                            )}
+                          </Show>
+                        </div>
+                      )
+                    }}
+                  </Dynamic>
+                </div>
               )}
-            </For>
+            </Show>
           </TimelineRowCtx>
           {/* t3code renders queued sends as the timeline's list footer (MessagesTimeline footer, QueuedRunsControl). */}
           <Show when={!props.kept}>

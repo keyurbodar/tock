@@ -55,8 +55,6 @@ export const limits = {
   "comment-chars": 2000,
   "quote-chars": 140,
   "pin-cols": 4,
-  "palette-first": 12,
-  "palette-batch": 16,
   "threads-mounted": 4,
   "prefetch-chats": 6,
   "toast-clamp": 180,

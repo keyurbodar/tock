@@ -2,16 +2,17 @@ import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { behavior } from "~/lib/behavior"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import type { AssistantMessage, ConversationView, EntryRecord, LiveState, QueuedSend, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
+import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, QueuedSend, SessionList, SessionSnapshot, SessionStream, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
+import type { ChatStatus } from "../lib/status"
+import { hasPendingAsk } from "../chat/items"
 import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
 import { settleQueue, type Pending } from "./queue"
-import { mergeSessions } from "./sessions"
+import { mergeSessions, olderLoaded } from "./sessions"
 import { observeThread, observeThreads, threadRunEnded } from "../shell/thread-notifications"
 import { announce } from "../shell/announce"
 import { authorOf, excerpt, parseQuote } from "../chat/quote"
-import { Lexer, type Token, type Tokens } from "marked"
 import { fileParts, splitMentions } from "@tock/protocol"
 import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations"
 
@@ -19,10 +20,12 @@ const LIVE_DOC = "pi.live"
 
 export interface ThreadState {
   phase: "loading" | "ready" | "missing"
-  entries: readonly EntryRecord[]
+  entries: EntryRecord[]
   live: LiveState | null
   pending: readonly Pending[]
   error: string | null
+  /** Where this chat's stream stands: a gap, or a stream id that changed under it (a restarted durable object), resyncs. */
+  stream: SessionStream | null
   /** The server's step record (start, end, status) by step id: a tool call's id or "<message timestamp>:<block index>". */
   steps: StepsById
   /** The entries came from the server this session, not only from the IndexedDB cache of an earlier visit. */
@@ -41,11 +44,15 @@ const saved = (entries: readonly EntryRecord[], message: AssistantMessage) =>
   message.timestamp !== undefined && entries.some((entry) => (entry.model ?? []).some((m) => m.role === "assistant" && m.timestamp === message.timestamp))
 
 export interface Session extends SessionSummary {
-  readonly busy: boolean
+  busy: boolean
   readonly meta: ThreadMeta
+  /** Written whenever the chat changes, so the sidebar reads a field instead of walking a transcript per row per write. */
+  status: ChatStatus
+  /** The chat's title as words, derived once when the list lands instead of on every row render and sort comparison. */
+  plainTitle?: string
 }
 
-const noMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, unread: false, folder: null, snoozedUntil: null }
+const noMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null }
 
 const ordered = (sessions: Session[]) => sessions.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 
@@ -55,34 +62,95 @@ interface AppState {
   connection: ConnectionState
   sessionsLoaded: boolean
   sessions: Session[]
+  /** Where session.list cut the settled chats, and how many older ones the server holds (t3code's olderSettled). */
+  olderSettled: OlderSettled | null
   threads: Record<string, ThreadState>
 }
 
-const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, steps: {}, fresh: false, readFrom: null, parting: null })
+const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, stream: null, steps: {}, fresh: false, readFrom: null, parting: null })
 
-export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], threads: {} })
+export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], olderSettled: null, threads: {} })
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
+
+/**
+ * One chat's status, written beside the chat instead of derived on every read: a sidebar of N chats read it N times per
+ * store write, and each read walked the whole transcript (`hasPendingAsk`) to answer it (t3code keeps thread status on
+ * the thread's own atom, never a list-level scan).
+ */
+const statusNow = (session: Session, state: ThreadState | undefined): ChatStatus =>
+  session.needs || (state?.fresh === true && hasPendingAsk(state.entries)) ? "needs" : isWorking(state) ? "working" : state?.error ? "failed" : "idle"
+
+/** The status and the busy flag a chat's row reads: written in the same store write as the thread change that caused it. */
+function markSession(s: AppState, sessionId: string) {
+  const session = s.sessions.find((item) => item.id === sessionId)
+  if (!session) return
+  const state = s.threads[sessionId]
+  const busy = state?.live?.run !== undefined
+  const status = statusNow(session, state)
+  if (session.busy !== busy) session.busy = busy
+  if (session.status !== status) session.status = status
+}
 
 function thread(sessionId: string, update: (state: ThreadState) => void) {
   setApp((s) => {
     s.threads[sessionId] ??= blank()
     update(s.threads[sessionId]!)
+    markSession(s, sessionId)
   })
 }
 
+/** What a chat's transcript is cached as: its entries, and where its stream stood, so a reload can resume instead of refetching. */
+interface CachedThread { readonly entries: EntryRecord[]; readonly stream: SessionStream | null }
+
+/**
+ * The transcript as the wire sent it. The store wraps every entry in a proxy, which IndexedDB cannot structure-clone, so
+ * the cache is written from this mirror instead of a store walk (which would also copy the whole chat per turn end).
+ */
+const wireEntries = new Map<string, EntryRecord[]>()
+
 /** The transcript is cached per chat for the next cold open, written once the run is idle rather than on every streamed delta. */
 function withEntries(sessionId: string, state: ThreadState, entries: readonly EntryRecord[]) {
-  state.entries = entries
+  state.entries = [...entries]
+  wireEntries.set(sessionId, [...entries])
   state.fresh = true
   if (state.parting && saved(entries, state.parting)) state.parting = null
   state.pending = state.pending.filter((item) => item.status !== "placed")
-  if (state.live?.run === undefined) void idb.put("threads", sessionId, entries)
+  if (state.live?.run === undefined) cacheThread(sessionId)
+}
+
+/**
+ * Entries only ever append (pi never rewrites one), so an arriving entry is pushed; the tail is checked first so a
+ * snapshot that crossed a frame does not duplicate the newest one.
+ */
+function appendEntries(sessionId: string, state: ThreadState, incoming: readonly EntryRecord[]) {
+  const wire = wireEntries.get(sessionId)
+  for (const entry of incoming) {
+    let held = false
+    for (let at = state.entries.length - 1, left = 8; at >= 0 && left > 0; at--, left--) if (state.entries[at]!.id === entry.id) { held = true; break }
+    if (held) continue
+    state.entries.push(entry)
+    wire?.push(entry)
+  }
+}
+
+/** Stores a settled chat's transcript and stream position, from the wire's own arrays so nothing has to be cloned. */
+function cacheThread(sessionId: string) {
+  const state = app.threads[sessionId]
+  const entries = wireEntries.get(sessionId)
+  if (!state || !entries || state.live?.run !== undefined) return
+  const stream = state.stream
+  void idb.put("threads", sessionId, { entries, stream: stream ? { streamId: stream.streamId, seq: stream.seq } : null } satisfies CachedThread)
 }
 
 /** Chats held in memory, most recently opened or previewed first. Past limit.threads-kept the oldest are dropped, unless open, working or failed. */
 const recent: string[] = []
-const openChat = () => /^\/t\/([^/]+)$/.exec(location.pathname)?.[1]
+
+/** The chat the router has open. One signal, written by the route, instead of each module regexing location.pathname. */
+const [selected, setSelected] = createSignal<string | undefined>()
+export const selectedChat = selected
+export const setSelectedChat = (sessionId: string | undefined) => setSelected(sessionId)
+const openChat = () => selected()
 
 function touch(sessionId: string) {
   const at = recent.indexOf(sessionId)
@@ -94,7 +162,10 @@ function touch(sessionId: string) {
     return index >= limits["threads-kept"] && id !== open && !isWorking(state) && !state?.error
   })
   if (dropped.length === 0) return
-  for (const id of dropped) recent.splice(recent.indexOf(id), 1)
+  for (const id of dropped) {
+    recent.splice(recent.indexOf(id), 1)
+    wireEntries.delete(id)
+  }
   setApp((s) => {
     for (const id of dropped) delete s.threads[id]
   })
@@ -114,7 +185,10 @@ socket.onState((connection) => {
   setApp((s) => {
     s.connection = connection
   })
-  if (connection !== "open") return
+  // A new socket carries no chat: the durable object attaches the streamed chat on each subscribe, so a reconnect
+  // re-attaches instead of assuming the old attachment survived.
+  if (connection !== "open") return void (attached = null)
+  attached = null
   void refreshSessions()
   if (!app.owner)
     void socket
@@ -126,46 +200,77 @@ socket.onState((connection) => {
   void Promise.all([...(open ? [subscribe(open)] : []), ...waiting.map(reload)]).then(flushOutbox)
 })
 
-/** Live deltas arrive per token; the store takes them in order once per frame, so a streaming reply renders and lays out once per frame instead of once per token. */
-const deltas: { sessionId: string; value: ConversationView }[] = []
-const stepQueue: { sessionId: string; steps: StepRecord[] }[] = []
+/**
+ * A frame's worth of change for one chat: the entries that arrived, the documents that changed, the step records, and
+ * the run's own state. Everything a frame touches lands in one store write (t3code's batching: one projection update per
+ * event, one notify per frame), so a streaming reply renders and lays out once per frame instead of once per token.
+ */
+interface LiveFrame {
+  entries: EntryRecord[]
+  docs: Record<string, unknown>
+  steps: StepRecord[]
+  stream: SessionStream | null
+  gap: boolean
+}
+
+const frames = new Map<string, LiveFrame>()
 let flushing = false
-/** Live updates land together once per frame (t3code's batching): deltas and step records in one store write each. */
+
+function frameFor(sessionId: string): LiveFrame {
+  let frame = frames.get(sessionId)
+  if (!frame) frames.set(sessionId, (frame = { entries: [], docs: {}, steps: [], stream: null, gap: false }))
+  return frame
+}
+
 function scheduleFlush() {
   if (flushing) return
   flushing = true
-  if (document.hidden) queueMicrotask(applyDeltas)
+  if (document.hidden) queueMicrotask(applyFrames)
   // t3code: one store write per frame, no extra wait, so a token reaches the reveal on the very next frame.
-  else requestAnimationFrame(applyDeltas)
+  else requestAnimationFrame(applyFrames)
 }
-function applyDeltas() {
+
+function applyFrames() {
   flushing = false
-  for (const { sessionId, steps } of stepQueue.splice(0))
-    thread(sessionId, (state) => void (state.steps = { ...state.steps, ...Object.fromEntries(steps.map((step) => [step.id, step])) }))
-  for (const { sessionId, value: view } of deltas.splice(0)) {
-    const doc = view.docs[LIVE_DOC]
-    const live = isRecord(doc) ? (doc as LiveState) : null
-    thread(sessionId, (state) => {
+  if (frames.size === 0) return
+  const batch = [...frames]
+  frames.clear()
+  const gaps: string[] = []
+  const settled: string[] = []
+  setApp((s) => {
+    for (const [sessionId, frame] of batch) {
+      const state = (s.threads[sessionId] ??= blank())
+      if (frame.gap) {
+        gaps.push(sessionId)
+        continue
+      }
+      for (const step of frame.steps) (state.steps as Record<string, StepRecord>)[step.id] = step
       const leaving = state.live?.generation?.message
-      state.live = live
-      if (view.before === undefined) withEntries(sessionId, state, view.entries)
+      if (LIVE_DOC in frame.docs) state.live = (isRecord(frame.docs[LIVE_DOC]) ? frame.docs[LIVE_DOC] : null) as LiveState | null
+      if (frame.stream) state.stream = frame.stream
+      appendEntries(sessionId, state, frame.entries)
       // The message that just finished stays until its entry lands, even when the next one is already streaming: dropping
       // it in between took the run's first steps out of the work log for a frame, which re-keyed and collapsed the group.
-      const streaming = live?.generation?.message
+      const streaming = state.live?.generation?.message
       if (leaving && leaving.timestamp !== streaming?.timestamp && !saved(state.entries, leaving)) state.parting = leaving
       if (state.parting && (saved(state.entries, state.parting) || state.parting.timestamp === streaming?.timestamp)) state.parting = null
-      state.phase = "ready"
-      const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (live.runFailure.detail ?? live.runFailure.reason) : undefined
-      if (failure) state.error = failure
-    })
-    if (view.before !== undefined || live?.run === undefined) void reload(sessionId)
-    markRead(sessionId)
-    setApp((s) => {
-      const known = s.sessions.find((session) => session.id === sessionId)
-      if (known) Object.assign(known, { busy: live?.run !== undefined })
-    })
-    if (live?.run === undefined) void refreshSessions()
-  }
+      if (frame.entries.length || LIVE_DOC in frame.docs) {
+        state.phase = "ready"
+        const failure = state.live?.runFailure && state.live.runFailure.reason !== "aborted" ? (state.live.runFailure.detail ?? state.live.runFailure.reason) : undefined
+        if (failure) state.error = failure
+        if (state.live?.run === undefined) settled.push(sessionId)
+      }
+      markSession(s, sessionId)
+    }
+  })
+  // A gap (a dropped frame, or a durable object that restarted its stream) is repaired by one snapshot, never by
+  // re-reading history per token.
+  for (const sessionId of gaps) void subscribe(sessionId, { force: true })
+  // One IndexedDB write per settled chat (not per frame): the next cold open paints from it and resumes by cursor.
+  for (const sessionId of settled) cacheThread(sessionId)
+  // The read cursor moves once a second at most, off the frame's own write: it was three more store writes per token.
+  const open = openChat()
+  if (open && frames.size === 0 && !gaps.includes(open)) markRead(open, false)
 }
 
 /** Merges server metadata into a known chat (rename, glyph, read cursor); an unknown chat means the list is stale. */
@@ -173,7 +278,9 @@ function setMeta(threadId: string, meta: Partial<ThreadMeta>) {
   if (!app.sessions.some((session) => session.id === threadId)) return void refreshSessions()
   setApp((s) => {
     const target = s.sessions.find((session) => session.id === threadId) as { meta: ThreadMeta } | undefined
-    if (target) target.meta = { ...noMeta, ...snapshot(target.meta), ...meta }
+    if (!target) return
+    target.meta = { ...noMeta, ...snapshot(target.meta), ...meta }
+    markSession(s, threadId)
   })
   void idb.put("sessions", "list", snapshot(app.sessions))
 }
@@ -181,20 +288,32 @@ function setMeta(threadId: string, meta: Partial<ThreadMeta>) {
 const newestAt = (entries: readonly EntryRecord[]) =>
   entries.reduce((latest, entry) => (entry.model ?? []).reduce((at, message) => Math.max(at, message.timestamp ?? 0), latest), 0)
 
+const readTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const reading = new Set<string>()
+
 /**
  * The open, visible chat reports how far you have read: the newest message timestamp it shows. The server keeps the
- * one cursor every tab, the sidebar dot and notifications derive from, and only ever moves it forward.
+ * one cursor every tab, the sidebar dot and notifications derive from, and only ever moves it forward. A frame may ask
+ * for it at most once per read window (`immediate` skips the wait, for an open or a run that just ended).
  */
-function markRead(sessionId: string) {
+function markRead(sessionId: string, immediate = true) {
   if (document.hidden || openChat() !== sessionId) return
+  if (!immediate) {
+    if (readTimers.has(sessionId)) return
+    readTimers.set(sessionId, setTimeout(() => (readTimers.delete(sessionId), markRead(sessionId)), behavior.readMinMs))
+    return
+  }
   const session = app.sessions.find((item) => item.id === sessionId)
   const at = newestAt(app.threads[sessionId]?.entries ?? [])
   if (!session || at === 0 || (!session.meta.unread && at <= session.meta.readAt)) return
   setMeta(sessionId, { unread: false, readAt: Math.max(session.meta.readAt, at) })
+  if (reading.has(sessionId)) return
+  reading.add(sessionId)
   void socket
     .request<{ meta: ThreadMeta | null }>("thread.read", { threadId: sessionId, at })
     .then((result) => result.meta && setMeta(sessionId, result.meta))
     .catch(() => undefined)
+    .finally(() => reading.delete(sessionId))
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -218,10 +337,21 @@ socket.onEvent(({ event, payload }) => {
   }
   if (!isRecord(payload) || typeof payload.sessionId !== "string") return
   const sessionId = payload.sessionId
-  if (event === "session.delta" && isRecord(payload.value)) {
-    scheduleFlush()
-    deltas.push({ sessionId, value: payload.value as unknown as ConversationView })
-    return
+  if (event === "session.delta") {
+    const streamId = typeof payload.streamId === "string" ? payload.streamId : null
+    const seq = typeof payload.seq === "number" ? payload.seq : -1
+    const frame = frameFor(sessionId)
+    // The base is the snapshot, or the previous frame in this same batch: a hole in the sequence means this socket cannot
+    // catch up by applying it, so the chat resyncs once instead of rendering a partial turn.
+    const base = frame.stream ?? app.threads[sessionId]?.stream
+    if (!base || !streamId || seq !== base.seq + 1 || streamId !== base.streamId) {
+      if (base) frame.gap = true
+      return scheduleFlush()
+    }
+    frame.stream = { streamId, seq }
+    if (Array.isArray(payload.entries)) frame.entries.push(...(payload.entries as EntryRecord[]))
+    if (isRecord(payload.docs)) Object.assign(frame.docs, payload.docs)
+    return scheduleFlush()
   }
   if (event === "session.needs") {
     const needs = typeof payload.needs === "string" ? payload.needs : null
@@ -229,24 +359,28 @@ socket.onEvent(({ event, payload }) => {
     if (!app.sessions.some((session) => session.id === sessionId)) void refreshSessions()
     setApp((s) => {
       const known = s.sessions.find((session) => session.id === sessionId)
-      if (known) Object.assign(known, { needs, needsKind })
+      if (!known) return
+      Object.assign(known, { needs, needsKind })
+      markSession(s, sessionId)
     })
     needsNote(sessionId, titleOf(app.sessions.find((session) => session.id === sessionId)), needs)
     observeThread(sessionId)
     return
   }
   if (event === "session.steps" && Array.isArray(payload.steps)) {
-    stepQueue.push({ sessionId, steps: payload.steps as StepRecord[] })
+    frameFor(sessionId).steps.push(...(payload.steps as StepRecord[]))
     return scheduleFlush()
   }
   if (event === "session.status" && typeof payload.busy === "boolean") {
-    const busy = payload.busy
-    setApp((s) => {
-      const known = s.sessions.find((session) => session.id === sessionId)
-      if (known) Object.assign(known, { busy })
-    })
-    if (busy) observeThread(sessionId)
-    if (!busy) void refreshSessions().then(() => noteFinished(sessionId, isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined))
+    // The run's flag rides the chat's own write: the frame after this event carries the new pi.live and one write
+    // settles busy, status and the transcript together.
+    scheduleFlush()
+    if (payload.busy) observeThread(sessionId)
+    if (!payload.busy) {
+      const failure = isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined
+      markRead(sessionId)
+      void refreshSessions().then(() => noteFinished(sessionId, failure))
+    }
     return
   }
   if (event === "chat.queue" && isQueue(payload.queued)) {
@@ -264,43 +398,32 @@ socket.onEvent(({ event, payload }) => {
 
 export async function boot() {
   const cached = await idb.get<Session[]>("sessions", "list")
-  if (cached?.length && !app.sessionsLoaded) setApp((s) => void (s.sessions = cached.map((session) => ({ ...session, meta: { ...noMeta, ...session.meta } }))))
+  if (cached?.length && !app.sessionsLoaded)
+    setApp((s) => {
+      s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
+      for (const session of s.sessions) markSession(s, session.id)
+    })
   await flushOutbox()
   socket.start()
-}
-
-/**
- * Like T3Code keeping thread details synced in its store: once the list is in, the most recent chats load in the
- * background on idle, one at a time, so a first visit paints from memory instead of waiting on the server.
- */
-let prefetched = false
-function prefetchRecent() {
-  if (prefetched) return
-  prefetched = true
-  const ids = app.sessions.filter((session) => !session.meta.archived && !app.threads[session.id]).slice(0, limits["prefetch-chats"]).map((session) => session.id)
-  const next = () => {
-    const id = ids.shift()
-    if (!id) return
-    const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, behavior.idleFallbackMs))
-    idle(() => void preload(id).finally(next))
-  }
-  next()
 }
 
 export async function refreshSessions() {
   try {
     const asked = Date.now()
-    const list = await socket.request<(SessionSummary & { busy?: boolean; meta?: ThreadMeta })[]>("session.list")
-    const fromServer = list.map((session) => ({ ...session, busy: Boolean(session.busy), meta: { ...noMeta, ...session.meta } }))
-    const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0))
+    const list = await socket.request<SessionList>("session.list")
+    const fromServer = list.threads.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
+    // Older settled chats read in pages this session stay until the shelf reads them again (t3code's page rows).
+    const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
+    // Status is written here, beside the chat it describes, so no surface has to derive it from a transcript later.
+    for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
     setApp((s) => {
       reconcile(sessions, "id")(s.sessions)
+      s.olderSettled = list.olderSettled
       s.sessionsLoaded = true
     })
     for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
     observeThreads()
     void idb.put("sessions", "list", sessions)
-    prefetchRecent()
   } catch {
     return
   }
@@ -312,7 +435,7 @@ function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
   if (failure?.reason === "aborted") return
   const named = titleOf(app.sessions.find((item) => item.id === sessionId))
   announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
-  if (!document.hidden && location.pathname === `/t/${sessionId}`) return
+  if (!document.hidden && openChat() === sessionId) return
   const session = app.sessions.find((item) => item.id === sessionId)
   const title = titleOf(session)
   const body = failure ? (failure.detail ?? failure.reason) : plainText(session?.preview ?? "") || "Finished"
@@ -336,12 +459,15 @@ async function reload(sessionId: string) {
 async function warm(sessionId: string) {
   touch(sessionId)
   if (app.threads[sessionId]) return
-  const cached = await idb.get<readonly EntryRecord[]>("threads", sessionId)
+  const cached = await idb.get<CachedThread | EntryRecord[]>("threads", sessionId)
+  const entries = Array.isArray(cached) ? cached : cached?.entries
+  const stream = Array.isArray(cached) || !cached ? null : (cached.stream ?? null)
   thread(sessionId, (state) => {
-    if (cached?.length && state.entries.length === 0) {
-      state.entries = cached
-      state.phase = "ready"
-    }
+    if (!entries?.length || state.entries.length > 0) return
+    state.entries = [...entries]
+    wireEntries.set(sessionId, [...entries])
+    state.stream = stream
+    state.phase = "ready"
   })
 }
 
@@ -365,27 +491,48 @@ export async function preload(sessionId: string) {
   }
 }
 
-/** Opens a chat: marks it read, and makes it the one chat this socket streams. */
-export async function subscribe(sessionId: string) {
+/** The chat this socket streams: a durable object attaches one chat per socket, so a second open of the same chat is a no-op. */
+let attached: string | null = null
+const subscribing = new Map<string, Promise<void>>()
+
+/**
+ * Opens a chat: makes it the one chat this socket streams, from the cursor the client already holds. Concurrent callers
+ * share the request (a route change and a socket re-open used to race two full snapshots), and a chat already streaming
+ * into a ready thread costs nothing at all.
+ */
+export function subscribe(sessionId: string, options: { force?: boolean } = {}): Promise<void> {
+  const running = subscribing.get(sessionId)
+  if (running) return running
+  if (!options.force && attached === sessionId && socket.state === "open" && app.threads[sessionId]?.phase === "ready") return Promise.resolve()
+  const stream = options.force ? undefined : app.threads[sessionId]?.stream
+  const opened = load(sessionId, stream ?? undefined).finally(() => subscribing.delete(sessionId))
+  subscribing.set(sessionId, opened)
+  return opened
+}
+
+async function load(sessionId: string, stream: SessionStream | undefined) {
   const meta = app.sessions.find((session) => session.id === sessionId)?.meta
   thread(sessionId, (state) => void (state.readFrom = meta?.unread && meta.readAt > 0 ? meta.readAt : null))
   // Never wait on IndexedDB before asking the server (it cost about half a second per open): both start now, and the cache only
   // paints if it lands first (warm writes only into an empty thread).
   void warm(sessionId)
   try {
-    const result = await socket.request<{ messages: readonly EntryRecord[]; steps?: StepsById; queued?: QueuedSend[]; live?: LiveState | null }>("chat.subscribe", { sessionId })
+    const result = await socket.request<SessionSnapshot>("chat.subscribe", { sessionId, ...(stream ? { streamId: stream.streamId, seq: stream.seq } : {}) })
+    attached = sessionId
     thread(sessionId, (state) => {
       // Live frames reach only the socket watching this chat, so a run that ended while another chat was open never
       // cleared it here: the subscribe reply's pi.live is the truth on (re)open.
+      state.stream = { streamId: result.streamId, seq: result.seq }
       state.live = result.live ?? null
       if (!state.live?.generation) state.parting = null
-      withEntries(sessionId, state, result.messages)
+      if (!result.unchanged) withEntries(sessionId, state, result.messages ?? [])
       state.pending = settleQueue(state.pending, result.queued ?? [])
       state.steps = { ...state.steps, ...result.steps }
       state.phase = "ready"
     })
     markRead(sessionId)
   } catch (cause) {
+    if (attached === sessionId) attached = null
     if (cause instanceof Error && "code" in cause && cause.code === "disconnected") return
     thread(sessionId, (state) => void (state.phase = "missing"))
   }
@@ -403,7 +550,9 @@ export async function send(sessionId: string, text: string) {
   upsertSession({
     id: sessionId,
     busy: app.connection === "open",
+    status: "working",
     meta: known?.meta ?? noMeta,
+    plainTitle: known?.plainTitle ?? plainTitle(text),
     title: known?.title || text,
     preview: text,
     messageCount: (known?.messageCount ?? 0) + 1,
@@ -482,8 +631,8 @@ export async function answerAsk(sessionId: string, answer: string) {
 export async function abort(sessionId: string) {
   try {
     const result = await socket.request<{ queued?: QueuedSend[] }>("chat.abort", { sessionId })
+    // The aborted turn arrives as entries like any other, and the run-end status settles it: no re-read of the chat.
     thread(sessionId, (state) => void (state.pending = settleQueue(state.pending, result.queued ?? [])))
-    await reload(sessionId)
   } catch {
     return
   }
@@ -502,7 +651,8 @@ export async function cancelQueued(sessionId: string, operationId: string) {
 export async function updateThread(threadId: string, patch: Partial<ThreadMeta>) {
   const before = app.sessions.find((session) => session.id === threadId)
   if (!before) return
-  const optimistic: Partial<ThreadMeta> = patch.pinned === undefined ? patch : { ...patch, pinnedAt: patch.pinned ? (before.meta.pinnedAt ?? Date.now()) : null }
+  const pinned: Partial<ThreadMeta> = patch.pinned === undefined ? patch : { ...patch, pinnedAt: patch.pinned ? (before.meta.pinnedAt ?? Date.now()) : null }
+  const optimistic: Partial<ThreadMeta> = patch.archived === undefined ? pinned : { ...pinned, settledAt: patch.archived ? Date.now() : null }
   const keys = Object.keys(optimistic) as (keyof ThreadMeta)[]
   const prior: Partial<ThreadMeta> = Object.fromEntries(keys.map((key) => [key, before.meta[key]]))
   /** Writes only this update's keys, so an edit made while it was in flight survives; a rollback skips keys changed since. */
@@ -580,9 +730,10 @@ export async function peekLines(sessionId: string): Promise<readonly PeekLine[]>
   }
 }
 
-export async function deleteThread(threadId: string) {
+/** Deletes a chat, putting its row back when the server refuses; resolves with the error then, so the caller can say why. */
+export async function deleteThread(threadId: string): Promise<Error | undefined> {
   const removed = app.sessions.find((session) => session.id === threadId)
-  if (!removed) return
+  if (!removed) return undefined
   const restore = snapshot(removed)
   setApp((s) => {
     const index = s.sessions.findIndex((session) => session.id === threadId)
@@ -592,12 +743,14 @@ export async function deleteThread(threadId: string) {
     await socket.request("thread.delete", { threadId })
     void idb.put("sessions", "list", snapshot(app.sessions))
     void idb.del("threads", threadId)
-  } catch {
+    return undefined
+  } catch (cause) {
     setApp((s) => {
       if (s.sessions.some((session) => session.id === threadId)) return
       s.sessions.push(restore)
       ordered(s.sessions)
     })
+    return cause instanceof Error ? cause : new Error(String(cause))
   }
 }
 
@@ -609,17 +762,37 @@ const FILE_LINK = /\[([^\]\n]+)\]\(tock-file:[\w-]+\)/g
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" }
 
-/** The words a reader sees once markdown is rendered: marks, list bullets, quote markers, escapes and tags dropped. */
-function flatten(list: readonly Token[]): string {
-  return list
-    .map((token) => {
-      if (token.type === "list") return (token as Tokens.List).items.map((item) => flatten(item.tokens)).join(" ")
-      if (token.type === "table") return [...(token as Tokens.Table).header, ...(token as Tokens.Table).rows.flat()].map((cell) => flatten(cell.tokens)).join(" ")
-      if (token.type === "html" || token.type === "hr" || token.type === "space" || token.type === "checkbox") return " "
-      if ("tokens" in token && token.tokens) return flatten(token.tokens) + (token.type === "paragraph" || token.type === "heading" || token.type === "blockquote" ? " " : "")
-      return "text" in token ? String(token.text).replace(/&(amp|lt|gt|quot|#39);/g, (match) => ENTITIES[match] ?? match) : ""
-    })
-    .join("")
+/**
+ * The words a reader sees once markdown is rendered: marks, list bullets, quote markers, escapes and tags dropped.
+ * A label is one line of text, so it is flattened here rather than lexed: this ran `marked`'s lexer on every title and
+ * preview read (four times per sidebar row, twice per sort comparison), and it was the web app's only use of `marked`.
+ */
+function flatten(text: string): string {
+  // A fenced block keeps its body verbatim, so it is lifted out before anything below rewrites what is inside it.
+  const fences: string[] = []
+  const lifted = text.replace(/```[^\n]*\n?([\s\S]*?)```/g, (_, body: string) => `\u0000${fences.push(body) - 1}\u0000`)
+  const strong = /(\*\*|__|~~)(?=\S)([\s\S]*?\S)\1/g
+  const star = /\*(?=\S)([\s\S]*?\S)\*/g
+  const under = /(^|[^\w])_(?=\S)([\s\S]*?\S)_(?=[^\w]|$)/g
+  // A table is only a table when it has a separator row; without one a pipe is just a character.
+  const table = /^[ \t]*\|?[\s:|-]*-[\s:|-]*\|[ \t]*$/m.test(lifted)
+  return lifted
+    .replace(/`([^`\n]*)`/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]\n]*)\]\([^)]*\)/g, "$1")
+    .replace(/<\/?[a-z][^>]*>/gi, " ")
+    .replace(/^[ \t]{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, "")
+    .replace(/^[ \t]*#{1,6}[ \t]*$/gm, " ")
+    .replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm, " ")
+    .replace(table ? /^[ \t]*\|?[\s:|-]*-[\s:|-]*\|[ \t]*$/gm : /^$/, " ")
+    .replace(table ? /\|/g : /^$/, " ")
+    .replace(strong, "$2")
+    .replace(strong, "$2")
+    .replace(star, "$1")
+    .replace(star, "$1")
+    .replace(under, "$1$2")
+    .replace(under, "$1$2")
+    .replace(/\u0000(\d+)\u0000/g, (_, index: string) => fences[Number(index)] ?? "")
 }
 
 /** A reply's leading quote line (chat/quote.ts) is context, not what the message says. */
@@ -637,11 +810,14 @@ const mentionWords = (text: string) =>
     .join("")
 export const plainText = (text: string) => {
   const linked = mentionWords(assistantCitationsToPlainText(text.replace(QUOTE_LEAD, ""))).replace(FILE_LINK, "").replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1").replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1").replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
-  const words = flatten(Lexer.lex(linked, { gfm: true })).replace(/\s+/g, " ").trim()
+  const words = flatten(linked).replace(/&(amp|lt|gt|quot|#39);/g, (match) => ENTITIES[match] ?? match).replace(/\s+/g, " ").trim()
   return words || [...text.matchAll(FILE_LINK)].map((match) => match[1]).join(", ")
 }
 
-export const titleOf = (session: Session | undefined) => (session?.id === MAIN_THREAD_ID ? "toast" : undefined) || session?.meta?.title || plainText(session?.title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "") || "New chat"
+/** A chat's title as words: one line, no markdown. */
+export const plainTitle = (title: string | null | undefined) => plainText(title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "")
+
+export const titleOf = (session: Session | undefined) => (session?.id === MAIN_THREAD_ID ? "toast" : undefined) || session?.meta?.title || session?.plainTitle || plainTitle(session?.title) || "New chat"
 
 /** Dev-only: repeats a thread's real entries `copies` times in place, so the perf journey can load a transcript of hundreds of messages without a server round trip per message. */
 if (import.meta.env.DEV || import.meta.env.VITE_TOCK_SEED)
