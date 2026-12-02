@@ -12,8 +12,7 @@ import { openPiSessionStore } from "agents/harness/pi";
 import type { McpHub } from "../src/core/mcp.js";
 import type { SkillStore } from "../src/core/skills.js";
 import * as Schema from "effect/Schema";
-import { SettingsPatch } from "@tock/protocol";
-import { parseClientFrame } from "../src/core/schemas.js";
+import { Requests, SettingsPatch } from "@tock/protocol";
 import { Vault } from "../src/core/vault.js";
 import { encryptWebPushPayload, fitPushPayload } from "../src/core/push.js";
 import { ensureSchema } from "../src/db/schema.js";
@@ -31,7 +30,8 @@ function base64UrlEncode(bytes: Uint8Array): string {
 describe("tock production hardening", () => {
   it("validates proactive frames and rejects malformed quiet-hour settings", () => {
     for (const type of ["proactive.sync", "notifications.list", "notifications.flush"]) {
-      expect(parseClientFrame({ id: "p1", type }).ok).toBe(true);
+      expect(Object.hasOwn(Requests, type)).toBe(true);
+      expect(Schema.is(Schema.Struct(Requests[type as keyof typeof Requests]))({})).toBe(true);
     }
     expect(Schema.is(SettingsPatch)({
       proactiveHeartbeat: false, quietHoursStart: "23:00", quietHoursEnd: "07:30",

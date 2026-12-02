@@ -5,7 +5,7 @@ import { Icon } from "~/components/ui/icon"
 import { Button, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
 import { AskAnswered, AskFoot, AskOption, AskQuestion, AskShell } from "~/components/chat/ask"
-import { socket } from "../lib/socket"
+import { rpc } from "../lib/rpc"
 import type { Ask } from "./items"
 import { answerAsk, app } from "../state/app"
 
@@ -56,7 +56,7 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
     if (!value().trim()) return void setState("failed")
     setState("saving")
     try {
-      await socket.request("vault.set", { name: name(), value: value(), description: props.ask.question, scopes: "", origin: props.ask.summary ?? "" })
+      await rpc.call("vault.set", { name: name(), value: value(), description: props.ask.question, scopes: "", origin: props.ask.summary ?? "" })
       setValue("")
       setDone("stored")
       announce(name() + " saved to your vault")

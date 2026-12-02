@@ -2,7 +2,7 @@ import { createSignal, Show } from "solid-js"
 import { Input } from "~/components/ui/field"
 import { Button } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
-import { socket } from "../lib/socket"
+import { rpc } from "../lib/rpc"
 
 export function Gate() {
   const [key, setKey] = createSignal("")
@@ -14,7 +14,7 @@ export function Gate() {
     setState("checking")
     const res = await fetch("/api/auth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: key() }) }).catch(() => null)
     if (!res?.ok) return setState("wrong")
-    socket.start()
+    rpc.start()
   }
   return (
     <div class="fixed inset-0 z-(--z-dialog) grid place-items-center material-backdrop">

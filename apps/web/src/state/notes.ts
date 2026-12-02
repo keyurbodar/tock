@@ -1,6 +1,6 @@
 import { createStore, snapshot } from "solid-js"
 import { idb } from "../lib/idb"
-import { socket } from "../lib/socket"
+import { rpc } from "../lib/rpc"
 import { dayLabel } from "../lib/time"
 
 export type Tone = "needs" | "done" | "failed"
@@ -20,7 +20,7 @@ export const [notes, setNotes] = createStore<{ list: Note[]; loaded: boolean }>(
 
 /** The local copy paints the centre at once; the server's list (notes.list) is the truth and replaces it when it lands. */
 const save = () => void idb.put("sessions", "notes", snapshot(notes.list))
-const send = (type: string, body: Record<string, unknown>) => void socket.request(type, body).catch(() => undefined)
+const send = (type: "notes.put" | "notes.read" | "notes.drop", body: Record<string, unknown>) => void rpc.call(type, body as never).catch(() => undefined)
 
 function upsert(list: readonly Note[]) {
   setNotes((s) => {
@@ -37,7 +37,7 @@ function upsert(list: readonly Note[]) {
 export async function loadNotes() {
   const saved = await idb.get<Note[]>("sessions", "notes")
   if (saved?.length && !notes.loaded) setNotes((s) => void (s.list = [...saved]))
-  const fresh = await socket.request<Note[]>("notes.list").catch(() => undefined)
+  const fresh = (await rpc.call("notes.list", {}).catch(() => undefined)) as Note[] | undefined
   setNotes((s) => {
     if (fresh) s.list = fresh.map((note) => ({ ...note, chat: note.chat ?? undefined }))
     s.loaded = true
@@ -45,8 +45,8 @@ export async function loadNotes() {
   save()
 }
 
-socket.onState((state) => state === "open" && void loadNotes())
-socket.onEvent(({ event, payload }) => {
+rpc.onState((state) => state === "open" && void loadNotes())
+rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
   if (event !== "notes.sync" || !payload || typeof payload !== "object") return
   const sync = payload as { put?: Note[]; read?: { chat: string | null; all: boolean }; drop?: string[] }
   if (sync.put) upsert(sync.put.map((note) => ({ ...note, chat: note.chat ?? undefined })))

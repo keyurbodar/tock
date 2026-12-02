@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { socket } from "./socket"
+import { rpc } from "./rpc"
 
 /**
  * Web push: this browser subscribes with the server's VAPID key (from /api/status) and hands the subscription to the
@@ -26,7 +26,7 @@ async function subscribe() {
   const registration = await navigator.serviceWorker.ready
   const existing = await registration.pushManager.getSubscription()
   const subscription = existing ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(vapid) }))
-  await socket.request("push.subscribe", {
+  await rpc.call("push.subscribe", {
     endpoint: subscription.endpoint,
     p256dh: b64(subscription.getKey("p256dh")),
     auth: b64(subscription.getKey("auth")),

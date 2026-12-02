@@ -166,16 +166,4 @@ export interface PushDevice {
   failedAt: number | null;
 }
 
-export interface WsAttachment {
-  cursor: number;
-  sessionId: string;
-  owner: string;
-}
-
 export type { ClientFrame } from "./core/schemas.js";
-
-export type ServerFrame =
-  | { id?: string; type: "ok"; data?: unknown }
-  | { id?: string; type: "error"; code: string; message: string }
-  | { type: "event"; seq: number; event: string; payload: unknown }
-  | { id?: string; type: "pong"; ts: number };

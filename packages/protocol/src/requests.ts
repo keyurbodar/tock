@@ -59,6 +59,7 @@ export const Requests = {
   "chat.send": { sessionId: optional(NonEmpty), text: NonEmpty, operationId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
   "session.configure": { sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
   "chat.subscribe": { sessionId: optional(NonEmpty), cursor: optional(NonNegative), streamId: optional(NonEmpty), seq: optional(NonNegative) },
+  "events.subscribe": {},
   "chat.abort": { sessionId: optional(NonEmpty), operationId: optional(NonEmpty) },
   "ask.answer": { sessionId: optional(NonEmpty), answer: NonEmptyText(500) },
   "session.list": {},
