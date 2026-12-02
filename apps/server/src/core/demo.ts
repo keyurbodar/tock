@@ -92,6 +92,10 @@ const DEEP_THOUGHTS = [
   "Cross-checking the top 20 against the front-page archive: 18 of 20 appear, the two misses were flagged and removed, which explains the gap rather than a ranking bug.",
   "Everything lines up. I'll write the summary: the method, the four weekly windows, the dedupe, the cross-check and the two flagged stories, with the numbers that matter.",
 ]
+const CITABLE = `The retry path waits for the token refresh to resolve before it sends the request again.
+
+That ordering is the whole fix: with the read after the refresh, two overlapping requests can never observe the stale token, which is what made the login loop possible.`
+
 const SPRAWL = Array.from({ length: 24 }, (_, i) => `Point ${i + 1}: the retry path waits for the token refresh before it sends the request again, so nothing races the login.`).join(" ")
 
 const scripted: FauxResponseFactory = (context) => {
@@ -212,6 +216,8 @@ const scripted: FauxResponseFactory = (context) => {
   const quoted = /^> \[((?:\\.|[^\]\\\n])*)\]\(tock-quote:[^)\s]+\)\s*([\s\S]*)$/.exec(asked)
   if (!done.size && quoted) return fauxAssistantMessage(fauxText(`On “${quoted[1]!.replace(/\\([\\[\]])/g, "$1")}”: ${quoted[2] || "noted"}. Got it, I'll work from that line.`))
   if (!done.size) {
+    // A short, quotable answer for the citation journeys: select a sentence, Cite, and the composer carries the chip.
+    if (/cite me/i.test(asked)) return fauxAssistantMessage(fauxText(CITABLE))
     if (asked.startsWith("Show a long code block")) return fauxAssistantMessage(fauxText(LONG))
     if (asked.startsWith("Show every markdown format")) return fauxAssistantMessage(fauxText(FORMATS))
     if (asked.startsWith("Stream a long answer")) return fauxAssistantMessage(fauxText(STORY))
