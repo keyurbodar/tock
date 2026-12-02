@@ -169,11 +169,23 @@ class Connection {
     const method = this.state === "open" ? this.client?.[tag] : undefined
     if (method === undefined) throw connectionLost()
     const effect = method(payload as never) as Effect.Effect<ResponseOf<Tag>, RpcClientError.RpcClientError | RequestError>
+    const timeoutMs = 15_000
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      return await Effect.runPromise(effect)
+      return await Promise.race([
+        Effect.runPromise(effect),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            this.reconnectNow()
+            reject(connectionLost())
+          }, timeoutMs)
+        }),
+      ])
     } catch (cause: unknown) {
       if (isTransportOrInterrupt(cause)) throw connectionLost()
       throw asError(cause)
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 

@@ -590,6 +590,7 @@ export async function preload(sessionId: string) {
 }
 
 export async function send(sessionId: string, text: string) {
+  if (!streams.has(sessionId)) streamChat(sessionId, false)
   const item: Pending = { id: crypto.randomUUID(), text, status: "sending" }
   chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId: item.id, text, at: Date.now() }))
   readFrom.set(sessionId, null)
@@ -630,11 +631,23 @@ async function deliver(item: Outgoing) {
   if (delivering.has(item.id)) return
   delivering.add(item.id)
   try {
+    if (!streams.has(item.sessionId)) streamChat(item.sessionId, false)
     const receipt = await rpc.call("chat.send", { sessionId: item.sessionId, text: item.text, operationId: item.id })
     void idb.del("outbox", item.id)
+    if (receipt.accepted === false) {
+      const error = "Message was not accepted by the server. Please try sending again."
+      chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error }))
+      markChatDirty(item.sessionId)
+      dispatchEvent(new CustomEvent("tock:send-failed", { detail: { sessionId: item.sessionId, text: item.text } }))
+      setApp((s) => {
+        const known = s.sessions.find((session) => session.id === item.sessionId)
+        if (known) Object.assign(known, { busy: false })
+      })
+      void refreshSessions()
+      return
+    }
     chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "acked", operationId: item.id, entryId: undefined }))
     markChatDirty(item.sessionId)
-    if (receipt.accepted === false) void refreshSessions()
   } catch (cause) {
     if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
     void idb.del("outbox", item.id)
