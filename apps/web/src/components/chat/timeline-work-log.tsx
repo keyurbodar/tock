@@ -95,7 +95,9 @@ export function WorkLogRow(props: RowContent & { toggle?: LineProps | undefined;
     <div role={props.role} aria-label={props["aria-label"]} class={rowClassName(grouped, props.onClick !== undefined, false)} onClick={() => props.onClick?.()} data-work-entry-id={props.entryId} data-v2-item-type={props.itemType} data-v2-item-visibility={props.visibility}>
       <WorkLogLine aria-controls={props.toggle ? detailsId : undefined} {...props.toggle} icon={props.icon} label={props.label} trailing={props.trailing} wrapLabel={props.wrapLabel} />
       <Show when={props.toggle} fallback={props.children}>
-        <div id={detailsId}>{props.children}</div>
+        <div id={detailsId}>
+          <AnimatedHeight>{props.children}</AnimatedHeight>
+        </div>
       </Show>
     </div>
   )

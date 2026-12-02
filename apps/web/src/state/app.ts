@@ -587,6 +587,14 @@ export async function cancelQueued(sessionId: string, operationId: string) {
   }
 }
 
+export async function steerQueued(sessionId: string, operationId: string) {
+  try {
+    await rpc.call("chat.steer", { sessionId, operationId })
+  } catch {
+    return
+  }
+}
+
 export async function updateThread(threadId: string, patch: Partial<ThreadMeta>) {
   const before = app.sessions.find((session) => session.id === threadId)
   if (!before) return

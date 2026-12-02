@@ -69,6 +69,7 @@ export const RpcProtocol = RpcGroup.make(
   streamed("events.subscribe", AppEvent),
   unary("session.configure"),
   unary("chat.abort", ResponseSchemas["chat.abort"]),
+  unary("chat.steer", ResponseSchemas["chat.send"]),
   unary("ask.answer", ResponseSchemas["ask.answer"]),
   unary("session.list", ResponseSchemas["session.list"]),
   unary("session.settled", ResponseSchemas["session.settled"]),

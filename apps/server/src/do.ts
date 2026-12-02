@@ -38,10 +38,10 @@ import { PipelineStore, pipelineStepPrompt, type PipelineRunRecord } from "./cor
 import { ReportLedger } from "./core/reports.js";
 import { SurfaceStore, type SurfaceRecord } from "./core/surfaces.js";
 import { buildRawMime, EmailStore } from "./core/email.js";
-import { TaskStore, type TaskRecord } from "./core/tasks.js";
-import { ApprovalQueue, type PendingActionRecord } from "./core/approvals.js";
-import { DeliverableStore, type DeliverableRecord } from "./core/deliverables.js";
-import { classifyOutgoingAction, type ClassifierVerdict } from "./core/safety.js";
+import { TaskStore, type TaskRecord } from "./duet/tasks.js";
+import { ApprovalQueue, type PendingActionRecord } from "./duet/approvals.js";
+import { DeliverableStore, type DeliverableRecord } from "./duet/deliverables.js";
+import { classifyOutgoingAction, type ClassifierVerdict } from "./duet/safety.js";
 import { constantTimeEqual } from "./core/auth.js";
 import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
 import { nameChannel } from "./core/namer.js";
@@ -649,6 +649,23 @@ export class TockDO extends DurableObject<Env> {
           await this.harness.session(sessionId).continue();
         }
         return { aborted, queued: await this.announceQueue(sessionId) };
+      }
+      case "chat.steer": {
+        const sessionId = frame.sessionId ?? ROOT_SESSION;
+        const queued = await this.queuedSends(sessionId);
+        const target = queued.find((q) => q.operationId === frame.operationId);
+        if (!target) return { accepted: false, queued };
+        await this.harness.abort({ session: sessionId, operationId: frame.operationId });
+        await this.harness.abort({ session: sessionId });
+        const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
+        this.lastUserQuery.set(sessionId, target.text);
+        await this.ensureSessionWatch(sessionId);
+        const receipt = await this.harness.submit(target.text, {
+          session: sessionId,
+          operationId: steeredOpId,
+          onAbort: "keep",
+        });
+        return { ...receipt, queued: await this.announceQueue(sessionId) };
       }
       case "session.list":
         return await this.listSessionSummaries();

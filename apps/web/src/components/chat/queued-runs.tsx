@@ -7,7 +7,7 @@ import { Icon } from "~/components/ui/icon"
  * as dashed, unfilled bubbles (a turn not sent yet) with Remove on hover. Tock's server cannot edit a queued send or
  * promote it to a steer, so t3code's Edit and Send now are not ported.
  */
-export function QueuedRuns(props: { items: readonly { readonly id: string; readonly text: string }[]; onRemove: (id: string) => void }) {
+export function QueuedRuns(props: { items: readonly { readonly id: string; readonly text: string }[]; onRemove: (id: string) => void; onSteer?: (id: string) => void }) {
   return (
     <Show when={props.items.length > 0}>
       <section aria-label={props.items.length === 1 ? "1 queued message" : `${props.items.length} queued messages`} data-thread-queue="true" class="relative mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-2 pb-4">
@@ -26,6 +26,13 @@ export function QueuedRuns(props: { items: readonly { readonly id: string; reado
                   </div>
                 </div>
                 <div class="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
+                  <Show when={props.onSteer}>
+                    {(onSteer) => (
+                      <IconButton label="Send now (steer)" size="icon-xs" variant="ghost-muted" onClick={() => onSteer()(item().id)}>
+                        <Icon name="arrow-up" />
+                      </IconButton>
+                    )}
+                  </Show>
                   <IconButton label="Remove queued message" size="icon-xs" variant="ghost-muted" onClick={() => props.onRemove(item().id)}>
                     <Icon name="x" />
                   </IconButton>

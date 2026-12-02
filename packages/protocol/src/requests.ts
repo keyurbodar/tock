@@ -68,6 +68,7 @@ export const Requests = {
   "chat.subscribe": { sessionId: optional(NonEmpty), cursor: optional(NonNegative), streamId: optional(NonEmpty), seq: optional(NonNegative) },
   "events.subscribe": {},
   "chat.abort": { sessionId: optional(NonEmpty), operationId: optional(NonEmpty) },
+  "chat.steer": { sessionId: optional(NonEmpty), operationId: NonEmpty },
   "ask.answer": { sessionId: optional(NonEmpty), answer: NonEmptyText(500) },
   "session.list": {},
   "session.settled": { before: Schema.Struct({ settledAt: NonNegative, threadId: optional(NonEmpty) }), limit: IntIn(0, 100) },

@@ -53,7 +53,7 @@ export function MessageRail(props: { time?: string; datetime?: string; class?: s
 /** Your message's bubble, t3code's UserTimelineRow bubble: at most 80% of the row, sized to its text, on the message ground. */
 export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
   return (
-    <div {...props} dir="auto" data-user-message-bubble="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground" + (props.class ? " " + props.class : "")}>
+    <div {...props} dir="auto" data-user-message-bubble="" data-motion="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none" + (props.class ? " " + props.class : "")}>
       {props.children}
     </div>
   )
