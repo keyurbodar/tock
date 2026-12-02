@@ -13,19 +13,20 @@ import type { Env } from "../src/types.js";
 
 const testEnv = env as unknown as Env;
 
-type Meter = { rows: () => number; reset: () => void };
+type Meter = { rows: () => number; reset: () => void; detail: () => { query: string; rows: number }[] };
 
 function installMeter(storage: DurableObjectStorage): Meter {
   const sql = storage.sql;
   const original = sql.exec.bind(sql);
-  let cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+  let cursors: { query: string; cursor: SqlStorageCursor<Record<string, SqlStorageValue>> }[] = [];
   sql.exec = ((query: string, ...bindings: unknown[]) => {
     const cursor = original(query, ...bindings);
-    cursors.push(cursor);
+    cursors.push({ query: query.replace(/\s+/g, " ").trim(), cursor });
     return cursor;
   }) as typeof sql.exec;
   return {
-    rows: () => cursors.reduce((sum, c) => sum + c.rowsWritten, 0),
+    rows: () => cursors.reduce((sum, held) => sum + held.cursor.rowsWritten, 0),
+    detail: () => cursors.map((held) => ({ query: held.query, rows: held.cursor.rowsWritten })),
     reset: () => {
       cursors = [];
     },
@@ -45,11 +46,11 @@ async function setupFaux(stub: DurableObjectStub<TockDO>, owner: string): Promis
 }
 
 /**
- * Billed rows a warm WebSocket turn may write. The bound was 10 before the transport moved to the RPC group and the chat
- * to a sequenced journal; the journal's own share is two rows a turn (one append, one step insert), and the measured cost
- * is 19. reports/effect-state.md carries the measurement and lists the rest of the delta as an open question.
+ * Billed rows a warm WebSocket turn may write, itemised in reports/effect-state.md: our journal's two appends (the
+ * prompt in, the answer out) are two of them, pi's own journal ring two, the thread summary one, and the rest is the
+ * scheduler's job row. A statement that writes more than one row for a change would mean a per-delta write.
  */
-const WS_ROW_BUDGET = 20;
+const WS_ROW_BUDGET = 10;
 
 describe("Free Plan write budget", () => {
   it("measures billed rows per warm HTTP turn and while idle", async () => {
@@ -140,14 +141,17 @@ describe("Free Plan write budget", () => {
         await runInDurableObject(stub, async (instance) => {
           await instance.harness.session(receipt.session).wait(receipt.operationId);
           await new Promise((r) => setTimeout(r, 100));
-          return (globalThis as unknown as { __meter: Meter }).__meter.rows();
+          const meter = (globalThis as unknown as { __meter: Meter }).__meter;
+          // Nothing a turn does may bill the same change twice over: the journal appends once per change, never per delta.
+          for (const statement of meter.detail()) expect(statement.rows).toBeLessThanOrEqual(2);
+          return meter.rows();
         }),
       );
     }
     ws.close();
     expect(deltas).toBeGreaterThan(0);
-    // A sequenced journal costs one row per change, so the bound is the measured cost of the transport (t3code's event
-    // log is billed the same way): see reports/effect-state.md for the before/after and the open budget question.
-    for (const n of counts) expect(n).toBeLessThanOrEqual(WS_ROW_BUDGET);
+    // The first turn is not warm: it opens the chat's stream row and writes the thread row twice (its name, its summary).
+    expect(counts[0]).toBeLessThanOrEqual(WS_ROW_BUDGET + 4);
+    for (const n of counts.slice(1)) expect(n).toBeLessThanOrEqual(WS_ROW_BUDGET);
   });
 });

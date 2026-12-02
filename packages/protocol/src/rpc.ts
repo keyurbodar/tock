@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema"
 import { ChatEvent } from "./chat"
 import { Open } from "./lenient"
 import { Requests, type RequestTag } from "./requests"
-import { Entries, FileRows, QueuedSend, SessionList, ThreadMeta } from "./schema"
+import { Entries, FileRows, QueuedSend, SessionList, ThreadMeta, ThreadPage } from "./schema"
 
 /**
  * A request the server refused, with the code it used to answer a socket frame and the sentence the UI shows
@@ -25,8 +25,8 @@ export const ResponseSchemas = {
   "chat.abort": Schema.Struct({ aborted: Schema.Boolean, queued: Schema.optional(Schema.Array(QueuedSend)) }),
   "ask.answer": Schema.Struct({ answered: Schema.Boolean }),
   "session.list": SessionList,
-  "session.settled": SessionList,
-  "session.search": SessionList,
+  "session.settled": ThreadPage,
+  "session.search": ThreadPage,
   "session.create": Schema.Struct({ id: Schema.String }),
   "owner.get": Schema.Struct({ email: Schema.String, name: Schema.String }),
   "thread.update": Schema.Struct({ threadId: Schema.String, meta: Schema.NullOr(ThreadMeta) }),

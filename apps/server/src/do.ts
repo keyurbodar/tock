@@ -49,15 +49,26 @@ import { ChatLog, type ChatPatch } from "./core/chatlog.js";
 import { TopicBus } from "./core/bus.js";
 import { start as startRpc, type RpcHost } from "./ws/rpc.js";
 
-/** What a client gets of the transcript: the prompt and tool-position entries pi records for the model are not its business. */
+/**
+ * What a client gets of the transcript: the prompt and tool-position entries pi records for the model are not its
+ * business, and pi's numeric journal ids become the string ids the wire and the client's keys agree on.
+ */
 const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly EntryRecord[] =>
-  entries.filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0])) as unknown as readonly EntryRecord[];
+  entries
+    .filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]))
+    .map((entry) => ({ ...entry, id: String(entry.id) } as EntryRecord));
 
-/** The run's live state without the answer being generated: that part streams beside the journal. */
+/**
+ * The run's live state without the answer being generated: that part streams beside the journal. pi's task id is a
+ * number, and the wire's is a string, so it is spelled the wire's way here, once, for every live state that leaves.
+ */
 const loggedLive = (live: LiveState | null): LiveState | null => {
-  if (!live?.generation?.message) return live;
-  const { message: _message, ...generation } = live.generation;
-  return { ...live, generation };
+  if (live === null) return null;
+  const run = live.run === undefined ? undefined : { ...live.run, taskId: String(live.run.taskId) };
+  const withRun = run === undefined ? live : { ...live, run };
+  if (withRun.generation?.message === undefined) return withRun;
+  const { message: _message, ...generation } = withRun.generation;
+  return { ...withRun, generation };
 };
 
 const inputText = (content: unknown): string =>
@@ -366,6 +377,14 @@ export class TockDO extends DurableObject<Env> {
     if (!busy) void this.settleTurn(sessionId, live?.runFailure).catch(() => undefined);
   }
 
+  /**
+   * How many sockets are open at all. The RPC server accepts them itself (the platform's `ctx.getWebSockets()` never
+   * sees them), so a tab that is open on another chat still counts as someone the notification centre can reach.
+   */
+  private watchers(): number {
+    return this.rpcHost?.open() ?? 0;
+  }
+
   /** Is any open socket showing this chat right now? */
   private viewed(sessionId: string): boolean {
     return (this.watching.get(this.threads.thread(sessionId)) ?? 0) > 0;
@@ -384,7 +403,7 @@ export class TockDO extends DurableObject<Env> {
     const meta = this.threads.replied(threadId, at, summary);
     if (meta) this.broadcastMeta(threadId, meta);
     if (failure?.reason === "aborted") return;
-    if (this.viewed(sessionId) || this.ctx.getWebSockets().length > 0 || this.backgroundSessions.has(sessionId)) return;
+    if (this.viewed(sessionId) || this.watchers() > 0 || this.backgroundSessions.has(sessionId)) return;
     await this.notifyOwner(meta?.title || summary.title || "Tock", failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished", failure ? "urgent" : "normal", sessionId);
   }
 
@@ -512,9 +531,9 @@ export class TockDO extends DurableObject<Env> {
       case "session.list":
         return await this.listSessionSummaries();
       case "session.settled":
-        return this.listed(this.threads.settledPage(frame.before satisfies SettledCursor, frame.limit), await this.busySessions());
+        return { threads: this.listed(this.threads.settledPage(frame.before satisfies SettledCursor, frame.limit), await this.busySessions()) };
       case "session.search":
-        return this.listed(this.threads.search(frame.query, frame.limit ?? 20), await this.busySessions());
+        return { threads: this.listed(this.threads.search(frame.query, frame.limit ?? 20), await this.busySessions()) };
       case "owner.get": {
         const email = this.owner;
         const local = email.split("@")[0] || email;
@@ -1215,7 +1234,7 @@ export class TockDO extends DurableObject<Env> {
     // Kept on the server too, so a note raised while no browser is open is waiting in the centre when one opens.
     this.notes.put([{ id: `push:${ts}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: ts }]);
     this.announce("notification.push", { title, body, urgency, ts, ...(sessionId ? { sessionId } : {}) });
-    if (this.ctx.getWebSockets().length === 0) {
+    if (this.watchers() === 0) {
       await this.push.deliverOffline(title, body, urgency, sessionId);
     }
     return { delivered: true, queued: false, urgency };
@@ -1264,7 +1283,12 @@ export class TockDO extends DurableObject<Env> {
   /** One app-wide announcement to every tab: a thread row, a note, a run starting (never replayed; a client refetches). */
   private announce(event: string, payload: unknown): void {
     this.appSeq += 1;
-    this.announcements.publish("app", { seq: this.appSeq, event, payload: this.publicPayload(payload) });
+    this.announcements.publish("app", { seq: this.appSeq, event, payload: TockDO.wire(this.publicPayload(payload)) });
+  }
+
+  /** A payload as JSON holds it: an absent field is absent, never a key whose value the wire cannot carry. */
+  private static wire(payload: unknown): unknown {
+    return payload === undefined ? null : (JSON.parse(JSON.stringify(payload)) as unknown);
   }
 
   /** The RPC server for this durable object, built on the first socket and kept for its lifetime. */
@@ -1351,9 +1375,12 @@ export class TockDO extends DurableObject<Env> {
     };
   }
 
-  /** The public thread id for whatever a client sent: a thread id stays itself, a pi session id maps to its chat. */
+  /**
+   * The public thread id for whatever a client sent: a thread id stays itself (a chat the first send has not bound yet
+   * is a draft with no session and an empty snapshot), a pi session id maps to its chat.
+   */
   private publicThread(sessionId: string | undefined): string {
     const id = sessionId ?? ROOT_SESSION;
-    return this.threads.session(id) !== undefined || id === ROOT_SESSION ? id : this.threads.thread(id);
+    return id === ROOT_SESSION || isThreadId(id) ? id : this.threads.thread(id);
   }
 }

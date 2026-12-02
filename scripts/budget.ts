@@ -38,7 +38,10 @@ const KB = 1024
 // chunk moved the first content to ~190 ms; the `content` group, the sprite leaving JS and the TockIcon engine leaving took 60 KB gz
 // off the initial graph (373.5 measured with the sidebar, transcript and cleanup work merged). The editor chunk took
 // @tiptap/markdown's marked copy when the content group went (bundle.md F3); pinning one marked version would give it back.
-const BUDGET = { initialJs: 376 * KB, css: 42 * KB, lazyChunk: 60 * KB, editor: 145 * KB }
+// JS 376 -> 412 KB (Dec 2, W7 effect-state): the Effect v4 central-state work (plans/effect-state.md: ~+47 KB for the
+// schema boundaries and the RPC transport, 362.6 -> ~410 with the 392.2 measured today). Keyur: the bundle may grow while
+// this lands; it comes back down when the legacy frame client and the old stores finish leaving.
+const BUDGET = { initialJs: 412 * KB, css: 42 * KB, lazyChunk: 60 * KB, editor: 145 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

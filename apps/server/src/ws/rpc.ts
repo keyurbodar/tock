@@ -43,6 +43,96 @@ const handlers = (command: TockCommands): Record<string, (payload: unknown) => u
 /** A placeholder address: the durable object is not a listening server, it accepts sockets from the platform. */
 const address = { _tag: "UnixAddress", path: "tock-durable-object" } as const
 
+/** The envelope tags this transport carries (effect/rpc's `FromClientEncoded`). Everything else is a frame nobody here can read. */
+const ENVELOPE = new Set(["Request", "Ack", "Interrupt", "Ping", "Eof"])
+
+const decoder = new TextDecoder()
+
+const asText = (data: unknown): string | null => {
+  if (typeof data === "string") return data
+  if (data instanceof Uint8Array) return decoder.decode(data)
+  if (data instanceof ArrayBuffer) return decoder.decode(new Uint8Array(data))
+  return null
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
+/** What is wrong with one frame, and the request id to answer under; null when the transport can decode it. */
+const frameProblem = (frame: unknown): { readonly id: string | number } | null => {
+  const value = asRecord(frame)
+  if (value === null) return { id: "invalid_frame" }
+  const id = typeof value.id === "string" || typeof value.id === "number" ? value.id : "invalid_frame"
+  if (typeof value._tag !== "string" || !ENVELOPE.has(value._tag)) return { id }
+  if (value._tag === "Request" && (typeof value.tag !== "string" || !RpcProtocol.requests.has(value.tag))) return { id }
+  return null
+}
+
+/**
+ * The refusal a frame the server cannot read is answered with, in the shape a method's own failure travels in: a
+ * `RpcFailure` with `code: "invalid_frame"`, the code the socket answered a malformed frame with before the transport
+ * moved to the group. Small on purpose, so workerd never sees a frame it has to close over.
+ */
+const refused = (requestId: string | number): string =>
+  JSON.stringify({
+    _tag: "Exit",
+    requestId,
+    exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "RpcFailure", code: "invalid_frame", message: "Not a Tock RPC frame" } }] },
+  })
+
+/**
+ * Reads every frame before the protocol does, and answers one it could not decode itself with a typed refusal. A
+ * protocol defect would end the client's whole connection over a single bad frame; a client from before the transport
+ * moved to the RPC group (or a tab that raced a deploy) gets one failed request and keeps its socket.
+ *
+ * The listen starts here, at accept, and holds frames until the protocol's reader arrives: a browser writes its first
+ * request as soon as the socket opens, and a frame delivered before any listener is attached is a frame lost.
+ */
+const guard = (ws: WebSocket): Socket.WebSocketLike => {
+  const inner = ws as unknown as Socket.WebSocketLike
+  const waiting: Socket.WebSocketEvent[] = []
+  let deliver: ((event: Socket.WebSocketEvent) => void) | undefined
+  inner.addEventListener("message", (event) => {
+    const text = asText(event.data)
+    if (text !== null) {
+      let decoded: unknown
+      try {
+        decoded = JSON.parse(text)
+      } catch {
+        ws.send(refused("invalid_frame"))
+        return
+      }
+      const frames = Array.isArray(decoded) ? decoded : [decoded]
+      const problem = frames.map(frameProblem).find((held) => held !== null)
+      if (problem) {
+        ws.send(refused(problem.id))
+        return
+      }
+    }
+    if (deliver === undefined) {
+      waiting.push(event)
+      return
+    }
+    deliver(event)
+  })
+  return {
+    get readyState() {
+      return inner.readyState
+    },
+    send: (data) => inner.send(data),
+    close: (code, reason) => inner.close(code, reason),
+    removeEventListener: (type, listener) => {
+      if (type === "message" && deliver === listener) deliver = undefined
+      inner.removeEventListener(type, listener)
+    },
+    addEventListener: (type, listener, options) => {
+      if (type !== "message") return inner.addEventListener(type, listener, options)
+      deliver = listener
+      for (const event of waiting.splice(0)) listener(event)
+    },
+  } as Socket.WebSocketLike
+}
+
 /** Runs `task` after the current fiber step, so a runtime is never torn down from inside itself. */
 const queueMicrotaskUnsafe = (task: () => void): void => {
   Effect.runFork(Effect.yieldNow.pipe(Effect.andThen(Effect.sync(task))))
@@ -97,7 +187,7 @@ export const start = (command: TockCommands): RpcHost => {
     attach: (ws: WebSocket): void => {
       open += 1
       const accept: Effect.Effect<Socket.WebSocketLike, Socket.SocketError, Scope.Scope> = Effect.acquireRelease(
-        Effect.succeed(ws as unknown as Socket.WebSocketLike),
+        Effect.succeed(guard(ws)),
         (socket) =>
           Effect.sync(() => {
             try {

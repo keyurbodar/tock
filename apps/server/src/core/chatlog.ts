@@ -43,6 +43,8 @@ export class ChatLog {
         created_at INTEGER NOT NULL
       )`,
     );
+    // WITHOUT ROWID: the primary key is the table, so one append is one billed row and not a row plus its index entry
+    // (a chat's journal is the one table a turn writes every time).
     sql.exec(
       `CREATE TABLE IF NOT EXISTS tock_chat_events (
         session_id TEXT NOT NULL,
@@ -50,7 +52,7 @@ export class ChatLog {
         payload_json TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         PRIMARY KEY (session_id, seq)
-      )`,
+      ) WITHOUT ROWID`,
     );
   }
 
