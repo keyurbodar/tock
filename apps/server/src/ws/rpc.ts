@@ -172,7 +172,9 @@ export const start = (command: TockCommands): RpcHost => {
   const protocol = Context.get(built, RpcServer.Protocol)
   const handlerContext = Effect.runSync(RpcProtocol.toHandlers(handlers(command) as never))
   const serving = Effect.runFork(
-    RpcServer.make(RpcProtocol, { disableTracing: true }).pipe(Effect.provide(Context.merge(handlerContext, Context.make(RpcServer.Protocol, protocol)))),
+    // t3code's WS_RPC_SERVER_OPTIONS (apps/server/src/ws.ts:3806-3811: "Default socket-level Defect frames end every
+    // pending client request"): one request's defect ends that request, never the connection.
+    RpcServer.make(RpcProtocol, { disableTracing: true, disableFatalDefects: true }).pipe(Effect.provide(Context.merge(handlerContext, Context.make(RpcServer.Protocol, protocol)))),
   )
 
   const stop = (): void => {
