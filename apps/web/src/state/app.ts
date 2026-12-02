@@ -585,9 +585,10 @@ export async function peekLines(sessionId: string): Promise<readonly PeekLine[]>
   }
 }
 
-export async function deleteThread(threadId: string) {
+/** Deletes a chat, putting its row back when the server refuses; resolves with the error then, so the caller can say why. */
+export async function deleteThread(threadId: string): Promise<Error | undefined> {
   const removed = app.sessions.find((session) => session.id === threadId)
-  if (!removed) return
+  if (!removed) return undefined
   const restore = snapshot(removed)
   setApp((s) => {
     const index = s.sessions.findIndex((session) => session.id === threadId)
@@ -597,12 +598,14 @@ export async function deleteThread(threadId: string) {
     await socket.request("thread.delete", { threadId })
     void idb.put("sessions", "list", snapshot(app.sessions))
     void idb.del("threads", threadId)
-  } catch {
+    return undefined
+  } catch (cause) {
     setApp((s) => {
       if (s.sessions.some((session) => session.id === threadId)) return
       s.sessions.push(restore)
       ordered(s.sessions)
     })
+    return cause instanceof Error ? cause : new Error(String(cause))
   }
 }
 

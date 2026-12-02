@@ -130,7 +130,13 @@ export async function askForever(session: Session, current: string | undefined, 
   const confirmed = await requestConfirmDialog([`Delete thread "${titleOf(session)}"?`, "This permanently clears conversation history for this thread."].join("\n"), { variant: "destructive" })
   if (!confirmed) return
   leave([session.id], current, navigate)
-  leaveList([session.id], () => void deleteThread(session.id).then(refreshSessions))
+  leaveList([session.id], () =>
+    void deleteThread(session.id).then((error) => {
+      // t3code Sidebar.tsx: a failed delete keeps the thread and says why in a stacked error toast.
+      if (!error) return refreshSessions()
+      toast(stackedThreadToast({ type: "error", title: "Failed to delete thread", description: error.message || "An error occurred." }))
+    }),
+  )
 }
 
 /** The inline rename of a row or a pin: Enter or leaving the field renames, Escape cancels; an unchanged or empty title is kept. */
