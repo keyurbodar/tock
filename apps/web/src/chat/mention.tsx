@@ -129,6 +129,13 @@ export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): st
     case "skill": return skillList().find((skill) => skill.name === view.value)?.description || undefined
     case "date": return new Date(view.value).toLocaleString()
     case "code": return undefined
+    case "file": {
+      const id = view.value.split("/", 1)[0]
+      const hit = id ? fileMeta(id, view.label) : undefined
+      if (!hit?.size) return view.label
+      const size = hit.size >= 1_048_576 ? `${(hit.size / 1_048_576).toFixed(1)} MB` : hit.size >= 1024 ? `${Math.round(hit.size / 1024)} KB` : `${hit.size} B`
+      return `${view.label} · ${size}`
+    }
     default: return view.label
   }
 }
@@ -197,6 +204,14 @@ export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind =>
   }
 }
 
+const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined => {
+  if (view.gone || view.kind !== "file") return undefined
+  const id = view.value.split("/", 1)[0]
+  const hit = id ? fileMeta(id, view.label) : undefined
+  if (!hit?.size) return undefined
+  return hit.size >= 1_048_576 ? `${(hit.size / 1_048_576).toFixed(1)} MB` : hit.size >= 1024 ? `${Math.round(hit.size / 1024)} KB` : `${hit.size} B`
+}
+
 /** One chip, every kind, as t3code's ContextChip: its glyph and label in the chip's ink; a gone target is unresolved. */
 export function MentionChip(props: { view: View; class?: string; title?: string; card?: false; kind?: ContextChipKind }) {
   const attrs = () => ({
@@ -209,8 +224,17 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
     "data-value": props.view.value,
     "data-gone": props.view.gone ? "" : undefined,
   })
+  const size = () => fileSizeLabel(props.view)
   const chip = () => (
-    <Switch fallback={<span {...attrs()}><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></span>}>
+    <Switch
+      fallback={
+        <span {...attrs()}>
+          <LeadSlot lead={props.view.lead} />
+          <span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span>
+          <Show when={size()}>{(text) => <span class="ms-1 shrink-0 text-[0.78em] opacity-70 tabular-nums">{text()}</span>}</Show>
+        </span>
+      }
+    >
       <Match when={props.view.look === "code"}><code>{props.view.label}</code></Match>
       <Match when={props.view.look === "link"}>
         <a {...attrs()} data-link="web" data-shape="chip" href={props.view.value} target="_blank" rel="noopener noreferrer"><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></a>

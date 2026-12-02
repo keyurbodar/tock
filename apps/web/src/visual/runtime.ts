@@ -661,8 +661,23 @@ export function visualRuntime(cfg: VisualConfig) {
       if (menu) return close()
       menu = make("div", "vx-menu")
       menu.setAttribute("role", "menu")
-      menu.style.left = "auto"
-      menu.style.right = "0"
+      Object.assign(menu.style, {
+        position: "absolute",
+        top: "calc(100% + 4px)",
+        left: "auto",
+        right: "0",
+        zIndex: "30",
+        minWidth: "160px",
+        padding: "4px",
+        borderRadius: "8px",
+        border: "1px solid rgba(255,255,255,0.12)",
+        background: "rgba(18,18,20,0.96)",
+        backdropFilter: "blur(12px)",
+        boxShadow: "0 12px 32px -8px rgba(0,0,0,0.6)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "2px",
+      })
       const drawing = mainDrawing()
       const items: [string, "copy" | "png" | "svg" | "csv", boolean][] = [
         ["Copy image", "copy", !!drawing],
@@ -675,6 +690,22 @@ export function visualRuntime(cfg: VisualConfig) {
         const item = make("button", "vx-item")
         item.type = "button"
         item.setAttribute("role", "menuitem")
+        Object.assign(item.style, {
+          display: "flex",
+          alignItems: "center",
+          width: "100%",
+          padding: "6px 8px",
+          border: "0",
+          borderRadius: "6px",
+          background: "transparent",
+          color: "inherit",
+          font: "inherit",
+          fontSize: "13px",
+          textAlign: "left",
+          cursor: "pointer",
+        })
+        item.onmouseenter = () => (item.style.background = "rgba(255,255,255,0.08)")
+        item.onmouseleave = () => (item.style.background = "transparent")
         const text = make("span", undefined, label)
         item.append(text)
         item.onclick = () =>

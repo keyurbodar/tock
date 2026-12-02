@@ -198,12 +198,17 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const following = () => follow.timelineLiveFollowEnabled()
   const away = () => follow.showScrollToBottom()
   /** t3code's resolveTimelineIsAtEnd: within the re-arm threshold of the end. */
-  const atEnd = () => resolveTimelineIsAtEnd({ contentLength: scroller.scrollHeight, scroll: scroller.scrollTop, scrollLength: scroller.clientHeight }) === true
+  const atEnd = () =>
+    resolveTimelineIsAtEnd({
+      contentLength: Math.max(scroller.clientHeight, scroller.scrollHeight - anchoredEndSpace.height()),
+      scroll: scroller.scrollTop,
+      scrollLength: scroller.clientHeight,
+    }) === true
   /** t3code's onIsAtEndChange, called once per change of the end band as its list does. */
   let wasAtEnd = true
   const syncAtEnd = () => {
     const now = atEnd()
-    if (now === wasAtEnd) return
+    if (now === wasAtEnd && !(now && follow.showScrollToBottom())) return
     wasAtEnd = now
     follow.onIsAtEndChange(now)
   }

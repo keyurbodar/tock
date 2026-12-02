@@ -1018,14 +1018,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           />
         </ComposerCommandMenuLayer>
       </Show>
-      <Show when={stashOpen() && stashed().length > 0}>
-        <ComposerStashMenu
-          entries={stashed()}
-          onRestore={restoreStash}
-          onDelete={deleteStash}
-          onClose={() => setStashOpen(false)}
-        />
-      </Show>
       <Show when={held() && pending().length > 0}>
         <ComposerBannerStack items={[heldComposerSendBannerItem({ count: pending().length, onCancel: () => setHeld(false) })]} />
       </Show>
@@ -1073,12 +1065,24 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       <QuotePreview sessionId={props.draftKey} />
       <Show when={stashed().length > 0}>
         <ComposerBannerDock class="justify-end">
-          <ComposerStashBadge
-            count={stashed().length}
-            menuOpen={stashOpen()}
-            pulseKey={stashPulse()}
-            onToggleMenu={() => setStashOpen((open) => !open)}
-          />
+          <Show
+            when={stashOpen()}
+            fallback={
+              <ComposerStashBadge
+                count={stashed().length}
+                menuOpen={false}
+                pulseKey={stashPulse()}
+                onToggleMenu={() => setStashOpen(true)}
+              />
+            }
+          >
+            <ComposerStashMenu
+              entries={stashed()}
+              onRestore={restoreStash}
+              onDelete={deleteStash}
+              onClose={() => setStashOpen(false)}
+            />
+          </Show>
         </ComposerBannerDock>
       </Show>
       <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>

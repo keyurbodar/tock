@@ -13,6 +13,16 @@ import {
   ComposerBannerRow,
 } from "./composer-banner"
 
+function relativeStashTime(createdAt: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 1000))
+  if (Number.isNaN(diffSec) || diffSec < 60) return "just now"
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
+
 export function ComposerStashBadge(props: {
   count: number
   menuOpen: boolean
@@ -97,9 +107,11 @@ export function ComposerStashMenu(props: {
     } else if (event.key === "ArrowUp") {
       event.preventDefault()
       setHighlightedId(list[(idx - 1 + list.length) % list.length]!.id)
-    } else if (event.key === "Enter" && current) {
-      event.preventDefault()
-      props.onRestore(current)
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      if (current) {
+        event.preventDefault()
+        props.onRestore(current)
+      }
     }
   }
 
@@ -111,35 +123,69 @@ export function ComposerStashMenu(props: {
   })
 
   return (
-    <div
-      ref={(el) => (drawer = el)}
-      role="listbox"
-      aria-label="Stashed prompts"
-      data-prompt-stash-menu="true"
-      class="mb-1.5 flex max-h-60 flex-col overflow-y-auto rounded-2xl border border-border/80 bg-popover p-1.5 shadow-lg"
-    >
-      <div class="flex items-center justify-between px-2 py-1 text-2xs font-medium text-muted-foreground">
-        <span>Stashed prompts</span>
-        <span>Enter to restore · Esc to close</span>
-      </div>
-      <For each={props.entries} keyed={(entry) => entry.id}>
-        {(entry) => (
-          <div
-            role="option"
-            aria-selected={activeEntry()?.id === entry().id ? "true" : "false"}
-            data-highlighted={activeEntry()?.id === entry().id ? "" : undefined}
-            class="group/stash-row flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent/60 data-[highlighted]:bg-accent"
-            onPointerEnter={() => setHighlightedId(entry().id)}
-          >
-            <Pressable class="min-w-0 flex-1 truncate text-left" onClick={() => props.onRestore(entry())}>
-              {stashSnippet(entry())}
-            </Pressable>
-            <IconButton label="Delete stashed prompt" size="icon-xs" variant="ghost-muted" onClick={() => props.onDelete(entry())}>
-              <Icon name="x" />
-            </IconButton>
-          </div>
-        )}
-      </For>
+    <div ref={drawer} data-prompt-stash-menu="true" class="w-full">
+      <ComposerBannerRoot density="comfortable" width="fill">
+        <Pressable
+          data-prompt-stash-badge="true"
+          aria-label={`Stashed prompts: ${props.entries.length}. Close stash.`}
+          aria-expanded="true"
+          class="w-full rounded-[inherit] text-muted-foreground transition-colors hover:text-foreground"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => props.onClose()}
+        >
+          <ComposerBannerRow>
+            <ComposerBannerIcon>
+              <Icon name="bookmark-simple" class="size-3.5" />
+            </ComposerBannerIcon>
+            <ComposerBannerContent>Stash</ComposerBannerContent>
+            <ComposerBannerActions>
+              <ComposerBannerCount class="text-muted-foreground">{props.entries.length}</ComposerBannerCount>
+              <Icon name="caret-down" class="size-3.5 text-muted-foreground" />
+            </ComposerBannerActions>
+          </ComposerBannerRow>
+        </Pressable>
+        <div role="listbox" aria-label="Stashed prompts" class="flex max-h-56 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin] px-1.5 pb-1.5">
+          <For each={props.entries} keyed={(entry) => entry.id}>
+            {(entry) => {
+              const isHighlighted = () => activeEntry()?.id === entry().id
+              return (
+                <div
+                  role="option"
+                  aria-selected={isHighlighted() ? "true" : "false"}
+                  class={cn(
+                    "group/stash-row flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
+                    isHighlighted() ? "bg-accent text-foreground" : "text-foreground/85 hover:bg-accent/70",
+                  )}
+                  onPointerEnter={() => setHighlightedId(entry().id)}
+                >
+                  <Icon name="file-text" class="size-3.5 shrink-0 text-muted-foreground" />
+                  <Pressable
+                    class="min-w-0 flex-1 truncate text-left"
+                    onClick={() => props.onRestore(entry())}
+                  >
+                    {stashSnippet(entry()) || "(empty)"}
+                  </Pressable>
+                  <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {relativeStashTime(entry().createdAt)}
+                  </span>
+                  <IconButton
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    label="Delete stashed prompt"
+                    class="shrink-0 opacity-70 hover:opacity-100"
+                    onClick={(event: MouseEvent) => {
+                      event.stopPropagation()
+                      props.onDelete(entry())
+                    }}
+                  >
+                    <Icon name="x" class="size-3.5" />
+                  </IconButton>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+      </ComposerBannerRoot>
     </div>
   )
 }
