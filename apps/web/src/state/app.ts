@@ -252,7 +252,7 @@ rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: st
     const busy = payload.busy
     const current = chatOf(sessionId)
     if (!busy && current.live?.run !== undefined) {
-      chats.set(sessionId, applyServerEvent(current, { type: "update", seq: current.seq + 1, live: null }))
+      chats.set(sessionId, { ...current, live: null })
       markChatDirty(sessionId)
     }
     setApp((s) => {
@@ -273,7 +273,8 @@ rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: st
   if (event === "session.error" && typeof payload.error === "string") {
     const error = payload.error
     announce(`Error: ${error}`)
-    chats.set(sessionId, applyServerEvent(chatOf(sessionId), { type: "update", seq: chatOf(sessionId).seq + 1, error }))
+    const current = chatOf(sessionId)
+    chats.set(sessionId, { ...current, error })
     markChatDirty(sessionId)
     return
   }
@@ -444,7 +445,12 @@ function streamChat(sessionId: string, reset: boolean) {
         return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
       },
       (event) => {
-        chats.set(sessionId, applyServerEvent(chatOf(sessionId), event))
+        const next = applyServerEvent(chatOf(sessionId), event)
+        chats.set(sessionId, next)
+        if (next.stale) {
+          streamChat(sessionId, true)
+          return
+        }
         if (event.type === "snapshot") {
           fresh.add(sessionId)
           markRead(sessionId)
