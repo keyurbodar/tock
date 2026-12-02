@@ -50,15 +50,16 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; target
     ) : undefined
   return (
     <MessageRow side={props.side} rail={rail()}>
-      {/* One wrapper whether or not the message has its ref yet: a streamed reply gets its ref when it commits, and
-          wrapping it only then re-created the whole reply in that frame. */}
-      <div
-        data-assistant-citation-source={props.side === "agent" ? props.target : undefined}
-        data-assistant-citation-thread={props.side === "agent" && props.target ? props.sessionId : undefined}
-        data-assistant-citation-environment={props.side === "agent" && props.target ? CITATION_ENVIRONMENT : undefined}
-      >
-        {props.children}
-      </div>
+      {/* An agent message is one wrapper whether or not it has its ref yet: a streamed reply gets its ref when it commits,
+          and wrapping it only then re-created the whole reply in that frame. Your message's parts are the row's own
+          children, as t3code's UserTimelineRow, so each sizes against the row and not against a wrapper sized by them. */}
+      {props.side === "agent" ? (
+        <div data-assistant-citation-source={props.target} data-assistant-citation-thread={props.target ? props.sessionId : undefined} data-assistant-citation-environment={props.target ? CITATION_ENVIRONMENT : undefined}>
+          {props.children}
+        </div>
+      ) : (
+        props.children
+      )}
     </MessageRow>
   )
 }

@@ -14,7 +14,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
  */
 export function MessageRow(props: { side: "me" | "agent"; rail?: JSX.Element; children: JSX.Element; class?: string }) {
   return (
-    <div class={(props.side === "me" ? "group flex min-w-0 flex-col items-end gap-1" : "group/assistant flex min-w-0 flex-col items-stretch") + (props.class ? " " + props.class : "")} data-side={props.side}>
+    <div class={(props.side === "me" ? "group @container flex flex-col items-end gap-1" : "group/assistant flex min-w-0 flex-col items-stretch") + (props.class ? " " + props.class : "")} data-side={props.side}>
       {props.children}
       <Show when={props.rail}>
         <Show
@@ -50,10 +50,10 @@ export function MessageRail(props: { time?: string; datetime?: string; children:
   )
 }
 
-/** Your message: Tock's rose-tinted ground on Capy's bubble metrics (13/20 text, 12 by 8 padding, 12px radius). */
+/** Your message's bubble, t3code's UserTimelineRow bubble: at most 80% of the row, sized to its text, on the message ground. */
 export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
   return (
-    <div {...props} dir="auto" class={"max-w-5/6 min-w-0 rounded-xl bg-message px-3 py-2 text-sm leading-relaxed text-message-foreground break-words" + (props.class ? " " + props.class : "")}>
+    <div {...props} dir="auto" data-user-message-bubble="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground" + (props.class ? " " + props.class : "")}>
       {props.children}
     </div>
   )
