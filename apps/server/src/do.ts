@@ -912,7 +912,11 @@ export class TockDO extends DurableObject<Env> {
         this.warn("session.list", "pi sessions could not be listed", cause);
         return [];
       });
-    for (const session of sessions) this.threads.thread(String(session.id));
+    for (const session of sessions) {
+      const sid = String(session.id);
+      this.threads.thread(sid);
+      if (session.busy) void this.ensureSessionWatch(sid).catch(() => undefined);
+    }
     return new Set(sessions.filter((session) => session.busy).map((session) => String(session.id)));
   }
 
@@ -1957,7 +1961,7 @@ export class TockDO extends DurableObject<Env> {
 
   /** The RPC server for this durable object, built on the first socket and kept for its lifetime. */
   private rpc(): RpcHost {
-    if (this.rpcHost === undefined || this.rpcHost.open() === 0) {
+    if (this.rpcHost === undefined) {
       this.rpcHost = startRpc({
         request: (tag, payload) => this.request(tag, payload),
         chatEvents: (payload) => this.chatEvents(payload),

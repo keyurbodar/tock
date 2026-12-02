@@ -51,6 +51,16 @@ const asError = (cause: unknown): RequestError =>
 /** A transport failure is not a refusal: the caller keeps what it was doing and the next session carries it. */
 const connectionLost = () => new RequestError({ code: "disconnected", message: "Connection lost" })
 
+const isTransportOrInterrupt = (cause: unknown): boolean => {
+  if (Schema.is(RpcClientError.RpcClientError)(cause)) return true
+  if (Cause.isCause(cause) && (Cause.hasInterruptsOnly(cause) || isTransportFailure(cause))) return true
+  if (cause instanceof Error) {
+    if (cause.name === "FiberFailure" && /interrupt|disconnect|closed|socket/i.test(cause.message)) return true
+    if (/all fibers interrupted|fiber interrupted|socket closed|connection lost/i.test(cause.message)) return true
+  }
+  return false
+}
+
 const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.length > 0 && cause.reasons.every((reason) => reason._tag === "Fail" && Schema.is(RpcClientError.RpcClientError)(reason.error))
 
@@ -129,16 +139,42 @@ class Connection {
     return () => this.stateListeners.delete(listener)
   }
 
-  call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
-    // A call made while there is no open socket waits in the caller's queue (the send outbox) instead of failing as if
-    // the server refused it: t3code has no RPC at all until a session is published.
-    const method = this.state === "open" ? this.client?.[tag] : undefined
-    if (method === undefined) return Promise.reject(connectionLost())
-    const effect = method(payload as never) as Effect.Effect<ResponseOf<Tag>, RpcClientError.RpcClientError | RequestError>
-    return Effect.runPromise(effect).catch((cause: unknown) => {
-      if (Schema.is(RpcClientError.RpcClientError)(cause)) throw connectionLost()
-      throw asError(cause)
+  private waitForOpen(timeoutMs = 5000): Promise<boolean> {
+    if (this.state === "open" && this.client) return Promise.resolve(true)
+    if (this.state === "unauthorized") return Promise.resolve(false)
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        off()
+        resolve(this.state === "open" && this.client !== null)
+      }, timeoutMs)
+      const off = this.onState((next) => {
+        if (next === "open" && this.client) {
+          clearTimeout(timer)
+          off()
+          resolve(true)
+        } else if (next === "unauthorized") {
+          clearTimeout(timer)
+          off()
+          resolve(false)
+        }
+      })
     })
+  }
+
+  async call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
+    if (this.state !== "open" || !this.client) {
+      const ready = await this.waitForOpen()
+      if (!ready) throw connectionLost()
+    }
+    const method = this.state === "open" ? this.client?.[tag] : undefined
+    if (method === undefined) throw connectionLost()
+    const effect = method(payload as never) as Effect.Effect<ResponseOf<Tag>, RpcClientError.RpcClientError | RequestError>
+    try {
+      return await Effect.runPromise(effect)
+    } catch (cause: unknown) {
+      if (isTransportOrInterrupt(cause)) throw connectionLost()
+      throw asError(cause)
+    }
   }
 
   /**

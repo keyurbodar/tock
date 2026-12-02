@@ -133,11 +133,6 @@ const guard = (ws: WebSocket): Socket.WebSocketLike => {
   } as Socket.WebSocketLike
 }
 
-/** Runs `task` after the current fiber step, so a runtime is never torn down from inside itself. */
-const queueMicrotaskUnsafe = (task: () => void): void => {
-  Effect.runFork(Effect.yieldNow.pipe(Effect.andThen(Effect.sync(task))))
-}
-
 export interface RpcHost {
   /** Hands an accepted platform websocket to the protocol; its frames are read until the socket closes. */
   readonly attach: (ws: WebSocket) => void
@@ -155,8 +150,6 @@ export const start = (command: TockCommands): RpcHost => {
   const sockets = Effect.runSync(Queue.unbounded<Socket.Socket>())
   const scope = Scope.makeUnsafe()
   let open = 0
-  let stopped = false
-  let scheduled = false
 
   const server = SocketServer.SocketServer.of({
     address: address as never,
@@ -178,7 +171,6 @@ export const start = (command: TockCommands): RpcHost => {
   )
 
   const stop = (): void => {
-    stopped = true
     Effect.runFork(Fiber.interrupt(serving))
     Effect.runSync(Scope.close(scope, Exit.void))
   }
@@ -197,17 +189,7 @@ export const start = (command: TockCommands): RpcHost => {
             } catch {
               // already closed
             }
-            open -= 1
-            // The last socket leaving frees the runtime: a durable object that is done talking holds no fiber. Stopping
-            // from a task of its own runtime would close the scope the current fiber runs in, so it is deferred a tick.
-            if (open === 0 && !stopped && !scheduled) {
-              scheduled = true
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-              queueMicrotaskUnsafe(() => {
-                scheduled = false
-                if (open === 0 && !stopped) stop()
-              })
-            }
+            open = Math.max(0, open - 1)
           }),
       )
       Queue.offerUnsafe(sockets, Effect.runSync(Socket.fromWebSocket(accept, { disableReconnects: true })))

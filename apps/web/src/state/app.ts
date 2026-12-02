@@ -154,6 +154,11 @@ rpc.onState((connection) => {
   })
   // A new socket carries no chat: the subscriptions register again on every connect, each resuming from its cursor.
   if (connection !== "open") return
+  if (listTimer !== undefined) {
+    clearTimeout(listTimer)
+    listTimer = undefined
+  }
+  listFailures = 0
   void refreshSessions()
   if (!app.owner)
     void rpc
