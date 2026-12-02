@@ -897,7 +897,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         />
       )}
     </Show>
-    <ScrollPill ref={(el) => (jump = el)} shown={away()} summary={pillSummary()} onClick={() => follow.scrollToEnd(true)} />
+    {/* t3code hides the pill while find is open (ChatView.tsx:3777: showScrollToBottom && !isThreadFindActive). */}
+    <ScrollPill ref={(el) => (jump = el)} shown={away() && !findActive()} summary={pillSummary()} onClick={() => follow.scrollToEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>
