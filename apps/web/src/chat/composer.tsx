@@ -1,6 +1,6 @@
 import { limits } from "~/lib/limits"
 import { keysFor } from "../shell/hotkeys"
-import { FilePicker, SuggestList, SuggestOption } from "~/components/ui/suggest"
+import { SuggestList, SuggestOption } from "~/components/ui/suggest"
 import { Button, Pressable } from "~/components/ui/button"
 import { Keys } from "~/components/ui/command"
 import { TooltipLabel } from "~/components/ui/tooltip"
@@ -42,7 +42,7 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "../shell/hotkeys"
 import { writeTextToClipboard } from "~/components/ui/copy"
 import { QuotePreview } from "./reply"
-import { ComposerAttachmentFileList, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments } from "~/components/chat/ComposerAttachmentStrip"
+import { ComposerAttachButton, ComposerAttachInput, ComposerAttachmentFileList, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 
 type Kit = typeof import("./editor-kit")
@@ -414,6 +414,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let teardown = () => {}
   const stop = () => props.working && blank()
   const add = (files: Iterable<File>) => attach(props.attachments, files)
+  /** t3code's addComposerAttachments answers whether the draft took anything; a refused file leaves the editor focused. */
+  const addComposerAttachments = (files: File[]) => {
+    const rejected = props.attachments.add(files)
+    refuse(rejected)
+    return Promise.resolve(rejected.length < files.length)
+  }
 
   const save = (forKey: string) => {
     clearTimeout(saveTimer)
@@ -943,8 +949,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Popover>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
-      <form class="group/row relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field'_'plus_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
-        <FilePicker ref={(el) => (picker = el)} multiple onFiles={add} />
+      <form class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
+        <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
+        <span class="mt-2 ml-1 [grid-area:attach]">
+          <ComposerAttachButton onOpenPicker={() => picker.click()} />
+        </span>
         <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => void plus(String(value))}>
           <TooltipLabel
             label="Add"
@@ -996,6 +1005,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             <div ref={(el) => (stripEl = el)} class="flex-none px-3.25 pt-3" data-composer-attachments="">
               <ComposerAttachmentMediaRow
                 images={mediaAttachments(props.attachments.items())}
+                videos={videoAttachments(props.attachments.items())}
+                onRemoveFile={(key) => props.attachments.remove(key)}
                 onExpandImage={(preview, from) =>
                   openLightbox(preview.images.map((image, at) => ({ id: `draft-${at}`, name: image.name, src: image.src ?? undefined })), preview.index, from)
                 }

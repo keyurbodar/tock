@@ -8,6 +8,7 @@ import { Dialog, DialogBareContent } from "~/components/ui/dialog"
 import { render } from "@solidjs/web"
 import { fileUrl, formatSize, isImage } from "./attachments"
 import { FileBody, type View } from "./previews"
+import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { previewDelimiter, previewKind, renderedMode, type PreviewKind, type RenderedMode } from "./preview-kind"
 import { createAck } from "../lib/ack"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/components/ui/copy"
@@ -180,20 +181,32 @@ function Viewer(props: { opening: Opening }) {
       return video
     }
     if (named === "image") {
-      const img = document.createElement("img")
-      img.src = sourceOf(item)
-      img.alt = item.name
-      img.draggable = false
-      img.className = PICTURE
+      // t3code's AttachmentImage: HEIC and TIFF never paint natively, so their load error starts the decode worker.
+      const holder = document.createElement("div")
+      mounted.push(
+        render(
+          () => (
+            <AttachmentImage
+              name={item.name}
+              src={sourceOf(item)}
+              alt={item.name}
+              class={PICTURE}
+              // Whether the file is there decides the message ("unavailable" or "not a valid image"), so ask before saying.
+              onError={() =>
+                void fetch(sourceOf(item), { method: "HEAD" }).then(
+                  (response) => (setFound((all) => ({ ...all, [item.id]: response.ok })), fail(item)),
+                  () => fail(item),
+                )
+              }
+            />
+          ),
+          holder,
+        ),
+      )
+      const img = holder.firstElementChild as HTMLImageElement
       img.dataset.picture = ""
       // Paint it in the frame it is first composited in: the bytes are already in the cache from the card.
       img.decoding = "sync"
-      // Whether the file is there decides the message ("unavailable" or "not a valid image"), so ask before saying.
-      img.onerror = () =>
-        void fetch(sourceOf(item), { method: "HEAD" }).then(
-          (response) => (setFound((all) => ({ ...all, [item.id]: response.ok })), fail(item)),
-          () => fail(item),
-        )
       const known = () => {
         setDims((all) => ({ ...all, [item.id]: img.naturalWidth.toLocaleString() + " × " + img.naturalHeight.toLocaleString() }))
         fitSmall(img)
