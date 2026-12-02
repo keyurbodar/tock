@@ -2,12 +2,14 @@ import type { NoteInput } from "./core/notes.js";
 import type { ChannelConfigPatch } from "./core/threads.js";
 import type { PipelineDraft } from "./core/pipelines.js";
 import type { McpFailureKind } from "./core/mcp.js";
+import type { SendEmailBinding } from "./core/email.js";
 import type { TockDO } from "./do.js";
 import type { OAuthStore } from "./mcp/oauth-store.js";
 
 export interface Env {
   TOCK_DO: DurableObjectNamespace<TockDO>;
   OAUTH_STORE?: DurableObjectNamespace<OAuthStore>;
+  SEND_EMAIL?: SendEmailBinding;
   FILES?: R2Bucket;
   VAULT_MASTER_KEY: string;
   TOCK_ACCESS_KEY?: string;
@@ -281,6 +283,10 @@ export type ClientFrame =
   | { id: string; type: "workspace.read"; path: string }
   | { id: string; type: "workspace.write"; path: string; content: string }
   | { id: string; type: "workspace.delete"; path: string }
+  | { id: string; type: "surface.list"; channelId?: string; status?: "open" | "closed" | "all" }
+  | { id: string; type: "surface.get"; surfaceId: string }
+  | { id: string; type: "surface.close"; surfaceId: string }
+  | { id: string; type: "surface.delete"; surfaceId: string }
   | { id: string; type: "proactive.sync" }
   | { id: string; type: "notifications.list" }
   | { id: string; type: "notifications.flush" }

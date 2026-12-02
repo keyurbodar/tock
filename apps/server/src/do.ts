@@ -35,6 +35,9 @@ import { FileStore } from "./core/files.js";
 import { SkillStore } from "./core/skills.js";
 import { WorkspaceStore } from "./core/workspace.js";
 import { PipelineStore, pipelineStepPrompt, type PipelineRunRecord } from "./core/pipelines.js";
+import { ReportLedger } from "./core/reports.js";
+import { SurfaceStore, type SurfaceRecord } from "./core/surfaces.js";
+import { buildRawMime, EmailStore } from "./core/email.js";
 import { constantTimeEqual } from "./core/auth.js";
 import { parseClientFrame } from "./core/schemas.js";
 import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
@@ -80,6 +83,9 @@ export class TockDO extends DurableObject<Env> {
   private readonly skills: SkillStore;
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
+  private readonly reports: ReportLedger;
+  private readonly surfaces: SurfaceStore;
+  private readonly emails: EmailStore;
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
@@ -145,12 +151,26 @@ export class TockDO extends DurableObject<Env> {
         files: this.files,
         skills: this.skills,
         workspace: this.workspace,
+        reports: this.reports,
+        surfaces: this.surfaces,
         djs: this.djs,
         getLastUserQuery: (convId) => this.lastUserQuery.get(convId) ?? "",
         isBackgroundSession: (convId) => this.backgroundSessions.has(convId),
         getChannelForSession: (convId) => this.threads.channelConfigBySession(convId),
         listChannels: () => this.threads.list(),
         postToChannel: (channelId, text) => this.postToChannel(channelId, text),
+        readChannelHistory: (channelId, limit) => this.readChannelHistory(channelId, limit),
+        searchHistory: (query, channelId, limit) => this.searchHistory(query, channelId, limit),
+        sendEmail: (input) => this.sendOutboundEmail(input),
+        replyEmail: (input) => this.replyOutboundEmail(input),
+        listPipelines: () => this.pipelines.list(),
+        runPipeline: (pipelineId, input) => this.executePipeline(pipelineId, input ?? ""),
+        scheduleEventPoll: async () => {
+          await this.scheduler.set(60, "pollMcpEvents", {});
+        },
+        onSurfaceUpdated: (surface: SurfaceRecord) => {
+          this.broadcast("surface.updated", surface, false);
+        },
         notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
         scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
@@ -185,6 +205,9 @@ export class TockDO extends DurableObject<Env> {
     this.workspace = new WorkspaceStore(ctx.storage.sql);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
+    this.reports = new ReportLedger(ctx.storage.sql);
+    this.surfaces = new SurfaceStore(ctx.storage.sql);
+    this.emails = new EmailStore(ctx.storage.sql);
     this.notes = new NoteStore(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.vault, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY,
@@ -736,6 +759,17 @@ export class TockDO extends DurableObject<Env> {
         return this.workspace.write(frame.path, frame.content);
       case "workspace.delete":
         return { deleted: this.workspace.delete(frame.path) };
+      case "surface.list":
+        return { surfaces: this.surfaces.list({ channelId: frame.channelId, status: frame.status }) };
+      case "surface.get":
+        return { surface: this.surfaces.get(frame.surfaceId) ?? null };
+      case "surface.close": {
+        const closed = this.surfaces.close(frame.surfaceId);
+        if (closed) this.broadcast("surface.updated", closed, false);
+        return { surface: closed };
+      }
+      case "surface.delete":
+        return { deleted: this.surfaces.delete(frame.surfaceId) };
       case "proactive.sync":
         return await this.syncProactiveRoutines();
       case "notifications.list":
@@ -1233,20 +1267,145 @@ export class TockDO extends DurableObject<Env> {
     to: string,
     subject: string,
     body: string,
-  ): Promise<{ accepted: boolean; channelId?: string }> {
+    messageId?: string | null,
+  ): Promise<{ accepted: boolean; channelId?: string; emailId: string }> {
     await this.lifecycle.start();
     const localPart = to.split("@")[0]?.trim().toLowerCase() ?? "";
     const routed = localPart ? this.threads.findByEmailAlias(localPart) : undefined;
     const targetSession = routed?.session ?? ROOT_SESSION;
+    const recorded = this.emails.recordInbound({
+      channelId: routed?.threadId ?? null,
+      messageId: messageId ?? null,
+      fromAddr: from,
+      toAddr: to,
+      subject,
+    });
     this.backgroundSessions.add(targetSession);
-    const text = `[inbound-email]\nFrom: ${from}\nTo: ${to}\nSubject: ${subject}\n\n${body.slice(0, 8000)}`;
+    const text = `[inbound-email:${recorded.id}]\nFrom: ${from}\nTo: ${to}\nSubject: ${subject}\n\n${body.slice(0, 8000)}`;
     this.lastUserQuery.set(targetSession, `${subject} ${body.slice(0, 200)}`);
     await this.syncSessionModel(targetSession);
     await this.harness.submit(text, {
       session: targetSession,
-      entry: { kind: "tock.email", data: { from, to, subject, ...(routed ? { channelId: routed.threadId } : {}) } },
+      entry: { kind: "tock.email", data: { emailId: recorded.id, from, to, subject, ...(routed ? { channelId: routed.threadId } : {}) } },
     });
-    return { accepted: true, ...(routed ? { channelId: routed.threadId } : {}) };
+    return { accepted: true, emailId: recorded.id, ...(routed ? { channelId: routed.threadId } : {}) };
+  }
+
+  private async readChannelHistory(channelId: string, limit = 15) {
+    const session = channelId ? this.threads.session(channelId) : ROOT_SESSION;
+    if (!session) return [];
+    const entries = await this.harness.messages({ session });
+    const out: Array<{ channelId: string; role: string; text: string; timestamp?: number }> = [];
+    for (const entry of entries) {
+      const rec = entry as unknown as {
+        role?: string;
+        content?: unknown;
+        timestamp?: number;
+        data?: { role?: string; content?: unknown; timestamp?: number };
+      };
+      const role = rec.role ?? rec.data?.role;
+      const content = rec.content ?? rec.data?.content;
+      if (role !== "user" && role !== "assistant") continue;
+      const text = inputText(content).trim();
+      if (!text) continue;
+      out.push({
+        channelId: channelId || ROOT_SESSION,
+        role,
+        text: text.slice(0, 1200),
+        timestamp: rec.timestamp ?? rec.data?.timestamp,
+      });
+    }
+    return out.slice(-Math.max(1, Math.min(50, limit)));
+  }
+
+  private async searchHistory(query: string, channelId?: string, limit = 10) {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const targets = channelId
+      ? [channelId]
+      : [ROOT_SESSION, ...this.threads.list().map((t) => t.id)];
+    const hits: Array<{ channelId: string; role: string; text: string; timestamp?: number }> = [];
+    for (const ch of targets) {
+      const msgs = await this.readChannelHistory(ch, 50);
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const m = msgs[i]!;
+        if (m.text.toLowerCase().includes(needle)) {
+          hits.push(m);
+          if (hits.length >= limit) return hits;
+        }
+      }
+    }
+    return hits;
+  }
+
+  private resolveFromAddress(channelId?: string | null): string {
+    const domain = this.env.EMAIL_DOMAIN?.trim().toLowerCase();
+    if (channelId && domain) {
+      const alias = this.threads.channelConfig(channelId)?.emailAlias;
+      if (alias) return `${alias}@${domain}`;
+    }
+    if (this.env.EMAIL_OWNER?.trim()) return this.env.EMAIL_OWNER.trim();
+    if (domain) return `tock@${domain}`;
+    throw new Error("email_from_not_configured");
+  }
+
+  private async sendOutboundEmail(input: {
+    channelId?: string | null;
+    to: string;
+    subject: string;
+    body: string;
+    inReplyTo?: string | null;
+    references?: string | null;
+  }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+    if (!this.env.SEND_EMAIL) {
+      return { ok: false, error: "email_sending_not_configured" };
+    }
+    try {
+      const from = this.resolveFromAddress(input.channelId);
+      const { messageId, raw } = buildRawMime({
+        from,
+        to: input.to,
+        subject: input.subject,
+        body: input.body,
+        inReplyTo: input.inReplyTo,
+        references: input.references,
+      });
+      let msg: unknown;
+      try {
+        const mod = (await import("cloudflare:email")) as {
+          EmailMessage?: new (from: string, to: string, raw: string) => unknown;
+        };
+        msg = mod.EmailMessage ? new mod.EmailMessage(from, input.to, raw) : { from, to: input.to, raw };
+      } catch {
+        msg = { from, to: input.to, raw };
+      }
+      await this.env.SEND_EMAIL.send(msg);
+      return { ok: true, messageId };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private async replyOutboundEmail(input: {
+    channelId?: string | null;
+    emailId?: string;
+    body: string;
+  }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+    const target = input.emailId
+      ? this.emails.get(input.emailId)
+      : this.emails.latestForChannel(input.channelId);
+    if (!target) {
+      return { ok: false, error: "no_inbound_email_to_reply" };
+    }
+    const subject = /^re:/i.test(target.subject) ? target.subject : `Re: ${target.subject}`;
+    return this.sendOutboundEmail({
+      channelId: input.channelId ?? target.channelId,
+      to: target.fromAddr,
+      subject,
+      body: input.body,
+      inReplyTo: target.messageId,
+      references: target.messageId,
+    });
   }
 
   private async postToChannel(channelId: string, text: string): Promise<{ ok: boolean; channelId: string }> {

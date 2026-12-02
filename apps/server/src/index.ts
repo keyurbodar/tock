@@ -341,8 +341,9 @@ export default {
     }
     const owner = env.EMAIL_OWNER?.trim() || to || "owner@local";
     const subject = message.headers.get("subject") ?? "(no subject)";
+    const messageId = message.headers.get("message-id");
     const raw = await new Response(message.raw).text();
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
-    await stub.handleEmail(message.from, to, subject, raw);
+    await stub.handleEmail(message.from, to, subject, raw, messageId);
   },
 };

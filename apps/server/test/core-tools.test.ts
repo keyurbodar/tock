@@ -1,0 +1,99 @@
+import { env, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { buildRawMime } from "../src/core/email.js";
+import type { EmailStore } from "../src/core/email.js";
+import type { ReportLedger } from "../src/core/reports.js";
+import type { SurfaceStore } from "../src/core/surfaces.js";
+import type { SkillStore } from "../src/core/skills.js";
+import type { ThreadIds } from "../src/core/threads.js";
+import type { Env } from "../src/types.js";
+
+const testEnv = env as unknown as Env;
+
+describe("Core tools: reports, surfaces, email, learned skills, history", () => {
+  it("builds valid RFC 5322 MIME with threading headers and rejects bad addresses", () => {
+    const built = buildRawMime({
+      from: "finance@tock.example",
+      to: "vendor@acme.example",
+      subject: "Re: Invoice #42",
+      body: "Paid today.\nThanks!",
+      inReplyTo: "<msg-42@acme.example>",
+      references: "<msg-42@acme.example>",
+    });
+    expect(built.messageId).toMatch(/^<.+@tock\.example>$/);
+    expect(built.raw).toContain("From: finance@tock.example\r\n");
+    expect(built.raw).toContain("In-Reply-To: <msg-42@acme.example>\r\n");
+    expect(built.raw).toContain("References: <msg-42@acme.example>\r\n");
+    expect(built.raw).toContain("\r\n\r\nPaid today.\r\nThanks!");
+
+    expect(() =>
+      buildRawMime({ from: "not-an-email", to: "a@b.com", subject: "x", body: "y" }),
+    ).toThrow("invalid_from_address");
+  });
+
+  it("tracks reported items with TTL, live surfaces with versioning, inbound emails, and learned skills", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("core-tools@test"));
+    await runInDurableObject(stub, async (instance) => {
+      const { reports, surfaces, emails, skills, threads } = instance as unknown as {
+        reports: ReportLedger;
+        surfaces: SurfaceStore;
+        emails: EmailStore;
+        skills: SkillStore;
+        threads: ThreadIds;
+      };
+
+      const chId = crypto.randomUUID();
+      threads.bind(chId, "sess-core");
+
+      expect(reports.wasReported("alert:btc-100k")).toBeNull();
+      const marked = reports.markReported({
+        key: "alert:btc-100k",
+        summary: "BTC crossed 100k",
+        channelId: chId,
+        ttlSeconds: 3600,
+      });
+      expect(marked.key).toBe("alert:btc-100k");
+      expect(reports.wasReported("alert:btc-100k")?.summary).toBe("BTC crossed 100k");
+      expect(reports.wasReported("alert:btc-100k", Date.now() + 7200_000)).toBeNull();
+
+      const htmlV1 = `<svg viewBox="0 0 200 100"><rect x="10" y="10" width="80" height="40" fill="var(--accent)" /></svg>`;
+      const s1 = surfaces.upsert({ id: "portfolio-board", channelId: chId, title: "Portfolio", html: htmlV1 });
+      expect(s1.version).toBe(1);
+      expect(s1.status).toBe("open");
+
+      const s2 = surfaces.upsert({
+        id: "portfolio-board",
+        channelId: chId,
+        title: "Portfolio",
+        html: `<svg viewBox="0 0 200 100"><rect x="10" y="10" width="120" height="40" fill="var(--accent)" /></svg>`,
+      });
+      expect(s2.version).toBe(2);
+      expect(surfaces.list({ channelId: chId })).toHaveLength(1);
+      expect(surfaces.close("portfolio-board")?.status).toBe("closed");
+      expect(surfaces.list({ channelId: chId, status: "open" })).toHaveLength(0);
+
+      const rec = emails.recordInbound({
+        channelId: chId,
+        messageId: "<abc@sender.example>",
+        fromAddr: "sender@sender.example",
+        toAddr: "finance@tock.example",
+        subject: "Invoice Q4",
+      });
+      expect(emails.latestForChannel(chId)?.id).toBe(rec.id);
+      expect(emails.get(rec.id)?.messageId).toBe("<abc@sender.example>");
+
+      const learned = skills.upsert({
+        name: "reconcile-invoices",
+        description: "Match Stripe receipts against bank statements",
+        source: "learned",
+        bodyMd: "# Reconcile\n1. Pull Stripe payouts.",
+        channels: [chId],
+      });
+      expect(learned.source).toBe("learned");
+      expect(skills.listForChannel(chId).map((s) => s.name)).toContain("reconcile-invoices");
+      expect(skills.listForChannel("other-channel").map((s) => s.name)).not.toContain(
+        "reconcile-invoices",
+      );
+    });
+  });
+});

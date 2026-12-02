@@ -25,10 +25,21 @@ import type { RoutineStore } from "./routines.js";
 import type { FileStore } from "./files.js";
 import type { SkillStore } from "./skills.js";
 import type { WorkspaceStore } from "./workspace.js";
+import type { ReportLedger } from "./reports.js";
+import type { SurfaceRecord, SurfaceStore } from "./surfaces.js";
+import type { PipelineRecord, PipelineRunRecord } from "./pipelines.js";
 import type { ChannelConfig, ThreadRow } from "./threads.js";
+import { INTEGRATIONS, searchMcpRegistry } from "./mcp-catalog.js";
 import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
 import { TOCK_CODEMODE_DTS, type DjsRuntime } from "../dev/djs.js";
+
+export interface HistoryExcerpt {
+  readonly channelId: string;
+  readonly role: string;
+  readonly text: string;
+  readonly timestamp?: number;
+}
 
 export interface TockToolsDeps {
   memory: UnifiedMemory;
@@ -41,12 +52,22 @@ export interface TockToolsDeps {
   files: FileStore;
   skills: SkillStore;
   workspace: WorkspaceStore;
+  reports: ReportLedger;
+  surfaces: SurfaceStore;
   djs: DjsRuntime;
   getLastUserQuery: (conversationId: string) => string;
   isBackgroundSession: (conversationId: string) => boolean;
   getChannelForSession: (conversationId: string) => { threadId: string; config: ChannelConfig } | undefined;
   listChannels: () => ThreadRow[];
   postToChannel: (channelId: string, text: string) => Promise<{ ok: boolean; channelId: string }>;
+  readChannelHistory: (channelId: string, limit?: number) => Promise<HistoryExcerpt[]>;
+  searchHistory: (query: string, channelId?: string, limit?: number) => Promise<HistoryExcerpt[]>;
+  sendEmail: (input: { channelId?: string | null; to: string; subject: string; body: string }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
+  replyEmail: (input: { channelId?: string | null; emailId?: string; body: string }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
+  listPipelines: () => PipelineRecord[];
+  runPipeline: (pipelineId: string, input?: string) => Promise<PipelineRunRecord>;
+  scheduleEventPoll: () => Promise<void>;
+  onSurfaceUpdated: (surface: SurfaceRecord) => void;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
@@ -656,6 +677,271 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
+  const channelReadTool = defineTool({
+    name: "channel_read",
+    description: "Read recent messages from another channel by its id.",
+    parameters: obj({
+      channelId: str({ minLength: 1 }),
+      limit: opt(num({ minimum: 1, maximum: 50 })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      const messages = await deps.readChannelHistory(args.channelId, args.limit ?? 15);
+      return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ channelId: args.channelId, messages })) }] };
+    },
+  });
+
+  const searchHistoryTool = defineTool({
+    name: "search_history",
+    description: "Search older messages across all channels (or one channel) by keyword.",
+    parameters: obj({
+      query: str({ minLength: 1 }),
+      channelId: opt(str({ minLength: 1 })),
+      limit: opt(num({ minimum: 1, maximum: 30 })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      const hits = await deps.searchHistory(args.query, args.channelId, args.limit ?? 10);
+      return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ query: args.query, hits })) }] };
+    },
+  });
+
+  const readHistoryTool = defineTool({
+    name: "read_history",
+    description: "Read recent messages from the current channel or a specified channel.",
+    parameters: obj({
+      channelId: opt(str({ minLength: 1 })),
+      limit: opt(num({ minimum: 1, maximum: 50 })),
+    }),
+    replay: "safe",
+    async execute(args, api) {
+      const ch = args.channelId ?? deps.getChannelForSession(String(api.conversationId))?.threadId ?? "";
+      const messages = await deps.readChannelHistory(ch, args.limit ?? 20);
+      return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ channelId: ch, messages })) }] };
+    },
+  });
+
+  const wasReportedTool = defineTool({
+    name: "was_reported",
+    description: "Check whether an alert, event, or item key was already reported to the owner.",
+    parameters: obj({ key: str({ minLength: 1 }) }),
+    replay: "safe",
+    async execute(args) {
+      const existing = deps.reports.wasReported(args.key);
+      return {
+        output: [{ type: "text", text: JSON.stringify({ reported: Boolean(existing), item: existing }) }],
+      };
+    },
+  });
+
+  const markReportedTool = defineTool({
+    name: "mark_reported",
+    description: "Record that an alert or item key has been reported so routines and heartbeats do not repeat it.",
+    parameters: obj({
+      key: str({ minLength: 1 }),
+      summary: opt(str()),
+      ttlSeconds: opt(num({ minimum: 60 })),
+    }),
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const item = deps.reports.markReported({
+        key: args.key,
+        summary: args.summary,
+        channelId,
+        ttlSeconds: args.ttlSeconds,
+      });
+      return { output: [{ type: "text", text: JSON.stringify(item) }] };
+    },
+  });
+
+  const saveSkillTool = defineTool({
+    name: "save_skill",
+    description: "Save or refine a reusable learned skill from a completed workflow.",
+    parameters: obj({
+      name: str({ minLength: 1 }),
+      description: str({ minLength: 1 }),
+      bodyMd: str({ minLength: 1 }),
+      channels: opt(arr(str({ minLength: 1 }))),
+    }),
+    async execute(args) {
+      const saved = deps.skills.upsert({
+        name: args.name,
+        description: args.description,
+        source: "learned",
+        bodyMd: args.bodyMd,
+        channels: args.channels ?? null,
+      });
+      return {
+        output: [{ type: "text", text: JSON.stringify({ saved: true, name: saved.name, channels: saved.channels }) }],
+      };
+    },
+  });
+
+  const surfaceUpsertTool = defineTool({
+    name: "surface_upsert",
+    description: "Create or update a persistent live visual surface in place by id using the visual HTML contract (validated like show_visual).",
+    parameters: obj({
+      id: opt(str({ minLength: 1 })),
+      title: str({ minLength: 1 }),
+      html: str({ minLength: 1 }),
+    }),
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const surface = deps.surfaces.upsert({
+        id: args.id,
+        channelId,
+        title: args.title,
+        html: args.html,
+      });
+      deps.onSurfaceUpdated(surface);
+      return {
+        output: [
+          {
+            type: "text",
+            text: JSON.stringify({ id: surface.id, title: surface.title, version: surface.version, status: surface.status }),
+          },
+        ],
+      };
+    },
+  });
+
+  const surfaceListTool = defineTool({
+    name: "surface_list",
+    description: "List active persistent live surfaces.",
+    parameters: obj({ status: opt(union([lit("open"), lit("closed"), lit("all")])) }),
+    replay: "safe",
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const items = deps.surfaces.list({ channelId, status: args.status ?? "open" }).map((s) => ({
+        id: s.id,
+        title: s.title,
+        channelId: s.channelId,
+        status: s.status,
+        version: s.version,
+        updatedAt: s.updatedAt,
+      }));
+      return { output: [{ type: "text", text: JSON.stringify({ surfaces: items }) }] };
+    },
+  });
+
+  const sendEmailTool = defineTool({
+    name: "send_email",
+    description: "Send an outbound plain-text email via Cloudflare Email Sending from this channel's configured address.",
+    parameters: obj({
+      to: str({ minLength: 3 }),
+      subject: str({ minLength: 1 }),
+      body: str({ minLength: 1 }),
+    }),
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const res = await deps.sendEmail({ channelId, to: args.to, subject: args.subject, body: args.body });
+      return { output: [{ type: "text", text: JSON.stringify(res) }], isError: !res.ok };
+    },
+  });
+
+  const replyEmailTool = defineTool({
+    name: "reply_email",
+    description: "Reply to the latest inbound email in this channel (or a specific emailId) with proper threading headers.",
+    parameters: obj({
+      body: str({ minLength: 1 }),
+      emailId: opt(str({ minLength: 1 })),
+    }),
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const res = await deps.replyEmail({ channelId, emailId: args.emailId, body: args.body });
+      return { output: [{ type: "text", text: JSON.stringify(res) }], isError: !res.ok };
+    },
+  });
+
+  const mcpFindAppTool = defineTool({
+    name: "mcp_find_app",
+    description: "Search curated MCP integrations and the Open MCP Registry for a service's remote MCP server.",
+    parameters: obj({
+      query: str({ minLength: 1 }),
+      includeRegistry: opt(bool()),
+    }),
+    replay: "safe",
+    async execute(args) {
+      const q = args.query.trim().toLowerCase();
+      const curated = INTEGRATIONS.filter(
+        (i) =>
+          i.name.toLowerCase().includes(q) ||
+          i.description.toLowerCase().includes(q) ||
+          i.site.toLowerCase().includes(q),
+      );
+      let registry: typeof INTEGRATIONS = [];
+      if (args.includeRegistry !== false) {
+        try {
+          registry = (await searchMcpRegistry(args.query)).results.slice(0, 10);
+        } catch {
+          registry = [];
+        }
+      }
+      return {
+        output: [{ type: "text", text: clipToolResult(JSON.stringify({ curated, registry })) }],
+      };
+    },
+  });
+
+  const mcpWatchEventTool = defineTool({
+    name: "mcp_watch_event",
+    description: "Subscribe this channel to an MCP server's SEP-3415 event stream.",
+    parameters: obj({
+      server: str({ minLength: 1 }),
+      event: str({ minLength: 1 }),
+      note: str({ minLength: 1 }),
+      args: opt(map(unknown())),
+      ttlMs: opt(num({ minimum: 60_000 })),
+    }),
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? "";
+      const watch = deps.mcp.watchEvent({
+        serverName: args.server,
+        channelId,
+        eventName: args.event,
+        args: args.args,
+        note: args.note,
+        ttlMs: args.ttlMs,
+      });
+      await deps.scheduleEventPoll();
+      return { output: [{ type: "text", text: JSON.stringify(watch) }] };
+    },
+  });
+
+  const mcpUnwatchEventTool = defineTool({
+    name: "mcp_unwatch_event",
+    description: "Stop an active MCP event watch by its watch id.",
+    parameters: obj({ watchId: str({ minLength: 1 }) }),
+    async execute(args) {
+      return {
+        output: [{ type: "text", text: JSON.stringify({ removed: deps.mcp.unwatchEvent(args.watchId) }) }],
+      };
+    },
+  });
+
+  const pipelineListTool = defineTool({
+    name: "pipeline_list",
+    description: "List configured multi-step channel pipelines.",
+    parameters: obj({}),
+    replay: "safe",
+    async execute() {
+      return { output: [{ type: "text", text: JSON.stringify({ pipelines: deps.listPipelines() }) }] };
+    },
+  });
+
+  const pipelineRunTool = defineTool({
+    name: "pipeline_run",
+    description: "Run a configured multi-step channel pipeline with optional input text.",
+    parameters: obj({
+      pipelineId: str({ minLength: 1 }),
+      input: opt(str()),
+    }),
+    async execute(args) {
+      const run = await deps.runPipeline(args.pipelineId, args.input ?? "");
+      return { output: [{ type: "text", text: clipToolResult(JSON.stringify(run)) }] };
+    },
+  });
+
   const tools: ToolRegistration[] = [
     memorySearchTool,
     memorySaveTool,
@@ -687,6 +973,21 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     fsListTool,
     channelListTool,
     channelPostTool,
+    channelReadTool,
+    searchHistoryTool,
+    readHistoryTool,
+    wasReportedTool,
+    markReportedTool,
+    saveSkillTool,
+    surfaceUpsertTool,
+    surfaceListTool,
+    sendEmailTool,
+    replyEmailTool,
+    mcpFindAppTool,
+    mcpWatchEventTool,
+    mcpUnwatchEventTool,
+    pipelineListTool,
+    pipelineRunTool,
   ];
 
   const stableContextSection = section("tock_context", (api) => {

@@ -349,6 +349,36 @@ const MIGRATIONS: readonly Migration[] = [
     )`);
     addColumnIfMissing(sql, "tock_skills", "channels_json", "TEXT");
   },
+  (sql) => {
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_reported_items (
+      key TEXT PRIMARY KEY,
+      channel_id TEXT,
+      summary TEXT NOT NULL DEFAULT '',
+      reported_at INTEGER NOT NULL,
+      expires_at INTEGER
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_reported_at ON tock_reported_items(reported_at DESC)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_surfaces (
+      id TEXT PRIMARY KEY,
+      channel_id TEXT,
+      title TEXT NOT NULL,
+      spec_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_surfaces_updated ON tock_surfaces(status, updated_at DESC)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_email_threads (
+      id TEXT PRIMARY KEY,
+      channel_id TEXT,
+      message_id TEXT,
+      from_addr TEXT NOT NULL,
+      to_addr TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      received_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_email_threads_received ON tock_email_threads(received_at DESC)`);
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
