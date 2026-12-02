@@ -9,6 +9,7 @@ import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
 import { dropPlaced, settleQueue, type Pending } from "@tock/client/tock/pending"
+import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
 import { mergeSessions, olderLoaded } from "./sessions"
 import { observeThread, observeThreads, threadRunEnded } from "../shell/thread-notifications"
 import { announce } from "../shell/announce"
@@ -79,7 +80,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * the thread's own atom, never a list-level scan).
  */
 const statusNow = (session: Session, state: ThreadState | undefined): ChatStatus =>
-  session.needs || (state?.fresh === true && hasPendingAsk(state.entries)) ? "needs" : isWorking(state) ? "working" : state?.error ? "failed" : "idle"
+  chatStatus({ needs: session.needs, asks: state?.fresh === true && hasPendingAsk(state.entries), working: isWorking(state), error: state?.error })
 
 /** The status and the busy flag a chat's row reads: written in the same store write as the thread change that caused it. */
 function markSession(s: AppState, sessionId: string) {
@@ -381,7 +382,17 @@ socket.onEvent(({ event, payload }) => {
     // The run's flag rides the chat's own write: the frame after this event carries the new pi.live and one write
     // settles busy, status and the transcript together.
     scheduleFlush()
-    if (payload.busy) observeThread(sessionId)
+    const busy = payload.busy
+    // The run's end is the event that answers the row, so the row is written here: a chat that is not open has no frame
+    // coming, and a failing session.list used to leave its "Working" flag up until the next successful refresh.
+    setApp((s) => {
+      const known = s.sessions.find((session) => session.id === sessionId)
+      if (!known) return
+      if (known.busy !== busy) known.busy = busy
+      const status = statusNow(known, s.threads[sessionId])
+      if (known.status !== status) known.status = status
+    })
+    if (busy) observeThread(sessionId)
     if (!payload.busy) {
       const failure = isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined
       markRead(sessionId)
@@ -408,9 +419,24 @@ export async function boot() {
     setApp((s) => {
       s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
       for (const session of s.sessions) markSession(s, session.id)
+      // A cached list is a list: the shell opens on it while the server's copy is on its way.
+      s.sessionsLoaded = true
     })
   await flushOutbox()
   socket.start()
+}
+
+let listTimer: ReturnType<typeof setTimeout> | undefined
+let listFailures = 0
+
+/** One retry at a time, backing off to half a minute: a server that is down does not get a request per frame. */
+function retryList() {
+  if (listTimer !== undefined) return
+  listFailures += 1
+  listTimer = setTimeout(() => {
+    listTimer = undefined
+    void refreshSessions()
+  }, Math.min(30_000, 1_000 * 2 ** Math.min(listFailures - 1, 5)))
 }
 
 export async function refreshSessions() {
@@ -430,10 +456,19 @@ export async function refreshSessions() {
     for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
     observeThreads()
     void idb.put("sessions", "list", sessions)
+    listFailures = 0
+    if (listTimer !== undefined) {
+      clearTimeout(listTimer)
+      listTimer = undefined
+    }
   } catch {
-    return
+    // t3code's shell cache: the chats already in hand are the truth we have, so the app paints them and asks again with
+    // backoff instead of sitting on "Warming up…" until a reload.
+    if (app.sessions.length > 0 || listFailures > 0) setApp((s) => void (s.sessionsLoaded = true))
+    retryList()
   }
 }
+
 
 /** A run that ends while you look elsewhere leaves a note in the centre, as TDS px2 Centre. */
 function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
@@ -837,7 +872,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TOCK_SEED)
 
 /** A run is live, or a send is on its way. A send held while offline isn't work yet: the chat stays idle until the server takes it. */
 export const isWorking = (state: ThreadState | undefined) =>
-  state !== undefined && (state.live?.run !== undefined || state.pending.some((item) => item.status !== "sending" || app.connection === "open"))
+  workingNow(state && { run: state.live?.run, pending: state.pending }, app.connection === "open")
 
 /** A file the owner has, as the server lists it (file.list). */
 export interface FileRow { readonly id: string; readonly name: string; readonly sessionId: string | null; readonly createdAt: number }
