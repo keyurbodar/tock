@@ -33,6 +33,9 @@ import { setShortcutsOpen } from "../shell/shortcuts"
 import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
 import type { MentionAttrs } from "./editor-kit"
 import { extension, formatSize, readingLabel, withFiles, type Attachment, type createAttachments, type Rejection } from "./attachments"
+import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
+import { resolveComposerMenuActiveItemId } from "@tock/client/chat/composerMenuHighlight"
+import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type ComposerPromptHistoryEntry, type ComposerPromptHistoryMessage, type ComposerPromptHistoryPosition } from "@tock/client/chat/composerPromptHistory"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { openLightbox } from "./lightbox-state"
 import { MediaBroken } from "./files"
@@ -71,23 +74,20 @@ export function refuse(rejected: readonly Rejection[]) {
 
 export const attach = (attachments: Attachments, files: Iterable<File>, from?: DOMRect) => refuse(attachments.add(files, from))
 
-/** Puts text in the composer, replacing the draft, focused with the caret at the end (a picked follow-up). */
-/** What you sent in a chat, newest first, without repeats (quoted replies keep only your words). */
-const sentPrompts = (sessionId: string): string[] => {
-  const seen = new Set<string>()
-  const out: string[] = []
-  const entries = app.threads[sessionId]?.entries ?? []
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const model = entries[i]!.model ?? []
-    for (let j = model.length - 1; j >= 0; j--) {
-      const message = model[j]!
+/** What you sent in a chat, oldest first, as t3code's composerPromptHistory builds it (automations skipped, quotes and
+ * legacy context stripped, a run of the same prompt collapsed onto its newest message). */
+const sentPrompts = (sessionId: string): ComposerPromptHistoryEntry[] => {
+  const messages: ComposerPromptHistoryMessage[] = []
+  for (const entry of app.threads[sessionId]?.entries ?? [])
+    for (const [index, message] of (entry.model ?? []).entries()) {
       if (message.role !== "user") continue
-      const raw = typeof message.content === "string" ? message.content : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
-      const text = raw.replace(/^> \[[^\n]*\]\(tock-quote:[^)]*\)\s*/, "").trim()
-      if (text && !seen.has(text)) (seen.add(text), out.push(text))
+      messages.push({
+        id: `${entry.id}:${index}`,
+        role: message.role,
+        text: typeof message.content === "string" ? message.content : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n"),
+      })
     }
-  }
-  return out
+  return buildComposerPromptHistoryEntries(messages)
 }
 
 export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("tock:composer-fill", { detail: text }))
@@ -351,19 +351,31 @@ async function screenshot(): Promise<File | null> {
 export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void; onStop: () => void }) {
   const navigate = useNavigate()
   const [empty, setEmpty] = createSignal(true)
-  const [length, setLength] = createSignal(0)
   const [plusOpen, setPlusOpen] = createSignal(false)
   const [held, setHeld] = createSignal(false)
   const [trigger, setTrigger] = createSignal<Trigger | null>(null)
-  const [active, setActive] = createSignal(0)
+  /** t3code's composerMenuHighlight: which row the arrow keys are on, by id, so a list that re-filters keeps it. */
+  const [highlighted, setHighlighted] = createSignal<{ id: string; searchKey: string } | null>(null)
+  const activeId = () =>
+    resolveComposerMenuActiveItemId({
+      items: suggestions().map((item) => ({ id: item.key })),
+      highlightedItemId: highlighted()?.id ?? null,
+      currentSearchKey: trigger()?.query ?? null,
+      highlightedSearchKey: highlighted()?.searchKey ?? null,
+    })
+  const active = () => {
+    const at = suggestions().findIndex((item) => item.key === activeId())
+    return at < 0 ? 0 : at
+  }
+  const highlight = (id: string) => setHighlighted({ id, searchKey: trigger()?.query ?? "" })
   const [caret, setCaret] = createSignal({ left: 0, bottom: 0 })
   const [preview, setPreview] = createSignal<{ key: string; left: number; bottom: number } | null>(null)
   const [glide, setGlide] = createSignal({ top: 0, height: 0 })
   let picker!: HTMLInputElement
   createHotkey(appHotkeys["composer.attach"], () => picker.click())
   let wrap!: HTMLDivElement
-  /** Prompt history (t3code): -1 is the draft; 0 the newest message you sent here. */
-  let recall = -1
+  /** Prompt history (t3code's composerPromptHistory): null while you are on your own draft. */
+  let history: ComposerPromptHistoryPosition | null = null
   let stash = ""
   let recalled = ""
   let recalling = false
@@ -441,7 +453,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const blank = () => empty() && props.attachments.items().length === 0
   const pending = () => props.attachments.items().filter((item) => item.status === "converting" || item.status === "uploading" || item.status === "reading")
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
-  const tooLong = () => length() > limits["prompt-chars"]
+  /** t3code's composerSubmission: the prompt and everything citations expand to, against the server's limit. */
+  const [tooLong, setTooLong] = createSignal<string | null>(null)
   const [height, setHeight] = createSignal<number>(C.height)
   let editor: Editor | undefined
   let kit: Kit | undefined
@@ -489,7 +502,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const sync = () => {
     if (!editor) return
     setEmpty(editor.isEmpty)
-    setLength(editor.getText().length)
+    setTooLong(getComposerPromptLengthValidationMessage(editor.getText(), limits["prompt-chars"]))
   }
 
   const load = (content: JSONContent | undefined) => {
@@ -616,8 +629,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const watchTrigger = () => {
     if (!editor) return
     const next = triggerAt(editor.view)
-    const before = untrack(trigger)
-    if (!next || before?.from !== next.from || before.query !== next.query) setActive(0)
+    if (!next) setHighlighted(null)
     setTrigger(next)
     if (!next) return
     const at = editor.view.coordsAtPos(next.from)
@@ -798,22 +810,32 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           // t3code's prompt history: Up in an empty composer (or while stepping through history) brings back what you
           // sent in this chat, newest first; Down steps forward and past the newest back to the draft you had.
           if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !untrack(trigger)) {
-            const sent = untrack(() => sentPrompts(props.draftKey))
-            const browsing = recall >= 0
-            const atEdge = event.key === "ArrowUp" ? view.state.selection.from <= 1 : view.state.selection.to >= view.state.doc.content.size - 1
-            // While stepping through history nothing has been typed (typing leaves it), so Up and Down keep stepping.
-            if (sent.length && (browsing || (atEdge && event.key === "ArrowUp" && editor?.isEmpty))) {
-              const next = event.key === "ArrowUp" ? Math.min(recall + 1, sent.length - 1) : recall - 1
-              if (next === recall) return false
+            const current = editor?.getMarkdown() ?? ""
+            // t3code's stepComposerPromptHistory: backward from an empty composer takes the newest entry you sent here;
+            // forward past the newest empties the composer; an edited recall is a fresh draft, so it steps nowhere.
+            const step = stepComposerPromptHistory({ direction: event.key === "ArrowUp" ? "backward" : "forward", entries: untrack(() => sentPrompts(props.draftKey)), position: history, currentPrompt: current })
+            if (step) {
               event.preventDefault()
-              if (recall < 0) stash = editor?.getMarkdown() ?? ""
-              recall = next
-              const text = next < 0 ? stash : sent[next]!
+              if (!history) stash = current
+              history = step.position
+              const text = step.prompt
               // The update this fires runs inside run(), so the text it should recognise is set first.
               recalling = true
               editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run()
               recalling = false
-              recalled = editor?.getMarkdown() ?? text
+              recalled = text
+              return true
+            }
+            // Back past the draft you had starts over with it, as t3code's forward step does at the top.
+            if (step === null && history && event.key === "ArrowDown" && current === "") {
+              event.preventDefault()
+              const text = stash
+              history = null
+              stash = ""
+              recalling = true
+              editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run()
+              recalling = false
+              recalled = text
               return true
             }
           }
@@ -821,7 +843,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           if (untrack(trigger) && list.length > 0) {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault()
-              setActive((index) => (index + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length)
+              highlight(list[(active() + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]!.key)
               return true
             }
             if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
@@ -856,7 +878,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       onSelectionUpdate: watchTrigger,
       onUpdate: ({ editor: next, transaction }) => {
         // Typing leaves history; the update our own recall made (it can land a tick later) does not.
-        if (recall >= 0 && !recalling && next.getMarkdown() !== recalled) recall = -1
+        if (history && !recalling && next.getMarkdown() !== recalled) history = null
         if (transaction.docChanged && linkTyped(next.view)) return
         if (untrack(held)) setHeld(false)
         sync()
@@ -986,7 +1008,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               <Show when={item().group !== undefined && item().group !== suggestions()[index() - 1]?.group}>
                 <span class="block truncate px-2 py-1.5 text-xs font-medium text-muted-foreground">{item().group}</span>
               </Show>
-              <SuggestOption class={menuItemClass + " relative z-1 data-highlighted:bg-transparent"} active={index() === active()} onHover={() => void setActive(index())} onPick={() => item().run()}>
+              <SuggestOption class={menuItemClass + " relative z-1 data-highlighted:bg-transparent"} active={index() === active()} onHover={() => highlight(item().key)} onPick={() => item().run()}>
                 <span class="flex size-4 shrink-0 items-center justify-center text-secondary-label">
                   <Show when={item().view} fallback={<Icon class="size-4" name={item().icon ?? "command"} />}>{(view) => <LeadOnly view={view()} />}</Show>
                 </span>
@@ -1012,9 +1034,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         </div>
       </Show>
       <Show when={tooLong()}>
-        <p class="mb-2 text-xs text-destructive-foreground" role="alert">
-          {(length() - limits["prompt-chars"]).toLocaleString()} characters over the limit. Attach long text as a file instead.
-        </p>
+        {(message) => (
+          <p class="mb-2 text-xs text-destructive-foreground" role="alert">
+            {message()}
+          </p>
+        )}
       </Show>
       <Show when={note()}>
         {(current) => (
@@ -1136,7 +1160,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                   const value = event.currentTarget.textContent ?? ""
                   event.currentTarget.firstElementChild?.classList.toggle("is-editor-empty", value === "")
                   setEmpty(value.trim() === "")
-                  setLength(value.length)
                 }}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" || event.isComposing) return

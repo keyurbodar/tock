@@ -8,6 +8,7 @@ import { extension, fileUrl, formatSize, lineCount } from "./attachments"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { previewKind, readsText } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
+import { useSharedTooltip } from "~/components/ui/shared-tooltip"
 import { pdfThumb } from "../lib/pdf"
 
 export interface SentFile {
@@ -124,8 +125,17 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
   const [thumb, setThumb] = createSignal<string | null>(null)
   untrack(() => isPdf(props.file.name) && void pdfThumb(fileUrl(props.file.id), behavior.fileTilePx).then(setThumb))
   const line = () => (meta()?.state === "missing" ? "Unavailable" : [typeName(props.file.name), meta()?.state === "ready" ? describe(meta()) : ""].filter(Boolean).join(" · "))
+  // t3code's MarkdownFileLink: the card's tooltip is the app's shared one, in the code variant, with the path's size
+  // beside it (MarkdownFileLink.tsx:335-342, 402-410 with WorkspaceEntryIcon.tsx:25-41).
+  const tooltip = useSharedTooltip(() => ({
+    render: () => (meta()?.size != null ? `${props.file.name} · ${formatSize(meta()!.size!)}` : props.file.name),
+    contentKey: `${props.file.id}\u0000${meta()?.size ?? ""}`,
+    variant: "code",
+    className: "pointer-events-auto",
+  }))
   return (
     <a
+      {...(tooltip ?? {})}
       href={fileUrl(props.file.id)}
       target="_blank"
       rel="noreferrer"
