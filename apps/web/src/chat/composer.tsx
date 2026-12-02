@@ -28,7 +28,7 @@ import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemDetail, MenuItemLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "~/components/ui/icon"
-import { APPS, GROUP_NAMES, HELPERS, skillList, viewOf, type View } from "./mention"
+import { APPS, GROUP_NAMES, HELPERS, rememberFileSize, skillList, viewOf, type View } from "./mention"
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { pressable } from "../lib/keys"
@@ -527,8 +527,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       scanInlineFiles()
     }
   }
-  const insertInlineAttachment = (fileId: string, name: string) => {
+  const insertInlineAttachment = (fileId: string, name: string, size?: number) => {
     if (!editor) return false
+    if (size) rememberFileSize(fileId, size)
     const value = `${fileId}/${name}`
     editor
       .chain()
@@ -546,7 +547,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       props.attachments
         .items()
         .filter((item) => item.fileId !== null)
-        .map((item) => ({ key: item.key, fileId: item.fileId!, name: item.name })),
+        .map((item) => ({ key: item.key, fileId: item.fileId!, name: item.name, size: item.size })),
     (ready) => {
       for (const item of ready) {
         if (insertedAttachments.has(item.key)) continue
@@ -555,7 +556,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           return
         }
         insertedAttachments.add(item.key)
-        insertInlineAttachment(item.fileId, item.name)
+        insertInlineAttachment(item.fileId, item.name, item.size)
       }
     },
   )
@@ -993,7 +994,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     for (const item of untrack(() => props.attachments.items())) {
       if (!item.fileId || insertedAttachments.has(item.key)) continue
       insertedAttachments.add(item.key)
-      insertInlineAttachment(item.fileId, item.name)
+      insertInlineAttachment(item.fileId, item.name, item.size)
     }
     if (focused) editor.commands.focus(1 + caret)
     if (replay === "line") editor.commands.splitBlock()

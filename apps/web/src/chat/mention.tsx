@@ -1,4 +1,4 @@
-import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
+import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip"
@@ -204,12 +204,18 @@ export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind =>
   }
 }
 
+const uploadedFileSizes = new Map<string, number>()
+
+export const rememberFileSize = (id: string, size: number) => {
+  if (id && size > 0) uploadedFileSizes.set(id, size)
+}
+
 const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined => {
   if (view.gone || view.kind !== "file") return undefined
   const id = view.value.split("/", 1)[0]
-  const hit = id ? fileMeta(id, view.label) : undefined
-  if (!hit?.size) return undefined
-  return hit.size >= 1_048_576 ? `${(hit.size / 1_048_576).toFixed(1)} MB` : hit.size >= 1024 ? `${Math.round(hit.size / 1024)} KB` : `${hit.size} B`
+  const bytes = (id ? uploadedFileSizes.get(id) : undefined) ?? (id ? fileMeta(id, view.label)?.size : undefined)
+  if (!bytes) return undefined
+  return bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`
 }
 
 /** One chip, every kind, as t3code's ContextChip: its glyph and label in the chip's ink; a gone target is unresolved. */
@@ -286,13 +292,23 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
   const view = viewOf(kind, value)
   const svg = "http://www.w3.org/2000/svg svg"
   const lead = view.lead
+  const pierreSlot = (path: string, entryKind: "file" | "directory") => {
+    void loadPierreIcons()
+    const mod = pierreIcons()
+    const resolved = mod?.resolvePierreIconForEntry(path, entryKind)
+    if (resolved) {
+      const colors = mod!.ICON_COLORS[resolved.token ?? "default"] ?? mod!.ICON_COLORS.default!
+      return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 16 16", class: "size-3.5 shrink-0", style: `color: light-dark(${colors[0]}, ${colors[1]})` }, ["use", { href: `#${resolved.name}` }]]]
+    }
+    return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 256 256", class: "size-3.5 shrink-0 text-current opacity-85" }, ["use", { href: entryKind === "directory" ? "#i-folder-simple" : "#i-file" }]]]
+  }
   const slot =
     lead.type === "avatar" ? ["span", { class: chipLead.slot + " " + chipLead.avatar, "aria-hidden": "true" }, lead.text]
     : lead.type === "thumb" ? ["img", { class: chipLead.slot + " " + chipLead.thumb, src: lead.src, alt: "", draggable: "false" }]
     : lead.type === "slash" ? ["span", { class: chipLead.slot + " " + chipLead.slash, "aria-hidden": "true" }, "/"]
     : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
-    : lead.type === "pierre" ? ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, {}, ["use", { href: "#i-file" }]]]
-    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, {}, ["use", { href: `#i-${lead.icon}` }]]]
+    : lead.type === "pierre" ? pierreSlot(lead.path, kind === "folder" ? "directory" : "file")
+    : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, { viewBox: "0 0 256 256", class: "size-3.5 shrink-0 text-current" }, ["use", { href: `#i-${lead.icon}` }]]]
     : null
   const tip = tipOf(view)
   const size = fileSizeLabel(view)
