@@ -387,17 +387,21 @@ function WorkingTimer(props: { createdAt: string }) {
 }
 
 export function WorkingTimelineRow(props: { row: Row<"working"> }) {
+  const label = () => (
+    <Show when={props.row.createdAt} fallback={m(msg("Working..."))}>
+      {(createdAt) => (
+        <>
+          {m(msg("Working for"))} <WorkingTimer createdAt={createdAt()} />
+        </>
+      )}
+    </Show>
+  )
   return (
     <div class="border-b border-border/60 pb-2 pt-1">
       <div class="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-        <span ref={visibleAnimationRef} class="live-tool-shine relative shrink-0 overflow-hidden whitespace-nowrap">
-          <Show when={props.row.createdAt} fallback={m(msg("Working..."))}>
-            {(createdAt) => (
-              <>
-                {m(msg("Working for"))} <WorkingTimer createdAt={createdAt()} />
-              </>
-            )}
-          </Show>
+        <span ref={visibleAnimationRef} class="relative shrink-0 overflow-hidden whitespace-nowrap">
+          {label()}
+          <ActivityShimmerOverlay>{label()}</ActivityShimmerOverlay>
         </span>
       </div>
     </div>

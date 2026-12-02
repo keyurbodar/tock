@@ -446,11 +446,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const rows = createMemo(() => {
     const input = timelineInput()
     if (!input) return []
+    const sending = app.connection === "open" && (props.state?.pending.some((item) => item.status === "sending") ?? false)
     const rowsInput: MessagesTimelineRowsInput = {
       timelineEntries: timelineEntries(),
       latestRun: input.latestRun,
       runningRunId: input.runningRunId,
-      isWorking: input.isWorking,
+      isWorking: input.isWorking || sending,
       activeTurnStartedAt: input.activeTurnStartedAt,
       expandedWorkGroupIds: expandedWorkGroupIds(),
       expandedRunIds: expandedRunIds(),
@@ -774,16 +775,20 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    * "placed"), so the anchor is armed on that handover, still before the run's first tool activity can release it.
    */
   const anchoredSends = new Set<string>()
+  let lastPendingSend: { readonly id: string; readonly text: string } | null = null
   createEffect(
     () => {
       const sent = props.state?.pending.at(-1)
-      if (!sent || sent.status === "sending" || anchoredSends.has(sent.id)) return null
-      const entry = [...timelineEntries()].reverse().find((entry) => entry.kind === "message" && entry.message.role === "user" && entry.message.text === sent.text)
-      return entry ? { id: sent.id, messageId: MessageId.make(entry.id) } : null
+      if (sent) lastPendingSend = { id: sent.id, text: sent.text }
+      const target = lastPendingSend
+      if (!target || anchoredSends.has(target.id)) return null
+      const entry = [...timelineEntries()].reverse().find((entry) => entry.kind === "message" && entry.message.role === "user" && entry.message.text === target.text)
+      return entry ? { id: target.id, messageId: MessageId.make(entry.id) } : null
     },
     (armed) => {
       if (!armed) return
       anchoredSends.add(armed.id)
+      if (lastPendingSend?.id === armed.id) lastPendingSend = null
       follow.anchorNewTurn(props.sessionId, armed.messageId)
     },
   )

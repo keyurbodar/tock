@@ -83,13 +83,31 @@ export function saved(entries: readonly EntryRecord[], message: AssistantMessage
   return false
 }
 
+function entryUserText(entry: EntryRecord): string | null {
+  const first = (entry.model ?? [])[0]
+  if (!first || first.role !== "user") return null
+  if (typeof first.content === "string") return first.content
+  if (Array.isArray(first.content)) {
+    return first.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
+  }
+  return null
+}
+
 /** A send leaves once the entry the server placed it into is in the transcript: from then on the transcript draws it. */
 function settleSends(state: ChatState): ChatState {
   if (state.sends.length === 0) return state
   const ids = new Set(state.entries.map((entry) => entry.id))
+  const recentTexts = new Set<string>()
+  for (let at = state.entries.length - 1, left = 16; at >= 0 && left > 0; at--, left--) {
+    const text = entryUserText(state.entries[at]!)
+    if (text !== null) recentTexts.add(text)
+  }
   const sends = state.sends.filter((send) => {
     const entry = state.placed[send.operationId]
-    return entry === undefined || !ids.has(entry)
+    if (entry !== undefined && ids.has(entry)) return false
+    // If a DO restart or snapshot dropped in-memory placements, settle an acked send whose exact text is already in recent entries.
+    if (send.acked && entry === undefined && recentTexts.has(send.text)) return false
+    return true
   })
   return sends.length === state.sends.length ? state : { ...state, sends }
 }
@@ -124,7 +142,7 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
         steps: Object.fromEntries(event.steps.map((step) => [step.id, step])),
         queued: event.queued,
         placed: { ...state.placed, ...Object.fromEntries(event.placed.map((send) => [send.operationId, send.entryId])) },
-        error: state.error ?? failureOf(live),
+        error: live?.run !== undefined ? null : (state.error ?? failureOf(live)),
       }
       return settleStreaming(settleSends(next), true)
     }
@@ -136,7 +154,7 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
       const steps = event.steps?.length ? { ...state.steps, ...Object.fromEntries(event.steps.map((step) => [step.id, step])) } : state.steps
       const placed = event.placed?.length ? { ...state.placed, ...Object.fromEntries(event.placed.map((send) => [send.operationId, send.entryId])) } : state.placed
       const failure = event.live === undefined ? undefined : failureOf(live)
-      const error = event.error !== undefined ? event.error : failure ? failure : state.error
+      const error = event.error !== undefined ? event.error : failure ? failure : live?.run !== undefined ? null : state.error
       const next: ChatState = { ...state, seq: event.seq, phase: "ready", entries, live, steps, placed, queued: event.queued ?? state.queued, error }
       return settleStreaming(settleSends(next), entries !== state.entries)
     }

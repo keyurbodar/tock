@@ -114,7 +114,7 @@ export class ChatLog {
   /** The last entry id the journal carried: what a restarted object resumes the "already sent" mark from. */
   private lastEntry(sessionId: string): string | null {
     const row = this.sql
-      .exec<{ payload_json: string }>(`SELECT payload_json FROM tock_chat_events WHERE session_id = ? ORDER BY seq DESC LIMIT 1`, sessionId)
+      .exec<{ payload_json: string }>(`SELECT payload_json FROM tock_chat_events WHERE session_id = ? AND payload_json LIKE '%"entries":%' ORDER BY seq DESC LIMIT 1`, sessionId)
       .toArray()[0];
     if (!row) return null;
     const stored = Option.getOrNull(decodeUpdate(JSON.parse(String(row.payload_json)))) as ChatUpdate | null;

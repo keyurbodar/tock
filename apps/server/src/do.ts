@@ -394,9 +394,7 @@ export class TockDO extends DurableObject<Env> {
     const logged = loggedLive(live);
     // The run's live state is journalled when it starts, stops or fails, not on every partial: writing it per delta cost
     // more than ten billed rows a turn, and a client that resumes reads the snapshot's live anyway.
-    const toolSig = (logged?.tools ?? []).map((slot) => `${slot.callId}:${slot.status}`).join(",");
-    const retrySig = logged?.generation?.retry?.error ?? null;
-    const marker = JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null, toolSig, retrySig]);
+    const marker = TockDO.liveMarker(logged);
     const liveChanged = this.liveSent.get(threadId) !== marker;
     if (liveChanged) this.liveSent.set(threadId, marker);
     const steps = "pi.live" in view.docs ? this.steps.observe(sessionId, view.docs["pi.live"] as Parameters<StepLog["observe"]>[1]) : [];
@@ -1982,6 +1980,12 @@ export class TockDO extends DurableObject<Env> {
     this.announcements.publish("app", { seq: this.appSeq, event, payload: TockDO.wire(this.publicPayload(payload)) });
   }
 
+  private static liveMarker(logged: LiveState | null): string {
+    const toolSig = (logged?.tools ?? []).map((slot) => `${slot.callId}:${slot.status}`).join(",");
+    const retrySig = logged?.generation?.retry?.error ?? null;
+    return JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null, toolSig, retrySig]);
+  }
+
   /** A payload as JSON holds it: an absent field is absent, never a key whose value the wire cannot carry. */
   private static wire(payload: unknown): unknown {
     return payload === undefined ? null : (JSON.parse(JSON.stringify(payload)) as unknown);
@@ -2061,15 +2065,16 @@ export class TockDO extends DurableObject<Env> {
     const live = session === undefined ? null : (((await this.conversationDoc(session, "pi.live")) as LiveState | undefined) ?? null);
     const entries = session === undefined ? [] : publicEntries(await this.harness.session(session).messages());
     const streaming = live?.generation?.message ?? null;
+    const logged = loggedLive(live);
     this.chatLog.markSent(threadId, entries.at(-1)?.id);
-    this.liveSent.set(threadId, JSON.stringify([loggedLive(live)?.run !== undefined, loggedLive(live)?.runFailure?.reason ?? null]));
+    this.liveSent.set(threadId, TockDO.liveMarker(logged));
     this.streamingSent.set(threadId, JSON.stringify(streaming));
     return {
       type: "snapshot",
       streamId: stream.streamId,
       seq: stream.seq,
       entries,
-      live: loggedLive(live),
+      live: logged,
       streaming,
       rev: this.revisions.get(threadId) ?? 0,
       steps: session === undefined ? [] : Object.values(this.steps.list(session)),

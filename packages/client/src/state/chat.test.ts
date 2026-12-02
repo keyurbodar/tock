@@ -147,6 +147,21 @@ describe("the bugs this reducer makes impossible", () => {
     expect(isWorking(state, true)).toBe(true)
   })
 
+  it("an acked send settles from recent entries even if a DO restart lost in-memory placements", () => {
+    let state = fold([start, { type: "send", operationId: "op", text: "hey", at: 1 }, { type: "acked", operationId: "op" }])
+    expect(pendingSends(state)).toHaveLength(1)
+    state = applyServerEvent(state, { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] })
+    expect(pendingSends(state)).toEqual([])
+    expect(isWorking(state, true)).toBe(false)
+  })
+
+  it("a stale error clears automatically when a new run starts", () => {
+    let state = fold([start, { type: "update", seq: 1, error: "Temporary failure" }])
+    expect(state.error).toBe("Temporary failure")
+    state = applyServerEvent(state, { type: "update", seq: 2, live: { run: { taskId: "t", turns: 1 } } })
+    expect(state.error).toBeNull()
+  })
+
   it("a streamed answer stays drawn until its entry lands, even when the run's live state cleared first", () => {
     let state = fold([start, { type: "update", seq: 1, entries: [user(1, "hey")], live: { run: { taskId: "t", turns: 1 }, generation: { attempt: 1 } } }])
     state = applyServerEvent(state, { type: "streaming", seq: 1, rev: 1, message: streamed(9, "Hello") })
