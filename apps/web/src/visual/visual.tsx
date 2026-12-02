@@ -10,6 +10,7 @@ const V = { hoverMs: 150, ease: "cubic-bezier(.77,0,.175,1)", bleed: 10, dimDela
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
+import { visibleAnimationRef } from "~/lib/visibleAnimation"
 import { readVisualHeight, rememberVisualHeight } from "../chat/visual-heights"
 import { buttonClass } from "~/components/ui/button"
 
@@ -321,7 +322,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
         fallback={
           <div class="flex flex-col gap-3 text-sm text-muted-foreground" aria-busy="true">
             <span class="flex min-h-7 items-center">{props.title}</span>
-            <div class="live-tool-shine">Loading</div>
+            <div ref={visibleAnimationRef} class="live-tool-shine">Loading</div>
           </div>
         }
       >

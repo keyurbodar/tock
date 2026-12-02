@@ -22,6 +22,7 @@ import { InlineButton, Pressable } from "~/components/ui/button"
 import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
+import { observeVisibleAnimation, visibleAnimationRef } from "~/lib/visibleAnimation"
 import {
   ActivityShimmerOverlay,
   ariaBool,
@@ -389,7 +390,7 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
   return (
     <div class="border-b border-border/60 pb-2 pt-1">
       <div class="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-        <span class="live-tool-shine relative shrink-0 overflow-hidden whitespace-nowrap">
+        <span ref={visibleAnimationRef} class="live-tool-shine relative shrink-0 overflow-hidden whitespace-nowrap">
           <Show when={props.row.createdAt} fallback={m(msg("Working..."))}>
             {(createdAt) => (
               <>
@@ -426,8 +427,17 @@ export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
 function LiveActivityRow(props: { label: JSX.Element; iconName?: WorkEntryIconName; toolIcon?: WorkLogEntry["toolIcon"]; failed?: boolean; active?: boolean; shimmer?: boolean }) {
   const animated = () => props.active === true && props.failed !== true
   const showShimmer = () => animated() && props.shimmer === true
+  const [host, setHost] = createSignal<HTMLDivElement | null>(null)
+  createEffect(
+    () => (animated() ? host() : null),
+    (el) => {
+      if (!el) return
+      const stop = observeVisibleAnimation(el)
+      if (stop) onCleanup(stop)
+    },
+  )
   return (
-    <div class="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed">
+    <div ref={setHost} class="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed">
       <LiveActivityContent label={props.label} iconName={props.iconName} toolIcon={props.toolIcon} failed={props.failed} announceFailure={props.failed} active={animated() && props.shimmer !== true} />
       <Show when={showShimmer()}>
         <ActivityShimmerOverlay>
