@@ -106,6 +106,9 @@ class Connection {
 
   /** Starts a subscription now, and again on every reconnect; returns a cancel that stops it for good. */
   subscribe<Tag extends RequestTag>(key: string, tag: Tag, payload: PayloadOf<Tag>, onEvent: (event: EventOf<Tag>) => void): () => void {
+    // A replaced subscription stops talking first: two streams on one chat apply every event twice and pay for it twice.
+    const replaced = this.subscriptions.get(key)
+    if (replaced?.fiber) Effect.runFork(Fiber.interrupt(replaced.fiber))
     const entry = { tag, payload, onEvent: onEvent as (event: never) => void, fiber: null as Fiber.Fiber<unknown, unknown> | null }
     this.subscriptions.set(key, entry)
     this.startOne(key, entry)

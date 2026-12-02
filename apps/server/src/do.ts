@@ -30,7 +30,7 @@ import { constantTimeEqual } from "./core/auth.js";
 import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
 import { nameChannel } from "./core/namer.js";
 import { StepLog } from "./core/steps.js";
-import { fileParts, MAIN_THREAD_ID, RpcFailure, splitMentions, type AppEvent, type ChatEvent, type ChatSnapshot, type ChatUpdate, type EntryRecord, type LiveState, type Mention, type RequestTag, type ThreadMeta } from "@tock/protocol";
+import { fileParts, MAIN_THREAD_ID, RpcFailure, splitMentions, type AppEvent, type AssistantMessage, type ChatEvent, type ChatSnapshot, type ChatUpdate, type EntryRecord, type LiveState, type Mention, type RequestTag, type ThreadMeta } from "@tock/protocol";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./core/tools.js";
@@ -57,6 +57,13 @@ const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly E
   entries
     .filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]))
     .map((entry) => ({ ...entry, id: String(entry.id) } as EntryRecord));
+
+/**
+ * t3code's live stream window (orchestration-v2/ThreadLiveEventCoalescer.ts `COALESCE_WINDOW`): the answer being
+ * generated reaches subscribers at most once a window, and the window's last text wins, so a burst of provider deltas
+ * costs one frame of the newest message instead of one frame per delta.
+ */
+const STREAMING_WINDOW_MS = 50;
 
 /**
  * The run's live state without the answer being generated: that part streams beside the journal. pi's task id is a
@@ -108,6 +115,10 @@ export class TockDO extends DurableObject<Env> {
   /** What each stream last carried, so a watch callback that changes nothing writes no sequence step. */
   private readonly liveSent = new Map<string, string>();
   private readonly streamingSent = new Map<string, string>();
+  /** What each inbox item's submission was called, so a queue read per delta costs nothing but its JSON. */
+  private readonly submissionIds = new Map<string, string | null>();
+  /** Each chat's answer text waiting for its next window, and the timer that opens it. */
+  private readonly streamingPending = new Map<string, { message: AssistantMessage | null; timer: ReturnType<typeof setTimeout> | undefined }>();
   private readonly queuedSent = new Map<string, string>();
   /** Sends accepted but not yet carried by an entry, in the order pi took them: the placement the projection settles by. */
   private readonly placements = new Map<string, { operationId: string; text: string }[]>();
@@ -304,7 +315,7 @@ export class TockDO extends DurableObject<Env> {
       waiting.splice(at, 1);
     }
     if (placed.length) this.placements.set(threadId, waiting);
-    const queued = "pi.inbox" in view.docs ? await this.queuedSends(sessionId) : undefined;
+    const queued = "pi.inbox" in view.docs ? await this.queuedSends(sessionId, view.docs["pi.inbox"]) : undefined;
     const queuedJson = queued === undefined ? undefined : JSON.stringify(queued);
     const queuedChanged = queuedJson !== undefined && this.queuedSent.get(threadId) !== queuedJson;
     if (queuedChanged) this.queuedSent.set(threadId, queuedJson!);
@@ -319,26 +330,56 @@ export class TockDO extends DurableObject<Env> {
       },
       fresh.at(-1)?.id,
     );
-    const message = live?.generation?.message ?? null;
-    const messageJson = JSON.stringify(message);
-    if (this.streamingSent.get(threadId) === messageJson) return;
-    this.streamingSent.set(threadId, messageJson);
+    this.queueStreaming(threadId, live?.generation?.message ?? null);
+  }
+
+  /** Holds the answer's newest text for this chat's window: one publication carries whatever the window accumulated. */
+  private queueStreaming(threadId: string, message: AssistantMessage | null): void {
+    const pending = this.streamingPending.get(threadId);
+    if (pending) {
+      pending.message = message;
+      return;
+    }
+    if (this.streamingSent.get(threadId) === JSON.stringify(message)) return;
+    const held = { message, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    this.streamingPending.set(threadId, held);
+    held.timer = setTimeout(() => this.streaming(threadId), STREAMING_WINDOW_MS);
+  }
+
+  /** Publishes the window's text beside the journal, at the chat's next revision (never stored). */
+  private streaming(threadId: string): void {
+    const pending = this.streamingPending.get(threadId);
+    if (!pending) return;
+    this.streamingPending.delete(threadId);
+    this.streamingSent.set(threadId, JSON.stringify(pending.message));
     const rev = (this.revisions.get(threadId) ?? 0) + 1;
     this.revisions.set(threadId, rev);
-    this.bus.publish(threadId, { type: "streaming", seq: this.chatLog.stream(threadId).seq, rev, message });
+    this.bus.publish(threadId, { type: "streaming", seq: this.chatLog.stream(threadId).seq, rev, message: pending.message });
   }
 
   /**
    * pi still holds queued in the chat's durable inbox, oldest first, keyed by the client's operationId. Read straight
    * from pi's inbox document, so the queue costs no writes of its own and survives a restart with pi.
+   *
+   * A streaming callback passes the inbox its view already carries and reads no storage for it; an item's operationId
+   * is resolved once and kept, so a delta costs nothing the signal that precedes it did not.
    */
-  private async queuedSends(sessionId: string): Promise<QueuedSend[]> {
+  private async queuedSends(sessionId: string, inbox?: unknown): Promise<QueuedSend[]> {
+    const items = ((inbox ?? (await this.conversationDoc(sessionId, "pi.inbox"))) as { items?: InboxItem[] } | undefined)?.items?.filter((item) => item.mode !== "write") ?? [];
+    if (items.length === 0) return [];
     const storage = await this.harness.storage();
-    const items = ((await this.conversationDoc(sessionId, "pi.inbox")) as { items?: InboxItem[] } | undefined)?.items?.filter((item) => item.mode !== "write") ?? [];
     const sends = await Promise.all(
-      items.map(async (item) => ({ requestId: (await storage.submission(item.id, BACKGROUND_CONTEXT))?.requestId, text: inputText(item.content) })),
+      items.map(async (item) => {
+        const key = String(item.id);
+        let requestId = this.submissionIds.get(key);
+        if (requestId === undefined) {
+          requestId = (await storage.submission(item.id, BACKGROUND_CONTEXT))?.requestId ?? null;
+          this.submissionIds.set(key, requestId);
+        }
+        return { requestId, text: inputText(item.content) };
+      }),
     );
-    return sends.flatMap(({ requestId, text }) => (requestId === undefined ? [] : [{ operationId: requestId, text }]));
+    return sends.flatMap(({ requestId, text }) => (requestId === null ? [] : [{ operationId: requestId, text }]));
   }
 
   /** One of pi's documents for this chat as it stands now, such as pi.inbox or pi.live. */
@@ -504,16 +545,18 @@ export class TockDO extends DurableObject<Env> {
         } else {
           await this.syncSessionModel(sessionId);
         }
+        // The placement is recorded before the watch can see pi's user entry: a turn's first view can land before
+        // `submit` returns, and an entry nobody claimed is a bubble that never settles.
+        if (frame.operationId !== undefined) {
+          const threadId = this.threads.thread(sessionId);
+          this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text: frame.text }]);
+        }
         await this.ensureSessionWatch(sessionId);
         const receipt = await this.harness.submit(frame.text, {
           session: sessionId,
           operationId: frame.operationId,
           onAbort: "keep",
         });
-        if (frame.operationId !== undefined) {
-          const threadId = this.threads.thread(sessionId);
-          this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text: frame.text }]);
-        }
         await this.scheduler.set(300, "consolidateMemory", { sessionId }, { idempotent: true });
         void this.nameThread(sessionId, frame.text, chatModelSpec(this.env, frame.model ?? this.settingsStore.get().model)).catch(() => undefined);
         return { ...receipt, queued: await this.announceQueue(sessionId) };
