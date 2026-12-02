@@ -153,12 +153,6 @@ export default {
       return Response.json({ models: await stub.listAvailableModels(provider) });
     }
 
-    if (url.pathname === "/api/models/refresh" && request.method === "POST") {
-      const parsed = await parseJsonBody(request, validators.httpModelsRefresh);
-      if (!parsed.ok) return parsed.response;
-      return Response.json(await stub.refreshModels(parsed.value.providers));
-    }
-
     if (url.pathname === "/api/providers" && request.method === "GET") {
       return Response.json({ providers: await stub.listProviders() });
     }
@@ -180,18 +174,6 @@ export default {
       const parsed = await parseJsonBody(request, validators.settingsPatch);
       if (!parsed.ok) return parsed.response;
       return Response.json(await stub.updateSettings(parsed.value));
-    }
-
-    if (url.pathname === "/api/proactive/sync" && request.method === "POST") {
-      return Response.json(await stub.syncProactiveRoutines());
-    }
-
-    if (url.pathname === "/api/notifications" && request.method === "GET") {
-      return Response.json({ queued: await stub.listQueuedNotifications() });
-    }
-
-    if (url.pathname === "/api/notifications/flush" && request.method === "POST") {
-      return Response.json(await stub.flushQueuedNotifications());
     }
 
     if (url.pathname === "/api/secrets" && request.method === "GET") {
@@ -259,15 +241,6 @@ export default {
       const parsed = await parseJsonBody(request, validators.httpSkillUpsert);
       if (!parsed.ok) return parsed.response;
       return Response.json(await stub.upsertSkill(parsed.value), { status: 201 });
-    }
-
-    if (url.pathname === "/api/skills/import" && request.method === "POST") {
-      const parsed = await parseJsonBody(request, validators.httpSkillImport);
-      if (!parsed.ok) return parsed.response;
-      return Response.json(
-        { installed: await stub.importSkill(parsed.value.source) },
-        { status: 201 },
-      );
     }
 
     if (url.pathname === "/api/mcp/oauth" && request.method === "POST") {

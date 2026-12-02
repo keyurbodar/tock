@@ -10,6 +10,7 @@ import { fileUrl, formatSize, isImage } from "./attachments"
 import { FileBody, type View } from "./previews"
 import { previewDelimiter, previewKind, renderedMode, type PreviewKind, type RenderedMode } from "./preview-kind"
 import { createAck } from "../lib/ack"
+import { writeBlobToClipboard, writeTextToClipboard } from "~/components/ui/copy"
 import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox-state"
 
 /** Work that waits for the viewer to be on screen (neighbour preloads), two frames on. */
@@ -433,14 +434,14 @@ function Viewer(props: { opening: Opening }) {
   const copy = async (button: Element) => {
     const current = untrack(item)
     const read = untrack(texts)[current.id]
+    const target = { target: current.name, unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy " + current.name }
     try {
-      if (read) await navigator.clipboard.writeText(read.text)
+      if (read) await writeTextToClipboard(read.text, target)
       else {
         try {
-          const blob = await (await fetch(fileUrl(current.id))).blob()
-          await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
+          await writeBlobToClipboard(await (await fetch(fileUrl(current.id))).blob(), target)
         } catch {
-          await navigator.clipboard.writeText(new URL(fileUrl(current.id), location.href).href)
+          await writeTextToClipboard(new URL(fileUrl(current.id), location.href).href, target)
         }
       }
       ackCopy(button, "yes", "Copied " + current.name)

@@ -29,18 +29,18 @@ const ROLES: Record<string, string> = {
 }
 
 const noRawPrimitive = defineRule({
-  meta: { type: "problem", docs: { description: "Primitives come from @tock/ui, built on ui-sdk." } },
+  meta: { type: "problem", docs: { description: "Primitives come from ~/components/ui, built on ui-sdk." } },
   create(context) {
     return {
       JSXOpeningElement(node) {
         if (node.name.type !== "JSXIdentifier" || !/^[a-z]/.test(node.name.name)) return
         const fix = PRIMITIVES[node.name.name]
-        if (fix) context.report({ node, message: "Raw <" + node.name.name + ">: use " + fix + " from @tock/ui." })
+        if (fix) context.report({ node, message: "Raw <" + node.name.name + ">: use " + fix + " from ~/components/ui." })
         for (const attribute of node.attributes) {
           if (attribute.type !== "JSXAttribute" || attribute.name.type !== "JSXIdentifier") continue
           if (attribute.name.name === "role" && attribute.value?.type === "Literal" && ROLES[String(attribute.value.value)])
-            context.report({ node: attribute, message: 'role="' + attribute.value.value + '" is a hand-built primitive: use ' + ROLES[String(attribute.value.value)] + " from @tock/ui." })
-          if (attribute.name.name === "aria-expanded") context.report({ node: attribute, message: "Hand-built disclosure: use Collapsible, Accordion, Menu or Popover from @tock/ui." })
+            context.report({ node: attribute, message: 'role="' + attribute.value.value + '" is a hand-built primitive: use ' + ROLES[String(attribute.value.value)] + " from ~/components/ui." })
+          if (attribute.name.name === "aria-expanded") context.report({ node: attribute, message: "Hand-built disclosure: use Collapsible, Accordion, Menu or Popover from ~/components/ui." })
         }
       },
     }
@@ -48,11 +48,11 @@ const noRawPrimitive = defineRule({
 })
 
 const noUiSdk = defineRule({
-  meta: { type: "problem", docs: { description: "Only @tock/ui talks to ui-sdk." } },
+  meta: { type: "problem", docs: { description: "Only ~/components/ui talks to ui-sdk." } },
   create(context) {
     return {
       ImportDeclaration(node) {
-        if (String(node.source.value).startsWith("@ui-sdk/")) context.report({ node, message: "Import the component from @tock/ui; only @tock/ui imports ui-sdk." })
+        if (String(node.source.value).startsWith("@ui-sdk/")) context.report({ node, message: "Import the component from ~/components/ui; only ~/components/ui imports ui-sdk." })
       },
     }
   },

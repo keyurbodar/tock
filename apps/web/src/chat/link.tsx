@@ -1,6 +1,7 @@
 import { createMenuController, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemLabel, MenuSeparator } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { DoneItem } from "./done-item"
+import { writeTextToClipboard } from "~/components/ui/copy"
 
 export const webHost = (href: string | undefined): string | null => {
   if (!href) return null
@@ -54,7 +55,7 @@ export function LinkMenu() {
               <Icon name="arrow-square-out" />
               <MenuItemLabel>Open Link</MenuItemLabel>
             </MenuItem>
-            <DoneItem value="copy" icon="link-simple" label="Copy Link" done="Link copied" failed="Couldn’t copy" run={() => navigator.clipboard.writeText(state.payload ?? "")} close={() => void linkMenu.close()} />
+            <DoneItem value="copy" icon="link-simple" label="Copy Link" done="Link copied" failed="Couldn’t copy" run={() => writeTextToClipboard(state.payload ?? "", { target: "the link", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy" })} close={() => void linkMenu.close()} />
           </MenuGroup>
         )}
       </MenuContent>

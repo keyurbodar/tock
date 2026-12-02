@@ -10,6 +10,9 @@ import type {
   ToolSlot,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
+import { ASK_TOOLS } from "@tock/client/tock/turnItems"
+import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
+import { m } from "@tock/client/i18n"
 
 export type Item =
   /** ref: the message's durable address, "<entry id>:<message index>" (user) or "<entry id>:<message index>:<block index>" (agent text). Reactions and replies point at it; key stays the render key. Queued bubbles have none yet. */
@@ -34,8 +37,8 @@ export interface Ask {
   readonly questions: readonly { readonly question: string; readonly options: readonly string[]; readonly multiple: boolean }[]
 }
 
-/** The tools that pause for the owner and show a card for it. */
-export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"])
+/** The tools that pause for the owner and show a card for it: the port's set, so both timelines agree on which they are. */
+export { ASK_TOOLS } from "@tock/client/tock/turnItems"
 
 export const askOf = (call: ToolCallBlock): Ask => {
   const args = call.arguments
@@ -109,22 +112,14 @@ export function cardOf(call: ToolCallBlock, result: ToolResultMessage | undefine
   return undefined
 }
 
-const HOUR = 3_600_000
-const day = (at: number) => new Date(at).toDateString()
-const dayLabel = (at: number, now: number) => {
-  if (day(at) === day(now)) return "Today"
-  if (day(at) === day(now - 24 * HOUR)) return "Yesterday"
-  return new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
-}
 const MINUTE = 60_000
 /**
- * Capy's chat stamp: no dividers, only a centred, muted time after a gap. The same day reads "2:37 PM"; another day
- * reads "Yesterday 3:06 AM" or "Wed, Nov 26 9:12 PM".
+ * The chat's time stamp, t3code's timestampFormat: only a centred, muted time after a gap, no dividers. The same day
+ * reads "2:37 PM"; another day reads "yesterday at 3:06 AM" or a date.
  */
 export function timeDivider(previous: number | null, at: number, now: number): { text: string; tone?: "passed" } | undefined {
-  if (previous !== null && day(previous) === day(at) && at - previous < limits["divider-passed-min"] * MINUTE) return undefined
-  const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-  return { text: day(at) === day(now) ? time : dayLabel(at, now) + " " + time }
+  if (previous !== null && new Date(previous).toDateString() === new Date(at).toDateString() && at - previous < limits["divider-passed-min"] * MINUTE) return undefined
+  return { text: formatDayAwareTimestamp(new Date(at).toISOString(), "locale", now, undefined, m) }
 }
 
 const userText = (message: Extract<Message, { role: "user" }>) =>

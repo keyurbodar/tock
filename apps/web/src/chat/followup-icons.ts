@@ -1,7 +1,7 @@
 import type { Followup } from "@tock/protocol"
 
 // The agent picks an emoji per suggestion; follow-ups draw it as the closest glass Tock icon (vendored in
-// packages/ui/scripts/tock-vendor.ts). Unknown emoji fall back to a keyword in the label, then to a sparkle.
+// apps/web/vendor/tock-icons). Unknown emoji fall back to a keyword in the label, then to a sparkle.
 const byEmoji: Record<string, string> = {
   "🔀": "git-pull-request", "🧪": "flask", "📝": "note-pencil", "✍️": "pencil-simple", "🌦️": "cloud-rain", "🌧️": "cloud-rain",
   "☔": "cloud-rain", "🗓️": "calendar-blank", "📅": "calendar-blank", "📆": "calendar-blank", "🔍": "magnifying-glass", "🔎": "magnifying-glass",

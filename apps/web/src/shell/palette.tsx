@@ -29,7 +29,7 @@ const actions: readonly { value: string; label: string; icon: IconName; keys: re
 ]
 
 /**
- * ⌘K: one sheet on @tock/ui Dialog and Command (Capy's palette metrics, Tock's layout). It stays mounted, so opening is a
+ * ⌘K: one sheet on the ~/components/ui Dialog and Command (Capy's palette metrics, Tock's layout). It stays mounted, so opening is a
  * visibility flip and a focus; chat rows mount in idle batches after boot, never on open.
  */
 export function Palette() {
