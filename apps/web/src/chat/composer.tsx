@@ -10,7 +10,7 @@ const C = behavior.composer
 import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
 import { ComposerBannerStack } from "~/components/chat/ComposerBannerStack"
 import { heldComposerSendBannerItem } from "~/components/chat/ComposerHeldSendBanner"
-import { socket, visibleTimeout } from "../lib/socket"
+import { rpc, visibleTimeout } from "../lib/rpc"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { Popover, PopoverContent } from "~/components/ui/popover"
 import { CitationCommentEditor } from "~/components/chat/citation"
@@ -196,7 +196,7 @@ function ConnectionNotice() {
             icon={<Icon name="wifi-slash" />}
             title={current() === "offline" ? "Tock is offline" : "Tock is reconnecting"}
             actions={
-              <Button size="xs" variant="ghost" onClick={() => socket.reconnectNow()}>
+              <Button size="xs" variant="ghost" onClick={() => rpc.reconnectNow()}>
                 {current() === "offline" ? "Reconnect" : "Retry now"}
               </Button>
             }

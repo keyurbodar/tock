@@ -1,0 +1,169 @@
+import * as Schema from "effect/Schema"
+import { ThinkingLevel } from "./schema"
+
+const NonEmpty = Schema.String.check(Schema.isMinLength(1))
+const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max))
+const NonEmptyText = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max))
+const IntIn = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
+const NonNegative = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const ClockTime = Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):([0-5]\d)$/))
+const SecretName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[a-zA-Z0-9_.-]+$/))
+const optional = Schema.optional
+
+export const SettingsPatch = Schema.Struct({
+  maxSubagents: optional(IntIn(1, 16)),
+  model: optional(Schema.NullOr(Schema.String)),
+  backgroundModel: optional(Schema.NullOr(Schema.String)),
+  fallbackModel: optional(Schema.NullOr(Schema.String)),
+  timezone: optional(NonEmpty),
+  proactiveHeartbeat: optional(Schema.Boolean),
+  quietHoursStart: optional(Schema.NullOr(ClockTime)),
+  quietHoursEnd: optional(Schema.NullOr(ClockTime)),
+  morningBriefTime: optional(Schema.NullOr(ClockTime)),
+  memoryPaused: optional(Schema.Boolean),
+})
+export type SettingsPatch = typeof SettingsPatch.Type
+
+export const AuthMode = Schema.Literals(["headers", "oauth", "sse"])
+export const MemoryTopic = Schema.Literals(["role", "people", "preferences", "projects", "channel_rules", "other"])
+export const TaskStatus = Schema.Literals(["proposed", "working", "needs_input", "awaiting_approval", "suggested_done", "to_do", "completed", "dismissed"])
+export const RoutineInput = Schema.Struct({
+  id: optional(NonEmpty),
+  name: NonEmpty,
+  schedule: NonEmpty,
+  scheduleType: Schema.Literals(["cron", "interval", "delayed"]),
+  prompt: NonEmpty,
+  checkScript: Schema.NullOr(Schema.String),
+  quietIfUnchanged: Schema.Boolean,
+  enabled: Schema.Boolean,
+  channelId: optional(Schema.NullOr(NonEmpty)),
+  watchKind: optional(Schema.NullOr(Schema.Literals(["script", "url", "mcp"]))),
+  watchTarget: optional(Schema.NullOr(NonEmpty)),
+})
+export const PipelineStep = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("channel"), channelId: NonEmpty, instructions: NonEmpty }),
+  Schema.Struct({ kind: Schema.Literal("approval"), note: Schema.String }),
+])
+export const PipelineInput = Schema.Struct({
+  id: optional(NonEmpty),
+  name: NonEmptyText(60),
+  steps: Schema.Array(PipelineStep).check(Schema.isMaxLength(10)),
+  cron: optional(Schema.NullOr(Schema.String)),
+  enabled: optional(Schema.Boolean),
+})
+export const NoteInput = Schema.Struct({
+  id: NonEmptyText(200),
+  chat: Schema.NullOr(Text(80)),
+  tone: Schema.Literals(["needs", "done", "failed"]),
+  title: Text(300),
+  body: Text(4000),
+  at: optional(Schema.Int),
+})
+export type NoteInput = typeof NoteInput.Type
+
+/** Every request a client sends, by tag: its payload. The socket frame and (later) the RPC group are built from this one table. */
+export const Requests = {
+  "chat.send": { sessionId: optional(NonEmpty), text: NonEmpty, operationId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
+  "session.configure": { sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
+  "chat.subscribe": { sessionId: optional(NonEmpty), cursor: optional(NonNegative), streamId: optional(NonEmpty), seq: optional(NonNegative) },
+  "events.subscribe": {},
+  "chat.abort": { sessionId: optional(NonEmpty), operationId: optional(NonEmpty) },
+  "ask.answer": { sessionId: optional(NonEmpty), answer: NonEmptyText(500) },
+  "session.list": {},
+  "session.settled": { before: Schema.Struct({ settledAt: NonNegative, threadId: optional(NonEmpty) }), limit: IntIn(0, 100) },
+  "session.search": { query: NonEmptyText(200), limit: optional(IntIn(1, 50)) },
+  "owner.get": {},
+  "session.create": { title: optional(Schema.String) },
+  "thread.update": { threadId: NonEmpty, title: optional(Schema.NullOr(Text(200))), pinned: optional(Schema.Boolean), archived: optional(Schema.Boolean), unread: optional(Schema.Boolean), folder: optional(Schema.NullOr(Text(80))), snoozedUntil: optional(Schema.NullOr(NonNegative)) },
+  "thread.configure": {
+    threadId: NonEmpty,
+    patch: Schema.Struct({
+      brief: optional(Schema.NullOr(Text(4000))),
+      model: optional(Schema.NullOr(Text(120))),
+      thinkingLevel: optional(Schema.NullOr(Text(32))),
+      allowedMcp: optional(Schema.NullOr(Schema.Array(NonEmpty))),
+      allowedSkills: optional(Schema.NullOr(Schema.Array(NonEmpty))),
+      emailAlias: optional(Schema.NullOr(Text(64))),
+    }),
+  },
+  "thread.delete": { threadId: NonEmpty },
+  "thread.read": { threadId: NonEmpty, at: NonNegative },
+  "session.messages": { sessionId: optional(NonEmpty) },
+  "settings.get": {},
+  "settings.update": { patch: SettingsPatch },
+  "models.list": { provider: optional(Schema.String) },
+  "models.refresh": { providers: optional(Schema.Array(NonEmpty)) },
+  "vault.list": {},
+  "vault.set": { name: SecretName, value: NonEmpty, description: optional(Schema.String), scopes: optional(Schema.String), origin: optional(Schema.String) },
+  "vault.update": { name: NonEmpty, rename: optional(SecretName), value: optional(NonEmpty), description: optional(Schema.String), origin: optional(Schema.String) },
+  "vault.delete": { name: NonEmpty },
+  "mcp.list": {},
+  "mcp.upsert": { name: NonEmpty, url: NonEmpty, headers: optional(Schema.Record(Schema.String, Schema.String)), authMode: optional(AuthMode) },
+  "mcp.delete": { idOrName: NonEmpty },
+  "mcp.test": { idOrName: NonEmpty },
+  "mcp.enable": { idOrName: NonEmpty, enabled: Schema.Boolean },
+  "mcp.connectOAuth": { name: NonEmpty, url: NonEmpty, callbackHost: NonEmpty },
+  "mcp.freshSignIn": { idOrName: NonEmpty, callbackHost: NonEmpty },
+  "mcp.reconnect": { idOrName: NonEmpty, callbackHost: optional(NonEmpty) },
+  "mcp.tools": { serverName: NonEmpty, force: optional(Schema.Boolean) },
+  "mcp.catalog": {},
+  "mcp.registrySearch": { query: Schema.String, cursor: optional(Schema.String) },
+  "routine.list": {},
+  "routine.runs": { routineId: optional(NonEmpty), limit: optional(IntIn(1, 100)) },
+  "routine.upsert": { routine: RoutineInput },
+  "routine.delete": { routineId: NonEmpty },
+  "pipeline.list": {},
+  "pipeline.upsert": { pipeline: PipelineInput },
+  "pipeline.delete": { pipelineId: NonEmpty },
+  "pipeline.run": { pipelineId: NonEmpty, input: optional(Schema.String) },
+  "pipeline.runs": { pipelineId: optional(NonEmpty), limit: optional(IntIn(1, 50)) },
+  "workspace.list": { prefix: optional(Schema.String) },
+  "workspace.read": { path: NonEmpty },
+  "workspace.write": { path: NonEmpty, content: Schema.String },
+  "workspace.delete": { path: NonEmpty },
+  "surface.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["open", "closed", "all"])) },
+  "surface.get": { surfaceId: NonEmpty },
+  "surface.close": { surfaceId: NonEmpty },
+  "surface.delete": { surfaceId: NonEmpty },
+  "task.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["proposed", "working", "needs_input", "awaiting_approval", "suggested_done", "to_do", "completed", "dismissed", "active", "all"])), limit: optional(IntIn(1, 100)) },
+  "task.decide": { taskId: NonEmpty, status: TaskStatus },
+  "task.delete": { taskId: NonEmpty },
+  "action.list": { status: optional(Schema.Literals(["pending", "approved", "rejected", "executed", "failed", "all"])), channelId: optional(NonEmpty), taskId: optional(NonEmpty) },
+  "action.decide": { actionId: NonEmpty, decision: Schema.Literals(["approve", "reject"]), args: optional(Schema.Record(Schema.String, Schema.Unknown)) },
+  "deliverable.list": { channelId: optional(NonEmpty), taskId: optional(NonEmpty), limit: optional(IntIn(1, 100)) },
+  "deliverable.delete": { deliverableId: NonEmpty },
+  "proactive.sync": {},
+  "notifications.list": {},
+  "notifications.flush": {},
+  "skill.list": {},
+  "skill.upsert": { name: NonEmpty, description: optional(Schema.String), bodyMd: NonEmpty, files: optional(Schema.Record(Schema.String, Schema.String)) },
+  "skill.update": { name: NonEmpty, description: Text(1024), bodyMd: NonEmpty },
+  "skill.import": { source: NonEmpty },
+  "skill.delete": { name: NonEmpty },
+  "file.list": { sessionId: optional(Schema.String) },
+  "file.delete": { fileId: NonEmpty },
+  "push.subscribe": { endpoint: NonEmpty, p256dh: NonEmpty, auth: NonEmpty, label: optional(Text(80)) },
+  "push.list": { endpoint: optional(NonEmpty) },
+  "push.unsubscribe": { endpoint: NonEmpty },
+  "notes.list": {},
+  "notes.put": { notes: Schema.Array(NoteInput).check(Schema.isMaxLength(50)) },
+  "notes.read": { chat: optional(NonEmpty), all: optional(Schema.Boolean) },
+  "notes.drop": { ids: Schema.Array(NonEmptyText(200)).check(Schema.isMaxLength(50)) },
+  "memory.get": { channelId: optional(NonEmpty) },
+  "memory.search": { query: NonEmpty, limit: optional(IntIn(1, 50)), channelId: optional(NonEmpty) },
+  "memory.topics": { channelId: optional(NonEmpty) },
+  "memory.deleteTopic": { topic: MemoryTopic, channelId: optional(NonEmpty) },
+} as const satisfies Record<string, Schema.Struct.Fields>
+export type RequestTag = keyof typeof Requests
+
+/** HTTP bodies the worker accepts (index.ts), decoded at the same boundary. */
+export const HttpBodies = {
+  providerCredential: Schema.Struct({ apiKey: NonEmpty }),
+  settingsPatch: SettingsPatch,
+  secretSet: Schema.Struct({ name: NonEmptyText(128), value: NonEmpty, description: optional(Schema.String), scopes: optional(Schema.String), origin: optional(Schema.String) }),
+  skillUpsert: Schema.Struct({ name: optional(NonEmpty), description: optional(Schema.String), bodyMd: NonEmpty, files: optional(Schema.Record(Schema.String, Schema.String)) }),
+  mcpOAuth: Schema.Struct({ name: NonEmpty, url: NonEmpty }),
+  codemode: Schema.Struct({ code: NonEmpty, params: optional(Schema.Record(Schema.String, Schema.Unknown)) }),
+  sessionConfigure: Schema.Struct({ model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) }),
+  chat: Schema.Struct({ text: NonEmpty, sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) }),
+}

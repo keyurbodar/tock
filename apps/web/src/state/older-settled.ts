@@ -2,7 +2,7 @@ import { createSignal, snapshot } from "solid-js"
 import type { ThreadMeta } from "@tock/protocol"
 import { initialOlderSettledPages, nextOlderSettledFrontier, OLDER_SETTLED_PAGE_SIZE, type OlderSettledPages } from "@tock/client/state/olderSettledThreads"
 import { idb } from "../lib/idb"
-import { socket } from "../lib/socket"
+import { rpc } from "../lib/rpc"
 import { app, setApp, type Session } from "./app"
 import { olderLoaded } from "./sessions"
 
@@ -28,7 +28,7 @@ export async function readOlderSettledPage() {
   if (current.status === "pending" || current.frontier === null) return
   setPages({ ...current, status: "pending" })
   try {
-    const rows = await socket.request<Session[]>("session.settled", { before: current.frontier, limit: OLDER_SETTLED_PAGE_SIZE })
+    const { threads: rows } = (await rpc.call("session.settled", { before: current.frontier, limit: OLDER_SETTLED_PAGE_SIZE })) as unknown as { threads: Session[] }
     adoptSessions(rows)
     setPages({ requested: current.requested + 1, frontier: nextOlderSettledFrontier(rows), status: "ready" })
   } catch {
@@ -43,7 +43,7 @@ export const retryOlderSettled = () => {
 }
 
 /** The sweep settled idle chats (t3code's auto-settle): every tab moves them to the Settled shelf in one write. */
-socket.onEvent(({ event, payload }) => {
+rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
   if (event !== "threads.settled" || !isRecord(payload) || !Array.isArray(payload.settled)) return
   const settled = new Map<string, number | null>()
   for (const item of payload.settled) if (isRecord(item) && typeof item.threadId === "string") settled.set(item.threadId, typeof item.settledAt === "number" ? item.settledAt : null)

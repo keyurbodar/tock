@@ -8,7 +8,7 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
@@ -26,6 +26,7 @@
   "devDependencies": {
     "@types/hast": "3.0.4",
     "hast-util-to-html": "9.0.5",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "@effect/vitest": "4.1.5"
   }
 }

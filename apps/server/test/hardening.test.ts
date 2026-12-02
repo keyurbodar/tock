@@ -1,5 +1,5 @@
 import { env, evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   createModels,
   fauxAssistantMessage,
@@ -11,12 +11,14 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openPiSessionStore } from "agents/harness/pi";
 import type { McpHub } from "../src/core/mcp.js";
 import type { SkillStore } from "../src/core/skills.js";
-import { parseClientFrame, validators } from "../src/core/schemas.js";
+import * as Schema from "effect/Schema";
+import { Requests, SettingsPatch } from "@tock/protocol";
 import { Vault } from "../src/core/vault.js";
 import { encryptWebPushPayload, fitPushPayload } from "../src/core/push.js";
 import { ensureSchema } from "../src/db/schema.js";
 import { isBackgroundReadOnlyViolation, needsRetry } from "../src/core/resilience.js";
 import type { Env } from "../src/types.js";
+import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
 
@@ -29,14 +31,15 @@ function base64UrlEncode(bytes: Uint8Array): string {
 describe("tock production hardening", () => {
   it("validates proactive frames and rejects malformed quiet-hour settings", () => {
     for (const type of ["proactive.sync", "notifications.list", "notifications.flush"]) {
-      expect(parseClientFrame({ id: "p1", type }).ok).toBe(true);
+      expect(Object.hasOwn(Requests, type)).toBe(true);
+      expect(Schema.is(Schema.Struct(Requests[type as keyof typeof Requests]))({})).toBe(true);
     }
-    expect(validators.settingsPatch.validate({
+    expect(Schema.is(SettingsPatch)({
       proactiveHeartbeat: false, quietHoursStart: "23:00", quietHoursEnd: "07:30",
       morningBriefTime: null,
-    }).ok).toBe(true);
-    expect(validators.settingsPatch.validate({ quietHoursStart: "25:00" }).ok).toBe(false);
-    expect(validators.settingsPatch.validate({ proactiveHeartbeat: "true" }).ok).toBe(false);
+    })).toBe(true);
+    expect(Schema.is(SettingsPatch)({ quietHoursStart: "25:00" })).toBe(false);
+    expect(Schema.is(SettingsPatch)({ proactiveHeartbeat: "true" })).toBe(false);
   });
 
   it("upgrades the main schema to proactive settings and queue idempotently", async () => {
@@ -57,7 +60,7 @@ describe("tock production hardening", () => {
     });
   });
 
-  it("validates HTTP bodies with pi-schema and enforces 256KB webhook body cap", async () => {
+  it("validates HTTP bodies with Effect Schema and enforces 256KB webhook body cap", async () => {
     const badSettings = await SELF.fetch("https://tock.local/api/settings", {
       method: "PATCH",
       headers: { "x-tock-owner": "schema@test", "content-type": "application/json" },
@@ -214,46 +217,25 @@ describe("tock production hardening", () => {
 
   it("validates WS frames, replays events by cursor, and persists state across DO eviction", async () => {
     const owner = "ws-evict@test";
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": owner },
+    const tock = await connect(owner);
+
+    // A payload the group's schema refuses changes nothing, and the socket keeps serving the next request.
+    expect((await tock.fails("settings.update", { patch: { maxSubagents: 999 } })).message).toBeTruthy();
+    const settings = () => tock.call("settings.get") as Promise<{ maxSubagents: number }>;
+    expect((await settings()).maxSubagents).not.toBe(999);
+    await tock.call("settings.update", { patch: { maxSubagents: 5 } });
+    expect((await settings()).maxSubagents).toBe(5);
+
+    // The transport's own control frame still answers on the same socket.
+    const pong = new Promise<boolean>((resolve) => {
+      tock.ws.addEventListener("message", (event) => {
+        const frame = JSON.parse(String(event.data)) as { _tag?: string };
+        if (frame._tag === "Pong") resolve(true);
+      });
     });
-    expect(res.status).toBe(101);
-    const ws = res.webSocket!;
-    ws.accept();
-
-    const received: unknown[] = [];
-    ws.addEventListener("message", (ev) => {
-      received.push(JSON.parse(String(ev.data)));
-    });
-
-    ws.send(JSON.stringify({ id: "bad-1", type: "settings.update", patch: { maxSubagents: 999 } }));
-    ws.send(JSON.stringify({ id: "ok-1", type: "settings.update", patch: { maxSubagents: 5 } }));
-    ws.send(JSON.stringify({ id: "ping-1", type: "ping" }));
-
-    await new Promise((r) => setTimeout(r, 150));
-
-    expect(
-      received.some(
-        (f) =>
-          (f as { id?: string; code?: string }).id === "bad-1" &&
-          (f as { code?: string }).code === "invalid_frame",
-      ),
-    ).toBe(true);
-    expect(
-      received.some(
-        (f) =>
-          (f as { id?: string; type?: string }).id === "ok-1" &&
-          (f as { type?: string }).type === "ok",
-      ),
-    ).toBe(true);
-    expect(
-      received.some(
-        (f) =>
-          (f as { id?: string; type?: string }).id === "ping-1" &&
-          (f as { type?: string }).type === "pong",
-      ),
-    ).toBe(true);
-    ws.close();
+    tock.ws.send(JSON.stringify({ _tag: "Ping" }));
+    expect(await pong).toBe(true);
+    tock.close();
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
     await stub.writeMemory({
@@ -425,27 +407,11 @@ describe("tock production hardening", () => {
   });
 
   it("lists push devices with their label and without their keys", async () => {
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": "push-devices@test" },
-    });
-    const ws = res.webSocket!;
-    ws.accept();
-    const replies = new Map<string, { type: string; data?: unknown }>();
-    ws.addEventListener("message", (ev) => {
-      const frame = JSON.parse(String(ev.data)) as { id?: string; type: string; data?: unknown };
-      if (frame.id !== undefined) replies.set(frame.id, frame);
-    });
-    const subscribe = { type: "push.subscribe", p256dh: "key", auth: "auth" };
-    ws.send(JSON.stringify({ ...subscribe, id: "a", endpoint: "https://push.test/a", label: "Chrome on Linux" }));
-    ws.send(JSON.stringify({ ...subscribe, id: "b", endpoint: "https://push.test/b" }));
-    ws.send(JSON.stringify({ id: "gone", type: "push.unsubscribe", endpoint: "https://push.test/b" }));
-    ws.send(JSON.stringify({ id: "list", type: "push.list" }));
-    await new Promise((r) => setTimeout(r, 150));
-    ws.send(JSON.stringify({ id: "seen", type: "push.list", endpoint: "https://push.test/a" }));
-    ws.send(JSON.stringify({ id: "stranger", type: "push.list", endpoint: "https://push.test/b" }));
-    await new Promise((r) => setTimeout(r, 150));
-
-    const listed = replies.get("list")?.data as { devices: Record<string, unknown>[] };
+    const tock = await connect("push-devices@test");
+    await tock.call("push.subscribe", { endpoint: "https://push.test/a", p256dh: "key", auth: "auth", label: "Chrome on Linux" });
+    await tock.call("push.subscribe", { endpoint: "https://push.test/b", p256dh: "key", auth: "auth" });
+    await tock.call("push.unsubscribe", { endpoint: "https://push.test/b" });
+    const listed = (await tock.call("push.list")) as { devices: Record<string, unknown>[] };
     expect(listed.devices).toHaveLength(1);
     expect(listed.devices[0]).toMatchObject({
       endpoint: "https://push.test/a",
@@ -456,59 +422,36 @@ describe("tock production hardening", () => {
     expect(listed.devices[0]?.lastSeenAt).toBeTypeOf("number");
     expect(listed.devices[0]).not.toHaveProperty("p256dh");
     expect(listed.devices[0]).not.toHaveProperty("auth");
-    const seen = replies.get("seen")?.data as { devices: { lastSeenAt: number }[] };
+    const seen = (await tock.call("push.list", { endpoint: "https://push.test/a" })) as { devices: { lastSeenAt: number }[] };
     expect(seen.devices[0]?.lastSeenAt).toBeGreaterThan(Number(listed.devices[0]?.lastSeenAt));
-    const stranger = replies.get("stranger")?.data as { devices: unknown[] };
+    const stranger = (await tock.call("push.list", { endpoint: "https://push.test/b" })) as { devices: unknown[] };
     expect(stranger.devices).toHaveLength(1);
-    ws.close();
+    tock.close();
   });
 
   it("lists MCP servers without header values and records a failed check", async () => {
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": "mcp-view@test" },
-    });
-    const ws = res.webSocket!;
-    ws.accept();
-    const replies = new Map<string, { type: string; data?: unknown; error?: string }>();
-    ws.addEventListener("message", (ev) => {
-      const frame = JSON.parse(String(ev.data)) as { id?: string; type: string; data?: unknown };
-      if (frame.id !== undefined) replies.set(frame.id, frame);
-    });
-    const reply = async (id: string) => {
-      await vi.waitFor(() => expect(replies.has(id)).toBe(true), { timeout: 15_000 });
-      return replies.get(id)?.data as Record<string, unknown>;
-    };
-    const server = { type: "mcp.upsert", name: "local", url: "http://localhost:9/mcp" };
-    ws.send(JSON.stringify({ ...server, id: "add", headers: { Authorization: "Bearer hidden" } }));
-    const added = await reply("add");
+    const tock = await connect("mcp-view@test");
+    const server = { name: "local", url: "http://localhost:9/mcp" };
+    const added = (await tock.call("mcp.upsert", { ...server, headers: { Authorization: "Bearer hidden" } })) as Record<string, unknown>;
     expect(added).toMatchObject({ name: "local", enabled: true, headerNames: ["Authorization"] });
     expect(added).toMatchObject({ toolCount: null, checkedAt: null, lastError: null });
     expect(JSON.stringify(added)).not.toContain("hidden");
 
-    ws.send(JSON.stringify({ ...server, id: "keep", url: "http://localhost:9/other" }));
-    expect((await reply("keep")).headerNames).toEqual(["Authorization"]);
-    ws.send(JSON.stringify({ ...server, id: "clear", headers: {} }));
-    expect((await reply("clear")).headerNames).toEqual([]);
+    expect(((await tock.call("mcp.upsert", { ...server, url: "http://localhost:9/other" })) as { headerNames: string[] }).headerNames).toEqual(["Authorization"]);
+    expect(((await tock.call("mcp.upsert", { ...server, headers: {} })) as { headerNames: string[] }).headerNames).toEqual([]);
 
-    ws.send(JSON.stringify({ id: "test", type: "mcp.test", idOrName: "local" }));
-    const tested = await reply("test");
+    const tested = (await tock.call("mcp.test", { idOrName: "local" })) as Record<string, unknown>;
     expect(tested.toolCount).toBeNull();
     expect(tested.checkedAt).toBeTypeOf("number");
     expect(tested.lastError).toBeTypeOf("string");
 
-    ws.send(JSON.stringify({ id: "off", type: "mcp.enable", idOrName: "local", enabled: false }));
-    expect((await reply("off")).enabled).toBe(false);
-    ws.send(JSON.stringify({ id: "blocked", type: "mcp.test", idOrName: "local" }));
-    await reply("blocked");
-    expect(JSON.stringify(replies.get("blocked"))).toContain("mcp_server_disabled");
-    ws.send(JSON.stringify({ ...server, id: "edit", url: "http://localhost:9/edited" }));
-    expect(await reply("edit")).toMatchObject({ url: "http://localhost:9/edited", enabled: false });
-    ws.send(JSON.stringify({ id: "list", type: "mcp.list" }));
-    await reply("list");
-    const listed = replies.get("list")?.data as Record<string, unknown>[];
+    expect(((await tock.call("mcp.enable", { idOrName: "local", enabled: false })) as { enabled: boolean }).enabled).toBe(false);
+    expect((await tock.fails("mcp.test", { idOrName: "local" })).message).toContain("mcp_server_disabled");
+    expect(await tock.call("mcp.upsert", { ...server, url: "http://localhost:9/edited" })).toMatchObject({ url: "http://localhost:9/edited", enabled: false });
+    const listed = (await tock.call("mcp.list")) as Record<string, unknown>[];
     expect(listed).toHaveLength(1);
     expect(listed[0]).not.toHaveProperty("headersJson");
-    ws.close();
+    tock.close();
   });
 
   it("leaves provider keys out of the secrets list", async () => {
@@ -518,22 +461,11 @@ describe("tock production hardening", () => {
       await vault.set("llm:provider", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": "vault-list@test" },
-    });
-    const ws = res.webSocket!;
-    ws.accept();
-    const replies = new Map<string, { data?: unknown }>();
-    ws.addEventListener("message", (ev) => {
-      const frame = JSON.parse(String(ev.data)) as { id?: string; data?: unknown };
-      if (frame.id !== undefined) replies.set(frame.id, frame);
-    });
-    ws.send(JSON.stringify({ id: "list", type: "vault.list" }));
-    await vi.waitFor(() => expect(replies.has("list")).toBe(true), { timeout: 15_000 });
-    const listed = replies.get("list")?.data as Record<string, unknown>[];
+    const tock = await connect("vault-list@test");
+    const listed = (await tock.call("vault.list")) as Record<string, unknown>[];
     expect(listed.map((meta) => meta.name)).toEqual(["gh"]);
     expect(listed[0]).not.toHaveProperty("value");
-    ws.close();
+    tock.close();
   });
 
   it("edits a skill's description and instructions without losing where it came from", async () => {
@@ -549,22 +481,8 @@ describe("tock production hardening", () => {
         files: { "notes.md": "kept" },
       });
     });
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": "skill-update@test" },
-    });
-    const ws = res.webSocket!;
-    ws.accept();
-    const replies = new Map<string, { type?: string; data?: unknown }>();
-    ws.addEventListener("message", (ev) => {
-      const frame = JSON.parse(String(ev.data)) as { id?: string; type?: string };
-      if (frame.id !== undefined) replies.set(frame.id, frame);
-    });
-    ws.send(
-      JSON.stringify({ id: "edit", type: "skill.update", name: "release-check", description: "new", bodyMd: "new body" }),
-    );
-    ws.send(JSON.stringify({ id: "missing", type: "skill.update", name: "nope", description: "x", bodyMd: "y" }));
-    await vi.waitFor(() => expect(replies.size).toBe(2), { timeout: 15_000 });
-    expect(replies.get("edit")?.data).toMatchObject({
+    const tock = await connect("skill-update@test");
+    expect(await tock.call("skill.update", { name: "release-check", description: "new", bodyMd: "new body" })).toMatchObject({
       name: "release-check",
       description: "new",
       bodyMd: "new body",
@@ -572,8 +490,8 @@ describe("tock production hardening", () => {
       commitSha: "abc1234",
       filesJson: JSON.stringify({ "notes.md": "kept" }),
     });
-    expect(replies.get("missing")?.type).toBe("error");
-    ws.close();
+    expect((await tock.fails("skill.update", { name: "nope", description: "x", bodyMd: "y" })).code).toBeTruthy();
+    tock.close();
   });
 
   it("refuses secret names that requests cannot reference or that belong to a provider", async () => {
@@ -583,22 +501,13 @@ describe("tock production hardening", () => {
       await vault.set("provider_key", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": "vault-names@test" },
-    });
-    const ws = res.webSocket!;
-    ws.accept();
-    const replies = new Map<string, { type?: string }>();
-    ws.addEventListener("message", (ev) => {
-      const frame = JSON.parse(String(ev.data)) as { id?: string; type?: string };
-      if (frame.id !== undefined) replies.set(frame.id, frame);
-    });
-    ws.send(JSON.stringify({ id: "provider", type: "vault.set", name: "provider_key", value: "mine" }));
-    ws.send(JSON.stringify({ id: "spaced", type: "vault.set", name: "my key", value: "v" }));
-    ws.send(JSON.stringify({ id: "rename", type: "vault.update", name: "gh", rename: "git hub" }));
-    await vi.waitFor(() => expect(replies.size).toBe(3), { timeout: 15_000 });
-    expect([...replies.values()].map((reply) => reply.type)).toEqual(["error", "error", "error"]);
-    ws.close();
+    const tock = await connect("vault-names@test");
+    // A name a request could never reference is refused by the payload schema itself.
+    await tock.fails("vault.set", { name: "my key", value: "v" });
+    await tock.fails("vault.update", { name: "gh", rename: "git hub" });
+    // A provider's own key is refused by the store, with the code the old frame carried.
+    expect((await tock.fails("vault.set", { name: "provider_key", value: "mine" })).code).toBeTruthy();
+    tock.close();
     await runInDurableObject(stub, async (instance) => {
       const { vault } = instance as unknown as { vault: Vault };
       expect(await vault.resolve("provider_key")).toBe("sk-provider");

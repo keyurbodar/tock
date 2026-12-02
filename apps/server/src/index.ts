@@ -1,5 +1,6 @@
 import { accessCookie, accessKeyDigest, authenticateRequest, constantTimeEqual } from "./core/auth.js";
-import { parseJsonBody, validators } from "./core/schemas.js";
+import { HttpBodies } from "@tock/protocol";
+import { parseJsonBody } from "./core/schemas.js";
 import type { Env } from "./types.js";
 import { handleLink } from "./core/links.js";
 import { fixtureFetch } from "./dev/links.js";
@@ -189,7 +190,7 @@ export default {
     if (providerCredMatch) {
       const providerId = decodeURIComponent(providerCredMatch[1]!);
       if (request.method === "POST") {
-        const parsed = await parseJsonBody(request, validators.httpProviderCredential);
+        const parsed = await parseJsonBody(request, HttpBodies.providerCredential);
         if (!parsed.ok) return parsed.response;
         return Response.json(await stub.setProviderCredential(providerId, parsed.value.apiKey));
       }
@@ -199,7 +200,7 @@ export default {
     }
 
     if (url.pathname === "/api/settings" && request.method === "PATCH") {
-      const parsed = await parseJsonBody(request, validators.settingsPatch);
+      const parsed = await parseJsonBody(request, HttpBodies.settingsPatch);
       if (!parsed.ok) return parsed.response;
       return Response.json(await stub.updateSettings(parsed.value));
     }
@@ -209,7 +210,7 @@ export default {
     }
 
     if (url.pathname === "/api/secrets" && request.method === "POST") {
-      const parsed = await parseJsonBody(request, validators.httpSecretSet);
+      const parsed = await parseJsonBody(request, HttpBodies.secretSet);
       if (!parsed.ok) return parsed.response;
       return Response.json(
         await stub.setSecret(
@@ -266,13 +267,13 @@ export default {
     }
 
     if (url.pathname === "/api/skills" && request.method === "POST") {
-      const parsed = await parseJsonBody(request, validators.httpSkillUpsert);
+      const parsed = await parseJsonBody(request, HttpBodies.skillUpsert);
       if (!parsed.ok) return parsed.response;
       return Response.json(await stub.upsertSkill(parsed.value), { status: 201 });
     }
 
     if (url.pathname === "/api/mcp/oauth" && request.method === "POST") {
-      const parsed = await parseJsonBody(request, validators.httpMcpOAuth);
+      const parsed = await parseJsonBody(request, HttpBodies.mcpOAuth);
       if (!parsed.ok) return parsed.response;
       return Response.json(
         await stub.connectMcpOAuth(parsed.value.name, parsed.value.url, url.origin),
@@ -303,20 +304,20 @@ export default {
     }
 
     if (url.pathname === "/api/codemode" && request.method === "POST") {
-      const parsed = await parseJsonBody(request, validators.httpCodemode);
+      const parsed = await parseJsonBody(request, HttpBodies.codemode);
       if (!parsed.ok) return parsed.response;
       return Response.json(await stub.runCodemode(parsed.value.code, parsed.value.params));
     }
 
     if (url.pathname.startsWith("/api/sessions/") && request.method === "PATCH") {
       const sessionId = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
-      const parsed = await parseJsonBody(request, validators.httpSessionConfigure);
+      const parsed = await parseJsonBody(request, HttpBodies.sessionConfigure);
       if (!parsed.ok) return parsed.response;
       return Response.json(await stub.configureSession(sessionId, parsed.value));
     }
 
     if (url.pathname === "/api/chat" && request.method === "POST") {
-      const parsed = await parseJsonBody(request, validators.httpChat);
+      const parsed = await parseJsonBody(request, HttpBodies.chat);
       if (!parsed.ok) return parsed.response;
       return Response.json(
         await stub.chatPrompt(parsed.value.text, parsed.value.sessionId, {

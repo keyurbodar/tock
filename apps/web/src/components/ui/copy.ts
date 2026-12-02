@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import { createSignal, onCleanup } from "solid-js"
 
 /** Where a copy came from, in words, so a refusal says what could not be copied (t3code's ClipboardTarget). */
@@ -10,27 +11,28 @@ export type ClipboardTarget = {
   readonly failure: string
 }
 
-export class ClipboardApiUnavailableError extends Error {
-  constructor(readonly target: string, message = `Clipboard API is unavailable while copying ${target}.`) {
-    super(message)
-    this.name = "ClipboardApiUnavailableError"
+export class ClipboardApiUnavailableError extends Schema.TaggedError<ClipboardApiUnavailableError>()("ClipboardApiUnavailableError", {
+  target: Schema.String,
+  displayMessage: Schema.optional(Schema.String),
+}) {
+  override get message(): string {
+    return this.displayMessage ?? `Clipboard API is unavailable while copying ${this.target}.`
   }
 }
 
-export class ClipboardWriteError extends Error {
-  constructor(
-    readonly target: string,
-    readonly cause: unknown,
-    message = `Failed to copy ${target} to the clipboard.`,
-  ) {
-    super(message)
-    this.name = "ClipboardWriteError"
+export class ClipboardWriteError extends Schema.TaggedError<ClipboardWriteError>()("ClipboardWriteError", {
+  target: Schema.String,
+  displayMessage: Schema.optional(Schema.String),
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return this.displayMessage ?? `Failed to copy ${this.target} to the clipboard.`
   }
 }
 
 /** Copy text, optionally with rich flavors (t3code writeTextToClipboard, without the composer-context MIME). */
 export async function writeTextToClipboard(value: string, target?: ClipboardTarget, extraFlavors?: Readonly<Record<string, string>>): Promise<void> {
-  if (typeof navigator === "undefined" || !navigator.clipboard) throw new ClipboardApiUnavailableError(target?.target ?? "text", target?.unavailable)
+  if (typeof navigator === "undefined" || !navigator.clipboard) throw new ClipboardApiUnavailableError({ target: target?.target ?? "text", displayMessage: target?.unavailable })
   const flavors = extraFlavors ? Object.entries(extraFlavors).filter(([type]) => type !== "text/plain") : []
   try {
     // Plain-text targets get the text; rich targets (mail, docs, wikis) also paste real markup.
@@ -45,14 +47,14 @@ export async function writeTextToClipboard(value: string, target?: ClipboardTarg
     }
     await navigator.clipboard.writeText(value)
   } catch (cause) {
-    throw new ClipboardWriteError(target?.target ?? "text", cause, target?.failure)
+    throw new ClipboardWriteError({ target: target?.target ?? "text", cause, displayMessage: target?.failure })
   }
 }
 
 /** Any binary the clipboard takes, under its own type. */
 export async function writeBlobToClipboard(blob: Blob | Promise<Blob>, target?: ClipboardTarget): Promise<void> {
   if (typeof navigator === "undefined" || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
-    throw new ClipboardApiUnavailableError(target?.target ?? "image", target?.unavailable)
+    throw new ClipboardApiUnavailableError({ target: target?.target ?? "image", displayMessage: target?.unavailable })
   }
   try {
     const bytes = Promise.resolve(blob)
@@ -62,7 +64,7 @@ export async function writeBlobToClipboard(blob: Blob | Promise<Blob>, target?: 
     const type = await bytes.then((value) => value.type || "image/png")
     await navigator.clipboard.write([new ClipboardItem({ [type]: bytes })])
   } catch (cause) {
-    throw new ClipboardWriteError(target?.target ?? "image", cause, target?.failure)
+    throw new ClipboardWriteError({ target: target?.target ?? "image", cause, displayMessage: target?.failure })
   }
 }
 

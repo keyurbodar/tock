@@ -6,7 +6,7 @@ import { hidePeek } from "./peek"
 import { setCentreOpen } from "./centre"
 import { closeLayers } from "../lib/layers"
 import { useNavigate, useParams } from "@solidjs/router"
-import { socket } from "../lib/socket"
+import { rpc } from "../lib/rpc"
 import { adoptSessions } from "../state/older-settled"
 import { Dialog, DialogTitle } from "~/components/ui/dialog"
 import { Command, CommandDialogPopup, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut } from "~/components/ui/command"
@@ -67,8 +67,8 @@ export function Palette() {
       if (!needle) return
       const timer = setTimeout(
         () =>
-          void socket.request<Session[]>("session.search", { query: needle, limit: SEARCH_LIMIT }).then(
-            (rows) => setFound({ query: needle, sessions: rows }),
+          void rpc.call("session.search", { query: needle, limit: SEARCH_LIMIT }).then(
+            (found) => setFound({ query: needle, sessions: found.threads as unknown as Session[] }),
             () => undefined,
           ),
         behavior.searchDebounceMs,

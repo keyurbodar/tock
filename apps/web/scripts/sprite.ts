@@ -17,7 +17,7 @@ type Shape = { regular?: string; light?: string; fill?: string; region?: string;
 const root = join(import.meta.dirname, "..")
 const shapes = JSON.parse(readFileSync(join(root, "icons/tock.json"), "utf8")) as Record<string, Shape>
 /** The server's channel catalog, read from the protocol source: it is imported by vite.config too, which cannot load a TS package. */
-const catalog = readFileSync(join(root, "../../packages/protocol/src/index.ts"), "utf8").match(/export const CHANNEL_ICONS = \[([\s\S]*?)\] as const/)
+const catalog = readFileSync(join(root, "../../packages/protocol/src/channels.ts"), "utf8").match(/export const CHANNEL_ICONS = \[([\s\S]*?)\] as const/)
 if (!catalog) throw new Error("protocol CHANNEL_ICONS moved; update scripts/sprite.ts")
 const CHANNEL_ICONS = [...catalog[1]!.matchAll(/"([a-z0-9-]+)"/g)].map((match) => match[1]!)
 

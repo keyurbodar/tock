@@ -1,24 +1,32 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxProvider, type MutableModels } from "@earendil-works/pi-ai";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import { RpcClient, RpcSerialization } from "effect/rpc";
+import { Socket } from "effect/socket";
+import { RpcProtocol } from "@tock/protocol";
 import type { TockDO } from "../src/do.js";
 import type { Env } from "../src/types.js";
 
 const testEnv = env as unknown as Env;
 
-type Meter = { rows: () => number; reset: () => void };
+type Meter = { rows: () => number; reset: () => void; detail: () => { query: string; rows: number }[] };
 
 function installMeter(storage: DurableObjectStorage): Meter {
   const sql = storage.sql;
   const original = sql.exec.bind(sql);
-  let cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+  let cursors: { query: string; cursor: SqlStorageCursor<Record<string, SqlStorageValue>> }[] = [];
   sql.exec = ((query: string, ...bindings: unknown[]) => {
     const cursor = original(query, ...bindings);
-    cursors.push(cursor);
+    cursors.push({ query: query.replace(/\s+/g, " ").trim(), cursor });
     return cursor;
   }) as typeof sql.exec;
   return {
-    rows: () => cursors.reduce((sum, c) => sum + c.rowsWritten, 0),
+    rows: () => cursors.reduce((sum, held) => sum + held.cursor.rowsWritten, 0),
+    detail: () => cursors.map((held) => ({ query: held.query, rows: held.cursor.rowsWritten })),
     reset: () => {
       cursors = [];
     },
@@ -36,6 +44,13 @@ async function setupFaux(stub: DurableObjectStub<TockDO>, owner: string): Promis
   });
   expect(owner).toBeTruthy();
 }
+
+/**
+ * Billed rows a warm WebSocket turn may write, itemised in reports/effect-state.md: our journal's two appends (the
+ * prompt in, the answer out) are two of them, pi's own journal ring two, the thread summary one, and the rest is the
+ * scheduler's job row. A statement that writes more than one row for a change would mean a per-delta write.
+ */
+const WS_ROW_BUDGET = 10;
 
 describe("Free Plan write budget", () => {
   it("measures billed rows per warm HTTP turn and while idle", async () => {
@@ -76,10 +91,37 @@ describe("Free Plan write budget", () => {
     });
     const ws = res.webSocket!;
     ws.accept();
-    const frames: Array<{ id?: string; type: string; event?: string }> = [];
-    ws.addEventListener("message", (ev) => {
-      frames.push(JSON.parse(String(ev.data)));
-    });
+
+    // The socket speaks the RPC group, so the turn is driven by the same client the app uses.
+    const socket = await Effect.runPromise(
+      Socket.fromWebSocket(Effect.acquireRelease(Effect.succeed(ws as unknown as Socket.WebSocketLike), () => Effect.void)),
+    );
+    const protocol = Layer.effect(RpcClient.Protocol, RpcClient.makeProtocolSocket({ retryTransientErrors: false })).pipe(
+      Layer.provide(Layer.succeed(Socket.Socket, socket)),
+      Layer.provide(RpcSerialization.layerJson),
+    );
+    const ready = Deferred.makeUnsafe<Record<string, (payload: never) => never>>();
+    Effect.runFork(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const built = yield* Layer.build(protocol);
+          const client = yield* RpcClient.make(RpcProtocol).pipe(Effect.provide(built));
+          yield* Deferred.succeed(ready, client as unknown as Record<string, (payload: never) => never>);
+          return yield* Effect.never;
+        }),
+      ),
+    );
+    const client = await Effect.runPromise(Deferred.await(ready));
+    const call = (tag: string, payload: unknown) => Effect.runPromise((client[tag] as unknown as (payload: unknown) => Effect.Effect<never>)(payload));
+
+    let deltas = 0;
+    Effect.runFork(
+      Stream.runForEach(
+        (client["chat.subscribe"] as unknown as (payload: unknown) => Stream.Stream<unknown>)({ sessionId: undefined }),
+        () => Effect.sync(() => (deltas += 1)),
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 50));
 
     const meterRef = await runInDurableObject(stub, async (_instance, state) => {
       const meter = installMeter(state.storage);
@@ -93,27 +135,23 @@ describe("Free Plan write budget", () => {
       await runInDurableObject(stub, async () => {
         (globalThis as unknown as { __meter: Meter }).__meter.reset();
       });
-      ws.send(JSON.stringify({ id: `send-${i}`, type: "chat.send", text: `ws warm turn ${i}` }));
-      let receipt: { operationId: string; session: string } | undefined;
-      for (let t = 0; t < 100 && !receipt; t++) {
-        await new Promise((r) => setTimeout(r, 20));
-        const ok = frames.find((f) => f.id === `send-${i}` && f.type === "ok") as
-          | { data: { operationId: string; session: string } }
-          | undefined;
-        receipt = ok?.data;
-      }
-      expect(receipt).toBeDefined();
+      const receipt = (await call("chat.send", { text: `ws warm turn ${i}`, operationId: `send-${i}` })) as { operationId: string; session: string };
+      expect(receipt.operationId).toBeDefined();
       counts.push(
         await runInDurableObject(stub, async (instance) => {
-          await instance.harness.session(receipt!.session).wait(receipt!.operationId);
+          await instance.harness.session(receipt.session).wait(receipt.operationId);
           await new Promise((r) => setTimeout(r, 100));
-          return (globalThis as unknown as { __meter: Meter }).__meter.rows();
+          const meter = (globalThis as unknown as { __meter: Meter }).__meter;
+          // Nothing a turn does may bill the same change twice over: the journal appends once per change, never per delta.
+          for (const statement of meter.detail()) expect(statement.rows).toBeLessThanOrEqual(2);
+          return meter.rows();
         }),
       );
     }
-    const deltas = frames.filter((f) => f.event === "session.delta").length;
     ws.close();
     expect(deltas).toBeGreaterThan(0);
-    for (const n of counts) expect(n).toBeLessThanOrEqual(10);
+    // The first turn is not warm: it opens the chat's stream row and writes the thread row twice (its name, its summary).
+    expect(counts[0]).toBeLessThanOrEqual(WS_ROW_BUDGET + 4);
+    for (const n of counts.slice(1)) expect(n).toBeLessThanOrEqual(WS_ROW_BUDGET);
   });
 });

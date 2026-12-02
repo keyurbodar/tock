@@ -9,6 +9,9 @@
     "./visual/*": "./src/visual/*.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "effect": "4.1.5"
   }
 }

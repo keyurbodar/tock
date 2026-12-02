@@ -1,14 +1,17 @@
+import * as Schema from "effect/Schema"
 import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { behavior } from "~/lib/behavior"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, QueuedSend, SessionList, SessionSnapshot, SessionStream, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
+import { decodeEach, EntryRecord as EntrySchema, ThreadRow } from "@tock/protocol"
+import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, SessionStream, SessionSummary, StepsById, ThreadMeta } from "@tock/protocol"
 import type { ChatStatus } from "../lib/status"
 import { hasPendingAsk } from "../chat/items"
 import { idb } from "../lib/idb"
-import { RequestError, socket, type ConnectionState } from "../lib/socket"
+import { RequestError, rpc, type ConnectionState } from "../lib/rpc"
 import { addNote, needsNote } from "./notes"
-import { dropPlaced, settleQueue, type Pending } from "@tock/client/tock/pending"
+import type { Pending } from "@tock/client/tock/pending"
+import { applyLocalEvent, applyServerEvent, initialChatState, liveView, partingAnswer, pendingSends, type ChatState } from "@tock/client/state/chat"
 import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
 import { mergeSessions, olderLoaded } from "./sessions"
 import { observeThread, observeThreads, threadRunEnded } from "../shell/thread-notifications"
@@ -17,7 +20,6 @@ import { authorOf, excerpt, parseQuote } from "../chat/quote"
 import { fileParts, splitMentions } from "@tock/protocol"
 import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations"
 
-const LIVE_DOC = "pi.live"
 
 export interface ThreadState {
   phase: "loading" | "ready" | "missing"
@@ -40,9 +42,6 @@ export interface ThreadState {
    */
   parting: AssistantMessage | null
 }
-
-const saved = (entries: readonly EntryRecord[], message: AssistantMessage) =>
-  message.timestamp !== undefined && entries.some((entry) => (entry.model ?? []).some((m) => m.role === "assistant" && m.timestamp === message.timestamp))
 
 export interface Session extends SessionSummary {
   busy: boolean
@@ -104,47 +103,12 @@ function thread(sessionId: string, update: (state: ThreadState) => void) {
 /** What a chat's transcript is cached as: its entries, and where its stream stood, so a reload can resume instead of refetching. */
 interface CachedThread { readonly entries: EntryRecord[]; readonly stream: SessionStream | null }
 
-/**
- * The transcript as the wire sent it. The store wraps every entry in a proxy, which IndexedDB cannot structure-clone, so
- * the cache is written from this mirror instead of a store walk (which would also copy the whole chat per turn end).
- */
-const wireEntries = new Map<string, EntryRecord[]>()
-
-/** The transcript is cached per chat for the next cold open, written once the run is idle rather than on every streamed delta. */
-function withEntries(sessionId: string, state: ThreadState, entries: readonly EntryRecord[]) {
-  state.entries = [...entries]
-  wireEntries.set(sessionId, [...entries])
-  state.fresh = true
-  if (state.parting && saved(entries, state.parting)) state.parting = null
-  state.pending = dropPlaced(state.pending)
-  if (state.live?.run === undefined) cacheThread(sessionId)
-}
-
-/**
- * Entries only ever append (pi never rewrites one), so an arriving entry is pushed; the tail is checked first so a
- * snapshot that crossed a frame does not duplicate the newest one.
- */
-function appendEntries(sessionId: string, state: ThreadState, incoming: readonly EntryRecord[]) {
-  const wire = wireEntries.get(sessionId)
-  let moved = false
-  for (const entry of incoming) {
-    let held = false
-    for (let at = state.entries.length - 1, left = 8; at >= 0 && left > 0; at--, left--) if (state.entries[at]!.id === entry.id) { held = true; break }
-    if (held) continue
-    state.entries.push(entry)
-    wire?.push(entry)
-    moved = true
-  }
-  if (moved) state.pending = dropPlaced(state.pending)
-}
-
-/** Stores a settled chat's transcript and stream position, from the wire's own arrays so nothing has to be cloned. */
+/** Stores a settled chat's transcript and stream position, so the next cold open paints from it and resumes by cursor. */
 function cacheThread(sessionId: string) {
-  const state = app.threads[sessionId]
-  const entries = wireEntries.get(sessionId)
-  if (!state || !entries || state.live?.run !== undefined) return
-  const stream = state.stream
-  void idb.put("threads", sessionId, { entries, stream: stream ? { streamId: stream.streamId, seq: stream.seq } : null } satisfies CachedThread)
+  const chat = chats.get(sessionId)
+  if (!chat || chat.live?.run !== undefined) return
+  const stream = chat.streamId ? { streamId: chat.streamId, seq: chat.seq } : null
+  void idb.put("threads", sessionId, { entries: [...chat.entries], stream } satisfies CachedThread)
 }
 
 /** Chats held in memory, most recently opened or previewed first. Past limit.threads-kept the oldest are dropped, unless open, working or failed. */
@@ -168,15 +132,14 @@ function touch(sessionId: string) {
   if (dropped.length === 0) return
   for (const id of dropped) {
     recent.splice(recent.indexOf(id), 1)
-    wireEntries.delete(id)
+    streams.get(id)?.()
+    streams.delete(id)
+    chats.delete(id)
   }
   setApp((s) => {
     for (const id of dropped) delete s.threads[id]
   })
 }
-
-const isQueue = (value: unknown): value is QueuedSend[] =>
-  Array.isArray(value) && value.every((send) => isRecord(send) && typeof send.operationId === "string" && typeof send.text === "string")
 
 function upsertSession(next: Session) {
   setApp((s) => {
@@ -185,100 +148,22 @@ function upsertSession(next: Session) {
   void idb.put("sessions", "list", snapshot(app.sessions))
 }
 
-socket.onState((connection) => {
+rpc.onState((connection) => {
   setApp((s) => {
     s.connection = connection
   })
-  // A new socket carries no chat: the durable object attaches the streamed chat on each subscribe, so a reconnect
-  // re-attaches instead of assuming the old attachment survived.
-  if (connection !== "open") return void (attached = null)
-  attached = null
+  // A new socket carries no chat: the subscriptions register again on every connect, each resuming from its cursor.
+  if (connection !== "open") return
   void refreshSessions()
   if (!app.owner)
-    void socket
-      .request<{ email: string; name: string }>("owner.get")
+    void rpc
+      .call("owner.get", {})
       .then((owner) => setApp((s) => void (s.owner = owner)))
       .catch(() => undefined)
   const open = openChat()
   const waiting = Object.keys(app.threads).filter((sessionId) => sessionId !== open && app.threads[sessionId]!.pending.length > 0)
   void Promise.all([...(open ? [subscribe(open)] : []), ...waiting.map(reload)]).then(flushOutbox)
 })
-
-/**
- * A frame's worth of change for one chat: the entries that arrived, the documents that changed, the step records, and
- * the run's own state. Everything a frame touches lands in one store write (t3code's batching: one projection update per
- * event, one notify per frame), so a streaming reply renders and lays out once per frame instead of once per token.
- */
-interface LiveFrame {
-  entries: EntryRecord[]
-  docs: Record<string, unknown>
-  steps: StepRecord[]
-  stream: SessionStream | null
-  gap: boolean
-}
-
-const frames = new Map<string, LiveFrame>()
-let flushing = false
-
-function frameFor(sessionId: string): LiveFrame {
-  let frame = frames.get(sessionId)
-  if (!frame) frames.set(sessionId, (frame = { entries: [], docs: {}, steps: [], stream: null, gap: false }))
-  return frame
-}
-
-function scheduleFlush() {
-  if (flushing) return
-  flushing = true
-  if (document.hidden) queueMicrotask(applyFrames)
-  // t3code: one store write per frame, no extra wait, so a token reaches the reveal on the very next frame.
-  else requestAnimationFrame(applyFrames)
-}
-
-function applyFrames() {
-  flushing = false
-  if (frames.size === 0) return
-  const batch = [...frames]
-  frames.clear()
-  const gaps: string[] = []
-  const settled: string[] = []
-  setApp((s) => {
-    for (const [sessionId, frame] of batch) {
-      const state = (s.threads[sessionId] ??= blank())
-      if (frame.gap) {
-        gaps.push(sessionId)
-        continue
-      }
-      for (const step of frame.steps) (state.steps as Record<string, StepRecord>)[step.id] = step
-      const leaving = state.live?.generation?.message
-      if (LIVE_DOC in frame.docs) state.live = (isRecord(frame.docs[LIVE_DOC]) ? frame.docs[LIVE_DOC] : null) as LiveState | null
-      if (frame.stream) state.stream = frame.stream
-      appendEntries(sessionId, state, frame.entries)
-      // The message that just finished stays until its entry lands, even when the next one is already streaming: dropping
-      // it in between took the run's first steps out of the work log for a frame, which re-keyed and collapsed the group.
-      const streaming = state.live?.generation?.message
-      if (leaving && leaving.timestamp !== streaming?.timestamp && !saved(state.entries, leaving)) state.parting = leaving
-      if (state.parting && (saved(state.entries, state.parting) || state.parting.timestamp === streaming?.timestamp)) state.parting = null
-      if (frame.entries.length || LIVE_DOC in frame.docs) {
-        state.phase = "ready"
-        const failure = state.live?.runFailure && state.live.runFailure.reason !== "aborted" ? (state.live.runFailure.detail ?? state.live.runFailure.reason) : undefined
-        if (failure) state.error = failure
-        if (state.live?.run === undefined) {
-          state.pending = dropPlaced(state.pending)
-          settled.push(sessionId)
-        }
-      }
-      markSession(s, sessionId)
-    }
-  })
-  // A gap (a dropped frame, or a durable object that restarted its stream) is repaired by one snapshot, never by
-  // re-reading history per token.
-  for (const sessionId of gaps) void subscribe(sessionId, { force: true })
-  // One IndexedDB write per settled chat (not per frame): the next cold open paints from it and resumes by cursor.
-  for (const sessionId of settled) cacheThread(sessionId)
-  // The read cursor moves once a second at most, off the frame's own write: it was three more store writes per token.
-  const open = openChat()
-  if (open && frames.size === 0 && !gaps.includes(open)) markRead(open, false)
-}
 
 /** Merges server metadata into a known chat (rename, glyph, read cursor); an unknown chat means the list is stale. */
 function setMeta(threadId: string, meta: Partial<ThreadMeta>) {
@@ -316,8 +201,8 @@ function markRead(sessionId: string, immediate = true) {
   setMeta(sessionId, { unread: false, readAt: Math.max(session.meta.readAt, at) })
   if (reading.has(sessionId)) return
   reading.add(sessionId)
-  void socket
-    .request<{ meta: ThreadMeta | null }>("thread.read", { threadId: sessionId, at })
+  void rpc
+    .call("thread.read", { threadId: sessionId, at })
     .then((result) => result.meta && setMeta(sessionId, result.meta))
     .catch(() => undefined)
     .finally(() => reading.delete(sessionId))
@@ -328,7 +213,7 @@ document.addEventListener("visibilitychange", () => {
   if (open) markRead(open)
 })
 
-socket.onEvent(({ event, payload }) => {
+rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
   if (event === "thread.meta" && isRecord(payload) && typeof payload.threadId === "string" && isRecord(payload.meta)) {
     const threadId = payload.threadId
     setMeta(threadId, payload.meta as Partial<ThreadMeta>)
@@ -344,22 +229,6 @@ socket.onEvent(({ event, payload }) => {
   }
   if (!isRecord(payload) || typeof payload.sessionId !== "string") return
   const sessionId = payload.sessionId
-  if (event === "session.delta") {
-    const streamId = typeof payload.streamId === "string" ? payload.streamId : null
-    const seq = typeof payload.seq === "number" ? payload.seq : -1
-    const frame = frameFor(sessionId)
-    // The base is the snapshot, or the previous frame in this same batch: a hole in the sequence means this socket cannot
-    // catch up by applying it, so the chat resyncs once instead of rendering a partial turn.
-    const base = frame.stream ?? app.threads[sessionId]?.stream
-    if (!base || !streamId || seq !== base.seq + 1 || streamId !== base.streamId) {
-      if (base) frame.gap = true
-      return scheduleFlush()
-    }
-    frame.stream = { streamId, seq }
-    if (Array.isArray(payload.entries)) frame.entries.push(...(payload.entries as EntryRecord[]))
-    if (isRecord(payload.docs)) Object.assign(frame.docs, payload.docs)
-    return scheduleFlush()
-  }
   if (event === "session.needs") {
     const needs = typeof payload.needs === "string" ? payload.needs : null
     const needsKind = payload.needsKind === "approval" || payload.needsKind === "question" || payload.needsKind === "secret" || payload.needsKind === "feedback" ? payload.needsKind : null
@@ -374,56 +243,39 @@ socket.onEvent(({ event, payload }) => {
     observeThread(sessionId)
     return
   }
-  if (event === "session.steps" && Array.isArray(payload.steps)) {
-    frameFor(sessionId).steps.push(...(payload.steps as StepRecord[]))
-    return scheduleFlush()
-  }
   if (event === "session.status" && typeof payload.busy === "boolean") {
-    scheduleFlush()
     const busy = payload.busy
-    let needsResync = false
+    const current = chatOf(sessionId)
+    if (!busy && current.live?.run !== undefined) {
+      chats.set(sessionId, applyServerEvent(current, { type: "update", seq: current.seq + 1, live: null }))
+      markChatDirty(sessionId)
+    }
     setApp((s) => {
-      const state = s.threads[sessionId]
-      if (!busy && state?.live?.run !== undefined) {
-        const leaving = state.live.generation?.message
-        if (leaving && !saved(state.entries, leaving)) {
-          state.parting = leaving
-          needsResync = true
-        }
-        state.live = null
-        state.pending = dropPlaced(state.pending)
-      }
       const known = s.sessions.find((session) => session.id === sessionId)
       if (!known) return
       if (known.busy !== busy) known.busy = busy
-      const status = statusNow(known, state)
+      const status = statusNow(known, s.threads[sessionId])
       if (known.status !== status) known.status = status
     })
     if (busy) observeThread(sessionId)
     if (!busy) {
       const failure = isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined
-      if (needsResync) void subscribe(sessionId, { force: true })
-      else cacheThread(sessionId)
       markRead(sessionId)
       void refreshSessions().then(() => noteFinished(sessionId, failure))
     }
     return
   }
-  if (event === "chat.queue" && isQueue(payload.queued)) {
-    const queued = payload.queued
-    return thread(sessionId, (state) => void (state.pending = settleQueue(state.pending, queued)))
-  }
   if (event === "session.error" && typeof payload.error === "string") {
     const error = payload.error
     announce(`Error: ${error}`)
-    thread(sessionId, (state) => {
-      state.error = error
-    })
+    chats.set(sessionId, applyServerEvent(chatOf(sessionId), { type: "update", seq: chatOf(sessionId).seq + 1, error }))
+    markChatDirty(sessionId)
+    return
   }
 })
 
 export async function boot() {
-  const cached = await idb.get<Session[]>("sessions", "list")
+  const cached = decodeEach(ThreadRow)(await idb.get<unknown>("sessions", "list")).items as Session[]
   if (cached?.length && !app.sessionsLoaded)
     setApp((s) => {
       s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
@@ -432,7 +284,7 @@ export async function boot() {
       s.sessionsLoaded = true
     })
   await flushOutbox()
-  socket.start()
+  rpc.start()
 }
 
 let listTimer: ReturnType<typeof setTimeout> | undefined
@@ -451,7 +303,7 @@ function retryList() {
 export async function refreshSessions() {
   try {
     const asked = Date.now()
-    const list = await socket.request<SessionList>("session.list")
+    const list = await rpc.call("session.list", {})
     const fromServer = list.threads.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
     // Older settled chats read in pages this session stay until the shelf reads them again (t3code's page rows).
     const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
@@ -492,110 +344,145 @@ function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
   addNote({ id: `turn:${sessionId}:${session?.updatedAt ?? Date.now()}`, chat: sessionId, tone: failure ? "failed" : "done", title, body })
 }
 
-async function reload(sessionId: string) {
-  try {
-    const entries = await socket.request<readonly EntryRecord[]>("session.messages", { sessionId })
-    thread(sessionId, (state) => {
-      withEntries(sessionId, state, entries)
-      // The run is over and these are the server's entries: a reply that never got saved (stopped empty) stops showing.
-      if (!state.live?.generation) state.parting = null
-    })
-    markRead(sessionId)
-  } catch {
-    return
+/** One chat's projection: the reducer's state, and the stream that feeds it. */
+const chats = new Map<string, ChatState>()
+const streams = new Map<string, () => void>()
+const dirty = new Set<string>()
+let flushingChats = false
+
+/** The fields the reducer does not hold: the read divider as it stood when the chat opened, and whether the server answered. */
+const readFrom = new Map<string, number | null>()
+const fresh = new Set<string>()
+
+const chatOf = (sessionId: string): ChatState => {
+  let state = chats.get(sessionId)
+  if (!state) chats.set(sessionId, (state = initialChatState))
+  return state
+}
+
+/** Marks a chat for the next frame; one store write carries every chat that changed (t3code's batched projection). */
+function markChatDirty(sessionId: string) {
+  dirty.add(sessionId)
+  if (flushingChats) return
+  flushingChats = true
+  if (document.hidden) queueMicrotask(flushChats)
+  else requestAnimationFrame(flushChats)
+}
+
+/** The reducer's state as the views read it: every field here is derived, none of them written by the transport. */
+function project(chat: ChatState, from: number | null, isFresh: boolean): ThreadState {
+  return {
+    phase: chat.phase,
+    entries: chat.entries as EntryRecord[],
+    live: liveView(chat),
+    pending: pendingSends(chat),
+    error: chat.error,
+    stream: chat.streamId ? { streamId: chat.streamId, seq: chat.seq } : null,
+    steps: { ...chat.steps },
+    fresh: isFresh,
+    readFrom: from,
+    parting: partingAnswer(chat),
   }
+}
+
+function flushChats() {
+  flushingChats = false
+  if (dirty.size === 0) return
+  const batch = [...dirty]
+  dirty.clear()
+  setApp((s) => {
+    for (const sessionId of batch) {
+      const chat = chats.get(sessionId)
+      if (!chat) continue
+      s.threads[sessionId] = project(chat, readFrom.get(sessionId) ?? null, fresh.has(sessionId))
+      markSession(s, sessionId)
+    }
+  })
+  for (const sessionId of batch) if (chats.get(sessionId)?.live?.run === undefined) cacheThread(sessionId)
+  const open = openChat()
+  if (open && dirty.size === 0) markRead(open, false)
+}
+
+/** A chat painted from the cache as a snapshot at the sequence it was cached at: the server's own snapshot replaces it. */
+function paintCached(sessionId: string, entries: readonly EntryRecord[], stream: SessionStream | null) {
+  const chat = chatOf(sessionId)
+  if (chat.entries.length > 0) return
+  chats.set(sessionId, applyServerEvent(chat, { type: "snapshot", streamId: stream?.streamId ?? "", seq: stream?.seq ?? 0, entries, live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }))
+  markChatDirty(sessionId)
+}
+
+/**
+ * Opens a chat: subscribes its stream from the cursor the projection already holds, so a chat that is already streaming
+ * costs nothing and a reconnect resumes instead of re-reading the transcript (the server sends a snapshot only when the
+ * cursor is gone).
+ */
+export function subscribe(sessionId: string, options: { force?: boolean } = {}): Promise<void> {
+  const meta = app.sessions.find((session) => session.id === sessionId)?.meta
+  readFrom.set(sessionId, meta?.unread && meta.readAt > 0 ? meta.readAt : null)
+  if (!options.force && streams.has(sessionId) && app.threads[sessionId]?.phase === "ready") return Promise.resolve()
+  streamChat(sessionId, options.force === true)
+  return Promise.resolve()
+}
+
+function streamChat(sessionId: string, reset: boolean) {
+  streams.get(sessionId)?.()
+  streams.delete(sessionId)
+  if (reset) chats.set(sessionId, initialChatState)
+  void warm(sessionId)
+  streams.set(
+    sessionId,
+    rpc.subscribe(
+      `chat:${sessionId}`,
+      "chat.subscribe",
+      () => {
+        const state = chatOf(sessionId)
+        return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
+      },
+      (event) => {
+        chats.set(sessionId, applyServerEvent(chatOf(sessionId), event))
+        if (event.type === "snapshot") {
+          fresh.add(sessionId)
+          markRead(sessionId)
+        }
+        markChatDirty(sessionId)
+      },
+    ),
+  )
+}
+
+async function reload(sessionId: string) {
+  streamChat(sessionId, false)
 }
 
 async function warm(sessionId: string) {
   touch(sessionId)
-  if (app.threads[sessionId]) return
+  if (chatOf(sessionId).entries.length > 0) return
   const cached = await idb.get<CachedThread | EntryRecord[]>("threads", sessionId)
-  const entries = Array.isArray(cached) ? cached : cached?.entries
+  const entries = decodeEach(EntrySchema)(Array.isArray(cached) ? cached : cached?.entries).items
   const stream = Array.isArray(cached) || !cached ? null : (cached.stream ?? null)
-  thread(sessionId, (state) => {
-    if (!entries?.length || state.entries.length > 0) return
-    state.entries = [...entries]
-    wireEntries.set(sessionId, [...entries])
-    state.stream = stream
-    state.phase = "ready"
-  })
+  if (entries.length > 0) paintCached(sessionId, entries, stream)
 }
 
 /**
- * Loads a chat ahead of opening it (hover intent) without subscribing: the server streams one chat per socket, and
- * subscribing is what opening a chat means, so a preview neither marks it read nor steals the open chat's stream.
+ * Loads a chat ahead of opening it (hover intent) without subscribing: the transcript is decoded at the boundary and
+ * painted as a snapshot, so a preview neither marks the chat read nor starts a stream.
  */
 export async function preload(sessionId: string) {
-  const known = app.threads[sessionId]?.phase === "ready"
-  // The local cache and the server are asked at once: the cache only fills the view if the server hasn't yet.
+  if (app.threads[sessionId]?.phase === "ready") return
   void warm(sessionId)
-  if (known) return
   try {
-    const entries = await socket.request<readonly EntryRecord[]>("session.messages", { sessionId })
-    thread(sessionId, (state) => {
-      withEntries(sessionId, state, entries)
-      state.phase = "ready"
-    })
+    const entries = await rpc.call("session.messages", { sessionId })
+    paintCached(sessionId, entries, null)
   } catch {
     return
-  }
-}
-
-/** The chat this socket streams: a durable object attaches one chat per socket, so a second open of the same chat is a no-op. */
-let attached: string | null = null
-const subscribing = new Map<string, Promise<void>>()
-
-/**
- * Opens a chat: makes it the one chat this socket streams, from the cursor the client already holds. Concurrent callers
- * share the request (a route change and a socket re-open used to race two full snapshots), and a chat already streaming
- * into a ready thread costs nothing at all.
- */
-export function subscribe(sessionId: string, options: { force?: boolean } = {}): Promise<void> {
-  const running = subscribing.get(sessionId)
-  if (running) return running
-  if (!options.force && attached === sessionId && socket.state === "open" && app.threads[sessionId]?.phase === "ready") return Promise.resolve()
-  const stream = options.force ? undefined : app.threads[sessionId]?.stream
-  const opened = load(sessionId, stream ?? undefined).finally(() => subscribing.delete(sessionId))
-  subscribing.set(sessionId, opened)
-  return opened
-}
-
-async function load(sessionId: string, stream: SessionStream | undefined) {
-  const meta = app.sessions.find((session) => session.id === sessionId)?.meta
-  thread(sessionId, (state) => void (state.readFrom = meta?.unread && meta.readAt > 0 ? meta.readAt : null))
-  // Never wait on IndexedDB before asking the server (it cost about half a second per open): both start now, and the cache only
-  // paints if it lands first (warm writes only into an empty thread).
-  void warm(sessionId)
-  try {
-    const result = await socket.request<SessionSnapshot>("chat.subscribe", { sessionId, ...(stream ? { streamId: stream.streamId, seq: stream.seq } : {}) })
-    attached = sessionId
-    thread(sessionId, (state) => {
-      // Live frames reach only the socket watching this chat, so a run that ended while another chat was open never
-      // cleared it here: the subscribe reply's pi.live is the truth on (re)open.
-      state.stream = { streamId: result.streamId, seq: result.seq }
-      state.live = result.live ?? null
-      if (!state.live?.generation) state.parting = null
-      if (!result.unchanged) withEntries(sessionId, state, result.messages ?? [])
-      state.pending = settleQueue(state.pending, result.queued ?? [])
-      state.steps = { ...state.steps, ...result.steps }
-      state.phase = "ready"
-    })
-    markRead(sessionId)
-  } catch (cause) {
-    if (attached === sessionId) attached = null
-    if (cause instanceof Error && "code" in cause && cause.code === "disconnected") return
-    thread(sessionId, (state) => void (state.phase = "missing"))
   }
 }
 
 export async function send(sessionId: string, text: string) {
   const item: Pending = { id: crypto.randomUUID(), text, status: "sending" }
-  thread(sessionId, (state) => {
-    state.phase = "ready"
-    state.pending = [...state.pending, item]
-    state.error = null
-    state.readFrom = null
-  })
+  chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId: item.id, text, at: Date.now() }))
+  readFrom.set(sessionId, null)
+  markChatDirty(sessionId)
   const known = app.sessions.find((session) => session.id === sessionId)
   upsertSession({
     id: sessionId,
@@ -607,6 +494,8 @@ export async function send(sessionId: string, text: string) {
     preview: text,
     messageCount: (known?.messageCount ?? 0) + 1,
     updatedAt: Date.now(),
+    needs: known?.needs ?? null,
+    needsKind: known?.needsKind ?? null,
   })
   const outgoing: Outgoing = { id: item.id, text, sessionId, at: Date.now() }
   await idb.put("outbox", item.id, outgoing)
@@ -630,19 +519,19 @@ async function deliver(item: Outgoing) {
   if (delivering.has(item.id)) return
   delivering.add(item.id)
   try {
-    const receipt = await socket.request<{ accepted: boolean; queued?: QueuedSend[] }>("chat.send", { sessionId: item.sessionId, text: item.text, operationId: item.id })
+    const receipt = await rpc.call("chat.send", { sessionId: item.sessionId, text: item.text, operationId: item.id })
     void idb.del("outbox", item.id)
-    thread(item.sessionId, (state) => void (state.pending = settleQueue(state.pending, receipt.queued ?? [], { id: item.id, fresh: receipt.accepted })))
+    chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "acked", operationId: item.id, entryId: undefined }))
+    markChatDirty(item.sessionId)
+    if (receipt.accepted === false) void refreshSessions()
   } catch (cause) {
-    if (cause instanceof RequestError && cause.code === "disconnected") return
+    if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
     void idb.del("outbox", item.id)
     // t3code: only an acknowledged send replaces its optimistic row, so a failed one leaves, its text goes back to the
     // composer, and the thread's error banner says why.
     const error = (cause instanceof Error && cause.message) || "Failed to send message."
-    thread(item.sessionId, (state) => {
-      state.pending = state.pending.filter((entry) => entry.id !== item.id)
-      state.error = error
-    })
+    chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error }))
+    markChatDirty(item.sessionId)
     dispatchEvent(new CustomEvent("tock:send-failed", { detail: { sessionId: item.sessionId, text: item.text } }))
     setApp((s) => {
       const known = s.sessions.find((session) => session.id === item.sessionId)
@@ -657,32 +546,33 @@ async function deliver(item: Outgoing) {
 /** Sends what the outbox still holds, oldest first. The server dedupes by operationId, so a send it already has is acked again, never doubled. */
 async function flushOutbox() {
   for (const item of (await idb.all<Outgoing>("outbox")).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
-    thread(item.sessionId, (next) => {
-      if (!next.pending.some((entry) => entry.id === item.id)) next.pending = [...next.pending, { id: item.id, text: item.text, status: "sending" }]
-      if (next.phase === "loading" && next.entries.length === 0) next.phase = "ready"
-    })
-    if (socket.state === "open") void deliver(item)
+    chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "send", operationId: item.id, text: item.text, at: item.at }))
+    markChatDirty(item.sessionId)
+    if (rpc.state === "open") void deliver(item)
   }
 }
 
 /** t3code's setThreadError(threadId, null): the banner's dismiss. */
-export const clearError = (sessionId: string) => thread(sessionId, (state) => void (state.error = null))
+export const clearError = (sessionId: string) => {
+  chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "dismiss" }))
+  markChatDirty(sessionId)
+}
 
 export async function answerAsk(sessionId: string, answer: string) {
   try {
-    await socket.request("ask.answer", { sessionId, answer })
+    await rpc.call("ask.answer", { sessionId, answer })
   } catch (cause) {
-    thread(sessionId, (state) => {
-      state.error = cause instanceof Error ? cause.message : "Answer not sent. Check your connection and answer again."
-    })
+    // A lost socket is a connection state, not a refusal: the ask stays on screen to answer again.
+    if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
+    chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "failed", operationId: "", error: cause instanceof Error ? cause.message : "Answer not sent. Check your connection and answer again." }))
+    markChatDirty(sessionId)
   }
 }
 
 export async function abort(sessionId: string) {
   try {
-    const result = await socket.request<{ queued?: QueuedSend[] }>("chat.abort", { sessionId })
-    // The aborted turn arrives as entries like any other, and the run-end status settles it: no re-read of the chat.
-    thread(sessionId, (state) => void (state.pending = settleQueue(state.pending, result.queued ?? [])))
+    // The aborted turn arrives as entries like any other, and the queue comes back on the chat's own stream.
+    await rpc.call("chat.abort", { sessionId })
   } catch {
     return
   }
@@ -691,8 +581,7 @@ export async function abort(sessionId: string) {
 /** t3code's cancelQueuedRun: the server drops the send from the chat's inbox, and its reply settles the queue. */
 export async function cancelQueued(sessionId: string, operationId: string) {
   try {
-    const result = await socket.request<{ queued?: QueuedSend[] }>("chat.abort", { sessionId, operationId })
-    thread(sessionId, (state) => void (state.pending = settleQueue(state.pending, result.queued ?? [])))
+    await rpc.call("chat.abort", { sessionId, operationId })
   } catch {
     return
   }
@@ -717,8 +606,8 @@ export async function updateThread(threadId: string, patch: Partial<ThreadMeta>)
     })
   apply(optimistic)
   try {
-    const result = await socket.request<{ meta: ThreadMeta }>("thread.update", { threadId, ...patch })
-    apply(result.meta)
+    const result = await rpc.call("thread.update", { threadId, ...patch })
+    apply(result.meta ?? {})
   } catch {
     apply(prior, true)
   }
@@ -772,7 +661,7 @@ export async function peekLines(sessionId: string): Promise<readonly PeekLine[]>
   const cached = peekCache.get(sessionId)
   if (cached) return cached
   try {
-    const lines = linesOf(await socket.request<readonly EntryRecord[]>("session.messages", { sessionId }))
+    const lines = linesOf(await rpc.call("session.messages", { sessionId }))
     peekCache.set(sessionId, lines)
     return lines
   } catch {
@@ -790,7 +679,7 @@ export async function deleteThread(threadId: string): Promise<Error | undefined>
     if (index >= 0) s.sessions.splice(index, 1)
   })
   try {
-    await socket.request("thread.delete", { threadId })
+    await rpc.call("thread.delete", { threadId })
     void idb.put("sessions", "list", snapshot(app.sessions))
     void idb.del("threads", threadId)
     return undefined
@@ -891,7 +780,7 @@ let filesAt = -Infinity
 export function fileList(): readonly FileRow[] {
   if (performance.now() - filesAt > behavior.filesStaleMs) {
     filesAt = performance.now()
-    void socket.request<FileRow[]>("file.list").then(
+    void rpc.call("file.list", {}).then(
       (rows) => setFileRows(() => [...rows].sort((a, b) => b.createdAt - a.createdAt)),
       () => (filesAt = -Infinity),
     )

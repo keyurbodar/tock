@@ -2,6 +2,7 @@
 // text Tock shows, since Tock has no message catalogue).
 const MAX_PIXELS = 32_000_000;
 
+// @effect-diagnostics extendsNativeError:off
 class PreviewError extends Error {}
 
 const fail = (message: string): never => {
