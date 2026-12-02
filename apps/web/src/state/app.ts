@@ -8,7 +8,7 @@ import { hasPendingAsk } from "../chat/items"
 import { idb } from "../lib/idb"
 import { RequestError, socket, type ConnectionState } from "../lib/socket"
 import { addNote, needsNote } from "./notes"
-import { settleQueue, type Pending } from "./queue"
+import { dropPlaced, settleQueue, type Pending } from "@tock/client/tock/pending"
 import { mergeSessions, olderLoaded } from "./sessions"
 import { observeThread, observeThreads, threadRunEnded } from "../shell/thread-notifications"
 import { announce } from "../shell/announce"
@@ -115,7 +115,7 @@ function withEntries(sessionId: string, state: ThreadState, entries: readonly En
   wireEntries.set(sessionId, [...entries])
   state.fresh = true
   if (state.parting && saved(entries, state.parting)) state.parting = null
-  state.pending = state.pending.filter((item) => item.status !== "placed")
+  state.pending = dropPlaced(state.pending)
   if (state.live?.run === undefined) cacheThread(sessionId)
 }
 
@@ -125,13 +125,16 @@ function withEntries(sessionId: string, state: ThreadState, entries: readonly En
  */
 function appendEntries(sessionId: string, state: ThreadState, incoming: readonly EntryRecord[]) {
   const wire = wireEntries.get(sessionId)
+  let moved = false
   for (const entry of incoming) {
     let held = false
     for (let at = state.entries.length - 1, left = 8; at >= 0 && left > 0; at--, left--) if (state.entries[at]!.id === entry.id) { held = true; break }
     if (held) continue
     state.entries.push(entry)
     wire?.push(entry)
+    moved = true
   }
+  if (moved) state.pending = dropPlaced(state.pending)
 }
 
 /** Stores a settled chat's transcript and stream position, from the wire's own arrays so nothing has to be cloned. */
@@ -258,7 +261,10 @@ function applyFrames() {
         state.phase = "ready"
         const failure = state.live?.runFailure && state.live.runFailure.reason !== "aborted" ? (state.live.runFailure.detail ?? state.live.runFailure.reason) : undefined
         if (failure) state.error = failure
-        if (state.live?.run === undefined) settled.push(sessionId)
+        if (state.live?.run === undefined) {
+          state.pending = dropPlaced(state.pending)
+          settled.push(sessionId)
+        }
       }
       markSession(s, sessionId)
     }
