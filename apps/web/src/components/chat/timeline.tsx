@@ -71,6 +71,8 @@ export interface TimelineRowContextValue {
   readonly Markdown: (props: { text: string; inline?: boolean; streaming?: boolean; streamingId?: string; lineBreaks?: boolean; class?: string; extensions?: MarkdownExtensions }) => JSX.Element
   /** Message rows are the app's own (bubbles, reactions, replies). */
   readonly renderMessage: (row: () => Row<"message">) => JSX.Element
+  /** t3code's AssistantMetaTimelineRow: a response's actions and time below the tool rows that follow it. */
+  readonly renderAssistantMeta: (row: () => Row<"assistant-meta">) => JSX.Element
 }
 
 export interface WorkGroupViewState {
@@ -95,7 +97,7 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
     if (isWorkLogRow()) return undefined
     if (current.kind === "turn-fold" || current.kind === "working") return "pb-1.5"
     if (current.kind === "message" && current.groupedWithNext) return "pb-1"
-    if ((current.kind === "message" && current.message.role === "assistant" && !current.showAssistantMeta) || current.kind === "event" || current.kind === "viewed-images") return "pb-2"
+    if ((current.kind === "message" && current.message.role === "assistant" && !current.showAssistantMeta) || current.kind === "event" || current.kind === "attempt-fold" || current.kind === "viewed-images") return "pb-2"
     return "pb-4"
   }
   return (
@@ -123,6 +125,7 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
         <Match when={row().kind === "message" && (row() as Row<"message">)}>{(message) => useRowCtx().renderMessage(message)}</Match>
         <Match when={row().kind === "working" && (row() as Row<"working">)}>{(working) => <WorkingTimelineRow row={working()} />}</Match>
         <Match when={row().kind === "event" && (row() as Row<"event">)}>{(event) => <V2EventTimelineRow row={event()} />}</Match>
+        <Match when={row().kind === "assistant-meta" && (row() as Row<"assistant-meta">)}>{(meta) => useRowCtx().renderAssistantMeta(meta)}</Match>
       </Switch>
     </div>
   )

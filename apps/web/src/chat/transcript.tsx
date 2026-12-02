@@ -20,7 +20,7 @@ import { MessageId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
-import { Message, messageRef } from "./message"
+import { AssistantMessageMeta, Message, messageRef } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { QueuedRuns } from "~/components/chat/queued-runs"
@@ -567,7 +567,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       if (rowId) preserveDisclosure(rowId, collapsed ? undefined : { entryId })
     },
     Markdown: (markdown) => <ChatMarkdown text={markdown.text} inline={markdown.inline} isStreaming={markdown.streaming} streamingId={markdown.streamingId} lineBreaks={markdown.lineBreaks} class={markdown.class} extensions={markdown.extensions} />,
-    renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item, () => row().showAssistantMeta)}</Show>,
+    renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item, () => row())}</Show>,
+    renderAssistantMeta: (row) => (
+      <div class="px-1">
+        <AssistantMessageMeta sessionId={props.sessionId} target={itemRef(messageItems().get(row().message.id))} text={row().message.text} at={row().message.updatedAt ? Date.parse(row().message.updatedAt) : null} status={statusOf(row())} streaming={row().assistantCopyStreaming} copy={row().showAssistantCopyButton} always class="mt-0.5" />
+      </div>
+    ),
   }
   /** Items keep their identity while their content is unchanged, so a streamed delta reaches only the live item's row. */
   const stableItems = keepUnchanged((item: Item) => item.key)
@@ -756,10 +761,13 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
   )
   /** t3code shows an assistant message's meta (actions and time) only on the turn's last answer; narration between bursts has none. */
-  const view = (item: () => Item, meta: () => boolean = () => true) => (
+  type MessageRow = Extract<MessagesTimelineRow, { kind: "message" }>
+  const statusOf = (row?: { readonly projectedItem?: { readonly item: { readonly status: string } } }) => row?.projectedItem?.item.status
+  const itemRef = (item: Item | undefined) => (item?.kind === "user" || item?.kind === "routine" || item?.kind === "text" ? item.ref : undefined)
+  const view = (item: () => Item, row?: () => MessageRow | undefined) => (
     <Switch>
       <Match when={item().kind === "text"}>
-        <Message sessionId={props.sessionId} side="agent" meta={meta()} target={(item() as Extract<Item, { kind: "text" }>).ref} at={(item() as Extract<Item, { kind: "text" }>).at} text={(item() as Extract<Item, { kind: "text" }>).text}>
+        <Message sessionId={props.sessionId} side="agent" meta={row?.()?.showAssistantMeta ?? true} status={statusOf(row?.())} streaming={(item() as Extract<Item, { kind: "text" }>).streaming || row?.()?.assistantCopyStreaming} copy={row?.()?.showAssistantCopyButton} target={(item() as Extract<Item, { kind: "text" }>).ref} at={(item() as Extract<Item, { kind: "text" }>).at} text={(item() as Extract<Item, { kind: "text" }>).text}>
           <ChatMarkdown
             text={(item() as Extract<Item, { kind: "text" }>).text}
             isStreaming={(item() as Extract<Item, { kind: "text" }>).streaming}
