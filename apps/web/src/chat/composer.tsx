@@ -7,7 +7,7 @@ import { Keys } from "~/components/ui/command"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { behavior } from "~/lib/behavior"
 const C = behavior.composer
-import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
+import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
 import { ComposerBannerStack } from "~/components/chat/ComposerBannerStack"
 import { heldComposerSendBannerItem } from "~/components/chat/ComposerHeldSendBanner"
 import { ComposerStashBadge, ComposerStashMenu } from "~/components/chat/ComposerStash"
@@ -1072,14 +1072,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
       <Show when={stashed().length > 0}>
-        <div class="relative z-1 -mb-px flex justify-end pe-3">
+        <ComposerBannerDock class="justify-end">
           <ComposerStashBadge
             count={stashed().length}
             menuOpen={stashOpen()}
             pulseKey={stashPulse()}
             onToggleMenu={() => setStashOpen((open) => !open)}
           />
-        </div>
+        </ComposerBannerDock>
       </Show>
       <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
         <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />

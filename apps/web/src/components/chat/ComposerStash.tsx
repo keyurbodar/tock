@@ -21,7 +21,7 @@ export function ComposerStashBadge(props: {
 }) {
   return (
     <Show when={props.count > 0}>
-      <ComposerBannerRoot density="comfortable" width="content" class="ml-auto rounded-t-xl rounded-b-none border-b-0">
+      <ComposerBannerRoot density="comfortable" width="content" class="ml-auto">
         <Pressable
           data-prompt-stash-badge="true"
           aria-label={`Stashed prompts: ${props.count}. Open stash.`}
