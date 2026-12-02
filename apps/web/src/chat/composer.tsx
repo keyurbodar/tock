@@ -19,7 +19,7 @@ import { formatAssistantCitationHref, parseAssistantCitationHref, withAssistantC
 import { resolveAssistantCitationCommentDismissal } from "@tock/client/chat/assistantCitationCommentDismissal"
 import { observeAssistantCitationCommentSource, openCitation } from "./citation"
 import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
-import { shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
+import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemDetail, MenuItemLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
@@ -396,6 +396,32 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   }
   addEventListener("keydown", typeToFocus, true)
   onCleanup(() => removeEventListener("keydown", typeToFocus, true))
+  /**
+   * t3code's usePasteToFocusComposer (usePasteToFocusComposer.ts): the resting composer blurs when you click into the
+   * timeline, so a paste that follows has no editable target; its text lands at the end of the composer instead.
+   */
+  let forwarding = false
+  const pasteToFocus = (event: ClipboardEvent) => {
+    if (forwarding || !wrap.isConnected || event.clipboardData === null) return
+    const text = pasteTextToFocusComposer(event)
+    if (text === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (editor) {
+      // The editor's own handlePaste reads the clipboard (links, long pastes, markdown, files), so the paste is replayed
+      // at its end rather than typed in as text.
+      editor.commands.focus("end")
+      forwarding = true
+      editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: event.clipboardData, bubbles: true, cancelable: true }))
+      forwarding = false
+      return
+    }
+    // Before the editor chunk lands the static shell is the composer; its text carries into the editor.
+    focusField("end")
+    document.execCommand("insertText", false, text)
+  }
+  addEventListener("paste", pasteToFocus, true)
+  onCleanup(() => removeEventListener("paste", pasteToFocus, true))
   /**
    * t3code's composer page keys (ComposerPromptEditorTiptap onKeyDown/onKeyUp/onBlur): PageUp and
    * PageDown page the timeline instead of the composer, and any other key ends the hold. The

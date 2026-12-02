@@ -756,8 +756,27 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => props.state?.pending.at(-1)?.id,
     (sent) => {
       if (!sent) return
-      // t3code scrolls to the end on send; the run the send starts arms the anchor (useTimelineFollow's run observation).
+      // The sent bubble joins the end of the list at once, as t3code's optimistic row does while it follows.
       requestAnimationFrame(() => follow.scrollToEnd())
+    },
+  )
+  /**
+   * t3code arms the new turn's anchor at send (useComposerSend.ts:1422-1425), with the message id the row keys on. Tock's
+   * send is an optimistic bubble that is not a timeline row until the server hands it into the entries (pending.ts
+   * "placed"), so the anchor is armed on that handover, still before the run's first tool activity can release it.
+   */
+  const anchoredSends = new Set<string>()
+  createEffect(
+    () => {
+      const sent = props.state?.pending.at(-1)
+      if (!sent || sent.status === "sending" || anchoredSends.has(sent.id)) return null
+      const entry = [...timelineEntries()].reverse().find((entry) => entry.kind === "message" && entry.message.role === "user" && entry.message.text === sent.text)
+      return entry ? { id: sent.id, messageId: MessageId.make(entry.id) } : null
+    },
+    (armed) => {
+      if (!armed) return
+      anchoredSends.add(armed.id)
+      follow.anchorNewTurn(props.sessionId, armed.messageId)
     },
   )
   /** t3code shows an assistant message's meta (actions and time) only on the turn's last answer; narration between bursts has none. */

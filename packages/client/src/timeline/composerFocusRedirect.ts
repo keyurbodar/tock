@@ -26,7 +26,9 @@ const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = [
 ].join(",");
 // Closed popups can stay mounted; match only open or closing layers.
 export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
-  '[role="dialog"][aria-modal="true"]',
+  // Tock's ui-sdk dialogs stay mounted when closed and carry data-open while open (t3code's unmount), so the dialog
+  // asks for an open one the way the popup rules below do.
+  '[role="dialog"][aria-modal="true"]:is([data-open],[data-ending-style])',
   '[data-slot="alert-dialog-popup"]:is([data-open],[data-ending-style])',
   '[data-slot="command-dialog-popup"]:is([data-open],[data-ending-style])',
   '[data-slot="dialog-popup"]:is([data-open],[data-ending-style])',
@@ -94,4 +96,12 @@ export function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {
   if (isSurfaceLauncherKey(event)) return false;
   if (isKeyClaimedInPath(event)) return false;
   return true;
+}
+
+/** A paste with no editable target: its text goes to the end of the composer, as t3code's paste-to-focus does. */
+export function pasteTextToFocusComposer(event: ClipboardEvent): string | null {
+  if (!event.clipboardData || event.clipboardData.files.length > 0) return null
+  if (!shouldRedirectInputToComposer(event)) return null
+  const text = event.clipboardData.getData("text/plain")
+  return text.length > 0 ? text : null
 }
