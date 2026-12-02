@@ -115,11 +115,42 @@ class Connection {
   private readonly session = Effect.runSync(SubscriptionRef.make<Option.Option<Session>>(Option.none()))
   state: ConnectionState = "closed"
 
+  private lastHiddenAt: number | null = document.hidden ? Date.now() : null
+
   constructor(private readonly url: string) {
-    addEventListener("online", () => this.reconnectNow())
+    addEventListener("online", () => this.reconnectNow(true))
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && this.state !== "open") this.reconnectNow()
+      if (document.hidden) {
+        this.lastHiddenAt = Date.now()
+        return
+      }
+      const hiddenMs = this.lastHiddenAt === null ? 0 : Date.now() - this.lastHiddenAt
+      this.lastHiddenAt = null
+      if (this.state !== "open") {
+        this.reconnectNow()
+      } else if (hiddenMs >= 15_000) {
+        void this.probeLiveness()
+      }
     })
+  }
+
+  private async probeLiveness(): Promise<void> {
+    if (this.state !== "open" || !this.client) return
+    const method = this.client["owner.get"]
+    if (method === undefined) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        Effect.runPromise(method({} as never) as Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError>),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(connectionLost()), 3_000)
+        }),
+      ])
+    } catch {
+      this.reconnectNow(true)
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
   }
 
   start(): void {
@@ -128,8 +159,9 @@ class Connection {
   }
 
   /** Drops whatever is held and dials at once, for a retry the person asked for or a network that came back. */
-  reconnectNow(): void {
-    if (this.state === "open" || this.state === "unauthorized") return
+  reconnectNow(force = false): void {
+    if (this.state === "unauthorized") return
+    if (!force && this.state === "open") return
     this.attempts = 0
     this.restart()
   }
@@ -176,7 +208,7 @@ class Connection {
         Effect.runPromise(effect),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
-            this.reconnectNow()
+            this.reconnectNow(true)
             reject(connectionLost())
           }, timeoutMs)
         }),
@@ -290,7 +322,7 @@ class Connection {
         onConnect: Effect.sync(() => {
           if (generation !== self.generation) return
           self.attempts = 0
-          self.setState("open")
+          if (self.client) self.setState("open")
         }),
         onDisconnect: Effect.suspend(() => Deferred.fail(ended, connectionLost())).pipe(Effect.asVoid),
       })
@@ -312,6 +344,8 @@ class Connection {
       if (generation === self.generation) {
         self.client = client as unknown as Record<string, Method>
         yield* SubscriptionRef.set(self.session, Option.some({ client: self.client }))
+        self.attempts = 0
+        self.setState("open")
       }
       // The socket's own end is the attempt's end: hooks fail this the moment the transport stops.
       return yield* Deferred.await(ended).pipe(Effect.ignore)
