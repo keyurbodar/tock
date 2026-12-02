@@ -1,3 +1,4 @@
+import { lazyModule } from "~/lib/lazy"
 import type { Element, Root, RootContent } from "hast"
 import { createSignal, For, Match, Show, Switch } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
@@ -37,8 +38,7 @@ function remember(key: string, tree: Root) {
  * list for the same 1.6 Mbps pipe (startup.md F5). Until it lands a message shows its source text.
  */
 const [words, setWords] = createSignal<typeof import("./markdownWords")>()
-let loadingWords: Promise<void> | undefined
-export const loadMarkdownWords = () => (loadingWords ??= import("./markdownWords").then((module) => void setWords(() => module)))
+export const loadMarkdownWords = lazyModule(() => import("./markdownWords").then((module) => void setWords(() => module)))
 
 /** The loaded Words chunk, for the element renderers and copy serializer that ship with it. */
 export const markdownModule = words

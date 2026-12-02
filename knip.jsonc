@@ -10,7 +10,7 @@
     "apps/web": {
       // The page entry; the service worker the browser registers by URL; the vendored icon declarations; and the two
       // generators run by hand (`bun scripts/icons.ts`, `bun scripts/tock-vendor.ts`).
-      "entry": ["src/main.tsx", "public/sw.js", "vendor/tock-icons/index.d.ts", "scripts/sync-t3-theme.ts", "scripts/tock-vendor.ts"],
+      "entry": ["src/main.tsx", "src/**/*.test.ts", "public/sw.js", "vendor/tock-icons/index.d.ts", "scripts/sync-t3-theme.ts", "scripts/tock-vendor.ts"],
       "ignoreDependencies": [
         // Vite loads ui-sdk's browser build by path for the visual frames (vite.config.ts createRequire).
         "@ui-sdk/web",

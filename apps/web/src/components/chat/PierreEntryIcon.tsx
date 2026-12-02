@@ -1,6 +1,7 @@
 import { createSignal, Show } from "solid-js"
 import { cn } from "~/lib/utils"
 import { Icon } from "~/components/ui/icon"
+import { lazyModule } from "~/lib/lazy"
 
 /**
  * t3code:apps/web/src/components/chat/PierreEntryIcon.tsx: a file's Pierre icon from the shared sprite, coloured by its
@@ -11,12 +12,12 @@ import { Icon } from "~/components/ui/icon"
  */
 type Pierre = typeof import("./pierreIcons")
 const [pierre, setPierre] = createSignal<Pierre>()
-let loading: Promise<void> | undefined
-export const loadPierreIcons = () =>
-  (loading ??= import("./pierreIcons").then((module) => {
+export const loadPierreIcons = lazyModule(() =>
+  import("./pierreIcons").then((module) => {
     module.ensurePierreIconSprite()
     setPierre(() => module)
-  }))
+  }),
+)
 
 /** The loaded resolver (undefined until the chunk lands), for chip hues and code-block titles. */
 export const pierreIcons = pierre
