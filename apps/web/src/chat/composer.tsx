@@ -35,6 +35,7 @@ import type { MentionAttrs } from "./editor-kit"
 import { extension, formatSize, readingLabel, withFiles, type Attachment, type createAttachments, type Rejection } from "./attachments"
 import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
 import { resolveComposerMenuActiveItemId } from "@tock/client/chat/composerMenuHighlight"
+import { clipboardHtmlImageContent, imagesToAttachBesidePastedText, shouldHandleComposerAttachmentPaste } from "@tock/client/chat/composerAttachmentFiles"
 import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type ComposerPromptHistoryEntry, type ComposerPromptHistoryMessage, type ComposerPromptHistoryPosition } from "@tock/client/chat/composerPromptHistory"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { openLightbox } from "./lightbox-state"
@@ -789,13 +790,21 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       editorProps: {
         handlePaste: (_view, event) => {
           const files = [...(event.clipboardData?.files ?? [])]
-          if (files.length > 0) {
-            add(files)
-            return true
-          }
           const value = event.clipboardData?.getData("text/plain") ?? ""
-          if (longPaste(value) || pasteLink(value)) return true
           const html = event.clipboardData?.getData("text/html") ?? ""
+          // t3code's paste rules (composerAttachmentFiles.ts: shouldHandleComposerAttachmentPaste): the files win when
+          // there is no text, or the text is only their names, or the HTML is a bare image; a message whose text sits
+          // beside its image keeps both, so the images attach while the text pastes.
+          const htmlContent = clipboardHtmlImageContent(html)
+          if (files.length > 0) {
+            if (shouldHandleComposerAttachmentPaste({ files, plainText: value, htmlIsOnlyImage: htmlContent === "only-image" })) {
+              add(files)
+              return true
+            }
+            const beside = imagesToAttachBesidePastedText({ files, plainText: value, htmlHasImageAndText: htmlContent === "image-and-text" })
+            if (beside.length > 0) add(beside)
+          }
+          if (longPaste(value) || pasteLink(value)) return true
           if (!html) return pasteMarkdown(value)
           if (!STRUCTURED_HTML.test(html)) return false
           // The clipboard port is big and paste is a user-time action: it loads with the markdown chunk, not first paint.

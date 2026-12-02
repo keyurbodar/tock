@@ -72,3 +72,17 @@ export const encodeCanvas: EncodeCanvas = async (canvas, colorSpace, quality, mi
   }
   return encodeCanvasOnThisThread(canvas, colorSpace, quality, mimeType);
 };
+
+const HEIC_IMAGE_MIME_TYPE = /^image\/hei(?:c|f)$/i
+const HEIC_IMAGE_EXTENSION = /\.(?:heic|heif)$/i
+
+/** Ported from t3code:apps/web/src/lib/imageCompression.ts (isHeicImageFile); Tock's composer intake reaches it. */
+export function isHeicImageFile(file: Pick<File, "name" | "type">): boolean {
+  if (HEIC_IMAGE_MIME_TYPE.test(file.type)) {
+    return true
+  }
+  return (
+    (file.type === "" || file.type.toLowerCase() === "application/octet-stream") &&
+    HEIC_IMAGE_EXTENSION.test(file.name)
+  )
+}
