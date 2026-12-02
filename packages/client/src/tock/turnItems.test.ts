@@ -259,3 +259,33 @@ describe("tockTimelineInput", () => {
     expect(turnItemOutputImages(item)).toHaveLength(1);
   });
 });
+
+describe("a provider that reuses tool call ids across turns", () => {
+  const reused: EntryRecord[] = [
+    ...turn,
+    { id: "e3", kind: "message", model: [{ role: "user", content: "Again", timestamp: at(60) }] },
+    {
+      id: "e4",
+      kind: "message",
+      model: [
+        { role: "assistant", timestamp: at(61), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-1", name: "file_read", arguments: { path: "/repo/next.log" } }] },
+        { role: "toolResult", toolCallId: "call-1", toolName: "file_read", content: [{ type: "text", text: "second" }], isError: false, timestamp: at(62) },
+      ],
+    },
+  ];
+  const reads = (input: ReturnType<typeof tockTimelineInput>) => input.visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "file_read").map(({ item }) => item);
+
+  it("gives each call its own result and a unique item id", () => {
+    const [first, second] = reads(tockTimelineInput(source({ entries: reused })));
+    expect([first?.id, second?.id]).toEqual(["call-1", "call-1#1"]);
+    expect([turnItemOutputText(first!), turnItemOutputText(second!)]).toEqual(["ok", "second"]);
+  });
+
+  it("times a call by its own message, not by an earlier call's step record", () => {
+    const steps = { "call-1": { id: "call-1", kind: "tool" as const, startedAt: at(2), endedAt: at(3), status: "done" as const } };
+    const [first, second] = reads(tockTimelineInput(source({ entries: reused, steps })));
+    expect(first?.startedAt?.epochMilliseconds).toBe(at(2));
+    expect(second?.startedAt?.epochMilliseconds).toBe(at(61));
+  });
+});
+

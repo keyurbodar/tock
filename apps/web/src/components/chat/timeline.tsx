@@ -11,6 +11,7 @@ import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivi
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { liveThoughtLine, toolGroupAction } from "@tock/client/work-log/presentation"
 import { isJsonToolText, toolCallLines, turnItemHasDetail, turnItemOutputText } from "@tock/client/work-log/itemDetail"
+import { presentToolText } from "@tock/client/tock/toolText"
 import { toolOutputImages } from "@tock/client/shared/toolOutput"
 import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared/toolActivity"
 import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
@@ -245,6 +246,7 @@ function ExpandedWorkGroupEntries(props: { entries: WorkLogEntry[] }) {
     <WorkLogList>
       <ScrollArea
         scrollFade
+        chainVerticalScroll
         viewportRef={(el) => (viewport = el)}
         style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
         viewportClass="scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
@@ -626,7 +628,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
     previewText().trim().length > 0 ||
     (workEntry().itemType === "dynamic_tool" && workEntry().toolData !== undefined) ||
     Boolean(workEntryRawCommand(workEntry()) || workEntry().command?.trim() || workEntry().detail?.trim() || workEntry().changedFiles?.length)
-  const expandedBody = () => (props.expanded && !isReasoning() ? (plainOutput() !== undefined ? plainOutput() : buildToolCallExpandedBody(workEntry(), ctx.workspaceRoot, previewText(), null, m)) : null)
+  const expandedBody = () => (props.expanded && !isReasoning() ? (plainOutput() !== undefined ? (plainOutput() && presentToolText(plainOutput()!)) : buildToolCallExpandedBody(workEntry(), ctx.workspaceRoot, previewText(), null, m)) : null)
   const canExpandProjectedItem = () => {
     const projected = workEntry().projectedItem
     return plainOutput() !== undefined ? Boolean(plainOutput()) : projected === undefined ? canExpand() : isReasoning() ? Boolean(workEntry().detail?.trim()) : turnItemHasDetail(projected.item)
@@ -747,7 +749,7 @@ function ToolOutputImages(props: { item: OrchestrationV2TurnItem }) {
 
 /** t3code's ToolOutput: Tock's items hold their whole output (turnItemNeedsDetailFetch is false), so nothing loads and an empty output shows nothing. */
 function ToolOutput(props: { item: OrchestrationV2TurnItem }) {
-  return <Show when={turnItemOutputText(props.item)}>{(output) => <StructuredValue value={output()} highlightJson />}</Show>
+  return <Show when={turnItemOutputText(props.item)}>{(output) => <StructuredValue value={presentToolText(output())} highlightJson />}</Show>
 }
 
 /** Tock's codemode runs JavaScript, as t3code's js and node_repl.js tools do. */
