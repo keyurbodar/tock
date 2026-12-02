@@ -312,13 +312,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     (ready) => {
       if (!ready) return
       restoring = true
+      const remembered = readTimelinePosition(props.sessionId)
+      scroller.scrollTop = remembered ? remembered.scrollOffset : scroller.scrollHeight
+      setPositioned(true)
       const stop = startTimelinePositionRestore({
         list: timelineListRef,
         viewport: viewportAttach!,
         listIdentityKey: props.sessionId,
         // Tock's virtual list mounts per chat, so it never opens on another thread's identity.
         listOpenedOn: null,
-        rememberedPosition: readTimelinePosition(props.sessionId),
+        rememberedPosition: remembered,
         citationPending: false,
         releaseForFind: untrack(findActive),
         onPositioned: () => {
@@ -834,7 +837,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <ScrollArea
       verticalScrollbarClass="mt-13"
       viewportRef={(el) => (scroller = el)}
-      viewportClass="[overflow-anchor:none] data-kept:invisible data-kept:pointer-events-none data-kept:[content-visibility:hidden]"
+      viewportClass="[overflow-anchor:none] data-kept:invisible data-kept:pointer-events-none"
       viewportProps={{
         "data-timeline-viewport": "",
         "data-kept": props.kept ? "" : undefined,
@@ -846,7 +849,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-motion="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] invisible opacity-0 transition-opacity duration-150 ease-out data-positioned:visible data-positioned:opacity-100 in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}

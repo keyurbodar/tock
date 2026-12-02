@@ -131,18 +131,20 @@ export function Thread() {
           />
         </div>
       </div>
-      <Show when={state()?.phase !== "ready" || state()!.entries.length > 0 || state()!.pending.length > 0} fallback={<div class="absolute inset-0 isolate grid overflow-y-auto overscroll-contain"><Empty art="hi" /></div>}>
-        {/* Keep-alive: the last few chats you opened stay mounted (hidden, inert) with their scroll position, so going
-            back to one is a visibility flip instead of rebuilding its whole history. New chats mount once. */}
-        <For each={kept()} keyed={(id) => id}>
-          {(id) => (
-            <Show when={id() === params.id || (app.threads[id()]?.entries.length ?? 0) > 0}>
-              <Boundary surface="transcript">
-                <Transcript state={app.threads[id()]} sessionId={id()} kept={id() !== params.id} />
-              </Boundary>
-            </Show>
-          )}
-        </For>
+      {/* Keep-alive: the last few chats you opened stay mounted (hidden, inert) with their scroll position, so going
+          back to one is a 0ms visibility flip. Kept outside the empty-state Show so visiting an empty chat never
+          destroys the mounted transcript pool. */}
+      <For each={kept()} keyed={(id) => id}>
+        {(id) => (
+          <Show when={id() === params.id || (app.threads[id()]?.entries.length ?? 0) > 0}>
+            <Boundary surface="transcript">
+              <Transcript state={app.threads[id()]} sessionId={id()} kept={id() !== params.id} />
+            </Boundary>
+          </Show>
+        )}
+      </For>
+      <Show when={state()?.phase === "ready" && state()!.entries.length === 0 && state()!.pending.length === 0}>
+        <div class="absolute inset-0 isolate grid overflow-y-auto overscroll-contain bg-background"><Empty art="hi" /></div>
       </Show>
       <Boundary surface="composer">
         <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
