@@ -917,7 +917,7 @@
   --card-foreground: var(--color-zinc-900);
   --popover: var(--color-white);
   --popover-foreground: var(--color-zinc-900);
-  --primary: #b84b78;
+  --primary: oklch(0.488 0.217 264);
   --primary-foreground: var(--color-white);
   --secondary: var(--color-zinc-50);
   --secondary-foreground: var(--color-zinc-800);
@@ -986,8 +986,7 @@
     --card-foreground: var(--color-neutral-100);
     --popover: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
     --popover-foreground: var(--color-neutral-100);
-    --primary: #e58aae;
-    --primary-foreground: #2a0f1c;
+    --primary: oklch(0.571 0.21 264);
     --secondary: --alpha(var(--color-white) / 3%);
     --secondary-foreground: var(--color-neutral-100);
     --muted: --alpha(var(--color-white) / 3%);
@@ -2063,7 +2062,18 @@ code {
 /* ── TOCK ── Tock-only rules below; the sync keeps them. ── */
 
 /* t3code sets the code size on the root from its appearance settings (t3code:apps/web/src/appearanceFonts.ts, DEFAULT_CODE_FONT_SIZE 13 in packages/contracts/src/settings.ts); Tock has no such setting, so the default stands. */
-:root { --font-size-code: 13px; }
+:root {
+  --font-size-code: 13px;
+  --primary: #b84b78;
+  --primary-foreground: var(--color-white);
+  --followup-chip: color-mix(in srgb, var(--background) 92%, var(--foreground));
+  --followup-chip-hover: color-mix(in srgb, var(--background) 84%, var(--foreground));
+
+  @variant dark {
+    --primary: #e58aae;
+    --primary-foreground: #2a0f1c;
+  }
+}
 
 /* t3code's root rules are unlayered and size body at 100% of html (its app mounts in #root); Tock's shell needs the
    viewport, so html is the viewport here and the mount node fills it. */
