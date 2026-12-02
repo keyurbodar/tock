@@ -524,11 +524,11 @@ export class TockDO extends DurableObject<Env> {
           cursor: this.latestEventSeq(),
           streamId: stream.streamId,
           seq: stream.seq,
-          ...(unchanged ? { unchanged: true as const } : { messages }),
+          // Steps are derived from pi.live, so an unchanged pi.live means unchanged steps: the client already holds both.
+          ...(unchanged ? { unchanged: true as const } : { messages, steps: this.steps.list(sessionId) }),
           ask: this.pendingAsks.get(sessionId)?.ask,
           queued: await this.queuedSends(sessionId),
           live: (await this.conversationDoc(sessionId, "pi.live")) ?? null,
-          steps: this.steps.list(sessionId),
         };
       }
       case "ask.answer":

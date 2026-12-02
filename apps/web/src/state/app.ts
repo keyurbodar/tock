@@ -103,32 +103,44 @@ function thread(sessionId: string, update: (state: ThreadState) => void) {
 /** What a chat's transcript is cached as: its entries, and where its stream stood, so a reload can resume instead of refetching. */
 interface CachedThread { readonly entries: EntryRecord[]; readonly stream: SessionStream | null }
 
+/**
+ * The transcript as the wire sent it. The store wraps every entry in a proxy, which IndexedDB cannot structure-clone, so
+ * the cache is written from this mirror instead of a store walk (which would also copy the whole chat per turn end).
+ */
+const wireEntries = new Map<string, EntryRecord[]>()
+
 /** The transcript is cached per chat for the next cold open, written once the run is idle rather than on every streamed delta. */
 function withEntries(sessionId: string, state: ThreadState, entries: readonly EntryRecord[]) {
   state.entries = [...entries]
+  wireEntries.set(sessionId, [...entries])
   state.fresh = true
   if (state.parting && saved(entries, state.parting)) state.parting = null
   state.pending = state.pending.filter((item) => item.status !== "placed")
-  if (state.live?.run === undefined) void idb.put("threads", sessionId, { entries: state.entries, stream: state.stream } satisfies CachedThread)
+  if (state.live?.run === undefined) cacheThread(sessionId)
 }
 
 /**
  * Entries only ever append (pi never rewrites one), so an arriving entry is pushed; the tail is checked first so a
  * snapshot that crossed a frame does not duplicate the newest one.
  */
-function appendEntries(state: ThreadState, incoming: readonly EntryRecord[]) {
+function appendEntries(sessionId: string, state: ThreadState, incoming: readonly EntryRecord[]) {
+  const wire = wireEntries.get(sessionId)
   for (const entry of incoming) {
     let held = false
     for (let at = state.entries.length - 1, left = 8; at >= 0 && left > 0; at--, left--) if (state.entries[at]!.id === entry.id) { held = true; break }
-    if (!held) state.entries.push(entry)
+    if (held) continue
+    state.entries.push(entry)
+    wire?.push(entry)
   }
 }
 
-/** Stores a settled chat's transcript and stream position, unwrapped from the store so it can be structured-cloned. */
+/** Stores a settled chat's transcript and stream position, from the wire's own arrays so nothing has to be cloned. */
 function cacheThread(sessionId: string) {
   const state = app.threads[sessionId]
-  if (!state || state.live?.run !== undefined) return
-  void idb.put("threads", sessionId, { entries: snapshot(state.entries), stream: state.stream ? snapshot(state.stream) : null } satisfies CachedThread)
+  const entries = wireEntries.get(sessionId)
+  if (!state || !entries || state.live?.run !== undefined) return
+  const stream = state.stream
+  void idb.put("threads", sessionId, { entries, stream: stream ? { streamId: stream.streamId, seq: stream.seq } : null } satisfies CachedThread)
 }
 
 /** Chats held in memory, most recently opened or previewed first. Past limit.threads-kept the oldest are dropped, unless open, working or failed. */
@@ -150,7 +162,10 @@ function touch(sessionId: string) {
     return index >= limits["threads-kept"] && id !== open && !isWorking(state) && !state?.error
   })
   if (dropped.length === 0) return
-  for (const id of dropped) recent.splice(recent.indexOf(id), 1)
+  for (const id of dropped) {
+    recent.splice(recent.indexOf(id), 1)
+    wireEntries.delete(id)
+  }
   setApp((s) => {
     for (const id of dropped) delete s.threads[id]
   })
@@ -233,7 +248,7 @@ function applyFrames() {
       const leaving = state.live?.generation?.message
       if (LIVE_DOC in frame.docs) state.live = (isRecord(frame.docs[LIVE_DOC]) ? frame.docs[LIVE_DOC] : null) as LiveState | null
       if (frame.stream) state.stream = frame.stream
-      appendEntries(state, frame.entries)
+      appendEntries(sessionId, state, frame.entries)
       // The message that just finished stays until its entry lands, even when the next one is already streaming: dropping
       // it in between took the run's first steps out of the work log for a frame, which re-keyed and collapsed the group.
       const streaming = state.live?.generation?.message
@@ -450,6 +465,7 @@ async function warm(sessionId: string) {
   thread(sessionId, (state) => {
     if (!entries?.length || state.entries.length > 0) return
     state.entries = [...entries]
+    wireEntries.set(sessionId, [...entries])
     state.stream = stream
     state.phase = "ready"
   })
