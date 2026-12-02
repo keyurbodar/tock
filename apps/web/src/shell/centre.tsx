@@ -108,7 +108,7 @@ export function Centre() {
           {cleared() ? "All Read" : "Mark All Read"}
         </Button>
       </div>
-      <div class="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain [scrollbar-width:none]" data-edge-fade="y">
+      <div class="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]" data-edge-fade="y">
         <Show when={notes.list.length > 0} fallback={<Empty art="quiet" small />}>
           <Show when={sections().needs.length === 0 && unreadNotes() === 0}>
             <div>

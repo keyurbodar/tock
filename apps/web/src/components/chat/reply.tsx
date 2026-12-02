@@ -1,4 +1,5 @@
 import { Show } from "solid-js"
+import { Pressable } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
 
 /**
@@ -7,8 +8,7 @@ import { Icon } from "~/components/ui/icon"
  */
 export function ReplyLine(props: { author: string; excerpt: string; partial?: boolean; gone?: boolean; thumb?: string; onJump: () => void }) {
   return (
-    <button
-      type="button"
+    <Pressable
       disabled={props.gone}
       onClick={() => props.onJump()}
       aria-label={props.gone ? "Quoted message removed" : "Go to quoted message from " + props.author}
@@ -20,7 +20,7 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
       <Show when={props.thumb}>{(src) => <img class="size-4 flex-none rounded-sm object-cover" src={src()} alt="" draggable={false} />}</Show>
       <b class="flex-none font-medium text-muted-foreground">{props.gone ? "Message removed" : props.author}</b>
       <span class="min-w-0 truncate">{props.gone ? "Original message is no longer in this channel" : props.excerpt}</span>
-    </button>
+    </Pressable>
   )
 }
 

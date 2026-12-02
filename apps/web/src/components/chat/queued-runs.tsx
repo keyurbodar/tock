@@ -4,8 +4,7 @@ import { Icon } from "~/components/ui/icon"
 
 /**
  * t3code:apps/web/src/components/chat/QueuedRunsControl.tsx: sends held behind the running turn, above the composer,
- * as dashed, unfilled bubbles (a turn not sent yet) with Remove on hover. Tock's server cannot edit a queued send or
- * promote it to a steer, so t3code's Edit and Send now are not ported.
+ * as dashed, unfilled bubbles (a turn not sent yet) with Edit, Send now (steer), and Remove actions.
  */
 export function QueuedRuns(props: {
   items: readonly { readonly id: string; readonly text: string }[]
@@ -23,7 +22,7 @@ export function QueuedRuns(props: {
           <For each={props.items} keyed={(item) => item.id}>
             {(item, position) => (
               <li aria-label={`Queued message ${position() + 1} of ${props.items.length}, not sent`} aria-posinset={position() + 1} aria-setsize={props.items.length} class="group/queued flex w-full flex-col items-end gap-1">
-                <div class="flex min-w-0 max-w-[80%] flex-col rounded-2xl border border-dashed text-sm border-muted-foreground/40 text-muted-foreground px-3 py-2">
+                <div data-motion="" class="flex min-w-0 max-w-[80%] flex-col rounded-2xl border border-dashed text-sm leading-relaxed border-muted-foreground/40 text-muted-foreground px-3 py-2 transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none">
                   <div class="flex flex-col gap-2">
                     <Show when={item().text}>
                       <p class="whitespace-pre-wrap wrap-anywhere">{item().text}</p>

@@ -126,7 +126,7 @@ export function WorkLogDetails(props: { children: JSX.Element; kind?: "text" | "
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
         atLiveEdge = scrollHeight - scrollTop - clientHeight <= LIVE_EDGE_PX
       }}
-      class={cn("cursor-auto", kind() === "text" ? "ms-7 flex max-h-96 flex-col gap-3 overflow-auto px-0.5 py-1 select-text" : kind() === "panel" ? "mt-0.5 mb-1.5 pb-2" : "mt-1")}
+      class={cn("cursor-auto", kind() === "text" ? "ms-7 flex max-h-96 flex-col gap-3 overflow-auto [scrollbar-width:thin] px-0.5 py-1 select-text" : kind() === "panel" ? "mt-0.5 mb-1.5 pb-2" : "mt-1")}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >

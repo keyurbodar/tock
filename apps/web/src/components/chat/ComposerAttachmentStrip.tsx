@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js"
 import { cn } from "~/lib/utils"
-import { Button } from "~/components/ui/button"
+import { Button, Pressable } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { ComposerImageThumbnail } from "~/components/chat/ComposerImageThumbnail"
@@ -64,8 +64,7 @@ export function ComposerAttachmentMediaRow(props: {
             class={cn("group/attachment shrink-0 snap-start bg-background", "relative h-16 w-16 overflow-hidden rounded-lg border border-border/80")}
           >
             <Show when={image.file}>
-              <button
-                type="button"
+              <Pressable
                 class="h-full w-full cursor-zoom-in"
                 aria-label={`Preview ${image.name}`}
                 onClick={(event) => {
@@ -85,7 +84,7 @@ export function ComposerAttachmentMediaRow(props: {
                     )
                   }
                 />
-              </button>
+              </Pressable>
             </Show>
             <Show when={image.status === "converting" || image.status === "uploading"}>
               <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
@@ -114,8 +113,7 @@ export function ComposerAttachmentMediaRow(props: {
       <For each={props.videos}>
         {(file) => (
           <div class="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg border border-border/80 bg-black">
-            <button
-              type="button"
+            <Pressable
               class="flex h-full w-full cursor-zoom-in flex-col items-center justify-center gap-1 px-1 text-white"
               aria-label={`Play ${file.name}`}
               onClick={(event) => {
@@ -133,7 +131,7 @@ export function ComposerAttachmentMediaRow(props: {
                 )}
               </Show>
               <Icon class="relative z-10 size-4 fill-current drop-shadow-md" name="play" />
-            </button>
+            </Pressable>
             <Show when={file.status === "uploading"}>
               <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">{progressLabel(file)}</span>
             </Show>
@@ -171,13 +169,12 @@ export function ComposerAttachmentFileList(props: {
         {(file) => (
           <div class="flex min-w-0 items-center gap-2 py-1 text-sm text-foreground">
             <PierreEntryIcon pathValue={file.name} kind="file" />
-            <button
-              type="button"
+            <Pressable
               class="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2"
               onClick={(event) => props.onPreviewFile(file.key, event.currentTarget)}
             >
               {file.name}
-            </button>
+            </Pressable>
             <span class="shrink-0 text-xs text-secondary-label">
               {file.status === "failed" ? (file.error ?? "Upload failed") : file.status === "reading" || file.status === "converting" ? readingLabel(file.name) : progressLabel(file)}
             </span>

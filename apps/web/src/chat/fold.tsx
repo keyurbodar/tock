@@ -29,7 +29,15 @@ export function createFold(key: () => string | undefined) {
   const [open, setOpen] = createSignal(saved?.open ?? false)
   const id = `fold-${++ids}`
   let el: HTMLElement | undefined
-  onCleanup(() => el && observer.unobserve(el))
+  const onFocusIn = (event: FocusEvent) => {
+    if (el && el.dataset.fold === "shut" && !(event.target as HTMLElement).matches("[data-fold-toggle]")) show()
+  }
+  onCleanup(() => {
+    if (el) {
+      observer.unobserve(el)
+      el.removeEventListener("focusin", onFocusIn)
+    }
+  })
   const remember = () => {
     const k = untrack(key)
     if (k) folds.set(k, { long: untrack(long), open: untrack(open) })
@@ -63,7 +71,10 @@ export function createFold(key: () => string | undefined) {
     scroller.scrollTop += edge() - before
   }
   const attach = (node: HTMLElement) => {
-    if (el && el !== node) observer.unobserve(el)
+    if (el && el !== node) {
+      observer.unobserve(el)
+      el.removeEventListener("focusin", onFocusIn)
+    }
     el = node
     node.id = id
     measures.set(node, () => {
@@ -73,16 +84,14 @@ export function createFold(key: () => string | undefined) {
       remember()
     })
     openers.set(node, show)
-    node.addEventListener("focusin", (event) => {
-      if (node.dataset.fold === "shut" && !(event.target as HTMLElement).matches("[data-fold-toggle]")) show()
-    })
+    node.addEventListener("focusin", onFocusIn)
     paint(untrack(state))
     observer.observe(node)
   }
   const more = (): JSX.Element => (
     <Show when={state() !== undefined}>
       <Pressable data-fold-toggle="" class="-mb-1.25 box-content block h-5.5 cursor-pointer pb-1.25 text-start text-xs leading-5.5 text-muted-foreground select-none pointer-fine:hover:text-foreground" aria-controls={id} aria-expanded={open() ? "true" : "false"} onClick={(event: MouseEvent) => toggle(event)}>
-        {open() ? "Show less" : "Show more"}
+        {open() ? "Show less" : "Show full message"}
       </Pressable>
     </Show>
   )

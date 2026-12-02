@@ -538,7 +538,7 @@ export function WorkGroupToggleTimelineRow(props: { row: Row<"work-toggle"> }) {
 
 // ---- TimelineWorkEntryRow.tsx ----
 
-const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto whitespace-pre-wrap break-words font-mono text-secondary-label text-(length:--font-size-code,var(--text-2xs)) leading-relaxed select-text"
+const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto [scrollbar-width:thin] whitespace-pre-wrap break-words font-mono text-secondary-label text-(length:--font-size-code,var(--text-2xs)) leading-relaxed select-text"
 
 export function ReasoningTraceContent(props: { entries: ReadonlyArray<WorkLogEntry> }) {
   const ctx = useRowCtx()
