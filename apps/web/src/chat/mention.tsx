@@ -295,8 +295,15 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
     : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, {}, ["use", { href: `#i-${lead.icon}` }]]]
     : null
   const tip = tipOf(view)
+  const size = fileSizeLabel(view)
   const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(tip ? { title: tip } : {}), ...(view.gone ? { "data-gone": "" } : {}) }
-  return ["span", attrs, ...(slot ? [slot] : []), ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label]]
+  return [
+    "span",
+    attrs,
+    ...(slot ? [slot] : []),
+    ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label],
+    ...(size ? [["span", { class: "ms-1 shrink-0 text-[0.78em] opacity-70 tabular-nums" }, size]] : []),
+  ]
 }
 
 /** Lists for the composer's menu, grouped as the prototype: @ helpers, people, files, apps; # channels, tasks; / skills. */

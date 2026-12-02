@@ -495,6 +495,67 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let key = ""
   let teardown = () => {}
   const stop = () => props.working && blank()
+  const [inlineFileIds, setInlineFileIds] = createSignal<ReadonlySet<string>>(new Set())
+  const insertedAttachments = new Set<string>()
+  const scanInlineFiles = () => {
+    const ids = new Set<string>()
+    editor?.state.doc.descendants((node) => {
+      if (node.type.name === "mention" && node.attrs.kind === "file" && typeof node.attrs.value === "string") {
+        const id = node.attrs.value.split("/", 1)[0]
+        if (id) ids.add(id)
+      }
+    })
+    setInlineFileIds(ids)
+  }
+  const removeInlineFileChip = (fileId: string | null | undefined) => {
+    if (!fileId || !editor) return
+    const { state } = editor
+    let tr = state.tr
+    const prefix = `${fileId}/`
+    const ranges: Array<[number, number]> = []
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === "mention" && node.attrs.kind === "file" && typeof node.attrs.value === "string" && node.attrs.value.startsWith(prefix)) {
+        ranges.push([pos, pos + node.nodeSize])
+      }
+    })
+    for (let i = ranges.length - 1; i >= 0; i -= 1) {
+      const [from, to] = ranges[i]!
+      tr = tr.delete(from, to)
+    }
+    if (tr.docChanged) {
+      editor.view.dispatch(tr)
+      scanInlineFiles()
+    }
+  }
+  const insertInlineAttachment = (fileId: string, name: string) => {
+    if (!editor) return false
+    const value = `${fileId}/${name}`
+    editor
+      .chain()
+      .focus()
+      .insertContent([
+        { type: "mention", attrs: { kind: "file", value, label: name } },
+        { type: "text", text: " " },
+      ])
+      .run()
+    scanInlineFiles()
+    return true
+  }
+  createEffect(
+    () => props.attachments.items(),
+    (items) => {
+      for (const item of items) {
+        if (!item.fileId || insertedAttachments.has(item.key)) continue
+        if (!editor) {
+          boot()
+          return
+        }
+        insertedAttachments.add(item.key)
+        insertInlineAttachment(item.fileId, item.name)
+      }
+    },
+  )
+
   const add = (files: Iterable<File>) => attach(props.attachments, files)
   /** t3code's addComposerAttachments answers whether the draft took anything; a refused file leaves the editor focused. */
   const addComposerAttachments = (files: File[]) => {
@@ -568,7 +629,11 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       return
     }
     setHeld(false)
-    props.onSend(withFiles(text(), props.attachments.files()))
+    scanInlineFiles()
+    const inline = untrack(inlineFileIds)
+    const unreferenced = props.attachments.files().filter((file) => !inline.has(file.id))
+    props.onSend(withFiles(text(), unreferenced))
+    insertedAttachments.clear()
     props.attachments.clear()
     load(undefined)
     save(key)
@@ -920,6 +985,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       editor.view.dispatch(editor.state.tr.insertText(typed, 1))
       sync()
     } else restore(key)
+    scanInlineFiles()
+    for (const item of untrack(() => props.attachments.items())) {
+      if (!item.fileId || insertedAttachments.has(item.key)) continue
+      insertedAttachments.add(item.key)
+      insertInlineAttachment(item.fileId, item.name)
+    }
     if (focused) editor.commands.focus(1 + caret)
     if (replay === "line") editor.commands.splitBlock()
     if (replay === "send") submit()
@@ -1137,25 +1208,37 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         </Menu>
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
         <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
-          <Show when={props.attachments.items().length > 0}>
+          <Show when={mediaAttachments(props.attachments.items()).length > 0 || videoAttachments(props.attachments.items()).length > 0 || fileAttachments(props.attachments.items()).some((f) => !f.fileId || !inlineFileIds().has(f.fileId))}>
             <div ref={(el) => (stripEl = el)} class="flex-none px-3.25 pt-3" data-composer-attachments="">
               <ComposerAttachmentMediaRow
                 images={mediaAttachments(props.attachments.items())}
                 videos={videoAttachments(props.attachments.items())}
-                onRemoveFile={(key) => props.attachments.remove(key)}
+                onRemoveFile={(key) => {
+                  const target = props.attachments.items().find((entry) => entry.key === key)
+                  removeInlineFileChip(target?.fileId)
+                  props.attachments.remove(key)
+                }}
                 onExpandImage={(preview, from) =>
                   openLightbox(preview.images.map((image, at) => ({ id: `draft-${at}`, name: image.name, src: image.src ?? undefined })), preview.index, from)
                 }
-                onRemoveImage={(key) => props.attachments.remove(key)}
+                onRemoveImage={(key) => {
+                  const target = props.attachments.items().find((entry) => entry.key === key)
+                  removeInlineFileChip(target?.fileId)
+                  props.attachments.remove(key)
+                }}
                 onRetry={(key) => props.attachments.retry(key)}
               />
               <ComposerAttachmentFileList
-                files={fileAttachments(props.attachments.items())}
+                files={fileAttachments(props.attachments.items()).filter((f) => !f.fileId || !inlineFileIds().has(f.fileId))}
                 onPreviewFile={(key, from) => {
                   const item = props.attachments.items().find((entry) => entry.key === key)
                   if (item?.fileId) openLightbox([{ id: item.fileId, name: item.name }], 0, from)
                 }}
-                onRemoveFile={(key) => props.attachments.remove(key)}
+                onRemoveFile={(key) => {
+                  const target = props.attachments.items().find((entry) => entry.key === key)
+                  removeInlineFileChip(target?.fileId)
+                  props.attachments.remove(key)
+                }}
                 onRetry={(key) => props.attachments.retry(key)}
               />
             </div>
