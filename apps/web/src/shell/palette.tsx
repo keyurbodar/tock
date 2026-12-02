@@ -11,7 +11,6 @@ import { adoptSessions } from "../state/older-settled"
 import { Dialog, DialogTitle } from "~/components/ui/dialog"
 import { Command, CommandDialogPopup, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut } from "~/components/ui/command"
 import { Icon, type IconName } from "~/components/ui/icon"
-import { TockIcon } from "~/components/ui/tock-icon"
 import { Orb } from "~/components/ui/orb"
 import { app, newThreadId, plainText, titleOf, type Session } from "../state/app"
 import { glyphOf } from "../lib/glyph"
@@ -115,7 +114,7 @@ export function Palette() {
                   {(session) => (
                     <CommandItem value={"chat:" + session().id} keywords={[plainText(session().preview)]}>
                       <CommandItemIcon class={glyphOf(session()).hue}>
-                        <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={16} />
+                        <Icon name={glyphOf(session()).icon} variant="duet" class="size-4" />
                       </CommandItemIcon>
                       <CommandItemTitle dir={dirOf(titleOf(session()))}>{titleOf(session())}</CommandItemTitle>
                       <CommandItemTime>

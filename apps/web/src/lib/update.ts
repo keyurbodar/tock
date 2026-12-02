@@ -38,10 +38,14 @@ export function installServiceWorker() {
   const hadController = Boolean(navigator.serviceWorker.controller)
   navigator.serviceWorker.addEventListener("controllerchange", () => hadController && reloadWhenIdle())
   addEventListener("vite:preloadError", (event) => (event.preventDefault(), reloadWhenIdle()))
-  addEventListener("load", () => {
+  // The app is bootstrap.ts's dynamic import, so this can run after `load` has already fired; a listener registered then
+  // never runs, and the shell would never install from the second visit on.
+  const register = () => {
     navigator.serviceWorker
       .register("/sw.js")
       .then((registration) => document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void registration.update().catch(() => undefined)))
       .catch(() => undefined)
-  })
+  }
+  if (document.readyState === "complete") register()
+  else addEventListener("load", register, { once: true })
 }

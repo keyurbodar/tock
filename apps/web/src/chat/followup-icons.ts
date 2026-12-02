@@ -1,8 +1,9 @@
 import type { Followup } from "@tock/protocol"
+import type { DuetName } from "~/components/ui/icon"
 
-// The agent picks an emoji per suggestion; follow-ups draw it as the closest glass Tock icon (vendored in
-// apps/web/vendor/tock-icons). Unknown emoji fall back to a keyword in the label, then to a sparkle.
-const byEmoji: Record<string, string> = {
+// The agent picks an emoji per suggestion; follow-ups draw it as the closest channel glyph from the icon sprite (all of
+// CHANNEL_ICONS are duet symbols). Unknown emoji fall back to a keyword in the label, then to a sparkle.
+const byEmoji: Record<string, DuetName> = {
   "🔀": "git-pull-request", "🧪": "flask", "📝": "note-pencil", "✍️": "pencil-simple", "🌦️": "cloud-rain", "🌧️": "cloud-rain",
   "☔": "cloud-rain", "🗓️": "calendar-blank", "📅": "calendar-blank", "📆": "calendar-blank", "🔍": "magnifying-glass", "🔎": "magnifying-glass",
   "🐛": "bug", "🚀": "rocket-launch", "💡": "lightbulb", "💬": "chat-circle", "✅": "check-circle", "☑️": "list-checks", "📋": "list-checks",
@@ -12,10 +13,10 @@ const byEmoji: Record<string, string> = {
   "💻": "terminal-window", "🖥️": "terminal-window", "🛒": "shopping-cart", "❤️": "heart", "⭐": "star", "🌟": "star", "⏰": "clock", "⏱️": "clock",
   "👥": "users", "🤝": "users", "✨": "sparkle",
 }
-const byWord: [RegExp, string][] = [
+const byWord: [RegExp, DuetName][] = [
   [/pull request|\bpr\b|merge|branch/i, "git-pull-request"], [/test|suite/i, "flask"], [/note|draft|write/i, "note-pencil"],
   [/forecast|weather|rain/i, "cloud-rain"], [/calendar|schedule|week|day/i, "calendar-blank"], [/search|find|look/i, "magnifying-glass"],
   [/bug|fix|debug/i, "bug"], [/deploy|ship|launch/i, "rocket-launch"], [/idea|explain/i, "lightbulb"], [/plan|list|todo/i, "list-checks"],
 ]
 
-export const followupIcon = (f: Followup) => byEmoji[f.emoji] ?? byEmoji[f.emoji.replace(/\uFE0F/g, "")] ?? byWord.find(([re]) => re.test(f.label))?.[1] ?? "sparkle"
+export const followupIcon = (f: Followup): DuetName => byEmoji[f.emoji] ?? byEmoji[f.emoji.replace(/\uFE0F/g, "")] ?? byWord.find(([re]) => re.test(f.label))?.[1] ?? "sparkle"

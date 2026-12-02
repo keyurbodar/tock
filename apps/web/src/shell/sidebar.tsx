@@ -7,7 +7,6 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { ORB, Orb, type OrbStatus } from "~/components/ui/orb"
-import { TockIcon } from "~/components/ui/tock-icon"
 import { behavior } from "~/lib/behavior"
 import { Button, IconButton , Pressable } from "~/components/ui/button"
 import { glyphOf } from "../lib/glyph"
@@ -300,7 +299,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         onDblClick={(e) => (e.target as HTMLElement).closest("[data-row-title]") && setRenaming(untrack(() => props.session.id))}
       >
         <span data-row-icon="" class={"grid size-4 flex-none place-items-center " + glyph().hue}>
-          <TockIcon name={glyph().icon} color={glyph().tone} size={16} selected={props.selected} />
+          <Icon name={glyph().icon} variant="duet" class="size-4" selected={props.selected} />
         </span>
         <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))}>
           <Show when={renaming() === props.session.id} fallback={titleOf(props.session)}>

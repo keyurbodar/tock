@@ -1,4 +1,4 @@
-import { PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
+import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
@@ -41,6 +41,7 @@ export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: st
 
 /** t3code's MarkdownCodeBlockTitleContent: a fence title with its file icon; a language with a specific Pierre icon shows only the icon, named in a tooltip; any other language as text. */
 function MarkdownCodeBlockTitleContent(props: { fenceTitle: string | null; language: string }) {
+  void loadPierreIcons()
   const fileName = () => pierreIcons()?.syntheticFileNameForLanguageId(props.language)
   const iconOnly = () => {
     const name = fileName()

@@ -4,7 +4,7 @@ import { createEffect, createMemo, createSignal, deep, Match, onCleanup, onSettl
 import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
 import { buildItems, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
-import { markdownModule } from "~/components/chat/markdownRenderer"
+import { loadMarkdownWords, markdownModule } from "~/components/chat/markdownRenderer"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput, type TockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItemsWithState, type TimelineEntriesProjection } from "@tock/client/timeline/session-logic"
@@ -100,6 +100,8 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
 }
 
 export function Transcript(props: { state: ThreadState | undefined; sessionId: string; kept?: boolean }) {
+  // The rows wait for Words (its WASM and sanitizer build the tree), so opening a chat is what fetches it; a boot without a chat does not.
+  void loadMarkdownWords()
   let scroller!: HTMLDivElement
   let column!: HTMLDivElement
   /** The virtual list (virtua, the Solid counterpart of t3code's LegendList): row positions, ranges and scroll-to-row. */

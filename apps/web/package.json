@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173",
+    "predev": "bun scripts/icons.ts",
+    "prebuild": "bun scripts/icons.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun scripts/icons.ts && tsgo --noEmit",
     "icons": "bun scripts/icons.ts"
   },
   "dependencies": {

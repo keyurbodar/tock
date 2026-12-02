@@ -17,67 +17,6 @@
   }
 }
 
-/* On mobile, morph the expanded hero composer into the compact docked
-   composer while it moves; the rest of the app remains visually stationary. */
-html[data-mobile-composer-route-transition="true"]::view-transition-old(root),
-html[data-mobile-composer-route-transition="true"]::view-transition-new(root) {
-  animation: none;
-}
-
-html[data-mobile-composer-route-transition="true"]::view-transition-group(t3-mobile-composer) {
-  animation-duration: var(--mobile-composer-transition-duration);
-  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-html[data-mobile-composer-route-transition="true"]::view-transition-image-pair(t3-mobile-composer) {
-  isolation: isolate;
-}
-
-html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobile-composer) {
-  animation: t3-mobile-composer-old var(--mobile-composer-transition-duration) linear both;
-  mix-blend-mode: normal;
-}
-
-html[data-mobile-composer-route-transition="true"]::view-transition-new(t3-mobile-composer) {
-  animation: t3-mobile-composer-new var(--mobile-composer-transition-duration) linear both;
-  mix-blend-mode: normal;
-}
-
-/* The expanded and compact composers have different internal layouts. Use a
-   brief crossfade while their shared wrapper moves so the layout change does
-   not read as a single-frame cut. */
-@keyframes t3-mobile-composer-old {
-  0%,
-  35% {
-    opacity: 1;
-  }
-  65%,
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes t3-mobile-composer-new {
-  0%,
-  35% {
-    opacity: 0;
-  }
-  65%,
-  100% {
-    opacity: 1;
-  }
-}
-
-html[data-mobile-composer-route-transition="true"]::view-transition-group(t3-mobile-draft-headline) {
-  animation-duration: var(--mobile-composer-transition-duration);
-}
-
-html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobile-draft-headline) {
-  animation: t3-mobile-draft-headline-exit var(--mobile-composer-transition-duration)
-    cubic-bezier(0.4, 0, 1, 1) both;
-  mix-blend-mode: normal;
-}
-
 @keyframes t3-mobile-draft-headline-exit {
   from {
     opacity: 1;
@@ -152,19 +91,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --glass-blur: 16px;
     --glass-saturation: 1.08;
   }
-}
-
-.wco {
-  --native-titlebar-height: env(titlebar-area-height, 0px);
-  --workspace-topbar-height: max(40px, env(titlebar-area-height, 52px));
-  --workspace-controls-top: env(titlebar-area-y, 0px);
-  --workspace-controls-left: calc(env(titlebar-area-x, 0px) + 0.75rem);
-  --workspace-controls-right: calc(
-    100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
-  );
-  --workspace-native-controls-inset: calc(
-    100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
-  );
 }
 
 /* The font tokens are declared outside the inline theme so utilities reference
@@ -1153,17 +1079,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-/* Blue-orange already spends blue on additions. Same specificity as the dark block above and
-   later, so it wins there too. */
-:root[data-diff-color-scheme="blue-orange"] {
-  --diff-modified-icon: var(--muted-foreground);
-  --diff-added-icon: initial;
-
-  @variant dark {
-    --diff-modified-icon: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
-  }
-}
-
 /* Sections in the provider detail pane sit flat in its card instead of nesting cards inside
    it. Headings and row dividers still separate them. */
 [data-provider-detail] [data-slot="settings-group"] {
@@ -1192,70 +1107,6 @@ html[data-theme-token-probe] *,
 html[data-theme-token-probe] *::before,
 html[data-theme-token-probe] *::after {
   transition: none !important;
-}
-
-#theme-inspector-spotlight {
-  position: fixed;
-  z-index: 100;
-  inset: 0;
-  width: 100vw;
-  height: 100dvh;
-  overflow: visible;
-  pointer-events: none;
-}
-
-[data-slot="popover-positioner"]:has([data-theme-editor-panel]),
-[data-slot="tooltip-positioner"]:has([data-theme-editor-panel]) {
-  z-index: 120;
-}
-
-.theme-inspector-spotlight-dimmer {
-  fill: rgb(2 3 8 / 54%);
-}
-
-.theme-inspector-spotlight-glow {
-  fill: color-mix(in oklab, var(--ring) 9%, transparent);
-  stroke: color-mix(in oklab, var(--ring) 72%, white);
-  stroke-width: 2px;
-  opacity: 0.92;
-  vector-effect: non-scaling-stroke;
-}
-
-#theme-inspector-hover {
-  position: fixed;
-  z-index: 101;
-  pointer-events: none;
-  background: color-mix(in oklab, var(--ring) 7%, transparent);
-  border: 1px solid color-mix(in oklab, var(--ring) 70%, white);
-  box-shadow:
-    0 0 0 3px color-mix(in oklab, var(--ring) 16%, transparent),
-    0 0 18px color-mix(in oklab, var(--ring) 38%, transparent);
-}
-
-#theme-inspector-hover [data-theme-inspector-hover-label] {
-  position: absolute;
-  left: 0;
-  max-width: 12rem;
-  overflow: hidden;
-  padding: 0.2rem 0.45rem;
-  border: 1px solid color-mix(in oklab, var(--ring) 48%, var(--contrast-border));
-  border-radius: 0.4rem;
-  background: var(--popover);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
-  color: var(--contrast-popover-foreground);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  line-height: 1rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#theme-inspector-hover[data-placement="above"] [data-theme-inspector-hover-label] {
-  bottom: calc(100% + 0.35rem);
-}
-
-#theme-inspector-hover[data-placement="below"] [data-theme-inspector-hover-label] {
-  top: calc(100% + 0.35rem);
 }
 
 /* The panel layout toggles stay ghost: they render both inside the header and
@@ -1417,22 +1268,6 @@ body {
   overflow: hidden;
 }
 
-#root {
-  height: 100%;
-  width: 100%;
-  max-width: 100%;
-  overflow-x: hidden;
-  overflow-x: clip;
-  overflow-y: hidden;
-  overscroll-behavior-y: none;
-  padding-top: max(env(safe-area-inset-top), 0px);
-  padding-right: var(--desktop-window-right-resize-inset);
-}
-
-.electron-windows {
-  --desktop-window-right-resize-inset: 6px;
-}
-
 /* App-chrome grain. Baked into each surface's own background (behind
    content) rather than a fixed overlay on top: a full-viewport overlay
    forces the compositor to re-blend every frame any animation produces,
@@ -1475,20 +1310,6 @@ code {
 :root {
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-sans);
-}
-
-/* Pele diagrams read their colors through these, so a theme change recolors
-   them without re-rendering. */
-.pele {
-  --pele-bg: var(--background);
-  --pele-fg: var(--foreground);
-  --pele-muted: var(--muted-foreground);
-  --pele-line: var(--muted-foreground);
-  --pele-surface: var(--secondary);
-  --pele-surface-alt: var(--accent);
-  --pele-border: color-mix(in srgb, var(--foreground) 28%, transparent);
-  --pele-accent: var(--primary);
-  --pele-critical: var(--destructive);
 }
 
 /* Window drag region (frameless titlebar) */
@@ -1802,34 +1623,6 @@ code {
   margin-top: 0;
 }
 
-.chat-markdown section[data-footnotes] {
-  margin-top: 1.25rem;
-  border-top: 1px solid var(--contrast-border);
-  padding-top: 0.75rem;
-  color: var(--contrast-muted-foreground);
-  font-size: 0.75rem;
-}
-
-.chat-markdown section[data-footnotes] ol {
-  margin: 0;
-}
-
-.chat-markdown section[data-footnotes] li + li {
-  margin-top: 0.35rem;
-}
-
-.chat-markdown a[data-footnote-ref],
-.chat-markdown a[data-footnote-backref] {
-  display: inline-flex;
-  min-width: 1rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.25rem;
-  text-decoration: none;
-  font-size: 0.6875rem;
-  font-weight: 600;
-}
-
 .chat-markdown :not(pre) > code {
   border: 1px solid transparent;
   border-radius: 0.25rem;
@@ -2040,111 +1833,6 @@ code {
 
 :root[data-chat-width="full"] {
   --chat-content-max-width: 100%;
-}
-
-/* HTML preview width setting. ChatCanvas measures this and never lays a
-   preview out narrower than the chat column. */
-:root[data-html-preview-width="wide"] {
-  --html-preview-max-width: 72rem;
-}
-
-:root[data-html-preview-width="full"] {
-  --html-preview-max-width: 100%;
-}
-
-:root[data-diff-color-scheme="blue-orange"] {
-  --diff-addition: light-dark(var(--color-blue-600), var(--color-blue-400));
-  --diff-deletion: light-dark(var(--color-orange-600), var(--color-orange-400));
-  --diff-addition-foreground: var(--diff-addition);
-  --diff-deletion-foreground: var(--diff-deletion);
-  --diffs-addition-color-override: var(--diff-addition);
-  --diffs-deletion-color-override: var(--diff-deletion);
-  --trees-status-added-override: var(--diff-addition);
-  --trees-status-deleted-override: var(--diff-deletion);
-  --trees-status-untracked-override: var(--diff-addition);
-  --trees-git-added-color-override: var(--diff-addition);
-  --trees-git-deleted-color-override: var(--diff-deletion);
-  --trees-git-untracked-color-override: var(--diff-addition);
-}
-
-.diff-render-surface diffs-container {
-  border: 0;
-  border-radius: 0;
-  overflow: clip;
-  background: var(--code-background);
-  color: var(--code-foreground);
-}
-
-/* Pierre's find panel is a sibling of the diff containers, so it misses their theme tokens. */
-.diff-render-surface > [data-search-panel] {
-  --diffs-search-panel-bg: var(--popover);
-  --diffs-search-panel-fg: var(--popover-foreground);
-  --diffs-search-panel-modified: var(--primary);
-  --diffs-header-font-fallback: var(--font-sans);
-}
-
-/* The top inset clears the 32px sticky file header and its line counts. */
-.diff-render-surface:not(.file-preview-virtualizer) > [data-search-panel] {
-  --diffs-search-panel-inset-top: 40px;
-}
-
-/* A headerless file preview stays on the code surface, as the editable file view does. */
-.diff-render-surface.file-preview-virtualizer {
-  --code-background: inherit;
-}
-
-/* Pierre's file renderer owns its own surface tokens. Keep the root of a file
-   preview on the same themeable code surface as the diff panel. */
-.diff-render-surface diffs-container,
-.file-preview-virtualizer diffs-container {
-  --diffs-bg: var(--code-background) !important;
-  --diffs-light-bg: var(--code-background) !important;
-  --diffs-dark-bg: var(--code-background) !important;
-  background-color: var(--code-background) !important;
-  color: var(--code-foreground) !important;
-}
-
-.ultrathink-frame {
-  --ultrathink-spectrum: linear-gradient(
-    120deg,
-    #ff6b6b 0%,
-    #f59e0b 18%,
-    #22c55e 36%,
-    #14b8a6 54%,
-    #3b82f6 72%,
-    #ec4899 90%,
-    #ff6b6b 100%
-  );
-  position: relative;
-}
-
-.ultrathink-frame::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 2px;
-  background-image: var(--ultrathink-spectrum);
-  background-size: 220% 220%;
-  background-position: 0% 50%;
-  pointer-events: none;
-  filter: saturate(0.82) brightness(0.92);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-
-.ultrathink-frame > * {
-  position: relative;
-}
-
-.ultrathink-chroma {
-  filter: saturate(1.2);
 }
 
 @keyframes preview-loading-progress {
@@ -2407,3 +2095,59 @@ html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[
   button, [role="button"], [role="menuitem"], [role="tab"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
   main[tabindex="-1"]:focus { outline: none }
 }
+
+/* Channel glyph motion, without the vendored WAAPI engine: each glyph carries the gesture the icon set picks for it
+   (data-motion, generated with the sprite), and the row's hover plays it. Translations are the engine's 256-box units as
+   percentages of the box, so a 14px glyph and an 18px one move by the same fraction. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover > svg[data-glyph],
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover svg[data-glyph] { animation: icon-pop 0.34s cubic-bezier(0.3, 0.7, 0.3, 1) }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="wiggle"] { animation-name: icon-wiggle; animation-duration: 0.46s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="lift"] { animation-name: icon-lift; animation-duration: 0.42s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="bounce"] { animation-name: icon-bounce; animation-duration: 0.46s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="tick"] { animation-name: icon-tick; animation-duration: 0.52s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="swing"] { animation-name: icon-swing; animation-duration: 0.62s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="spin"] { animation-name: icon-spin; animation-duration: 0.62s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="float"] { animation-name: icon-float; animation-duration: 0.64s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="shake"] { animation-name: icon-shake; animation-duration: 0.42s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="beat"] { animation-name: icon-beat; animation-duration: 0.52s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="twinkle"] { animation-name: icon-twinkle; animation-duration: 0.52s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="grow"] { animation-name: icon-grow; animation-duration: 0.48s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="tilt"] { animation-name: icon-tilt; animation-duration: 0.44s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="scribble"] { animation-name: icon-scribble; animation-duration: 0.52s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="nudge-r"] { animation-name: icon-nudge-r; animation-duration: 0.38s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="nudge-u"] { animation-name: icon-nudge-u; animation-duration: 0.38s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="turn"] { animation-name: icon-turn; animation-duration: 0.48s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="flip"] { animation-name: icon-flip; animation-duration: 0.56s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="search"] { animation-name: icon-search; animation-duration: 0.56s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="launch"] { animation-name: icon-launch; animation-duration: 0.56s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="drip"] { animation-name: icon-drip; animation-duration: 0.48s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="squash"] { animation-name: icon-squash; animation-duration: 0.42s }
+  :is(a, button, [role="button"], [role="option"], [data-tock-target]):active svg[data-glyph] { animation: icon-press 0.34s cubic-bezier(0.3, 0, 0.2, 1) }
+  svg[data-selected] > [data-icon-region] { animation: icon-region 0.38s cubic-bezier(0.34, 1.5, 0.5, 1) }
+}
+
+@keyframes icon-pop { 50% { transform: scale(1.1) } }
+@keyframes icon-beat { 14% { transform: scale(1.14) } 28% { transform: scale(1) } 42% { transform: scale(1.08) } }
+@keyframes icon-swing { 20% { transform: rotate(16deg) } 40% { transform: rotate(-12deg) } 60% { transform: rotate(7deg) } 80% { transform: rotate(-3deg) } }
+@keyframes icon-spin { to { transform: rotate(180deg) } }
+@keyframes icon-turn { 33% { transform: rotate(30deg) } 66% { transform: rotate(-6deg) } }
+@keyframes icon-nudge-r { 33% { transform: translateX(8.6%) } 66% { transform: translateX(-1.6%) } }
+@keyframes icon-nudge-u { 33% { transform: translateY(-8.6%) } 66% { transform: translateY(1.6%) } }
+@keyframes icon-bounce { 25% { transform: translateY(-10.2%) scale(0.97, 1.04) } 50% { transform: scale(1.06, 0.9) } 75% { transform: translateY(-2.3%) } }
+@keyframes icon-lift { 33% { transform: translateY(-7%) scale(1.04) } 66% { transform: translateY(0.8%) } }
+@keyframes icon-float { 33% { transform: translate(3.1%, -4.7%) } 66% { transform: translate(-2.3%, -1.6%) } }
+@keyframes icon-tilt { 33% { transform: rotate(-14deg) } 66% { transform: rotate(4deg) } }
+@keyframes icon-scribble { 25% { transform: rotate(-10deg) translateX(-2.3%) } 50% { transform: rotate(6deg) translateX(3.1%) } 75% { transform: rotate(-4deg) translateX(-1.6%) } }
+@keyframes icon-wiggle { 20% { transform: rotate(-8deg) } 45% { transform: rotate(7deg) } 70% { transform: rotate(-4deg) } }
+@keyframes icon-twinkle { 33% { transform: scale(1.18) rotate(20deg) } 66% { transform: scale(0.94) rotate(-6deg) } }
+@keyframes icon-grow { 33% { transform: scale(0.95, 1.14) } 66% { transform: scale(1, 0.97) } }
+@keyframes icon-tick { 25% { transform: rotate(10deg) } 50% { transform: rotate(-8deg) } 75% { transform: rotate(4deg) } }
+@keyframes icon-flip { to { transform: scaleX(-1) } }
+@keyframes icon-shake { 20% { transform: translateX(-4.7%) } 40% { transform: translateX(4.3%) } 60% { transform: translateX(-2.7%) } 80% { transform: translateX(1.6%) } }
+@keyframes icon-squash { 33% { transform: scale(1.12, 0.86) } 66% { transform: scale(0.95, 1.07) } }
+@keyframes icon-drip { 33% { transform: translateY(4.7%) scale(1.08, 0.88) } 66% { transform: translateY(-3.1%) scale(1, 1.06) } }
+@keyframes icon-search { 25% { transform: translate(-4.7%, -3.9%) } 50% { transform: translate(4.7%, -2.3%) } 75% { transform: translate(-1.6%, 1.6%) } }
+@keyframes icon-launch { 20% { transform: translate(1.6%, 2.3%) } 45% { opacity: 0; transform: translate(15.6%, -23%) } 70% { opacity: 0; transform: translate(-11.7%, 18%) } }
+@keyframes icon-press { 30% { transform: scale(0.84) } 60% { transform: scale(1.07) } }
+@keyframes icon-region { 0% { opacity: 0; transform: scale(0.45) } 60% { opacity: 1; transform: scale(1.08) } 100% { opacity: 1; transform: scale(1) } }

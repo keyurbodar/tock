@@ -1,5 +1,5 @@
-import type { IconName } from "~/components/ui/icon"
-import type { ChannelTone, ThreadMeta } from "@tock/protocol"
+import type { DuetName } from "~/components/ui/icon"
+import { isChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol"
 
 /** Each Tock tone's text hue class. */
 const HUE: Record<ChannelTone, string> = {
@@ -15,7 +15,7 @@ const HUE: Record<ChannelTone, string> = {
 }
 
 /** Placeholder glyphs while the server's namer has not answered yet. */
-const glyphs: readonly { icon: IconName; tone: ChannelTone }[] = [
+const glyphs: readonly { icon: DuetName; tone: ChannelTone }[] = [
   { icon: "code", tone: "sky" },
   { icon: "calendar-check", tone: "rose" },
   { icon: "chart-line-up", tone: "sage" },
@@ -27,11 +27,11 @@ const glyphs: readonly { icon: IconName; tone: ChannelTone }[] = [
   { icon: "palette", tone: "plum" },
 ]
 
-const withHue = (glyph: { icon: string; tone: ChannelTone }) => ({ icon: glyph.icon as IconName, tone: glyph.tone as string, hue: HUE[glyph.tone] })
+const withHue = (glyph: { icon: DuetName; tone: ChannelTone }) => ({ icon: glyph.icon, tone: glyph.tone as string, hue: HUE[glyph.tone] })
 
 /** A channel's icon, its text hue class, and the matching Tock palette key for its animated duet icon: a hash of the id, only as a placeholder. */
 export const glyphFor = (id: string) => withHue(glyphs[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % glyphs.length]!)
 
 /** The glyph the server picked for this chat (icon and tone from the shared catalog), or the placeholder until it arrives. */
 export const glyphOf = (session: { readonly id: string; readonly meta?: Pick<ThreadMeta, "icon" | "tone"> }) =>
-  session.meta?.icon && session.meta.tone ? withHue({ icon: session.meta.icon, tone: session.meta.tone }) : glyphFor(session.id)
+  session.meta?.icon && session.meta.tone && isChannelIcon(session.meta.icon) ? withHue({ icon: session.meta.icon as DuetName, tone: session.meta.tone }) : glyphFor(session.id)

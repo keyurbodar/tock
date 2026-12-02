@@ -3,7 +3,6 @@ import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { behavior } from "~/lib/behavior"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
-import { TockIcon } from "~/components/ui/tock-icon"
 import type { OrbStatus } from "~/components/ui/orb"
 import { MenuTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
@@ -47,7 +46,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const title = () => (
     <>
       <span class={`inline-flex size-3.5 shrink-0 items-center justify-center ${glyph()?.hue ?? ""}`} aria-hidden="true">
-        <Show when={glyph()}>{(g) => <TockIcon name={g().icon} color={g().tone} size={14} />}</Show>
+        <Show when={glyph()}>{(g) => <Icon name={g().icon} variant="duet" class="size-3.5" />}</Show>
       </span>
       <span data-slot="workspace-breadcrumb-text" class="block min-w-0 truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1.5" dir={dirOf(props.title)}>
         <Show when={props.loading !== true} fallback={<Skeleton shape="pill" class="inline-block h-3.5 w-36 align-middle" />}>
