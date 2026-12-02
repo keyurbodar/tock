@@ -303,8 +303,12 @@ export class TockDO extends DurableObject<Env> {
 
   async onStart(): Promise<void> {
     await this.seedCredentials();
-    await this.mcp.dropOrphanServers();
-    await this.routines.syncBuiltins(this.settingsStore.get());
+    this.ctx.waitUntil(
+      Promise.allSettled([
+        this.mcp.dropOrphanServers(),
+        this.routines.syncBuiltins(this.settingsStore.get()),
+      ]),
+    );
   }
 
   /** OPENCODE_API_KEY (a Cloudflare secret) becomes the vault credential llm:opencode-go on boot, unless one is already set. */
@@ -968,6 +972,11 @@ export class TockDO extends DurableObject<Env> {
     const parsed = parseModelSpec(chatModelSpec(this.env, this.settingsStore.get().model));
     if (!parsed) return;
     await this.harness.session(sessionId).setModel(parsed);
+  }
+
+  async listSessions() {
+    await this.lifecycle.start();
+    return await this.listSessionSummaries();
   }
 
   async listAvailableModels(provider?: string): Promise<Array<{

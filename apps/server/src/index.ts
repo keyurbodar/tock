@@ -182,6 +182,10 @@ export default {
       return Response.json({ models: await stub.listAvailableModels(provider) });
     }
 
+    if (url.pathname === "/api/sessions" && request.method === "GET") {
+      return Response.json(await stub.listSessions());
+    }
+
     if (url.pathname === "/api/providers" && request.method === "GET") {
       return Response.json({ providers: await stub.listProviders() });
     }

@@ -289,6 +289,22 @@ export async function boot() {
       // A cached list is a list: the shell opens on it while the server's copy is on its way.
       s.sessionsLoaded = true
     })
+  void fetch("/api/sessions")
+    .then((res) => (res.ok ? res.json() : null))
+    .then((raw) => {
+      if (!isRecord(raw) || !Array.isArray(raw.threads)) return
+      const asked = Date.now()
+      const decoded = decodeEach(ThreadRow)(raw.threads).items
+      const fromServer = decoded.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
+      const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
+      for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
+      setApp((s) => {
+        reconcile(sessions, "id")(s.sessions)
+        s.sessionsLoaded = true
+      })
+      void idb.put("sessions", "list", sessions)
+    })
+    .catch(() => undefined)
   await flushOutbox()
   rpc.start()
 }

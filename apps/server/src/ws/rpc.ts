@@ -119,7 +119,9 @@ const guard = (ws: WebSocket): Socket.WebSocketLike => {
     get readyState() {
       return inner.readyState
     },
-    send: (data) => inner.send(data),
+    send: (data) => {
+      if (inner.readyState === 1) inner.send(data)
+    },
     close: (code, reason) => inner.close(code, reason),
     removeEventListener: (type, listener) => {
       if (type === "message" && deliver === listener) deliver = undefined
