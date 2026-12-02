@@ -36,7 +36,6 @@ export type ThinkingLevelOption = "off" | "minimal" | "low" | "medium" | "high" 
 export type NotificationUrgency = "low" | "normal" | "urgent";
 
 export interface OwnerSettings {
-  devMode: boolean;
   maxSubagents: number;
   model: string | null;
   backgroundModel: string | null;

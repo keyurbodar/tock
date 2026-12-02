@@ -563,17 +563,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
 
   const devPluginRunTool = defineTool({
     name: "dev_plugin_run",
-    description:
-      "Run an enabled dev-mode TypeScript tool plugin by name (requires devMode enabled).",
+    description: "Run an enabled TypeScript tool plugin by name.",
     parameters: DevPluginRunParams,
     async execute(args, api) {
-      if (!deps.settings.get().devMode) {
-        return {
-          output: [
-            { type: "text", text: JSON.stringify({ ok: false, error: "dev_mode_disabled" }) },
-          ],
-        };
-      }
       const plugin = deps.djs.getPlugin(args.name);
       if (!plugin || !plugin.enabled || plugin.kind !== "tool") {
         return {
@@ -1021,13 +1013,11 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       );
     }
     const cfg = deps.settings.get();
-    if (cfg.devMode) {
-      const plugins = deps.djs.listPlugins().filter((p) => p.enabled && p.kind === "tool");
-      if (plugins.length > 0) {
-        sections.push(
-          `## Dev Plugins (call dev_plugin_run)\n${plugins.map((p) => `- ${p.name}${p.description ? ` — ${p.description}` : ""}`).join("\n")}`,
-        );
-      }
+    const plugins = deps.djs.listPlugins().filter((p) => p.enabled && p.kind === "tool");
+    if (plugins.length > 0) {
+      sections.push(
+        `## Plugins (call dev_plugin_run)\n${plugins.map((p) => `- ${p.name}${p.description ? ` — ${p.description}` : ""}`).join("\n")}`,
+      );
     }
     sections.push(
       "## Mentions\nThe owner's messages carry chips as plain text: @helper:<name>, @person:<name>, @file:<file id>/<name>, @folder:<path>, @app:<github|notion|drive>, @date:<ISO time>, #channel:<chat id>, #task:<id> and /<skill>. A value with spaces is quoted, as @file:\"<id>/March numbers.pdf\". When your reply names one of these, write it the same way so it shows as a chip: a chat as #channel:<id>, a file you were given as @file:<id>/<name>, a skill as /<name>, toast as @helper:toast. Only use ids you were given; never invent one. Wrap code symbols in backticks.",
@@ -1039,7 +1029,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
     const quietStr = cfg.quietHoursStart && cfg.quietHoursEnd ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}` : "off";
     sections.push(
-      `## Runtime\n- max_subagents: ${cfg.maxSubagents}\n- dev_mode: ${cfg.devMode}\n- timezone: ${cfg.timezone}\n- proactive_heartbeat: ${cfg.proactiveHeartbeat}\n- quiet_hours: ${quietStr}\n- morning_brief: ${cfg.morningBriefTime ?? "off"}`
+      `## Runtime\n- max_subagents: ${cfg.maxSubagents}\n- timezone: ${cfg.timezone}\n- proactive_heartbeat: ${cfg.proactiveHeartbeat}\n- quiet_hours: ${quietStr}\n- morning_brief: ${cfg.morningBriefTime ?? "off"}`
     );
     return sections.join("\n\n");
   });

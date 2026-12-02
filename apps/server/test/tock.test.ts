@@ -26,24 +26,22 @@ describe("tock backend", () => {
     expect(result).toEqual({ ok: false, reason: "access_not_configured" });
   });
 
-  it("persists owner settings including configurable maxSubagents and devMode", async () => {
+  it("persists owner settings including configurable maxSubagents", async () => {
     const res1 = await SELF.fetch("https://tock.local/api/status", {
       headers: { "x-tock-owner": "settings@test" },
     });
     expect(res1.status).toBe(200);
-    const body1 = (await res1.json()) as { settings: { maxSubagents: number; devMode: boolean } };
+    const body1 = (await res1.json()) as { settings: { maxSubagents: number } };
     expect(body1.settings.maxSubagents).toBe(3);
-    expect(body1.settings.devMode).toBe(false);
 
     const res2 = await SELF.fetch("https://tock.local/api/settings", {
       method: "PATCH",
       headers: { "x-tock-owner": "settings@test", "content-type": "application/json" },
-      body: JSON.stringify({ maxSubagents: 6, devMode: true }),
+      body: JSON.stringify({ maxSubagents: 6 }),
     });
     expect(res2.status).toBe(200);
-    const updated = (await res2.json()) as { maxSubagents: number; devMode: boolean };
+    const updated = (await res2.json()) as { maxSubagents: number };
     expect(updated.maxSubagents).toBe(6);
-    expect(updated.devMode).toBe(true);
   });
 
   it("changes model and reasoning level mid-session without resetting the thread", async () => {
@@ -180,9 +178,8 @@ describe("tock backend", () => {
     expect(listBody.skills.map((s) => s.name)).toContain("linear-api");
   });
 
-  it("filters webhooks deterministically via dev_mode djs webhook_filter plugins", async () => {
+  it("filters webhooks deterministically via djs plugins or /workspace scripts and routes to target channel", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("hooks@test"));
-    await stub.updateSettings({ devMode: true });
     await stub.setSecret("webhook_gh", "hook-secret-123");
     await stub.upsertPlugin({
       name: "only-main-push",
@@ -208,6 +205,20 @@ describe("tock backend", () => {
       "only-main-push",
     );
     expect(passRes).toEqual({ accepted: true, filtered: false });
+
+    await stub.runCodemode(
+      `await tock.fsWrite("/workspace/scripts/only-paid.ts", 'return { pass: payload.status === "paid", summary: "Paid " + payload.id };');`,
+    );
+    const wsSkip = await stub.handleWebhook("gh", "hook-secret-123", { status: "open", id: "1" }, "only-paid");
+    expect(wsSkip).toEqual({ accepted: true, filtered: true });
+    const wsPass = await stub.handleWebhook(
+      "gh",
+      "hook-secret-123",
+      { status: "paid", id: "2" },
+      "only-paid",
+      "channel-finance",
+    );
+    expect(wsPass).toEqual({ accepted: true, filtered: false, channelId: "channel-finance" });
   });
 
   it("provides unified cross-thread FTS5 memory and open items via batched writes", async () => {

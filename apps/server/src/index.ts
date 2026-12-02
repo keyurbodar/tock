@@ -98,6 +98,7 @@ export default {
       const owner = url.searchParams.get("owner") || "owner@local";
       const token = request.headers.get("x-tock-hook-token") ?? url.searchParams.get("token") ?? "";
       const filterPlugin = url.searchParams.get("filter") ?? undefined;
+      const channelId = url.searchParams.get("channel") ?? undefined;
       const declaredLen = Number(request.headers.get("content-length") ?? "0");
       if (Number.isFinite(declaredLen) && declaredLen > MAX_WEBHOOK_BYTES) {
         return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
@@ -115,7 +116,7 @@ export default {
         }
       }
       const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
-      const res = await stub.handleWebhook(hookId, token, payload, filterPlugin);
+      const res = await stub.handleWebhook(hookId, token, payload, filterPlugin, channelId);
       return Response.json(res, { status: res.accepted ? 202 : 401 });
     }
 

@@ -139,10 +139,14 @@ export class DjsRuntime {
     payload: unknown,
   ): Promise<{ pass: boolean; summary?: string }> {
     const plugin = this.getPlugin(pluginIdOrName);
-    if (!plugin || !plugin.enabled || plugin.kind !== "webhook_filter") {
+    const tsSource =
+      plugin && plugin.enabled && plugin.kind === "webhook_filter"
+        ? plugin.tsSource
+        : this.bridge.workspace?.readScript(pluginIdOrName);
+    if (!tsSource) {
       return { pass: true };
     }
-    const res = await this.runCode(plugin.tsSource, { payload }, { readOnly: true });
+    const res = await this.runCode(tsSource, { payload }, { readOnly: true });
     if (!res.ok) return { pass: true };
     try {
       const parsed = JSON.parse(res.valueJson ?? "true") as

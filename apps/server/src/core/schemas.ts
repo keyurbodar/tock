@@ -30,7 +30,6 @@ const scheduleTypeSchema = union([lit("cron"), lit("interval"), lit("delayed")])
 const pluginKindSchema = union([lit("tool"), lit("webhook_filter")]);
 
 export const settingsPatchSchema = obj({
-  devMode: opt(bool()),
   maxSubagents: opt(int({ minimum: 1, maximum: 16 })),
   model: opt(nullable(str())),
   backgroundModel: opt(nullable(str())),

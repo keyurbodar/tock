@@ -1,7 +1,6 @@
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
 
 export interface OwnerSettings {
-  readonly devMode: boolean
   readonly maxSubagents: number
   readonly model: string | null
   readonly backgroundModel: string | null

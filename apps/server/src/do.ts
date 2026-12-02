@@ -1235,31 +1235,42 @@ export class TockDO extends DurableObject<Env> {
     token: string,
     payload: unknown,
     filterPlugin?: string,
-  ): Promise<{ accepted: boolean; filtered?: boolean; reason?: string }> {
+    channelId?: string,
+  ): Promise<{ accepted: boolean; filtered?: boolean; channelId?: string; reason?: string }> {
     await this.lifecycle.start();
     const expected = await this.vault.resolve(`webhook_${hookId}`);
     if (!expected || !constantTimeEqual(expected, token)) {
       return { accepted: false, reason: "invalid_webhook_token" };
     }
     let summary: string | undefined;
-    if (filterPlugin && this.settingsStore.get().devMode) {
+    if (filterPlugin) {
       const verdict = await this.djs.runWebhookFilter(filterPlugin, payload);
       if (!verdict.pass) {
         return { accepted: true, filtered: true };
       }
       summary = verdict.summary;
     }
+    const targetSession =
+      (channelId ? this.threads.session(channelId) : undefined) ?? ROOT_SESSION;
     const text = summary
       ? `[webhook:${hookId}] ${summary}`
       : `[webhook:${hookId}] ${JSON.stringify(payload).slice(0, 4000)}`;
-    this.backgroundSessions.add(ROOT_SESSION);
-    this.lastUserQuery.set(ROOT_SESSION, text);
-    await this.syncSessionModel(ROOT_SESSION);
+    this.backgroundSessions.add(targetSession);
+    this.lastUserQuery.set(targetSession, text);
+    const cfg = this.settingsStore.get();
+    const bgModel = parseModelSpec(
+      chatModelSpec(this.env, cfg.backgroundModel || this.env.BACKGROUND_MODEL || cfg.model),
+    );
+    if (bgModel) {
+      await this.harness.session(targetSession).setModel(bgModel);
+    } else {
+      await this.syncSessionModel(targetSession);
+    }
     await this.harness.submit(text, {
-      session: ROOT_SESSION,
-      entry: { kind: "tock.webhook", data: { hookId } },
+      session: targetSession,
+      entry: { kind: "tock.webhook", data: { hookId, ...(channelId ? { channelId } : {}) } },
     });
-    return { accepted: true, filtered: false };
+    return { accepted: true, filtered: false, ...(channelId ? { channelId } : {}) };
   }
 
   async handleEmail(
