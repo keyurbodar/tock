@@ -272,6 +272,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
       {(srcdoc) => (
         <iframe
           ref={(el) => (frame = el)}
+          loading="lazy"
           onLoad={() => ((loaded = true), props.live && pushStream())}
           class="-ml-2.5 block w-[calc(100%+20px)] border-0 bg-transparent [color-scheme:dark] opacity-0 transition-[opacity,height] duration-200 ease-out data-drawn:opacity-100"
           title={props.title || "Visual"}
