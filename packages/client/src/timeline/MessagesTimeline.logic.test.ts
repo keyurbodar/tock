@@ -31,6 +31,7 @@ import {
   deriveMessagesTimelineRows,
   timelineTurnFoldRunIdsByEntryId,
   liveAnswerPreview,
+  liveAnswerPreviewForVisibility,
   deriveMessagesTimelineRowsWithState,
   isTimelineMinimapTurnVisible,
   resolveAssistantMessageCopyState,
@@ -5569,5 +5570,90 @@ describe("workEntryReadOutput", () => {
         "/workspace/t3code",
       ),
     ).toBe("/workspace/t3code/src/app.ts\n~/.claude/CLAUDE.md\n~/.gitconfig");
+  });
+});
+
+describe("a streamed answer never stands in for a thought", () => {
+  // The demo "Stream a long answer" turn (apps/server/src/core/demo.ts:232): one long reply whose first
+  // sentence the owner saw repeated in a brain row under the streaming text.
+  const answer =
+    "Here's what I found, and the change is small. The token refresh races the request that triggered it, so the old token gets read twice.";
+  const at = "2026-11-06T00:00:00Z";
+  const runId = RunId.make("run:stream-user");
+  const entries: TimelineEntry[] = [
+    {
+      kind: "message",
+      id: "stream-user",
+      createdAt: at,
+      message: {
+        id: MessageId.make("stream-user"),
+        role: "user",
+        text: "Stream a long answer",
+        runId,
+        streaming: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+    },
+    {
+      kind: "message",
+      id: "answer",
+      createdAt: at,
+      message: {
+        id: MessageId.make("answer"),
+        role: "assistant",
+        text: answer,
+        runId,
+        streaming: true,
+        createdAt: at,
+        updatedAt: at,
+      },
+    },
+    {
+      kind: "work",
+      id: "tool",
+      createdAt: at,
+      entry: {
+        id: "tool",
+        runId,
+        createdAt: at,
+        label: "Read src/token.ts",
+        tone: "tool",
+        command: "sed -n 1,80p src/token.ts",
+        toolLifecycleStatus: "failed",
+      },
+    },
+  ];
+  const rows = () =>
+    deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      runningRunId: runId,
+      isWorking: true,
+      activeTurnStartedAt: at,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+
+  it("keeps the thinking row's label its own while the work log is shown", () => {
+    // The trap: t3code's liveAnswerPreview does return the answer's first sentence for these entries.
+    expect(liveAnswerPreview(entries)).toBe("Here's what I found, and the change is small.");
+    // t3code fills the thinking row's preview only in zen (MessagesTimeline.tsx:1219-1220), so the row
+    // carries no label and the answer text appears once, as the answer.
+    const thinking = rows().find((row) => row.kind === "thinking");
+    expect(thinking).toBeDefined();
+    expect(thinking && "label" in thinking ? thinking.label : undefined).toBeUndefined();
+    expect(liveAnswerPreviewForVisibility({ isWorking: true, toolCallVisibility: "showAll", entries })).toBeNull();
+    expect(liveAnswerPreviewForVisibility({ isWorking: true, entries })).toBeNull();
+    expect(liveAnswerPreviewForVisibility({ isWorking: true, toolCallVisibility: "zen", entries })).toBe(
+      "Here's what I found, and the change is small.",
+    );
+    expect(liveAnswerPreviewForVisibility({ isWorking: false, toolCallVisibility: "zen", entries })).toBeNull();
+  });
+
+  it("draws the streaming turn as t3code does: working row at the run's head, the answer at its tail", () => {
+    // A failed tool at the tail leaves t3code's live tail as the thinking row (MessagesTimeline.logic.ts:2405-2441).
+    expect(rows().map((row) => row.kind)).toEqual(["message", "working", "message", "thinking"]);
+    const working = rows().find((row) => row.kind === "working");
+    expect(working?.createdAt).toBe(at);
   });
 });

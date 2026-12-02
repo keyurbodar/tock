@@ -8,12 +8,14 @@ import { loadMarkdownWords, markdownModule } from "~/components/chat/markdownRen
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput, type TockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItemsWithState, type TimelineEntriesProjection } from "@tock/client/timeline/session-logic"
-import { computeStableMessagesTimelineRows, deriveMessagesTimelineRowsWithState, isTimelineMinimapTurnVisible, sameRowsInput, type MessagesTimelineRowsInput, liveAnswerPreview, resolveTimelineIsAtEnd, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
-import { attachTimelineViewport, FOLLOWING, navigationReleasesFollow, transitionTimelineFollow, type TimelineFollow, type TimelineFollowEvent, type TimelineNavigation } from "@tock/client/timeline/timelineViewport"
-import { CHAT_TIMELINE_ANCHOR_OFFSET, observeTimelineRun, readTimelinePosition, rememberTimelinePosition, resolveDisclosureRevealScrollDelta, type TimelineRunObservation } from "@tock/client/timeline/timelineScrollAnchoring"
+import { computeStableMessagesTimelineRows, deriveMessagesTimelineRowsWithState, isTimelineMinimapTurnVisible, sameRowsInput, type MessagesTimelineRowsInput, liveAnswerPreviewForVisibility, resolveTimelineIsAtEnd, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
+import { attachTimelineViewport as attachTimelineViewportTo } from "@tock/client/timeline/timelineViewport"
+import { CHAT_TIMELINE_ANCHOR_OFFSET, readTimelinePosition, rememberTimelinePosition, resolveDisclosureRevealScrollDelta } from "@tock/client/timeline/timelineScrollAnchoring"
 import { resolveWorkGroupScrollAnchor } from "@tock/client/timeline/scrollAnchor"
-import { startTimelinePositionRestore, type TimelineList } from "./useTimelinePositionRestore"
-import { shouldReleaseTimelineAnchorForToolActivity } from "@tock/client/timeline/ChatView.logic"
+import { startTimelinePositionRestore } from "./useTimelinePositionRestore"
+import { createMaintainScrollAtEnd } from "./maintainScrollAtEnd"
+import { createAnchoredEndSpace } from "./anchoredEndSpace"
+import { releaseChatTimelineAnchor, useTimelineFollow, type TimelineAnchor, type TimelineListRef } from "./useTimelineFollow"
 import { MessageId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
@@ -30,12 +32,6 @@ import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
 import { answerAsk, app, cancelQueued, isWorking, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
-
-/** While a reply grows and you follow, each frame closes this share of the gap to the end; a jump bigger than FOLLOW_SNAP_PX lands at once. */
-const FOLLOW_SHARE = 0.24
-const FOLLOW_SNAP_PX = 1200
-/** t3code (useTimelineFollow.ts showScrollDebouncer, timelineViewport.ts SCROLLBAR_HIT_PX and its scroll keys). */
-const SCROLL_PILL_DEBOUNCE_MS = 150
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
 
@@ -129,170 +125,119 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const [listStart, setListStart] = createSignal(0)
   let inset = 0
   const viewport = () => scroller
-  /** t3code's follow state (timelineViewport.ts): following the end, or released by the reader until they come back to it. */
-  let follow: TimelineFollow = FOLLOWING
-  const following = () => follow.mode === "following"
-  const dispatch = (event: TimelineFollowEvent) => {
-    const before = follow
-    follow = transitionTimelineFollow(follow, event)
-    return before !== follow
-  }
-  let baseline = { top: 0, height: 0 }
-  const [away, setAway] = createSignal(false)
+  /** The column's bottom reserve: the composer and the follow-up chips over the timeline's end. */
+  const composerTimelineInset = () => (column ? parseFloat(getComputedStyle(column).paddingBottom) || 0 : 0)
+  /** t3code's attached viewport (input listeners and navigation signal), and its disposer. */
+  let viewportAttach: ReturnType<typeof attachTimelineViewportTo> | undefined
+  let stopViewport = () => {}
   /**
-   * t3code's thread restore lands before paint (LegendList stays invisible until its first layout, the remembered position
-   * is restored in a layout effect). A chat that mounts here stays unpainted until its list has settled where it opens: the
-   * end, or the place it was left. Rows measure in and the list corrects its scroll in frames nobody sees.
+   * t3code's useTimelineFollow (t3code:apps/web/src/components/chat/useTimelineFollow.ts): the visit,
+   * the follow store, the pill, the new-turn anchor and the page keys. Its two LegendList props are
+   * Tock's adapters: maintainScrollAtEnd (the list's own end maintenance) and anchoredEndSpace (the
+   * end space an anchored turn stands on).
    */
+  const anchoredEndSpace = createAnchoredEndSpace({
+    getScrollNode: () => scroller,
+    getColumn: () => column,
+    getSpace: () => anchorSpace,
+    getInset: () => untrack(listStart),
+  })
+  const maintainScrollAtEnd = createMaintainScrollAtEnd({ getNode: () => scroller, isFollowing: () => following() })
+  /** The list as the follow hook and the position restore read it (t3code's LegendListRef calls, over virtua). */
+  const timelineListRef: TimelineListRef = {
+    getState: () => {
+      const data = keyRows()
+      return {
+        data,
+        scroll: scroller.scrollTop,
+        contentLength: scroller.scrollHeight,
+        scrollLength: scroller.clientHeight,
+        positionAtIndex: (index) => list?.getItemOffset(index),
+        sizeAtIndex: (index) => list?.getItemSize(index),
+      }
+    },
+    getScrollableNode: () => scroller,
+    scrollToOffset: ({ offset }) => {
+      scroller.scrollTo({ top: offset, behavior: "instant" })
+      return Promise.resolve()
+    },
+    scrollToIndex: ({ index, viewOffset }) => {
+      list?.scrollToIndex(index, viewOffset === 0 ? { align: "start" } : { align: "start", offset: viewOffset })
+      return Promise.resolve()
+    },
+    scrollToEnd: () => {
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" })
+      return Promise.resolve()
+    },
+    cancelScroll: () => maintainScrollAtEnd.cancel(),
+  }
+  /** t3code's new-turn anchor, keyed by the message the run started from. */
+  const [timelineAnchor, setTimelineAnchor] = createSignal<TimelineAnchor>(releaseChatTimelineAnchor)
+  const timelineAnchorMessageId = () => timelineAnchor().messageId
+  let anchorSpace!: HTMLDivElement
+  /** t3code settles the chat before its first paint: set once the list has landed where the thread opens. */
   const [positioned, setPositioned] = createSignal(false)
-  const distance = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+  createEffect(
+    timelineAnchorMessageId,
+    (messageId) => {
+      anchoredEndSpace.anchor(messageId)
+      if (messageId === null) return
+      // t3code's list sizes the space before the hook positions the anchored row in its layout frame.
+      requestAnimationFrame(() => {
+        if (anchoredEndSpace.place()) follow.onTimelineAnchorReady(messageId)
+      })
+    },
+  )
+  /** The anchored message's index in the list's data, for the hook's positioning scroll. */
+  const anchorIndex = (messageId: MessageId) => untrack(keys).indexOf("row:" + messageId)
+  /** t3code's useTimelineFollow, constructed once the rows it observes exist below. */
+  let follow!: ReturnType<typeof useTimelineFollow>
+  const following = () => follow.timelineLiveFollowEnabled()
+  const away = () => follow.showScrollToBottom()
   /** t3code's resolveTimelineIsAtEnd: within the re-arm threshold of the end. */
   const atEnd = () => resolveTimelineIsAtEnd({ contentLength: scroller.scrollHeight, scroll: scroller.scrollTop, scrollLength: scroller.clientHeight }) === true
-  /** t3code shows the pill a debounce after the reader leaves the end, and hides it at once. */
-  let pillTimer: ReturnType<typeof setTimeout> | undefined
-  const showPill = (show: boolean) => {
-    clearTimeout(pillTimer)
-    if (!show) return void setAway(false)
-    pillTimer = setTimeout(() => setAway(true), SCROLL_PILL_DEBOUNCE_MS)
-  }
-  onCleanup(() => clearTimeout(pillTimer))
-  const toEnd = (smooth = false) => {
-    releaseAnchor()
-    draining = false
-    anchorSpace.style.height = "0px"
-    follow = FOLLOWING
-    showPill(false)
-    const height = scroller.scrollHeight
-    const top = smooth ? scroller.scrollTop : Math.max(0, height - scroller.clientHeight)
-    scroller.scrollTo({ top: height, behavior: "instant" })
-    baseline = { top, height }
-  }
-  /** t3code's onIsAtEndChange: while following, leaving the end is the follow catching up; once released, the end band re-arms. */
+  /** t3code's onIsAtEndChange, called once per change of the end band as its list does. */
   let wasAtEnd = true
-  const onIsAtEndChange = (isAtEnd: boolean) => {
-    if (!isAtEnd && following()) return showPill(false)
-    if (!dispatch({ type: isAtEnd ? "reachedEnd" : "leftEnd" })) return
-    showPill(!following())
-  }
   const syncAtEnd = () => {
     const now = atEnd()
     if (now === wasAtEnd) return
     wasAtEnd = now
-    onIsAtEndChange(now)
+    follow.onIsAtEndChange(now)
   }
-  /** t3code's attachTimelineViewport: what the reader did, and whether it carries the view away from the live end. */
-  const navigate = (navigation: TimelineNavigation) => {
-    if (!navigationReleasesFollow(navigation, { contentScrollsUp: () => scroller.scrollTop > 0, awayFromEnd: () => !atEnd() })) return
-    releaseAnchor(true)
-    if (!dispatch({ type: "navigated" })) return
-    cancelAnimationFrame(glide)
-    glide = 0
+  /** t3code's composer page keys (ChatComposer onPageScrollKeyDown/Up/Release): the composer reports them, follow runs them. */
+  const onComposerPageScroll = (event: Event) => {
+    if (props.kept) return
+    const detail = (event as CustomEvent<{ readonly phase: "down" | "up" | "release"; readonly key?: string }>).detail
+    if (!detail) return
+    if (detail.phase === "release") return follow.onComposerPageScrollRelease()
+    if (detail.phase === "up") return follow.onComposerPageScrollKeyUp(detail.key ?? "")
+    if (detail.key === "PageUp" || detail.key === "PageDown") follow.onComposerPageScrollKeyDown(detail.key)
+  }
+  addEventListener("tock:composer-page-scroll", onComposerPageScroll)
+  onCleanup(() => removeEventListener("tock:composer-page-scroll", onComposerPageScroll))
+  /** t3code's commands (a disclosure, the minimap, show more) move the viewport; follow hears them and lets go. */
+  const navigate = (navigation: { readonly source: "command"; readonly releasesFollow: boolean }) => {
+    viewportAttach?.navigate({ releasesFollow: navigation.releasesFollow })
+    maintainScrollAtEnd.cancel()
   }
   /** The scrollTop the follow glide last wrote: its own scroll events skip the reader-intent checks and their layout reads. */
-  let ours = -1
   const onScroll = () => {
-    if (ours >= 0 && Math.abs(scroller.scrollTop - ours) < 1) {
-      ours = -1
-      return
-    }
-    ours = -1
-    baseline = { top: scroller.scrollTop, height: scroller.scrollHeight }
     rememberPosition(following())
     syncAtEnd()
     scheduleMinimapRefresh()
   }
   /**
-   * t3code's attachTimelineViewport owns the scroll node's input (wheel, touch, scrollbar presses, scroll keys, and input
-   * inside embedded frames) and turns it into one navigation signal, which follow hears.
-   */
-  let timelineViewport: ReturnType<typeof attachTimelineViewport> | undefined
-  onCleanup(() => timelineViewport?.dispose())
-  /**
-   * The one scroll owner while a reply grows and you follow (t3code's maintainScrollAtEnd, animated while working): each
-   * frame glides scrollTop a share of the way to the end, so the newest line rises steadily instead of jumping a line per
-   * chunk. A jump bigger than follow-snap (a sent message, a whole block at once) lands at once.
-   */
-  /**
-   * t3code's new-turn anchor (useTimelineFollow, observeTimelineRun, ChatList anchoredEndSpace): a run that starts while you
-   * follow pins its user message to the top and the reply grows below it, over end space that shrinks as the reply fills
-   * it. The run's first tool or thought releases it to the live end (shouldReleaseTimelineAnchorForToolActivity), and so
-   * does any navigation.
-   */
-  const [anchorId, setAnchorId] = createSignal<string | null>(null)
-  let anchorSpace!: HTMLDivElement
-  let observedRun: TimelineRunObservation | null = null
-  /**
-   * A release by the run (its first tool or thought) or by the reader keeps the end space the view stands on and lets it
-   * drain as the reply fills it, so the anchored message never drops back down when the space collapses under it. A
-   * release that goes to the end (send, the pill) drops it at once.
-   */
-  let draining = false
-  const releaseAnchor = (drain = false) => {
-    if (untrack(anchorId) === null) return
-    setAnchorId(null)
-    draining = drain
-    if (drain) drainSpace()
-    else anchorSpace.style.height = "0px"
-  }
-  /** Shrinks draining end space to what keeps the current scroll in range; false once none is left. */
-  const drainSpace = () => {
-    if (!draining) return false
-    const offset = scroller.scrollTop - scroller.getBoundingClientRect().top
-    const contentEnd = anchorSpace.getBoundingClientRect().top + offset + (parseFloat(getComputedStyle(column).paddingBottom) || 0)
-    const need = Math.max(0, Math.ceil(scroller.scrollTop + scroller.clientHeight - contentEnd))
-    anchorSpace.style.height = need + "px"
-    draining = need > 0
-    return draining
-  }
-  /** Sizes the end space and holds the anchored message at the top; false when nothing is anchored. */
-  const placeAnchor = () => {
-    const id = untrack(anchorId)
-    if (id === null) return false
-    const row = column.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`)
-    if (!row) return true
-    // The anchored message sits where a chat's first row does (t3code anchors at the list top plus its anchor offset; Tock's column inset is header plus that offset).
-    const offset = scroller.scrollTop - scroller.getBoundingClientRect().top
-    const rowTop = row.getBoundingClientRect().top + offset
-    // The column fills the viewport (min-h-full), so the content ends where the end space starts, not at scrollHeight.
-    const below = anchorSpace.getBoundingClientRect().top + offset + (parseFloat(getComputedStyle(column).paddingBottom) || 0) - rowTop
-    anchorSpace.style.height = Math.max(0, Math.ceil(scroller.clientHeight - inset - below)) + "px"
-    ours = Math.max(0, rowTop - inset)
-    scroller.scrollTop = ours
-    baseline = { top: scroller.scrollTop, height: scroller.scrollHeight }
-    return true
-  }
-  let glide = 0
-  const step = () => {
-    glide = 0
-    if (!following() || anchorId() !== null) return
-    const gap = distance()
-    if (gap <= 1) return
-    if (gap > FOLLOW_SNAP_PX) return toEnd()
-    ours = scroller.scrollTop + Math.max(1, Math.round(gap * FOLLOW_SHARE))
-    scroller.scrollTop = ours
-    baseline = { top: ours, height: baseline.height }
-    glide = requestAnimationFrame(step)
-  }
-  const followEnd = () => {
-    if (!glide) glide = requestAnimationFrame(step)
-  }
-  onCleanup(() => cancelAnimationFrame(glide))
-  /**
-   * Growth while you follow always glides (follow snaps only jumps past follow-snap). Snapping at rest closed the gap the
-   * glide still trailed when a reply ended in one frame: the jump Keyur saw at the very end of a stream. Until the chat's
-   * first paint the end rows are still measuring in, and a chat opens at rest at its end, so it lands there at once.
+   * Growth while the reader follows always glides in t3code's list (its maintainScrollAtEnd is
+   * animated while a reply streams). Until the chat's first paint the end rows are still measuring
+   * in, and a chat opens at rest at its end, so it lands there at once.
    */
   const grow = new ResizeObserver(() => {
     scheduleMinimapRefresh()
-    if (placeAnchor()) return syncAtEnd()
-    drainSpace()
-    // Until it is positioned the settle loop owns the scroll. After that the end glides only while a reply streams in (or a
-    // glide is still closing in on it); content that lands at rest moves the end at once, as t3code's maintainScrollAtEnd.
+    if (anchoredEndSpace.place()) return syncAtEnd()
+    // Until it is positioned the settle loop owns the scroll. After that the end is maintained only
+    // while a reply streams in; content that lands at rest moves the end at once.
     if (!untrack(positioned)) return
-    if (following()) {
-      if (glide || isWorking(untrack(() => props.state))) followEnd()
-      else toEnd()
-    }
+    if (following()) maintainScrollAtEnd.retain({ animated: isWorking(untrack(() => props.state)) })
     syncAtEnd()
   })
   /** Show more and Show less are commands (t3code's viewport.navigate): at rest they release the end, so the bubble you opened stays put. */
@@ -327,13 +272,13 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     )
   }
   onSettled(() => {
-    timelineViewport = attachTimelineViewport(scroller)
-    timelineViewport.subscribe(navigate)
+    // t3code's attachTimelineViewport: follow hears the viewport's navigation for as long as the node exists.
+    stopViewport = follow.attachTimelineViewport((viewportAttach = attachTimelineViewportTo(scroller)))
     setViewportReady(true)
     inset = parseFloat(getComputedStyle(column).paddingTop) || 0
     setListStart(inset)
     // t3code turns native anchoring off and keeps the line being read in place itself, unless the view follows the end, a new turn is anchored, or find owns the scroll.
-    stopPreserving = preserveReadingPosition(scroller, () => !following() && untrack(anchorId) === null && !untrack(findActive))
+    stopPreserving = preserveReadingPosition(scroller, () => !following() && timelineAnchorMessageId() === null && !untrack(findActive))
     scroller.addEventListener("tock:hold", hold)
     // border-box: the column's bottom padding is the composer and follow-up reserve; when it grows (chips arrive, the
     // composer gets taller) the chat must keep following the end, and a content-box observer never sees padding change.
@@ -344,22 +289,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   let stopRestoring = () => {}
   let restoring = false
   /** t3code's LegendListRef calls the position restore makes, over virtua. */
-  const timelineList = (): TimelineList => ({
-    getState: () => ({ data: keyRows() }),
-    getScrollableNode: () => scroller,
-    scrollToOffset: ({ offset }) => {
-      scroller.scrollTo({ top: offset, behavior: "instant" })
-      return Promise.resolve()
-    },
-    scrollToIndex: ({ index }) => {
-      list?.scrollToIndex(index, { align: "start" })
-      return Promise.resolve()
-    },
-    scrollToEnd: () => {
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" })
-      return Promise.resolve()
-    },
-  })
   /**
    * t3code's startTimelinePositionRestore (t3code:apps/web/src/components/chat/useTimelinePositionRestore.ts): scrolls a
    * newly shown thread back to the row the reader left, or to its end, and reports the thread positioned once the saved row
@@ -376,8 +305,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       if (!ready) return
       restoring = true
       const stop = startTimelinePositionRestore({
-        list: timelineList(),
-        viewport: timelineViewport!,
+        list: timelineListRef,
+        viewport: viewportAttach!,
         listIdentityKey: props.sessionId,
         // Tock's virtual list mounts per chat, so it never opens on another thread's identity.
         listOpenedOn: null,
@@ -388,7 +317,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           restoreDisclosures()
           setPositioned(true)
           wasAtEnd = atEnd()
-          showPill(!following())
+          follow.setShowScrollToBottom(!following())
           scheduleMinimapRefresh()
         },
       })
@@ -401,6 +330,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   let stopPreserving = () => {}
   onCleanup(() => {
     stopRestoring()
+    stopViewport()
     grow.disconnect()
     stopPreserving()
     if (!list || !untrack(positioned)) return
@@ -497,26 +427,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     entriesProjection = deriveTimelineEntriesFromVisibleTurnItemsWithState({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: NO_OPTIMISTIC_MESSAGES, attachmentUrlById: input.attachmentUrlById }, entriesProjection)
     return entriesProjection.entries
   })
-  createEffect(
-    () => [props.sessionId, props.state !== undefined && props.state.phase !== "loading", timelineInput()?.runningRunId ?? null] as const,
-    ([threadKey, hydrated, runId]) => {
-      const started = observeTimelineRun(observedRun, { threadKey, hydrated, runId, queued: false, messageId: runId === null ? null : MessageId.make(runId.slice("run:".length)) })
-      if (threadKey !== observedRun?.threadKey) releaseAnchor()
-      observedRun = started.observation
-      if (started.anchorMessageId === null || !following()) return
-      showPill(false)
-      setAnchorId(started.anchorMessageId)
-      requestAnimationFrame(() => placeAnchor())
-    },
-  )
-  createEffect(
-    () => shouldReleaseTimelineAnchorForToolActivity({ anchorMessageId: anchorId() === null ? null : MessageId.make(anchorId()!), liveFollowEnabled: following(), runningTurnId: timelineInput()?.runningRunId ?? null, timelineEntries: timelineEntries() }),
-    (release) => {
-      if (!release) return
-      releaseAnchor(true)
-      followEnd()
-    },
-  )
   /** t3code's useIncrementalTimelineRows and useStableRows: a streamed text update patches its message rows from the previous projection instead of deriving every row again, and unchanged rows keep their identity. */
   let projection: ReturnType<typeof deriveMessagesTimelineRowsWithState> | null = null
   let stable: StableMessagesTimelineRowsState = { byId: new Map(), result: [] }
@@ -620,7 +530,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       return timelineInput()?.latestRun?.runId ?? null
     },
     get liveAnswerPreview() {
-      return liveAnswerPreview(timelineEntries())
+      // t3code fills this only in zen, where the work log is hidden (MessagesTimeline.tsx:1219-1220).
+      return liveAnswerPreviewForVisibility({ isWorking: timelineInput()?.isWorking ?? false, entries: timelineEntries() })
     },
     get pendingApprovals() {
       return pendingApprovals()
@@ -669,6 +580,34 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const [seen, setSeen] = createSignal<ReadonlySet<string>>()
   let jump: HTMLButtonElement | undefined
   void jump
+  /** t3code's activeActivityRun: the run whose live row the timeline draws, with its status. */
+  const activeActivityRun = () => {
+    const input = timelineInput()
+    const runId = input?.runningRunId ?? null
+    if (input === null || runId === null) return null
+    return { runId, status: input.isWorking ? "running" : "queued" }
+  }
+  /** A running turn that has thought: t3code counts reasoning as tool activity, so it releases the anchor. */
+  const runningTurnHasReasoning = () => {
+    const runId = timelineInput()?.runningRunId ?? null
+    return runId !== null && timelineEntries().some((entry) => entry.kind === "work" && entry.entry.itemType === "reasoning" && entry.entry.runId === runId)
+  }
+  follow = useTimelineFollow({
+    list: () => timelineListRef,
+    maintainScrollAtEnd,
+    composerTimelineInset: () => composerTimelineInset(),
+    readComposerOverlayHeight: () => composerTimelineInset(),
+    routeThreadKey: props.sessionId,
+    activeThreadKey: () => props.sessionId,
+    hydrated: () => props.state !== undefined && props.state.phase !== "loading",
+    activeActivityRun: () => activeActivityRun(),
+    activeRunningTurnId: () => timelineInput()?.runningRunId ?? null,
+    timelineEntries: () => timelineEntries(),
+    runningTurnHasReasoning: () => runningTurnHasReasoning(),
+    timelineAnchorMessageId,
+    setTimelineAnchor,
+    anchorIndex,
+  })
   createEffect(away, (on) => {
     if (on && !untrack(seen)) setSeen(new Set(untrack(built).flatMap((item) => groupOf(item) ?? [])))
     if (!on && !untrack(items).some((item) => item.key === "divider:new")) setSeen(undefined)
@@ -811,15 +750,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => props.state?.pending.at(-1)?.id,
     (sent) => {
       if (!sent) return
-      const before = untrack(anchorId)
-      // t3code scrolls to the end on send and anchors when the run starts; a run that started before this frame keeps its anchor.
-      requestAnimationFrame(() => {
-        const started = untrack(anchorId)
-        toEnd()
-        if (started === null || started === before) return
-        setAnchorId(started)
-        placeAnchor()
-      })
+      // t3code scrolls to the end on send; the run the send starts arms the anchor (useTimelineFollow's run observation).
+      requestAnimationFrame(() => follow.scrollToEnd())
     },
   )
   /** t3code shows an assistant message's meta (actions and time) only on the turn's last answer; narration between bursts has none. */
@@ -946,7 +878,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         />
       )}
     </Show>
-    <ScrollPill ref={(el) => (jump = el)} shown={away()} summary={pillSummary()} onClick={() => toEnd(true)} />
+    <ScrollPill ref={(el) => (jump = el)} shown={away()} summary={pillSummary()} onClick={() => follow.scrollToEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>

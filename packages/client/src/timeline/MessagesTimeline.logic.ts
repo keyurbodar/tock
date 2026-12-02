@@ -1683,6 +1683,21 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
   return null;
 }
 
+/**
+ * The answer preview the thinking row may show, as t3code resolves it
+ * (t3code:apps/web/src/components/chat/MessagesTimeline.tsx:1219-1220 @f0a25747): only under zen
+ * visibility, where the work log is hidden, does the answer's own line stand in for the thought.
+ * With the work log shown the thinking row keeps its own label, so streamed answer text never
+ * appears there as well.
+ */
+export function liveAnswerPreviewForVisibility(input: {
+  readonly isWorking: boolean;
+  readonly toolCallVisibility?: ToolCallVisibility;
+  readonly entries: ReadonlyArray<TimelineEntry>;
+}): string | null {
+  return input.isWorking && input.toolCallVisibility === "zen" ? liveAnswerPreview(input.entries) : null;
+}
+
 /** Reads entries before tool visibility filters them, so hidden newer parent work still counts. */
 function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId: RunId): number {
   let running = 0;
