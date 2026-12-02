@@ -15,7 +15,7 @@ import { resolveWorkGroupScrollAnchor } from "@tock/client/timeline/scrollAnchor
 import { startTimelinePositionRestore, type TimelineList } from "./useTimelinePositionRestore"
 import { shouldReleaseTimelineAnchorForToolActivity } from "@tock/client/timeline/ChatView.logic"
 import { MessageId, type RunId } from "@tock/client/contracts/index"
-import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue } from "~/components/chat/timeline"
+import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
 import { Message, messageRef } from "./message"
@@ -430,7 +430,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           runs: untrack(expandedRunIds),
           workGroups: untrack(expandedWorkGroupIds),
           attempts: new Set(),
-          workGroupState: { scrollPositions: new Map(), expandedEntries },
+          workGroupState: workGroupViewState,
         },
       },
       followingEnd,
@@ -442,18 +442,22 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!disclosures) return
     setExpandedRunIds(new Set(disclosures.runs))
     setExpandedWorkGroupIds(new Set(disclosures.workGroups))
-    expandedEntries = new Set(disclosures.workGroupState.expandedEntries)
+    workGroupViewState = {
+      scrollPositions: new Map(disclosures.workGroupState.scrollPositions),
+      expandedEntries: new Set(disclosures.workGroupState.expandedEntries),
+    }
   }
   /** t3code's timeline (t3code:apps/web/src/components/chat/MessagesTimeline.tsx): the rows t3code derives from this chat's turn items, with the work groups, turn folds and live rows its logic decides. */
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = createSignal<ReadonlySet<string>>(new Set())
   const [expandedRunIds, setExpandedRunIds] = createSignal<ReadonlySet<RunId>>(new Set())
-  let expandedEntries = new Set<string>()
+  /** t3code's WorkGroupViewState: an expanded group's scroll entry and the opened work entries, alongside the group ids. */
+  let workGroupViewState: WorkGroupViewState = { scrollPositions: new Map(), expandedEntries: new Set() }
   createEffect(
     () => props.sessionId,
     () => {
       setExpandedWorkGroupIds(new Set<string>())
       setExpandedRunIds(new Set<RunId>())
-      expandedEntries = new Set()
+      workGroupViewState = { scrollPositions: new Map(), expandedEntries: new Set() }
     },
   )
   const toggled = <T,>(set: ReadonlySet<T>, value: T) => {
@@ -635,8 +639,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       )
     },
     renderAsk: (callId) => <Show when={askItems().get(callId)}>{(ask) => view(ask as () => Item)}</Show>,
-    get expandedEntries() {
-      return expandedEntries
+    get workGroupViewState() {
+      return workGroupViewState
     },
     onToggleWorkGroup: (groupId, rowId) => {
       preserveDisclosure(rowId, expandedWorkGroupIds().has(groupId) ? undefined : { contentKey: `${groupId}:details` })

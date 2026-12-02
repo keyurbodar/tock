@@ -5,7 +5,8 @@ import { m } from "@tock/client/i18n"
 import type { ProviderApprovalDecision, RunId, OrchestrationV2TurnItem, RuntimeRequestId } from "@tock/client/contracts/index"
 import type { ApprovalTextPart, ThreadPendingApproval } from "@tock/client/state/threadRequests"
 import { workEntryDisplayIndicatesToolFailure, workEntrySignalsSevereFailure, workLogEntryIsToolLike, type WorkLogEntry } from "@tock/client/timeline/session-logic"
-import { liveWorkEntryLabel, shouldFollowWorkGroupAppend, workEntryDisplayLabel, workEntryIsVisibleInGroup, workEntryReadOutput, type MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
+import { liveWorkEntryLabel, resolveWorkGroupScrollIndex, shouldFollowWorkGroupAppend, workEntryDisplayLabel, workEntryIsVisibleInGroup, workEntryReadOutput, type MessagesTimelineRow, type WorkGroupScrollAnchor } from "@tock/client/timeline/MessagesTimeline.logic"
+import { resolveWorkGroupScrollAnchor } from "@tock/client/timeline/scrollAnchor"
 import { buildToolCallExpandedBody, sliceThoughtPreviewSource, thoughtPreviewMarkdown, toolGroupSummaryIconName, workEntryIconName, workEntryRawCommand, workToneIcon } from "@tock/client/timeline/TimelineWorkEntryRow.logic"
 import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivityIcon"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
@@ -17,7 +18,7 @@ import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared
 import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
 import { msg } from "@tock/client/i18n"
 import { InlineButton, Pressable } from "~/components/ui/button"
-import { ScrollArea } from "~/components/ui/scroll-area"
+import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
 import {
@@ -60,8 +61,8 @@ export interface TimelineRowContextValue {
   readonly onRespondToApproval: (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => void
   /** The card a Tock ask (a secret request) answers in, at its t3code row. */
   readonly renderAsk: (callId: string) => JSX.Element
-  /** Work entries the reader opened, kept across re-renders (t3code's workGroupViewState.expandedEntries). */
-  readonly expandedEntries: Set<string>
+  /** t3code's WorkGroupViewState: the entry each expanded group was left at, and the work entries the reader opened. */
+  readonly workGroupViewState: WorkGroupViewState
   readonly onToggleWorkGroup: (groupId: string, rowId: string) => void
   readonly onToggleTurnFold: (runId: RunId) => void
   /** t3code's onToggleWorkEntry: an entry opening or closing keeps its row still. */
@@ -70,6 +71,11 @@ export interface TimelineRowContextValue {
   readonly Markdown: (props: { text: string; inline?: boolean; streaming?: boolean; streamingId?: string; lineBreaks?: boolean; class?: string; extensions?: MarkdownExtensions }) => JSX.Element
   /** Message rows are the app's own (bubbles, reactions, replies). */
   readonly renderMessage: (row: () => Row<"message">) => JSX.Element
+}
+
+export interface WorkGroupViewState {
+  readonly scrollPositions: Map<string, WorkGroupScrollAnchor>
+  readonly expandedEntries: Set<string>
 }
 
 export const TimelineRowCtx = createContext<TimelineRowContextValue>()
@@ -195,7 +201,7 @@ export function WorkGroupSection(props: { anchorKey: string; groupedEntries: Wor
           <ReasoningTraceContent entries={nonEmptyEntries()} />
         </Match>
         <Match when={props.isExpandedToolGroup}>
-          <ExpandedWorkGroupEntries entries={nonEmptyEntries()} />
+          <ExpandedWorkGroupEntries anchorKey={props.anchorKey} entries={nonEmptyEntries()} />
         </Match>
         <Match when>
           <section aria-label={m(msg("Activity"))}>
@@ -209,54 +215,134 @@ export function WorkGroupSection(props: { anchorKey: string; groupedEntries: Wor
   )
 }
 
-/** t3code virtualizes this list (LegendList); Tock's groups are short, so it is a plain scroll area with the same bounds. */
 /** t3code's compactWorkEntryHeight: one collapsed row. */
 const COMPACT_WORK_ENTRY_HEIGHT = 24
 
-function ExpandedWorkGroupEntries(props: { entries: WorkLogEntry[] }) {
-  let viewport: HTMLDivElement | undefined
+/**
+ * t3code's expanded work group (t3code:apps/web/src/components/chat/TimelineWorkGroupRows.tsx:190-345 @f0a25747): its rows
+ * scroll inside a box capped at calc(min(18rem, 50dvh) + the opened rows' extra height), a row appended while the reader is
+ * at the bottom keeps them there, and the entry the reader left at is restored when the group remounts. t3code virtualizes
+ * the rows with LegendList; Tock's list is the plain scroller those measurements describe, and the row offsets come from the
+ * rows it lays out instead of the virtualizer's sizes.
+ */
+function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEntry[] }) {
+  const ctx = useRowCtx()
+  const viewState = ctx.workGroupViewState
   let region: HTMLDivElement | undefined
+  let scroller: HTMLDivElement | undefined
+  /** t3code's initialScrollIndex: the entry the reader was left at, when this group is remounting. */
+  const initialScrollIndex = untrack(() => resolveWorkGroupScrollIndex(props.entries, viewState.scrollPositions.get(props.anchorKey)))
   /** t3code's expandedContentHeight: what opened entries add beyond one row each, so opening one grows the box instead of scrolling it. */
   const [expandedContentHeight, setExpandedContentHeight] = createSignal(0)
+  const [fades, setFades] = createSignal({ top: false, bottom: false, viewportHeight: 0 })
+
+  const rows = () => [...(region?.querySelectorAll<HTMLElement>(":scope > [data-work-entry-id]") ?? [])]
+  const positionAtIndex = (index: number) => {
+    const all = rows()
+    if (index >= all.length) return undefined
+    let top = 0
+    for (let i = 0; i < index; i++) top += all[i]!.offsetHeight
+    return top
+  }
+
+  const updateScrollFades = () => {
+    if (!scroller) return
+    const distanceFromEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
+    const viewportHeight = scroller.clientHeight
+    const top = scroller.scrollTop > 1
+    const bottom = distanceFromEnd > 1
+    setFades((previous) => (previous.top === top && previous.bottom === bottom && previous.viewportHeight === viewportHeight ? previous : { top, bottom, viewportHeight }))
+  }
+
+  const handleScroll = () => {
+    if (!scroller) return
+    const position = resolveWorkGroupScrollAnchor({ data: props.entries, scroll: scroller.scrollTop, positionAtIndex })
+    if (position) viewState.scrollPositions.set(props.anchorKey, { entryId: position.rowId, offset: position.offsetWithinRow })
+    updateScrollFades()
+  }
+
   const updateExpandedContentHeight = () => {
     let height = 0
-    for (const row of region?.querySelectorAll<HTMLElement>(":scope > [data-work-entry-id]") ?? []) {
-      if (!row.querySelector(':scope > [aria-expanded="true"]')) continue
+    for (const entryId of viewState.expandedEntries) {
+      const row = region?.querySelector<HTMLElement>(`:scope > [data-work-entry-id="${CSS.escape(entryId)}"]`)
+      if (!row) continue
       height += Math.max(0, row.offsetHeight - COMPACT_WORK_ENTRY_HEIGHT)
     }
     setExpandedContentHeight(height)
   }
+
+  const restoredOffset = () => {
+    if (!initialScrollIndex || !scroller) return 0
+    const rowTop = positionAtIndex(initialScrollIndex.index) ?? 0
+    return Math.max(0, Math.min(rowTop - initialScrollIndex.viewOffset, scroller.scrollHeight - scroller.clientHeight))
+  }
+
+  /** t3code's handleLoad: bootstrap can report the restored target before the DOM has applied it, so it is reconciled once. */
+  const handleLoad = () => {
+    if (!initialScrollIndex || !scroller) return
+    scroller.scrollTop = restoredOffset()
+    requestAnimationFrame(() => {
+      if (!initialScrollIndex || !scroller) return
+      const offset = restoredOffset()
+      if (Math.abs(scroller.scrollTop - offset) > 1) scroller.scrollTop = offset
+    })
+  }
+
   onSettled(() => {
-    if (!region) return
-    const observer = new ResizeObserver(updateExpandedContentHeight)
+    if (!region || !scroller) return
+    updateExpandedContentHeight()
+    updateScrollFades()
+    handleLoad()
+    const observer = new ResizeObserver(() => {
+      updateExpandedContentHeight()
+      updateScrollFades()
+    })
     observer.observe(region)
+    observer.observe(scroller)
     return () => observer.disconnect()
   })
-  let previous = untrack(() => props.entries)
+
+  // A row appended while the reader is at the group's bottom keeps them there; a reader scrolled up stays put.
+  // t3code captures the pre-change edge once per incoming array (TimelineWorkGroupRows.tsx:206-224); the edge here is the
+  // last scroll the box reported, before this array's layout metrics arrive.
+  let previousEntries = untrack(() => props.entries)
   createEffect(
     () => props.entries,
     (entries) => {
-      const atEnd = viewport !== undefined && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
-      const follow = viewport !== undefined && viewport.clientHeight > 0 && shouldFollowWorkGroupAppend(previous, entries, atEnd ? 0 : Infinity)
-      previous = entries
-      if (follow) requestAnimationFrame(() => viewport && (viewport.scrollTop = viewport.scrollHeight))
+      updateExpandedContentHeight()
+      const edge = untrack(fades)
+      const follow = edge.viewportHeight > 0 && shouldFollowWorkGroupAppend(previousEntries, entries, edge.bottom ? Infinity : 0)
+      previousEntries = entries
+      if (!follow) return
+      requestAnimationFrame(() => {
+        if (!scroller) return
+        scroller.scrollTop = scroller.scrollHeight
+        updateScrollFades()
+      })
     },
   )
+
   return (
     <WorkLogList>
-      <ScrollArea
-        scrollFade
-        chainVerticalScroll
-        viewportRef={(el) => (viewport = el)}
+      <div
+        ref={(el: HTMLDivElement) => (scroller = el)}
+        role="region"
+        aria-label={m(msg("Tool calls"))}
+        tabindex={0}
+        data-tool-group-scroll=""
+        onScroll={handleScroll}
+        class={cn(
+          "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+          getVirtualizedScrollFadeClassName(fades()),
+        )}
         style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
-        viewportClass="scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        <div ref={(el) => (region = el)} role="region" aria-label={m(msg("Tool calls"))} data-tool-group-scroll="">
+        <div ref={(el: HTMLDivElement) => (region = el)}>
           <For each={props.entries} keyed={(entry) => entry.id}>
             {(entry) => <WorkEntryLogRow workEntry={entry()} />}
           </For>
         </div>
-      </ScrollArea>
+      </div>
     </WorkLogList>
   )
 }
@@ -444,12 +530,12 @@ export function ReasoningTraceContent(props: { entries: ReadonlyArray<WorkLogEnt
 function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string | undefined }) {
   const ctx = useRowCtx()
   const entry = () => props.workEntry
-  const [expanded, setExpanded] = createSignal(untrack(() => ctx.expandedEntries.has(props.workEntry.id)))
+  const [expanded, setExpanded] = createSignal(untrack(() => ctx.workGroupViewState.expandedEntries.has(props.workEntry.id)))
   const toggleExpanded = () => {
     const next = !expanded()
     ctx.onToggleWorkEntry(entry().id, !next)
-    if (next) ctx.expandedEntries.add(entry().id)
-    else ctx.expandedEntries.delete(entry().id)
+    if (next) ctx.workGroupViewState.expandedEntries.add(entry().id)
+    else ctx.workGroupViewState.expandedEntries.delete(entry().id)
     setExpanded(next)
   }
   const failureItem = () => {
