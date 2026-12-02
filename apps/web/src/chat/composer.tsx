@@ -542,10 +542,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     return true
   }
   createEffect(
-    () => props.attachments.items(),
-    (items) => {
-      for (const item of items) {
-        if (!item.fileId || insertedAttachments.has(item.key)) continue
+    () =>
+      props.attachments
+        .items()
+        .filter((item) => item.fileId !== null)
+        .map((item) => ({ key: item.key, fileId: item.fileId!, name: item.name })),
+    (ready) => {
+      for (const item of ready) {
+        if (insertedAttachments.has(item.key)) continue
         if (!editor) {
           boot()
           return
