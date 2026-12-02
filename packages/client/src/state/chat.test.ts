@@ -215,4 +215,14 @@ describe("the bugs this reducer makes impossible", () => {
     expect(state.error).toBe("Too long")
     expect(isWorking(state, true)).toBe(false)
   })
+
+  it("renders streaming answer and thinking even when the initial live run had no generation field", () => {
+    const state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "hey")], live: { run: { taskId: "t", turns: 0 } } },
+      { type: "streaming", seq: 1, rev: 1, message: streamed(9, "Streaming live!") },
+    ])
+    const view = liveView(state)
+    expect(view?.generation?.message?.content).toEqual([{ type: "text", text: "Streaming live!" }])
+  })
 })

@@ -141,7 +141,7 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
       return settleStreaming(settleSends(next), entries !== state.entries)
     }
     case "streaming": {
-      if (state.stale || event.seq !== state.seq) return state
+      if (state.stale || event.seq < state.seq) return state
       const { streaming } = state
       if (event.message === undefined && event.rev <= streaming.rev) return state
       let message = streaming.message
@@ -211,11 +211,12 @@ export function pendingSends(state: ChatState): readonly PendingSend[] {
 export function liveView(state: ChatState): LiveState | null {
   const { live, streaming } = state
   if (!live) return null
-  const message = streaming.message && live.generation && !saved(state.entries, streaming.message) ? streaming.message : undefined
+  const message = streaming.message && !saved(state.entries, streaming.message) ? streaming.message : undefined
   const outputs = streaming.outputs
   const tools = live.tools && Object.keys(outputs).length ? live.tools.map((slot) => (outputs[slot.callId] === undefined ? slot : { ...slot, output: outputs[slot.callId] })) : live.tools
   if (!message && tools === live.tools) return live
-  return { ...live, ...(tools ? { tools } : {}), ...(live.generation ? { generation: { ...live.generation, ...(message ? { message } : {}) } } : {}) }
+  const generation = message ? { ...(live.generation ?? { attempt: 1 }), message } : live.generation
+  return { ...live, ...(tools ? { tools } : {}), ...(generation ? { generation } : {}) }
 }
 
 /** A streamed answer that finished before its entry landed: drawn where it was until the transcript holds it. */

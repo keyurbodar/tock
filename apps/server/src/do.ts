@@ -382,7 +382,9 @@ export class TockDO extends DurableObject<Env> {
     const logged = loggedLive(live);
     // The run's live state is journalled when it starts, stops or fails, not on every partial: writing it per delta cost
     // more than ten billed rows a turn, and a client that resumes reads the snapshot's live anyway.
-    const marker = JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null]);
+    const toolSig = (logged?.tools ?? []).map((slot) => `${slot.callId}:${slot.status}`).join(",");
+    const retrySig = logged?.generation?.retry?.error ?? null;
+    const marker = JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null, toolSig, retrySig]);
     const liveChanged = this.liveSent.get(threadId) !== marker;
     if (liveChanged) this.liveSent.set(threadId, marker);
     const steps = "pi.live" in view.docs ? this.steps.observe(sessionId, view.docs["pi.live"] as Parameters<StepLog["observe"]>[1]) : [];
