@@ -32,6 +32,7 @@ import { nameChannel } from "./core/namer.js";
 import { StepLog } from "./core/steps.js";
 import { fileParts, MAIN_THREAD_ID, RpcFailure, splitMentions, type AppEvent, type AssistantMessage, type ChatEvent, type ChatSnapshot, type ChatUpdate, type EntryRecord, type LiveState, type Mention, type RequestTag, type ThreadMeta } from "@tock/protocol";
 import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./core/tools.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
@@ -1357,7 +1358,9 @@ export class TockDO extends DurableObject<Env> {
     return Stream.unwrap(
       Effect.gen(function* () {
         const threadId = self.publicThread(payload.sessionId);
-        const live = self.bus.subscribe(threadId);
+        // Subscribed before the journal is read and drained only after the head is sent: a change published while the
+        // snapshot and the updates are being read waits in the subscription instead of falling into the gap between them.
+        const live = yield* PubSub.subscribe(self.bus.topic(threadId));
         yield* Effect.acquireRelease(
           Effect.promise(async () => {
             self.watching.set(threadId, (self.watching.get(threadId) ?? 0) + 1);
@@ -1374,7 +1377,7 @@ export class TockDO extends DurableObject<Env> {
         const lastSeq = updates.at(-1)?.seq ?? from;
         let seenSeq = lastSeq;
         let seenRev = snapshot?.rev ?? 0;
-        const tail = live.pipe(
+        const tail = Stream.fromSubscription(live).pipe(
           Stream.filter((event) => {
             if (event.type === "update") {
               if (event.seq <= seenSeq) return false;

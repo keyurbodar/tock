@@ -561,6 +561,8 @@ export async function answerAsk(sessionId: string, answer: string) {
   try {
     await rpc.call("ask.answer", { sessionId, answer })
   } catch (cause) {
+    // A lost socket is a connection state, not a refusal: the ask stays on screen to answer again.
+    if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
     chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "failed", operationId: "", error: cause instanceof Error ? cause.message : "Answer not sent. Check your connection and answer again." }))
     markChatDirty(sessionId)
   }

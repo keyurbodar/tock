@@ -66,9 +66,13 @@ export class ChatLog {
         sessionId,
       )
       .toArray()[0];
+    // The stream row's sequence is written when the chat is created, trimmed or told what the client holds, not on every
+    // append (a turn is billed per row written), so a restarted object reads the journal's head instead: the row it kept
+    // says where the journal started, never where it ended.
+    const head = this.head(sessionId);
     const stream: ChatStreamRow = row
-      ? { streamId: String(row.stream_id), seq: Number(row.seq), floor: Number(row.floor), sentEntry: row.sent_entry === null ? this.lastEntry(sessionId) : String(row.sent_entry) }
-      : { streamId: crypto.randomUUID(), seq: 0, floor: 0, sentEntry: null };
+      ? { streamId: String(row.stream_id), seq: Math.max(Number(row.seq), head), floor: Number(row.floor), sentEntry: row.sent_entry === null ? this.lastEntry(sessionId) : String(row.sent_entry) }
+      : { streamId: crypto.randomUUID(), seq: head, floor: 0, sentEntry: null };
     if (!row) {
       this.sql.exec(`INSERT INTO tock_chat_streams (session_id, stream_id, seq, floor, sent_entry, created_at) VALUES (?, ?, 0, 0, NULL, ?)`, sessionId, stream.streamId, Date.now());
     }
@@ -99,6 +103,12 @@ export class ChatLog {
       if (stored) updates.push(stored as ChatUpdate);
     }
     return updates;
+  }
+
+  /** The journal's newest sequence: an append continues from here, whatever the stream row was last written with. */
+  private head(sessionId: string): number {
+    const row = this.sql.exec<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM tock_chat_events WHERE session_id = ?`, sessionId).toArray()[0];
+    return Number(row?.seq ?? 0);
   }
 
   /** The last entry id the journal carried: what a restarted object resumes the "already sent" mark from. */
