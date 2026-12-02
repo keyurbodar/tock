@@ -1,0 +1,178 @@
+import * as Schema from "effect/Schema"
+import { CHANNEL_ICONS, CHANNEL_TONES } from "./channels"
+import { Fallback, LenientArray, Open } from "./lenient"
+
+export const ThinkingLevel = Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
+export type ThinkingLevel = typeof ThinkingLevel.Type
+
+export const TextBlock = Open({ type: Schema.Literal("text"), text: Schema.String })
+export type TextBlock = typeof TextBlock.Type
+export const ThinkingBlock = Open({ type: Schema.Literal("thinking"), thinking: Schema.String })
+export type ThinkingBlock = typeof ThinkingBlock.Type
+export const ImageBlock = Open({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String })
+export type ImageBlock = typeof ImageBlock.Type
+export const ToolCallBlock = Open({ type: Schema.Literal("toolCall"), id: Schema.String, name: Schema.String, arguments: Schema.Record(Schema.String, Schema.Unknown) })
+export type ToolCallBlock = typeof ToolCallBlock.Type
+
+export const UserMessage = Open({
+  role: Schema.Literal("user"),
+  content: Schema.Union([Schema.String, LenientArray(Schema.Union([TextBlock, ImageBlock]))]),
+  timestamp: Schema.optional(Schema.Number),
+})
+export type UserMessage = typeof UserMessage.Type
+
+export const AssistantMessage = Open({
+  role: Schema.Literal("assistant"),
+  content: LenientArray(Schema.Union([TextBlock, ThinkingBlock, ToolCallBlock])),
+  model: Schema.optional(Schema.String),
+  stopReason: Schema.optional(Schema.String),
+  errorMessage: Schema.optional(Schema.String),
+  timestamp: Schema.optional(Schema.Number),
+})
+export type AssistantMessage = typeof AssistantMessage.Type
+
+export const ToolResultMessage = Open({
+  role: Schema.Literal("toolResult"),
+  toolCallId: Schema.String,
+  toolName: Schema.String,
+  content: LenientArray(Schema.Union([TextBlock, ImageBlock])),
+  isError: Schema.Boolean,
+  timestamp: Schema.optional(Schema.Number),
+})
+export type ToolResultMessage = typeof ToolResultMessage.Type
+
+export const Message = Schema.Union([UserMessage, AssistantMessage, ToolResultMessage])
+export type Message = typeof Message.Type
+
+/** One transcript entry as pi records it. Its messages decode one by one, so a message of a kind Tock does not know is left out, not the entry. */
+export const EntryRecord = Open({
+  id: Schema.String,
+  kind: Schema.String,
+  model: Schema.optional(LenientArray(Message)),
+  data: Schema.optional(Schema.Unknown),
+})
+export type EntryRecord = typeof EntryRecord.Type
+export const Entries = LenientArray(EntryRecord)
+
+export const ToolSlot = Open({
+  callId: Schema.String,
+  name: Schema.String,
+  status: Schema.Literals(["pending", "running", "sleeping", "waiting", "done"]),
+  output: Schema.optional(Schema.String),
+})
+export type ToolSlot = typeof ToolSlot.Type
+
+/**
+ * One step of a turn's work log, recorded by the server as it happens and replayed as-is for history. Keyed by `id`:
+ * a tool call's id, or "<assistant message timestamp>:<block index>" for a thinking block. `status` is the step's
+ * lifecycle; whether a finished tool call failed is its result's `isError`.
+ */
+export const StepRecord = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["thinking", "tool"]),
+  startedAt: Schema.Number,
+  endedAt: Schema.optional(Schema.Number),
+  status: Schema.Literals(["running", "done", "cancelled"]),
+})
+export type StepRecord = typeof StepRecord.Type
+export type StepsById = Readonly<Record<string, StepRecord>>
+
+export const RunFailure = Schema.Struct({ reason: Schema.String, detail: Schema.optional(Schema.String) })
+export type RunFailure = typeof RunFailure.Type
+
+/** pi's live document for a chat: the run, the answer being generated, running tools, and how the last run failed. */
+export const LiveState = Open({
+  run: Schema.optional(Schema.Struct({ taskId: Schema.String, turns: Schema.Number })),
+  generation: Schema.optional(
+    Open({
+      attempt: Schema.Number,
+      message: Schema.optional(AssistantMessage),
+      retry: Schema.optional(Schema.Struct({ at: Schema.Number, error: Schema.String })),
+    }),
+  ),
+  tools: Schema.optional(LenientArray(ToolSlot)),
+  runFailure: Schema.optional(RunFailure),
+})
+export type LiveState = typeof LiveState.Type
+
+/** A send the server holds queued behind the running work, keyed by the client's operationId. */
+export const QueuedSend = Schema.Struct({ operationId: Schema.String, text: Schema.String })
+export type QueuedSend = typeof QueuedSend.Type
+
+export const ChannelIcon = Schema.Literals(CHANNEL_ICONS)
+export type ChannelIcon = typeof ChannelIcon.Type
+export const ChannelTone = Schema.Literals(CHANNEL_TONES)
+export type ChannelTone = typeof ChannelTone.Type
+/** Who set a chat's title: the namer from the first message, or the owner (whose rename always wins). */
+export const TitleSource = Schema.Literals(["auto", "user"])
+export type TitleSource = typeof TitleSource.Type
+export const NeedsKind = Schema.Literals(["approval", "question", "secret", "feedback"])
+export type NeedsKind = typeof NeedsKind.Type
+
+/** A chat's metadata. Every field falls back to its default, so a row stored by an older build still lists. */
+export const ThreadMeta = Schema.Struct({
+  /** The channel glyph the server picked for this chat, null until the namer has run. */
+  icon: Fallback(Schema.NullOr(ChannelIcon), null),
+  tone: Fallback(Schema.NullOr(ChannelTone), null),
+  titleSource: Fallback(Schema.NullOr(TitleSource), null),
+  /** Read cursor: timestamp of the newest message the owner has seen in this chat (0 when never opened). */
+  readAt: Fallback(Schema.Number, 0),
+  pinned: Fallback(Schema.Boolean, false),
+  /** Epoch ms the chat was pinned at, null when it is not pinned. Orders the pins strip, newest first. */
+  pinnedAt: Fallback(Schema.NullOr(Schema.Number), null),
+  folder: Fallback(Schema.NullOr(Schema.String), null),
+  snoozedUntil: Fallback(Schema.NullOr(Schema.Number), null),
+  /** Settled (t3code's settledOverride "settled"): by hand, or automatically after a week without activity. */
+  archived: Fallback(Schema.Boolean, false),
+  /** When it settled, null while it is not settled. The settled shelf and its server pages order by it, newest first. */
+  settledAt: Fallback(Schema.NullOr(Schema.Number), null),
+  /** Derived on the server: an assistant message newer than readAt, or the owner marked it unread. */
+  unread: Fallback(Schema.Boolean, false),
+  title: Fallback(Schema.NullOr(Schema.String), null),
+})
+export type ThreadMeta = typeof ThreadMeta.Type
+
+export const emptyMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null }
+
+/** One chat as the sidebar lists it: its summary row, metadata and whether a run or a question holds it. Only the id is required. */
+export const ThreadRow = Schema.Struct({
+  id: Schema.String,
+  title: Fallback(Schema.String, ""),
+  preview: Fallback(Schema.String, ""),
+  messageCount: Fallback(Schema.Number, 0),
+  updatedAt: Fallback(Schema.NullOr(Schema.Number), null),
+  busy: Fallback(Schema.Boolean, false),
+  /** The preview is the owner's own message (the row reads "you: …"). */
+  mine: Schema.optional(Schema.Boolean),
+  /** The question toast is waiting on you for, while an ask is pending. */
+  needs: Fallback(Schema.NullOr(Schema.String), null),
+  /** What kind of ask it is: an approval, or a question, secret or feedback you answer. */
+  needsKind: Fallback(Schema.NullOr(NeedsKind), null),
+  meta: Fallback(ThreadMeta, emptyMeta),
+})
+export type ThreadRow = typeof ThreadRow.Type
+export const ThreadRows = LenientArray(ThreadRow)
+
+/** t3code's OrchestrationV2OlderSettledThreads: where session.list cut settled chats, and how many are older. */
+export const OlderSettled = Schema.Struct({
+  /** Settle time of the cut: settled chats strictly older are left out and read with session.settled. */
+  before: Schema.Number,
+  count: Schema.Number,
+})
+export type OlderSettled = typeof OlderSettled.Type
+
+/** session.list: every chat but the settled ones older than the cut. */
+export const SessionList = Schema.Struct({ threads: ThreadRows, olderSettled: Fallback(Schema.NullOr(OlderSettled), null) })
+export type SessionList = typeof SessionList.Type
+
+/** A file the owner has, as the server lists it. */
+export const FileRow = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  mime: Schema.optional(Schema.String),
+  size: Schema.optional(Schema.Number),
+  sessionId: Fallback(Schema.NullOr(Schema.String), null),
+  createdAt: Fallback(Schema.Number, 0),
+})
+export type FileRow = typeof FileRow.Type
+export const FileRows = LenientArray(FileRow)

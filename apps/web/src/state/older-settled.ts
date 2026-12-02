@@ -1,5 +1,5 @@
 import { createSignal, snapshot } from "solid-js"
-import type { ThreadMeta } from "@tock/protocol"
+import { ThreadRows, type ThreadMeta } from "@tock/protocol"
 import { initialOlderSettledPages, nextOlderSettledFrontier, OLDER_SETTLED_PAGE_SIZE, type OlderSettledPages } from "@tock/client/state/olderSettledThreads"
 import { idb } from "../lib/idb"
 import { socket } from "../lib/socket"
@@ -28,7 +28,7 @@ export async function readOlderSettledPage() {
   if (current.status === "pending" || current.frontier === null) return
   setPages({ ...current, status: "pending" })
   try {
-    const rows = await socket.request<Session[]>("session.settled", { before: current.frontier, limit: OLDER_SETTLED_PAGE_SIZE })
+    const rows = (await socket.decoded(ThreadRows, "session.settled", { before: current.frontier, limit: OLDER_SETTLED_PAGE_SIZE })) as Session[]
     adoptSessions(rows)
     setPages({ requested: current.requested + 1, frontier: nextOlderSettledFrontier(rows), status: "ready" })
   } catch {

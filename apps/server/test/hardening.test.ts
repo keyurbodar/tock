@@ -11,7 +11,9 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openPiSessionStore } from "agents/harness/pi";
 import type { McpHub } from "../src/core/mcp.js";
 import type { SkillStore } from "../src/core/skills.js";
-import { parseClientFrame, validators } from "../src/core/schemas.js";
+import * as Schema from "effect/Schema";
+import { SettingsPatch } from "@tock/protocol";
+import { parseClientFrame } from "../src/core/schemas.js";
 import { Vault } from "../src/core/vault.js";
 import { encryptWebPushPayload, fitPushPayload } from "../src/core/push.js";
 import { ensureSchema } from "../src/db/schema.js";
@@ -31,12 +33,12 @@ describe("tock production hardening", () => {
     for (const type of ["proactive.sync", "notifications.list", "notifications.flush"]) {
       expect(parseClientFrame({ id: "p1", type }).ok).toBe(true);
     }
-    expect(validators.settingsPatch.validate({
+    expect(Schema.is(SettingsPatch)({
       proactiveHeartbeat: false, quietHoursStart: "23:00", quietHoursEnd: "07:30",
       morningBriefTime: null,
-    }).ok).toBe(true);
-    expect(validators.settingsPatch.validate({ quietHoursStart: "25:00" }).ok).toBe(false);
-    expect(validators.settingsPatch.validate({ proactiveHeartbeat: "true" }).ok).toBe(false);
+    })).toBe(true);
+    expect(Schema.is(SettingsPatch)({ quietHoursStart: "25:00" })).toBe(false);
+    expect(Schema.is(SettingsPatch)({ proactiveHeartbeat: "true" })).toBe(false);
   });
 
   it("upgrades the main schema to proactive settings and queue idempotently", async () => {
@@ -57,7 +59,7 @@ describe("tock production hardening", () => {
     });
   });
 
-  it("validates HTTP bodies with pi-schema and enforces 256KB webhook body cap", async () => {
+  it("validates HTTP bodies with Effect Schema and enforces 256KB webhook body cap", async () => {
     const badSettings = await SELF.fetch("https://tock.local/api/settings", {
       method: "PATCH",
       headers: { "x-tock-owner": "schema@test", "content-type": "application/json" },

@@ -821,9 +821,9 @@ export class TockDO extends DurableObject<Env> {
     return out;
   }
 
-  async refreshModels(providers?: string[]): Promise<{ refreshed: boolean; errorCount: number }> {
+  async refreshModels(providers?: readonly string[]): Promise<{ refreshed: boolean; errorCount: number }> {
     await this.lifecycle.start();
-    const res = await this.models.refresh({ providers, force: true });
+    const res = await this.models.refresh({ providers: providers ? [...providers] : undefined, force: true });
     return { refreshed: !res.aborted, errorCount: res.errors.size };
   }
 

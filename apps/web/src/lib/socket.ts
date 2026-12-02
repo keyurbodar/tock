@@ -72,6 +72,11 @@ export class Socket {
     this.connect()
   }
 
+  /** A request whose reply is decoded at the boundary: a list schema drops a bad row, never the reply. */
+  decoded<S extends Schema.Codec<any, any, never, never>>(schema: S, type: string, body: Record<string, unknown> = {}): Promise<S["Type"]> {
+    return this.request(type, body).then(Schema.decodeUnknownPromise(schema))
+  }
+
   request<T = unknown>(type: string, body: Record<string, unknown> = {}): Promise<T> {
     const id = `${Date.now().toString(36)}-${(this.nextId++).toString(36)}`
     const frame = JSON.stringify({ ...body, id, type })

@@ -3,7 +3,8 @@ import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { behavior } from "~/lib/behavior"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, QueuedSend, SessionList, SessionSnapshot, SessionStream, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
+import { decodeEach, Entries, EntryRecord as EntrySchema, FileRows, SessionList as SessionListSchema, ThreadRow } from "@tock/protocol"
+import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, QueuedSend, SessionSnapshot, SessionStream, SessionSummary, StepRecord, StepsById, ThreadMeta } from "@tock/protocol"
 import type { ChatStatus } from "../lib/status"
 import { hasPendingAsk } from "../chat/items"
 import { idb } from "../lib/idb"
@@ -357,7 +358,7 @@ socket.onEvent(({ event, payload }) => {
       return scheduleFlush()
     }
     frame.stream = { streamId, seq }
-    if (Array.isArray(payload.entries)) frame.entries.push(...(payload.entries as EntryRecord[]))
+    frame.entries.push(...decodeEach(EntrySchema)(payload.entries).items)
     if (isRecord(payload.docs)) Object.assign(frame.docs, payload.docs)
     return scheduleFlush()
   }
@@ -415,7 +416,7 @@ socket.onEvent(({ event, payload }) => {
 })
 
 export async function boot() {
-  const cached = await idb.get<Session[]>("sessions", "list")
+  const cached = decodeEach(ThreadRow)(await idb.get<unknown>("sessions", "list")).items as Session[]
   if (cached?.length && !app.sessionsLoaded)
     setApp((s) => {
       s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
@@ -443,7 +444,7 @@ function retryList() {
 export async function refreshSessions() {
   try {
     const asked = Date.now()
-    const list = await socket.request<SessionList>("session.list")
+    const list = await socket.decoded(SessionListSchema, "session.list")
     const fromServer = list.threads.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
     // Older settled chats read in pages this session stay until the shelf reads them again (t3code's page rows).
     const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
@@ -486,7 +487,7 @@ function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
 
 async function reload(sessionId: string) {
   try {
-    const entries = await socket.request<readonly EntryRecord[]>("session.messages", { sessionId })
+    const entries = await socket.decoded(Entries, "session.messages", { sessionId })
     thread(sessionId, (state) => {
       withEntries(sessionId, state, entries)
       // The run is over and these are the server's entries: a reply that never got saved (stopped empty) stops showing.
@@ -502,7 +503,7 @@ async function warm(sessionId: string) {
   touch(sessionId)
   if (app.threads[sessionId]) return
   const cached = await idb.get<CachedThread | EntryRecord[]>("threads", sessionId)
-  const entries = Array.isArray(cached) ? cached : cached?.entries
+  const entries = decodeEach(EntrySchema)(Array.isArray(cached) ? cached : cached?.entries).items
   const stream = Array.isArray(cached) || !cached ? null : (cached.stream ?? null)
   thread(sessionId, (state) => {
     if (!entries?.length || state.entries.length > 0) return
@@ -523,7 +524,7 @@ export async function preload(sessionId: string) {
   void warm(sessionId)
   if (known) return
   try {
-    const entries = await socket.request<readonly EntryRecord[]>("session.messages", { sessionId })
+    const entries = await socket.decoded(Entries, "session.messages", { sessionId })
     thread(sessionId, (state) => {
       withEntries(sessionId, state, entries)
       state.phase = "ready"
@@ -567,7 +568,7 @@ async function load(sessionId: string, stream: SessionStream | undefined) {
       state.stream = { streamId: result.streamId, seq: result.seq }
       state.live = result.live ?? null
       if (!state.live?.generation) state.parting = null
-      if (!result.unchanged) withEntries(sessionId, state, result.messages ?? [])
+      if (!result.unchanged) withEntries(sessionId, state, decodeEach(EntrySchema)(result.messages).items)
       state.pending = settleQueue(state.pending, result.queued ?? [])
       state.steps = { ...state.steps, ...result.steps }
       state.phase = "ready"
@@ -599,6 +600,8 @@ export async function send(sessionId: string, text: string) {
     preview: text,
     messageCount: (known?.messageCount ?? 0) + 1,
     updatedAt: Date.now(),
+    needs: known?.needs ?? null,
+    needsKind: known?.needsKind ?? null,
   })
   const outgoing: Outgoing = { id: item.id, text, sessionId, at: Date.now() }
   await idb.put("outbox", item.id, outgoing)
@@ -764,7 +767,7 @@ export async function peekLines(sessionId: string): Promise<readonly PeekLine[]>
   const cached = peekCache.get(sessionId)
   if (cached) return cached
   try {
-    const lines = linesOf(await socket.request<readonly EntryRecord[]>("session.messages", { sessionId }))
+    const lines = linesOf(await socket.decoded(Entries, "session.messages", { sessionId }))
     peekCache.set(sessionId, lines)
     return lines
   } catch {
@@ -883,7 +886,7 @@ let filesAt = -Infinity
 export function fileList(): readonly FileRow[] {
   if (performance.now() - filesAt > behavior.filesStaleMs) {
     filesAt = performance.now()
-    void socket.request<FileRow[]>("file.list").then(
+    void socket.decoded(FileRows, "file.list").then(
       (rows) => setFileRows(() => [...rows].sort((a, b) => b.createdAt - a.createdAt)),
       () => (filesAt = -Infinity),
     )

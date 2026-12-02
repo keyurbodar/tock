@@ -1,344 +1,41 @@
-import {
-  arr,
-  bool,
-  compile,
-  int,
-  lit,
-  map,
-  nullable,
-  obj,
-  opt,
-  str,
-  union,
-  unknown,
-  type Validator,
-} from "@earendil-works/pi-schema";
-import type { ClientFrame } from "../types.js";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import { Requests, type RequestTag } from "@tock/protocol";
 
-const thinkingLevelSchema = union([
-  lit("off"),
-  lit("minimal"),
-  lit("low"),
-  lit("medium"),
-  lit("high"),
-  lit("xhigh"),
-  lit("max"),
-]);
+type Payload<K extends RequestTag> = Schema.Struct<(typeof Requests)[K]>["Type"];
 
-const authModeSchema = union([lit("headers"), lit("oauth"), lit("sse")]);
-const scheduleTypeSchema = union([lit("cron"), lit("interval"), lit("delayed")]);
-const pluginKindSchema = union([lit("tool"), lit("webhook_filter")]);
+/** A socket frame: the request's id and tag, and its payload as `Requests` declares it. */
+export type ClientFrame = { [K in RequestTag]: { readonly id: string; readonly type: K } & Payload<K> }[RequestTag] | { readonly id: string; readonly type: "ping" };
 
-export const settingsPatchSchema = obj({
-  devMode: opt(bool()),
-  maxSubagents: opt(int({ minimum: 1, maximum: 16 })),
-  model: opt(nullable(str())),
-  backgroundModel: opt(nullable(str())),
-  fallbackModel: opt(nullable(str())),
-  timezone: opt(str({ minLength: 1 })),
-  proactiveHeartbeat: opt(bool()),
-  quietHoursStart: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
-  quietHoursEnd: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
-  morningBriefTime: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
-});
+const decoders = new Map<string, (input: unknown) => Result.Result<Record<string, unknown>, Schema.SchemaError>>(
+  Object.entries(Requests).map(([type, fields]) => [type, Schema.decodeUnknownResult(Schema.Struct(fields)) as (input: unknown) => Result.Result<Record<string, unknown>, Schema.SchemaError>]),
+);
 
-export const httpProviderCredentialSchema = obj({
-  apiKey: str({ minLength: 1 }),
-});
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-export const httpSecretSetSchema = obj({
-  name: str({ minLength: 1, maxLength: 128 }),
-  value: str({ minLength: 1 }),
-  description: opt(str()),
-  scopes: opt(str()),
-  origin: opt(str()),
-});
-
-export const httpSkillUpsertSchema = obj({
-  name: opt(str({ minLength: 1 })),
-  description: opt(str()),
-  bodyMd: str({ minLength: 1 }),
-  files: opt(map(str())),
-});
-
-export const httpMcpOAuthSchema = obj({
-  name: str({ minLength: 1 }),
-  url: str({ minLength: 1 }),
-});
-
-export const httpCodemodeSchema = obj({
-  code: str({ minLength: 1 }),
-  params: opt(map(unknown())),
-});
-
-export const httpSessionConfigureSchema = obj({
-  model: opt(str({ minLength: 1 })),
-  thinkingLevel: opt(thinkingLevelSchema),
-});
-
-export const httpChatSchema = obj({
-  text: str({ minLength: 1 }),
-  sessionId: opt(str({ minLength: 1 })),
-  model: opt(str({ minLength: 1 })),
-  thinkingLevel: opt(thinkingLevelSchema),
-});
-
-const routineUpsertInnerSchema = obj({
-  id: opt(str({ minLength: 1 })),
-  name: str({ minLength: 1 }),
-  schedule: str({ minLength: 1 }),
-  scheduleType: scheduleTypeSchema,
-  prompt: str({ minLength: 1 }),
-  checkScript: nullable(str()),
-  quietIfUnchanged: bool(),
-  enabled: bool(),
-});
-
-const pluginUpsertInnerSchema = obj({
-  id: opt(str({ minLength: 1 })),
-  name: str({ minLength: 1 }),
-  kind: pluginKindSchema,
-  description: str(),
-  schemaJson: str(),
-  tsSource: str({ minLength: 1 }),
-  enabled: bool(),
-});
-
-
-const secretName = str({ minLength: 1, maxLength: 128, pattern: "^[a-zA-Z0-9_.-]+$" });
-const clientFrameSchema = union([
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("chat.send"),
-    sessionId: opt(str({ minLength: 1 })),
-    text: str({ minLength: 1 }),
-    operationId: opt(str({ minLength: 1 })),
-    model: opt(str({ minLength: 1 })),
-    thinkingLevel: opt(thinkingLevelSchema),
-  }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("session.configure"),
-    sessionId: opt(str({ minLength: 1 })),
-    model: opt(str({ minLength: 1 })),
-    thinkingLevel: opt(thinkingLevelSchema),
-  }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("chat.subscribe"),
-    sessionId: opt(str({ minLength: 1 })),
-    cursor: opt(int({ minimum: 0 })),
-    streamId: opt(str({ minLength: 1 })),
-    seq: opt(int({ minimum: 0 })),
-  }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("chat.abort"),
-    sessionId: opt(str({ minLength: 1 })),
-    operationId: opt(str({ minLength: 1 })),
-  }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("ask.answer"),
-    sessionId: opt(str({ minLength: 1 })),
-    answer: str({ minLength: 1, maxLength: 500 }),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("session.list") }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("session.settled"),
-    before: obj({ settledAt: int({ minimum: 0 }), threadId: opt(str({ minLength: 1 })) }),
-    limit: int({ minimum: 0, maximum: 100 }),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("session.search"), query: str({ minLength: 1, maxLength: 200 }), limit: opt(int({ minimum: 1, maximum: 50 })) }),
-  obj({ id: str({ minLength: 1 }), type: lit("owner.get") }),
-  obj({ id: str({ minLength: 1 }), type: lit("session.create"), title: opt(str()) }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("thread.update"),
-    threadId: str({ minLength: 1 }),
-    title: opt(nullable(str({ maxLength: 200 }))),
-    pinned: opt(bool()),
-    archived: opt(bool()),
-    unread: opt(bool()),
-    folder: opt(nullable(str({ maxLength: 80 }))),
-    snoozedUntil: opt(nullable(int({ minimum: 0 }))),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("thread.delete"), threadId: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("thread.read"), threadId: str({ minLength: 1 }), at: int({ minimum: 0 }) }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("session.messages"),
-    sessionId: opt(str({ minLength: 1 })),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("settings.get") }),
-  obj({ id: str({ minLength: 1 }), type: lit("settings.update"), patch: settingsPatchSchema }),
-  obj({ id: str({ minLength: 1 }), type: lit("models.list"), provider: opt(str()) }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("models.refresh"),
-    providers: opt(arr(str({ minLength: 1 }))),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("vault.list") }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("vault.set"),
-    name: secretName,
-    value: str({ minLength: 1 }),
-    description: opt(str()),
-    scopes: opt(str()),
-    origin: opt(str()),
-  }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("vault.update"),
-    name: str({ minLength: 1 }),
-    rename: opt(secretName),
-    value: opt(str({ minLength: 1 })),
-    description: opt(str()),
-    origin: opt(str()),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("vault.delete"), name: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("mcp.list") }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("mcp.upsert"),
-    name: str({ minLength: 1 }),
-    url: str({ minLength: 1 }),
-    headers: opt(map(str())),
-    authMode: opt(authModeSchema),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("mcp.delete"), idOrName: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("mcp.test"), idOrName: str({ minLength: 1 }) }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("mcp.enable"),
-    idOrName: str({ minLength: 1 }),
-    enabled: bool(),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("routine.list") }),
-  obj({ id: str({ minLength: 1 }), type: lit("proactive.sync") }),
-  obj({ id: str({ minLength: 1 }), type: lit("notifications.list") }),
-  obj({ id: str({ minLength: 1 }), type: lit("notifications.flush") }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("routine.upsert"),
-    routine: routineUpsertInnerSchema,
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("routine.delete"), routineId: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("plugin.list") }),
-  obj({ id: str({ minLength: 1 }), type: lit("plugin.upsert"), plugin: pluginUpsertInnerSchema }),
-  obj({ id: str({ minLength: 1 }), type: lit("plugin.delete"), pluginId: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("skill.list") }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("skill.upsert"),
-    name: str({ minLength: 1 }),
-    description: opt(str()),
-    bodyMd: str({ minLength: 1 }),
-    files: opt(map(str())),
-  }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("skill.update"),
-    name: str({ minLength: 1 }),
-    description: str({ maxLength: 1024 }),
-    bodyMd: str({ minLength: 1 }),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("skill.import"), source: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("skill.delete"), name: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("file.list"), sessionId: opt(str()) }),
-  obj({ id: str({ minLength: 1 }), type: lit("file.delete"), fileId: str({ minLength: 1 }) }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("push.subscribe"),
-    endpoint: str({ minLength: 1 }),
-    p256dh: str({ minLength: 1 }),
-    auth: str({ minLength: 1 }),
-    label: opt(str({ maxLength: 80 })),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("push.list"), endpoint: opt(str({ minLength: 1 })) }),
-  obj({ id: str({ minLength: 1 }), type: lit("notes.list") }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("notes.put"),
-    notes: arr(
-      obj({
-        id: str({ minLength: 1, maxLength: 200 }),
-        chat: nullable(str({ maxLength: 80 })),
-        tone: union([lit("needs"), lit("done"), lit("failed")]),
-        title: str({ maxLength: 300 }),
-        body: str({ maxLength: 4000 }),
-        at: opt(int()),
-      }),
-      { maxItems: 50 },
-    ),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("notes.read"), chat: opt(str({ minLength: 1 })), all: opt(bool()) }),
-  obj({ id: str({ minLength: 1 }), type: lit("notes.drop"), ids: arr(str({ minLength: 1, maxLength: 200 }), { maxItems: 50 }) }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("push.unsubscribe"),
-    endpoint: str({ minLength: 1 }),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("memory.get") }),
-  obj({
-    id: str({ minLength: 1 }),
-    type: lit("memory.search"),
-    query: str({ minLength: 1 }),
-    limit: opt(int({ minimum: 1, maximum: 50 })),
-  }),
-  obj({ id: str({ minLength: 1 }), type: lit("ping") }),
-]);
-
-export const validators = {
-  settingsPatch: compile(settingsPatchSchema),
-  httpProviderCredential: compile(httpProviderCredentialSchema),
-  httpSecretSet: compile(httpSecretSetSchema),
-  httpSkillUpsert: compile(httpSkillUpsertSchema),
-  httpMcpOAuth: compile(httpMcpOAuthSchema),
-  httpCodemode: compile(httpCodemodeSchema),
-  httpSessionConfigure: compile(httpSessionConfigureSchema),
-  httpChat: compile(httpChatSchema),
-  clientFrame: compile(clientFrameSchema),
-};
-
-export function parseClientFrame(
-  raw: unknown,
-): { ok: true; frame: ClientFrame } | { ok: false; error: string } {
-  const res = validators.clientFrame.validate(raw);
-  if (!res.ok) {
-    return { ok: false, error: res.errors.map((e) => `${e.path || "$"}: ${e.message}`).join("; ") };
-  }
-  return { ok: true, frame: res.value as ClientFrame };
+/** Decodes one socket frame at the boundary: the tag picks the payload schema, so a bad field names itself. */
+export function parseClientFrame(raw: unknown): { ok: true; frame: ClientFrame } | { ok: false; error: string } {
+  if (!isRecord(raw) || typeof raw.id !== "string" || raw.id === "" || typeof raw.type !== "string") return { ok: false, error: "$: a frame needs a string id and type" };
+  const { id, type, ...payload } = raw;
+  if (type === "ping") return { ok: true, frame: { id, type } };
+  const decode = decoders.get(type);
+  if (!decode) return { ok: false, error: `type: unknown request ${type}` };
+  const result = decode(payload);
+  return Result.isSuccess(result) ? { ok: true, frame: { id, type, ...result.success } as ClientFrame } : { ok: false, error: result.failure.message };
 }
 
-export async function parseJsonBody<T>(
+/** An HTTP JSON body decoded with its schema; a body that does not decode answers 400 with the issues. */
+export async function parseJsonBody<S extends Schema.Codec<unknown, unknown, never, never>>(
   request: Request,
-  validator: Validator<T>,
-): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
+  schema: S,
+): Promise<{ ok: true; value: S["Type"] } | { ok: false; response: Response }> {
   let raw: unknown;
   try {
     raw = await request.json();
   } catch {
-    return {
-      ok: false,
-      response: Response.json({ ok: false, error: "invalid_json" }, { status: 400 }),
-    };
+    return { ok: false, response: Response.json({ ok: false, error: "invalid_json" }, { status: 400 }) };
   }
-  const res = validator.validate(raw);
-  if (!res.ok) {
-    return {
-      ok: false,
-      response: Response.json(
-        {
-          ok: false,
-          error: "invalid_body",
-          details: res.errors.map((e) => `${e.path || "$"}: ${e.message}`),
-        },
-        { status: 400 },
-      ),
-    };
-  }
-  return { ok: true, value: res.value };
+  const result = Schema.decodeUnknownResult(schema)(raw);
+  if (Result.isSuccess(result)) return { ok: true, value: result.success };
+  return { ok: false, response: Response.json({ ok: false, error: "invalid_body", details: [result.failure.message] }, { status: 400 }) };
 }

@@ -1,5 +1,5 @@
 import { behavior } from "~/lib/behavior"
-import { MAIN_THREAD_ID } from "@tock/protocol"
+import { MAIN_THREAD_ID, ThreadRows } from "@tock/protocol"
 import { formatForDisplay, createHotkey } from "@tanstack/solid-hotkeys"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { hidePeek } from "./peek"
@@ -67,8 +67,8 @@ export function Palette() {
       if (!needle) return
       const timer = setTimeout(
         () =>
-          void socket.request<Session[]>("session.search", { query: needle, limit: SEARCH_LIMIT }).then(
-            (rows) => setFound({ query: needle, sessions: rows }),
+          void socket.decoded(ThreadRows, "session.search", { query: needle, limit: SEARCH_LIMIT }).then(
+            (rows) => setFound({ query: needle, sessions: rows as Session[] }),
             () => undefined,
           ),
         behavior.searchDebounceMs,

@@ -26,6 +26,7 @@
         "@tock/client": "workspace:*",
         "@tock/protocol": "workspace:*",
         "agents": "^0.34.0",
+        "effect": "4.1.5",
       },
       "devDependencies": {
         "@cloudflare/vitest-plugin": "^1.9.1",
@@ -94,6 +95,7 @@
         "zustand": "5.0.11",
       },
       "devDependencies": {
+        "@effect/vitest": "4.1.5",
         "@types/hast": "3.0.4",
         "hast-util-to-html": "9.0.5",
         "vitest": "^5.1.1",
@@ -108,6 +110,9 @@
     "packages/protocol": {
       "name": "@tock/protocol",
       "version": "0.2.0",
+      "dependencies": {
+        "effect": "4.1.5",
+      },
     },
   },
   "patchedDependencies": {
@@ -265,6 +270,8 @@
     "@effect/tsgo-win32-arm64": ["@effect/tsgo-win32-arm64@0.67.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-UnCxYSV3lucGadi5lp2L/ToO23UOibL1fus9QAw04EQKGRa6OZh14MwAQZA5QFXbusFqz6KzlRsKVgdHkWMI/w=="],
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.67.1", "", { "os": "win32", "cpu": "x64" }, "sha512-tVRKDyrVCVpCARN/6YSBY8QAykU8VArgS854N3O/Y5Ukl9VWnatPH9r8laEHxmgEl+xHcc/tNz8VtaCzolcVJA=="],
+
+    "@effect/vitest": ["@effect/vitest@4.1.5", "", { "peerDependencies": { "effect": "^4.1.5", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-18u1013wkJtSelk1ZYLc/5aUnluTQyDfi2hAemkJW1GQ9qXw4mtPSiSf0AXZPhesmGCvG1Dk2C4JYD2sz+R72w=="],
 
     "@emnapi/core": ["@emnapi/core@1.11.2", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA=="],
 
