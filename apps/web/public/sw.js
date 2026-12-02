@@ -5,10 +5,10 @@
  * is used on the next load; a deploy the user should not sit through is still picked up at once, because a new worker
  * takes over (skipWaiting + clients.claim) and the page reloads into it only when idle (lib/update.ts).
  * Hashed assets are immutable, so they are served from the cache, and old builds' files age out. */
-const SHELL = "tock-shell-v1"
-const ASSETS = "tock-assets-v1"
+const SHELL = "tock-shell-v2"
+const ASSETS = "tock-assets-v2"
 const KEEP_DAYS = 7
-const live = /^\/(api|ws|mcp)(\/|$)/
+const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
 
 const referenced = (html) => [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1])
 
@@ -54,16 +54,15 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
-        const cached = await caches.match("/", { cacheName: SHELL })
-        const network = fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
-          .then((response) => {
-            if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) event.waitUntil(keepShell(response.clone()))
-            return response
-          })
-          .catch(() => undefined)
-        if (!cached) return (await network) ?? Response.error()
-        event.waitUntil(network)
-        return cached
+        try {
+          const response = await fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
+          if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) {
+            event.waitUntil(keepShell(response.clone()))
+          }
+          return response
+        } catch {
+          return (await caches.match("/", { cacheName: SHELL })) ?? Response.error()
+        }
       })(),
     )
     return

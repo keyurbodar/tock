@@ -652,6 +652,10 @@ export class TockDO extends DurableObject<Env> {
         if (frame.operationId === undefined && (await this.queuedSends(sessionId)).length > 0) {
           await this.harness.session(sessionId).continue();
         }
+        if (frame.operationId === undefined && !aborted) {
+          this.runningSessions.delete(sessionId);
+          this.announce("session.status", { sessionId, busy: false });
+        }
         return { aborted, queued: await this.announceQueue(sessionId) };
       }
       case "chat.steer": {

@@ -598,10 +598,22 @@ export async function answerAsk(sessionId: string, answer: string) {
 
 export async function abort(sessionId: string) {
   try {
-    // The aborted turn arrives as entries like any other, and the queue comes back on the chat's own stream.
-    await rpc.call("chat.abort", { sessionId })
+    const res = await rpc.call("chat.abort", { sessionId })
+    if (!res.aborted) {
+      const current = chatOf(sessionId)
+      if (current.live?.run !== undefined) {
+        chats.set(sessionId, { ...current, live: null })
+        markChatDirty(sessionId)
+      }
+      streamChat(sessionId, true)
+      void refreshSessions()
+    }
   } catch {
-    return
+    const current = chatOf(sessionId)
+    if (current.live?.run !== undefined) {
+      chats.set(sessionId, { ...current, live: null })
+      markChatDirty(sessionId)
+    }
   }
 }
 
