@@ -5,7 +5,7 @@ import { createMenuController, Menu, MenuContent, MenuContextTrigger, MenuItem, 
 import { Icon } from "~/components/ui/icon"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
-import { app, pinnedSessions, preload, titleOf, type Session } from "../state/app"
+import { app, pinnedSessions, preload, titleOf, warmSync, type Session } from "../state/app"
 import { RenameField, unpin } from "./thread-menu"
 import { hidePeek, peekEnter, peekLeave } from "./peek"
 import { Orb } from "~/components/ui/orb"
@@ -72,7 +72,7 @@ export function Pins(props: { show: boolean }) {
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="contents">
-                <Pressable data-pin="" class={"group/pin flex h-16 min-w-0 flex-col items-center gap-1.5 rounded-xl bg-card px-1 pt-3 pb-2 transition-colors hover:bg-accent data-active:bg-[color-mix(in_srgb,currentColor_17%,var(--background))] data-active:hover:bg-[color-mix(in_srgb,currentColor_22%,var(--background))] " + glyphOf(session()).hue} onPointerEnter={(e) => (peekEnter(untrack(session), e.currentTarget, "side"), void preload(untrack(session).id))} onPointerLeave={() => peekLeave()} onPointerDown={() => hidePeek()} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => navigate(`/t/${session().id}`)}>
+                <Pressable data-pin="" class={"group/pin flex h-16 min-w-0 flex-col items-center gap-1.5 rounded-xl bg-card px-1 pt-3 pb-2 transition-colors hover:bg-accent data-active:bg-[color-mix(in_srgb,currentColor_17%,var(--background))] data-active:hover:bg-[color-mix(in_srgb,currentColor_22%,var(--background))] " + glyphOf(session()).hue} onPointerEnter={(e) => { const s = untrack(session); peekEnter(s, e.currentTarget, "side"); if (!warmSync(s.id)) void preload(s.id) }} onPointerLeave={() => peekLeave()} onPointerDown={() => { hidePeek(); const id = untrack(session).id; if (!warmSync(id)) void preload(id) }} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => { const id = untrack(session).id; warmSync(id); navigate(`/t/${id}`) }}>
                   <i class="relative grid size-5 place-items-center">
                     <Icon name={glyphOf(session()).icon} variant="duet" class="size-4.5" selected={params.id === session().id} />
                     <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="absolute -right-1 -bottom-1" />}</Show>

@@ -170,11 +170,20 @@ function touch(sessionId: string) {
   })
 }
 
+let sessionsSaveTimer: ReturnType<typeof setTimeout> | undefined
+function saveSessionsSoon() {
+  if (sessionsSaveTimer !== undefined) clearTimeout(sessionsSaveTimer)
+  sessionsSaveTimer = setTimeout(() => {
+    sessionsSaveTimer = undefined
+    void idb.put("sessions", "list", snapshot(app.sessions))
+  }, 300)
+}
+
 function upsertSession(next: Session) {
   setApp((s) => {
     reconcile([next, ...snapshot(s.sessions).filter((session) => session.id !== next.id)], "id")(s.sessions)
   })
-  void idb.put("sessions", "list", snapshot(app.sessions))
+  saveSessionsSoon()
 }
 
 rpc.onState((connection) => {
@@ -208,7 +217,7 @@ function setMeta(threadId: string, meta: Partial<ThreadMeta>) {
     target.meta = { ...noMeta, ...snapshot(target.meta), ...meta }
     markSession(s, threadId)
   })
-  void idb.put("sessions", "list", snapshot(app.sessions))
+  saveSessionsSoon()
 }
 
 const newestAt = (entries: readonly EntryRecord[]) =>
@@ -519,8 +528,19 @@ function streamChat(sessionId: string, reset: boolean) {
         return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
       },
       (event) => {
-        const next = applyServerEvent(chatOf(sessionId), event)
-        chats.set(sessionId, next)
+        const prev = chatOf(sessionId)
+        const next = applyServerEvent(prev, event)
+        const sameSnapshot =
+          event.type === "snapshot" &&
+          !next.stale &&
+          prev.phase === next.phase &&
+          prev.entries.length > 0 &&
+          prev.entries.length === next.entries.length &&
+          prev.entries[prev.entries.length - 1]?.id === next.entries[next.entries.length - 1]?.id &&
+          prev.live === next.live &&
+          prev.error === next.error &&
+          prev.streaming === next.streaming
+        chats.set(sessionId, sameSnapshot ? { ...next, entries: prev.entries } : next)
         if (next.stale) {
           streamChat(sessionId, true)
           return
@@ -528,6 +548,10 @@ function streamChat(sessionId: string, reset: boolean) {
         if (event.type === "snapshot") {
           fresh.add(sessionId)
           markRead(sessionId)
+        }
+        if (sameSnapshot && app.threads[sessionId]?.phase === "ready") {
+          cacheThread(sessionId)
+          return
         }
         markChatDirty(sessionId)
       },

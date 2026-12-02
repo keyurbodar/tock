@@ -12,7 +12,7 @@ import { Dialog, DialogTitle } from "~/components/ui/dialog"
 import { Command, CommandDialogPopup, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut } from "~/components/ui/command"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { Orb } from "~/components/ui/orb"
-import { app, newThreadId, plainText, titleOf, type Session } from "../state/app"
+import { app, newThreadId, plainText, titleOf, warmSync, type Session } from "../state/app"
 import { glyphOf } from "../lib/glyph"
 import { dirOf } from "../lib/dir"
 import { shortTime } from "../lib/time"
@@ -52,6 +52,7 @@ export function Palette() {
     if (value === "action:shortcuts") return setShortcutsOpen(true)
     const id = value.slice("chat:".length)
     adoptSessions(found().sessions.filter((session) => session.id === id))
+    warmSync(id)
     navigate("/t/" + id)
   }
   createHotkey(appHotkeys["chats.search"], () => {

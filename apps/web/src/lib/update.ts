@@ -38,7 +38,7 @@ export function reloadWhenIdle() {
  * instead, which is the only way to stop a reload from returning to the same missing chunk.
  */
 async function reloadIntoNewBuild() {
-  if (typeof caches !== "undefined") await Promise.all(["tock-shell-v1", "tock-assets-v1"].map((name) => caches.delete(name).catch(() => false)))
+  if (typeof caches !== "undefined") await Promise.all(["tock-shell-v1", "tock-assets-v1", "tock-shell-v2", "tock-assets-v2"].map((name) => caches.delete(name).catch(() => false)))
   reloadWhenIdle()
 }
 
