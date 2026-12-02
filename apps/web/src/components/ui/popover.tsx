@@ -1,7 +1,8 @@
-import { omit, type ComponentProps } from "solid-js"
+import { omit, untrack, type ComponentProps } from "solid-js"
 import * as P from "@ui-sdk/solid/popover"
 import * as H from "@ui-sdk/solid/hover-card"
 import { cn } from "~/lib/utils"
+import { trackLayer } from "~/lib/layers"
 
 /**
  * Popovers, t3code's (t3code:apps/web/src/components/ui/popover.tsx @f0a25747), and hover cards, t3code's preview card
@@ -9,7 +10,15 @@ import { cn } from "~/lib/utils"
  * positioner classes (z-[130], max-h/max-w of the available space) sit on the popup, which wraps its content in t3code's
  * viewport div with the padding presets.
  */
-export const { Popover, PopoverTrigger, PopoverClose, createPopoverController } = P
+export const { PopoverTrigger, PopoverClose, createPopoverController } = P
+
+type PopoverProps = ComponentProps<typeof P.Popover>
+/** ui-sdk Popover, reporting its open state to the layers signal (~/lib/layers), which can close it through its controller. */
+export function Popover(props: PopoverProps) {
+  const controller = untrack(() => props.controller) ?? P.createPopoverController()
+  const layer = trackLayer(() => void controller.close())
+  return <P.Popover {...props} controller={controller} onOpenChange={(...args: Parameters<NonNullable<PopoverProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
+}
 
 const popoverPopupWidthClass = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" } as const
 

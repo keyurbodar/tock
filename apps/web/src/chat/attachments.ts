@@ -26,13 +26,13 @@ export interface Rejection {
 
 const LINK = /\[([^\]\n]+)\]\(tock-file:([\w-]+)\)/g
 const MB = 1024 * 1024
-const READABLE = /\.(png|jpe?g|gif|webp|heic|heif|avif|pdf|md|markdown|mdx|m?[jt]sx?|py|sql|json|css|html?|go|rs|rb|swift|sh|ya?ml|toml|mp3|wav|m4a|aac|mp4|mov|webm|zip|tar|gz|txt|csv|log)$/i
 const TEXTUAL = /\.(md|markdown|mdx|m?[jt]sx?|py|sql|json|css|html?|svg|go|rs|rb|swift|sh|ya?ml|toml|txt|csv|log)$/i
+/** HEIC is a kind of its own here: attachments converts it to JPEG before upload (heic-to), and preview-kind's table predates it. */
+const HEIC = /\.(heic|heif)$/i
 
-export const isImage = (name: string, mime = "") => mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(name)
-const READABLE_MIME = /^(image|audio|video|text)\/|^application\/(pdf|zip|x-zip-compressed|gzip|x-gzip|x-tar|json|javascript|x-javascript|typescript|xml|x-sh|x-python|sql|toml|yaml|x-yaml)$/
-/** Anything the lightbox has a t3code preview kind for is attachable, office and notebook files included. */
-export const isReadable = (name: string, mime = "") => READABLE.test(name) || READABLE_MIME.test(mime) || previewKind(name, mime) !== "unsupported"
+export const isImage = (name: string, mime = "") => previewKind(name, mime) === "image" || HEIC.test(name)
+/** Everything preview-kind knows is attachable, office and notebook files included. */
+export const isReadable = (name: string, mime = "") => previewKind(name, mime) !== "unsupported" || HEIC.test(name)
 export const extension = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase()
 /** Lines as an editor counts them: a trailing newline ends the last line instead of starting another, and an empty file has none. */
 export const lineCount = (text: string) => (text === "" ? 0 : text.replace(/\r?\n$/, "").split("\n").length)
@@ -81,7 +81,6 @@ function upload(file: File, onProgress: (fraction: number) => void): Promise<Fil
 }
 
 /** As T3Code's prepareImageForAttachment: big photos shrink to the longest edge we need before they upload; anything that fails stays as it was. */
-const HEIC = /\.(heic|heif)$/i
 const isHeic = (file: File) => HEIC.test(file.name) || /^image\/hei[cf]/.test(file.type)
 
 async function prepare(file: File): Promise<File> {

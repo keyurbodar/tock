@@ -1,7 +1,6 @@
 import { createSignal, Show } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Icon } from "~/components/ui/icon"
-import { TockIcon } from "~/components/ui/tock-icon"
 import { Orb } from "~/components/ui/orb"
 import { createHoverCardController, HoverCard, HoverCardContent } from "~/components/ui/popover"
 import { PeekBody, peekCard } from "~/components/ui/peek"
@@ -86,7 +85,7 @@ export function Peek() {
               <PeekBody
                 icon={
                   <span class={"grid size-4 place-items-center " + glyphOf(session()).hue}>
-                    <TockIcon name={glyphOf(session()).icon} color={glyphOf(session()).tone} size={16} />
+                    <Icon name={glyphOf(session()).icon} variant="duet" class="size-4" />
                   </span>
                 }
                 title={titleOf(session())}

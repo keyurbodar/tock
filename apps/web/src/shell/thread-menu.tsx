@@ -5,7 +5,9 @@ import { createSignal, Show } from "solid-js"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemLabel, MenuSeparator, MenuShortcut, MenuSub, MenuSubContent, MenuSubTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon, type IconName } from "~/components/ui/icon"
-import { app, deleteThread, pinThread, titleOf, updateThread, type Session } from "../state/app"
+import { app, deleteThread, pinThread, refreshSessions, titleOf, updateThread, type Session } from "../state/app"
+import { requestConfirmDialog } from "@tock/client/confirmDialog"
+import { Input } from "~/components/ui/field"
 import { ackOn } from "../lib/ack"
 import { DoneItem } from "../chat/done-item"
 import { announce } from "./announce"
@@ -25,14 +27,6 @@ const entering = new Set<string>()
 /** True once for a chat coming back into the list (unpin, undo), so its row can grow back in. */
 export const takeEntering = (id: string) => entering.delete(id)
 const markEntering = (ids: readonly string[]) => ids.forEach((id) => entering.add(id))
-
-let flight: { id: string; from: DOMRect; glyph: string } | undefined
-/** Where a pinned chat's glyph flew from, read once by the pin circle it lands in. */
-export function takeFlight(id: string) {
-  const found = flight?.id === id ? flight : undefined
-  if (found) flight = undefined
-  return found
-}
 
 type Go = (to: string) => void
 
@@ -58,48 +52,6 @@ export function leaveList(ids: readonly string[], then: () => void) {
   })
 }
 
-/**
- * In-place Undo (Keyur: no toast for the click you just made). A row you archive, delete or snooze stays in its slot as
- * a slim strip that says what happened ("Archived") with Undo beside it, for the undo window; then it folds away and
- * the rows below glide up. Undo turns the strip back into the row where it was. Cmd+Z undoes the newest strip.
- */
-export interface Linger {
-  readonly label: string
-  readonly at: number
-  readonly undo?: () => void
-  /** Delete forever asks in place: the strip offers Delete and Cancel instead of Undo. */
-  readonly confirm?: { readonly yes: () => void; readonly no: () => void }
-  readonly busy?: boolean
-  readonly failed?: boolean
-}
-export const [lingering, setLingering] = createSignal<ReadonlyMap<string, Linger>>(new Map())
-const lingerTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const setLinger = (id: string, value: Linger | undefined) =>
-  setLingering((all) => {
-    const next = new Map(all)
-    if (value) next.set(id, value)
-    else next.delete(id)
-    return next
-  })
-function linger(id: string, value: Omit<Linger, "at">, ms: number | undefined, done?: () => void) {
-  clearTimeout(lingerTimers.get(id))
-  setLinger(id, { ...value, at: performance.now() })
-  announce(value.label + (value.undo ? ". Press Command Z to undo." : ""))
-  if (ms !== undefined) lingerTimers.set(id, setTimeout(() => release(id, done), ms))
-}
-/** The undo window ran out: the strip folds away (leaveList) and the act becomes final. */
-function release(id: string, done?: () => void) {
-  clearTimeout(lingerTimers.get(id))
-  lingerTimers.delete(id)
-  leaveList([id], () => (setLinger(id, undefined), done?.()))
-}
-/** Undo: the strip becomes the row again, in its slot, and squashes once so you see which. */
-function restore(id: string) {
-  clearTimeout(lingerTimers.get(id))
-  lingerTimers.delete(id)
-  setLinger(id, undefined)
-  requestAnimationFrame(() => ackOn(wrapOf(id), "Restored"))
-}
 /**
  * t3code's thread undo notice (t3code:hooks/showThreadUndoNotice, sidebar/SidebarThreadUndoNotice): settling, snoozing
  * or deleting acts at once, the row leaves for its new place, and the sidebar footer says what happened with Undo (⌘Z)
@@ -128,24 +80,15 @@ function notify(notice: UndoNotice, ms: number, expire?: () => void) {
 /** Undo the latest thread action (the footer's Undo and ⌘Z). */
 export function undoNewestRow(): boolean {
   const notice = undoNotice()
-  if (notice) {
-    clearTimeout(noticeTimer)
-    noticeExpire = undefined
-    setUndoNotice(undefined)
-    notice.undo()
-    return true
-  }
-  const newest = [...lingering().entries()].filter(([, value]) => value.undo).sort(([, a], [, b]) => b.at - a.at)[0]
-  if (!newest) return false
-  newest[1].undo!()
+  if (!notice) return false
+  clearTimeout(noticeTimer)
+  noticeExpire = undefined
+  setUndoNotice(undefined)
+  notice.undo()
   return true
 }
 
-export function pin(session: Session, from?: { rect: DOMRect; glyph: string }) {
-  const icon = from ? undefined : wrapOf(session.id)?.querySelector("[data-row-icon]")
-  const source = from ?? (icon ? { rect: icon.getBoundingClientRect(), glyph: icon.innerHTML } : undefined)
-  if (source) flight = { id: session.id, from: source.rect, glyph: source.glyph }
-  // The glyph flying into the pinned strip is the confirmation; nothing else appears.
+export function pin(session: Session) {
   leaveList([session.id], () => void pinThread(session.id))
   announce("Pinned " + titleOf(session))
 }
@@ -182,21 +125,47 @@ export function remove(sessions: readonly Session[], current: string | undefined
   )
 }
 
-/** Delete forever confirms in its own row (no dialog): "Delete forever?" with Delete and Cancel, then it goes. */
-export function askForever(session: Session) {
-  const id = session.id
-  const cancel = () => restore(id)
-  const yes = () => {
-    linger(id, { label: "Deleting…", busy: true }, undefined)
-    void Promise.resolve(deleteThread(id)).then(
-      () => release(id),
-      () => {
-        linger(id, { label: "Couldn’t delete", failed: true }, behavior.linger.error)
-        requestAnimationFrame(() => ackOn(wrapOf(id), "Couldn’t delete " + titleOf(session), "no"))
-      },
-    )
+/** Delete forever asks first, through t3code's confirm dialog (t3code hooks/useThreadActions confirmAndDeleteThread). */
+export async function askForever(session: Session, current: string | undefined, navigate: Go) {
+  const confirmed = await requestConfirmDialog([`Delete thread "${titleOf(session)}"?`, "This permanently clears conversation history for this thread."].join("\n"), { variant: "destructive" })
+  if (!confirmed) return
+  leave([session.id], current, navigate)
+  leaveList([session.id], () =>
+    void deleteThread(session.id).then((error) => {
+      // t3code Sidebar.tsx: a failed delete keeps the thread and says why in a stacked error toast.
+      if (!error) return refreshSessions()
+      toast(stackedThreadToast({ type: "error", title: "Failed to delete thread", description: error.message || "An error occurred." }))
+    }),
+  )
+}
+
+/** The inline rename of a row or a pin: Enter or leaving the field renames, Escape cancels; an unchanged or empty title is kept. */
+export function RenameField(props: { session: Session; label: string; class: string; onClose: () => void; contained?: boolean }) {
+  let done = false
+  const commit = (value: string | undefined) => {
+    if (done) return
+    done = true
+    props.onClose()
+    const title = value?.trim()
+    if (title && title !== titleOf(props.session)) void updateThread(props.session.id, { title })
   }
-  linger(id, { label: "Delete forever?", confirm: { yes, no: cancel } }, behavior.linger.delete, undefined)
+  return (
+    <Input
+      bare
+      data-rename=""
+      class={props.class}
+      ref={(el: HTMLInputElement) => queueMicrotask(() => (el.focus(), el.select()))}
+      defaultValue={titleOf(props.session)}
+      aria-label={props.label}
+      onClick={(e: MouseEvent) => props.contained && e.stopPropagation()}
+      onKeyDown={(e: KeyboardEvent) => {
+        if (props.contained) e.stopPropagation()
+        if (e.key === "Enter") commit((e.currentTarget as HTMLInputElement).value)
+        if (e.key === "Escape") commit(undefined)
+      }}
+      onBlur={(e: FocusEvent) => commit((e.currentTarget as HTMLInputElement).value)}
+    />
+  )
 }
 
 export const markRead = (sessions: readonly Session[]) => sessions.forEach((session) => void updateThread(session.id, { unread: false }))
@@ -287,7 +256,7 @@ export function ThreadMenu() {
     if (action === "bulk:archive") return archive(chosen(), params.id, navigate), setSelected([])
     if (action === "bulk:read") return markRead(chosen()), setSelected([])
     if (action === "bulk:delete") return remove(chosen(), params.id, navigate), setSelected([])
-    if (action === "forever") return askForever(session)
+    if (action === "forever") return void askForever(session, params.id, navigate)
     threadAction(action, session, params.id, navigate)
   }
 

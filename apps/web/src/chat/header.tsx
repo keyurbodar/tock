@@ -1,8 +1,8 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { behavior } from "~/lib/behavior"
+import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
-import { TockIcon } from "~/components/ui/tock-icon"
 import type { OrbStatus } from "~/components/ui/orb"
 import { MenuTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
@@ -24,17 +24,11 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const [finding, setFinding] = createSignal(false)
   // Share copies the link and says so on itself: the icon becomes a check and its name becomes "Link copied". A failure is
   // t3code's copyThreadReference toast.
-  const [shared, setShared] = createSignal<"yes">()
-  const share = async () => {
-    try {
-      await navigator.clipboard.writeText(location.href)
-    } catch (error) {
-      toast(stackedThreadToast({ type: "error", title: "Failed to copy thread", description: error instanceof Error ? error.message : "An error occurred." }))
-      return
-    }
-    setShared("yes")
-    setTimeout(() => setShared(undefined), behavior.ackMs)
-  }
+  const shareCopy = createCopy({
+    timeout: behavior.ackMs,
+    target: { target: "the thread link", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Failed to copy thread" },
+    onError: (error) => toast(stackedThreadToast({ type: "error", title: "Failed to copy thread", description: error.message })),
+  })
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
       e.preventDefault()
@@ -52,7 +46,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const title = () => (
     <>
       <span class={`inline-flex size-3.5 shrink-0 items-center justify-center ${glyph()?.hue ?? ""}`} aria-hidden="true">
-        <Show when={glyph()}>{(g) => <TockIcon name={g().icon} color={g().tone} size={14} />}</Show>
+        <Show when={glyph()}>{(g) => <Icon name={g().icon} variant="duet" class="size-3.5" />}</Show>
       </span>
       <span data-slot="workspace-breadcrumb-text" class="block min-w-0 truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1.5" dir={dirOf(props.title)}>
         <Show when={props.loading !== true} fallback={<Skeleton shape="pill" class="inline-block h-3.5 w-36 align-middle" />}>
@@ -89,8 +83,8 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
           <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
             <Icon class="size-4" name="magnifying-glass" />
           </IconButton>
-          <IconButton label={shared() === "yes" ? "Link copied" : "Share"} side="bottom" onClick={() => void share()}>
-            <Icon class="size-4" name={shared() === "yes" ? "check" : "export"} />
+          <IconButton label={shareCopy.copied() ? "Link copied" : "Share"} side="bottom" onClick={() => shareCopy.copy(location.href)}>
+            <Icon class="size-4" name={shareCopy.copied() ? "check" : "export"} />
           </IconButton>
         </div>
       </header>
@@ -105,7 +99,9 @@ function Finder(props: { onClose: () => void }) {
   const [count, setCount] = createSignal(0)
   let ranges: Range[] = []
   let input: HTMLInputElement | undefined
+  /** Find walks the transcript's text, so the chat's rows stay mounted while it is open. */
   queueMicrotask(() => dispatchEvent(new Event("tock:transcript-all")))
+  onCleanup(() => dispatchEvent(new Event("tock:transcript-windowed")))
   const paint = (q: string, index: number) => {
     const root = document.querySelector("[data-timeline-viewport]:not([data-kept]) [data-timeline-column]")
     const all = new Highlight()

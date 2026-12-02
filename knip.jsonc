@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Exported types are part of the contracts even before they have consumers.
+  "rules": { "types": "off", "nsTypes": "off" },
+  "workspaces": {
+    "apps/server": {
+      // The Worker entry, and the miniflare suite (the Cloudflare vitest plugin hides tests from knip).
+      "entry": ["src/index.ts", "test/**/*.test.ts"]
+    },
+    "apps/web": {
+      // The page entry; the service worker the browser registers by URL; the vendored icon declarations; and the two
+      // generators run by hand (`bun scripts/icons.ts`, `bun scripts/tock-vendor.ts`).
+      "entry": ["src/main.tsx", "public/sw.js", "vendor/tock-icons/index.d.ts", "scripts/sync-t3-theme.ts", "scripts/tock-vendor.ts"],
+      "ignoreDependencies": [
+        // Vite loads ui-sdk's browser build by path for the visual frames (vite.config.ts createRequire).
+        "@ui-sdk/web",
+        // The transcript's virtualizer: declared for the transcript workstream (t3code's LegendList equivalent).
+        "virtua"
+      ]
+    },
+    "packages/*": { "includeEntryExports": true },
+    "packages/client": {
+      // The port tooling is run by sync.sh, never imported.
+      "entry": ["scripts/port/port.mjs", "scripts/port/gen-contracts.mjs"]
+    }
+  }
+}

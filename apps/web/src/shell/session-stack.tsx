@@ -1,9 +1,9 @@
 import { createMemo, Show } from "solid-js"
-import { useLocation, useNavigate } from "@solidjs/router"
+import { useNavigate } from "@solidjs/router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { Pressable } from "~/components/ui/button"
 import { statusOf, type ChatStatus } from "../lib/status"
-import { app } from "../state/app"
+import { app, selectedChat } from "../state/app"
 
 const IDLE = "here when you need me"
 
@@ -13,7 +13,6 @@ const IDLE = "here when you need me"
  */
 export function ToastRow(props: { show: boolean }) {
   const navigate = useNavigate()
-  const location = useLocation()
   const live = createMemo(() => app.sessions.filter((session) => !session.meta.archived && session.id !== MAIN_THREAD_ID))
   const line = createMemo(() => {
     const count = (status: ChatStatus) => live().filter((session) => statusOf(session) === status).length
@@ -25,7 +24,7 @@ export function ToastRow(props: { show: boolean }) {
       <Pressable
         class="mx-2.5 mt-2.5 flex h-11 flex-none touch-none items-center gap-4 rounded-xl px-2.5 text-left text-foreground text-sm transition-colors hover:bg-sidebar-row-hover data-selected:bg-sidebar-row-selected aria-expanded:bg-sidebar-row-selected"
         aria-label={"toast, " + line()}
-        data-selected={location.pathname === "/t/" + MAIN_THREAD_ID ? "" : undefined}
+        data-selected={selectedChat() === MAIN_THREAD_ID ? "" : undefined}
         onClick={() => navigate("/t/" + MAIN_THREAD_ID)}
       >
         <img src="/brand/toast-mascot-36.svg" alt="" class="size-7 flex-none rounded-lg" draggable={false} />

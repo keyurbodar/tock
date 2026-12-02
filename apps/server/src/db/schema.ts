@@ -253,6 +253,19 @@ const MIGRATIONS: readonly Migration[] = [
     )`);
     sql.exec(`CREATE INDEX IF NOT EXISTS idx_notes_at ON tock_notes(at DESC)`);
   },
+  // t3code's settle lifecycle (settledAt, unsettledAt) and the list summary kept at write time, so session.list never
+  // reads a transcript. summary_at stays null on older chats until the list fills their summary once.
+  (sql) => {
+    addColumnIfMissing(sql, "tock_threads", "settled_at", "INTEGER");
+    addColumnIfMissing(sql, "tock_threads", "unsettled_at", "INTEGER");
+    addColumnIfMissing(sql, "tock_threads", "summary_title", "TEXT NOT NULL DEFAULT ''");
+    addColumnIfMissing(sql, "tock_threads", "preview", "TEXT NOT NULL DEFAULT ''");
+    addColumnIfMissing(sql, "tock_threads", "message_count", "INTEGER NOT NULL DEFAULT 0");
+    addColumnIfMissing(sql, "tock_threads", "updated_at", "INTEGER");
+    addColumnIfMissing(sql, "tock_threads", "mine", "INTEGER NOT NULL DEFAULT 0");
+    addColumnIfMissing(sql, "tock_threads", "summary_at", "INTEGER");
+    sql.exec("UPDATE tock_threads SET settled_at = MAX(reply_at, created_at) WHERE archived = 1 AND settled_at IS NULL");
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

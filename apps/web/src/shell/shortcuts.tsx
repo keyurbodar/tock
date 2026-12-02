@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, untrack } from "solid-js"
+import { createSignal, For, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Dialog, DialogContent, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog"
 import { Keys } from "~/components/ui/command"
@@ -6,11 +6,10 @@ import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
 import { abort, app, isWorking, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
 import { hidePeek, peeking } from "./peek"
-import { layerOpen } from "../lib/layers"
+import { layersOpen } from "../lib/layers"
+import { centreOpen } from "./centre"
 import { undoNewestRow } from "./thread-menu"
 import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
-
-const overlayOpen = () => layerOpen("[role=dialog], [role=menu], [role=listbox], [data-centre][data-open]")
 
 const [open, setOpen] = createSignal(false)
 export const setShortcutsOpen = setOpen
@@ -48,19 +47,20 @@ export function Shortcuts() {
     event.preventDefault()
     threadAction("rename", session, params.id, navigate)
   })
-  /** Esc stops a run only when nothing on screen took it: overlays close themselves on the same key, so look before they do. */
-  let overlayAtEscape = false
   /** A text field other than the composer (search, rename) owns its Esc: it clears or cancels, it never stops the run. */
   const ownField = (target: EventTarget | null) => target instanceof HTMLElement && typing(target) && !target.closest(".ProseMirror")
-  const onEscapeFirst = (event: KeyboardEvent) => void (event.key === "Escape" && (overlayAtEscape = overlayOpen() || ownField(event.target)))
-  addEventListener("keydown", onEscapeFirst, { capture: true })
-  onCleanup(() => removeEventListener("keydown", onEscapeFirst, { capture: true }))
-  createHotkey(appHotkeys["layer.escape"], (event) => {
-    if (event.isComposing || event.defaultPrevented) return
-    if (selected().length) return setSelected([])
-    if (peeking()) return hidePeek()
-    if (params.id && !overlayAtEscape && isWorking(app.threads[params.id])) return event.preventDefault(), void abort(params.id)
-  })
+  // t3code's when-clause: Esc reaches the app only while no menu, dialog, popover or the notification centre is open;
+  // those close themselves on the same key (and mark it handled), so it never also stops a run.
+  createHotkey(
+    appHotkeys["layer.escape"],
+    (event) => {
+      if (event.isComposing || event.defaultPrevented) return
+      if (selected().length) return setSelected([])
+      if (peeking()) return hidePeek()
+      if (params.id && !ownField(event.target) && isWorking(app.threads[params.id])) return event.preventDefault(), void abort(params.id)
+    },
+    () => ({ enabled: !layersOpen() && !centreOpen() }),
+  )
   createHotkey(appHotkeys["toast.undo"], (event) => {
     if (typing(event.target) || event.shiftKey) return
     if (undoNewestRow()) event.preventDefault()

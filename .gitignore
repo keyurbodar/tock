@@ -7,3 +7,5 @@ coverage/
 __pycache__/
 apps/web/dist/
 packages/tokens/dist/
+# generated from icons/tock.json by scripts/sprite.ts (bun run --cwd apps/web icons)
+apps/web/src/components/ui/icons.gen.ts

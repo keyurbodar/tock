@@ -42,10 +42,6 @@ export const settingsPatchSchema = obj({
   morningBriefTime: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
 });
 
-export const httpModelsRefreshSchema = obj({
-  providers: opt(arr(str({ minLength: 1 }))),
-});
-
 export const httpProviderCredentialSchema = obj({
   apiKey: str({ minLength: 1 }),
 });
@@ -63,10 +59,6 @@ export const httpSkillUpsertSchema = obj({
   description: opt(str()),
   bodyMd: str({ minLength: 1 }),
   files: opt(map(str())),
-});
-
-export const httpSkillImportSchema = obj({
-  source: str({ minLength: 1 }),
 });
 
 export const httpMcpOAuthSchema = obj({
@@ -136,6 +128,8 @@ const clientFrameSchema = union([
     type: lit("chat.subscribe"),
     sessionId: opt(str({ minLength: 1 })),
     cursor: opt(int({ minimum: 0 })),
+    streamId: opt(str({ minLength: 1 })),
+    seq: opt(int({ minimum: 0 })),
   }),
   obj({
     id: str({ minLength: 1 }),
@@ -150,6 +144,13 @@ const clientFrameSchema = union([
     answer: str({ minLength: 1, maxLength: 500 }),
   }),
   obj({ id: str({ minLength: 1 }), type: lit("session.list") }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("session.settled"),
+    before: obj({ settledAt: int({ minimum: 0 }), threadId: opt(str({ minLength: 1 })) }),
+    limit: int({ minimum: 0, maximum: 100 }),
+  }),
+  obj({ id: str({ minLength: 1 }), type: lit("session.search"), query: str({ minLength: 1, maxLength: 200 }), limit: opt(int({ minimum: 1, maximum: 50 })) }),
   obj({ id: str({ minLength: 1 }), type: lit("owner.get") }),
   obj({ id: str({ minLength: 1 }), type: lit("session.create"), title: opt(str()) }),
   obj({
@@ -292,11 +293,9 @@ const clientFrameSchema = union([
 
 export const validators = {
   settingsPatch: compile(settingsPatchSchema),
-  httpModelsRefresh: compile(httpModelsRefreshSchema),
   httpProviderCredential: compile(httpProviderCredentialSchema),
   httpSecretSet: compile(httpSecretSetSchema),
   httpSkillUpsert: compile(httpSkillUpsertSchema),
-  httpSkillImport: compile(httpSkillImportSchema),
   httpMcpOAuth: compile(httpMcpOAuthSchema),
   httpCodemode: compile(httpCodemodeSchema),
   httpSessionConfigure: compile(httpSessionConfigureSchema),

@@ -2,7 +2,6 @@ import { initPush } from "./lib/push"
 import { createEffect, createSignal, Show, untrack } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { opening } from "./chat/lightbox-state"
-import { injectIconSprite } from "~/components/ui/icon"
 import { app, boot } from "./state/app"
 import { Centre } from "./shell/centre"
 import { loadNotes } from "./state/notes"
@@ -16,7 +15,6 @@ import { useLocation } from "@solidjs/router"
 import { Palette } from "./shell/palette"
 import { Router } from "./router"
 import { Boundary } from "./shell/boundary"
-import { whenIdle } from "./lib/idle"
 import { HotkeysProvider } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "./shell/hotkeys"
 
@@ -25,7 +23,6 @@ const [Viewer, setViewer] = createSignal<() => JSX.Element>()
 const loadViewer = () => void import("./chat/lightbox").then((module) => setViewer(() => module.Lightbox))
 
 function Shell(props: { children?: JSX.Element }) {
-  whenIdle(loadViewer)
   createEffect(opening, (open) => {
     if (open && !untrack(Viewer)) loadViewer()
   })
@@ -53,7 +50,6 @@ function Shell(props: { children?: JSX.Element }) {
 }
 
 export function App() {
-  injectIconSprite()
   void boot()
   void loadNotes()
   void initPush()

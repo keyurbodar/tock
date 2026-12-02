@@ -4,9 +4,9 @@ import { Pressable } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
 import { createStore } from "solid-js"
 import { Icon } from "~/components/ui/icon"
-import { extension, fileUrl, formatSize, isImage, lineCount } from "./attachments"
+import { extension, fileUrl, formatSize, lineCount } from "./attachments"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
-import { previewKind } from "./preview-kind"
+import { previewKind, readsText } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
 import { pdfThumb } from "../lib/pdf"
 
@@ -17,12 +17,16 @@ export interface SentFile {
 
 export type FileKind = "image" | "video" | "text" | "doc"
 
-const TEXTUAL = /\.(md|markdown|mdx|txt|csv|log|m?[jt]sx?|json|css|html?|py|rs|go|rb|swift|sh|ya?ml|toml|sql|xml|svg)$/i
-export const isPdf = (name: string) => /\.pdf$/i.test(name)
-/** Text and PDFs open in the lightbox; anything else opens in a new tab. */
+export const isPdf = (name: string) => previewKind(name) === "pdf"
 /** Every file t3code has a preview kind for opens in the lightbox; the rest stay plain links. */
-const opensInViewer = (name: string) => kindOf(name) === "text" || isPdf(name) || previewKind(name) !== "unsupported"
-export const kindOf = (name: string): FileKind => (isImage(name) ? "image" : /\.(mp4|mov|webm|m4v)$/i.test(name) ? "video" : TEXTUAL.test(name) ? "text" : "doc")
+const opensInViewer = (name: string) => previewKind(name) !== "unsupported"
+/** The tile's shape, from preview-kind: a picture, a clip, or a document read as text (code, markdown, tables) or shown as a card. */
+export const kindOf = (name: string): FileKind => {
+  const kind = previewKind(name)
+  if (kind === "image") return "image"
+  if (kind === "video") return "video"
+  return readsText(kind) ? "text" : "doc"
+}
 
 interface Meta {
   readonly state: "loading" | "ready" | "missing"

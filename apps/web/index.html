@@ -4,12 +4,97 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0E0E0E" />
+    <meta name="theme-color" content="#000" />
     <title>Tock</title>
     <link rel="icon" href="/brand/toast-mascot-36.svg" type="image/svg+xml" />
+    <!-- The splash mark is the mascot; it starts first so the tile is complete long before the app chunk lands. -->
+    <link rel="preload" as="image" href="/brand/toast-mascot-36.svg" fetchpriority="high" />
+    <!-- The boot shell paints from this document alone (t3code:apps/web/index.html #boot-shell): css, markup and script are
+         all inline, so first content is the HTML arriving instead of the whole app graph executing. main.tsx removes it on
+         the first committed frame. -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        color: #e4e4e7;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #boot-shell {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #000;
+      }
+      #boot-shell .boot-mark {
+        position: relative;
+        width: 56px;
+        height: 56px;
+        overflow: hidden;
+        border-radius: 16px;
+        background: linear-gradient(90deg, #e87bae, #f097c3 50%, #d9578f);
+        box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+      }
+      #boot-shell .boot-mark img {
+        position: relative;
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #boot-shell .boot-name {
+        font-size: 15px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        line-height: 1;
+      }
+      #boot-shell .boot-line {
+        width: 64px;
+        height: 2px;
+        overflow: hidden;
+        border-radius: 1px;
+        background: #27272a;
+      }
+      #boot-shell .boot-line i {
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: 1px;
+        background: #a1a1aa;
+        animation: boot-sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      @keyframes boot-sweep {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(250%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-shell .boot-line i {
+          width: 100%;
+          opacity: 0.5;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-shell" role="status" aria-label="Tock is starting">
+      <span class="boot-mark"><img src="/brand/toast-mascot-36.svg" alt="" width="56" height="56" /></span>
+      <span class="boot-name">toast</span>
+      <span class="boot-line"><i></i></span>
+    </div>
     <div id="app"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>
