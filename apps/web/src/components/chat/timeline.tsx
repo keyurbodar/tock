@@ -245,7 +245,6 @@ function ExpandedWorkGroupEntries(props: { entries: WorkLogEntry[] }) {
     <WorkLogList>
       <ScrollArea
         scrollFade
-        hideScrollbars
         viewportRef={(el) => (viewport = el)}
         style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
         viewportClass="scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
