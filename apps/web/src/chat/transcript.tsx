@@ -827,6 +827,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     {/* t3code's timeline scrolls in its ScrollArea. The scroller keeps its place when content above it changes (overflow-anchor), and a kept chat stays laid out but unpainted. */}
     <div class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible" data-kept={props.kept ? "" : undefined}>
     <ScrollArea
+      verticalScrollbarClass="mt-13"
       viewportRef={(el) => (scroller = el)}
       viewportClass="[overflow-anchor:none] data-kept:invisible data-kept:pointer-events-none data-kept:[content-visibility:hidden]"
       viewportProps={{

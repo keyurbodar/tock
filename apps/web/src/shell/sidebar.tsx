@@ -235,7 +235,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         ref={row}
         href={`/t/${props.session.id}`}
         data-row=""
-        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-muted-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-selected:bg-sidebar-row-active data-selected:text-sidebar-foreground light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-sidebar-border/70 data-multi:bg-sidebar-row-selected data-multi:text-sidebar-foreground light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-sidebar-border/70 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground transition-opacity"
+        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-muted-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground group-hover/row:pe-24 group-data-archived/row:group-hover/row:pe-9 group-has-[[data-row-more][aria-expanded=true]]/row:pe-24 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-selected:bg-sidebar-row-active data-selected:text-sidebar-foreground light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-sidebar-border/70 data-multi:bg-sidebar-row-selected data-multi:text-sidebar-foreground light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-sidebar-border/70 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground transition-opacity"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
@@ -321,14 +321,14 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         <Pressable
           data-row-settle=""
           aria-label={"Settle " + titleOf(props.session)}
-          class="absolute top-1/2 right-8 inline-flex h-6 -translate-y-1/2 items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100"
+          class="absolute top-1/2 right-8 inline-flex h-6 -translate-y-1/2 items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-accent/80 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100"
           onClick={() => archive([untrack(() => props.session)], props.current, props.navigate)}
         >
           <Icon class="size-3" name="check" />
           Settle
         </Pressable>
       </Show>
-      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100" aria-label={`Actions for ${titleOf(props.session)}`}>
+      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-accent/80 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100" aria-label={`Actions for ${titleOf(props.session)}`}>
         <Icon class="size-4" name="dots-three" />
       </MenuTrigger>
     </div>
@@ -468,7 +468,7 @@ export function Sidebar() {
                   </div>
                 }
               >
-                <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col gap-px p-(--sidebar-content-inset) *:flex-none" viewportProps={{ "data-roster": "" }}>
+                <ScrollArea scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col gap-px p-(--sidebar-content-inset) *:flex-none" viewportProps={{ "data-roster": "" }}>
                   <For each={entries()}>
                     {(entry) => {
                       if (entry.kind === "group")

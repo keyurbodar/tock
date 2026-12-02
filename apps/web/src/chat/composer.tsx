@@ -716,7 +716,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   const longPaste = (value: string) => {
     const lines = value.split("\n").length
-    if (lines <= limits["paste-lines"]) return false
+    if (lines <= limits["paste-lines"] && value.length <= limits["paste-chars"]) return false
     add([new File([value], "Pasted text.txt", { type: "text/plain" })])
     noteComposer(`${lines} pasted lines became a file, so your message stays readable`, "mono")
     return true
@@ -1026,16 +1026,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           onClose={() => setStashOpen(false)}
         />
       </Show>
-      <Show when={stashed().length > 0}>
-        <div class="mb-1 flex justify-end">
-          <ComposerStashBadge
-            count={stashed().length}
-            menuOpen={stashOpen()}
-            pulseKey={stashPulse()}
-            onToggleMenu={() => setStashOpen((open) => !open)}
-          />
-        </div>
-      </Show>
       <Show when={held() && pending().length > 0}>
         <ComposerBannerStack items={[heldComposerSendBannerItem({ count: pending().length, onCancel: () => setHeld(false) })]} />
       </Show>
@@ -1081,6 +1071,16 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Popover>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
+      <Show when={stashed().length > 0}>
+        <div class="relative z-1 -mb-px flex justify-end pe-3">
+          <ComposerStashBadge
+            count={stashed().length}
+            menuOpen={stashOpen()}
+            pulseKey={stashPulse()}
+            onToggleMenu={() => setStashOpen((open) => !open)}
+          />
+        </div>
+      </Show>
       <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
         <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
         <span class="mt-2 ml-1 [grid-area:attach]">

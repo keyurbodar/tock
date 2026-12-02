@@ -3,7 +3,8 @@
 export const limits = {
   "visual-send": 2000,
   "file-mb": 30,
-  "paste-lines": 12,
+  "paste-lines": 200,
+  "paste-chars": 16000,
   "composer-lines": 7,
   "pins": 12,
   "skeleton-rows": 8,
