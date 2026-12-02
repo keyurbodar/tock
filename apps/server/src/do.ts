@@ -88,6 +88,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly threads: ThreadIds;
   private readonly modelsReadyNow = (): Promise<void> => (this.demoModels ??= installDemoModels(this.models, this.env));
   private readonly steps: StepLog;
+  private readonly warned = new Set<string>();
 
   readonly mcpManager = new MCPClientManager("tock", "0.1.0");
 
@@ -722,7 +723,14 @@ export class TockDO extends DurableObject<Env> {
 
   /** Sessions the harness reports busy; every session it knows is bound to a thread id on the way. */
   private async busySessions(): Promise<ReadonlySet<string>> {
-    const sessions = await this.harness.sessions.list();
+    // pi's own list is a speed-up for the busy flags, never the source of the rows: a pi that cannot answer leaves the
+    // sidebar readable from its summary rows instead of failing the whole request.
+    const sessions = await this.harness.sessions
+      .list()
+      .catch((cause) => {
+        this.warn("session.list", "pi sessions could not be listed", cause);
+        return [];
+      });
     for (const session of sessions) this.threads.thread(String(session.id));
     return new Set(sessions.filter((session) => session.busy).map((session) => String(session.id)));
   }
@@ -743,13 +751,32 @@ export class TockDO extends DurableObject<Env> {
    */
   private async listSessionSummaries() {
     const busy = await this.busySessions();
-    for (const { id, session } of this.threads.unsummarized()) this.threads.summarize(id, summarizeEntries(await this.harness.session(session).messages()));
+    for (const { id, session } of this.threads.unsummarized()) await this.backfillSummary(id, session);
     const held = (session: string) => busy.has(session) || this.pendingAsks.has(session) || this.queuedSessions.has(session);
     const settled = this.threads.autoSettle(Date.now(), held);
     if (settled.length) this.broadcast("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) }, false);
     const cut = this.threads.settledCut();
     const rows = this.threads.list().filter((row) => !cut || !row.meta.archived || (row.meta.settledAt ?? 0) >= cut.before);
     return { threads: this.listed(rows, busy), olderSettled: cut };
+  }
+
+  /**
+   * One row's summary, from its transcript. A row whose pi conversation is gone (pi restarted without it, or a leftover id)
+   * keeps the title and preview it stored and is read again on the next list, so one orphan never empties the sidebar.
+   */
+  private async backfillSummary(threadId: string, session: string): Promise<void> {
+    try {
+      this.threads.summarize(threadId, summarizeEntries(await this.harness.session(session).messages()));
+    } catch (cause) {
+      this.warn(`session.list:${threadId}`, `pi session ${session} could not be read for ${threadId}`, cause);
+    }
+  }
+
+  /** One line per key, so a row that fails on every list does not fill the log. */
+  private warn(key: string, message: string, cause: unknown): void {
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    console.warn(`${message}:`, cause instanceof Error ? cause.message : cause);
   }
 
   private async syncSessionModel(sessionId: string): Promise<void> {
