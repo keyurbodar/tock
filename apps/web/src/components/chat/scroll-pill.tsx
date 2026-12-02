@@ -9,7 +9,11 @@ import { Icon } from "~/components/ui/icon"
 export function ScrollPill(props: { shown: boolean; summary: string | null; onClick: () => void; ref?: (el: HTMLButtonElement) => void }) {
   return (
     <Show when={props.shown}>
-      <div class="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5 bottom-[calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+4px)]">
+      <div
+        data-motion=""
+        class="chat-scroll-to-bottom pointer-events-none absolute inset-x-0 z-30 flex justify-center py-1.5 transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
+        style={{ bottom: "calc(var(--composer-reserve, 112px) + var(--followup-reserve, 0px) + 8px)" }}
+      >
         <Button ref={props.ref} data-scroll-to-end="true" onPointerDown={(event: PointerEvent) => event.preventDefault()} onClick={() => props.onClick()} class="pointer-events-auto" size="xs" variant="glass">
           <Icon class="size-3.5" name="caret-down" />
           Scroll to end

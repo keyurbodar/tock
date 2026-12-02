@@ -158,16 +158,18 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       }
     },
     getScrollableNode: () => scroller,
-    scrollToOffset: ({ offset }) => {
-      scroller.scrollTo({ top: offset, behavior: "instant" })
+    scrollToOffset: ({ offset, animated }) => {
+      const smooth = animated === true && !matchMedia("(prefers-reduced-motion: reduce)").matches
+      scroller.scrollTo({ top: offset, behavior: smooth ? "smooth" : "instant" })
       return Promise.resolve()
     },
     scrollToIndex: ({ index, viewOffset }) => {
       list?.scrollToIndex(index, viewOffset === 0 ? { align: "start" } : { align: "start", offset: viewOffset })
       return Promise.resolve()
     },
-    scrollToEnd: () => {
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" })
+    scrollToEnd: (params) => {
+      const smooth = params?.animated === true && !matchMedia("(prefers-reduced-motion: reduce)").matches
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? "smooth" : "instant" })
       return Promise.resolve()
     },
     cancelScroll: () => maintainScrollAtEnd.cancel(),

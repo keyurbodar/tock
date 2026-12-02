@@ -51,11 +51,24 @@ export function MessageRail(props: { time?: string; datetime?: string; class?: s
 }
 
 /** Your message's bubble, t3code's UserTimelineRow bubble: at most 80% of the row, sized to its text, on the message ground. */
-export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
+export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string; steered?: boolean }) {
   return (
-    <div {...props} dir="auto" data-user-message-bubble="" data-motion="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none" + (props.class ? " " + props.class : "")}>
-      {props.children}
-    </div>
+    <>
+      <Show when={props.steered}>
+        <Tooltip closeOnPress={false}>
+          <TooltipTrigger
+            render={(trigger) => <div {...(trigger as object)} class="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground" data-user-message-intent="steer" />}
+          >
+            <Icon name="arrow-bend-up-left" class="size-3 -scale-x-100" />
+            Steer
+          </TooltipTrigger>
+          <TooltipPopup>Steered the active turn</TooltipPopup>
+        </Tooltip>
+      </Show>
+      <div {...props} dir="auto" data-user-message-bubble="" data-motion="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none" + (props.class ? " " + props.class : "")}>
+        {props.children}
+      </div>
+    </>
   )
 }
 

@@ -124,7 +124,7 @@ interface Commenting {
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-sm leading-relaxed text-foreground caret-primary whitespace-pre-wrap outline-none [&_p]:m-0 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-placeholder [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-[5px] [&_code]:bg-foreground/10 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-foreground/90 [&_blockquote]:shadow-[inset_2px_0_0_color-mix(in_srgb,var(--foreground)_16%,transparent)] [&_a]:text-foreground [&_a]:underline [&_a]:decoration-primary/75 [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-[0.9375rem] [&_:is(h1,h2,h3)]:leading-[calc(20/15)] [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-[-0.006em] [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-foreground/16 [&_hr.ProseMirror-selectednode]:bg-primary [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-primary [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-muted-foreground [&_li[data-checked=true]>div]:line-through"
+  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-sm leading-relaxed text-foreground caret-primary whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-placeholder [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-[5px] [&_code]:bg-foreground/10 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-foreground/90 [&_blockquote]:shadow-[inset_2px_0_0_color-mix(in_srgb,var(--foreground)_16%,transparent)] [&_a]:text-foreground [&_a]:underline [&_a]:decoration-primary/75 [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-[0.9375rem] [&_:is(h1,h2,h3)]:leading-[calc(20/15)] [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-[-0.006em] [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-foreground/16 [&_hr.ProseMirror-selectednode]:bg-primary [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-primary [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-muted-foreground [&_li[data-checked=true]>div]:line-through"
 
 /** The composer on screen: which chat it drafts for, whether its draft is empty, and how to put text in it. */
 let mounted: { key: () => string; isEmpty: () => boolean; fill: (text: string) => void } | undefined
@@ -689,6 +689,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     setStashed(res.entries)
   }
 
+  const onStashHotkey = (event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return
+    event.preventDefault()
+    stashDraft()
+  }
+  window.addEventListener("keydown", onStashHotkey)
+  onCleanup(() => window.removeEventListener("keydown", onStashHotkey))
+
   function runCommand(command: string) {
     clearTrigger()
     if (command === "new") navigate(`/t/${newThreadId()}`)
@@ -1148,7 +1156,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </div>
           </Show>
           <div class="flex min-w-0 flex-1 items-end ps-3.25 pe-13 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
-            <div ref={mount} class="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 flex-1 cursor-text overflow-y-auto max-h-35 group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
+            <div ref={mount} class="[scrollbar-width:thin] min-w-0 flex-1 cursor-text overflow-y-auto max-h-[min(14rem,40dvh)] group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
               <div
                 ref={(el) => (shell = el)}
                 class={"relative wrap-break-word whitespace-break-spaces [font-feature-settings:'liga'_0] [font-variant-ligatures:none] " + inputRich}

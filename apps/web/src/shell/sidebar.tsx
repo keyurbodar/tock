@@ -503,7 +503,11 @@ export function Sidebar() {
                             <span>{olderSettledPages().status === "pending" ? "Loading" : olderSettledPages().status === "failed" ? "Could not load older threads. Retry" : `Show ${Math.min(entry.count, SETTLED_TAIL_PAGE_COUNT)} more`}</span>
                           </Button>
                         )
-                      return <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
+                      return (
+                        <div class="[content-visibility:auto] [contain-intrinsic-size:auto_32px]">
+                          <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
+                        </div>
+                      )
                     }}
                   </For>
                 </ScrollArea>

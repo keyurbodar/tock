@@ -66,6 +66,7 @@ export interface TimelineRowContextValue {
   readonly workGroupViewState: WorkGroupViewState
   readonly onToggleWorkGroup: (groupId: string, rowId: string) => void
   readonly onToggleTurnFold: (runId: RunId) => void
+  readonly onToggleAttemptFold?: (attemptId: string) => void
   /** t3code's onToggleWorkEntry: an entry opening or closing keeps its row still. */
   readonly onToggleWorkEntry: (entryId: string, collapsed: boolean) => void
   /** t3code's ChatMarkdown; the app supplies the renderer. */
@@ -123,6 +124,7 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
       </Show>
       <Switch>
         <Match when={row().kind === "turn-fold" && (row() as Row<"turn-fold">)}>{(fold) => <TurnFoldTimelineRow row={fold()} />}</Match>
+        <Match when={row().kind === "attempt-fold" && (row() as Row<"attempt-fold">)}>{(fold) => <AttemptFoldTimelineRow row={fold()} />}</Match>
         <Match when={row().kind === "message" && (row() as Row<"message">)}>{(message) => useRowCtx().renderMessage(message)}</Match>
         <Match when={row().kind === "working" && (row() as Row<"working">)}>{(working) => <WorkingTimelineRow row={working()} />}</Match>
         <Match when={row().kind === "event" && (row() as Row<"event">)}>{(event) => <V2EventTimelineRow row={event()} />}</Match>
@@ -144,10 +146,29 @@ function TurnFoldTimelineRow(props: { row: Row<"turn-fold"> }) {
           class="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
           <span>{props.row.label}</span>
-          <ChevronRightIcon class={cn("size-3.5", props.row.expanded && "rotate-90")} />
+          <ChevronRightIcon class={cn("size-3.5 transition-transform duration-200", props.row.expanded && "rotate-90")} />
         </Pressable>
         <TimelineRowTimestamp createdAt={props.row.createdAt} class="ms-auto" />
       </div>
+    </div>
+  )
+}
+
+function AttemptFoldTimelineRow(props: { row: Row<"attempt-fold"> }) {
+  const ctx = useRowCtx()
+  return (
+    <div>
+      <Pressable
+        aria-expanded={ariaBool(props.row.expanded)}
+        data-scroll-anchor-ignore=""
+        data-superseded-attempt-id={props.row.attemptId}
+        onClick={() => ctx.onToggleAttemptFold?.(props.row.attemptId)}
+        class="flex w-full cursor-pointer select-none items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      >
+        <ChevronRightIcon class={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200", props.row.expanded && "rotate-90")} />
+        <span class="text-xs font-medium text-foreground/80">{props.row.label}</span>
+        <span class="text-2xs text-muted-foreground">Cut off by a steer</span>
+      </Pressable>
     </div>
   )
 }

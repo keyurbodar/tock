@@ -38,9 +38,9 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
   // top of the last paragraph for one frame and then push it up. t3code writes its composer inset in a layout effect.
   createRenderEffect(
     () => !!shown() || props.working,
-    (busy) => void document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", busy ? RESERVE : "0"),
+    (busy) => void document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", busy ? RESERVE : "0px"),
   )
-  onCleanup(() => document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", "0"))
+  onCleanup(() => document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", "0px"))
   return (
     <Show when={shown()} keyed>
       {(set) => (

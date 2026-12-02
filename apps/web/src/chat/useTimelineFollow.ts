@@ -312,7 +312,6 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   )
 
   const handleNavigation = (navigation: TimelineNavigation) => {
-    console.log("NAV", JSON.stringify(navigation), readFollow().mode)
     const awayFromEnd = () => resolveTimelineIsAtEnd(listState()) === false
     const releases = navigationReleasesFollow(navigation, {
       contentScrollsUp: timelineRealContentOverflowsViewport,
@@ -425,7 +424,6 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   }
 
   const onIsAtEndChange = (isAtEnd: boolean) => {
-    console.log("ENDCHANGE", isAtEnd, readFollow().mode)
     const scroll = visitScroll()
     if (!isAtEnd && readFollow().mode === "following") {
       scroll.showScrollDebouncer.cancel()
