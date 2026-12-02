@@ -233,7 +233,9 @@ describe("turnFoldReplies", () => {
     );
   });
 
-  it("folds a headed, code-blocked answer when a file write and a thin wrap-up follow it", () => {
+  it("keeps a headed, code-blocked answer when a file write saves it before the thin wrap-up", () => {
+    // t3code #47146 folds this; Tock treats the file write that holds the answer as housekeeping
+    // (owner decision, 2 Dec 2026).
     // The "Formatting test content" turn: four headed sections with code blocks and notes, then
     // the file the notes describe is written, then a thin closing line.
     const answer =
@@ -247,7 +249,15 @@ describe("turnFoldReplies", () => {
       { kind: "tool", toolName: "file_write" },
       { kind: "assistant", id: "wrap", text: "Four blocks, one theme: reach for the smallest thing that holds. Say the word and I'll add the ones you use most to the notes." },
     ];
-    expect([...selectRetainedTurnFoldAssistantIds(entries, "wrap")]).toEqual([]);
+    expect([...selectRetainedTurnFoldAssistantIds(entries, "wrap")]).toEqual(["answer"]);
+
+    const twoWrites: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "answer2", text: answer },
+      { kind: "tool", itemType: "file_change" },
+      { kind: "tool", itemType: "file_change" },
+      { kind: "assistant", id: "wrap2", text: "Saved both. Say the word for more." },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(twoWrites, "wrap2")]).toEqual([]);
   });
 
   it("keeps an overshadowed answer when only Tock's housekeeping tools ran in between", () => {

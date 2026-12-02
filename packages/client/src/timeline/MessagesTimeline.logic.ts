@@ -1124,14 +1124,18 @@ function timelineEntryToTurnFoldReplyEntry(entry: TimelineEntry): TurnFoldReplyE
       return { kind: "interactive-pause" };
     }
     if (item?.type === "dynamic_tool") {
-      return { kind: "tool", toolName: item.toolName ?? undefined };
+      return {
+        kind: "tool",
+        toolName: item.toolName ?? undefined,
+        itemType: entry.entry.itemType,
+      };
     }
     if (
       item?.type === "proposed_plan" ||
       item?.type === "todo_list" ||
       workLogEntryIsToolLike(entry.entry)
     ) {
-      return { kind: "tool" };
+      return { kind: "tool", itemType: entry.entry.itemType };
     }
     return { kind: "other" };
   }
