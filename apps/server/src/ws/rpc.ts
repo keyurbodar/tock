@@ -120,7 +120,16 @@ const guard = (ws: WebSocket): Socket.WebSocketLike => {
       return inner.readyState
     },
     send: (data) => {
-      if (inner.readyState === 1) inner.send(data)
+      if (inner.readyState !== 1) return
+      try {
+        inner.send(data)
+      } catch {
+        try {
+          inner.close(1011)
+        } catch {
+          // already closed
+        }
+      }
     },
     close: (code, reason) => inner.close(code, reason),
     removeEventListener: (type, listener) => {

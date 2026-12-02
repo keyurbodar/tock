@@ -128,6 +128,7 @@ export class TockDO extends DurableObject<Env> {
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
   private readonly activeWatches = new Map<string, ConversationWatch>();
+  private readonly watchStarting = new Map<string, Promise<void>>();
   /** Each chat's insert-only journal of changes, and the bus its subscribers read them from. */
   private readonly chatLog: ChatLog;
   private readonly bus = new TopicBus<ChatEvent>();
@@ -343,16 +344,27 @@ export class TockDO extends DurableObject<Env> {
 
   private async ensureSessionWatch(sessionId: string): Promise<void> {
     if (this.activeWatches.has(sessionId)) return;
-    const watch = await this.harness.session(sessionId).watch();
-    this.activeWatches.set(sessionId, watch);
-    watch.start(async (call) => {
-      if (call.kind === "value") {
-        await this.onView(sessionId, call.value);
-        this.announceRun(sessionId, call.value);
-      } else {
-        this.change(sessionId, { error: String(call.error) });
-      }
-    });
+    const inflight = this.watchStarting.get(sessionId);
+    if (inflight) return inflight;
+    const task = (async () => {
+      const watch = await this.harness.session(sessionId).watch();
+      this.activeWatches.set(sessionId, watch);
+      watch.start(async (call) => {
+        if (call.kind === "value") {
+          await this.onView(sessionId, call.value);
+          this.announceRun(sessionId, call.value);
+        } else {
+          this.activeWatches.delete(sessionId);
+          this.change(this.threads.thread(sessionId), { error: String(call.error) });
+        }
+      });
+    })();
+    this.watchStarting.set(sessionId, task);
+    try {
+      await task;
+    } finally {
+      this.watchStarting.delete(sessionId);
+    }
   }
 
   /**
@@ -656,6 +668,7 @@ export class TockDO extends DurableObject<Env> {
         }
         if (frame.operationId === undefined && !aborted) {
           this.runningSessions.delete(sessionId);
+          this.liveSent.delete(this.threads.thread(sessionId));
           this.announce("session.status", { sessionId, busy: false });
         }
         return { aborted, queued: await this.announceQueue(sessionId) };
@@ -2006,7 +2019,12 @@ export class TockDO extends DurableObject<Env> {
             const session = self.threads.session(threadId);
             if (session !== undefined) await self.ensureSessionWatch(session);
           }),
-          () => Effect.sync(() => self.watching.set(threadId, Math.max(0, (self.watching.get(threadId) ?? 1) - 1))),
+          () =>
+            Effect.sync(() => {
+              const next = Math.max(0, (self.watching.get(threadId) ?? 1) - 1);
+              if (next === 0) self.watching.delete(threadId);
+              else self.watching.set(threadId, next);
+            }),
         );
         const resumed = payload.streamId !== undefined && payload.seq !== undefined && self.chatLog.replayable(threadId, payload.streamId, payload.seq);
         const snapshot = resumed ? undefined : yield* Effect.promise(() => self.snapshotFor(threadId));
