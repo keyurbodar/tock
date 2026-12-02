@@ -379,22 +379,31 @@ socket.onEvent(({ event, payload }) => {
     return scheduleFlush()
   }
   if (event === "session.status" && typeof payload.busy === "boolean") {
-    // The run's flag rides the chat's own write: the frame after this event carries the new pi.live and one write
-    // settles busy, status and the transcript together.
     scheduleFlush()
     const busy = payload.busy
-    // The run's end is the event that answers the row, so the row is written here: a chat that is not open has no frame
-    // coming, and a failing session.list used to leave its "Working" flag up until the next successful refresh.
+    let needsResync = false
     setApp((s) => {
+      const state = s.threads[sessionId]
+      if (!busy && state?.live?.run !== undefined) {
+        const leaving = state.live.generation?.message
+        if (leaving && !saved(state.entries, leaving)) {
+          state.parting = leaving
+          needsResync = true
+        }
+        state.live = null
+        state.pending = dropPlaced(state.pending)
+      }
       const known = s.sessions.find((session) => session.id === sessionId)
       if (!known) return
       if (known.busy !== busy) known.busy = busy
-      const status = statusNow(known, s.threads[sessionId])
+      const status = statusNow(known, state)
       if (known.status !== status) known.status = status
     })
     if (busy) observeThread(sessionId)
-    if (!payload.busy) {
+    if (!busy) {
       const failure = isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined
+      if (needsResync) void subscribe(sessionId, { force: true })
+      else cacheThread(sessionId)
       markRead(sessionId)
       void refreshSessions().then(() => noteFinished(sessionId, failure))
     }

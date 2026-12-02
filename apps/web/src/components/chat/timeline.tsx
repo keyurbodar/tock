@@ -279,7 +279,7 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
   return (
     <div class="border-b border-border/60 pb-2 pt-1">
       <div class="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-        <span class="relative shrink-0 overflow-hidden whitespace-nowrap">
+        <span class="live-tool-shine relative shrink-0 overflow-hidden whitespace-nowrap">
           <Show when={props.row.createdAt} fallback={m(msg("Working..."))}>
             {(createdAt) => (
               <>
@@ -662,6 +662,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
       visibility={workEntry().projectedItem?.visibility}
       onClick={canExpandProjectedItem() ? props.toggle : undefined}
       toggle={rowToggleProps()}
+      wrapLabel={props.expanded}
       icon={
         <span class={iconWrapperClass()} role={showFailedIndicator() ? "img" : undefined} aria-label={showFailedIndicator() ? m(msg("Tool call failed")) : undefined}>
           <ToolActivityIconView icon={entryToolIcon()} fallbackName={entryIconName()} class="block size-4 shrink-0 stroke-2" muted />
@@ -670,7 +671,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
       label={
         <div class="min-w-0 flex-1 overflow-hidden">
           <p class="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
-            <span class={cn("min-w-0 flex-1", "truncate", headingClass())}>
+            <span class={cn("min-w-0 flex-1", props.expanded ? "whitespace-pre-wrap break-words" : "truncate", headingClass())}>
               <Show when={isReasoning() && !props.expanded} fallback={previewText()}>
                 <ctx.Markdown
                   inline

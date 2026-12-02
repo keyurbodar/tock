@@ -20,13 +20,13 @@ export function MessageRow(props: { side: "me" | "agent"; rail?: JSX.Element; ch
         <Show
           when={props.side === "agent"}
           fallback={
-            <div data-motion="" class="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
+            <div data-motion="" class="mt-0.5 flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
               {props.rail}
             </div>
           }
         >
           <div class="px-1">
-            <div data-motion="" class="mt-0.5 flex items-center gap-2 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100">
+            <div data-motion="" class="mt-1.5 flex items-center gap-2 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100">
               {props.rail}
             </div>
           </div>
@@ -39,10 +39,10 @@ export function MessageRow(props: { side: "me" | "agent"; rail?: JSX.Element; ch
 /** The rail itself, t3code's AssistantMessageMeta: the actions, then the time, as one keyboard toolbar. */
 export function MessageRail(props: { time?: string; datetime?: string; children: JSX.Element }) {
   return (
-    <Toolbar aria-label="Message actions" class="flex items-center gap-2 text-xs tabular-nums">
+    <Toolbar aria-label="Message actions" class="flex items-center gap-1 text-xs tabular-nums">
       {props.children}
       <Show when={props.time}>
-        <time class="text-muted-foreground text-xs tabular-nums" datetime={props.datetime}>
+        <time class="ms-1 text-muted-foreground text-xs tabular-nums" datetime={props.datetime}>
           {props.time}
         </time>
       </Show>

@@ -167,8 +167,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     follow = FOLLOWING
     showPill(false)
     const height = scroller.scrollHeight
-    const top = smooth ? scroller.scrollTop : Math.max(0, height - scroller.clientHeight)
-    scroller.scrollTo({ top: height, behavior: "instant" })
+    const useSmooth = smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches
+    const top = useSmooth ? scroller.scrollTop : Math.max(0, height - scroller.clientHeight)
+    scroller.scrollTo({ top: height, behavior: useSmooth ? "smooth" : "instant" })
     baseline = { top, height }
   }
   /** t3code's onIsAtEndChange: while following, leaving the end is the follow catching up; once released, the end band re-arms. */
@@ -289,7 +290,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (gap > FOLLOW_SNAP_PX) return toEnd()
     ours = scroller.scrollTop + Math.max(1, Math.round(gap * FOLLOW_SHARE))
     scroller.scrollTop = ours
-    baseline = { top: ours, height: baseline.height }
+    baseline = { top: ours, height: scroller.scrollHeight }
     glide = requestAnimationFrame(step)
   }
   const followEnd = () => {
@@ -876,7 +877,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. The tail above the composer shows only while there is more chat below. */}
     <div class={"pointer-events-none absolute inset-0 [contain:strict]" + (props.kept ? " hidden" : "")} aria-hidden="true">
       <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--background)_52px,transparent)]" />
-      <div class="absolute inset-x-0 bottom-0 h-[calc(var(--composer-reserve,48px)+1px)] bg-background" />
+      <div class="absolute inset-x-0 bottom-0 h-[var(--composer-reserve,48px)] bg-background" />
       <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--background),transparent)] transition-opacity duration-200 ease-out " + (away() ? "opacity-100" : "opacity-0")} />
     </div>
     <Show when={!props.kept && positioned() && markdownModule()}>

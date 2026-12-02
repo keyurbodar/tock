@@ -219,10 +219,7 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
       </Match>
     </Switch>
   )
-  // As t3code: a chat chip opens its thread hover card (ThreadContextChip's ThreadChipHoverCard on the glass tooltip); a
-  // chip in other chrome (work log rows, card={false}) names what it can't fit in the shared text tooltip; no other
-  // chip has a hover card.
-  const tip = () => (props.card === false ? (props.title ?? tipOf(props.view)) : undefined)
+  const tip = () => props.title ?? tipOf(props.view)
   return (
     <Switch fallback={chip()}>
       <Match when={props.card !== false && props.view.kind === "channel" && !props.view.gone}>
@@ -267,9 +264,11 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
     : lead.type === "thumb" ? ["img", { class: chipLead.slot + " " + chipLead.thumb, src: lead.src, alt: "", draggable: "false" }]
     : lead.type === "slash" ? ["span", { class: chipLead.slot + " " + chipLead.slash, "aria-hidden": "true" }, "/"]
     : lead.type === "favicon" ? ["span", { class: chipLead.slot + " " + chipLead.favicon, "aria-hidden": "true" }, [svg, { "data-fav-glyph": "" }, ["use", { href: "#i-globe" }]], ["img", { src: iconUrl(lead.host), alt: "", draggable: "false", decoding: "async" }]]
+    : lead.type === "pierre" ? ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, {}, ["use", { href: "#i-file" }]]]
     : lead.type === "icon" || lead.type === "mark" ? ["span", { class: chipLead.slot, "data-lead": lead.type, "aria-hidden": "true" }, [svg, {}, ["use", { href: `#i-${lead.icon}` }]]]
     : null
-  const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(view.gone ? { "data-gone": "" } : {}) }
+  const tip = tipOf(view)
+  const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(tip ? { title: tip } : {}), ...(view.gone ? { "data-gone": "" } : {}) }
   return ["span", attrs, ...(slot ? [slot] : []), ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label]]
 }
 
