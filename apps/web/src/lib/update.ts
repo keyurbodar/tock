@@ -32,12 +32,22 @@ export function reloadWhenIdle() {
   attempt()
 }
 
+/**
+ * This page is running a build whose files are gone (a deploy replaced them). The reload has to land on the new build,
+ * so the cached shell that names the old chunks goes first: the worker answers the next navigation from the network
+ * instead, which is the only way to stop a reload from returning to the same missing chunk.
+ */
+async function reloadIntoNewBuild() {
+  if (typeof caches !== "undefined") await Promise.all(["tock-shell-v1", "tock-assets-v1"].map((name) => caches.delete(name).catch(() => false)))
+  reloadWhenIdle()
+}
+
 /** Register the app-shell worker, look for a new build whenever the tab comes back, and reload into it when idle. */
 export function installServiceWorker() {
   if (!("serviceWorker" in navigator)) return
   const hadController = Boolean(navigator.serviceWorker.controller)
   navigator.serviceWorker.addEventListener("controllerchange", () => hadController && reloadWhenIdle())
-  addEventListener("vite:preloadError", (event) => (event.preventDefault(), reloadWhenIdle()))
+  addEventListener("vite:preloadError", (event) => (event.preventDefault(), void reloadIntoNewBuild()))
   // The app is bootstrap.ts's dynamic import, so this can run after `load` has already fired; a listener registered then
   // never runs, and the shell would never install from the second visit on.
   const register = () => {
