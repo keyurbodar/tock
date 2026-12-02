@@ -1,6 +1,6 @@
 import { Sandbox } from "@earendil-works/djs";
 import djsWasm from "@earendil-works/djs/wasm/djs.wasm";
-import type { DevPluginRecord, NotificationUrgency, NotifyResult } from "../types.js";
+import type { NotificationUrgency, NotifyResult } from "../types.js";
 import type { Vault } from "../core/vault.js";
 import type { UnifiedMemory } from "../core/memory.js";
 import type { ExecutionGuards } from "../core/guards.js";
@@ -48,101 +48,17 @@ const DEFAULT_MEMORY_LIMIT = 32 << 20;
 const DEFAULT_MAX_FUEL = 2_000_000;
 
 export class DjsRuntime {
-  private readonly sql: SqlStorage;
   private readonly bridge: DjsHostBridge;
 
-  constructor(sql: SqlStorage, bridge: DjsHostBridge) {
-    this.sql = sql;
+  constructor(_sql: SqlStorage, bridge: DjsHostBridge) {
     this.bridge = bridge;
   }
 
-  listPlugins(): DevPluginRecord[] {
-    const rows = this.sql
-      .exec(
-        `SELECT id, name, kind, description, schema_json, ts_source, enabled, updated_at
-         FROM tock_dev_plugins ORDER BY name ASC`,
-      )
-      .toArray();
-    return rows.map((r) => ({
-      id: String(r.id),
-      name: String(r.name),
-      kind: r.kind === "webhook_filter" ? "webhook_filter" : "tool",
-      description: String(r.description ?? ""),
-      schemaJson: String(r.schema_json ?? "{}"),
-      tsSource: String(r.ts_source),
-      enabled: Number(r.enabled) === 1,
-      updatedAt: Number(r.updated_at),
-    }));
-  }
-
-  getPlugin(idOrName: string): DevPluginRecord | undefined {
-    const rows = this.sql
-      .exec(
-        `SELECT id, name, kind, description, schema_json, ts_source, enabled, updated_at
-         FROM tock_dev_plugins WHERE id = ? OR name = ?`,
-        idOrName,
-        idOrName,
-      )
-      .toArray();
-    const r = rows[0];
-    if (!r) return undefined;
-    return {
-      id: String(r.id),
-      name: String(r.name),
-      kind: r.kind === "webhook_filter" ? "webhook_filter" : "tool",
-      description: String(r.description ?? ""),
-      schemaJson: String(r.schema_json ?? "{}"),
-      tsSource: String(r.ts_source),
-      enabled: Number(r.enabled) === 1,
-      updatedAt: Number(r.updated_at),
-    };
-  }
-
-  upsertPlugin(
-    input: Omit<DevPluginRecord, "id" | "updatedAt"> & { id?: string },
-  ): DevPluginRecord {
-    const id = input.id || crypto.randomUUID();
-    const now = Date.now();
-    this.sql.exec(
-      `INSERT INTO tock_dev_plugins (id, name, kind, description, schema_json, ts_source, enabled, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(name) DO UPDATE SET
-         kind = excluded.kind,
-         description = excluded.description,
-         schema_json = excluded.schema_json,
-         ts_source = excluded.ts_source,
-         enabled = excluded.enabled,
-         updated_at = excluded.updated_at`,
-      id,
-      input.name,
-      input.kind,
-      input.description,
-      input.schemaJson,
-      input.tsSource,
-      input.enabled ? 1 : 0,
-      now,
-    );
-    return { ...input, id, updatedAt: now };
-  }
-
-  deletePlugin(id: string): boolean {
-    const exists = this.sql
-      .exec(`SELECT id FROM tock_dev_plugins WHERE id = ? OR name = ?`, id, id)
-      .toArray().length;
-    if (exists === 0) return false;
-    this.sql.exec(`DELETE FROM tock_dev_plugins WHERE id = ? OR name = ?`, id, id);
-    return true;
-  }
-
   async runWebhookFilter(
-    pluginIdOrName: string,
+    scriptNameOrPath: string,
     payload: unknown,
   ): Promise<{ pass: boolean; summary?: string }> {
-    const plugin = this.getPlugin(pluginIdOrName);
-    const tsSource =
-      plugin && plugin.enabled && plugin.kind === "webhook_filter"
-        ? plugin.tsSource
-        : this.bridge.workspace?.readScript(pluginIdOrName);
+    const tsSource = this.bridge.workspace?.readScript(scriptNameOrPath);
     if (!tsSource) {
       return { pass: true };
     }

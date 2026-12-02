@@ -6,6 +6,7 @@ export interface OwnerSettings {
   readonly backgroundModel: string | null
   readonly fallbackModel: string | null
   readonly timezone: string
+  readonly memoryPaused?: boolean
   readonly updatedAt: number
 }
 

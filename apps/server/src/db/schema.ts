@@ -379,6 +379,58 @@ const MIGRATIONS: readonly Migration[] = [
     )`);
     sql.exec(`CREATE INDEX IF NOT EXISTS idx_email_threads_received ON tock_email_threads(received_at DESC)`);
   },
+  (sql) => {
+    addColumnIfMissing(sql, "tock_settings", "memory_paused", "INTEGER NOT NULL DEFAULT 0");
+    addColumnIfMissing(sql, "tock_memory_items", "topic", "TEXT NOT NULL DEFAULT 'other'");
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_memory_items_topic ON tock_memory_items(topic, superseded_by)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_tasks (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'proposed',
+      channel_id TEXT,
+      source TEXT NOT NULL DEFAULT 'agent',
+      summary TEXT NOT NULL DEFAULT '',
+      due_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      completed_at INTEGER
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_status ON tock_tasks(status, updated_at DESC)`);
+    sql.exec(
+      `INSERT OR IGNORE INTO tock_tasks (id, title, description, status, channel_id, source, summary, due_at, created_at, updated_at, completed_at)
+       SELECT id, title, context, CASE WHEN status = 'resolved' THEN 'completed' ELSE 'to_do' END, channel_id, 'migration', '', due_at, updated_at, updated_at, CASE WHEN status = 'resolved' THEN updated_at ELSE NULL END
+       FROM tock_open_items`,
+    );
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_pending_actions (
+      id TEXT PRIMARY KEY,
+      task_id TEXT,
+      channel_id TEXT,
+      tool TEXT NOT NULL,
+      destination TEXT NOT NULL DEFAULT '',
+      recipients_json TEXT NOT NULL DEFAULT '[]',
+      summary TEXT NOT NULL DEFAULT '',
+      args_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'pending',
+      result_json TEXT,
+      created_at INTEGER NOT NULL,
+      decided_at INTEGER
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_pending_actions_status ON tock_pending_actions(status, created_at DESC)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_deliverables (
+      id TEXT PRIMARY KEY,
+      task_id TEXT,
+      channel_id TEXT,
+      kind TEXT NOT NULL,
+      ref_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      sources_json TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_deliverables_updated ON tock_deliverables(updated_at DESC)`);
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

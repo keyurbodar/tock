@@ -25,7 +25,7 @@ export class SettingsStore {
     const row = this.sql
       .exec(
         `SELECT max_subagents, model, background_model, fallback_model, timezone,
-                proactive_heartbeat, quiet_hours_start, quiet_hours_end, morning_brief_time, updated_at
+                proactive_heartbeat, quiet_hours_start, quiet_hours_end, morning_brief_time, memory_paused, updated_at
          FROM tock_settings WHERE id = 1`
       )
       .one();
@@ -39,6 +39,7 @@ export class SettingsStore {
       quietHoursStart: row.quiet_hours_start ? String(row.quiet_hours_start) : null,
       quietHoursEnd: row.quiet_hours_end ? String(row.quiet_hours_end) : null,
       morningBriefTime: row.morning_brief_time ? String(row.morning_brief_time) : null,
+      memoryPaused: Number(row.memory_paused ?? 0) === 1,
       updatedAt: Number(row.updated_at)
     };
     return this.cache;
@@ -57,13 +58,14 @@ export class SettingsStore {
       quietHoursStart: normalizeHHMM(patch.quietHoursStart, cur.quietHoursStart),
       quietHoursEnd: normalizeHHMM(patch.quietHoursEnd, cur.quietHoursEnd),
       morningBriefTime: normalizeHHMM(patch.morningBriefTime, cur.morningBriefTime),
+      memoryPaused: patch.memoryPaused ?? cur.memoryPaused,
       updatedAt: Date.now()
     };
     this.sql.exec(
       `UPDATE tock_settings
        SET max_subagents = ?, model = ?, background_model = ?, fallback_model = ?,
            timezone = ?, proactive_heartbeat = ?, quiet_hours_start = ?, quiet_hours_end = ?,
-           morning_brief_time = ?, updated_at = ?
+           morning_brief_time = ?, memory_paused = ?, updated_at = ?
        WHERE id = 1`,
       next.maxSubagents,
       next.model,
@@ -74,6 +76,7 @@ export class SettingsStore {
       next.quietHoursStart,
       next.quietHoursEnd,
       next.morningBriefTime,
+      next.memoryPaused ? 1 : 0,
       next.updatedAt
     );
     this.cache = next;

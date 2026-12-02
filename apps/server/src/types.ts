@@ -3,6 +3,9 @@ import type { ChannelConfigPatch } from "./core/threads.js";
 import type { PipelineDraft } from "./core/pipelines.js";
 import type { McpFailureKind } from "./core/mcp.js";
 import type { SendEmailBinding } from "./core/email.js";
+import type { MemoryTopic } from "./core/memory.js";
+import type { TaskStatus } from "./core/tasks.js";
+import type { PendingActionStatus } from "./core/approvals.js";
 import type { TockDO } from "./do.js";
 import type { OAuthStore } from "./mcp/oauth-store.js";
 
@@ -45,6 +48,7 @@ export interface OwnerSettings {
   quietHoursStart: string | null;
   quietHoursEnd: string | null;
   morningBriefTime: string | null;
+  memoryPaused: boolean;
   updatedAt: number;
 }
 
@@ -71,6 +75,7 @@ export interface NotifyResult {
 export interface MemoryItem {
   id: string;
   kind: "fact" | "decision" | "summary" | "preference";
+  topic?: MemoryTopic;
   content: string;
   sourceSessionId: string | null;
   channelId?: string | null;
@@ -135,17 +140,6 @@ export type McpServerView = Omit<McpServerRecord, "headersJson" | "managerServer
   connectionState?: string;
   authUrl?: string;
 };
-
-export interface DevPluginRecord {
-  id: string;
-  name: string;
-  kind: "tool" | "webhook_filter";
-  description: string;
-  schemaJson: string;
-  tsSource: string;
-  enabled: boolean;
-  updatedAt: number;
-}
 
 export interface FileMeta {
   id: string;
@@ -289,13 +283,15 @@ export type ClientFrame =
   | { id: string; type: "proactive.sync" }
   | { id: string; type: "notifications.list" }
   | { id: string; type: "notifications.flush" }
-  | { id: string; type: "plugin.list" }
-  | {
-      id: string;
-      type: "plugin.upsert";
-      plugin: Omit<DevPluginRecord, "id" | "updatedAt"> & { id?: string };
-    }
-  | { id: string; type: "plugin.delete"; pluginId: string }
+  | { id: string; type: "task.list"; channelId?: string; status?: TaskStatus | "active" | "all"; limit?: number }
+  | { id: string; type: "task.decide"; taskId: string; status: TaskStatus }
+  | { id: string; type: "task.delete"; taskId: string }
+  | { id: string; type: "action.list"; status?: PendingActionStatus | "all"; channelId?: string; taskId?: string }
+  | { id: string; type: "action.decide"; actionId: string; decision: "approve" | "reject"; args?: Record<string, unknown> }
+  | { id: string; type: "deliverable.list"; channelId?: string; taskId?: string; limit?: number }
+  | { id: string; type: "deliverable.delete"; deliverableId: string }
+  | { id: string; type: "memory.topics"; channelId?: string }
+  | { id: string; type: "memory.deleteTopic"; topic: MemoryTopic; channelId?: string }
   | { id: string; type: "skill.list" }
   | {
       id: string;

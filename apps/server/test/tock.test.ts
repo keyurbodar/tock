@@ -178,17 +178,12 @@ describe("tock backend", () => {
     expect(listBody.skills.map((s) => s.name)).toContain("linear-api");
   });
 
-  it("filters webhooks deterministically via djs plugins or /workspace scripts and routes to target channel", async () => {
+  it("filters webhooks deterministically via /workspace scripts and routes to target channel", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("hooks@test"));
     await stub.setSecret("webhook_gh", "hook-secret-123");
-    await stub.upsertPlugin({
-      name: "only-main-push",
-      kind: "webhook_filter",
-      description: "Only wake agent on pushes to main",
-      schemaJson: "{}",
-      tsSource: `return { pass: payload.ref === "refs/heads/main", summary: "Push to main by " + payload.pusher };`,
-      enabled: true,
-    });
+    await stub.runCodemode(
+      `await tock.fsWrite("/workspace/scripts/only-main-push.ts", 'return { pass: payload.ref === "refs/heads/main", summary: "Push to main by " + payload.pusher };');`,
+    );
 
     const skipRes = await stub.handleWebhook(
       "gh",
@@ -203,22 +198,9 @@ describe("tock backend", () => {
       "hook-secret-123",
       { ref: "refs/heads/main", pusher: "keyur" },
       "only-main-push",
-    );
-    expect(passRes).toEqual({ accepted: true, filtered: false });
-
-    await stub.runCodemode(
-      `await tock.fsWrite("/workspace/scripts/only-paid.ts", 'return { pass: payload.status === "paid", summary: "Paid " + payload.id };');`,
-    );
-    const wsSkip = await stub.handleWebhook("gh", "hook-secret-123", { status: "open", id: "1" }, "only-paid");
-    expect(wsSkip).toEqual({ accepted: true, filtered: true });
-    const wsPass = await stub.handleWebhook(
-      "gh",
-      "hook-secret-123",
-      { status: "paid", id: "2" },
-      "only-paid",
       "channel-finance",
     );
-    expect(wsPass).toEqual({ accepted: true, filtered: false, channelId: "channel-finance" });
+    expect(passRes).toEqual({ accepted: true, filtered: false, channelId: "channel-finance" });
   });
 
   it("provides unified cross-thread FTS5 memory and open items via batched writes", async () => {
@@ -407,7 +389,7 @@ describe("tock backend", () => {
     const synced = await stub.syncProactiveRoutines();
     expect(synced.heartbeat.id).toBe(HEARTBEAT_ROUTINE_ID);
     expect(synced.heartbeat.enabled).toBe(true);
-    expect(synced.heartbeat.schedule).toBe("0 * * * *");
+    expect(synced.heartbeat.schedule).toBe("0 */3 * * *");
     expect(synced.heartbeat.schedulerJobId).toBeTruthy();
 
     expect(synced.morningBrief.id).toBe(MORNING_BRIEF_ROUTINE_ID);

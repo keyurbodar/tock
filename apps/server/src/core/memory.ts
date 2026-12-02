@@ -19,6 +19,8 @@ export interface ChannelMemoryDoc {
   updatedAt: number;
 }
 
+export type MemoryTopic = "role" | "people" | "preferences" | "projects" | "channel_rules" | "other";
+
 export interface MemoryBatchInput {
   coreContent?: string;
   coreSource?: string;
@@ -26,6 +28,7 @@ export interface MemoryBatchInput {
   channelContent?: string;
   addItems?: Array<{
     kind: MemoryItem["kind"];
+    topic?: MemoryTopic;
     content: string;
     sourceSessionId?: string | null;
     channelId?: string | null;
@@ -253,7 +256,7 @@ export class UnifiedMemory {
     const rows = channelId
       ? this.sql
           .exec(
-            `SELECT m.id, m.kind, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
+            `SELECT m.id, m.kind, m.topic, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
              FROM tock_memory_fts f
              JOIN tock_memory_items m ON m.id = f.id
              WHERE tock_memory_fts MATCH ? AND m.superseded_by IS NULL
@@ -268,7 +271,7 @@ export class UnifiedMemory {
           .toArray()
       : this.sql
           .exec(
-            `SELECT m.id, m.kind, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
+            `SELECT m.id, m.kind, m.topic, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
              FROM tock_memory_fts f
              JOIN tock_memory_items m ON m.id = f.id
              WHERE tock_memory_fts MATCH ? AND m.superseded_by IS NULL
@@ -285,7 +288,7 @@ export class UnifiedMemory {
     const rows = channelId
       ? this.sql
           .exec(
-            `SELECT id, kind, content, source_session_id, channel_id, superseded_by, created_at
+            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
              FROM tock_memory_items
              WHERE superseded_by IS NULL AND (channel_id IS NULL OR channel_id = ?)
              ORDER BY CASE WHEN channel_id = ? THEN 0 ELSE 1 END, created_at DESC LIMIT ?`,
@@ -296,7 +299,7 @@ export class UnifiedMemory {
           .toArray()
       : this.sql
           .exec(
-            `SELECT id, kind, content, source_session_id, channel_id, superseded_by, created_at
+            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
              FROM tock_memory_items WHERE superseded_by IS NULL ORDER BY created_at DESC LIMIT ?`,
             limit,
           )
@@ -304,10 +307,73 @@ export class UnifiedMemory {
     return rows.map((r) => this.mapMemoryItem(r));
   }
 
+  listTopics(channelId?: string | null): Array<{ topic: MemoryTopic; count: number; items: MemoryItem[] }> {
+    const rows = channelId
+      ? this.sql
+          .exec(
+            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
+             FROM tock_memory_items
+             WHERE superseded_by IS NULL AND (channel_id IS NULL OR channel_id = ?)
+             ORDER BY topic ASC, created_at DESC LIMIT 100`,
+            channelId,
+          )
+          .toArray()
+      : this.sql
+          .exec(
+            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
+             FROM tock_memory_items WHERE superseded_by IS NULL ORDER BY topic ASC, created_at DESC LIMIT 100`,
+          )
+          .toArray();
+    const groups = new Map<MemoryTopic, MemoryItem[]>();
+    for (const r of rows) {
+      const item = this.mapMemoryItem(r);
+      const t = (item.topic ?? "other") as MemoryTopic;
+      const list = groups.get(t) ?? [];
+      list.push(item);
+      groups.set(t, list);
+    }
+    return [...groups.entries()].map(([topic, items]) => ({ topic, count: items.length, items }));
+  }
+
+  deleteTopic(topic: MemoryTopic, channelId?: string | null): number {
+    const rows = channelId
+      ? this.sql
+          .exec<{ id: string }>(
+            `SELECT id FROM tock_memory_items WHERE topic = ? AND superseded_by IS NULL AND channel_id = ?`,
+            topic,
+            channelId,
+          )
+          .toArray()
+      : this.sql
+          .exec<{ id: string }>(
+            `SELECT id FROM tock_memory_items WHERE topic = ? AND superseded_by IS NULL`,
+            topic,
+          )
+          .toArray();
+    if (rows.length === 0) return 0;
+    this.storage.transactionSync(() => {
+      for (const r of rows) {
+        this.sql.exec(`UPDATE tock_memory_items SET superseded_by = 'deleted' WHERE id = ?`, r.id);
+        this.sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, r.id);
+      }
+    });
+    return rows.length;
+  }
+
   private mapMemoryItem(r: Record<string, SqlStorageValue>): MemoryItem {
+    const t = String(r.topic ?? "other");
+    const topic: MemoryTopic =
+      t === "role" ||
+      t === "people" ||
+      t === "preferences" ||
+      t === "projects" ||
+      t === "channel_rules"
+        ? t
+        : "other";
     return {
       id: String(r.id),
       kind: (String(r.kind) as MemoryItem["kind"]) || "fact",
+      topic,
       content: String(r.content),
       sourceSessionId: r.source_session_id ? String(r.source_session_id) : null,
       channelId: r.channel_id ? String(r.channel_id) : null,
@@ -406,10 +472,11 @@ export class UnifiedMemory {
           existingNorm.add(normKey);
           const id = crypto.randomUUID();
           this.sql.exec(
-            `INSERT INTO tock_memory_items (id, kind, content, source_session_id, channel_id, superseded_by, created_at)
-             VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+            `INSERT INTO tock_memory_items (id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
             id,
             item.kind,
+            item.topic ?? "other",
             item.content,
             item.sourceSessionId ?? null,
             itemChannelId,

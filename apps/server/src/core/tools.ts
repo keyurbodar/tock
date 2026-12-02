@@ -28,6 +28,10 @@ import type { WorkspaceStore } from "./workspace.js";
 import type { ReportLedger } from "./reports.js";
 import type { SurfaceRecord, SurfaceStore } from "./surfaces.js";
 import type { PipelineRecord, PipelineRunRecord } from "./pipelines.js";
+import type { TaskRecord, TaskStore } from "./tasks.js";
+import type { ApprovalQueue, PendingActionRecord } from "./approvals.js";
+import type { DeliverableRecord, DeliverableStore } from "./deliverables.js";
+import { isOutgoingTool, scanTier1Sensitive, type ClassifierVerdict } from "./safety.js";
 import type { ChannelConfig, ThreadRow } from "./threads.js";
 import { INTEGRATIONS, searchMcpRegistry } from "./mcp-catalog.js";
 import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js";
@@ -54,11 +58,15 @@ export interface TockToolsDeps {
   workspace: WorkspaceStore;
   reports: ReportLedger;
   surfaces: SurfaceStore;
+  tasks: TaskStore;
+  approvals: ApprovalQueue;
+  deliverables: DeliverableStore;
   djs: DjsRuntime;
   getLastUserQuery: (conversationId: string) => string;
   isBackgroundSession: (conversationId: string) => boolean;
   getChannelForSession: (conversationId: string) => { threadId: string; config: ChannelConfig } | undefined;
   listChannels: () => ThreadRow[];
+  createChannel: (input: { title: string; folder?: string | null; brief?: string | null; emailAlias?: string | null }) => Promise<{ channelId: string; title: string }>;
   postToChannel: (channelId: string, text: string) => Promise<{ ok: boolean; channelId: string }>;
   readChannelHistory: (channelId: string, limit?: number) => Promise<HistoryExcerpt[]>;
   searchHistory: (query: string, channelId?: string, limit?: number) => Promise<HistoryExcerpt[]>;
@@ -68,6 +76,10 @@ export interface TockToolsDeps {
   runPipeline: (pipelineId: string, input?: string) => Promise<PipelineRunRecord>;
   scheduleEventPoll: () => Promise<void>;
   onSurfaceUpdated: (surface: SurfaceRecord) => void;
+  onTaskUpdated: (task: TaskRecord) => void;
+  onActionProposed: (action: PendingActionRecord) => void;
+  onDeliverablePublished: (deliverable: DeliverableRecord) => void;
+  classifyOutgoing: (convId: string, toolName: string, args: unknown) => Promise<ClassifierVerdict>;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
@@ -85,17 +97,20 @@ export interface OwnerAsk {
 
 export const OwnerAnswer = defineSignal({ name: "tock.owner-answer", version: 1, schema: obj({ answer: str() }) });
 
+const MemoryTopicParam = union([
+  lit("role"),
+  lit("people"),
+  lit("preferences"),
+  lit("projects"),
+  lit("channel_rules"),
+  lit("other"),
+]);
 const MemorySearchParams = obj({ query: str(), limit: opt(num()) });
 const MemorySaveParams = obj({
   kind: union([lit("fact"), lit("decision"), lit("summary"), lit("preference")]),
+  topic: opt(MemoryTopicParam),
   content: str(),
   supersedesId: opt(str()),
-});
-const OpenItemParams = obj({
-  id: opt(str()),
-  title: str(),
-  context: opt(str()),
-  status: opt(union([lit("open"), lit("resolved")])),
 });
 const ScheduleFollowupParams = obj({ delaySeconds: num(), note: str() });
 const RoutineUpsertParams = obj({
@@ -123,7 +138,6 @@ const McpListParams = obj({ server: opt(str()) });
 const McpCallParams = obj({ server: str(), tool: str(), args: opt(map(unknown())) });
 const SubagentParams = obj({ task: str() });
 const CodemodeParams = obj({ code: str(), params: opt(map(unknown())), description: opt(str()) });
-const DevPluginRunParams = obj({ name: str(), args: opt(map(unknown())) });
 const HttpRequestParams = obj({
   method: union([lit("GET"), lit("POST"), lit("PUT"), lit("PATCH"), lit("DELETE")]),
   url: str(),
@@ -165,16 +179,22 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
 
   const memorySaveTool = defineTool({
     name: "memory_save",
-    description: "Persist an atomic fact, decision, preference, or summary into unified memory.",
+    description: "Persist an atomic fact, decision, preference, or summary into unified memory under a topic.",
     parameters: MemorySaveParams,
     async execute(args, api) {
+      if (deps.settings.get().memoryPaused) {
+        return { output: [{ type: "text", text: JSON.stringify({ paused: true, addedIds: [] }) }] };
+      }
       const safeContent = await deps.vault.redact(args.content);
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
       const res = deps.memory.applyBatch({
         addItems: [
           {
             kind: args.kind,
+            topic: args.topic ?? "other",
             content: safeContent,
             sourceSessionId: String(api.conversationId),
+            channelId,
             supersedesId: args.supersedesId,
           },
         ],
@@ -183,23 +203,213 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const openItemTool = defineTool({
-    name: "open_item_set",
-    description: "Create, update, or resolve an active open item tracked across threads.",
-    parameters: OpenItemParams,
+  const memoryTopicsTool = defineTool({
+    name: "memory_topics",
+    description: "List saved memory items grouped by topic.",
+    parameters: obj({}),
+    replay: "safe",
+    async execute(_args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ topics: deps.memory.listTopics(channelId) })) }] };
+    },
+  });
+
+  const memoryDeleteTopicTool = defineTool({
+    name: "memory_delete_topic",
+    description: "Delete saved memory items under a topic.",
+    parameters: obj({ topic: MemoryTopicParam }),
+    async execute(args) {
+      return { output: [{ type: "text", text: JSON.stringify({ deleted: deps.memory.deleteTopic(args.topic) }) }] };
+    },
+  });
+
+  const taskProposeTool = defineTool({
+    name: "task_propose",
+    description: "Create a first-class task in proposed, working, or to_do state. Only the owner can mark a task completed.",
+    parameters: obj({
+      title: str({ minLength: 1 }),
+      description: opt(str()),
+      channelId: opt(str({ minLength: 1 })),
+      status: opt(union([lit("proposed"), lit("working"), lit("to_do")])),
+      dueAt: opt(num()),
+    }),
     async execute(args, api) {
-      const res = deps.memory.applyBatch({
-        upsertOpenItems: [
+      const currentChannel = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const task = deps.tasks.propose({
+        title: args.title,
+        description: args.description,
+        channelId: args.channelId ?? currentChannel,
+        status: args.status,
+        dueAt: args.dueAt,
+      });
+      deps.onTaskUpdated(task);
+      return { output: [{ type: "text", text: JSON.stringify(task) }] };
+    },
+  });
+
+  const taskUpdateTool = defineTool({
+    name: "task_update",
+    description: "Update a task's status (cannot set completed — use task_suggest_done instead), summary, or description.",
+    parameters: obj({
+      taskId: str({ minLength: 1 }),
+      status: opt(union([lit("proposed"), lit("working"), lit("needs_input"), lit("awaiting_approval"), lit("suggested_done"), lit("to_do"), lit("dismissed")])),
+      summary: opt(str()),
+      description: opt(str()),
+    }),
+    async execute(args) {
+      const task = deps.tasks.updateByAgent(args.taskId, {
+        status: args.status,
+        summary: args.summary,
+        description: args.description,
+      });
+      deps.onTaskUpdated(task);
+      return { output: [{ type: "text", text: JSON.stringify(task) }] };
+    },
+  });
+
+  const taskSuggestDoneTool = defineTool({
+    name: "task_suggest_done",
+    description: "Mark a task as suggested_done with a completion summary for the owner to review and close.",
+    parameters: obj({ taskId: str({ minLength: 1 }), summary: str({ minLength: 1 }) }),
+    async execute(args) {
+      const task = deps.tasks.suggestDone(args.taskId, args.summary);
+      deps.onTaskUpdated(task);
+      return { output: [{ type: "text", text: JSON.stringify(task) }] };
+    },
+  });
+
+  const taskMoveTool = defineTool({
+    name: "task_move",
+    description: "File or move a task into a specific topic channel.",
+    parameters: obj({ taskId: str({ minLength: 1 }), channelId: str({ minLength: 1 }) }),
+    async execute(args) {
+      const task = deps.tasks.move(args.taskId, args.channelId);
+      deps.onTaskUpdated(task);
+      return { output: [{ type: "text", text: JSON.stringify(task) }] };
+    },
+  });
+
+  const taskListTool = defineTool({
+    name: "task_list",
+    description: "List tasks across all channels or for one channel.",
+    parameters: obj({
+      channelId: opt(str({ minLength: 1 })),
+      status: opt(union([lit("active"), lit("all"), lit("proposed"), lit("working"), lit("needs_input"), lit("awaiting_approval"), lit("suggested_done"), lit("to_do"), lit("completed")])),
+    }),
+    replay: "safe",
+    async execute(args) {
+      return {
+        output: [
           {
-            id: args.id,
-            title: args.title,
-            context: args.context,
-            sessionId: String(api.conversationId),
-            status: args.status ?? "open",
+            type: "text",
+            text: clipToolResult(JSON.stringify({ tasks: deps.tasks.list({ channelId: args.channelId, status: args.status ?? "active" }) })),
           },
         ],
+      };
+    },
+  });
+
+  const proposeActionTool = defineTool({
+    name: "propose_action",
+    description: "Queue an outgoing write action (send_email, reply_email, mcp_call, http_request) for non-blocking owner approval so you can finish the rest of the task without waiting.",
+    parameters: obj({
+      tool: union([lit("send_email"), lit("reply_email"), lit("mcp_call"), lit("http_request")]),
+      destination: str({ minLength: 1 }),
+      recipients: opt(arr(str())),
+      summary: str({ minLength: 1 }),
+      args: map(unknown()),
+      taskId: opt(str({ minLength: 1 })),
+    }),
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const action = deps.approvals.propose({
+        taskId: args.taskId ?? null,
+        channelId,
+        tool: args.tool,
+        destination: args.destination,
+        recipients: args.recipients,
+        summary: args.summary,
+        args: args.args,
       });
-      return { output: [{ type: "text", text: JSON.stringify(res) }] };
+      if (args.taskId) {
+        try {
+          const updated = deps.tasks.updateByAgent(args.taskId, { status: "awaiting_approval" });
+          deps.onTaskUpdated(updated);
+        } catch {
+          // ignore if taskId not found
+        }
+      }
+      deps.onActionProposed(action);
+      return { output: [{ type: "text", text: JSON.stringify(action) }] };
+    },
+  });
+
+  const deliverablePublishTool = defineTool({
+    name: "deliverable_publish",
+    description: "Register a finished deliverable (workspace file, uploaded file, or live surface) with explicit source attribution.",
+    parameters: obj({
+      id: opt(str({ minLength: 1 })),
+      kind: union([lit("workspace"), lit("file"), lit("surface")]),
+      refId: str({ minLength: 1 }),
+      title: str({ minLength: 1 }),
+      summary: opt(str()),
+      sources: opt(arr(str())),
+      taskId: opt(str({ minLength: 1 })),
+    }),
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const deliverable = deps.deliverables.publish({
+        id: args.id,
+        taskId: args.taskId ?? null,
+        channelId,
+        kind: args.kind,
+        refId: args.refId,
+        title: args.title,
+        summary: args.summary,
+        sources: args.sources,
+      });
+      deps.onDeliverablePublished(deliverable);
+      return { output: [{ type: "text", text: JSON.stringify(deliverable) }] };
+    },
+  });
+
+  const deliverableListTool = defineTool({
+    name: "deliverable_list",
+    description: "List published deliverables across channels or for a task.",
+    parameters: obj({
+      channelId: opt(str({ minLength: 1 })),
+      taskId: opt(str({ minLength: 1 })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      return {
+        output: [
+          {
+            type: "text",
+            text: clipToolResult(JSON.stringify({ deliverables: deps.deliverables.list({ channelId: args.channelId, taskId: args.taskId }) })),
+          },
+        ],
+      };
+    },
+  });
+
+  const channelCreateTool = defineTool({
+    name: "channel_create",
+    description: "Create a new topic channel (optionally in a folder with standing brief and emailAlias) to auto-file work from the main thread.",
+    parameters: obj({
+      title: str({ minLength: 1 }),
+      folder: opt(str()),
+      brief: opt(str()),
+      emailAlias: opt(str()),
+    }),
+    async execute(args) {
+      const created = await deps.createChannel({
+        title: args.title,
+        folder: args.folder,
+        brief: args.brief,
+        emailAlias: args.emailAlias,
+      });
+      return { output: [{ type: "text", text: JSON.stringify(created) }] };
     },
   });
 
@@ -561,32 +771,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const devPluginRunTool = defineTool({
-    name: "dev_plugin_run",
-    description: "Run an enabled TypeScript tool plugin by name.",
-    parameters: DevPluginRunParams,
-    async execute(args, api) {
-      const plugin = deps.djs.getPlugin(args.name);
-      if (!plugin || !plugin.enabled || plugin.kind !== "tool") {
-        return {
-          output: [
-            {
-              type: "text",
-              text: JSON.stringify({ ok: false, error: `plugin_not_found:${args.name}` }),
-            },
-          ],
-        };
-      }
-      const res = await deps.djs.runCode(
-        plugin.tsSource,
-        { args: args.args ?? {} },
-        { readOnly: deps.isBackgroundSession(String(api.conversationId)) },
-      );
-      // A run that threw is a failed tool call, so the work log marks it failed instead of showing the error as output.
-      return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
-    },
-  });
-
   const fsReadTool = defineTool({
     name: "fs_read",
     description: "Read a text file from the durable /workspace filesystem.",
@@ -937,7 +1121,16 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const tools: ToolRegistration[] = [
     memorySearchTool,
     memorySaveTool,
-    openItemTool,
+    memoryTopicsTool,
+    memoryDeleteTopicTool,
+    taskProposeTool,
+    taskUpdateTool,
+    taskSuggestDoneTool,
+    taskMoveTool,
+    taskListTool,
+    proposeActionTool,
+    deliverablePublishTool,
+    deliverableListTool,
     httpRequestTool,
     fileListTool,
     fileReadTool,
@@ -958,12 +1151,12 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     mcpCallTool,
     spawnSubagentTool,
     codemodeTool,
-    devPluginRunTool,
     fsReadTool,
     fsWriteTool,
     fsEditTool,
     fsListTool,
     channelListTool,
+    channelCreateTool,
     channelPostTool,
     channelReadTool,
     searchHistoryTool,
@@ -984,14 +1177,21 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
 
   const stableContextSection = section("tock_context", (api) => {
     const sections: string[] = [];
+    const cfg = deps.settings.get();
     const channelInfo = deps.getChannelForSession(String(api.conversationId));
     const channelId = channelInfo?.threadId ?? null;
     const channelCfg = channelInfo?.config;
     if (channelCfg?.brief) {
       sections.push(`## Channel Brief\n${channelCfg.brief}`);
     }
-    const mem = deps.memory.renderStableContext(channelId);
-    if (mem) sections.push(mem);
+    if (!cfg.memoryPaused) {
+      const mem = deps.memory.renderStableContext(channelId);
+      if (mem) sections.push(mem);
+    }
+    const activeTasks = deps.tasks.renderActiveSummary(channelId);
+    if (activeTasks) {
+      sections.push(`## Active Tasks\n${activeTasks}`);
+    }
     const manifest = deps.vault.renderManifest();
     if (manifest)
       sections.push(`## Vault Handles (origin-locked, never ask for values)\n${manifest}`);
@@ -1010,13 +1210,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     if (activeRoutines.length > 0) {
       sections.push(
         `## Active Routines\n${activeRoutines.map((r) => `- ${r.name} [${r.scheduleType}:${r.schedule}]`).join("\n")}`,
-      );
-    }
-    const cfg = deps.settings.get();
-    const plugins = deps.djs.listPlugins().filter((p) => p.enabled && p.kind === "tool");
-    if (plugins.length > 0) {
-      sections.push(
-        `## Plugins (call dev_plugin_run)\n${plugins.map((p) => `- ${p.name}${p.description ? ` — ${p.description}` : ""}`).join("\n")}`,
       );
     }
     sections.push(
@@ -1057,6 +1250,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   });
 
   const dynamicRecallSection = section("tock_recall", (api) => {
+    if (deps.settings.get().memoryPaused) return "";
     const convId = String(api.conversationId);
     const query = deps.getLastUserQuery(convId);
     const channelId = deps.getChannelForSession(convId)?.threadId ?? null;
@@ -1074,6 +1268,23 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         );
         if (violation) {
           return { block: violation };
+        }
+      }
+      if (isOutgoingTool(call.name, call.arguments)) {
+        const serialized = JSON.stringify(call.arguments ?? {});
+        const tier1 = scanTier1Sensitive(serialized);
+        if (tier1.length > 0) {
+          return {
+            block: `safety_tier1_blocked: Outgoing ${call.name} contains prohibited sensitive data (${tier1.map((f) => f.kind).join(", ")}). Rewrite without credentials, payment card numbers, private keys, or government IDs.`,
+          };
+        }
+        const verdict = await deps.classifyOutgoing(convId, call.name, call.arguments);
+        if (!verdict.allow) {
+          return {
+            block: verdict.needsApproval
+              ? `safety_approval_required: ${verdict.reason}. Queue it with propose_action instead of executing directly.`
+              : `safety_blocked: ${verdict.reason}`,
+          };
         }
       }
       const budgetAction = deps.guards.checkTurnBudget(convId);

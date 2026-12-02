@@ -196,10 +196,10 @@ export class RoutineStore {
     const heartbeat = await sync({
       id: HEARTBEAT_ROUTINE_ID,
       name: "Ambient Heartbeat",
-      schedule: "0 * * * *",
+      schedule: "0 */3 * * *",
       scheduleType: "cron",
       prompt:
-        "Run an ambient proactive check: inspect open items, long-term memory commitments, and any connected MCP/API tools for urgent deadlines, blockers, or high-priority updates. If nothing requires the owner's attention right now, stay silent and do not call notify_owner. Only call notify_owner with an appropriate urgency (low, normal, or urgent) when something genuinely matters.",
+        "Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check was_reported before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables with sources), propose actionable work via task_propose or propose_action, mark_reported, and notify_owner only when warranted.",
       checkScript: null,
       quietIfUnchanged: false,
       enabled: settings.proactiveHeartbeat,
@@ -212,7 +212,7 @@ export class RoutineStore {
       schedule: briefCron,
       scheduleType: "cron",
       prompt:
-        "Compile a concise morning brief for the owner: include any overnight queued notifications provided in the trigger, review open items and upcoming deadlines, check connected MCP/API workspace tools if available, and send one clean summary via notify_owner with urgency 'normal'.",
+        "Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via propose_action/task_propose, publish the brief as a deliverable with sources, and send one clean summary via notify_owner with urgency 'normal'.",
       checkScript: null,
       quietIfUnchanged: false,
       enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime),

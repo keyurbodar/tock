@@ -27,7 +27,24 @@ const thinkingLevelSchema = union([
 
 const authModeSchema = union([lit("headers"), lit("oauth"), lit("sse")]);
 const scheduleTypeSchema = union([lit("cron"), lit("interval"), lit("delayed")]);
-const pluginKindSchema = union([lit("tool"), lit("webhook_filter")]);
+const memoryTopicSchema = union([
+  lit("role"),
+  lit("people"),
+  lit("preferences"),
+  lit("projects"),
+  lit("channel_rules"),
+  lit("other"),
+]);
+const taskStatusSchema = union([
+  lit("proposed"),
+  lit("working"),
+  lit("needs_input"),
+  lit("awaiting_approval"),
+  lit("suggested_done"),
+  lit("to_do"),
+  lit("completed"),
+  lit("dismissed"),
+]);
 
 export const settingsPatchSchema = obj({
   maxSubagents: opt(int({ minimum: 1, maximum: 16 })),
@@ -39,6 +56,7 @@ export const settingsPatchSchema = obj({
   quietHoursStart: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
   quietHoursEnd: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
   morningBriefTime: opt(nullable(str({ pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" }))),
+  memoryPaused: opt(bool()),
 });
 
 export const httpProviderCredentialSchema = obj({
@@ -94,16 +112,6 @@ const routineUpsertInnerSchema = obj({
   channelId: opt(nullable(str({ minLength: 1 }))),
   watchKind: opt(nullable(union([lit("script"), lit("url"), lit("mcp")]))),
   watchTarget: opt(nullable(str({ minLength: 1 }))),
-});
-
-const pluginUpsertInnerSchema = obj({
-  id: opt(str({ minLength: 1 })),
-  name: str({ minLength: 1 }),
-  kind: pluginKindSchema,
-  description: str(),
-  schemaJson: str(),
-  tsSource: str({ minLength: 1 }),
-  enabled: bool(),
 });
 
 
@@ -328,9 +336,49 @@ const clientFrameSchema = union([
     routine: routineUpsertInnerSchema,
   }),
   obj({ id: str({ minLength: 1 }), type: lit("routine.delete"), routineId: str({ minLength: 1 }) }),
-  obj({ id: str({ minLength: 1 }), type: lit("plugin.list") }),
-  obj({ id: str({ minLength: 1 }), type: lit("plugin.upsert"), plugin: pluginUpsertInnerSchema }),
-  obj({ id: str({ minLength: 1 }), type: lit("plugin.delete"), pluginId: str({ minLength: 1 }) }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("task.list"),
+    channelId: opt(str({ minLength: 1 })),
+    status: opt(union([taskStatusSchema, lit("active"), lit("all")])),
+    limit: opt(int({ minimum: 1, maximum: 100 })),
+  }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("task.decide"),
+    taskId: str({ minLength: 1 }),
+    status: taskStatusSchema,
+  }),
+  obj({ id: str({ minLength: 1 }), type: lit("task.delete"), taskId: str({ minLength: 1 }) }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("action.list"),
+    status: opt(union([lit("pending"), lit("approved"), lit("rejected"), lit("executed"), lit("failed"), lit("all")])),
+    channelId: opt(str({ minLength: 1 })),
+    taskId: opt(str({ minLength: 1 })),
+  }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("action.decide"),
+    actionId: str({ minLength: 1 }),
+    decision: union([lit("approve"), lit("reject")]),
+    args: opt(map(unknown())),
+  }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("deliverable.list"),
+    channelId: opt(str({ minLength: 1 })),
+    taskId: opt(str({ minLength: 1 })),
+    limit: opt(int({ minimum: 1, maximum: 100 })),
+  }),
+  obj({ id: str({ minLength: 1 }), type: lit("deliverable.delete"), deliverableId: str({ minLength: 1 }) }),
+  obj({ id: str({ minLength: 1 }), type: lit("memory.topics"), channelId: opt(str({ minLength: 1 })) }),
+  obj({
+    id: str({ minLength: 1 }),
+    type: lit("memory.deleteTopic"),
+    topic: memoryTopicSchema,
+    channelId: opt(str({ minLength: 1 })),
+  }),
   obj({ id: str({ minLength: 1 }), type: lit("skill.list") }),
   obj({
     id: str({ minLength: 1 }),
