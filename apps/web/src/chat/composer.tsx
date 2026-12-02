@@ -1,14 +1,15 @@
 import { limits } from "~/lib/limits"
 import { keysFor } from "../shell/hotkeys"
-import { SuggestList, SuggestOption } from "~/components/ui/suggest"
+import { ComposerCommandMenu, type ComposerCommandItem, type ComposerCommandKind, type ComposerTriggerKind } from "~/components/chat/ComposerCommandMenu"
+import { ComposerCommandMenuLayer } from "~/components/chat/ComposerCommandMenuLayer"
 import { Button, Pressable } from "~/components/ui/button"
 import { Keys } from "~/components/ui/command"
 import { TooltipLabel } from "~/components/ui/tooltip"
-import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
-import { cn } from "~/lib/utils"
 import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
+import { ComposerBannerStack } from "~/components/chat/ComposerBannerStack"
+import { heldComposerSendBannerItem } from "~/components/chat/ComposerHeldSendBanner"
 import { socket, visibleTimeout } from "../lib/socket"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { Popover, PopoverContent } from "~/components/ui/popover"
@@ -23,7 +24,7 @@ import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemDetail, MenuItemLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "~/components/ui/icon"
-import { APPS, GROUP_NAMES, HELPERS, LeadOnly, skillList, viewOf, type View } from "./mention"
+import { APPS, GROUP_NAMES, HELPERS, skillList, viewOf, type View } from "./mention"
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { pressable } from "../lib/keys"
@@ -214,12 +215,6 @@ interface Suggestion {
   readonly run: () => void
 }
 
-/** The typed part of a label, brightened (TDS ChipSystem menu). */
-const marked = (label: string, query: string) => {
-  const at = query ? label.toLowerCase().indexOf(query.toLowerCase()) : -1
-  return at < 0 ? label : [label.slice(0, at), <mark>{label.slice(at, at + query.length)}</mark>, label.slice(at + query.length)]
-}
-
 const commands = [
   { key: "new", label: "new", hint: "Start a new chat", icon: "note-pencil" },
   { key: "files", label: "files", hint: "Add photos and files", icon: "paperclip" },
@@ -285,8 +280,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     return at < 0 ? 0 : at
   }
   const highlight = (id: string) => setHighlighted({ id, searchKey: trigger()?.query ?? "" })
-  const [caret, setCaret] = createSignal({ left: 0, bottom: 0 })
-  const [glide, setGlide] = createSignal({ top: 0, height: 0 })
   let picker!: HTMLInputElement
   createHotkey(appHotkeys["composer.attach"], () => picker.click())
   let wrap!: HTMLDivElement
@@ -363,7 +356,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const at = citationAt(pos) ? pos : pos - 1
     openComment({ pos: at, citation, anchor: chip, side: "top" })
   }
-  let list: HTMLDivElement | undefined
+  let formEl!: HTMLFormElement
   let editorEl: HTMLDivElement | undefined
   const blank = () => empty() && props.attachments.items().length === 0
   const pending = () => props.attachments.items().filter((item) => item.status === "converting" || item.status === "uploading" || item.status === "reading")
@@ -537,6 +530,25 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     ]
   })
 
+  /** Tock's suggestions in t3code's row kinds: a file is a path, a channel a thread, a command or skill a slash command. */
+  const triggerKind = (): ComposerTriggerKind => (trigger()?.char === "/" ? "slash-command" : trigger()?.char === "#" ? "thread" : "path")
+  const itemKind = (): ComposerCommandKind => (trigger()?.char === "/" ? "slash-command" : trigger()?.char === "#" ? "thread" : "path")
+  const commandItems = createMemo<ComposerCommandItem[]>(() =>
+    suggestions().map((item) => {
+      const kind = itemKind()
+      return {
+        id: item.key,
+        kind,
+        label: item.label,
+        description: item.meta,
+        group: item.group,
+        path: kind === "path" ? item.label : undefined,
+        view: item.view,
+        run: item.run,
+      }
+    }),
+  )
+
   const clearTrigger = () => {
     const current = trigger()
     if (!editor || !current) return
@@ -565,10 +577,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const next = triggerAt(editor.view)
     if (!next) setHighlighted(null)
     setTrigger(next)
-    if (!next) return
-    const at = editor.view.coordsAtPos(next.from)
-    const host = wrap.getBoundingClientRect()
-    setCaret({ left: at.left - host.left, bottom: host.bottom - at.top + C.menuOffset })
   }
 
   const longPaste = (value: string) => {
@@ -608,14 +616,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     editor.chain().focus().insertContent([{ type: "mention", attrs: { kind: "link", value: href, label: "" } }, { type: "text", text: " " }]).run()
     return true
   }
-
-  createEffect(
-    () => [active(), suggestions().length] as const,
-    ([index]) => {
-      const row = list?.querySelectorAll<HTMLElement>("[role=option]")[index]
-      if (row) setGlide({ top: row.offsetTop, height: row.offsetHeight })
-    },
-  )
 
   /** Focus the editor, or the static shell while the editor chunk is still on its way. */
   const focusField = (at: "end" | null = "end") => {
@@ -867,45 +867,24 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     },
   )
 
-  const heldLabel = () => {
-    const waiting = pending()
-    return waiting.length > 1 ? `Sending when ${waiting.length} files finish` : `Sending when ${waiting[0]?.name ?? "the file"} finishes`
-  }
   return (
     <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
       <div ref={veil} class="dialog-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
-      <Show when={trigger() && suggestions().length > 0}>
-        <SuggestList ref={(el) => (list = el)} class={cn(menuPopupClass, menuViewportClass, "absolute z-40 w-70 flex-col origin-[--spacing(3.5)_100%]")} data-suggest="" kind={trigger()?.char === "/" ? "command" : "mention"} label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"} style={{ left: 0, transform: `translateX(${caret().left}px)`, bottom: `${caret().bottom}px` }}>
-          <span class="pointer-events-none absolute inset-x-1.25 top-0 z-0 rounded-sm bg-accent transition-[translate,height] duration-150 ease-out" aria-hidden="true" style={{ translate: `0 ${glide().top}px`, height: `${glide().height}px` }} />
-          <For each={suggestions()} keyed={(item) => item.key}>
-            {(item, index) => (
-              <>
-              <Show when={item().group !== undefined && item().group !== suggestions()[index() - 1]?.group}>
-                <span class="block truncate px-2 py-1.5 text-xs font-medium text-muted-foreground">{item().group}</span>
-              </Show>
-              <SuggestOption class={menuItemClass + " relative z-1 data-highlighted:bg-transparent"} active={index() === active()} onHover={() => highlight(item().key)} onPick={() => item().run()}>
-                <span class="flex size-4 shrink-0 items-center justify-center text-secondary-label">
-                  <Show when={item().view} fallback={<Icon class="size-4" name={item().icon ?? "command"} />}>{(view) => <LeadOnly view={view()} />}</Show>
-                </span>
-                <span class={"min-w-0 truncate font-sans text-xs font-medium" + (trigger()?.char === "/" ? " max-w-[45%] shrink-0" : " flex-1")}>{marked(item().label, trigger()?.query ?? "")}</span>
-                <Show when={item().meta}>
-                  <span class={"min-w-0 truncate text-left text-xs text-secondary-label" + (trigger()?.char === "/" ? " flex-1" : " flex-none")}>{item().meta}</span>
-                </Show>
-              </SuggestOption>
-              </>
-            )}
-          </For>
-        </SuggestList>
+      <Show when={trigger() && commandItems().length > 0}>
+        <ComposerCommandMenuLayer anchor={formEl}>
+          <ComposerCommandMenu
+            listId="composer-suggestions"
+            items={commandItems()}
+            triggerKind={triggerKind()}
+            label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"}
+            activeItemId={activeId()}
+            onHighlightedItemChange={(id) => id !== null && highlight(id)}
+            onSelect={(item) => (setTrigger(null), item.run())}
+          />
+        </ComposerCommandMenuLayer>
       </Show>
       <Show when={held() && pending().length > 0}>
-        <div data-held="" class="mx-auto mb-2 flex w-fit max-w-full items-center gap-2 rounded-full py-1.5 ps-3 pe-1.5 text-xs text-muted-foreground dropdown-glass shadow-lg/5 [&_b]:truncate [&_b]:font-medium [&_b]:text-foreground" role="status" aria-live="polite">
-          <span class="inline-block size-3 shrink-0 rounded-full border-[1.5px] border-current border-e-transparent text-info motion-safe:animate-spin" aria-hidden="true" />
-          <b>{heldLabel()}</b>
-          <span>Edit or press Esc to cancel</span>
-          <Pressable class="h-5 rounded-full bg-foreground/10 px-2.5 font-medium text-foreground" onMouseDown={(e) => e.preventDefault()} onClick={() => setHeld(false)}>
-            Cancel
-          </Pressable>
-        </div>
+        <ComposerBannerStack items={[heldComposerSendBannerItem({ count: pending().length, onCancel: () => setHeld(false) })]} />
       </Show>
       <Show when={tooLong()}>
         {(message) => (
@@ -949,7 +928,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Popover>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
-      <form class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
+      <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
         <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
         <span class="mt-2 ml-1 [grid-area:attach]">
           <ComposerAttachButton onOpenPicker={() => picker.click()} />
