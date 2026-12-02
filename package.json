@@ -22,7 +22,7 @@
     "fmt:check": "oxfmt --check apps packages scripts",
     "test": "bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
-    "check": "bun test apps/web/src/state && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
+    "check": "bun test apps/web/src/state apps/web/src/chat/useTimelinePositionRestore.test.ts && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
