@@ -692,7 +692,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const onStashHotkey = (event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return
     event.preventDefault()
-    stashDraft()
+    if (!blank()) stashDraft()
+    else if (stashed().length > 0) setStashOpen((open) => !open)
   }
   window.addEventListener("keydown", onStashHotkey)
   onCleanup(() => window.removeEventListener("keydown", onStashHotkey))

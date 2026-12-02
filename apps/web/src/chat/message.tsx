@@ -46,6 +46,7 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; meta?:
     ) : (
       <MessageRail time={time()?.text} datetime={time()?.iso}>
         <MessageCopyButton text={() => actions()!.text(messageRef(props.target!))} />
+        <ReplyButton onReply={() => actions()!.reply({ ref: props.target!, side: "me", text: props.text })} />
       </MessageRail>
     )
   }

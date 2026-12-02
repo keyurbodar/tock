@@ -16,7 +16,7 @@ import { startTimelinePositionRestore } from "./useTimelinePositionRestore"
 import { createMaintainScrollAtEnd } from "./maintainScrollAtEnd"
 import { createAnchoredEndSpace } from "./anchoredEndSpace"
 import { releaseChatTimelineAnchor, useTimelineFollow, type TimelineAnchor, type TimelineListRef } from "./useTimelineFollow"
-import { MessageId, type RunId } from "@tock/client/contracts/index"
+import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
 import { ToolCard } from "./cards"
@@ -362,7 +362,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         disclosures: {
           runs: untrack(expandedRunIds),
           workGroups: untrack(expandedWorkGroupIds),
-          attempts: new Set(),
+          attempts: untrack(expandedAttemptIds),
           workGroupState: workGroupViewState,
         },
       },
@@ -383,6 +383,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   /** t3code's timeline (t3code:apps/web/src/components/chat/MessagesTimeline.tsx): the rows t3code derives from this chat's turn items, with the work groups, turn folds and live rows its logic decides. */
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = createSignal<ReadonlySet<string>>(new Set())
   const [expandedRunIds, setExpandedRunIds] = createSignal<ReadonlySet<RunId>>(new Set())
+  const [expandedAttemptIds, setExpandedAttemptIds] = createSignal<ReadonlySet<RunAttemptId>>(new Set())
   /** t3code's WorkGroupViewState: an expanded group's scroll entry and the opened work entries, alongside the group ids. */
   let workGroupViewState: WorkGroupViewState = { scrollPositions: new Map(), expandedEntries: new Set() }
   createEffect(
@@ -390,6 +391,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => {
       setExpandedWorkGroupIds(new Set<string>())
       setExpandedRunIds(new Set<RunId>())
+      setExpandedAttemptIds(new Set<RunAttemptId>())
       workGroupViewState = { scrollPositions: new Map(), expandedEntries: new Set() }
     },
   )
@@ -444,6 +446,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       activeTurnStartedAt: input.activeTurnStartedAt,
       expandedWorkGroupIds: expandedWorkGroupIds(),
       expandedRunIds: expandedRunIds(),
+      expandedAttemptIds: expandedAttemptIds(),
       pendingApprovalRequestIds: new Set(input.pendingApprovals.map((approval) => approval.requestId)),
       turnDiffSummaries: [],
       supportsConversationRollback: false,
@@ -554,6 +557,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     onToggleTurnFold: (runId) => {
       preserveDisclosure(`turn-fold:${runId}`)
       setExpandedRunIds((set) => toggled(set, runId))
+    },
+    onToggleAttemptFold: (attemptId) => {
+      preserveDisclosure(`attempt-fold:${attemptId}`)
+      setExpandedAttemptIds((set) => toggled(set, attemptId as RunAttemptId))
     },
     onToggleWorkEntry: (entryId, collapsed) => {
       const rowId = column.querySelector(`[data-work-entry-id="${CSS.escape(entryId)}"]`)?.closest("[data-timeline-row-id]")?.getAttribute("data-timeline-row-id")
