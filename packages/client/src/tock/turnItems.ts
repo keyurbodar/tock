@@ -105,6 +105,9 @@ type ItemBase = Pick<
 >;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
+/** A step starts after its message; this absorbs the server's clock between the two writes. */
+const STEP_CLOCK_SLACK_MS = 1_000;
+
 const ROUTINE_TAG = (name: string) => `[routine:${name}] `;
 
 /**
@@ -117,10 +120,27 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const threadId = ThreadId.make(source.threadId);
   const items: OrchestrationV2TurnItem[] = [];
   const attachmentUrlById = new Map<string, string>();
-  const results = new Map<string, { readonly message: ToolResultMessage; readonly aborted: boolean }>();
+  /**
+   * A provider can reuse a tool call id in a later turn, so results are kept in order and a call takes the first result
+   * after its own message; the live and parting replies, not stored yet, take the newest.
+   */
+  const results = new Map<string, Array<{ readonly position: number; readonly message: ToolResultMessage; readonly aborted: boolean }>>();
+  let position = 0;
   for (const entry of source.entries)
-    for (const message of entry.model ?? [])
-      if (message.role === "toolResult") results.set(message.toolCallId, { message, aborted: abortedResult(entry.data) });
+    for (const message of entry.model ?? []) {
+      position += 1;
+      if (message.role === "toolResult") results.set(message.toolCallId, [...(results.get(message.toolCallId) ?? []), { position, message, aborted: abortedResult(entry.data) }]);
+    }
+  let reading = Number.POSITIVE_INFINITY;
+  const resultFor = (callId: string) => {
+    const list = results.get(callId);
+    return reading === Number.POSITIVE_INFINITY ? list?.at(-1) : list?.find((result) => result.position > reading);
+  };
+  /** The server records steps by call id too; a record from before this call's own message belongs to an earlier call. */
+  const stepFor = (callId: string, at: number | undefined) => {
+    const record = source.steps[callId];
+    return record && (at === undefined || record.startedAt >= at - STEP_CLOCK_SLACK_MS) ? record : undefined;
+  };
   const slots = new Map<string, ToolSlot>((source.live?.tools ?? []).map((slot) => [slot.callId, slot]));
   const running = source.live?.run !== undefined;
 
@@ -148,10 +168,14 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     });
   };
   const time = (at: number | undefined | null) => DateTime.makeUnsafe((lastAt = at ?? lastAt));
+  /** Item ids are unique even when a provider reuses a call id: a repeat takes its occurrence as a suffix. */
+  const usedIds = new Map<string, number>();
   const push = (id: string, at: number | undefined | null, endedAt: number | null, status: OrchestrationV2TurnItemStatus, body: ItemBody) => {
     const startedAt = time(at);
+    const seen = usedIds.get(id) ?? 0;
+    usedIds.set(id, seen + 1);
     items.push({
-      id: TurnItemId.make(id),
+      id: TurnItemId.make(seen === 0 ? id : `${id}#${seen}`),
       threadId,
       runId,
       nodeId: null,
@@ -216,12 +240,12 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         return;
       }
       if (block.name === FOLLOWUPS_TOOL) return;
-      const result = results.get(block.id);
+      const result = resultFor(block.id);
       if (ASK_TOOLS.has(block.name)) {
         const answered = result !== undefined;
         const stopped = !answered && (message.stopReason === "aborted" || (!running && !streaming));
         const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
-        const record = source.steps[block.id];
+        const record = stepFor(block.id, at);
         const args = block.arguments;
         const text = (value: unknown) => (typeof value === "string" ? value : "");
         const known = TOOL_SENTENCES[block.name];
@@ -277,7 +301,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : result.aborted;
       const status: OrchestrationV2TurnItemStatus = unfinished ? "running" : cancelled ? "interrupted" : result?.message.isError ? "failed" : "completed";
       const output = unfinished ? slot?.output : result && (result.message.content.some((part) => part.type === "image") ? { content: result.message.content } : resultText(result.message));
-      const record = source.steps[block.id];
+      const record = stepFor(block.id, at);
       // t3code labels a tool by the title its provider gives (session-logic: title ?? toolName); Tock's tools carry it as a
       // description argument.
       // Tock's own tools speak in Tock's step sentences ("Searched memory for rain"), the title t3code's provider would give.
@@ -304,12 +328,16 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     }
   };
 
+  position = 0;
   for (const entry of source.entries)
     (entry.model ?? []).forEach((message, index) => {
       const key = `${entry.id}:${index}`;
+      position += 1;
+      reading = position;
       if (message.role === "user") user(entry, message, key);
       else if (message.role === "assistant") assistant(message, key, false);
     });
+  reading = Number.POSITIVE_INFINITY;
   const savedAt = new Set(
     source.entries.flatMap((entry) => (entry.model ?? []).flatMap((m) => (m.role === "assistant" && m.timestamp !== undefined ? [m.timestamp] : []))),
   );

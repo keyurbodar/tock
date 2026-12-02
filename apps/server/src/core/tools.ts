@@ -236,14 +236,16 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
 
   const fileReadTool = defineTool({
     name: "file_read",
-    description: "Read a stored text file by id.",
+    description: "Read a stored text file by id. A binary file (an image, a PDF, an archive) returns its metadata, and an image its dimensions, instead of its bytes.",
     parameters: FileReadParams,
     replay: "safe",
     async execute(args) {
-      const found = await deps.files.readText(args.id);
+      const found = await deps.files.get(args.id);
       if (!found)
         return { output: [{ type: "text", text: JSON.stringify({ error: "file_not_found" }) }] };
-      const safe = await deps.vault.redact(found.text.slice(0, 24_000));
+      const read = readStoredFile(found.bytes);
+      if (read.binary) return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, binary: true, ...read.dimensions }) }] };
+      const safe = await deps.vault.redact(read.text.slice(0, 24_000));
       return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, text: safe }) }] };
     },
   });
@@ -696,3 +698,37 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     hooks: [guardHooks, transientRetries],
   });
 }
+
+/**
+ * A stored file as file_read returns it: its text when it is UTF-8 text, or that it is binary (with an image's pixel size
+ * when its header gives it cheaply) so raw bytes never reach the model or the work log as escaped text.
+ */
+export function readStoredFile(bytes: Uint8Array): { readonly binary: false; readonly text: string } | { readonly binary: true; readonly dimensions: { readonly width: number; readonly height: number } | Record<string, never> } {
+  const head = bytes.subarray(0, 8192);
+  if (!head.includes(0)) {
+    try {
+      return { binary: false, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes) };
+    } catch {
+      // not UTF-8: binary
+    }
+  }
+  return { binary: true, dimensions: imageDimensions(bytes) ?? {} };
+}
+
+function imageDimensions(bytes: Uint8Array): { readonly width: number; readonly height: number } | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const at = (index: number, ...signature: number[]) => signature.every((value, offset) => bytes[index + offset] === value);
+  if (bytes.length >= 24 && at(0, 0x89, 0x50, 0x4e, 0x47)) return { width: view.getUint32(16), height: view.getUint32(20) };
+  if (bytes.length >= 10 && at(0, 0x47, 0x49, 0x46)) return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+  if (bytes.length >= 4 && at(0, 0xff, 0xd8)) {
+    for (let offset = 2; offset + 9 < bytes.length; ) {
+      if (bytes[offset] !== 0xff) return undefined;
+      const marker = bytes[offset + 1]!;
+      const length = view.getUint16(offset + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { width: view.getUint16(offset + 7), height: view.getUint16(offset + 5) };
+      offset += 2 + length;
+    }
+  }
+  return undefined;
+}
+

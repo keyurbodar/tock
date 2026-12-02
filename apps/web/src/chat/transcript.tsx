@@ -1,6 +1,6 @@
 import { Dynamic } from "@solidjs/web"
 import { createFold } from "./fold"
-import { createEffect, createMemo, createSignal, deep, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
+import { createEffect, createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
 import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
 import { buildItems, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
@@ -40,6 +40,20 @@ const UP_KEYS = new Set(["PageUp", "Home", "ArrowUp"])
 const DOWN_KEYS = new Set(["PageDown", "End", "ArrowDown", " "])
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
+
+/**
+ * Reads every field of a store value so a memo tracks it deeply, once per object: Solid's deep() walks the tree without
+ * remembering what it saw, and the live run can hold the same object twice or point back into itself, which overflowed
+ * the stack when a new run started under an opened work log.
+ */
+function track(value: object, seen = new Set<object>()) {
+  if (seen.has(value)) return
+  seen.add(value)
+  for (const key of Object.keys(value)) {
+    const child = (value as Record<string, unknown>)[key]
+    if (child !== null && typeof child === "object") track(child, seen)
+  }
+}
 
 /** Structural equality for derived data: plain records and arrays by content, Effect DateTimes by instant, anything else by identity. */
 const sameValue = (a: unknown, b: unknown): boolean => {
@@ -413,7 +427,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
     { equals: false },
   )
-  const plain = <T,>(value: T): T => (value === null || typeof value !== "object" ? value : (deep(value as object), snapshot(value)))
+  const plain = <T,>(value: T): T => (value === null || typeof value !== "object" ? value : (track(value), snapshot(value)))
   const live = createMemo(() => plain(props.state?.live ?? null), { equals: false })
   const steps = createMemo(() => plain(props.state?.steps ?? {}), { equals: false })
   const parting = createMemo(() => plain(props.state?.parting ?? null), { equals: false })
