@@ -1,8 +1,8 @@
 import { MCPClientManager } from "agents/mcp/client";
 import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider";
 import type { McpServerRecord, McpServerView } from "../types.js";
-import type { Vault } from "./vault.js";
-import type { ExecutionGuards } from "./guards.js";
+import type { Vault } from "../secrets/vault.js";
+import type { ExecutionGuards } from "../runtime/guards.js";
 
 export interface McpToolDef {
   serverName: string;

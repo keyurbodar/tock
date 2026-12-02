@@ -31,6 +31,7 @@ import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
 import { answerAsk, app, cancelQueued, isWorking, steerQueued, type ThreadState } from "../state/app"
+import { fillComposer } from "./composer"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
@@ -868,7 +869,15 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           </TimelineRowCtx>
           {/* t3code renders queued sends as the timeline's list footer (MessagesTimeline footer, QueuedRunsControl). */}
           <Show when={!props.kept}>
-            <QueuedRuns items={(props.state?.pending ?? []).filter((item) => item.status === "queued")} onRemove={(id) => void cancelQueued(props.sessionId, id)} onSteer={(id) => void steerQueued(props.sessionId, id)} />
+            <QueuedRuns
+              items={(props.state?.pending ?? []).filter((item) => item.status === "queued")}
+              onRemove={(id) => void cancelQueued(props.sessionId, id)}
+              onSteer={(id) => void steerQueued(props.sessionId, id)}
+              onEdit={(id, text) => {
+                void cancelQueued(props.sessionId, id)
+                fillComposer(text)
+              }}
+            />
           </Show>
           <div ref={anchorSpace} aria-hidden="true" class="shrink-0" />
         </div>

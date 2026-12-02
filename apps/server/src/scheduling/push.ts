@@ -1,6 +1,6 @@
 import type { NotificationUrgency, QueuedNotificationRecord, PushDevice, PushSubscriptionRecord } from "../types.js";
-import type { Vault } from "./vault.js";
-import type { ExecutionGuards } from "./guards.js";
+import type { Vault } from "../secrets/vault.js";
+import type { ExecutionGuards } from "../runtime/guards.js";
 
 const encoder = new TextEncoder();
 const RECORD_SIZE = 4096;

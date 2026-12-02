@@ -1,10 +1,10 @@
-import { NoteStore } from "./core/notes.js";
+import { NoteStore } from "./memory/notes.js";
 import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
 import { PiHarness, ROOT_SESSION } from "agents/harness/pi";
-import { isThreadId, ThreadIds, type SettledCursor, type ThreadRow } from "./core/threads.js";
-import { summarizeEntries, summarizeSend } from "./core/summary.js";
+import { isThreadId, ThreadIds, type SettledCursor, type ThreadRow } from "./channels/threads.js";
+import { summarizeEntries, summarizeSend } from "./channels/summary.js";
 import { MCPClientManager } from "agents/mcp/client";
 import { createRegistry, Harness, SystemEntry, type ConversationView, type ConversationWatch, type InboxItem, type TaskId } from "@earendil-works/pi-durable";
 import {
@@ -16,41 +16,41 @@ import {
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ensureSchema } from "./db/schema.js";
 import { JournalStorage } from "./db/journal.js";
-import { SettingsStore } from "./core/settings.js";
-import { Vault } from "./core/vault.js";
-import { UnifiedMemory } from "./core/memory.js";
-import { ExecutionGuards } from "./core/guards.js";
-import { McpHub, mcpServerView } from "./core/mcp.js";
-import { INTEGRATIONS, searchMcpRegistry } from "./core/mcp-catalog.js";
-import { SubagentPool } from "./core/subagents.js";
+import { SettingsStore } from "./persistence/settings.js";
+import { Vault } from "./secrets/vault.js";
+import { UnifiedMemory } from "./memory/memory.js";
+import { ExecutionGuards } from "./runtime/guards.js";
+import { McpHub, mcpServerView } from "./mcp/mcp.js";
+import { INTEGRATIONS, searchMcpRegistry } from "./mcp/mcp-catalog.js";
+import { SubagentPool } from "./runtime/subagents.js";
 import {
   MORNING_BRIEF_ROUTINE_ID,
   ROUTINE_RETRY_DELAY_S,
   RoutineStore,
   sha256Hex,
   type RoutineInput,
-} from "./core/routines.js";
-import { isWithinQuietHours, PushNotifier } from "./core/push.js";
-import { FileStore } from "./core/files.js";
-import { SkillStore } from "./core/skills.js";
-import { WorkspaceStore } from "./core/workspace.js";
-import { PipelineStore, pipelineStepPrompt, type PipelineRunRecord } from "./core/pipelines.js";
-import { ReportLedger } from "./core/reports.js";
-import { SurfaceStore, type SurfaceRecord } from "./core/surfaces.js";
-import { buildRawMime, EmailStore } from "./core/email.js";
+} from "./scheduling/routines.js";
+import { isWithinQuietHours, PushNotifier } from "./scheduling/push.js";
+import { FileStore } from "./persistence/files.js";
+import { SkillStore } from "./memory/skills.js";
+import { WorkspaceStore } from "./persistence/workspace.js";
+import { PipelineStore, pipelineStepPrompt, type PipelineRunRecord } from "./scheduling/pipelines.js";
+import { ReportLedger } from "./memory/reports.js";
+import { SurfaceStore, type SurfaceRecord } from "./persistence/surfaces.js";
+import { buildRawMime, EmailStore } from "./channels/email.js";
 import { TaskStore, type TaskRecord } from "./duet/tasks.js";
 import { ApprovalQueue, type PendingActionRecord } from "./duet/approvals.js";
 import { DeliverableStore, type DeliverableRecord } from "./duet/deliverables.js";
 import { classifyOutgoingAction, type ClassifierVerdict } from "./duet/safety.js";
-import { constantTimeEqual } from "./core/auth.js";
-import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./core/models.js";
-import { nameChannel } from "./core/namer.js";
-import { StepLog } from "./core/steps.js";
+import { constantTimeEqual } from "./auth/auth.js";
+import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./runtime/models.js";
+import { nameChannel } from "./channels/namer.js";
+import { StepLog } from "./runtime/steps.js";
 import { fileParts, MAIN_THREAD_ID, RpcFailure, splitMentions, type AppEvent, type AssistantMessage, type ChatEvent, type ChatSnapshot, type ChatUpdate, type EntryRecord, type LiveState, type Mention, type RequestTag, type ThreadMeta } from "@tock/protocol";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
-import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./core/tools.js";
+import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./runtime/tools.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
 import type {
   NotificationUrgency, NotifyResult, QueuedNotificationRecord,
@@ -62,8 +62,8 @@ import type {
   SkillRecord,
   ThinkingLevelOption,
 } from "./types.js";
-import { ChatLog, type ChatPatch } from "./core/chatlog.js";
-import { TopicBus } from "./core/bus.js";
+import { ChatLog, type ChatPatch } from "./runtime/chatlog.js";
+import { TopicBus } from "./runtime/bus.js";
 import { start as startRpc, type RpcHost } from "./ws/rpc.js";
 
 /**

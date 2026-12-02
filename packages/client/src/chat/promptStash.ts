@@ -1,0 +1,90 @@
+import * as Schema from "effect/Schema"
+
+export const PROMPT_STASH_STORAGE_KEY = "tock:prompt-stash:v1"
+export const MAX_STASH_ENTRIES = 100
+const SNIPPET_MAX_CHARS = 90
+
+export const PromptStashEntrySchema = Schema.Struct({
+  id: Schema.String,
+  createdAt: Schema.String,
+  prompt: Schema.String,
+})
+export type PromptStashEntry = typeof PromptStashEntrySchema.Type
+
+const StashStoreSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  entries: Schema.Array(PromptStashEntrySchema),
+})
+
+const decodeStore = Schema.decodeUnknownOption(StashStoreSchema)
+
+export interface StashStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+function defaultStorage(): StashStorage {
+  try {
+    if (typeof localStorage !== "undefined") return localStorage
+  } catch {}
+  const map = new Map<string, string>()
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+  }
+}
+
+export function loadStash(storage: StashStorage = defaultStorage()): readonly PromptStashEntry[] {
+  try {
+    const raw = storage.getItem(PROMPT_STASH_STORAGE_KEY)
+    if (!raw) return []
+    const decoded = decodeStore(JSON.parse(raw))
+    return decoded._tag === "Some" ? decoded.value.entries : []
+  } catch {
+    return []
+  }
+}
+
+function saveStash(entries: readonly PromptStashEntry[], storage: StashStorage): boolean {
+  try {
+    storage.setItem(PROMPT_STASH_STORAGE_KEY, JSON.stringify({ version: 1, entries }))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function pushStash(
+  prompt: string,
+  storage: StashStorage = defaultStorage(),
+): { readonly ok: boolean; readonly entry?: PromptStashEntry; readonly entries: readonly PromptStashEntry[] } {
+  const trimmed = prompt.trim()
+  if (!trimmed) return { ok: false, entries: loadStash(storage) }
+  const current = loadStash(storage)
+  const entry: PromptStashEntry = {
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    prompt: trimmed,
+  }
+  const next = [entry, ...current].slice(0, MAX_STASH_ENTRIES)
+  const ok = saveStash(next, storage)
+  return ok ? { ok: true, entry, entries: next } : { ok: false, entries: current }
+}
+
+export function removeStash(
+  id: string,
+  storage: StashStorage = defaultStorage(),
+): { readonly removed: PromptStashEntry | undefined; readonly entries: readonly PromptStashEntry[] } {
+  const current = loadStash(storage)
+  const removed = current.find((entry) => entry.id === id)
+  if (!removed) return { removed: undefined, entries: current }
+  const next = current.filter((entry) => entry.id !== id)
+  saveStash(next, storage)
+  return { removed, entries: next }
+}
+
+export function stashSnippet(entry: PromptStashEntry): string {
+  const compact = entry.prompt.trim().replace(/\s+/g, " ")
+  if (compact.length <= SNIPPET_MAX_CHARS) return compact
+  return `${compact.slice(0, SNIPPET_MAX_CHARS).trimEnd()}…`
+}

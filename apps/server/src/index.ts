@@ -1,11 +1,11 @@
-import { accessCookie, accessKeyDigest, authenticateRequest, constantTimeEqual } from "./core/auth.js";
+import { accessCookie, accessKeyDigest, authenticateRequest, constantTimeEqual } from "./auth/auth.js";
 import { HttpBodies } from "@tock/protocol";
-import { parseJsonBody } from "./core/schemas.js";
+import { parseJsonBody } from "./runtime/schemas.js";
 import type { Env } from "./types.js";
-import { handleLink } from "./core/links.js";
+import { handleLink } from "./channels/links.js";
 import { fixtureFetch } from "./dev/links.js";
 import { handleInboundMcpRequest } from "./mcp/server.js";
-import { searchMcpRegistry, INTEGRATIONS } from "./core/mcp-catalog.js";
+import { searchMcpRegistry, INTEGRATIONS } from "./mcp/mcp-catalog.js";
 
 export { TockDO } from "./do.js";
 export { OAuthStore } from "./mcp/oauth-store.js";

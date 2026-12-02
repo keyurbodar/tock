@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { StepRecord } from "@tock/protocol";
 import type { TockDO } from "../src/do.js";
 import type { Env } from "../src/types.js";
-import { StepLog } from "../src/core/steps.js";
+import { StepLog } from "../src/runtime/steps.js";
 
 const testEnv = env as unknown as Env;
 const inDO = (name: string, run: (sql: SqlStorage) => void) =>

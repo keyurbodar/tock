@@ -1,10 +1,10 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { ExecutionGuards } from "../src/core/guards.js";
-import { isWithinQuietHours } from "../src/core/push.js";
-import { HEARTBEAT_ROUTINE_ID, hhmmToUtcCron, MORNING_BRIEF_ROUTINE_ID } from "../src/core/routines.js";
-import { SubagentPool } from "../src/core/subagents.js";
-import type { SettingsStore } from "../src/core/settings.js";
+import { ExecutionGuards } from "../src/runtime/guards.js";
+import { isWithinQuietHours } from "../src/scheduling/push.js";
+import { HEARTBEAT_ROUTINE_ID, hhmmToUtcCron, MORNING_BRIEF_ROUTINE_ID } from "../src/scheduling/routines.js";
+import { SubagentPool } from "../src/runtime/subagents.js";
+import type { SettingsStore } from "../src/persistence/settings.js";
 import type { Env } from "../src/types.js";
 
 const testEnv = env as unknown as Env;
@@ -17,7 +17,7 @@ describe("tock backend", () => {
   });
 
   it("enforces fail-closed auth when DEV_ALLOW_ANON is off", async () => {
-    const { authenticateRequest } = await import("../src/core/auth.js");
+    const { authenticateRequest } = await import("../src/auth/auth.js");
     const lockedEnv = { ...testEnv, DEV_ALLOW_ANON: "0", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "" };
     const result = await authenticateRequest(
       new Request("https://tock.local/api/status"),

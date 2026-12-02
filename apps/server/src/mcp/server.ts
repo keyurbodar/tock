@@ -1,4 +1,4 @@
-import { authenticateRequest } from "../core/auth.js";
+import { authenticateRequest } from "../auth/auth.js";
 import type { Env } from "../types.js";
 import type { McpScope } from "./oauth-store.js";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { plainMarkdown } from "../src/core/plain.js";
-import { summarizeEntries } from "../src/core/summary.js";
+import { plainMarkdown } from "../src/channels/plain.js";
+import { summarizeEntries } from "../src/channels/summary.js";
 
 describe("plain titles", () => {
   it("strips headings, emphasis, strikes, code and links", () => {

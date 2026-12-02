@@ -9,14 +9,14 @@ import {
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openPiSessionStore } from "agents/harness/pi";
-import type { McpHub } from "../src/core/mcp.js";
-import type { SkillStore } from "../src/core/skills.js";
+import type { McpHub } from "../src/mcp/mcp.js";
+import type { SkillStore } from "../src/memory/skills.js";
 import * as Schema from "effect/Schema";
 import { Requests, SettingsPatch } from "@tock/protocol";
-import { Vault } from "../src/core/vault.js";
-import { encryptWebPushPayload, fitPushPayload } from "../src/core/push.js";
+import { Vault } from "../src/secrets/vault.js";
+import { encryptWebPushPayload, fitPushPayload } from "../src/scheduling/push.js";
 import { ensureSchema } from "../src/db/schema.js";
-import { isBackgroundReadOnlyViolation, needsRetry } from "../src/core/resilience.js";
+import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resilience.js";
 import type { Env } from "../src/types.js";
 import { connect } from "./support/rpc.js";
 

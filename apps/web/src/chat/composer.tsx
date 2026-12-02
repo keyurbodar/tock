@@ -10,6 +10,8 @@ const C = behavior.composer
 import { ComposerBannerAttachment, ComposerNotice } from "~/components/chat/composer-banner"
 import { ComposerBannerStack } from "~/components/chat/ComposerBannerStack"
 import { heldComposerSendBannerItem } from "~/components/chat/ComposerHeldSendBanner"
+import { ComposerStashBadge, ComposerStashMenu } from "~/components/chat/ComposerStash"
+import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
 import { rpc, visibleTimeout } from "../lib/rpc"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { Popover, PopoverContent } from "~/components/ui/popover"
@@ -219,6 +221,7 @@ interface Suggestion {
 
 const commands = [
   { key: "new", label: "new", hint: "Start a new chat", icon: "note-pencil" },
+  { key: "stash", label: "stash", hint: "Stash current draft for later", icon: "bookmark-simple" },
   { key: "files", label: "files", hint: "Add photos and files", icon: "paperclip" },
   { key: "paste", label: "paste", hint: "Paste from clipboard", icon: "clipboard-text" },
   { key: "shortcuts", label: "shortcuts", hint: "Keyboard shortcuts", icon: "keyboard" },
@@ -649,9 +652,47 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     setTrigger(null)
   }
 
+  const [stashed, setStashed] = createSignal<readonly PromptStashEntry[]>(loadStash())
+  const [stashOpen, setStashOpen] = createSignal(false)
+  const [stashPulse, setStashPulse] = createSignal(0)
+
+  const stashDraft = () => {
+    const body = text()
+    if (!body) {
+      if (stashed().length > 0) setStashOpen((open) => !open)
+      else noteComposer("Type a prompt first to stash it", "mono")
+      return
+    }
+    const res = pushStash(body)
+    if (!res.ok) return noteComposer("Could not save stash", "failed")
+    setStashed(res.entries)
+    setStashPulse((n) => n + 1)
+    load(undefined)
+    save(key)
+    editor?.view.focus()
+  }
+
+  const restoreStash = (entry: PromptStashEntry) => {
+    const current = text()
+    if (current) {
+      const pushed = pushStash(current)
+      setStashed(pushed.entries)
+    }
+    const res = removeStash(entry.id)
+    setStashed(res.entries)
+    setStashOpen(false)
+    fillComposer(entry.prompt)
+  }
+
+  const deleteStash = (entry: PromptStashEntry) => {
+    const res = removeStash(entry.id)
+    setStashed(res.entries)
+  }
+
   function runCommand(command: string) {
     clearTrigger()
     if (command === "new") navigate(`/t/${newThreadId()}`)
+    if (command === "stash") stashDraft()
     if (command === "files") picker.click()
     if (command === "paste") void plus("clipboard")
     if (command === "shortcuts") setShortcutsOpen(true)
@@ -967,6 +1008,24 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             onSelect={(item) => (setTrigger(null), item.run())}
           />
         </ComposerCommandMenuLayer>
+      </Show>
+      <Show when={stashOpen() && stashed().length > 0}>
+        <ComposerStashMenu
+          entries={stashed()}
+          onRestore={restoreStash}
+          onDelete={deleteStash}
+          onClose={() => setStashOpen(false)}
+        />
+      </Show>
+      <Show when={stashed().length > 0}>
+        <div class="mb-1 flex justify-end">
+          <ComposerStashBadge
+            count={stashed().length}
+            menuOpen={stashOpen()}
+            pulseKey={stashPulse()}
+            onToggleMenu={() => setStashOpen((open) => !open)}
+          />
+        </div>
       </Show>
       <Show when={held() && pending().length > 0}>
         <ComposerBannerStack items={[heldComposerSendBannerItem({ count: pending().length, onCancel: () => setHeld(false) })]} />

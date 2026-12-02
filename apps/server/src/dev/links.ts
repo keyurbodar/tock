@@ -1,4 +1,4 @@
-import type { Fetcher } from "../core/links.js";
+import type { Fetcher } from "../channels/links.js";
 
 /**
  * Canned pages for the link resolver, so the verify journeys run offline. Dev only: the worker uses it when

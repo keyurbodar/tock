@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { ThreadIds } from "../src/core/threads";
+import { ThreadIds } from "../src/channels/threads";
 import { connect } from "./support/rpc.js";
 import type { TockDO } from "../src/do.js";
 

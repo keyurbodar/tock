@@ -1,11 +1,11 @@
 import { Sandbox } from "@earendil-works/djs";
 import djsWasm from "@earendil-works/djs/wasm/djs.wasm";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
-import type { Vault } from "../core/vault.js";
-import type { UnifiedMemory } from "../core/memory.js";
-import type { ExecutionGuards } from "../core/guards.js";
-import type { FileStore } from "../core/files.js";
-import type { WorkspaceStore } from "../core/workspace.js";
+import type { Vault } from "../secrets/vault.js";
+import type { UnifiedMemory } from "../memory/memory.js";
+import type { ExecutionGuards } from "../runtime/guards.js";
+import type { FileStore } from "../persistence/files.js";
+import type { WorkspaceStore } from "../persistence/workspace.js";
 
 export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; ok: boolean; body: string }>;

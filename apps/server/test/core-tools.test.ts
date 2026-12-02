@@ -1,11 +1,11 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { buildRawMime } from "../src/core/email.js";
-import type { EmailStore } from "../src/core/email.js";
-import type { ReportLedger } from "../src/core/reports.js";
-import type { SurfaceStore } from "../src/core/surfaces.js";
-import type { SkillStore } from "../src/core/skills.js";
-import type { ThreadIds } from "../src/core/threads.js";
+import { buildRawMime } from "../src/channels/email.js";
+import type { EmailStore } from "../src/channels/email.js";
+import type { ReportLedger } from "../src/memory/reports.js";
+import type { SurfaceStore } from "../src/persistence/surfaces.js";
+import type { SkillStore } from "../src/memory/skills.js";
+import type { ThreadIds } from "../src/channels/threads.js";
 import type { Env } from "../src/types.js";
 
 const testEnv = env as unknown as Env;

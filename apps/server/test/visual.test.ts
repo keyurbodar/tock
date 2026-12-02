@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateVisual, visualPrompt } from "@tock/protocol/visual/contract";
-import { BRUSH, DITHER, FLOW, FUNNEL, LATENCY, MEALS } from "../src/core/demo-visuals.js";
+import { BRUSH, DITHER, FLOW, FUNNEL, LATENCY, MEALS } from "../src/runtime/demo-visuals.js";
 
 describe("visual contract", () => {
   it("accepts the demo visuals as written", () => {

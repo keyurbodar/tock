@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { NoteStore } from "../src/core/notes.js";
+import { NoteStore } from "../src/memory/notes.js";
 import { ensureSchema } from "../src/db/schema.js";
 import type { TockDO } from "../src/do.js";
 import type { Env } from "../src/types.js";

@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { handleLink, parseHead, publicUrl, resolveIcon, resolveLink, type Fetcher } from "../src/core/links.js";
+import { handleLink, parseHead, publicUrl, resolveIcon, resolveLink, type Fetcher } from "../src/channels/links.js";
 import { fixtureFetch } from "../src/dev/links.js";
 
 const html = (head: string) => new Response(`<html><head>${head}</head><body><title>not this</title></body></html>`, { headers: { "content-type": "text/html" } });

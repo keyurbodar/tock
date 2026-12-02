@@ -2,7 +2,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do.js";
 import type { Env } from "../src/types.js";
-import { ChatLog } from "../src/core/chatlog.js";
+import { ChatLog } from "../src/runtime/chatlog.js";
 
 const testEnv = env as unknown as Env;
 const inDO = (name: string, run: (sql: SqlStorage) => void) =>

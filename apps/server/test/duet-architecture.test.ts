@@ -4,8 +4,8 @@ import { isOutgoingTool, scanTier1Sensitive } from "../src/duet/safety.js";
 import type { TaskStore } from "../src/duet/tasks.js";
 import type { ApprovalQueue } from "../src/duet/approvals.js";
 import type { DeliverableStore } from "../src/duet/deliverables.js";
-import type { UnifiedMemory } from "../src/core/memory.js";
-import type { SettingsStore } from "../src/core/settings.js";
+import type { UnifiedMemory } from "../src/memory/memory.js";
+import type { SettingsStore } from "../src/persistence/settings.js";
 import type { Env } from "../src/types.js";
 
 const testEnv = env as unknown as Env;

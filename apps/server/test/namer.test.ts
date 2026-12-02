@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CHANNEL_ICONS, CHANNEL_TONES } from "@tock/protocol";
-import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/core/namer";
-import { clampTitle, classify, nameChannel, parseNaming } from "../src/core/namer.js";
-import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/core/models.js";
+import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/channels/namer";
+import { clampTitle, classify, nameChannel, parseNaming } from "../src/channels/namer.js";
+import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/runtime/models.js";
 
 const WORDS = TITLE_WORDS;
 const CHARS = TITLE_CHARS;

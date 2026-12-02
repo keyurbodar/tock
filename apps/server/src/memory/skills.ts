@@ -1,5 +1,5 @@
 import type { SkillRecord } from "../types.js";
-import type { ExecutionGuards } from "./guards.js";
+import type { ExecutionGuards } from "../runtime/guards.js";
 
 function parseFrontmatter(md: string): { name?: string; description?: string; body: string } {
   const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);

@@ -1,17 +1,17 @@
 import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { accessCookie } from "../src/core/auth.js";
-import { classifyAppFailure, looksReadOnly, toolResultError } from "../src/core/mcp.js";
-import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/core/mcp-catalog.js";
-import { clipToolResult, ExecutionGuards, stableJson, TurnBudget } from "../src/core/guards.js";
-import { normalizeWorkspacePath } from "../src/core/workspace.js";
-import { validatePipeline } from "../src/core/pipelines.js";
+import { accessCookie } from "../src/auth/auth.js";
+import { classifyAppFailure, looksReadOnly, toolResultError } from "../src/mcp/mcp.js";
+import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/mcp-catalog.js";
+import { clipToolResult, ExecutionGuards, stableJson, TurnBudget } from "../src/runtime/guards.js";
+import { normalizeWorkspacePath } from "../src/persistence/workspace.js";
+import { validatePipeline } from "../src/scheduling/pipelines.js";
 import { sha256Base64Url } from "../src/mcp/oauth-store.js";
 import type { Env } from "../src/types.js";
-import type { UnifiedMemory } from "../src/core/memory.js";
-import type { WorkspaceStore } from "../src/core/workspace.js";
-import type { ThreadIds } from "../src/core/threads.js";
-import type { RoutineStore } from "../src/core/routines.js";
+import type { UnifiedMemory } from "../src/memory/memory.js";
+import type { WorkspaceStore } from "../src/persistence/workspace.js";
+import type { ThreadIds } from "../src/channels/threads.js";
+import type { RoutineStore } from "../src/scheduling/routines.js";
 
 const testEnv = env as unknown as Env;
 

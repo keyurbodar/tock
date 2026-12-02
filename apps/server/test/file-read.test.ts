@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readStoredFile } from "../src/core/tools";
+import { readStoredFile } from "../src/runtime/tools";
 
 describe("file_read on a stored file", () => {
   it("returns UTF-8 text as text", () => {

@@ -1,6 +1,6 @@
-import type { McpFailureKind } from "./core/mcp.js";
-import type { SendEmailBinding } from "./core/email.js";
-import type { MemoryTopic } from "./core/memory.js";
+import type { McpFailureKind } from "./mcp/mcp.js";
+import type { SendEmailBinding } from "./channels/email.js";
+import type { MemoryTopic } from "./memory/memory.js";
 import type { TockDO } from "./do.js";
 import type { OAuthStore } from "./mcp/oauth-store.js";
 
@@ -173,4 +173,4 @@ export interface PushDevice {
   failedAt: number | null;
 }
 
-export type { ClientFrame } from "./core/schemas.js";
+export type { ClientFrame } from "./runtime/schemas.js";
