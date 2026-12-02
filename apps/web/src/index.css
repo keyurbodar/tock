@@ -2151,3 +2151,14 @@ html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[
 @keyframes icon-launch { 20% { transform: translate(1.6%, 2.3%) } 45% { opacity: 0; transform: translate(15.6%, -23%) } 70% { opacity: 0; transform: translate(-11.7%, 18%) } }
 @keyframes icon-press { 30% { transform: scale(0.84) } 60% { transform: scale(1.07) } }
 @keyframes icon-region { 0% { opacity: 0; transform: scale(0.45) } 60% { opacity: 1; transform: scale(1.08) } 100% { opacity: 1; transform: scale(1) } }
+
+/* Scrollbars 4px, thinner than t3code's 6px: Keyur asked for it on Dec 2 ("t3code scrolling is not smooth. we can make it a
+   bit thinner"). One width everywhere: native scrollbars, scroll-area overlay thumbs and code blocks; thumb colours and
+   the hover state stay t3code's. */
+:where(:not(iframe))::-webkit-scrollbar { width: 4px; height: 4px; }
+:where(:not(iframe))::-webkit-scrollbar-thumb { border-radius: 2px; }
+.chat-markdown pre::-webkit-scrollbar { height: 4px; }
+.chat-markdown pre, [data-approval-detail] { scrollbar-width: auto; scrollbar-color: auto; }
+[data-slot="scroll-area-scrollbar"][data-orientation="vertical"] { width: 4px; }
+[data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] { height: 4px; }
+

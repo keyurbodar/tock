@@ -335,7 +335,10 @@ export class TockDO extends DurableObject<Env> {
   private deltaOf(sessionId: string, view: ConversationView): ConversationDelta | null {
     const stream = this.streamFor(sessionId);
     const entries = publicEntries(view.entries).filter((entry) => !stream.sent.has(entry.id));
-    const docs = Object.fromEntries(Object.entries(view.docs).filter(([kind, doc]) => stream.docs[kind] !== doc));
+    // A kind pi dropped is a change too: without the null the client keeps a stale value, and a removed pi.live pinned a
+    // chat as running until it was opened again.
+    const docs: Record<string, unknown> = Object.fromEntries(Object.entries(view.docs).filter(([kind, doc]) => stream.docs[kind] !== doc));
+    for (const kind of Object.keys(stream.docs)) if (!(kind in view.docs)) docs[kind] = null;
     stream.docs = view.docs;
     // Nothing changed means no frame and no sequence step, so a client's next-seq check stays exact.
     if (entries.length === 0 && Object.keys(docs).length === 0) return null;
