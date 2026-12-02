@@ -1124,14 +1124,18 @@ function timelineEntryToTurnFoldReplyEntry(entry: TimelineEntry): TurnFoldReplyE
       return { kind: "interactive-pause" };
     }
     if (item?.type === "dynamic_tool") {
-      return { kind: "tool", toolName: item.toolName ?? undefined };
+      return {
+        kind: "tool",
+        toolName: item.toolName ?? undefined,
+        itemType: entry.entry.itemType,
+      };
     }
     if (
       item?.type === "proposed_plan" ||
       item?.type === "todo_list" ||
       workLogEntryIsToolLike(entry.entry)
     ) {
-      return { kind: "tool" };
+      return { kind: "tool", itemType: entry.entry.itemType };
     }
     return { kind: "other" };
   }
@@ -1677,6 +1681,21 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
     if (line !== "") return line;
   }
   return null;
+}
+
+/**
+ * The answer preview the thinking row may show, as t3code resolves it
+ * (t3code:apps/web/src/components/chat/MessagesTimeline.tsx:1219-1220 @f0a25747): only under zen
+ * visibility, where the work log is hidden, does the answer's own line stand in for the thought.
+ * With the work log shown the thinking row keeps its own label, so streamed answer text never
+ * appears there as well.
+ */
+export function liveAnswerPreviewForVisibility(input: {
+  readonly isWorking: boolean;
+  readonly toolCallVisibility?: ToolCallVisibility;
+  readonly entries: ReadonlyArray<TimelineEntry>;
+}): string | null {
+  return input.isWorking && input.toolCallVisibility === "zen" ? liveAnswerPreview(input.entries) : null;
 }
 
 /** Reads entries before tool visibility filters them, so hidden newer parent work still counts. */

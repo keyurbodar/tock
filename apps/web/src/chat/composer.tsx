@@ -19,6 +19,8 @@ import { findAssistantCitationSourceAnchor, type AssistantCitationSourceAnchor }
 import { formatAssistantCitationHref, parseAssistantCitationHref, withAssistantCitationComment } from "@tock/client/shared/assistantCitations"
 import { resolveAssistantCitationCommentDismissal } from "@tock/client/chat/assistantCitationCommentDismissal"
 import { observeAssistantCitationCommentSource, openCitation } from "./citation"
+import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
+import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemDetail, MenuItemLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
@@ -298,6 +300,90 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     if (pinned) scroller.scrollTop = scroller.scrollHeight
   })
   onSettled(() => reserve.observe(wrap))
+  /**
+   * t3code's type-to-focus (composerFocusRedirect.ts shouldTypeToFocusComposer, useChatShortcuts'
+   * insertTextAtEnd): a printable key typed anywhere in the chat lands at the end of the composer.
+   */
+  const typeToFocus = (event: KeyboardEvent) => {
+    if (!shouldTypeToFocusComposer(event) || !wrap.isConnected) return
+    event.preventDefault()
+    if (editor) {
+      editor.chain().focus("end").insertContent(event.key).run()
+      return
+    }
+    // Before the editor chunk lands the static shell is the composer; its text carries into the editor.
+    focusField("end")
+    document.execCommand("insertText", false, event.key)
+  }
+  addEventListener("keydown", typeToFocus, true)
+  onCleanup(() => removeEventListener("keydown", typeToFocus, true))
+  /**
+   * t3code's usePasteToFocusComposer (usePasteToFocusComposer.ts): the resting composer blurs when you click into the
+   * timeline, so a paste that follows has no editable target; its text lands at the end of the composer instead.
+   */
+  let forwarding = false
+  const pasteToFocus = (event: ClipboardEvent) => {
+    if (forwarding || !wrap.isConnected || event.clipboardData === null) return
+    const text = pasteTextToFocusComposer(event)
+    if (text === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (editor) {
+      // The editor's own handlePaste reads the clipboard (links, long pastes, markdown, files), so the paste is replayed
+      // at its end rather than typed in as text.
+      editor.commands.focus("end")
+      forwarding = true
+      editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: event.clipboardData, bubbles: true, cancelable: true }))
+      forwarding = false
+      return
+    }
+    // Before the editor chunk lands the static shell is the composer; its text carries into the editor.
+    focusField("end")
+    document.execCommand("insertText", false, text)
+  }
+  addEventListener("paste", pasteToFocus, true)
+  onCleanup(() => removeEventListener("paste", pasteToFocus, true))
+  /**
+   * t3code's composer page keys (ComposerPromptEditorTiptap onKeyDown/onKeyUp/onBlur): PageUp and
+   * PageDown page the timeline instead of the composer, and any other key ends the hold. The
+   * transcript owns the controller, so it hears them as events rather than props.
+   */
+  const pageScrollAt = (event: KeyboardEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("[data-shell], .ProseMirror") : null)
+  const onPageKeyDown = (event: KeyboardEvent) => {
+    const target = pageScrollAt(event)
+    if (!target) return
+    if (event.key === "Control" || event.key === "Meta" || event.key === "Alt" || event.key === "Shift") return void dispatchEvent(new CustomEvent("tock:composer-page-scroll", { detail: { phase: "release" } }))
+    if (event.key !== "PageUp" && event.key !== "PageDown") return
+    const key = getTimelinePageScrollKey({
+      altKey: event.altKey,
+      clientHeight: target.clientHeight,
+      ctrlKey: event.ctrlKey,
+      defaultPrevented: event.defaultPrevented,
+      isComposing: event.isComposing,
+      key: event.key,
+      keyCode: event.keyCode,
+      metaKey: event.metaKey,
+      scrollHeight: target.scrollHeight,
+      scrollTop: target.scrollTop,
+      shiftKey: event.shiftKey,
+    })
+    if (!key) return void dispatchEvent(new CustomEvent("tock:composer-page-scroll", { detail: { phase: "release" } }))
+    event.preventDefault()
+    dispatchEvent(new CustomEvent("tock:composer-page-scroll", { detail: { phase: "down", key } }))
+  }
+  const onPageKeyUp = (event: KeyboardEvent) => {
+    if (!pageScrollAt(event)) return
+    dispatchEvent(new CustomEvent("tock:composer-page-scroll", { detail: { phase: "up", key: event.key } }))
+  }
+  const onPageRelease = () => dispatchEvent(new CustomEvent("tock:composer-page-scroll", { detail: { phase: "release" } }))
+  addEventListener("keydown", onPageKeyDown, true)
+  addEventListener("keyup", onPageKeyUp, true)
+  addEventListener("blur", onPageRelease, true)
+  onCleanup(() => {
+    removeEventListener("keydown", onPageKeyDown, true)
+    removeEventListener("keyup", onPageKeyUp, true)
+    removeEventListener("blur", onPageRelease, true)
+  })
   onCleanup(() => reserve.disconnect())
   createEffect(empty, (isEmpty) => queueMicrotask(() => dispatchEvent(new CustomEvent("tock:composer-empty", { detail: isEmpty }))))
   const fill = (event: Event) => untrack(() => editor?.chain().setContent((event as CustomEvent<string>).detail, { emitUpdate: true }).focus("end").run())

@@ -24,7 +24,11 @@ export type TurnFoldReplyEntry =
   | { readonly kind: "question-answer" }
   | { readonly kind: "interactive-pause" }
   | { readonly kind: "reasoning" }
-  | { readonly kind: "tool"; readonly toolName?: string | undefined }
+  | {
+      readonly kind: "tool";
+      readonly toolName?: string | undefined;
+      readonly itemType?: string | undefined;
+    }
   | { readonly kind: "other" };
 
 const TERMINAL_RICH_STRUCTURE_RE = /(?:^#{1,6}\s+\S|^```|^\|.+\|\s*$)/m;
@@ -96,13 +100,34 @@ function onlyHousekeepingToolsBetween(
   toIndex: number,
 ): boolean {
   let toolCount = 0;
+  let savingWrites = 0;
   for (let index = fromIndex + 1; index < toIndex; index += 1) {
     const entry = entries[index]!;
     if (entry.kind !== "tool") continue;
     toolCount += 1;
+    if (isSavingFileWrite(entry) && savingWrites === 0) {
+      savingWrites += 1;
+      continue;
+    }
     if (toolCount > 4 || !isHousekeepingTool(entry.toolName)) return false;
   }
   return true;
+}
+
+/**
+ * Deliberate Tock deviation from t3code PR #47146 (owner decision, 2 Dec 2026): a file write that
+ * saves the answer just given is housekeeping for this rule, so the substantive reply it holds
+ * stays visible above the thin wrap-up. t3code counts only its own housekeeping tools here and
+ * folds such a reply; everything else about the rule is unchanged.
+ */
+function isSavingFileWrite(entry: TurnFoldReplyEntry): boolean {
+  return (
+    entry.kind === "tool" &&
+    (entry.itemType === "file_change" ||
+      /(?:^|[._:/-])(?:file_write|file_change|write_file|write|edit|apply_patch)$/i.test(
+        entry.toolName ?? "",
+      ))
+  );
 }
 
 export function selectRetainedTurnFoldAssistantIds(

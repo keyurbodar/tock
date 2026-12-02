@@ -233,6 +233,33 @@ describe("turnFoldReplies", () => {
     );
   });
 
+  it("keeps a headed, code-blocked answer when a file write saves it before the thin wrap-up", () => {
+    // t3code #47146 folds this; Tock treats the file write that holds the answer as housekeeping
+    // (owner decision, 2 Dec 2026).
+    // The "Formatting test content" turn: four headed sections with code blocks and notes, then
+    // the file the notes describe is written, then a thin closing line.
+    const answer =
+      "### 1. A tailwind class list\n\n```tsx\nconst row = \"flex items-center gap-2 rounded-md px-2 py-1\"\n```\n\n" +
+      "### 2. A fetch with abort\n\n```ts\nconst controller = new AbortController()\nawait fetch(url, { signal: controller.signal })\n```\n\n" +
+      "### 3. A reducer case\n\n```ts\ncase \"tick\": return { ...state, at: action.at }\n```\n\n" +
+      "### 4. A CSS grid\n\n```css\n.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }\n```\n\n" +
+      "All four are in metric-notes.md, each with a note on when to reach for it.";
+    const entries: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "answer", text: answer },
+      { kind: "tool", toolName: "file_write" },
+      { kind: "assistant", id: "wrap", text: "Four blocks, one theme: reach for the smallest thing that holds. Say the word and I'll add the ones you use most to the notes." },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(entries, "wrap")]).toEqual(["answer"]);
+
+    const twoWrites: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "answer2", text: answer },
+      { kind: "tool", itemType: "file_change" },
+      { kind: "tool", itemType: "file_change" },
+      { kind: "assistant", id: "wrap2", text: "Saved both. Say the word for more." },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(twoWrites, "wrap2")]).toEqual([]);
+  });
+
   it("keeps an overshadowed answer when only Tock's housekeeping tools ran in between", () => {
     const trailingFollowUp: TurnFoldReplyEntry[] = [
       {

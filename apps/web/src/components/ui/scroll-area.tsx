@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { Show } from "solid-js"
 import * as S from "@ui-sdk/solid/scroll-area"
+import { cn } from "~/lib/utils"
 
 /**
  * Scroll areas, t3code's (t3code:apps/web/src/components/ui/scroll-area.tsx @f0a25747): native scrolling in a viewport
@@ -11,6 +12,24 @@ import * as S from "@ui-sdk/solid/scroll-area"
 const fade =
   "[--scroll-area-overflow-y-start:inherit] [--scroll-area-overflow-y-end:inherit] [--scroll-area-overflow-x-start:inherit] [--scroll-area-overflow-x-end:inherit] mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))] focus-visible:mask-none [--fade-size:1.5rem]"
 const hidden = "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+
+/** t3code:apps/web/src/components/ui/scroll-area.tsx:5-20 @f0a25747; a virtualizer owns its scroller, so it sets the mask itself. */
+export function getVirtualizedScrollFadeClassName({ top, bottom }: { top: boolean; bottom: boolean }) {
+  if (!top && !bottom) return undefined
+
+  return cn(
+    "virtualized-scroll-fade [--fade-size:1.5rem]",
+    top &&
+      bottom &&
+      "[--virtualized-scroll-fade-mask:linear-gradient(to_bottom,transparent,black_var(--fade-size),black_calc(100%-var(--fade-size)),transparent)]",
+    top &&
+      !bottom &&
+      "[--virtualized-scroll-fade-mask:linear-gradient(to_bottom,transparent,black_var(--fade-size))]",
+    !top &&
+      bottom &&
+      "[--virtualized-scroll-fade-mask:linear-gradient(to_bottom,black_calc(100%-var(--fade-size)),transparent)]",
+  )
+}
 
 export function ScrollArea(
   own: {

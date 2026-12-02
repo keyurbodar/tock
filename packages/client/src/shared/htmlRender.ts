@@ -71,3 +71,17 @@ export function htmlRenderReferencesEqual(left: HtmlRenderReference, right: Html
 export function clampHtmlRenderHeight(height: number): number {
   return Math.min(HTML_RENDER_MAX_HEIGHT, Math.max(HTML_RENDER_MIN_HEIGHT, Math.round(height)));
 }
+
+// t3code:packages/shared/src/htmlRender.ts readHtmlRenderContentHeight, verbatim: the size message an embedded render posts.
+const SIZE_CHANGED_METHOD = "ui/notifications/size-changed";
+
+export function readHtmlRenderContentHeight(data: unknown): number | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== SIZE_CHANGED_METHOD) return undefined;
+  const height =
+    typeof params === "object" && params !== null
+      ? (params as { height?: unknown }).height
+      : undefined;
+  return typeof height === "number" && Number.isFinite(height) && height > 0 ? height : undefined;
+}

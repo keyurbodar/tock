@@ -37,9 +37,9 @@ export function MessageRow(props: { side: "me" | "agent"; rail?: JSX.Element; ch
 }
 
 /** The rail itself, t3code's AssistantMessageMeta: the actions, then the time, as one keyboard toolbar. */
-export function MessageRail(props: { time?: string; datetime?: string; children: JSX.Element }) {
+export function MessageRail(props: { time?: string; datetime?: string; class?: string; children: JSX.Element }) {
   return (
-    <Toolbar aria-label="Message actions" class="flex items-center gap-1 text-xs tabular-nums">
+    <Toolbar aria-label="Message actions" class={"flex items-center gap-1 text-xs tabular-nums" + (props.class ? " " + props.class : "")}>
       {props.children}
       <Show when={props.time}>
         <time class="ms-1 text-muted-foreground text-xs tabular-nums" datetime={props.datetime}>
@@ -106,5 +106,14 @@ export function ReplyButton(props: { onReply: () => void }) {
     <ActionButton label="Reply to this response" onClick={() => props.onReply()}>
       <Icon name="arrow-bend-up-left" class="!size-3" />
     </ActionButton>
+  )
+}
+
+/** t3code's AssistantStatusBadge (TimelineAssistantRows.tsx:276-284): the item's own status while it is not completed. */
+export function AssistantStatusBadge(props: { status: string }) {
+  return (
+    <span data-assistant-status={props.status} class="rounded-full border border-border/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
+      {props.status}
+    </span>
   )
 }
