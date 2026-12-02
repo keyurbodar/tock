@@ -1,5 +1,5 @@
 import type { Element } from "hast"
-import { createContext, createEffect, createMemo, For, Show, untrack, useContext } from "solid-js"
+import { createContext, createEffect, createMemo, createSignal, For, Show, untrack, useContext } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { splitMentions, type MentionKind } from "@tock/protocol"
 import { parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
@@ -70,6 +70,25 @@ function filesOnly(node: Element): SentFile[] | null {
   }
   return files.length > 0 ? files : null
 }
+
+/** t3code:apps/web/src/components/chat/ChatMarkdownMedia.tsx authoredImageSizeStyle: an image's authored width and height reserve its box before it decodes. */
+function authoredImageSizeStyle(width: unknown, height: unknown, maxHeightRem = 30): JSX.CSSProperties | undefined {
+  const parse = (value: unknown) => Number(typeof value === "string" ? value.trim().replace(/px$/i, "") : value)
+  const parsedWidth = parse(width)
+  const parsedHeight = parse(height)
+  const hasWidth = Number.isFinite(parsedWidth) && parsedWidth > 0
+  const hasHeight = Number.isFinite(parsedHeight) && parsedHeight > 0
+  if (hasWidth && hasHeight) return { width: `${parsedWidth}px`, height: "auto", "aspect-ratio": `${parsedWidth} / ${parsedHeight}`, "max-width": `min(100%, 30rem, ${(maxHeightRem * parsedWidth) / parsedHeight}rem)` }
+  if (hasWidth) return { "max-width": `min(100%, 30rem, ${parsedWidth}px)` }
+  if (hasHeight) return { "max-height": `min(30rem, ${parsedHeight}px)` }
+  return undefined
+}
+
+/** t3code's ChatMarkdownMedia class names. */
+const CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME = "inline-block!"
+const CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME = "rounded-lg border border-border/40"
+const CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME = "h-auto w-auto object-contain max-h-[30rem] max-w-[min(100%,30rem)]"
+const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = "aspect-video w-full overflow-hidden bg-muted/60 max-w-[min(100%,30rem)] rounded-lg border border-border/40"
 
 const heading = (level: number): HastComponent =>
   function MarkdownHeading(props) {
@@ -180,6 +199,42 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
       >
         <HastChildren nodes={body()} components={CHAT_MARKDOWN_COMPONENTS} />
       </Dynamic>
+    )
+  },
+  /**
+   * t3code's ChatMarkdownImage for a direct URL: decoded lazily and off the main thread, in a box its authored size
+   * reserves; an image alone in its paragraph holds a 16:9 frame until it loads, so the rows below never jump as it decodes.
+   */
+  img: function MarkdownImage(props) {
+    const src = () => (typeof props.node.properties.src === "string" ? props.node.properties.src : "")
+    const alt = () => (typeof props.node.properties.alt === "string" ? props.node.properties.alt : "")
+    const standalone = () => props.node.properties.dataStandalone === true
+    const style = () => authoredImageSizeStyle(props.node.properties.width, props.node.properties.height)
+    const [loaded, setLoaded] = createSignal<string>()
+    const [failed, setFailed] = createSignal<string>()
+    const settled = () => src() !== "" && failed() !== src() && (!standalone() || loaded() === src())
+    const events = {
+      onLoad: (event: Event) => (setLoaded((event.currentTarget as HTMLImageElement).getAttribute("src") ?? undefined), setFailed(undefined)),
+      onError: (event: Event) => (setFailed((event.currentTarget as HTMLImageElement).getAttribute("src") ?? undefined), setLoaded(undefined)),
+    }
+    const markLoadedIfComplete = (image: HTMLImageElement) => {
+      if (image.complete && image.naturalWidth > 0) setLoaded(image.getAttribute("src") ?? undefined)
+    }
+    return (
+      <Show
+        when={settled()}
+        fallback={
+          <Show when={standalone()} fallback={<span role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"} class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME + " text-xs text-muted-foreground"}>{failed() === src() ? alt() || "Image unavailable" : ""}</span>}>
+            <span class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME + " " + CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME + " relative"} style={style()} role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"}>
+              <Show when={failed() === src()} fallback={<img ref={markLoadedIfComplete} src={src()} alt={alt()} decoding="async" loading="lazy" draggable={false} class="invisible absolute inset-0 size-full" {...events} />}>
+                <span class="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">{alt() || "Image unavailable"}</span>
+              </Show>
+            </span>
+          </Show>
+        }
+      >
+        <img src={src()} alt={alt()} title={typeof props.node.properties.title === "string" ? props.node.properties.title : undefined} decoding="async" loading="lazy" draggable={false} class={CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME + " " + CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME} style={style()} {...events} />
+      </Show>
     )
   },
   table: function MarkdownTableRenderer(props) {

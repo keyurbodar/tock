@@ -34,7 +34,10 @@ const KB = 1024
 // JS 424 -> 428 KB (Dec 1): t3code's work log parity left 0 KB of room (pending approval row and approval text, the item inspector,
 // provider-retry items, new-turn anchoring, all at 424.0) and t3code's timeline minimap (TimelineMinimap, its items and wheel
 // forwarding) is the next port; the raise is for those, not headroom to spend elsewhere.
-const BUDGET = { initialJs: 428 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
+// JS 428 -> 430 KB (Dec 2, perf/transcript): t3code's incremental timeline entries and rows (deriveTimelineEntriesFromVisibleTurnItemsWithState,
+// deriveMessagesTimelineRowsWithState, tree-shaken until the transcript used them), preserveReadingPosition and Solid's snapshot/deep add
+// 3.2 KB gz; virtua itself loads with the Words chunk. The boot and bundle workstream takes far more than this back out.
+const BUDGET = { initialJs: 430 * KB, css: 50 * KB, lazyChunk: 60 * KB, editor: 135 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

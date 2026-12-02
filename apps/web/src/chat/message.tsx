@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { MessageCopyButton, MessageRail, MessageRow, ReplyButton } from "~/components/chat/message"
 import { CITATION_ENVIRONMENT } from "./citation"
@@ -42,9 +42,11 @@ const timeOf = (at: number) => {
  */
 export function Message(props: { sessionId: string; side: "me" | "agent"; target?: string; at: number | null; text: string; children: JSX.Element }) {
   const actions = () => actionsBy().get(props.sessionId)
+  /** The rail's time, formatted once per message rather than on every read. */
+  const time = createMemo(() => (props.at ? { text: timeOf(props.at), iso: new Date(props.at).toISOString() } : undefined))
   const rail = () =>
     props.target && actions() ? (
-      <MessageRail time={props.at ? timeOf(props.at) : undefined} datetime={props.at ? new Date(props.at).toISOString() : undefined}>
+      <MessageRail time={time()?.text} datetime={time()?.iso}>
         <MessageCopyButton text={() => actions()!.text(messageRef(props.target!))} />
         <Show when={props.side === "agent"}>
           <ReplyButton onReply={() => actions()!.reply({ ref: props.target!, side: props.side, text: props.text })} />
