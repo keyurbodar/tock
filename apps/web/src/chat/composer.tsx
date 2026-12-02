@@ -578,8 +578,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         .slice(0, limit)
         .map((session) => item("channel", session.id, statusOf(session) === "idle" ? messageCount(session.messageCount) : STATUS_LABEL[statusOf(session)]))
     }
-    // The owner's real files from the server, this chat's first, then newest.
-    const files = untrack(fileList)
+    const files = fileList()
       .filter((file) => hit(file.name))
       .sort((a, b) => Number(b.sessionId === props.draftKey) - Number(a.sessionId === props.draftKey))
       .map((file) => [file.id, file.name] as const)

@@ -80,7 +80,16 @@ export function Thread() {
     const error = state()?.error ?? null
     return shouldShowThreadErrorBanner(params.id, error, isThreadErrorBannerDismissedForSession(bannerKey())) ? error : null
   }
-  const attachments = createAttachments()
+  const attachmentsByChat = new Map<string, ReturnType<typeof createAttachments>>()
+  const attachmentsFor = (id: string) => {
+    let tray = attachmentsByChat.get(id)
+    if (!tray) {
+      tray = createAttachments()
+      attachmentsByChat.set(id, tray)
+    }
+    return tray
+  }
+  const attachments = () => attachmentsFor(params.id)
   const [dragging, setDragging] = createSignal(false)
   const [unreadable, setUnreadable] = createSignal(false)
   let depth = 0
@@ -106,7 +115,7 @@ export function Thread() {
         e.preventDefault()
         depth = 0
         setDragging(false)
-        attach(attachments, [...(e.dataTransfer?.files ?? [])], new DOMRect(e.clientX, e.clientY, 1, 1))
+        attach(attachments(), [...(e.dataTransfer?.files ?? [])], new DOMRect(e.clientX, e.clientY, 1, 1))
       }}
     >
       <Header title={params.id === MAIN_THREAD_ID ? "toast" : titleOf(session())} glyph={params.id !== MAIN_THREAD_ID && (session() || (state()?.entries.length ?? 0) > 0) ? glyphOf(session() ?? { id: params.id }) : undefined} status={status()} loading={!session() && !app.sessionsLoaded} shape={`title:${params.id}`} />
@@ -137,7 +146,7 @@ export function Thread() {
       </Show>
       <Boundary surface="composer">
         <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
-        <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
+        <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments()} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
       </Boundary>
       <Show when={dragging()}>
         <div class="dialog-backdrop pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center shadow-[inset_0_0_0_1px_var(--primary)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-primary [&>span:last-child]:text-xs [&>span:last-child]:text-muted-foreground data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_60%,transparent)] data-bad:[&_b]:text-destructive" data-bad={unreadable() ? "" : undefined} aria-hidden="true">

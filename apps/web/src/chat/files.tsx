@@ -40,20 +40,25 @@ const TEXT_LIMIT = 2 * 1024 * 1024
 
 async function load(id: string, name: string) {
   setMetas((all) => void (all[id] = { state: "loading", size: null, lines: null }))
-  const controller = new AbortController()
+  const needsBody = kindOf(name) === "text"
   try {
-    const response = await fetch(fileUrl(id), { signal: controller.signal })
-    if (!response.ok) return setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
+    const response = await fetch(fileUrl(id), { method: needsBody ? "GET" : "HEAD" })
+    if (response.status === 404) return setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
+    if (!response.ok) {
+      requested.delete(id)
+      return setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
+    }
     let size = Number(response.headers.get("x-file-size") || response.headers.get("content-length")) || null
     let lines: number | null = null
-    if (kindOf(name) === "text" && (size ?? 0) < TEXT_LIMIT) {
+    if (needsBody && (size ?? 0) < TEXT_LIMIT) {
       const bytes = await response.arrayBuffer()
       size = bytes.byteLength
       lines = lineCount(new TextDecoder().decode(bytes))
-    } else controller.abort()
+    }
     setMetas((all) => void (all[id] = { state: "ready", size, lines }))
   } catch {
-    if (!controller.signal.aborted) setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
+    requested.delete(id)
+    setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
   }
 }
 
