@@ -1,7 +1,8 @@
 // t3code:apps/web/src/lib/preserveReadingPosition.ts, verbatim but for observeResize: t3code's shared observer flushes
 // React before paint; Solid has nothing to flush, so a plain ResizeObserver delivers the same callback. Its
 // preserveReadingPosition.browser.test.ts drives a real browser (vitest browser mode), which @tock/client's node test run
-// does not have.
+// does not have. One more deviation: a scroll captures the reading line once per frame, not once per scroll event, so a
+// wheel burst pays one caret lookup per frame (Keyur asked for smoother wheel scrolling, Dec 2).
 const observeResize = (element: Element, callback: () => void) => {
   const observer = new ResizeObserver(callback);
   observer.observe(element);
@@ -18,6 +19,13 @@ export function preserveReadingPosition(
   let width: number | null = null;
   let anchor: { range: Range; top: number } | null = null;
   let frame: number | null = null;
+  let scrollFrame: number | null = null;
+  const captureOnScroll = () => {
+    scrollFrame ??= requestAnimationFrame(() => {
+      scrollFrame = null;
+      capture();
+    });
+  };
 
   const capture = () => {
     width ??= scroller.clientWidth;
@@ -97,7 +105,7 @@ export function preserveReadingPosition(
       capture();
     });
   });
-  scroller.addEventListener("scroll", capture, { passive: true });
+  scroller.addEventListener("scroll", captureOnScroll, { passive: true });
   scroller.addEventListener("input", capture);
   const captureSelection = () => {
     if (document.activeElement === scroller) capture();
@@ -118,7 +126,8 @@ export function preserveReadingPosition(
   return () => {
     stop();
     if (frame !== null) cancelAnimationFrame(frame);
-    scroller.removeEventListener("scroll", capture);
+    scroller.removeEventListener("scroll", captureOnScroll);
+    if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
     scroller.removeEventListener("input", capture);
     document.removeEventListener("selectionchange", captureSelection);
     scroller.removeEventListener("wheel", interrupt);

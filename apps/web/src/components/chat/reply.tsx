@@ -12,7 +12,7 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
       disabled={props.gone}
       onClick={() => props.onJump()}
       aria-label={props.gone ? "Quoted message removed" : "Go to quoted message from " + props.author}
-      class="mr-3 mb-1 flex max-w-5/6 min-w-0 items-center gap-1.5 self-end text-left text-xs text-muted-foreground transition-colors duration-(--duration-color) ease-in-out hover:text-foreground disabled:opacity-60"
+      class="flex max-w-[80%] min-w-0 items-center gap-1.5 pe-1 text-left text-xs text-muted-foreground transition-colors duration-(--duration-color) ease-in-out hover:text-foreground disabled:opacity-60"
     >
       <span class="flex-none">
         <Icon class="size-3" name={props.partial ? "quotes" : "arrow-bend-up-left"} />

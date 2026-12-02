@@ -82,7 +82,7 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
   return (
     <>
       <Show when={parts().files.length > 0}>
-        <div class="flex flex-col data-[side=me]:items-end" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
+        <div class="flex min-w-0 max-w-[80%] flex-col data-[side=agent]:max-w-full data-[side=me]:items-end" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
           <Attachments files={parts().files} side={mine() ? "me" : "agent"} />
         </div>
       </Show>
@@ -98,6 +98,15 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
     </>
   )
 }
+
+/**
+ * Where each chat's list was when it unmounted (t3code's rememberTimelinePosition): its measured row sizes, so a chat that
+ * mounts again lays out at its real heights instead of estimates, and whether it sat at the end or where it was scrolled.
+ */
+const remembered = new Map<string, { readonly cache: VirtualizerHandle["cache"]; readonly count: number; readonly atEnd: boolean; readonly top: number }>()
+const REMEMBERED_CHATS = 50
+/** A chat that does not settle within this many frames shows anyway. */
+const SETTLE_MAX_FRAMES = 60
 
 export function Transcript(props: { state: ThreadState | undefined; sessionId: string; kept?: boolean }) {
   // The rows wait for Words (its WASM and sanitizer build the tree), so opening a chat is what fetches it; a boot without a chat does not.
@@ -120,8 +129,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   let baseline = { top: 0, height: 0 }
   const [away, setAway] = createSignal(false)
-  /** Entrances play only for what arrives after a chat's first paint, so opening or switching chats shows the history at rest. */
-  const [ready, setReady] = createSignal(false)
+  /**
+   * t3code's thread restore lands before paint (LegendList stays invisible until its first layout, the remembered position
+   * is restored in a layout effect). A chat that mounts here stays unpainted until its list has settled where it opens: the
+   * end, or the place it was left. Rows measure in and the list corrects its scroll in frames nobody sees.
+   */
+  const [positioned, setPositioned] = createSignal(false)
   const distance = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
   /** t3code's resolveTimelineIsAtEnd: within the re-arm threshold of the end. */
   const atEnd = () => resolveTimelineIsAtEnd({ contentLength: scroller.scrollHeight, scroll: scroller.scrollTop, scrollLength: scroller.clientHeight }) === true
@@ -135,6 +148,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   onCleanup(() => clearTimeout(pillTimer))
   const toEnd = (smooth = false) => {
     releaseAnchor()
+    draining = false
+    anchorSpace.style.height = "0px"
     follow = FOLLOWING
     showPill(false)
     const height = scroller.scrollHeight
@@ -158,7 +173,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   /** t3code's attachTimelineViewport: what the reader did, and whether it carries the view away from the live end. */
   const navigate = (navigation: TimelineNavigation) => {
     if (!navigationReleasesFollow(navigation, { contentScrollsUp: () => scroller.scrollTop > 0, awayFromEnd: () => !atEnd() })) return
-    releaseAnchor()
+    releaseAnchor(true)
     if (!dispatch({ type: "navigated" })) return
     cancelAnimationFrame(glide)
     glide = 0
@@ -211,10 +226,28 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const [anchorId, setAnchorId] = createSignal<string | null>(null)
   let anchorSpace!: HTMLDivElement
   let observedRun: TimelineRunObservation | null = null
-  const releaseAnchor = () => {
+  /**
+   * A release by the run (its first tool or thought) or by the reader keeps the end space the view stands on and lets it
+   * drain as the reply fills it, so the anchored message never drops back down when the space collapses under it. A
+   * release that goes to the end (send, the pill) drops it at once.
+   */
+  let draining = false
+  const releaseAnchor = (drain = false) => {
     if (untrack(anchorId) === null) return
     setAnchorId(null)
-    anchorSpace.style.height = "0px"
+    draining = drain
+    if (drain) drainSpace()
+    else anchorSpace.style.height = "0px"
+  }
+  /** Shrinks draining end space to what keeps the current scroll in range; false once none is left. */
+  const drainSpace = () => {
+    if (!draining) return false
+    const offset = scroller.scrollTop - scroller.getBoundingClientRect().top
+    const contentEnd = anchorSpace.getBoundingClientRect().top + offset + (parseFloat(getComputedStyle(column).paddingBottom) || 0)
+    const need = Math.max(0, Math.ceil(scroller.scrollTop + scroller.clientHeight - contentEnd))
+    anchorSpace.style.height = need + "px"
+    draining = need > 0
+    return draining
   }
   /** Sizes the end space and holds the anchored message at the top; false when nothing is anchored. */
   const placeAnchor = () => {
@@ -257,8 +290,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const grow = new ResizeObserver(() => {
     scheduleMinimapRefresh()
     if (placeAnchor()) return syncAtEnd()
+    drainSpace()
+    // Until it is positioned the settle loop owns the scroll. After that the end glides only while a reply streams in (or a
+    // glide is still closing in on it); content that lands at rest moves the end at once, as t3code's maintainScrollAtEnd.
+    if (!untrack(positioned)) return
     if (following()) {
-      if (untrack(ready)) followEnd()
+      if (glide || isWorking(untrack(() => props.state))) followEnd()
       else toEnd()
     }
     syncAtEnd()
@@ -303,12 +340,47 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     // border-box: the column's bottom padding is the composer and follow-up reserve; when it grows (chips arrive, the
     // composer gets taller) the chat must keep following the end, and a content-box observer never sees padding change.
     grow.observe(column, { box: "border-box" })
-    toEnd()
+    settleFrame = requestAnimationFrame(settle)
   })
+  /**
+   * Each frame until the chat shows: land at the end (or the remembered place), then wait for a frame in which neither the
+   * content height nor the scroll moved. Starts once the rows can render and the chat has its history.
+   */
+  const saved = remembered.get(props.sessionId)
+  let settleFrame = 0
+  let settleFrames = 0
+  let settledAs = ""
+  const settle = () => {
+    settleFrame = 0
+    const loaded = list !== undefined && (keys().length > 0 || props.state?.phase !== "loading")
+    if (loaded) {
+      if (saved && !saved.atEnd) {
+        ours = saved.top
+        scroller.scrollTop = saved.top
+        baseline = { top: scroller.scrollTop, height: scroller.scrollHeight }
+        dispatch({ type: "navigated" })
+      } else toEnd()
+      const now = `${scroller.scrollHeight}:${scroller.scrollTop}:${untrack(keys).length}`
+      if (now === settledAs || ++settleFrames > SETTLE_MAX_FRAMES) {
+        setPositioned(true)
+        wasAtEnd = atEnd()
+        showPill(!following())
+        scheduleMinimapRefresh()
+        return
+      }
+      settledAs = now
+    }
+    settleFrame = requestAnimationFrame(settle)
+  }
   let stopPreserving = () => {}
   onCleanup(() => {
+    cancelAnimationFrame(settleFrame)
     grow.disconnect()
     stopPreserving()
+    if (!list || !untrack(positioned)) return
+    remembered.delete(props.sessionId)
+    remembered.set(props.sessionId, { cache: list.cache, count: untrack(keys).length, atEnd: following(), top: scroller.scrollTop })
+    for (const id of remembered.keys()) if (remembered.size > REMEMBERED_CHATS) remembered.delete(id)
   })
   /** t3code's timeline (t3code:apps/web/src/components/chat/MessagesTimeline.tsx): the rows t3code derives from this chat's turn items, with the work groups, turn folds and live rows its logic decides. */
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = createSignal<ReadonlySet<string>>(new Set())
@@ -375,7 +447,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => shouldReleaseTimelineAnchorForToolActivity({ anchorMessageId: anchorId() === null ? null : MessageId.make(anchorId()!), liveFollowEnabled: following(), runningTurnId: timelineInput()?.runningRunId ?? null, timelineEntries: timelineEntries() }),
     (release) => {
       if (!release) return
-      releaseAnchor()
+      releaseAnchor(true)
       followEnd()
     },
   )
@@ -682,22 +754,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       })
     },
   )
-  createEffect(
-    () => props.sessionId,
-    () => {
-      requestAnimationFrame(() => toEnd())
-    },
-  )
-  createEffect(
-    () => (props.state?.phase !== "loading" && items().length > 0 ? props.sessionId : undefined),
-    (painted) => {
-      setReady(false)
-      if (!painted) return
-      const once = new ResizeObserver(() => (once.disconnect(), requestAnimationFrame(() => setReady(true))))
-      once.observe(scroller)
-      return () => once.disconnect()
-    },
-  )
   const view = (item: () => Item) => (
     <Switch>
       <Match when={item().kind === "text"}>
@@ -748,7 +804,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         "data-timeline-viewport": "",
         "data-kept": props.kept ? "" : undefined,
         "data-away": away() ? "" : undefined,
-        "data-ready": ready() ? "" : undefined,
+        "data-ready": positioned() ? "" : undefined,
         inert: props.kept,
         "aria-hidden": props.kept ? "true" : undefined,
         onContextMenu: openLinkMenu,
@@ -758,7 +814,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onTouchMove: () => navigate({ source: "touch" }),
       }}
     >
-        <div ref={column} data-timeline-column="" data-motion="" class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] transition-opacity duration-150 ease-out starting:opacity-0 in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-motion="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] invisible opacity-0 transition-opacity duration-150 ease-out data-positioned:visible data-positioned:opacity-100 in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
@@ -772,6 +828,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     scrollRef={viewport()}
                     startMargin={listStart()}
                     keepMounted={keepMounted()}
+                    cache={saved && saved.count === keys().length ? saved.cache : undefined}
                     onResize={scheduleMinimapRefresh}
                   >
                     {(key: string, index: () => number) => {
@@ -807,7 +864,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       <div class="absolute inset-x-0 bottom-0 h-[calc(var(--composer-reserve,48px)+1px)] bg-background" />
       <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--background),transparent)] transition-opacity duration-200 ease-out " + (away() ? "opacity-100" : "opacity-0")} />
     </div>
-    <Show when={!props.kept && markdownModule()}>
+    <Show when={!props.kept && positioned() && markdownModule()}>
       {(words) => (
         <Dynamic
           component={words().TimelineMinimap}
