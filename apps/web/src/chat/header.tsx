@@ -105,7 +105,9 @@ function Finder(props: { onClose: () => void }) {
   const [count, setCount] = createSignal(0)
   let ranges: Range[] = []
   let input: HTMLInputElement | undefined
+  /** Find walks the transcript's text, so the chat's rows stay mounted while it is open. */
   queueMicrotask(() => dispatchEvent(new Event("tock:transcript-all")))
+  onCleanup(() => dispatchEvent(new Event("tock:transcript-windowed")))
   const paint = (q: string, index: number) => {
     const root = document.querySelector("[data-timeline-viewport]:not([data-kept]) [data-timeline-column]")
     const all = new Highlight()

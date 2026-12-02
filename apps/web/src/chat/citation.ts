@@ -79,14 +79,14 @@ export function observeAssistantCitationCommentSource({
 
 /**
  * t3code's citation navigation (AssistantCitationSource observeAssistantCitationSource), for Tock's transcript: the whole
- * chat is loaded, so the source is found in the DOM (mounting the rest of a long chat first), scrolled to 120px under
+ * chat is loaded, so the source is found in the DOM (the transcript scrolls an unmounted source into its list first), scrolled to 120px under
  * the top and pulsed with t3code's highlight keyframes. t3code's virtual-list bookkeeping has no counterpart here.
  */
 export async function openCitation(citation: AssistantCitation) {
   let anchor = findAssistantCitationSourceAnchor(document, citation)
   let source = [...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]")].find((element) => element.dataset.assistantCitationSource === citation.messageId && element.dataset.assistantCitationThread === citation.threadId)
   if (!source) {
-    dispatchEvent(new Event("tock:transcript-all"))
+    dispatchEvent(new CustomEvent("tock:transcript-reveal", { detail: { ref: citation.messageId } }))
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
     anchor = findAssistantCitationSourceAnchor(document, citation)
     source = [...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]")].find((element) => element.dataset.assistantCitationSource === citation.messageId && element.dataset.assistantCitationThread === citation.threadId)
