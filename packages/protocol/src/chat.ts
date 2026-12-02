@@ -20,6 +20,8 @@ export const ChatSnapshot = Schema.Struct({
   entries: Entries,
   live: Fallback(Schema.NullOr(LiveState), null),
   streaming: Fallback(Schema.NullOr(AssistantMessage), null),
+  /** The streamed answer's revision, so the appends after the snapshot apply on top of it. */
+  rev: Fallback(Seq, 0),
   steps: LenientArray(StepRecord),
   queued: LenientArray(QueuedSend),
   placed: LenientArray(Placed),
