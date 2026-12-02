@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import { ChatEvent, type AssistantMessage, type EntryRecord, type LiveState, type StepRecord } from "@tock/protocol"
 import { applyLocalEvent, applyServerEvent, initialChatState, isWorking, liveView, partingAnswer, pendingSends, snapshotOf, type ChatState, type LocalEvent } from "./chat"
+import { tockTimelineInput } from "../tock/turnItems"
 
 type Event = ChatEvent | LocalEvent
 const isLocal = (event: Event): event is LocalEvent => event.type === "send" || event.type === "acked" || event.type === "failed" || event.type === "missing" || event.type === "dismiss"
@@ -162,6 +164,49 @@ describe("the bugs this reducer makes impossible", () => {
     expect(state.steps.call?.status).toBe("running")
     state = applyServerEvent(state, { type: "update", seq: 2, steps: [{ ...step, status: "done", endedAt: 2 }] })
     expect(state.steps.call).toMatchObject({ status: "done", endedAt: 2 })
+  })
+
+  it("a step record reaches the work log row the timeline draws", () => {
+    const call = (id: string, at: number): EntryRecord => ({
+      id: String(at),
+      kind: "pi.assistant",
+      model: [{ role: "assistant", content: [{ type: "toolCall", id, name: "codemode", arguments: { code: "return 1" } }], timestamp: at }],
+    })
+    const result = (id: string, at: number): EntryRecord => ({
+      id: `${at}-result`,
+      kind: "pi.tool",
+      model: [{ role: "toolResult", toolCallId: id, toolName: "codemode", content: [{ type: "text", text: "1" }], isError: false, timestamp: at }],
+    })
+    const step: StepRecord = { id: "call", kind: "tool", startedAt: 1_000, endedAt: 1_250, status: "done" }
+    const state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "run it"), call("call", 1_010)], live: { run: { taskId: "t", turns: 1 }, tools: [{ callId: "call", name: "codemode", status: "running" }] } },
+      { type: "update", seq: 2, steps: [step] },
+      { type: "update", seq: 3, entries: [result("call", 1_260)], live: null },
+    ])
+    expect(state.steps.call).toEqual(step)
+    const row = tockTimelineInput({ threadId: "t", entries: state.entries, live: liveView(state), steps: state.steps, now: 2_000 }).visibleTurnItems.find(({ item }) => item.type === "command_execution")?.item
+    expect(row).toMatchObject({ type: "command_execution", status: "completed" })
+    if (row?.type !== "command_execution") throw new Error("the timeline read no command row")
+    if (row.startedAt === null || row.completedAt === null) throw new Error("the timeline read no step times")
+    expect(DateTime.toEpochMillis(row.startedAt)).toBe(step.startedAt)
+    expect(DateTime.toEpochMillis(row.completedAt)).toBe(step.endedAt)
+  })
+
+  it("a reconnect after the run ended clears Working and leaves one bubble per message", () => {
+    let state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "hey")], live: { run: { taskId: "t", turns: 1 }, generation: { attempt: 1 } } },
+      { type: "streaming", seq: 1, rev: 1, message: streamed(9, "Hello") },
+    ])
+    expect(isWorking(state, true)).toBe(true)
+    const resumed: ChatEvent = { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey"), answer(2, 9, "Hello")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }
+    state = applyServerEvent(state, resumed)
+    expect(isWorking(state, true)).toBe(false)
+    expect(state.entries.map((entry) => entry.id)).toEqual(["1", "2"])
+    expect(liveView(state)).toBeNull()
+    expect(partingAnswer(state)).toBeNull()
+    expect(pendingSends(state)).toEqual([])
   })
 
   it("a refused send leaves with its reason instead of waiting forever", () => {

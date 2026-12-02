@@ -23,6 +23,15 @@ const PING_TIMEOUT = "15 seconds"
 /** A method of the group's client: unary methods answer an effect, the two subscriptions answer a stream. */
 type Method = (payload: never) => Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError> | Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>
 
+/** One subscription, registered once and started again on every connection. */
+interface Subscription {
+  readonly tag: RequestTag
+  /** The payload as it stands at each (re)subscribe: a chat resumes from the cursor it holds now. */
+  readonly read: () => unknown
+  readonly onEvent: (event: never) => void
+  fiber: Fiber.Fiber<unknown, unknown> | null
+}
+
 const asError = (cause: unknown): RequestError =>
   Schema.is(RequestError)(cause) ? cause : new RequestError({ code: "failed", message: cause instanceof Error ? cause.message : String(cause) })
 
@@ -65,7 +74,7 @@ class Connection {
   private attempt = 0
   private ticking: ReturnType<typeof setInterval> | undefined
   private readonly stateListeners = new Set<(state: ConnectionState) => void>()
-  private readonly subscriptions = new Map<string, { readonly tag: RequestTag; readonly payload: unknown; readonly onEvent: (event: never) => void; fiber: Fiber.Fiber<unknown, unknown> | null }>()
+  private readonly subscriptions = new Map<string, Subscription>()
   state: ConnectionState = "closed"
 
   constructor(private readonly url: string) {
@@ -104,14 +113,19 @@ class Connection {
     })
   }
 
-  /** Starts a subscription now, and again on every reconnect; returns a cancel that stops it for good. */
-  subscribe<Tag extends RequestTag>(key: string, tag: Tag, payload: PayloadOf<Tag>, onEvent: (event: EventOf<Tag>) => void): () => void {
+  /**
+   * Starts a subscription now, and again on every reconnect; returns a cancel that stops it for good. The payload is read
+   * at each start when it is given as a function, so a chat resumes from the cursor it holds then instead of the one it
+   * held when the socket dropped.
+   */
+  subscribe<Tag extends RequestTag>(key: string, tag: Tag, payload: PayloadOf<Tag> | (() => PayloadOf<Tag>), onEvent: (event: EventOf<Tag>) => void): () => void {
     // A replaced subscription stops talking first: two streams on one chat apply every event twice and pay for it twice.
     const replaced = this.subscriptions.get(key)
     if (replaced?.fiber) Effect.runFork(Fiber.interrupt(replaced.fiber))
-    const entry = { tag, payload, onEvent: onEvent as (event: never) => void, fiber: null as Fiber.Fiber<unknown, unknown> | null }
+    const read = typeof payload === "function" ? (payload as () => PayloadOf<Tag>) : () => payload
+    const entry: Subscription = { tag, read: read as () => unknown, onEvent: onEvent as (event: never) => void, fiber: null }
     this.subscriptions.set(key, entry)
-    this.startOne(key, entry)
+    this.startOne(entry)
     return () => {
       const held = this.subscriptions.get(key)
       if (!held || held !== entry) return
@@ -120,14 +134,14 @@ class Connection {
     }
   }
 
-  private startOne(key: string, entry: { readonly tag: RequestTag; readonly payload: unknown; readonly onEvent: (event: never) => void; fiber: Fiber.Fiber<unknown, unknown> | null }): void {
+  private startOne(entry: Subscription): void {
     const method = this.client?.[entry.tag]
     if (method === undefined) return
-    const stream = method(entry.payload as never) as Stream.Stream<never, RpcClientError.RpcClientError | RequestError>
+    const stream = method(entry.read() as never) as Stream.Stream<never, RpcClientError.RpcClientError | RequestError>
     entry.fiber = Effect.runFork(
-      Stream.runForEach(stream, (event) => Effect.sync(() => entry.onEvent(event))).pipe(
-        Effect.catchCause(() => Effect.sync(() => this.subscriptions.delete(key))),
-      ),
+      // A stream ends with the socket it ran on, so the subscription stays registered: the next connection starts it
+      // again, from the cursor it reads then.
+      Stream.runForEach(stream, (event) => Effect.sync(() => entry.onEvent(event))).pipe(Effect.catchCause(() => Effect.sync(() => void (entry.fiber = null)))),
     )
   }
 
@@ -162,7 +176,7 @@ class Connection {
           self.client = client as unknown as Record<string, Method>
           self.attempt = 0
           self.setState("open")
-          for (const [key, entry] of self.subscriptions) self.startOne(key, entry)
+          for (const entry of self.subscriptions.values()) self.startOne(entry)
           self.watch()
           return yield* Effect.never
         }),

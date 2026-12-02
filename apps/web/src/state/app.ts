@@ -428,18 +428,24 @@ function streamChat(sessionId: string, reset: boolean) {
   streams.delete(sessionId)
   if (reset) chats.set(sessionId, initialChatState)
   void warm(sessionId)
-  const state = chatOf(sessionId)
-  const cursor = state.streamId ? { streamId: state.streamId, seq: state.seq } : {}
   streams.set(
     sessionId,
-    rpc.subscribe(`chat:${sessionId}`, "chat.subscribe", { sessionId, ...cursor }, (event) => {
-      chats.set(sessionId, applyServerEvent(chatOf(sessionId), event))
-      if (event.type === "snapshot") {
-        fresh.add(sessionId)
-        markRead(sessionId)
-      }
-      markChatDirty(sessionId)
-    }),
+    rpc.subscribe(
+      `chat:${sessionId}`,
+      "chat.subscribe",
+      () => {
+        const state = chatOf(sessionId)
+        return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
+      },
+      (event) => {
+        chats.set(sessionId, applyServerEvent(chatOf(sessionId), event))
+        if (event.type === "snapshot") {
+          fresh.add(sessionId)
+          markRead(sessionId)
+        }
+        markChatDirty(sessionId)
+      },
+    ),
   )
 }
 
