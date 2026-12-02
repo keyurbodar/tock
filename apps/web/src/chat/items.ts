@@ -228,8 +228,8 @@ export function buildItems(
   const unsaved = (message: AssistantMessage) => message.timestamp === undefined || !savedAt.has(message.timestamp)
   if (live?.generation?.message) unsaved(live.generation.message) && assistant(live.generation.message, "live", true)
   else if (parting && unsaved(parting)) assistant(parting, "live", false)
-  // t3code: queued sends live in the queue above the composer, not in the timeline; only optimistic sends show here.
-  pending.filter((item) => item.status !== "queued").forEach(({ text }, index) => items.push({ kind: "user", key: `user:${users + index}`, text, images: [], at: null }))
+  // t3code: queued sends live in the queue above the composer, and optimistic sends are passed directly into
+  // deriveTimelineEntriesFromVisibleTurnItemsWithState (optimisticMessages) so Working/Thinking rows render below them.
   if (pending.length > 0 && !online) items.push({ kind: "caption", key: "caption:offline", text: "Sends when you’re back online", side: "me" })
   return items
 }

@@ -351,8 +351,13 @@ export class TockDO extends DurableObject<Env> {
       this.activeWatches.set(sessionId, watch);
       watch.start(async (call) => {
         if (call.kind === "value") {
-          await this.onView(sessionId, call.value);
-          this.announceRun(sessionId, call.value);
+          try {
+            await this.onView(sessionId, call.value);
+            this.announceRun(sessionId, call.value);
+          } catch (cause) {
+            this.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, cause);
+            this.change(this.threads.thread(sessionId), { error: cause instanceof Error ? cause.message : String(cause) });
+          }
         } else {
           this.activeWatches.delete(sessionId);
           this.change(this.threads.thread(sessionId), { error: String(call.error) });

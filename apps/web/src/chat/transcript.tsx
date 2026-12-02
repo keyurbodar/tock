@@ -8,6 +8,7 @@ import { loadMarkdownWords, markdownModule } from "~/components/chat/markdownRen
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput, type TockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItemsWithState, type TimelineEntriesProjection } from "@tock/client/timeline/session-logic"
+import type { ChatMessage } from "@tock/client/timeline/types"
 import { computeStableMessagesTimelineRows, deriveMessagesTimelineRowsWithState, isTimelineMinimapTurnVisible, sameRowsInput, type MessagesTimelineRowsInput, liveAnswerPreviewForVisibility, resolveTimelineIsAtEnd, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
 import { attachTimelineViewport as attachTimelineViewportTo } from "@tock/client/timeline/timelineViewport"
 import { CHAT_TIMELINE_ANCHOR_OFFSET, readTimelinePosition, rememberTimelinePosition, resolveDisclosureRevealScrollDelta } from "@tock/client/timeline/timelineScrollAnchoring"
@@ -433,11 +434,32 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     return { ...input, visibleTurnItems: stableTurnItems(input.visibleTurnItems) }
   })
   /** t3code's useIncrementalTimelineEntries: a streamed update re-derives only the turn items it changed. */
+  const optimisticTimes = new Map<string, string>()
+  const optimisticMessages = createMemo<readonly ChatMessage[]>(() => {
+    const sending = (props.state?.pending ?? []).filter((item) => item.status !== "queued")
+    if (sending.length === 0) return NO_OPTIMISTIC_MESSAGES
+    return sending.map((item) => {
+      let createdAt = optimisticTimes.get(item.id)
+      if (!createdAt) {
+        createdAt = new Date().toISOString()
+        optimisticTimes.set(item.id, createdAt)
+      }
+      return {
+        id: MessageId.make(item.id),
+        role: "user" as const,
+        text: item.text,
+        runId: null,
+        createdAt,
+        updatedAt: createdAt,
+        streaming: false,
+      }
+    })
+  })
   let entriesProjection: TimelineEntriesProjection | null = null
   const timelineEntries = createMemo(() => {
     const input = timelineInput()
     if (!input) return []
-    entriesProjection = deriveTimelineEntriesFromVisibleTurnItemsWithState({ visibleTurnItems: input.visibleTurnItems, attempts: input.attempts, optimisticMessages: NO_OPTIMISTIC_MESSAGES, attachmentUrlById: input.attachmentUrlById }, entriesProjection)
+    entriesProjection = deriveTimelineEntriesFromVisibleTurnItemsWithState({ visibleTurnItems: input.visibleTurnItems, attempts: input.attempts, optimisticMessages: optimisticMessages(), attachmentUrlById: input.attachmentUrlById }, entriesProjection)
     return entriesProjection.entries
   })
   /** t3code's useIncrementalTimelineRows and useStableRows: a streamed text update patches its message rows from the previous projection instead of deriving every row again, and unchanged rows keep their identity. */
