@@ -262,7 +262,7 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     // A json-render "spec" fence is the retired card format (older replies, or a model copying them): never dump its JSON.
     if (untrack(language) === "spec") return <p class="text-xs text-muted-foreground">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
     if (untrack(language) === "mermaid") return <MermaidBlock code={code()} open={open()} />
-    return <MarkdownCodeBlock code={code()} language={language()} fenceTitle={extractFenceTitle(extractPreCodeMeta(props.node))} isStreaming={renderer.isStreaming} />
+    return <MarkdownCodeBlock code={code()} language={language()} fenceTitle={extractFenceTitle(extractPreCodeMeta(props.node))} isStreaming={open()} />
   },
 }
 
