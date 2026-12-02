@@ -142,7 +142,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     getSpace: () => anchorSpace,
     getInset: () => untrack(listStart),
   })
-  const maintainScrollAtEnd = createMaintainScrollAtEnd({ getNode: () => scroller, isFollowing: () => following() })
+  const maintainScrollAtEnd = createMaintainScrollAtEnd({ getNode: () => scroller, isFollowing: () => following(), isAtEnd: () => atEnd() })
   /** The list as the follow hook and the position restore read it (t3code's LegendListRef calls, over virtua). */
   const timelineListRef: TimelineListRef = {
     getState: () => {
@@ -200,6 +200,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   let wasAtEnd = true
   const syncAtEnd = () => {
     const now = atEnd()
+    console.log("SYNC", now, wasAtEnd)
     if (now === wasAtEnd) return
     wasAtEnd = now
     follow.onIsAtEndChange(now)

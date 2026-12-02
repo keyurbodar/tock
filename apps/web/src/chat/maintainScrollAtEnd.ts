@@ -35,10 +35,13 @@ const SETTLE_MAX_FRAMES = 90
 export function createMaintainScrollAtEnd({
   getNode,
   isFollowing,
+  isAtEnd,
   prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches,
 }: {
   readonly getNode: () => MaintainScrollAtEndNode | null
   readonly isFollowing: () => boolean
+  /** t3code's `maintainScrollAtEndThreshold={1}`: the list maintains the end only while the view sits at it. */
+  readonly isAtEnd: () => boolean
   readonly prefersReducedMotion?: () => boolean
 }): MaintainScrollAtEnd {
   let inFlight = false
@@ -88,8 +91,8 @@ export function createMaintainScrollAtEnd({
     retain: ({ animated = false } = {}) => {
       const node = getNode()
       if (!node || !isFollowing()) return
-      const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight <= END_EPSILON_PX
-      if (!atEnd && !inFlight) return
+      // A maintain already under way still counts as at the end, as LegendList's does while it animates.
+      if (!isAtEnd() && !inFlight) return
       void toEnd({ animated })
     },
     toEnd,
