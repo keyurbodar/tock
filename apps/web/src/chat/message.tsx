@@ -35,12 +35,12 @@ const timeOf = (at: number) => formatDayAwareTimestamp(new Date(at).toISOString(
  * A message in the transcript with its hover rail, t3code's message actions: Copy message, Reply to this response and
  * the time. An agent message is a citation source (data-assistant-citation-*), so a selection in it can be cited.
  */
-export function Message(props: { sessionId: string; side: "me" | "agent"; target?: string; at: number | null; text: string; children: JSX.Element }) {
+export function Message(props: { sessionId: string; side: "me" | "agent"; meta?: boolean; target?: string; at: number | null; text: string; children: JSX.Element }) {
   const actions = () => actionsBy().get(props.sessionId)
   /** The rail's time, formatted once per message rather than on every read. */
   const time = createMemo(() => (props.at ? { text: timeOf(props.at), iso: new Date(props.at).toISOString() } : undefined))
   const rail = () =>
-    props.target && actions() ? (
+    props.target && actions() && props.meta !== false ? (
       <MessageRail time={time()?.text} datetime={time()?.iso}>
         <MessageCopyButton text={() => actions()!.text(messageRef(props.target!))} />
         <Show when={props.side === "agent"}>

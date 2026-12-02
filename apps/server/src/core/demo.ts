@@ -168,6 +168,21 @@ const scripted: FauxResponseFactory = (context) => {
     if (!answered) return fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "approval", question: "Ship the staged change?", summary: "Publishes the staged change to production." })], { stopReason: "toolUse" })
     return fauxAssistantMessage(fauxText("Shipped after your approval."))
   }
+  // The work-log parity journey: narration, then a burst of tools, four times over with a thought before each burst, the
+  // shape of a t3code agent run (Keyur's reference recording).
+  if (/investigate the model picker/i.test(asked)) {
+    const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length;
+    const bursts: [string, string, ReturnType<typeof fauxToolCall>[]][] = [
+      ["I'll investigate. First, let me find the codebase and the model picker code.", "The picker isn't listing models, only a Default option. I'll look at the source before guessing.", [fauxToolCall("codemode", { description: "List the workspace", code: "return ['apps', 'packages', 'scripts'].join('\\n')" })]],
+      ["Found the app. Now let me check what the provider advertises in its session response.", "The provider should send a model catalog; if it does, the client drops it somewhere.", [fauxToolCall("codemode", { description: "Probe the provider handshake", code: "return JSON.stringify({ models: 56, category: 'model' })" }), fauxToolCall("memory_search", { query: "model picker" }), fauxToolCall("memory_search", { query: "provider catalog" })]],
+      ["The response was cut off. Let me re-run and read the schema it decodes into.", "If the schema has a strict category union, an unknown value could drop the whole option.", [fauxToolCall("codemode", { description: "Re-run the handshake", code: "return 'category: model'" }), fauxToolCall("file_read", { id: "schema" })]],
+      ["The schema allows it. Let me check how the options are flattened, and save a note.", "Decoding looks fine, so the loss is after it, in how the choices are flattened.", [fauxToolCall("codemode", { description: "Trace flattenSelectChoices", code: "return Array.from({ length: 120 }, (_, i) => 'choice ' + i).join('\\n')" }), fauxToolCall("codemode", { description: "Count the flattened choices", code: "return 120" }), fauxToolCall("file_write", { name: "picker-notes.md", content: "Choices flatten to 120 entries; Default is the first." })]],
+    ];
+    if (ran >= 9) return fauxAssistantMessage(fauxText("Decoding is fine and the provider does advertise models. The picker drops them when it flattens the choices: it keeps only the first group, which is Default. The fix is to flatten every group."));
+    const index = ran === 0 ? 0 : ran === 1 ? 1 : ran === 4 ? 2 : 3;
+    const [narration, thought, calls] = bursts[index]!;
+    return fauxAssistantMessage([fauxText(narration), fauxThinking(thought), ...calls], { stopReason: "toolUse" });
+  }
   if (/deep job/i.test(asked)) {
     const ran = context.messages.slice(lastUser + 1).filter((m) => m.role === "toolResult").length
     if (ran >= DEEP_THOUGHTS.length) return fauxAssistantMessage(fauxText("Done: four weekly windows, 4,812 unique stories after dedupe, and the top 20 check out against the front page."))

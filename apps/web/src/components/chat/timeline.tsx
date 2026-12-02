@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
 import { Icon } from "~/components/ui/icon"
+import { lazyModule } from "~/lib/lazy"
 import { m } from "@tock/client/i18n"
 import type { ProviderApprovalDecision, RunId, OrchestrationV2TurnItem, RuntimeRequestId } from "@tock/client/contracts/index"
 import type { ApprovalTextPart, ThreadPendingApproval } from "@tock/client/state/threadRequests"
@@ -539,8 +540,7 @@ export function TimelinePendingApprovalRow(props: { approval: ThreadPendingAppro
 
 /** approvalTextParts loads with the first approval; until then the text shows as it is. */
 const [approvalText, setApprovalText] = createSignal<typeof import("@tock/client/state/threadRequests")>()
-let approvalTextLoad: Promise<void> | undefined
-const loadApprovalText = () => (approvalTextLoad ??= import("@tock/client/state/threadRequests").then((module) => void setApprovalText(() => module)))
+const loadApprovalText = lazyModule(() => import("@tock/client/state/threadRequests").then((module) => void setApprovalText(() => module)))
 
 /** What an approval asks, as it will run: undrawn characters named, a long text shown as its beginning and its end. */
 function ApprovalText(props: { text: string; label?: string; class?: string }) {
@@ -790,12 +790,29 @@ function ToolCallBody(props: { item: Extract<OrchestrationV2TurnItem, { type: "d
   )
 }
 
+/** t3code's ToolCallBody for a command: the command (Tock's run tools carry their code under it), its output, and a non-zero exit. */
+function CommandCallBody(props: { item: Extract<OrchestrationV2TurnItem, { type: "command_execution" }> }) {
+  return (
+    <div class={cn("space-y-1.5", monoClassName)}>
+      <StructuredValue value={props.item.input} language="typescript" />
+      <Show when={props.item.output}>{(output) => <StructuredValue value={presentToolText(output())} highlightJson />}</Show>
+      <Show when={props.item.exitCode !== undefined && props.item.exitCode !== 0}>
+        <div class="text-destructive">exit {props.item.exitCode}</div>
+      </Show>
+    </div>
+  )
+}
+
 function V2ItemInspector(props: { item: OrchestrationV2TurnItem }) {
   const item = () => props.item
   return (
     <div class="space-y-2 text-xs" data-v2-item-inspector={item().type}>
       <Switch>
         <Match when={item().type === "dynamic_tool" && (item() as Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>)}>{(tool) => <ToolCallBody item={tool()} />}</Match>
+        <Match when={item().type === "command_execution" && (item() as Extract<OrchestrationV2TurnItem, { type: "command_execution" }>)}>{(command) => <CommandCallBody item={command()} />}</Match>
+        <Match when={item().type === "file_change" && (item() as Extract<OrchestrationV2TurnItem, { type: "file_change" }>)}>
+          {(change) => <div class={cn("space-y-1.5", monoClassName)}><div class="text-foreground/85">{change().fileName}</div><StructuredValue value={change().newStr ?? ""} /></div>}
+        </Match>
         <Match when={item().type === "approval_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "approval_request" }>)}>{(approval) => <StructuredValue value={approval().prompt} />}</Match>
         <Match when={item().type === "user_input_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>)}>
           {(request) => <StructuredValue value={request().questions.map((question) => [question.question, ...question.options.map((option) => `• ${option.label}`)].join("\n")).join("\n\n")} />}

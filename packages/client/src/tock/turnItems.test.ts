@@ -95,10 +95,10 @@ describe("tockTimelineInput", () => {
     const tail = input.visibleTurnItems.slice(-2).map(({ item }) => [item.type, item.status]);
     expect(tail).toEqual([
       ["reasoning", "completed"],
-      ["dynamic_tool", "running"],
+      ["command_execution", "running"],
     ]);
     const tool = input.visibleTurnItems.at(-1)?.item;
-    expect(tool?.type === "dynamic_tool" && tool.output).toBe("deploying…");
+    expect(tool?.type === "command_execution" && tool.output).toBe("deploying…");
     expect(input.isWorking).toBe(true);
     expect(input.runningRunId).toBe("run:e1:0");
     expect(rowsOf(input).some((row) => row.kind === "work-live" || row.kind === "work")).toBe(true);
@@ -123,7 +123,7 @@ describe("tockTimelineInput", () => {
     const input = tockTimelineInput(source({ entries: stopped }));
     expect(input.visibleTurnItems.map(({ item }) => [item.type, item.status])).toEqual([
       ["user_message", "completed"],
-      ["dynamic_tool", "interrupted"],
+      ["command_execution", "interrupted"],
       ["run_interrupt_result", "completed"],
     ]);
     expect(input.latestRun?.status).toBe("interrupted");
@@ -273,7 +273,7 @@ describe("a provider that reuses tool call ids across turns", () => {
       ],
     },
   ];
-  const reads = (input: ReturnType<typeof tockTimelineInput>) => input.visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "file_read").map(({ item }) => item);
+  const reads = (input: ReturnType<typeof tockTimelineInput>) => input.visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "Read").map(({ item }) => item);
 
   it("gives each call its own result and a unique item id", () => {
     const [first, second] = reads(tockTimelineInput(source({ entries: reused })));
@@ -286,6 +286,42 @@ describe("a provider that reuses tool call ids across turns", () => {
     const [first, second] = reads(tockTimelineInput(source({ entries: reused, steps })));
     expect(first?.startedAt?.epochMilliseconds).toBe(at(2));
     expect(second?.startedAt?.epochMilliseconds).toBe(at(61));
+  });
+});
+
+
+describe("burst summaries, counted the way t3code counts them", () => {
+  const burst = (id: string, at0: number, calls: { id: string; name: string; arguments: Record<string, unknown> }[], text?: string): EntryRecord => ({
+    id,
+    kind: "message",
+    model: [
+      { role: "assistant", timestamp: at(at0), stopReason: "toolUse", content: [...(text ? [{ type: "text" as const, text }] : []), ...calls.map((call) => ({ type: "toolCall" as const, ...call }))] },
+      ...calls.map((call, index) => ({ role: "toolResult" as const, toolCallId: call.id, toolName: call.name, content: [{ type: "text" as const, text: "ok" }], isError: false, timestamp: at(at0 + 1 + index) })),
+    ],
+  });
+  const entries: EntryRecord[] = [
+    { id: "u", kind: "message", model: [{ role: "user", content: "Investigate", timestamp: at(0) }] },
+    burst("b1", 1, [{ id: "a", name: "codemode", arguments: { description: "List the workspace", code: "return 1" } }], "First, the codebase."),
+    burst("b2", 10, [{ id: "b", name: "codemode", arguments: { code: "return 2" } }, { id: "c", name: "memory_search", arguments: { query: "x" } }, { id: "d", name: "memory_search", arguments: { query: "y" } }], "Now the provider."),
+    burst("b3", 20, [{ id: "e", name: "codemode", arguments: { code: "return 3" } }, { id: "f", name: "file_read", arguments: { id: "schema" } }], "Then the schema."),
+    burst("b4", 30, [{ id: "g", name: "file_write", arguments: { name: "notes.md", content: "x" } }], "And a note."),
+    { id: "end", kind: "message", model: [{ role: "assistant", timestamp: at(40), stopReason: "stop", content: [{ type: "text", text: "Done." }] }] },
+  ];
+  it("labels each burst between narration by its commands, reads, edits and tools", () => {
+    const input = tockTimelineInput(source({ entries, steps: {} }));
+    const rows = deriveMessagesTimelineRows({
+      pendingApprovalRequestIds: new Set(),
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: [] }),
+      latestRun: input.latestRun,
+      runningRunId: input.runningRunId,
+      isWorking: input.isWorking,
+      activeTurnStartedAt: input.activeTurnStartedAt,
+      expandedRunIds: new Set([input.latestRun!.runId]),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const summaries = rows.flatMap((row) => (row.kind === "work-toggle" ? [row.summary] : []));
+    expect(summaries).toEqual(["Ran 1 command and used 2 tools", "Ran 1 command and read 1 file"]);
   });
 });
 

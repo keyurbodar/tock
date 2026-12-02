@@ -1,5 +1,8 @@
 import { createSignal, onCleanup, Show } from "solid-js"
 import { isHeicImageFile } from "@tock/client/timeline/lib/imageCompression"
+import { lazyModule } from "~/lib/lazy"
+
+const loadDecodePreview = lazyModule(() => import("@tock/client/lib/decodeImagePreview"))
 
 /**
  * Ported from t3code:apps/web/src/components/media/AttachmentImage.tsx: the browser cannot show HEIC or TIFF itself,
@@ -40,7 +43,7 @@ function DecodedImage(props: { name: string; mimeType?: string | undefined; src?
     const started: DecodeAttempt = { controller: new AbortController() }
     attempt = started
     const { signal } = started.controller
-    void import("@tock/client/lib/decodeImagePreview")
+    void loadDecodePreview()
       .then(async ({ decodeImagePreview }) => {
         if (signal.aborted) return
         const blob = await decodeImagePreview(props.src!, /\.hei[cf]$/i.test(props.name) || /^image\/hei[cf]$/i.test(props.mimeType ?? ""), signal)

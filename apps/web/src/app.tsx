@@ -11,6 +11,7 @@ import { Gate } from "./shell/gate"
 import { Shortcuts } from "./shell/shortcuts"
 import { Toaster } from "~/components/ui/toast"
 import { SharedTooltipProvider } from "~/components/ui/shared-tooltip"
+import { lazyModule } from "~/lib/lazy"
 import { closeOpenedThreadToasts } from "./shell/thread-notifications"
 import { useLocation } from "@solidjs/router"
 import { Palette } from "./shell/palette"
@@ -21,11 +22,11 @@ import { appHotkeys } from "./shell/hotkeys"
 
 /** The viewer is its own chunk: it loads once the app is idle, or at once if something opens before that. */
 const [Viewer, setViewer] = createSignal<() => JSX.Element>()
-const loadViewer = () => void import("./chat/lightbox").then((module) => setViewer(() => module.Lightbox))
+const loadViewer = lazyModule(() => import("./chat/lightbox").then((module) => void setViewer(() => module.Lightbox)))
 
 function Shell(props: { children?: JSX.Element }) {
   createEffect(opening, (open) => {
-    if (open && !untrack(Viewer)) loadViewer()
+    if (open && !untrack(Viewer)) void loadViewer()
   })
   const location = useLocation()
   createEffect(() => location.pathname, closeOpenedThreadToasts)

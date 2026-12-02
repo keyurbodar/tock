@@ -105,6 +105,19 @@ type ItemBase = Pick<
 >;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
+/**
+ * How t3code would have recorded a Tock tool, by the kind Tock's step sentences give it: its run tools execute (a shell
+ * command item), its file reads read (the provider's Read tool, which classifyToolActivity counts as a read) and its file
+ * writes edit (a file change item). The rest stay dynamic tools, counted as tools.
+ */
+const READ_TOOL = "Read";
+const toolKind = (name: string) => {
+  const sentence = TOOL_SENTENCES[name];
+  if (sentence?.kind === "run") return "execute";
+  if (sentence?.kind === "read") return "read";
+  return sentence?.kind === "write" && sentence.action === "edit" ? "edit" : undefined;
+};
+
 /** A step starts after its message; this absorbs the server's clock between the two writes. */
 const STEP_CLOCK_SLACK_MS = 1_000;
 
@@ -308,11 +321,35 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const description = typeof block.arguments.description === "string" ? block.arguments.description.trim() : "";
       const known = TOOL_SENTENCES[block.name];
       const sentence = known ? fillSentence(known.status[status === "running" ? "inProgress" : status === "interrupted" ? "stopped" : status === "failed" ? "failed" : "completed"], known.object?.(block.arguments)) : null;
-      push(block.id, record?.startedAt ?? at, unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null), status, {
+      const title = description !== "" ? description : sentence;
+      const kind = toolKind(block.name);
+      const args = block.arguments;
+      const startAt = record?.startedAt ?? at;
+      const endAt = unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null);
+      // t3code counts a burst by item type: a run tool is its shell command, a file write its file change, a file read
+      // the provider's Read tool. The code stays the command's body, so it shows when the row opens. A run that returned
+      // images stays a tool call, whose inspector shows them (a command's output is text).
+      if (kind === "execute" && typeof output !== "object") {
+        const code = typeof args.code === "string" ? args.code : JSON.stringify(args);
+        push(block.id, startAt, endAt, status, {
+          type: "command_execution",
+          title,
+          input: `${block.name}${description ? " # " + description : ""}\n${code}`,
+          ...(typeof output === "string" ? { output } : {}),
+          ...(unfinished || cancelled ? {} : { exitCode: status === "failed" ? 1 : 0 }),
+        });
+        return;
+      }
+      if (kind === "edit" && typeof args.name === "string") {
+        const content = typeof args.content === "string" ? args.content : "";
+        push(block.id, startAt, endAt, status, { type: "file_change", title, fileName: args.name, newStr: content, additions: content === "" ? 0 : content.split("\n").length });
+        return;
+      }
+      push(block.id, startAt, endAt, status, {
         type: "dynamic_tool",
-        title: description !== "" ? description : sentence,
-        toolName: block.name,
-        input: block.arguments,
+        title,
+        toolName: kind === "read" ? READ_TOOL : block.name,
+        input: args,
         ...(output === undefined ? {} : { output }),
       });
     });

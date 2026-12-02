@@ -604,7 +604,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       if (rowId) preserveDisclosure(rowId, collapsed ? undefined : { entryId })
     },
     Markdown: (markdown) => <ChatMarkdown text={markdown.text} inline={markdown.inline} isStreaming={markdown.streaming} streamingId={markdown.streamingId} lineBreaks={markdown.lineBreaks} class={markdown.class} extensions={markdown.extensions} />,
-    renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item)}</Show>,
+    renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item, () => row().showAssistantMeta)}</Show>,
   }
   /** Items keep their identity while their content is unchanged, so a streamed delta reaches only the live item's row. */
   const stableItems = keepUnchanged((item: Item) => item.key)
@@ -769,10 +769,11 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       })
     },
   )
-  const view = (item: () => Item) => (
+  /** t3code shows an assistant message's meta (actions and time) only on the turn's last answer; narration between bursts has none. */
+  const view = (item: () => Item, meta: () => boolean = () => true) => (
     <Switch>
       <Match when={item().kind === "text"}>
-        <Message sessionId={props.sessionId} side="agent" target={(item() as Extract<Item, { kind: "text" }>).ref} at={(item() as Extract<Item, { kind: "text" }>).at} text={(item() as Extract<Item, { kind: "text" }>).text}>
+        <Message sessionId={props.sessionId} side="agent" meta={meta()} target={(item() as Extract<Item, { kind: "text" }>).ref} at={(item() as Extract<Item, { kind: "text" }>).at} text={(item() as Extract<Item, { kind: "text" }>).text}>
           <ChatMarkdown
             text={(item() as Extract<Item, { kind: "text" }>).text}
             isStreaming={(item() as Extract<Item, { kind: "text" }>).streaming}
@@ -849,7 +850,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     {(key: string, index: () => number) => {
                       const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
                       return (
-                        <div class={"flex flex-col" + (index() === 0 ? "" : " pt-3")} data-transcript-key={key}>
+                        <div class={"flex flex-col" + (index() > 0 && entry() !== undefined && "item" in entry()! ? " py-1.5" : "")} data-transcript-key={key}>
                           <Show when={entry()}>
                             {(shown) => (
                               <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>
