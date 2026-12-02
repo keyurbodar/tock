@@ -38,4 +38,21 @@ export const idb = {
   put: (store: StoreName, key: string, value: unknown) => run(store, "readwrite", (s) => s.put(value, key)),
   del: (store: StoreName, key: string) => run(store, "readwrite", (s) => s.delete(key)),
   all: <T>(store: StoreName) => run<T[]>(store, "readonly", (s) => s.getAll() as IDBRequest<T[]>).then((values) => values ?? []),
+  entries: <T>(store: StoreName, limit = 64): Promise<Array<readonly [string, T]>> =>
+    open().then(
+      (db) =>
+        new Promise((resolve) => {
+          if (!db) return resolve([])
+          const out: Array<readonly [string, T]> = []
+          const tx = db.transaction(store, "readonly")
+          const req = tx.objectStore(store).openCursor()
+          req.onsuccess = () => {
+            const cursor = req.result
+            if (!cursor || out.length >= limit) return resolve(out)
+            if (typeof cursor.key === "string") out.push([cursor.key, cursor.value as T])
+            cursor.continue()
+          }
+          req.onerror = () => resolve(out)
+        }),
+    ),
 }

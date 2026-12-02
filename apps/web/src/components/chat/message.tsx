@@ -65,7 +65,7 @@ export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?:
           <TooltipPopup>Steered the active turn</TooltipPopup>
         </Tooltip>
       </Show>
-      <div {...props} dir="auto" data-user-message-bubble="" data-motion="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none" + (props.class ? " " + props.class : "")}>
+      <div {...props} dir="auto" data-user-message-bubble="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground" + (props.class ? " " + props.class : "")}>
         {props.children}
       </div>
     </>

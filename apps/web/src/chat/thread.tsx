@@ -55,6 +55,8 @@ export function Thread() {
         while (next.length > limits["threads-mounted"]) {
           const drop = [...next].sort((a, b) => recent.indexOf(b) - recent.indexOf(a))[0]!
           next.splice(next.indexOf(drop), 1)
+          const tray = attachmentsByChat.get(drop)
+          if (tray && tray.items().length === 0) attachmentsByChat.delete(drop)
         }
         return next
       })

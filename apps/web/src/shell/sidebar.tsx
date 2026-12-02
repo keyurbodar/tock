@@ -13,7 +13,7 @@ import { glyphOf } from "../lib/glyph"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 import { ChannelFilterButton, channelView, filtering } from "./channel-filter"
 import { pressable } from "../lib/keys"
-import { app, newThreadId, titleOf, type Session } from "../state/app"
+import { app, newThreadId, preload, titleOf, warmSync, type Session } from "../state/app"
 import { dirOf } from "../lib/dir"
 import { minute } from "../lib/clock"
 import { archive, doomed, markRead, pin, remove, RenameField, renaming, selected, setRenaming, setSelected, takeEntering, threadMenu, ThreadMenu, undoNewestRow, undoNotice } from "./thread-menu"
@@ -243,11 +243,17 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         data-unread={props.session.meta.unread ? "" : undefined}
         data-recede={recedes() ? "" : undefined}
         aria-current={props.selected ? "page" : undefined}
-        onPointerEnter={(e) => peekEnter(untrack(() => props.session), e.currentTarget)}
+        onPointerEnter={(e) => {
+          const session = untrack(() => props.session)
+          peekEnter(session, e.currentTarget)
+          if (!warmSync(session.id)) void preload(session.id)
+        }}
         onPointerLeave={() => peekLeave()}
         onPointerDown={(e) => {
           hidePeek()
-          if (e.button !== 0 || renaming() === untrack(() => props.session.id)) return
+          const id = untrack(() => props.session.id)
+          if (e.button === 0 && !warmSync(id)) void preload(id)
+          if (e.button !== 0 || renaming() === id) return
           if (e.pointerType !== "mouse" || untrack(() => props.session.meta.archived)) return
           start = { x: e.clientX, y: e.clientY, id: e.pointerId, mouse: true }
           dragging = false

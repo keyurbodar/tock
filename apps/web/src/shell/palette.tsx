@@ -77,6 +77,7 @@ export function Palette() {
     },
   )
   const sessions = createMemo(() => {
+    if (!open()) return []
     const needle = query().trim().toLowerCase()
     const listed = app.sessions.filter((session) => session.id !== MAIN_THREAD_ID)
     if (!needle) return listed.filter((session) => session.id !== params.id).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, RECENT_THREAD_LIMIT)

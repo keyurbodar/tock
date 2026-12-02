@@ -206,12 +206,26 @@ export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind =>
   }
 }
 
+const MAX_UPLOADED_FILE_CACHE = 256
 const uploadedFileSizes = new Map<string, number>()
 const uploadedFilePreviews = new Map<string, string>()
 
 export const rememberFileSize = (id: string, size: number, preview?: string | null) => {
-  if (id && size > 0) uploadedFileSizes.set(id, size)
-  if (id && preview) uploadedFilePreviews.set(id, preview)
+  if (!id) return
+  if (size > 0) {
+    if (uploadedFileSizes.size >= MAX_UPLOADED_FILE_CACHE && !uploadedFileSizes.has(id)) {
+      const oldest = uploadedFileSizes.keys().next().value
+      if (oldest !== undefined) uploadedFileSizes.delete(oldest)
+    }
+    uploadedFileSizes.set(id, size)
+  }
+  if (preview) {
+    if (uploadedFilePreviews.size >= MAX_UPLOADED_FILE_CACHE && !uploadedFilePreviews.has(id)) {
+      const oldest = uploadedFilePreviews.keys().next().value
+      if (oldest !== undefined) uploadedFilePreviews.delete(oldest)
+    }
+    uploadedFilePreviews.set(id, preview)
+  }
 }
 
 const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined => {

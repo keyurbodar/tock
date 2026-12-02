@@ -101,14 +101,32 @@ function thread(sessionId: string, update: (state: ThreadState) => void) {
 }
 
 /** What a chat's transcript is cached as: its entries, and where its stream stood, so a reload can resume instead of refetching. */
-interface CachedThread { readonly entries: EntryRecord[]; readonly stream: SessionStream | null }
+interface CachedThread { readonly entries: readonly EntryRecord[]; readonly stream: SessionStream | null }
 
 /** Stores a settled chat's transcript and stream position, so the next cold open paints from it and resumes by cursor. */
+const WARM_CACHE_MAX = 64
+const warmCache = new Map<string, CachedThread>()
+const lastCachedKey = new Map<string, string>()
+
+function rememberWarm(sessionId: string, cached: CachedThread) {
+  if (warmCache.has(sessionId)) warmCache.delete(sessionId)
+  warmCache.set(sessionId, cached)
+  if (warmCache.size > WARM_CACHE_MAX) {
+    const oldest = warmCache.keys().next().value
+    if (oldest !== undefined) warmCache.delete(oldest)
+  }
+}
+
 function cacheThread(sessionId: string) {
   const chat = chats.get(sessionId)
   if (!chat || chat.live?.run !== undefined) return
   const stream = chat.streamId ? { streamId: chat.streamId, seq: chat.seq } : null
-  void idb.put("threads", sessionId, { entries: [...chat.entries], stream } satisfies CachedThread)
+  const key = `${stream?.streamId ?? ""}:${stream?.seq ?? 0}:${chat.entries.length}`
+  if (lastCachedKey.get(sessionId) === key) return
+  lastCachedKey.set(sessionId, key)
+  const payload: CachedThread = { entries: [...chat.entries], stream }
+  rememberWarm(sessionId, payload)
+  void idb.put("threads", sessionId, payload)
 }
 
 /** Chats held in memory, most recently opened or previewed first. Past limit.threads-kept the oldest are dropped, unless open, working or failed. */
@@ -129,6 +147,17 @@ function touch(sessionId: string) {
     const state = app.threads[id]
     return index >= limits["threads-kept"] && id !== open && !isWorking(state) && !state?.error
   })
+  // Cap background WebSocket subscriptions to stream-kept (8) so 50+ channel switches stay low-CPU/RAM.
+  if (streams.size > limits["stream-kept"]) {
+    for (let index = recent.length - 1; index >= limits["stream-kept"]; index -= 1) {
+      const id = recent[index]!
+      if (id === open || !streams.has(id)) continue
+      const state = app.threads[id]
+      if (isWorking(state) || state?.error) continue
+      streams.get(id)?.()
+      streams.delete(id)
+    }
+  }
   if (dropped.length === 0) return
   for (const id of dropped) {
     recent.splice(recent.indexOf(id), 1)
@@ -289,6 +318,16 @@ export async function boot() {
       // A cached list is a list: the shell opens on it while the server's copy is on its way.
       s.sessionsLoaded = true
     })
+  // Hydrate up to 64 cached transcripts from IndexedDB in background so channel switches are 0ms synchronous.
+  void idb.entries<CachedThread | EntryRecord[]>("threads", WARM_CACHE_MAX).then((rows) => {
+    for (const [id, raw] of rows) {
+      if (warmCache.has(id)) continue
+      const entries = decodeEach(EntrySchema)(Array.isArray(raw) ? raw : raw?.entries).items
+      if (entries.length === 0) continue
+      const stream = Array.isArray(raw) || !raw ? null : (raw.stream ?? null)
+      rememberWarm(id, { entries, stream })
+    }
+  })
   void fetch("/api/sessions")
     .then((res) => (res.ok ? res.json() : null))
     .then((raw) => {
@@ -426,11 +465,29 @@ function flushChats() {
 }
 
 /** A chat painted from the cache as a snapshot at the sequence it was cached at: the server's own snapshot replaces it. */
-function paintCached(sessionId: string, entries: readonly EntryRecord[], stream: SessionStream | null) {
+function paintCached(sessionId: string, entries: readonly EntryRecord[], stream: SessionStream | null, immediate = false) {
   const chat = chatOf(sessionId)
   if (chat.entries.length > 0) return
-  chats.set(sessionId, applyServerEvent(chat, { type: "snapshot", streamId: stream?.streamId ?? "", seq: stream?.seq ?? 0, entries, live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }))
+  const next = applyServerEvent(chat, { type: "snapshot", streamId: stream?.streamId ?? "", seq: stream?.seq ?? 0, entries, live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] })
+  chats.set(sessionId, next)
+  if (immediate) {
+    setApp((s) => {
+      s.threads[sessionId] = project(next, readFrom.get(sessionId) ?? null, fresh.has(sessionId))
+      markSession(s, sessionId)
+    })
+    return
+  }
   markChatDirty(sessionId)
+}
+
+/** Synchronously seeds a thread from the in-memory IDB warm cache so navigation paints on frame 0 with zero blank flash. */
+export function warmSync(sessionId: string): boolean {
+  touch(sessionId)
+  if (app.threads[sessionId]?.entries.length) return true
+  const hit = warmCache.get(sessionId)
+  if (!hit || hit.entries.length === 0) return false
+  paintCached(sessionId, hit.entries, hit.stream, true)
+  return true
 }
 
 /**
@@ -441,6 +498,7 @@ function paintCached(sessionId: string, entries: readonly EntryRecord[], stream:
 export function subscribe(sessionId: string, options: { force?: boolean } = {}): Promise<void> {
   const meta = app.sessions.find((session) => session.id === sessionId)?.meta
   readFrom.set(sessionId, meta?.unread && meta.readAt > 0 ? meta.readAt : null)
+  if (!options.force) warmSync(sessionId)
   if (!options.force && streams.has(sessionId) && app.threads[sessionId]?.phase === "ready") return Promise.resolve()
   streamChat(sessionId, options.force === true)
   return Promise.resolve()
@@ -482,12 +540,14 @@ async function reload(sessionId: string) {
 }
 
 async function warm(sessionId: string) {
-  touch(sessionId)
-  if (chatOf(sessionId).entries.length > 0) return
+  if (warmSync(sessionId)) return
   const cached = await idb.get<CachedThread | EntryRecord[]>("threads", sessionId)
   const entries = decodeEach(EntrySchema)(Array.isArray(cached) ? cached : cached?.entries).items
   const stream = Array.isArray(cached) || !cached ? null : (cached.stream ?? null)
-  if (entries.length > 0) paintCached(sessionId, entries, stream)
+  if (entries.length > 0) {
+    rememberWarm(sessionId, { entries, stream })
+    paintCached(sessionId, entries, stream, true)
+  }
 }
 
 /**
