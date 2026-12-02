@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
 import { Icon } from "~/components/ui/icon"
+import { lazyModule } from "~/lib/lazy"
 import { m } from "@tock/client/i18n"
 import type { ProviderApprovalDecision, RunId, OrchestrationV2TurnItem, RuntimeRequestId } from "@tock/client/contracts/index"
 import type { ApprovalTextPart, ThreadPendingApproval } from "@tock/client/state/threadRequests"
@@ -537,8 +538,7 @@ export function TimelinePendingApprovalRow(props: { approval: ThreadPendingAppro
 
 /** approvalTextParts loads with the first approval; until then the text shows as it is. */
 const [approvalText, setApprovalText] = createSignal<typeof import("@tock/client/state/threadRequests")>()
-let approvalTextLoad: Promise<void> | undefined
-const loadApprovalText = () => (approvalTextLoad ??= import("@tock/client/state/threadRequests").then((module) => void setApprovalText(() => module)))
+const loadApprovalText = lazyModule(() => import("@tock/client/state/threadRequests").then((module) => void setApprovalText(() => module)))
 
 /** What an approval asks, as it will run: undrawn characters named, a long text shown as its beginning and its end. */
 function ApprovalText(props: { text: string; label?: string; class?: string }) {
