@@ -122,6 +122,32 @@ const scripted: FauxResponseFactory = (context) => {
   ]
   for (const [cue, tool, args, closing] of cards)
     if (cue.test(asked)) return done.has(tool) ? fauxAssistantMessage(fauxText(closing)) : fauxAssistantMessage([fauxToolCall(tool, args)], { stopReason: "toolUse" })
+  // Turn-fold journeys (t3code#47146): a real answer that must stay visible outside the collapsed "Worked for" fold.
+  if (/ask with context/i.test(asked)) {
+    const picked = context.messages.slice(lastUser + 1).find((m) => m.role === "toolResult" && m.toolName === "ask_owner")
+    if (!picked)
+      return fauxAssistantMessage([
+        fauxText("Two branches touch the same token refresh: fix/login-loop and release/2.4. The release branch reads the token before the refresh resolves, so it would carry the same race into production if I based the fix on it."),
+        fauxToolCall("ask_owner", { kind: "question", question: "Which branch should I base the fix on?", options: ["main", "release/2.4"] }),
+      ], { stopReason: "toolUse" })
+    return fauxAssistantMessage(fauxText("Based on main. The refresh now finishes before the read."))
+  }
+  if (/triage the review bots/i.test(asked)) {
+    if (!done.has("memory_search"))
+      return fauxAssistantMessage([
+        fauxText("### Verdict: Approve\n\nScore: 9.5 / 10\n\nClean minimal fix that solves the libatomic packaging across install paths without leaking LD_LIBRARY_PATH into the user's shell. Two nits, neither blocking."),
+        fauxToolCall("memory_search", { query: "review bots verdict" }),
+      ], { stopReason: "toolUse" })
+    return fauxAssistantMessage(fauxText("The review above is complete: Approve, 9.5 / 10."))
+  }
+  if (/ship the batch of prs/i.test(asked)) {
+    if (!done.has("schedule_followup"))
+      return fauxAssistantMessage([
+        fauxText("Closed #25391, #24213, and #16016 as fixed, plus #16252 since it no longer occurs, each with a reason comment; #25623 was already closed, and #25632 is now updated with main merged in at 0a511f7."),
+        fauxToolCall("schedule_followup", { delaySeconds: 7200, note: "check #25632 checks" }),
+      ], { stopReason: "toolUse" })
+    return fauxAssistantMessage(fauxText("Watching #25632. I'll continue when checks arrive."))
+  }
   const answered = context.messages.slice(lastUser + 1).find((m) => m.role === "toolResult" && m.toolName === "ask_owner")
   // Tool-call journeys for the work-log audit: a tool that throws, three tools at once with one long output, an approval
   // in the middle of a run, and a provider error after work has started.

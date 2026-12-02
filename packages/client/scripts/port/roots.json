@@ -45,6 +45,9 @@
   "state/threadRequests.ts",
   "work-log/commandLabel.ts",
   "work-log/commandLabel.test.ts",
-  "shared/composerContextReferences.ts"
+  "shared/composerContextReferences.ts",
+  "turnFoldReplies.ts",
+  "turnFoldReplies.test.ts",
+  "shared/orchestrationV2Timeline.ts"
  ]
 }
