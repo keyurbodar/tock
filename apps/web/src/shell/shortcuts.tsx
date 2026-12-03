@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { Dialog, DialogContent, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog"
 import { Keys } from "~/components/ui/command"
 import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
-import { abort, app, isWorking, newThreadId } from "../state/app"
+import { app, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
 import { hidePeek, peeking } from "./peek"
 import { layersOpen } from "../lib/layers"
@@ -47,17 +47,12 @@ export function Shortcuts() {
     event.preventDefault()
     threadAction("rename", session, params.id, navigate)
   })
-  /** A text field other than the composer (search, rename) owns its Esc: it clears or cancels, it never stops the run. */
-  const ownField = (target: EventTarget | null) => target instanceof HTMLElement && typing(target) && !target.closest(".ProseMirror")
-  // t3code's when-clause: Esc reaches the app only while no menu, dialog, popover or the notification centre is open;
-  // those close themselves on the same key (and mark it handled), so it never also stops a run.
   createHotkey(
     appHotkeys["layer.escape"],
     (event) => {
       if (event.isComposing || event.defaultPrevented) return
       if (selected().length) return setSelected([])
       if (peeking()) return hidePeek()
-      if (params.id && !ownField(event.target) && isWorking(app.threads[params.id])) return event.preventDefault(), void abort(params.id)
     },
     () => ({ enabled: !layersOpen() && !centreOpen() }),
   )

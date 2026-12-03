@@ -2215,8 +2215,8 @@ code {
   --tk-border-base: var(--tk-alpha-dark-10);
   --tk-border-strong: var(--tk-alpha-dark-20);
   --tk-border-focus: var(--tk-rose-600);
-  --tk-overlay-hover: var(--tk-alpha-dark-4);
-  --tk-overlay-pressed: var(--tk-alpha-dark-8);
+  --tk-overlay-hover: var(--tk-alpha-dark-6);
+  --tk-overlay-pressed: var(--tk-alpha-dark-10);
   --tk-overlay-scrim: var(--tk-alpha-dark-40);
   --tk-accent: var(--tk-rose-1100);
   --tk-accent-hover: var(--tk-rose-1000);
@@ -2268,8 +2268,8 @@ code {
   --tk-border-base: var(--tk-alpha-light-10);
   --tk-border-strong: var(--tk-alpha-light-20);
   --tk-border-focus: var(--tk-rose-400);
-  --tk-overlay-hover: var(--tk-alpha-light-6);
-  --tk-overlay-pressed: var(--tk-alpha-light-10);
+  --tk-overlay-hover: var(--tk-alpha-light-8);
+  --tk-overlay-pressed: var(--tk-alpha-light-12);
   --tk-overlay-scrim: var(--tk-alpha-dark-60);
   --tk-accent: var(--tk-rose-1100);
   --tk-accent-hover: var(--tk-rose-1000);

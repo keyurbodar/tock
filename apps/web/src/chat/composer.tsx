@@ -494,7 +494,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let key = ""
   let teardown = () => {}
-  const stop = () => props.working && blank()
   const [inlineFileIds, setInlineFileIds] = createSignal<ReadonlySet<string>>(new Set())
   const insertedAttachments = new Set<string>()
   const resolvedAttachments = new Set<string>()
@@ -1309,10 +1308,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </div>
         </div>
         <TooltipLabel
-          label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}
+          label={held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type={stop() ? "button" : "submit"} class="grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info data-stop:bg-transparent data-stop:text-destructive pointer-fine:[&:not([data-empty])]:hover:text-foreground" onClick={(event) => stop() && (event.preventDefault(), event.stopPropagation(), props.onStop())} data-empty={(blank() || tooLong()) && !stop() ? "" : undefined} data-held={held() ? "" : undefined} data-stop={stop() ? "" : undefined} aria-label={stop() ? "Stop" : held() ? "Sending when files finish" : "Send"}>
-              <Icon class="size-5" name={stop() ? "stop" : "arrow-elbow-down-left"} />
+            <Pressable {...trigger} type="submit" class="grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info pointer-fine:[&:not([data-empty])]:hover:text-foreground" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
+              <Icon class="size-5" name="arrow-elbow-down-left" />
             </Pressable>
           )}
         />

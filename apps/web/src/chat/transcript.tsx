@@ -918,6 +918,48 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
     </Switch>
   )
+  /** Instant teleport + buttery 180ms final glide so jumping from 40+ messages up has zero blank frames. */
+  let fastScrollFrame = 0
+  onCleanup(() => cancelAnimationFrame(fastScrollFrame))
+  const fastScrollToBottom = () => {
+    cancelAnimationFrame(fastScrollFrame)
+    if (!scroller) return follow.scrollToEnd(true)
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches
+    const targetOf = () => Math.max(0, scroller.scrollHeight - anchoredEndSpace.height() - scroller.clientHeight)
+    const target = targetOf()
+    if (reduced) {
+      scroller.scrollTop = target
+      follow.scrollToEnd(false)
+      syncAtEnd()
+      refreshMinimap()
+      return
+    }
+    const dist = target - scroller.scrollTop
+    const glideSpan = Math.min(260, Math.round(scroller.clientHeight * 0.35))
+    if (dist > scroller.clientHeight * 1.6) {
+      scroller.scrollTop = Math.max(0, target - glideSpan)
+    }
+    const startTop = scroller.scrollTop
+    const startedAt = performance.now()
+    const duration = 180
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startedAt) / duration)
+      const eased = 1 - (1 - t) ** 3
+      const endTop = targetOf()
+      scroller.scrollTop = startTop + (endTop - startTop) * eased
+      if (t < 1) {
+        fastScrollFrame = requestAnimationFrame(step)
+      } else {
+        fastScrollFrame = 0
+        scroller.scrollTop = targetOf()
+        follow.scrollToEnd(false)
+        syncAtEnd()
+        refreshMinimap()
+      }
+    }
+    fastScrollFrame = requestAnimationFrame(step)
+  }
+
   return (
     <>
     {/* t3code's timeline scrolls in its ScrollArea. The scroller keeps its place when content above it changes (overflow-anchor), and a kept chat stays laid out but unpainted. */}
@@ -951,6 +993,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     scrollRef={viewport()}
                     startMargin={listStart()}
                     keepMounted={keepMounted()}
+                    bufferSize={600}
                     cache={remembered.get(props.sessionId)?.count === keys().length ? remembered.get(props.sessionId)?.cache : undefined}
                     onResize={scheduleMinimapRefresh}
                   >
@@ -999,7 +1042,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         />
       )}
     </Show>
-    <ScrollPill ref={(el) => (jump = el)} shown={away() && !minimapAtEnd() && !findActive()} count={belowCount()} onClick={() => follow.scrollToEnd(true)} />
+    <ScrollPill ref={(el) => (jump = el)} shown={away() && !minimapAtEnd() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>

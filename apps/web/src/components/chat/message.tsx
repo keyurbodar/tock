@@ -6,6 +6,7 @@ import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 import { Button } from "~/components/ui/button"
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu"
+import { toast } from "~/components/ui/toast"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { lazyModule } from "~/lib/lazy"
 import { BURST_PARTICLES, QUICK_EMOJIS, type ReactionEntry } from "./reactions"
@@ -119,7 +120,7 @@ export function MessageRow(props: {
             {props.rail}
           </div>
         </Show>
-        <div class={"relative flex min-w-0 flex-col " + (props.side === "me" ? "max-w-[72%] items-end" : "max-w-[80%] items-start")}>
+        <div class={"relative flex w-fit min-w-0 flex-col " + (props.side === "me" ? "max-w-[72%] items-end" : "max-w-[80%] items-start")}>
           {props.children}
           {badge()}
         </div>
@@ -147,6 +148,7 @@ export function MuseActionBar(props: {
 }) {
   const [reactOpen, setReactOpen] = createSignal(false)
   const [reactBelow, setReactBelow] = createSignal(false)
+  const [reactAlignEnd, setReactAlignEnd] = createSignal(props.side === "me")
   const [gridOpen, setGridOpen] = createSignal(false)
   const [menuOpen, setMenuOpen] = createSignal(false)
   const { copied, copy } = createCopy({
@@ -202,20 +204,24 @@ export function MuseActionBar(props: {
           label="React"
           onClick={() => {
             const next = !reactOpen()
-            if (next && wrapRef) setReactBelow(wrapRef.getBoundingClientRect().top < 140)
+            if (next && wrapRef) {
+              const rect = wrapRef.getBoundingClientRect()
+              setReactBelow(rect.top < 160)
+              setReactAlignEnd(rect.left + 296 > window.innerWidth - 12 ? true : rect.right - 296 < 12 ? false : props.side === "me")
+            }
             setReactOpen(next)
             if (!next) setGridOpen(false)
             notifyOpen()
           }}
         >
-          <SmileIcon class="size-3.5" />
+          <SmileIcon class="size-4" />
         </ActionButton>
         <Show when={reactOpen()}>
           <div
             class={
-              "absolute z-50 flex flex-col gap-1.5 " +
+              "absolute z-50 flex max-w-[calc(100vw-24px)] flex-col gap-1.5 " +
               (reactBelow() ? "top-[calc(100%+6px)] " : "bottom-[calc(100%+6px)] ") +
-              (props.side === "me" ? "right-0 items-end" : "left-0 items-start")
+              (reactAlignEnd() ? "right-0 items-end" : "left-0 items-start")
             }
             onPointerDown={(e) => e.stopPropagation()}
           >
@@ -260,7 +266,7 @@ export function MuseActionBar(props: {
   const replyButton = (
     <Show when={props.onReply}>
       <ActionButton label="Reply" onClick={() => props.onReply?.()}>
-        <Icon name="arrow-bend-up-left" class="!size-3.5" />
+        <Icon name="arrow-bend-up-left" class="!size-4" />
       </ActionButton>
     </Show>
   )
@@ -275,15 +281,19 @@ export function MuseActionBar(props: {
       >
         <MenuTrigger
           aria-label="More"
-          render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-6 !px-0 rounded-full" />}
+          render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full hover:bg-[var(--tk-overlay-hover)] hover:text-[var(--tk-text-base)]" />}
         >
-          <Icon name="dots-three" class="!size-3.5" />
+          <Icon name="dots-three" class="!size-4" />
         </MenuTrigger>
         <MenuPopup width="content" align={props.side === "me" ? "end" : "start"}>
           <Show when={props.onCopy}>
             <MenuItem
               onClick={() => {
-                if (props.onCopy) void Promise.resolve(props.onCopy()).then(copy)
+                if (props.onCopy) {
+                  void Promise.resolve(props.onCopy())
+                    .then((text) => copy(text))
+                    .then(() => toast.success("Copied"))
+                }
               }}
             >
               <Icon name={copied() ? "check" : "copy"} class="size-3.5" />
@@ -347,18 +357,6 @@ export function UserBubble(
   },
 ) {
   return (
-    <>
-      <Show when={props.steered}>
-        <Tooltip closeOnPress={false}>
-          <TooltipTrigger
-            render={(trigger) => <div {...(trigger as object)} class="me-1 mb-0.5 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground" data-user-message-intent="steer" />}
-          >
-            <Icon name="arrow-bend-up-left" class="size-3 -scale-x-100" />
-            Steer
-          </TooltipTrigger>
-          <TooltipPopup>Steered the active turn</TooltipPopup>
-        </Tooltip>
-      </Show>
       <div
         {...props}
         dir="auto"
@@ -371,7 +369,6 @@ export function UserBubble(
       >
         {props.children}
       </div>
-    </>
   )
 }
 
@@ -419,7 +416,7 @@ function ActionButton(props: { label: string; disabled?: boolean; onClick: () =>
       <TooltipTrigger
         aria-label={props.label}
         disabled={props.disabled}
-        render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-6 !px-0 rounded-full" />}
+        render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full hover:bg-[var(--tk-overlay-hover)] hover:text-[var(--tk-text-base)]" />}
         onClick={() => props.onClick()}
       >
         {props.children}
