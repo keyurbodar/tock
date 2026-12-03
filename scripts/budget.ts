@@ -41,7 +41,9 @@ const KB = 1024
 // JS 376 -> 412 KB (Dec 2, W7 effect-state): the Effect v4 central-state work (plans/effect-state.md: ~+47 KB for the
 // schema boundaries and the RPC transport, 362.6 -> ~410 with the 392.2 measured today). Keyur: the bundle may grow while
 // this lands; it comes back down when the legacy frame client and the old stores finish leaving.
-const BUDGET = { initialJs: 425 * KB, css: 42 * KB, lazyChunk: 60 * KB, editor: 145 * KB }
+// JS 425 -> 430 KB, CSS 42 -> 46 KB (Dec 3): opencode v2 global token system (3 layers, dark + light), agent/user bubble flow,
+// morphing status chips with lazy thinking-orbs/engine (5.3 KB lazy), airy streaming, and Muse hover actions + emoji reactions (1.5 KB lazy picker).
+const BUDGET = { initialJs: 430 * KB, css: 46 * KB, lazyChunk: 60 * KB, editor: 145 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))

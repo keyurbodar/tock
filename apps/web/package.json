@@ -35,14 +35,15 @@
     "@ui-sdk/solid": "0.1.0-beta.20",
     "@ui-sdk/web": "0.1.0-beta.20",
     "class-variance-authority": "0.7",
+    "effect": "4.1.5",
     "pdfjs-dist": "6.5.438",
     "property-information": "7.2.0",
     "solid-js": "2.0.4",
     "sugar-high": "2.7.0",
     "tailwind-merge": "3",
+    "thinking-orbs": "0.3.2",
     "virtua": "0.56.0",
-    "web-vitals": "6.2.3",
-    "effect": "4.1.5"
+    "web-vitals": "6.2.3"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",

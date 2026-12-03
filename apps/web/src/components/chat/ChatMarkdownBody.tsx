@@ -49,13 +49,47 @@ interface RendererState {
 }
 const ChatMarkdownRendererContext = createContext<RendererState>()
 const ChatMarkdownTextContext = createContext<() => string>(() => "")
+const ChatMarkdownStreamingBlockContext = createContext<() => boolean>(() => false)
 const useRenderer = () => useContext(ChatMarkdownRendererContext)!
 
-/** Wire mentions in prose become chips, as t3code's paragraphs and list items turn skill mentions into chips. */
+/** Wire mentions in prose become chips; in an active streaming block, each newly arrived word blurs softly into focus. */
 function mentionText(value: string): JSX.Element {
   const parts = splitMentions(value)
   if (parts.length === 1 && typeof parts[0] === "string") return value
   return parts.map((part) => (typeof part === "string" ? part : part.kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === part.value) ? value.slice(part.start, part.end) : <Mention kind={part.kind as MentionKind} value={part.value} />))
+}
+
+function AiryWords(props: { text: string }) {
+  let seen = 0
+  const tokens = createMemo(() => {
+    const parts = props.text.split(/(\s+)/)
+    const freshFrom = seen
+    seen = parts.length
+    return parts.map((text, index) => ({ text, fresh: index >= freshFrom && text.trim().length > 0 }))
+  })
+  return (
+    <For each={tokens()} keyed={false}>
+      {(token) => (
+        <Show when={token().fresh} fallback={token().text}>
+          <span class="tk-wd">{token().text}</span>
+        </Show>
+      )}
+    </For>
+  )
+}
+
+function streamingMentionText(value: string): JSX.Element {
+  const parts = splitMentions(value)
+  if (parts.length === 1 && typeof parts[0] === "string") return <AiryWords text={value} />
+  return parts.map((part) =>
+    typeof part === "string" ? (
+      <AiryWords text={part} />
+    ) : part.kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === part.value) ? (
+      <AiryWords text={value.slice(part.start, part.end)} />
+    ) : (
+      <Mention kind={part.kind as MentionKind} value={part.value} />
+    ),
+  )
 }
 
 /** A paragraph that is only Tock file links is the agent's files: an attachment group, not prose. */
@@ -109,17 +143,19 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
   h6: heading(6),
   p: function MarkdownParagraph(props) {
     const renderer = useRenderer()
+    const streamingBlock = useContext(ChatMarkdownStreamingBlockContext)
     const files = createMemo(() => filesOnly(props.node))
     return (
       <Dynamic component={files() ? "div" : "p"} {...(files() ? {} : hastAttributes(props.node))}>
-        {files() ? <Attachments files={files()!} side={renderer.side} /> : <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={mentionText} />}
+        {files() ? <Attachments files={files()!} side={renderer.side} /> : <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={streamingBlock() ? streamingMentionText : mentionText} />}
       </Dynamic>
     )
   },
   li: function MarkdownListItem(props) {
+    const streamingBlock = useContext(ChatMarkdownStreamingBlockContext)
     return (
       <li {...hastAttributes(props.node)}>
-        <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={mentionText} />
+        <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={streamingBlock() ? streamingMentionText : mentionText} />
       </li>
     )
   },
@@ -277,18 +313,20 @@ function markdownRenderer(markdown: WordsHastOptions) {
   return renderer
 }
 
-function MarkdownSource(props: { text: string; markdown: WordsHastOptions; cache: boolean }) {
+function MarkdownSource(props: { text: string; markdown: WordsHastOptions; cache: boolean; activeStream?: boolean }) {
   const tree = createMemo(() => markdownRenderer(props.markdown).parse(props.text))
   createEffect(
     () => [props.cache, props.text, tree()] as const,
     ([cache, text, entry]) => void (cache && entry && markdownRenderer(untrack(() => props.markdown)).remember(text, entry)),
   )
   return (
-    <ChatMarkdownTextContext value={() => props.text}>
-      <Show when={tree()} fallback={<p class="whitespace-pre-wrap">{props.text}</p>}>
-        {(entry) => <HastChildren nodes={entry().children} components={CHAT_MARKDOWN_COMPONENTS} />}
-      </Show>
-    </ChatMarkdownTextContext>
+    <ChatMarkdownStreamingBlockContext value={() => props.activeStream === true}>
+      <ChatMarkdownTextContext value={() => props.text}>
+        <Show when={tree()} fallback={<p class="whitespace-pre-wrap">{props.text}</p>}>
+          {(entry) => <HastChildren nodes={entry().children} components={CHAT_MARKDOWN_COMPONENTS} />}
+        </Show>
+      </ChatMarkdownTextContext>
+    </ChatMarkdownStreamingBlockContext>
   )
 }
 
@@ -303,7 +341,14 @@ export function MarkdownBlocks(props: { state: RendererStateInput; blocks: reado
   return (
     <ChatMarkdownRendererContext value={props.state}>
       <For each={props.blocks} keyed={false}>
-        {(block, index) => <MarkdownSource text={block()} markdown={props.markdown} cache={!props.streaming || index < props.blocks.length - 1} />}
+        {(block, index) => (
+          <MarkdownSource
+            text={block()}
+            markdown={props.markdown}
+            cache={!props.streaming || index < props.blocks.length - 1}
+            activeStream={props.streaming && index === props.blocks.length - 1}
+          />
+        )}
       </For>
     </ChatMarkdownRendererContext>
   )

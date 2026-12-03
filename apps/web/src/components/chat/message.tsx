@@ -1,42 +1,328 @@
 import type { JSX } from "@solidjs/web"
-import { Show } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 import { Button } from "~/components/ui/button"
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
+import { lazyModule } from "~/lib/lazy"
+import { BURST_PARTICLES, QUICK_EMOJIS, type ReactionEntry } from "./reactions"
 
-/**
- * A transcript message with its actions underneath, as t3code's timeline rows: a user row is `group` with the actions
- * under the bubble (TimelineUserMessageRow's ACTIONS_REVEAL_CLASS_NAME), an assistant row is `group/assistant` with its
- * meta row under the text (AssistantMessageMeta). The actions sit in the flow, so moving onto them never leaves the row,
- * and they fade in over t3code's 200 ms; touch screens always show them. The fade is t3code's, so it opts into motion.
- */
-export function MessageRow(props: { side: "me" | "agent"; rail?: JSX.Element; children: JSX.Element; class?: string }) {
+const [pickerMod, setPickerMod] = createSignal<typeof import("./EmojiPickerPopover")>()
+const loadPicker = lazyModule(() => import("./EmojiPickerPopover").then((mod) => void setPickerMod(() => mod)))
+
+/** Inline SVG smiley face matching Muse's React trigger icon. */
+function SmileIcon(props: { class?: string }) {
   return (
-    <div class={(props.side === "me" ? "group @container flex flex-col items-end gap-1" : "group/assistant flex min-w-0 flex-col items-stretch") + (props.class ? " " + props.class : "")} data-side={props.side}>
-      {props.children}
-      <Show when={props.rail}>
-        <Show
-          when={props.side === "agent"}
-          fallback={
-            <div data-motion="" class="mt-0.5 flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
-              {props.rail}
-            </div>
-          }
-        >
-          <div class="px-1">
-            <div data-motion="" class="mt-1.5 flex items-center gap-2 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100">
-              {props.rail}
-            </div>
-          </div>
-        </Show>
-      </Show>
-    </div>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class={props.class ?? "size-4"} aria-hidden="true">
+      <circle cx="12" cy="12" r="9.25" />
+      <path d="M8.5 14.25c.9 1.35 2.15 2 3.5 2s2.6-.65 3.5-2" />
+      <circle cx="9.25" cy="9.75" r="0.85" fill="currentColor" stroke="none" />
+      <circle cx="14.75" cy="9.75" r="0.85" fill="currentColor" stroke="none" />
+    </svg>
   )
 }
 
-/** The rail itself, t3code's AssistantMessageMeta: the actions, then the time, as one keyboard toolbar. */
+/**
+ * A transcript message row with Muse-style inline hover actions beside the bubble
+ * (to the right of an agent bubble, to the left of a user bubble) and optional
+ * reaction badge overlapping the bubble's outer bottom corner with particle burst.
+ */
+export function MessageRow(props: {
+  side: "me" | "agent"
+  rail?: JSX.Element
+  reaction?: ReactionEntry
+  onClearReaction?: () => void
+  bubble?: boolean
+  open?: boolean
+  children: JSX.Element
+  class?: string
+}) {
+  const isBubble = () => props.bubble !== false
+  const [burstSeq, setBurstSeq] = createSignal(0)
+
+  createEffect(
+    () => props.reaction?.seq ?? 0,
+    (seq) => {
+      if (seq > 0) setBurstSeq(seq)
+    },
+  )
+
+  const hoverClass = () =>
+    props.open
+      ? "opacity-100"
+      : props.side === "agent"
+        ? "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100"
+        : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100"
+
+  const badge = () => (
+    <Show when={props.reaction}>
+      {(entry) => (
+        <button
+          type="button"
+          aria-label={`Remove ${entry().emoji} reaction`}
+          onClick={() => props.onClearReaction?.()}
+          class={"tk-react-badge " + (props.side === "agent" ? "right-2" : "left-2")}
+        >
+          <span>{entry().emoji}</span>
+          <Show when={burstSeq() === entry().seq && entry().seq > 0}>
+            <span class="tk-react-burst" aria-hidden="true">
+              <For each={BURST_PARTICLES}>
+                {(p) => (
+                  <i
+                    style={{
+                      "--dx": p.dx,
+                      "--dy": p.dy,
+                      "--tk-particle": p.color,
+                    }}
+                  />
+                )}
+              </For>
+            </span>
+          </Show>
+        </button>
+      )}
+    </Show>
+  )
+
+  return (
+    <Show
+      when={isBubble()}
+      fallback={
+        <div class={(props.side === "me" ? "group @container flex flex-col items-end gap-1" : "group/assistant flex min-w-0 flex-col items-stretch") + (props.class ? " " + props.class : "")} data-side={props.side}>
+          <div class="relative min-w-0">
+            {props.children}
+            {badge()}
+          </div>
+          <Show when={props.rail}>
+            <div data-motion="" class={"mt-1 flex items-center gap-1 px-1 text-xs tabular-nums transition-opacity duration-150 " + hoverClass()}>
+              {props.rail}
+            </div>
+          </Show>
+        </div>
+      }
+    >
+      <div
+        class={
+          (props.side === "me"
+            ? "group @container flex w-full items-center justify-end gap-1.5"
+            : "group/assistant flex w-full min-w-0 items-center justify-start gap-1.5") +
+          (props.reaction ? " pb-2.5" : "") +
+          (props.class ? " " + props.class : "")
+        }
+        data-side={props.side}
+      >
+        <Show when={props.side === "me" && props.rail}>
+          <div data-motion="" class={"relative flex shrink-0 items-center transition-opacity duration-150 " + hoverClass()}>
+            {props.rail}
+          </div>
+        </Show>
+        <div class={"relative flex min-w-0 flex-col " + (props.side === "me" ? "max-w-[72%] items-end" : "max-w-[80%] items-start")}>
+          {props.children}
+          {badge()}
+        </div>
+        <Show when={props.side === "agent" && props.rail}>
+          <div data-motion="" class={"relative flex shrink-0 items-center transition-opacity duration-150 " + hoverClass()}>
+            {props.rail}
+          </div>
+        </Show>
+      </div>
+    </Show>
+  )
+}
+
+/** Muse-style inline hover action bar: React (quick emojis + full grid), Reply, More menu (Copy + time). */
+export function MuseActionBar(props: {
+  side: "me" | "agent"
+  time?: string
+  datetime?: string
+  status?: string
+  selectedEmoji?: string
+  onReact?: (emoji: string) => void
+  onReply?: () => void
+  onCopy?: () => string | Promise<string>
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [reactOpen, setReactOpen] = createSignal(false)
+  const [reactBelow, setReactBelow] = createSignal(false)
+  const [gridOpen, setGridOpen] = createSignal(false)
+  const [menuOpen, setMenuOpen] = createSignal(false)
+  const { copied, copy } = createCopy({
+    timeout: 1200,
+    target: {
+      target: "the message",
+      unavailable: "Copying needs a secure page (https) or a newer browser.",
+      failure: "Couldn’t copy the message.",
+    },
+  })
+
+  const notifyOpen = () => props.onOpenChange?.(reactOpen() || gridOpen() || menuOpen())
+  const closeReact = () => {
+    setReactOpen(false)
+    setGridOpen(false)
+    notifyOpen()
+  }
+
+  let wrapRef: HTMLDivElement | undefined
+  createEffect(
+    () => reactOpen() || gridOpen(),
+    (isOpen) => {
+      if (!isOpen) return
+      const onDown = (event: PointerEvent) => {
+        if (wrapRef && !wrapRef.contains(event.target as Node)) closeReact()
+      }
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") closeReact()
+      }
+      document.addEventListener("pointerdown", onDown, true)
+      document.addEventListener("keydown", onKey)
+      onCleanup(() => {
+        document.removeEventListener("pointerdown", onDown, true)
+        document.removeEventListener("keydown", onKey)
+      })
+    },
+  )
+
+  const pickEmoji = (emoji: string) => {
+    props.onReact?.(emoji)
+    closeReact()
+  }
+
+  const reactButton = (
+    <Show when={props.onReact}>
+      <div
+        ref={(el) => {
+          wrapRef = el
+        }}
+        class="relative"
+      >
+        <ActionButton
+          label="React"
+          onClick={() => {
+            const next = !reactOpen()
+            if (next && wrapRef) setReactBelow(wrapRef.getBoundingClientRect().top < 140)
+            setReactOpen(next)
+            if (!next) setGridOpen(false)
+            notifyOpen()
+          }}
+        >
+          <SmileIcon class="size-3.5" />
+        </ActionButton>
+        <Show when={reactOpen()}>
+          <div
+            class={
+              "absolute z-50 flex flex-col gap-1.5 " +
+              (reactBelow() ? "top-[calc(100%+6px)] " : "bottom-[calc(100%+6px)] ") +
+              (props.side === "me" ? "right-0 items-end" : "left-0 items-start")
+            }
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div class="flex items-center gap-0.5 rounded-full border border-border bg-popover px-1.5 py-1 shadow-[var(--tk-elevation-floating)]">
+              <For each={QUICK_EMOJIS}>
+                {(emoji) => (
+                  <button
+                    type="button"
+                    aria-label={`React with ${emoji}`}
+                    onClick={() => pickEmoji(emoji)}
+                    class={
+                      "flex size-7 items-center justify-center rounded-full text-[17px] transition-transform duration-120 hover:scale-125 hover:bg-[var(--tk-overlay-hover)] active:scale-95" +
+                      (props.selectedEmoji === emoji ? " bg-[var(--tk-overlay-pressed)]" : "")
+                    }
+                  >
+                    {emoji}
+                  </button>
+                )}
+              </For>
+              <button
+                type="button"
+                aria-label="More emojis"
+                onClick={() => {
+                  void loadPicker()
+                  setGridOpen((v) => !v)
+                  notifyOpen()
+                }}
+                class="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--tk-overlay-hover)] hover:text-foreground"
+              >
+                <Icon name="plus" class="size-3.5" />
+              </button>
+            </div>
+            <Show when={gridOpen() && pickerMod()}>
+              {(mod) => <Dynamic component={mod().EmojiPickerGrid} selected={props.selectedEmoji} onSelect={pickEmoji} />}
+            </Show>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  )
+
+  const replyButton = (
+    <Show when={props.onReply}>
+      <ActionButton label="Reply" onClick={() => props.onReply?.()}>
+        <Icon name="arrow-bend-up-left" class="!size-3.5" />
+      </ActionButton>
+    </Show>
+  )
+
+  const moreButton = (
+    <Show when={props.onCopy || props.time}>
+      <Menu
+        onOpenChange={(open) => {
+          setMenuOpen(open)
+          notifyOpen()
+        }}
+      >
+        <MenuTrigger
+          aria-label="More"
+          render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-6 !px-0 rounded-full" />}
+        >
+          <Icon name="dots-three" class="!size-3.5" />
+        </MenuTrigger>
+        <MenuPopup width="content" align={props.side === "me" ? "end" : "start"}>
+          <Show when={props.onCopy}>
+            <MenuItem
+              onClick={() => {
+                if (props.onCopy) void Promise.resolve(props.onCopy()).then(copy)
+              }}
+            >
+              <Icon name={copied() ? "check" : "copy"} class="size-3.5" />
+              <span>{copied() ? "Copied" : "Copy message"}</span>
+            </MenuItem>
+          </Show>
+          <Show when={props.time}>
+            <div class="px-2 py-1 text-[11px] tabular-nums text-muted-foreground">
+              <time datetime={props.datetime}>{props.time}</time>
+            </div>
+          </Show>
+        </MenuPopup>
+      </Menu>
+    </Show>
+  )
+
+  return (
+    <Toolbar aria-label="Message actions" class="flex items-center gap-0.5 text-xs tabular-nums text-muted-foreground">
+      <Show when={props.status && props.status !== "completed"}>
+        <AssistantStatusBadge status={props.status!} />
+      </Show>
+      {props.side === "me" ? (
+        <>
+          {moreButton}
+          {replyButton}
+          {reactButton}
+        </>
+      ) : (
+        <>
+          {reactButton}
+          {replyButton}
+          {moreButton}
+        </>
+      )}
+    </Toolbar>
+  )
+}
+
+/** The rail itself, kept for standalone meta rows (AssistantMetaTimelineRow). */
 export function MessageRail(props: { time?: string; datetime?: string; class?: string; children: JSX.Element }) {
   return (
     <Toolbar aria-label="Message actions" class={"flex items-center gap-1 text-xs tabular-nums" + (props.class ? " " + props.class : "")}>
@@ -50,14 +336,22 @@ export function MessageRail(props: { time?: string; datetime?: string; class?: s
   )
 }
 
-/** Your message's bubble, t3code's UserTimelineRow bubble: at most 80% of the row, sized to its text, on the message ground. */
-export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string; steered?: boolean }) {
+/** Your message's bubble: opencode rose surface, grouped corners, and tail on the last bubble of a group. */
+export function UserBubble(
+  props: JSX.HTMLAttributes<HTMLDivElement> & {
+    class?: string
+    steered?: boolean
+    groupedWithPrev?: boolean
+    groupedWithNext?: boolean
+    enter?: boolean
+  },
+) {
   return (
     <>
       <Show when={props.steered}>
         <Tooltip closeOnPress={false}>
           <TooltipTrigger
-            render={(trigger) => <div {...(trigger as object)} class="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground" data-user-message-intent="steer" />}
+            render={(trigger) => <div {...(trigger as object)} class="me-1 mb-0.5 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground" data-user-message-intent="steer" />}
           >
             <Icon name="arrow-bend-up-left" class="size-3 -scale-x-100" />
             Steer
@@ -65,17 +359,50 @@ export function UserBubble(props: JSX.HTMLAttributes<HTMLDivElement> & { class?:
           <TooltipPopup>Steered the active turn</TooltipPopup>
         </Tooltip>
       </Show>
-      <div {...props} dir="auto" data-user-message-bubble="" class={"relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground" + (props.class ? " " + props.class : "")}>
+      <div
+        {...props}
+        dir="auto"
+        data-user-message-bubble=""
+        data-tail={!props.groupedWithNext ? "true" : undefined}
+        data-group-prev={props.groupedWithPrev ? "true" : undefined}
+        data-group-next={props.groupedWithNext ? "true" : undefined}
+        data-enter={props.enter ? "true" : undefined}
+        class={"tk-bubble-me min-w-0 max-w-full" + (props.class ? " " + props.class : "")}
+      >
         {props.children}
       </div>
     </>
   )
 }
 
-/** A centred stamp or divider row (CDS Update, error, and divider rows): time stamps, "N new" with hairlines on each side. */
+/** The agent's reply bubble: opencode layer-01 surface, borderless, grouped corners, optional streaming reveal. */
+export function AgentBubble(
+  props: JSX.HTMLAttributes<HTMLDivElement> & {
+    class?: string
+    groupedWithPrev?: boolean
+    groupedWithNext?: boolean
+    streamingEnter?: boolean
+  },
+) {
+  return (
+    <div
+      {...props}
+      dir="auto"
+      data-agent-message-bubble=""
+      data-group-prev={props.groupedWithPrev ? "true" : undefined}
+      data-group-next={props.groupedWithNext ? "true" : undefined}
+      data-streaming-enter={props.streamingEnter ? "true" : undefined}
+      class={"tk-bubble-agent min-w-0 max-w-full" + (props.class ? " " + props.class : "")}
+    >
+      {props.children}
+    </div>
+  )
+}
+
+/** A centred stamp or divider row: time stamps, "N new" with hairlines on each side. */
 export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element }) {
   return (
-    <div role="separator" class={"flex h-7 items-center justify-center gap-3 text-xs text-muted-foreground " + (props.tone === "new" ? "text-primary before:h-px before:flex-1 before:bg-primary/40 after:h-px after:flex-1 after:bg-primary/40" : "")}>
+    <div role="separator" class={"flex h-7 items-center justify-center gap-3 text-[11px] font-medium tracking-[var(--tk-tracking-caps)] text-[var(--tk-text-faint)] " + (props.tone === "new" ? "text-primary before:h-px before:flex-1 before:bg-primary/40 after:h-px after:flex-1 after:bg-primary/40" : "")}>
       {props.children}
     </div>
   )
@@ -86,11 +413,15 @@ export function UpdateRow(props: { side?: "me" | "agent"; children: JSX.Element 
   return <span class={"text-xs text-muted-foreground " + (props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
 }
 
-/** An xs ghost-muted icon button with its tooltip, as t3code's message actions (SharedTooltipTrigger over Button). */
 function ActionButton(props: { label: string; disabled?: boolean; onClick: () => void; children: JSX.Element }) {
   return (
     <Tooltip closeOnPress={false}>
-      <TooltipTrigger aria-label={props.label} disabled={props.disabled} render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" />} onClick={() => props.onClick()}>
+      <TooltipTrigger
+        aria-label={props.label}
+        disabled={props.disabled}
+        render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-6 !px-0 rounded-full" />}
+        onClick={() => props.onClick()}
+      >
         {props.children}
       </TooltipTrigger>
       <TooltipPopup>{props.label}</TooltipPopup>
@@ -98,10 +429,6 @@ function ActionButton(props: { label: string; disabled?: boolean; onClick: () =>
   )
 }
 
-/**
- * t3code:apps/web/src/components/chat/MessageCopyButton.tsx (variant ghost): copies the message, shows a check for
- * t3code's 1s copy window, and says Copy message in its tooltip.
- */
 export function MessageCopyButton(props: { text: () => string | Promise<string>; label?: string }) {
   const { copied, copy } = createCopy({ timeout: 1000, target: { target: "the message", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the message." } })
   return (
@@ -113,7 +440,6 @@ export function MessageCopyButton(props: { text: () => string | Promise<string>;
   )
 }
 
-/** t3code's AssistantReplyButton (TimelineAssistantRows.tsx): reply to this response from the composer. */
 export function ReplyButton(props: { onReply: () => void }) {
   return (
     <ActionButton label="Reply to this response" onClick={() => props.onReply()}>
@@ -122,7 +448,6 @@ export function ReplyButton(props: { onReply: () => void }) {
   )
 }
 
-/** t3code's AssistantStatusBadge (TimelineAssistantRows.tsx:276-284): the item's own status while it is not completed. */
 export function AssistantStatusBadge(props: { status: string }) {
   return (
     <span data-assistant-status={props.status} class="rounded-full border border-border/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">

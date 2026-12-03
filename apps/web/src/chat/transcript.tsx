@@ -24,15 +24,13 @@ import { ToolCard } from "./cards"
 import { AssistantMessageMeta, Message, messageRef } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
-import { QueuedRuns } from "~/components/chat/queued-runs"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
-import { answerAsk, app, cancelQueued, isWorking, steerQueued, type ThreadState } from "../state/app"
-import { fillComposer } from "./composer"
+import { answerAsk, app, isWorking, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
@@ -84,7 +82,14 @@ const keepUnchanged = <T,>(key: (value: T) => string) => {
 /** t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx USER_MESSAGE_MARKDOWN. */
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true }
 
-function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has: (ref: string) => boolean; steered?: boolean }) {
+function Bubble(props: {
+  item: Extract<Item, { kind: "user" | "routine" }>
+  has: (ref: string) => boolean
+  steered?: boolean
+  groupedWithPrev?: boolean
+  groupedWithNext?: boolean
+  enter?: boolean
+}) {
   const mine = () => props.item.kind === "user"
   const parts = createMemo(() => splitFiles(props.item.text))
   const quoted = createMemo(() => parseQuote(parts().text))
@@ -92,13 +97,21 @@ function Bubble(props: { item: Extract<Item, { kind: "user" | "routine" }>; has:
   return (
     <>
       <Show when={parts().files.length > 0}>
-        <div class="flex min-w-0 max-w-[80%] flex-col data-[side=agent]:max-w-full data-[side=me]:items-end" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
+        <div class="flex min-w-0 max-w-full flex-col data-[side=agent]:max-w-full data-[side=me]:items-end" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
           <Attachments files={parts().files} side={mine() ? "me" : "agent"} />
         </div>
       </Show>
       <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
-        <UserBubble steered={props.steered} ref={(el: HTMLDivElement) => fold.attach(el)} data-side={mine() ? "me" : "agent"} data-ref={props.item.kind === "user" ? props.item.ref : undefined}>
+        <UserBubble
+          steered={props.steered}
+          groupedWithPrev={props.groupedWithPrev}
+          groupedWithNext={props.groupedWithNext}
+          enter={props.enter}
+          ref={(el: HTMLDivElement) => fold.attach(el)}
+          data-side={mine() ? "me" : "agent"}
+          data-ref={props.item.kind === "user" ? props.item.ref : undefined}
+        >
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
             {(body) => <ChatMarkdown text={body()} class="text-message-foreground user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
@@ -436,7 +449,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   /** t3code's useIncrementalTimelineEntries: a streamed update re-derives only the turn items it changed. */
   const optimisticTimes = new Map<string, string>()
   const optimisticMessages = createMemo<readonly ChatMessage[]>(() => {
-    const sending = (props.state?.pending ?? []).filter((item) => item.status !== "queued")
+    const sending = props.state?.pending ?? []
     if (sending.length === 0) return NO_OPTIMISTIC_MESSAGES
     return sending.map((item) => {
       let createdAt = optimisticTimes.get(item.id)
@@ -553,6 +566,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     workspaceRoot: undefined,
     get isWorking() {
       return timelineInput()?.isWorking ?? false
+    },
+    get hasLiveWork() {
+      return rows().some((row) => row.kind === "work-live" || row.kind === "thinking")
+    },
+    get activeTurnStartedAt() {
+      return timelineInput()?.activeTurnStartedAt ?? null
     },
     get latestRunId() {
       return timelineInput()?.latestRun?.runId ?? null
@@ -778,11 +797,24 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     removeEventListener("tock:transcript-all", onFind)
     removeEventListener("tock:transcript-windowed", onFind)
   })
-  /** t3code's scrollToEndSummary: what waits at the end while the pill shows, the queued messages. */
-  const pillSummary = () => {
-    const queued = props.state?.pending.filter((item) => item.status === "queued").length ?? 0
-    return queued === 0 ? null : `${queued} queued`
-  }
+  /** Count of message rows currently below the visible viewport for the Muse-style scroll pill ("N messages ↓"). */
+  const belowCount = createMemo(() => {
+    if (!away()) return 0
+    const all = rows()
+    const current = minimapCurrentIndex()
+    if (current === null) {
+      return all.filter((row) => row.kind === "message").length
+    }
+    const itemsList = minimapItems()
+    const currentItem = itemsList[current]
+    if (!currentItem) return 0
+    const fromRow = Math.min(all.length, currentItem.rowIndex + 1)
+    let count = 0
+    for (let i = fromRow; i < all.length; i++) {
+      if (all[i]?.kind === "message") count += 1
+    }
+    return count
+  })
   createEffect(
     () => props.state?.pending.at(-1)?.id,
     (sent) => {
@@ -818,10 +850,30 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   type MessageRow = Extract<MessagesTimelineRow, { kind: "message" }>
   const statusOf = (row?: { readonly projectedItem?: { readonly item: { readonly status: string } } }) => row?.projectedItem?.item.status
   const itemRef = (item: Item | undefined) => (item?.kind === "user" || item?.kind === "routine" || item?.kind === "text" ? item.ref : undefined)
+  const groupedPrev = (row?: MessageRow) => {
+    if (!row) return false
+    const all = rows()
+    const idx = all.indexOf(row)
+    if (idx <= 0) return false
+    const prev = all[idx - 1]
+    return prev?.kind === "message" && prev.message.role === row.message.role
+  }
   const view = (item: () => Item, row?: () => MessageRow | undefined) => (
     <Switch>
       <Match when={item().kind === "text"}>
-        <Message sessionId={props.sessionId} side="agent" meta={row?.()?.showAssistantMeta ?? true} status={statusOf(row?.())} streaming={(item() as Extract<Item, { kind: "text" }>).streaming || row?.()?.assistantCopyStreaming} copy={row?.()?.showAssistantCopyButton} target={(item() as Extract<Item, { kind: "text" }>).ref} at={(item() as Extract<Item, { kind: "text" }>).at} text={(item() as Extract<Item, { kind: "text" }>).text}>
+        <Message
+          sessionId={props.sessionId}
+          side="agent"
+          meta={row?.()?.showAssistantMeta ?? true}
+          groupedWithPrev={groupedPrev(row?.())}
+          groupedWithNext={row?.()?.groupedWithNext}
+          status={statusOf(row?.())}
+          streaming={(item() as Extract<Item, { kind: "text" }>).streaming || row?.()?.assistantCopyStreaming}
+          copy={row?.()?.showAssistantCopyButton}
+          target={(item() as Extract<Item, { kind: "text" }>).ref}
+          at={(item() as Extract<Item, { kind: "text" }>).at}
+          text={(item() as Extract<Item, { kind: "text" }>).text}
+        >
           <ChatMarkdown
             text={(item() as Extract<Item, { kind: "text" }>).text}
             isStreaming={(item() as Extract<Item, { kind: "text" }>).streaming}
@@ -835,7 +887,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
       <Match when={item().kind === "user" || item().kind === "routine"}>
         <Message sessionId={props.sessionId} side={item().kind === "user" ? "me" : "agent"} target={(item() as { ref?: string }).ref} at={(item() as Extract<Item, { kind: "user" | "routine" }>).at} text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}>
-          <Bubble item={item() as Extract<Item, { kind: "user" | "routine" }>} has={(ref) => refs().has(ref)} steered={row?.()?.message.inputIntent === "steer" || row?.()?.message.inputIntent === "promoted_queued_to_steer"} />
+          <Bubble
+            item={item() as Extract<Item, { kind: "user" | "routine" }>}
+            has={(ref) => refs().has(ref)}
+            steered={row?.()?.message.inputIntent === "steer" || row?.()?.message.inputIntent === "promoted_queued_to_steer"}
+            groupedWithPrev={groupedPrev(row?.())}
+            groupedWithNext={row?.()?.groupedWithNext}
+            enter={item().kind === "user" && (item() as Extract<Item, { kind: "user" }>).ref === undefined}
+          />
         </Message>
       </Match>
       <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
@@ -843,8 +902,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
       <Match when={item().kind === "card" && (item() as Extract<Item, { kind: "card" }>)}>
         {(card) => (
-          // Cards and visuals are messages too: the same hover rail (react, reply, copy, more) wakes anywhere on their row.
-          <Message sessionId={props.sessionId} side="agent" target={card().ref} at={card().at} text={"title" in card().card ? String((card().card as { title: string }).title) : ""}>
+          // Visuals and plan cards stay full-width outside bubbles, while keeping message actions.
+          <Message sessionId={props.sessionId} side="agent" bubble={false} target={card().ref} at={card().at} text={"title" in card().card ? String((card().card as { title: string }).title) : ""}>
             <ToolCard sessionId={props.sessionId} card={card().card} />
           </Message>
         )}
@@ -912,18 +971,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
               )}
             </Show>
           </TimelineRowCtx>
-          {/* t3code renders queued sends as the timeline's list footer (MessagesTimeline footer, QueuedRunsControl). */}
-          <Show when={!props.kept}>
-            <QueuedRuns
-              items={(props.state?.pending ?? []).filter((item) => item.status === "queued")}
-              onRemove={(id) => void cancelQueued(props.sessionId, id)}
-              onSteer={(id) => void steerQueued(props.sessionId, id)}
-              onEdit={(id, text) => {
-                void cancelQueued(props.sessionId, id)
-                fillComposer(text)
-              }}
-            />
-          </Show>
           <div ref={anchorSpace} aria-hidden="true" class="shrink-0" />
         </div>
     </ScrollArea>
@@ -950,8 +997,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         />
       )}
     </Show>
-    {/* t3code hides the pill while find is open (ChatView.tsx:3777: showScrollToBottom && !isThreadFindActive). */}
-    <ScrollPill ref={(el) => (jump = el)} shown={away() && !findActive()} summary={pillSummary()} onClick={() => follow.scrollToEnd(true)} />
+    <ScrollPill ref={(el) => (jump = el)} shown={away() && !findActive()} count={belowCount()} onClick={() => follow.scrollToEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>

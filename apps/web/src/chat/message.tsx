@@ -2,7 +2,8 @@ import { createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
-import { AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, ReplyButton } from "~/components/chat/message"
+import { AgentBubble, AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton } from "~/components/chat/message"
+import { getReaction, toggleReaction } from "~/components/chat/reactions"
 import { CITATION_ENVIRONMENT } from "./citation"
 
 export interface ReplyTarget {
@@ -12,8 +13,7 @@ export interface ReplyTarget {
 }
 
 /**
- * Each chat's actions (Reply, and the text Copy takes), registered by that chat's ReplyActions and read by its own messages. Kept
- * chats stay mounted side by side, so one global handler was overwritten by the newest and cleared when any one left.
+ * Each chat's actions (Reply, and the text Copy takes), registered by that chat's ReplyActions and read by its own messages.
  */
 export interface MessageActions {
   readonly reply: (target: ReplyTarget) => void
@@ -28,44 +28,84 @@ export const registerActions = (sessionId: string, actions: MessageActions) => {
 /** A unit's ref is "<message ref>#<key>"; the message is the part before the #. */
 export const messageRef = (ref: string) => ref.split("#", 1)[0]!
 
-/** The rail time, t3code's timestampFormat: today reads only the time; other days lead with the day. */
 const timeOf = (at: number) => formatDayAwareTimestamp(new Date(at).toISOString(), "locale", Date.now(), undefined, m)
 
 /**
- * A message in the transcript with its hover rail, t3code's message actions: Copy message, Reply to this response and
- * the time. An agent message is a citation source (data-assistant-citation-*), so a selection in it can be cited.
+ * A message in the transcript with Muse-style inline hover actions (React, Reply, More)
+ * and an agent bubble (disabled for visuals/cards via bubble={false}).
  */
-export function Message(props: { sessionId: string; side: "me" | "agent"; meta?: boolean; target?: string; at: number | null; text: string; status?: string; streaming?: boolean; copy?: boolean; children: JSX.Element }) {
+export function Message(props: {
+  sessionId: string
+  side: "me" | "agent"
+  meta?: boolean
+  bubble?: boolean
+  groupedWithPrev?: boolean
+  groupedWithNext?: boolean
+  target?: string
+  at: number | null
+  text: string
+  status?: string
+  streaming?: boolean
+  copy?: boolean
+  children: JSX.Element
+}) {
   const actions = () => actionsBy().get(props.sessionId)
-  /** The rail's time, formatted once per message rather than on every read. */
   const time = createMemo(() => (props.at ? { text: timeOf(props.at), iso: new Date(props.at).toISOString() } : undefined))
+  const [barOpen, setBarOpen] = createSignal(false)
+  const reaction = () => getReaction(props.sessionId, props.target)
+  const isBubble = () => props.bubble !== false
+  const canCopy = () => props.copy !== false && props.text.trim().length > 0 && props.streaming !== true
+
   const rail = () => {
-    if (!props.target || !actions() || props.meta === false) return undefined
-    return props.side === "agent" ? (
-      <AssistantMessageMeta sessionId={props.sessionId} target={props.target} text={props.text} at={props.at} status={props.status} streaming={props.streaming} copy={props.copy} />
-    ) : (
-      <MessageRail time={time()?.text} datetime={time()?.iso}>
-        <MessageCopyButton text={() => actions()!.text(messageRef(props.target!))} />
-        <ReplyButton onReply={() => actions()!.reply({ ref: props.target!, side: "me", text: props.text })} />
-      </MessageRail>
+    if (!props.target || !actions() || props.meta === false || props.streaming) return undefined
+    const target = props.target
+    return (
+      <MuseActionBar
+        side={props.side}
+        time={time()?.text}
+        datetime={time()?.iso}
+        status={props.side === "agent" ? props.status : undefined}
+        selectedEmoji={reaction()?.emoji}
+        onReact={(emoji) => toggleReaction(props.sessionId, target, emoji)}
+        onReply={() => actions()!.reply({ ref: target, side: props.side, text: props.text })}
+        onCopy={canCopy() ? () => actions()!.text(messageRef(target)) : undefined}
+        onOpenChange={setBarOpen}
+      />
     )
   }
+
   return (
-    <MessageRow side={props.side} rail={rail()}>
-      {/* An agent message is one wrapper whether or not it has its ref yet: a streamed reply gets its ref when it commits,
-          and wrapping it only then re-created the whole reply in that frame. Your message's parts are the row's own
-          children, as t3code's UserTimelineRow, so each sizes against the row and not against a wrapper sized by them. */}
+    <MessageRow
+      side={props.side}
+      bubble={isBubble()}
+      open={barOpen()}
+      reaction={reaction()}
+      onClearReaction={() => {
+        const current = reaction()
+        if (current && props.target) toggleReaction(props.sessionId, props.target, current.emoji)
+      }}
+      rail={rail()}
+    >
       {props.side === "agent" ? (
-        // t3code's AssistantTimelineRow inset (TimelineAssistantRows.tsx:37-39): the row's own padding around the markdown.
-        <div class="relative min-w-0 px-1 py-0.5">
-          <div data-thread-find-text="true" data-assistant-citation-source={props.target} data-assistant-citation-thread={props.target ? props.sessionId : undefined} data-assistant-citation-environment={props.target ? CITATION_ENVIRONMENT : undefined}>
-            {props.children}
-          </div>
-        </div>
+        <Show
+          when={isBubble()}
+          fallback={
+            <div class="relative min-w-0 py-0.5">
+              <div data-thread-find-text="true" data-assistant-citation-source={props.target} data-assistant-citation-thread={props.target ? props.sessionId : undefined} data-assistant-citation-environment={props.target ? CITATION_ENVIRONMENT : undefined}>
+                {props.children}
+              </div>
+            </div>
+          }
+        >
+          <AgentBubble groupedWithPrev={props.groupedWithPrev} groupedWithNext={props.groupedWithNext} streamingEnter={props.streaming}>
+            <div data-thread-find-text="true" data-assistant-citation-source={props.target} data-assistant-citation-thread={props.target ? props.sessionId : undefined} data-assistant-citation-environment={props.target ? CITATION_ENVIRONMENT : undefined}>
+              {props.children}
+            </div>
+          </AgentBubble>
+        </Show>
       ) : (
         props.children
       )}
-      {/* t3code's interrupted badge under a response with no meta row (TimelineAssistantRows.tsx:63-67). */}
       <Show when={props.side === "agent" && props.meta === false && props.status === "interrupted"}>
         <div class="mt-1.5 flex">
           <AssistantStatusBadge status="interrupted" />
@@ -75,17 +115,10 @@ export function Message(props: { sessionId: string; side: "me" | "agent"; meta?:
   )
 }
 
-/**
- * t3code's AssistantMessageMeta (TimelineAssistantRows.tsx:228-274): the item's status while it is not completed, Copy
- * message, Reply to this response, then the time; revealed on hover of the assistant row, always on a meta row.
- */
+/** Standalone assistant meta row (used when tool rows follow an assistant message). */
 export function AssistantMessageMeta(props: { sessionId: string; target?: string; text: string; at: number | null; status?: string; streaming?: boolean; copy?: boolean; always?: boolean; class?: string }) {
   const actions = () => actionsBy().get(props.sessionId)
   const time = createMemo(() => (props.at ? { text: timeOf(props.at), iso: new Date(props.at).toISOString() } : undefined))
-  /**
-   * t3code's resolveAssistantMessageCopyState (MessagesTimeline.logic.ts:747-762), inline so the timeline logic and the
-   * Words chunk it would pull in stay out of the initial JS; copy takes the message's text as the rail already does.
-   */
   const copyState = createMemo(() => {
     const hasText = props.text.trim().length > 0
     const visible = props.copy !== false && hasText && props.streaming !== true

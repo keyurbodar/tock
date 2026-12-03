@@ -22,9 +22,9 @@ import { InlineButton, Pressable } from "~/components/ui/button"
 import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
-import { observeVisibleAnimation, visibleAnimationRef } from "~/lib/visibleAnimation"
+import type { OrbState } from "thinking-orbs/engine"
+import { ThinkingOrb } from "./ThinkingOrb"
 import {
-  ActivityShimmerOverlay,
   ariaBool,
   ChevronRightIcon,
   CircleAlertIcon,
@@ -55,6 +55,8 @@ type Row<K extends TimelineRow["kind"]> = Extract<TimelineRow, { kind: K }>
 export interface TimelineRowContextValue {
   readonly workspaceRoot: string | undefined
   readonly isWorking: boolean
+  readonly hasLiveWork: boolean
+  readonly activeTurnStartedAt: string | null
   readonly latestRunId: RunId | null
   readonly liveAnswerPreview: string | null
   /** t3code's pendingApprovals: an approval waiting on the owner pauses the live rows and shows as its own row. */
@@ -135,22 +137,57 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
   )
 }
 
+function toolOrbState(iconName: WorkEntryIconName | undefined): OrbState {
+  switch (iconName) {
+    case "terminal":
+    case "wrench":
+    case "hammer":
+    case "code":
+      return "solving"
+    case "search":
+    case "globe":
+    case "browser":
+      return "searching"
+    case "eye":
+      return "listening"
+    case "square-pen":
+      return "composing"
+    case "brain":
+      return "working"
+    default:
+      return "working"
+  }
+}
+
+function ExpandChipIcon() {
+  return (
+    <svg class="size-3.5 text-[var(--tk-text-faint)] transition-colors" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M9.5 2.5h4v4M13.5 2.5 9.25 6.75M6.5 13.5h-4v-4M2.5 13.5l4.25-4.25" />
+    </svg>
+  )
+}
+
 function TurnFoldTimelineRow(props: { row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
+  const parts = () => {
+    const match = /^(Worked for)\s+(.+)$/i.exec(props.row.label.trim())
+    return match ? { lead: match[1]!, time: match[2]! } : { lead: props.row.label, time: "" }
+  }
   return (
-    <div class="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
-      <div class="relative flex items-center gap-1">
-        <Pressable
-          aria-expanded={ariaBool(props.row.expanded)}
-          data-scroll-anchor-ignore=""
-          onClick={() => ctx.onToggleTurnFold(props.row.runId)}
-          class="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-        >
-          <span>{props.row.label}</span>
-          <ChevronRightIcon class={cn("size-3.5 transition-transform duration-200", props.row.expanded && "rotate-90")} />
-        </Pressable>
-        <TimelineRowTimestamp createdAt={props.row.createdAt} class="ms-auto" />
-      </div>
+    <div class="group/timeline-row flex items-center gap-2 pb-1 pt-0.5">
+      <button
+        type="button"
+        aria-expanded={ariaBool(props.row.expanded)}
+        data-scroll-anchor-ignore=""
+        onClick={() => ctx.onToggleTurnFold(props.row.runId)}
+        class="tk-chip tk-chip-done focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      >
+        <span class="tk-wl">{parts().lead}</span>
+        <Show when={parts().time}>
+          <span class="tk-clk">{parts().time}</span>
+        </Show>
+        <ChevronRightIcon class={cn("size-3 text-[var(--tk-text-faint)] transition-transform duration-200", props.row.expanded && "rotate-90")} />
+      </button>
     </div>
   )
 }
@@ -375,107 +412,83 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
 
 function WorkingTimer(props: { createdAt: string }) {
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 1000)
+  const timer = setInterval(() => setNow(Date.now()), 100)
   onCleanup(() => clearInterval(timer))
   const text = () => {
     const startedAtMs = Date.parse(props.createdAt)
-    if (!Number.isFinite(startedAtMs)) return m(msg("{seconds}s", { seconds: 0 }))
-    const elapsedSeconds = Math.max(0, Math.floor((now() - startedAtMs) / 1000))
-    return elapsedSeconds < 60 ? m(msg("{seconds}s", { seconds: elapsedSeconds })) : formatDuration(elapsedSeconds * 1_000, m)
+    if (!Number.isFinite(startedAtMs)) return "0.0s"
+    const elapsedMs = Math.max(0, now() - startedAtMs)
+    if (elapsedMs < 60_000) return `${(elapsedMs / 1000).toFixed(1)}s`
+    return formatDuration(Math.floor(elapsedMs / 1000) * 1_000, m)
   }
-  return <span class="tabular-nums">{text()}</span>
+  return <span class="tk-clk">{text()}</span>
 }
 
 export function WorkingTimelineRow(props: { row: Row<"working"> }) {
-  const label = () => (
-    <Show when={props.row.createdAt} fallback={m(msg("Working..."))}>
-      {(createdAt) => (
-        <>
-          {m(msg("Working for"))} <WorkingTimer createdAt={createdAt()} />
-        </>
-      )}
-    </Show>
+  const ctx = useRowCtx()
+  const [morphed, setMorphed] = createSignal(
+    props.row.createdAt ? Date.now() - Date.parse(props.row.createdAt) >= 650 : false,
   )
+  if (!untrack(morphed)) {
+    const t = setTimeout(() => setMorphed(true), 650)
+    onCleanup(() => clearTimeout(t))
+  }
   return (
-    <div class="border-b border-border/60 pb-2 pt-1">
-      <div class="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-        <span ref={visibleAnimationRef} class="relative shrink-0 overflow-hidden whitespace-nowrap">
-          {label()}
-          <ActivityShimmerOverlay>{label()}</ActivityShimmerOverlay>
+    <Show when={!ctx.hasLiveWork}>
+      <div class="tk-chips pb-1 pt-0.5">
+        <span
+          class={cn("tk-chip", morphed() ? "tk-chip-live" : "tk-chip-typing")}
+          role="status"
+          aria-label={morphed() ? undefined : m(msg("Working..."))}
+        >
+          <Show
+            when={morphed()}
+            fallback={
+              <>
+                <i />
+                <i />
+                <i />
+              </>
+            }
+          >
+            <ThinkingOrb state="working" size={20} />
+            <span class="tk-roll-in tk-shim">{m(msg("Thinking"))}</span>
+            <Show when={props.row.createdAt}>{(createdAt) => <WorkingTimer createdAt={createdAt()} />}</Show>
+          </Show>
         </span>
       </div>
-    </div>
+    </Show>
   )
 }
 
 export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
   const ctx = useRowCtx()
-  // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = () => ctx.pendingApprovals.size === 0
-  const activity = () => <LiveActivityRow label={props.row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))} iconName="brain" active={live()} shimmer={live()} />
-  return (
-    <Show when={props.row.groupId} fallback={activity()}>
-      {(groupId) => (
-        <Pressable
-          class="group/live-work flex min-h-6 w-full max-w-full cursor-pointer items-center rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-          aria-expanded={ariaBool(props.row.expanded === true)}
-          onClick={() => ctx.onToggleWorkGroup(groupId(), props.row.id)}
-        >
-          {activity()}
-        </Pressable>
-      )}
-    </Show>
-  )
-}
-
-function LiveActivityRow(props: { label: JSX.Element; iconName?: WorkEntryIconName; toolIcon?: WorkLogEntry["toolIcon"]; failed?: boolean; active?: boolean; shimmer?: boolean }) {
-  const animated = () => props.active === true && props.failed !== true
-  const showShimmer = () => animated() && props.shimmer === true
-  const [host, setHost] = createSignal<HTMLDivElement | null>(null)
-  createEffect(
-    () => (animated() ? host() : null),
-    (el) => {
-      if (!el) return
-      const stop = observeVisibleAnimation(el)
-      if (stop) onCleanup(stop)
-    },
+  const label = () => props.row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))
+  const chip = () => (
+    <span class={cn("tk-chip", live() ? "tk-chip-live" : "tk-chip-done")}>
+      <Show when={live()}>
+        <ThinkingOrb state="working" size={20} />
+      </Show>
+      <span class={cn("tk-roll-in truncate max-w-[320px]", live() && "tk-shim")}>{label()}</span>
+      <Show when={live() && ctx.activeTurnStartedAt}>{(startedAt) => <WorkingTimer createdAt={startedAt()} />}</Show>
+    </span>
   )
   return (
-    <div ref={setHost} class="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed">
-      <LiveActivityContent label={props.label} iconName={props.iconName} toolIcon={props.toolIcon} failed={props.failed} announceFailure={props.failed} active={animated() && props.shimmer !== true} />
-      <Show when={showShimmer()}>
-        <ActivityShimmerOverlay>
-          <LiveActivityContent label={props.label} iconName={props.iconName} toolIcon={props.toolIcon} highlighted />
-        </ActivityShimmerOverlay>
+    <div class="tk-chips pb-1 pt-0.5">
+      <Show when={props.row.groupId} fallback={chip()}>
+        {(groupId) => (
+          <button
+            type="button"
+            class="contents cursor-pointer focus-visible:outline-none"
+            aria-expanded={ariaBool(props.row.expanded === true)}
+            onClick={() => ctx.onToggleWorkGroup(groupId(), props.row.id)}
+          >
+            {chip()}
+          </button>
+        )}
       </Show>
     </div>
-  )
-}
-
-function LiveActivityContent(props: { label: JSX.Element; iconName: WorkEntryIconName | undefined; toolIcon?: WorkLogEntry["toolIcon"]; failed?: boolean; announceFailure?: boolean; active?: boolean; highlighted?: boolean }) {
-  const showTrailingFailureMark = () => props.failed === true && props.iconName !== undefined && !toolIconAcceptsTint(props.toolIcon)
-  return (
-    <WorkLogRow
-      icon={
-        <Show when={props.iconName}>
-          {(iconName) => (
-            <span
-              class={cn("flex size-4 items-center justify-center", props.failed ? failedToolIconClassName : props.highlighted ? "text-foreground" : "text-icon-muted")}
-              role={props.announceFailure ? "img" : undefined}
-              aria-label={props.announceFailure ? m(msg("Tool call failed")) : undefined}
-            >
-              <ToolActivityIconView icon={props.toolIcon} fallbackName={iconName()} class="block size-4 shrink-0 stroke-2" muted={!props.highlighted} />
-            </span>
-          )}
-        </Show>
-      }
-      label={<span class={cn("block truncate", props.highlighted && "text-foreground", props.active && "live-tool-shine")}>{props.label}</span>}
-      trailing={
-        <Show when={showTrailingFailureMark()}>
-          <XIcon class={cn("size-3 shrink-0", failedToolIconClassName)} />
-        </Show>
-      }
-    />
   )
 }
 
@@ -489,48 +502,46 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
     const item = props.row.entry.projectedItem?.item
     return item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined
   }
+  const orbState = () => toolOrbState(workEntryIconName(props.row.entry))
+  const stepText = () => (thoughtIsStatus() ? (props.row.active ? m(msg("Thinking")) : m(msg("Thought"))) : label())
+
   return (
-    <Show when={pendingApproval()} fallback={
-    <Pressable
-      class={cn(
-        "group/live-work flex w-full max-w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        thoughtLine() ? "flex-col items-start" : "min-h-6 items-center",
-      )}
-      aria-label={failed() ? m(msg("{label}, tool call failed", { label: (thoughtLine() ? thoughtLine() + " " : "") + label() })) : undefined}
-      aria-expanded={ariaBool(props.row.expanded)}
-      onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
+    <Show
+      when={pendingApproval()}
+      fallback={
+        <div class="tk-chips pb-1 pt-0.5">
+          <button
+            type="button"
+            aria-expanded={ariaBool(props.row.expanded)}
+            onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
+            class={cn("tk-chip", props.row.active ? "tk-chip-live" : "tk-chip-done")}
+          >
+            <Show when={props.row.active}>
+              <ThinkingOrb state="working" size={20} />
+            </Show>
+            <span class={cn("truncate max-w-[180px]", props.row.active && "tk-shim")}>
+              {thoughtLine() || m(msg("Thinking"))}
+            </span>
+            <Show when={props.row.active && ctx.activeTurnStartedAt}>{(startedAt) => <WorkingTimer createdAt={startedAt()} />}</Show>
+          </button>
+          <Show when={!thoughtIsStatus()}>
+            <button
+              type="button"
+              aria-label={failed() ? m(msg("{label}, tool call failed", { label: stepText() })) : stepText()}
+              aria-expanded={ariaBool(props.row.expanded)}
+              onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
+              class={cn("tk-chip tk-chip-slide-in max-w-[360px]", props.row.active && !failed() ? "tk-chip-live" : "tk-chip-done")}
+            >
+              <Show when={props.row.active && !failed()} fallback={<Show when={failed()}><XIcon class={cn("size-3.5 shrink-0", failedToolIconClassName)} /></Show>}>
+                <ThinkingOrb state={orbState()} size={20} />
+              </Show>
+              <span class="tk-roll-in truncate">{stepText()}</span>
+              <ExpandChipIcon />
+            </button>
+          </Show>
+        </div>
+      }
     >
-      <Show when={thoughtLine()}>
-        <WorkLogRow
-          icon={
-            <span class="flex size-4 items-center justify-center text-icon-muted">
-              <ToolActivityIconView icon={undefined} fallbackName="brain" class="block size-4 shrink-0 stroke-2" muted />
-            </span>
-          }
-          label={
-            <span class="line-clamp-4">
-              <ctx.Markdown inline text={thoughtLine()} extensions={thoughtPreviewMarkdown(m(msg("Thought")))} />
-            </span>
-          }
-          wrapLabel
-        />
-      </Show>
-      <LiveActivityRow
-        label={
-          <Switch fallback={label()}>
-            <Match when={thoughtIsStatus()}>{props.row.active ? m(msg("Thinking")) : m(msg("Thought"))}</Match>
-            <Match when={props.row.entry.itemType === "reasoning"}>
-              <ctx.Markdown inline text={sliceThoughtPreviewSource(props.row.entry.detail ?? label())} extensions={thoughtPreviewMarkdown(props.row.active ? m(msg("Thinking")) : m(msg("Thought")))} />
-            </Match>
-          </Switch>
-        }
-        iconName={workEntryIconName(props.row.entry)}
-        toolIcon={props.row.entry.toolIcon ?? props.row.entry.toolSource?.icon}
-        failed={failed()}
-        active={props.row.active}
-      />
-    </Pressable>
-    }>
       {(approval) => <TimelinePendingApprovalRow approval={approval()} />}
     </Show>
   )

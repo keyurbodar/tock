@@ -4,6 +4,8 @@
   "rules": { "types": "off", "nsTypes": "off" },
   // effect-tsgo runs the installed TypeScript-Go (the typecheck scripts), which knip cannot see.
   "ignoreDependencies": ["@typescript/native-preview"],
+  // Retired queued-runs footer kept on disk while no-queue bubble flow is verified.
+  "ignore": ["apps/web/src/components/chat/queued-runs.tsx"],
   "workspaces": {
     "apps/server": {
       // The Worker entry, and the miniflare suite (the Cloudflare vitest plugin hides tests from knip).
