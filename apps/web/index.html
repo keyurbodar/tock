@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#000" />
+    <meta name="theme-color" content="#141414" />
     <title>Tock</title>
     <link rel="icon" href="/brand/toast-mascot-36.svg" type="image/svg+xml" />
     <!-- The splash mark is the mascot; it starts first so the tile is complete long before the app chunk lands. -->
@@ -17,8 +17,8 @@
       body {
         margin: 0;
         height: 100%;
-        background: #000;
-        color: #e4e4e7;
+        background: var(--background, #141414);
+        color: var(--foreground, rgba(255, 255, 255, 0.9));
       }
       body {
         font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
@@ -33,7 +33,7 @@
         align-items: center;
         justify-content: center;
         gap: 14px;
-        background: #000;
+        background: #141414;
       }
       #boot-shell .boot-mark {
         position: relative;

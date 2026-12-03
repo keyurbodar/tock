@@ -9,7 +9,7 @@ import { isHeicImageFile } from "@tock/client/timeline/lib/imageCompression"
 import { formatSize, isImage, isVideo, readingLabel, type Attachment } from "~/chat/attachments"
 import { attachVideoThumbnail, buildExpandedImagePreview, type ExpandedImagePreview } from "~/chat/ExpandedImagePreview"
 import { prepareVideoFirstFrame } from "@tock/client/lib/videoFirstFrame"
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip"
+import { TooltipLabel } from "~/components/ui/tooltip"
 
 /**
  * Ported from t3code:apps/web/src/components/chat/ComposerAttachmentStrip.tsx:67-97 (the fallback and the video tile's
@@ -229,7 +229,7 @@ export function ComposerAttachInput(props: {
 /** t3code:ComposerAttachmentStrip.tsx:753-777 (ComposerAttachButton). */
 export function ComposerAttachButton(props: { readonly onOpenPicker: () => void }) {
   return (
-    <SharedTooltipTrigger
+    <TooltipLabel
       render={(trigger) => (
         <Button
           {...trigger}

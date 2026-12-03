@@ -8,7 +8,7 @@ import { extension, fileUrl, formatSize, lineCount } from "./attachments"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { previewKind, readsText } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
-import { useSharedTooltip } from "~/components/ui/shared-tooltip"
+import { TooltipLabel } from "~/components/ui/tooltip"
 import { pdfThumb } from "../lib/pdf"
 
 export interface SentFile {
@@ -130,43 +130,43 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
   const [thumb, setThumb] = createSignal<string | null>(null)
   untrack(() => isPdf(props.file.name) && void pdfThumb(fileUrl(props.file.id), behavior.fileTilePx).then(setThumb))
   const line = () => (meta()?.state === "missing" ? "Unavailable" : [typeName(props.file.name), meta()?.state === "ready" ? describe(meta()) : ""].filter(Boolean).join(" · "))
-  // t3code's MarkdownFileLink: the card's tooltip is the app's shared one, in the code variant, with the path's size
-  // beside it (MarkdownFileLink.tsx:335-342, 402-410 with WorkspaceEntryIcon.tsx:25-41).
-  const tooltip = useSharedTooltip(() => ({
-    render: () => (meta()?.size != null ? `${props.file.name} · ${formatSize(meta()!.size!)}` : props.file.name),
-    contentKey: `${props.file.id}\u0000${meta()?.size ?? ""}`,
-    variant: "code",
-    className: "pointer-events-auto",
-  }))
+  const tooltipText = () => (meta()?.size != null ? `${props.file.name} · ${formatSize(meta()!.size!)}` : props.file.name)
   return (
-    <a
-      {...(tooltip ?? {})}
-      href={fileUrl(props.file.id)}
-      target="_blank"
-      rel="noreferrer"
-      class="group/file flex w-64 max-w-full items-center gap-3 rounded-2xl bg-message py-2 ps-2 pe-1 text-message-foreground!"
-      data-file={props.file.id}
-      data-react={`file:${props.file.id}`}
-      data-react-label={props.file.name}
-      data-state={meta()?.state ?? "loading"}
-      onClick={(event) => {
-        if (!opensInViewer(props.file.name) || event.metaKey || event.ctrlKey) return
-        event.preventDefault()
-        props.onOpen(event.currentTarget)
-      }}
-    >
-      <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60 overflow-hidden data-thumb:bg-white [&_img]:size-full [&_img]:object-cover [&_img]:object-top" data-thumb={thumb() ? "" : undefined}>
-        <Show when={thumb()} fallback={<PierreEntryIcon pathValue={props.file.name} />}>
-          {(src) => <img src={src()} alt="" draggable={false} />}
-        </Show>
-      </span>
-      <span class="min-w-0 flex-1">
-        <b class="block truncate text-sm font-medium group-hover/file:underline">{props.file.name}</b>
-        <span class="block text-xs text-muted-foreground tabular-nums">
-          {line()}
-        </span>
-      </span>
-    </a>
+    <TooltipLabel
+      label={tooltipText()}
+      variant="code"
+      class="pointer-events-auto"
+      render={(trigger) => (
+        <a
+          {...trigger}
+          href={fileUrl(props.file.id)}
+          target="_blank"
+          rel="noreferrer"
+          class="group/file flex w-64 max-w-full items-center gap-3 rounded-2xl bg-message py-2 ps-2 pe-1 text-message-foreground!"
+          data-file={props.file.id}
+          data-react={`file:${props.file.id}`}
+          data-react-label={props.file.name}
+          data-state={meta()?.state ?? "loading"}
+          onClick={(event) => {
+            if (!opensInViewer(props.file.name) || event.metaKey || event.ctrlKey) return
+            event.preventDefault()
+            props.onOpen(event.currentTarget)
+          }}
+        >
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60 overflow-hidden data-thumb:bg-white [&_img]:size-full [&_img]:object-cover [&_img]:object-top" data-thumb={thumb() ? "" : undefined}>
+            <Show when={thumb()} fallback={<PierreEntryIcon pathValue={props.file.name} />}>
+              {(src) => <img src={src()} alt="" draggable={false} />}
+            </Show>
+          </span>
+          <span class="min-w-0 flex-1">
+            <b class="block truncate text-sm font-medium group-hover/file:underline">{props.file.name}</b>
+            <span class="block text-xs text-muted-foreground tabular-nums">
+              {line()}
+            </span>
+          </span>
+        </a>
+      )}
+    />
   )
 }
 

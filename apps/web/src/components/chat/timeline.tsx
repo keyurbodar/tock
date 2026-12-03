@@ -702,61 +702,31 @@ const loadApprovalText = lazyModule(() => import("@tock/client/state/threadReque
 
 /** What an approval asks, as it will run: undrawn characters named, a long text shown as its beginning and its end. */
 function ApprovalText(props: { text: string; label?: string; class?: string }) {
-  const [clipped, setClipped] = createSignal(false)
-  const [endClipped, setEndClipped] = createSignal(false)
   void loadApprovalText()
   const scan = createMemo(() => approvalText()?.approvalTextParts(props.text) ?? { parts: [{ text: props.text }], tail: [], hiddenLength: 0 })
-  const cut = () => scan().hiddenLength > 0
-  return (
-    <>
-      <ApprovalTextBox parts={scan().parts} label={props.label} class={props.class} detail={cut() ? "cut" : "complete"} onClipped={setClipped} />
-      <Show
-        when={cut()}
-        fallback={
-          <Show when={clipped()}>
-            <span class="block font-sans text-xs text-warning-foreground">Scroll to read all of it.</span>
-          </Show>
-        }
-      >
-        <span class="block font-sans text-xs text-warning-foreground">
-          {scan().hiddenLength === 1
-            ? `… ${scan().hiddenLength.toLocaleString()} character in the middle is not shown. The text ends with:`
-            : `… ${scan().hiddenLength.toLocaleString()} characters in the middle are not shown. The text ends with:`}
-        </span>
-        <ApprovalTextBox parts={scan().tail} class={props.class} detail="end" fromEnd onClipped={setEndClipped} />
-        <Show when={clipped() || endClipped()}>
-          <span class="block font-sans text-xs text-warning-foreground">Scroll each part to read all of it.</span>
-        </Show>
-      </Show>
-    </>
-  )
-}
-
-function ApprovalTextBox(props: { parts: ReadonlyArray<ApprovalTextPart>; label?: string | undefined; class?: string | undefined; detail: "complete" | "cut" | "end"; fromEnd?: boolean; onClipped: (clipped: boolean) => void }) {
-  let box: HTMLElement | undefined
-  onSettled(() => {
-    if (!box) return
-    const element = box
-    if (props.fromEnd) element.scrollTop = element.scrollHeight
-    const measure = () => props.onClipped(element.scrollHeight > element.clientHeight + 1)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  })
-  return (
+  const box = (parts: ReadonlyArray<ApprovalTextPart>, detail: "complete" | "cut" | "end") => (
     <code
-      ref={(el: HTMLElement) => (box = el)}
-      aria-label={props.label}
+      aria-label={detail === "end" ? undefined : props.label}
       class={cn(
         "block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
         props.class,
       )}
-      data-approval-detail={props.detail}
+      data-approval-detail={detail}
       tabindex={0}
     >
-      <For each={props.parts}>{(part) => (part.named ? <span class="rounded-xs bg-warning-surface text-warning-foreground">{part.text}</span> : part.text)}</For>
+      <For each={parts}>{(part) => (part.named ? <span class="rounded-xs bg-warning-surface text-warning-foreground">{part.text}</span> : part.text)}</For>
     </code>
+  )
+  return (
+    <>
+      {box(scan().parts, scan().hiddenLength > 0 ? "cut" : "complete")}
+      <Show when={scan().hiddenLength > 0}>
+        <span class="block font-sans text-xs text-warning-foreground">
+          {`… ${scan().hiddenLength.toLocaleString()} ${scan().hiddenLength === 1 ? "character" : "characters"} hidden in the middle:`}
+        </span>
+        {box(scan().tail, "end")}
+      </Show>
+    </>
   )
 }
 
