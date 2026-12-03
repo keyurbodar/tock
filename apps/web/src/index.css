@@ -2194,117 +2194,175 @@ code {
   --tk-dur-morph: 480ms;
 }
 
-/* Light semantic tokens */
+/* Light semantic tokens — ported from app.devin.ai production token system */
 :where(:root), :where(.light, .light *) {
   color-scheme: light;
-  --tk-bg-base: var(--tk-grey-50);
-  --tk-bg-deep: var(--tk-grey-100);
-  --tk-bg-layer-01: var(--tk-grey-200);
-  --tk-bg-layer-02: var(--tk-grey-300);
-  --tk-bg-layer-03: var(--tk-grey-400);
-  --tk-bg-inverse: var(--tk-grey-1100);
-  --tk-bg-floating: var(--tk-grey-50);
-  --tk-text-base: var(--tk-grey-1100);
-  --tk-text-muted: var(--tk-grey-700);
-  --tk-text-faint: var(--tk-grey-600);
-  --tk-text-inverse: var(--tk-grey-50);
+  --bg-page: 252 252 252;
+  --bg-wash: 248 248 248;
+  --bg-elevated: 255 255 255;
+  --bg-elevated-wax: 255 255 255 / 0.94;
+  --text-primary: 25 25 25;
+  --text-secondary: 25 25 25 / 0.56;
+  --text-disabled: 25 25 25 / 0.4;
+  --text-primary-inverse: 255 255 255;
+  --tint-tertiary: 0 0 0 / 0.04;
+  --tint-secondary: 0 0 0 / 0.06;
+  --tint-primary: 0 0 0 / 0.08;
+  --border-secondary: 0 0 0 / 0.06;
+  --border-primary: 0 0 0 / 0.08;
+  --bg-destructive: 245 59 58;
+  --text-destructive: 245 59 58;
+  --bg-red: 245 59 58 / 0.12;
+  --text-green: 0 165 88;
+  --bg-green: 62 237 155 / 0.2;
+  --text-orange: 245 142 58;
+  --bg-orange: 245 142 58 / 0.12;
+  --text-blue: 51 125 244;
+  --bg-blue: 51 125 244 / 0.1;
+  --text-purple: 149 108 222;
+  --bg-scrim: 0 0 0 / 0.12;
+  --shadow-shadow-sm: 0 0 0 / 0.05;
+  --shadow-shadow-base: 0 0 0 / 0.06;
+  --shadow-shadow-lg: 0 0 0 / 0.1;
+  --shadow-shadow-2xl: 0 0 0 / 0.25;
+
+  --tk-bg-base: rgb(var(--bg-page));
+  --tk-bg-deep: rgb(var(--bg-wash));
+  --tk-bg-layer-01: rgb(var(--bg-wash));
+  --tk-bg-layer-02: rgb(var(--bg-elevated));
+  --tk-bg-layer-03: rgb(var(--bg-elevated));
+  --tk-bg-inverse: rgb(var(--text-primary));
+  --tk-bg-floating: rgb(var(--bg-elevated));
+  --tk-text-base: rgb(var(--text-primary));
+  --tk-text-muted: rgb(var(--text-secondary));
+  --tk-text-faint: rgb(var(--text-disabled));
+  --tk-text-inverse: rgb(var(--text-primary-inverse));
   --tk-text-accent: var(--tk-rose-800);
-  --tk-icon-base: var(--tk-grey-800);
-  --tk-icon-muted: var(--tk-grey-600);
-  --tk-border-muted: var(--tk-alpha-dark-8);
-  --tk-border-base: var(--tk-alpha-dark-10);
-  --tk-border-strong: var(--tk-alpha-dark-20);
+  --tk-icon-base: rgb(var(--text-primary));
+  --tk-icon-muted: rgb(var(--text-secondary));
+  --tk-border-muted: rgb(var(--border-secondary));
+  --tk-border-base: rgb(var(--border-primary));
+  --tk-border-strong: rgb(var(--text-disabled));
   --tk-border-focus: var(--tk-rose-600);
-  --tk-overlay-hover: var(--tk-alpha-dark-6);
-  --tk-overlay-pressed: var(--tk-alpha-dark-10);
-  --tk-overlay-scrim: var(--tk-alpha-dark-40);
+  --tk-overlay-hover: rgb(var(--tint-primary));
+  --tk-overlay-pressed: rgb(var(--tint-secondary));
+  --tk-overlay-scrim: rgb(var(--bg-scrim));
   --tk-accent: var(--tk-rose-1100);
   --tk-accent-hover: var(--tk-rose-1000);
   --tk-accent-fg: var(--tk-grey-50);
   --tk-accent-soft: var(--tk-rose-200);
   --surface-grain: none;
-  --tk-success-fg: var(--tk-green-800);
-  --tk-success-bg: var(--tk-green-100);
-  --tk-warning-fg: var(--tk-yellow-800);
-  --tk-warning-bg: var(--tk-yellow-100);
-  --tk-danger-fg: var(--tk-red-800);
-  --tk-danger-bg: var(--tk-red-100);
-  --tk-info-fg: var(--tk-blue-800);
-  --tk-info-bg: var(--tk-blue-100);
+  --tk-success-fg: rgb(var(--text-green));
+  --tk-success-bg: rgb(var(--bg-green));
+  --tk-warning-fg: rgb(var(--text-orange));
+  --tk-warning-bg: rgb(var(--bg-orange));
+  --tk-danger-fg: rgb(var(--text-destructive));
+  --tk-danger-bg: rgb(var(--bg-red));
+  --tk-info-fg: rgb(var(--text-blue));
+  --tk-info-bg: rgb(var(--bg-blue));
   --tk-bubble-me: var(--tk-rose-200);
   --tk-bubble-me-tx: var(--tk-rose-1200);
-  --tk-bubble-agent: var(--tk-bg-layer-01);
-  --tk-bubble-agent-tx: var(--tk-text-base);
-  --tk-chip: var(--tk-bg-layer-01);
-  --tk-chip-hover: var(--tk-bg-layer-02);
+  --tk-bubble-agent: rgb(var(--bg-wash));
+  --tk-bubble-agent-tx: rgb(var(--text-primary));
+  --tk-chip: rgb(var(--bg-wash));
+  --tk-chip-hover: rgb(var(--tint-primary));
   --tk-chip-fog: var(--tk-alpha-dark-6);
   --tk-chip-sheen: var(--tk-alpha-light-70);
-  --tk-orb-ink: var(--tk-grey-1100);
-  --tk-worked-for: var(--tk-text-muted);
-  --tk-code-inline: var(--tk-overlay-hover);
-  --tk-elevation-raised: 0 2px 4px 0 var(--tk-alpha-dark-4), 0 1px 2px -1px var(--tk-alpha-dark-8), 0 0 0 0.5px var(--tk-alpha-dark-12);
-  --tk-elevation-floating: 0 8px 16px 0 var(--tk-alpha-dark-4), 0 4px 8px 0 var(--tk-alpha-dark-8), 0 0 0 0.5px var(--tk-alpha-dark-12);
-  --tk-elevation-overlay: 0 16px 32px 0 var(--tk-alpha-dark-4), 0 8px 16px 0 var(--tk-alpha-dark-8), 0 0 0 0.5px var(--tk-alpha-dark-12);
+  --tk-orb-ink: rgb(var(--text-primary));
+  --tk-worked-for: rgb(var(--text-secondary));
+  --tk-code-inline: rgb(var(--tint-secondary));
+  --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm)), 0 0 0 1px rgb(var(--border-primary));
+  --tk-elevation-floating: 0 4px 12px 0 rgb(var(--shadow-shadow-lg)), 0 0 0 1px rgb(var(--border-primary));
+  --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl)), 0 0 0 1px rgb(var(--border-primary));
 }
 
-/* Dark semantic tokens */
+/* Dark semantic tokens — ported from app.devin.ai production token system */
 :where(.dark, .dark *) {
   color-scheme: dark;
-  --tk-bg-base: var(--tk-grey-1100);
-  --tk-bg-deep: var(--tk-grey-1200);
-  --tk-bg-layer-01: var(--tk-grey-1000);
-  --tk-bg-layer-02: var(--tk-grey-900);
-  --tk-bg-layer-03: var(--tk-grey-800);
-  --tk-bg-inverse: var(--tk-grey-100);
-  --tk-bg-floating: var(--tk-grey-1000);
-  --tk-text-base: var(--tk-grey-100);
-  --tk-text-muted: var(--tk-grey-500);
-  --tk-text-faint: var(--tk-grey-600);
-  --tk-text-inverse: var(--tk-grey-1100);
+  --bg-page: 20 20 20;
+  --bg-wash: 25 25 25;
+  --bg-elevated: 31 31 31;
+  --bg-elevated-wax: 31 31 31 / 0.94;
+  --text-primary: 255 255 255 / 0.9;
+  --text-secondary: 255 255 255 / 0.52;
+  --text-disabled: 255 255 255 / 0.4;
+  --text-primary-inverse: 0 0 0;
+  --tint-tertiary: 255 255 255 / 0.03;
+  --tint-secondary: 255 255 255 / 0.05;
+  --tint-primary: 255 255 255 / 0.08;
+  --border-secondary: 255 255 255 / 0.04;
+  --border-primary: 255 255 255 / 0.08;
+  --bg-destructive: 245 59 58;
+  --text-destructive: 245 59 58;
+  --bg-red: 245 59 58 / 0.12;
+  --text-green: 0 236 126;
+  --bg-green: 0 236 126 / 0.08;
+  --text-orange: 245 142 58;
+  --bg-orange: 245 142 58 / 0.08;
+  --text-blue: 51 125 244;
+  --bg-blue: 51 125 244 / 0.1;
+  --text-purple: 149 108 222;
+  --bg-scrim: 0 0 0 / 0.32;
+  --shadow-shadow-sm: 0 0 0 / 0.2;
+  --shadow-shadow-base: 0 0 0 / 0.25;
+  --shadow-shadow-lg: 0 0 0 / 0.3;
+  --shadow-shadow-2xl: 0 0 0 / 0.5;
+
+  --tk-bg-base: rgb(var(--bg-page));
+  --tk-bg-deep: rgb(var(--bg-page));
+  --tk-bg-layer-01: rgb(var(--bg-wash));
+  --tk-bg-layer-02: rgb(var(--bg-elevated));
+  --tk-bg-layer-03: rgb(var(--bg-elevated));
+  --tk-bg-inverse: rgb(var(--text-primary));
+  --tk-bg-floating: rgb(var(--bg-elevated));
+  --tk-text-base: rgb(var(--text-primary));
+  --tk-text-muted: rgb(var(--text-secondary));
+  --tk-text-faint: rgb(var(--text-disabled));
+  --tk-text-inverse: rgb(var(--text-primary-inverse));
   --tk-text-accent: var(--tk-rose-300);
-  --tk-icon-base: var(--tk-grey-400);
-  --tk-icon-muted: var(--tk-grey-600);
-  --tk-border-muted: var(--tk-alpha-light-8);
-  --tk-border-base: var(--tk-alpha-light-10);
-  --tk-border-strong: var(--tk-alpha-light-20);
+  --tk-icon-base: rgb(var(--text-primary));
+  --tk-icon-muted: rgb(var(--text-secondary));
+  --tk-border-muted: rgb(var(--border-secondary));
+  --tk-border-base: rgb(var(--border-primary));
+  --tk-border-strong: rgb(var(--text-disabled));
   --tk-border-focus: var(--tk-rose-400);
-  --tk-overlay-hover: var(--tk-alpha-light-8);
-  --tk-overlay-pressed: var(--tk-alpha-light-12);
-  --tk-overlay-scrim: var(--tk-alpha-dark-60);
+  --tk-overlay-hover: rgb(var(--tint-primary));
+  --tk-overlay-pressed: rgb(var(--tint-secondary));
+  --tk-overlay-scrim: rgb(var(--bg-scrim));
   --tk-accent: var(--tk-rose-1100);
   --tk-accent-hover: var(--tk-rose-1000);
   --tk-accent-fg: var(--tk-grey-100);
   --tk-accent-soft: var(--tk-rose-1200);
   --surface-grain: none;
-  --tk-success-fg: var(--tk-green-500);
-  --tk-success-bg: var(--tk-green-1200);
-  --tk-warning-fg: var(--tk-yellow-500);
-  --tk-warning-bg: var(--tk-yellow-1200);
-  --tk-danger-fg: var(--tk-red-500);
-  --tk-danger-bg: var(--tk-red-1200);
-  --tk-info-fg: var(--tk-blue-500);
-  --tk-info-bg: var(--tk-blue-1200);
+  --tk-success-fg: rgb(var(--text-green));
+  --tk-success-bg: rgb(var(--bg-green));
+  --tk-warning-fg: rgb(var(--text-orange));
+  --tk-warning-bg: rgb(var(--bg-orange));
+  --tk-danger-fg: rgb(var(--text-destructive));
+  --tk-danger-bg: rgb(var(--bg-red));
+  --tk-info-fg: rgb(var(--text-blue));
+  --tk-info-bg: rgb(var(--bg-blue));
   --tk-bubble-me: var(--tk-rose-1100);
   --tk-bubble-me-tx: var(--tk-rose-100);
-  --tk-bubble-agent: var(--tk-bg-layer-01);
-  --tk-bubble-agent-tx: var(--tk-text-base);
-  --tk-chip: var(--tk-bg-layer-01);
-  --tk-chip-hover: var(--tk-bg-layer-02);
+  --tk-bubble-agent: rgb(var(--bg-elevated));
+  --tk-bubble-agent-tx: rgb(var(--text-primary));
+  --tk-chip: rgb(var(--bg-elevated));
+  --tk-chip-hover: rgb(var(--tint-primary));
   --tk-chip-fog: var(--tk-alpha-light-12);
   --tk-chip-sheen: var(--tk-alpha-light-12);
-  --tk-orb-ink: var(--tk-grey-100);
-  --tk-worked-for: var(--tk-text-muted);
-  --tk-code-inline: var(--tk-overlay-hover);
-  --tk-elevation-raised: 0 2px 4px 0 var(--tk-alpha-dark-30), 0 1px 2px 0 var(--tk-alpha-dark-30), 0 0 0 0.5px var(--tk-alpha-light-16), 0 -0.5px 0 0 var(--tk-alpha-light-6);
-  --tk-elevation-floating: 0 8px 16px 0 var(--tk-alpha-dark-30), 0 4px 8px 0 var(--tk-alpha-dark-30), 0 0 0 0.5px var(--tk-alpha-light-16), 0 -0.5px 0 0 var(--tk-alpha-light-6);
-  --tk-elevation-overlay: 0 16px 32px 0 var(--tk-alpha-dark-30), 0 8px 16px 0 var(--tk-alpha-dark-30), 0 0 0 0.5px var(--tk-alpha-light-16), 0 -0.5px 0 0 var(--tk-alpha-light-6);
+  --tk-orb-ink: rgb(var(--text-primary));
+  --tk-worked-for: rgb(var(--text-secondary));
+  --tk-code-inline: rgb(var(--tint-secondary));
+  --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm)), 0 0 0 1px rgb(var(--border-primary));
+  --tk-elevation-floating: 0 8px 20px 0 rgb(var(--shadow-shadow-lg)), 0 0 0 1px rgb(var(--border-primary));
+  --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl)), 0 0 0 1px rgb(var(--border-primary));
 }
 
-/* Layer 3 bindings: map app variables onto --tk-* */
+/* Layer 3 bindings: map app variables onto app.devin.ai + --tk-* semantic layer */
 :root, .light, .light *, .dark, .dark *, html.dark [data-app-sidebar], html.dark [data-app-sidebar] *, html.light [data-app-sidebar], html.light [data-app-sidebar] * {
   --background: var(--tk-bg-base);
   --foreground: var(--tk-text-base);
-  --card: var(--tk-bg-base);
+  --card: var(--tk-bg-layer-01);
   --card-foreground: var(--tk-text-base);
   --popover: var(--tk-bg-floating);
   --popover-foreground: var(--tk-text-base);
@@ -2314,34 +2372,37 @@ code {
   --secondary-foreground: var(--tk-text-base);
   --muted: var(--tk-bg-layer-01);
   --muted-foreground: var(--tk-text-muted);
-  --accent: var(--tk-bg-layer-01);
+  --accent: var(--tk-overlay-hover);
   --accent-foreground: var(--tk-text-base);
-  --border: var(--tk-border-muted);
+  --border: var(--tk-border-base);
   --input: var(--tk-border-base);
   --ring: var(--tk-border-focus);
   --placeholder: var(--tk-text-faint);
   --icon-muted: var(--tk-icon-muted);
   --secondary-label: var(--tk-text-muted);
   --destructive: var(--tk-danger-fg);
-  --destructive-foreground: var(--tk-text-inverse);
+  --destructive-foreground: var(--tk-danger-fg);
   --error: var(--tk-danger-fg);
   --error-surface: var(--tk-danger-bg);
   --success: var(--tk-success-fg);
+  --success-foreground: var(--tk-success-fg);
   --warning: var(--tk-warning-fg);
+  --warning-foreground: var(--tk-warning-fg);
   --warning-surface: var(--tk-warning-bg);
   --info: var(--tk-info-fg);
+  --info-foreground: var(--tk-info-fg);
   --sidebar: var(--tk-bg-base);
   --sidebar-foreground: var(--tk-text-base);
   --sidebar-muted-foreground: var(--tk-text-muted);
-  --sidebar-border: var(--tk-border-muted);
+  --sidebar-border: var(--tk-border-base);
   --sidebar-control-surface: var(--tk-bg-layer-01);
   --sidebar-row-hover: var(--tk-overlay-hover);
-  --sidebar-row-selected: var(--tk-bg-layer-01);
-  --sidebar-row-active: var(--tk-bg-layer-01);
+  --sidebar-row-selected: var(--tk-bg-layer-02);
+  --sidebar-row-active: var(--tk-bg-layer-02);
   --sidebar-icon-color: var(--tk-icon-muted);
   --app-chrome-background: var(--tk-bg-base);
   --toolbar-background: var(--tk-bg-base);
-  --toolbar-border: var(--tk-border-muted);
+  --toolbar-border: var(--tk-border-base);
   --toolbar-foreground: var(--tk-text-base);
   --toolbar-control-hover: var(--tk-overlay-hover);
   --surface-raised: var(--tk-bg-layer-01);
@@ -2362,27 +2423,47 @@ code {
   --app-scrollbar-thumb-hover: var(--tk-alpha-light-20);
   --contrast-foreground: var(--tk-text-base);
   --contrast-muted-foreground: var(--tk-text-muted);
-  --contrast-border: var(--tk-border-muted);
+  --contrast-border: var(--tk-border-base);
   --contrast-sidebar-foreground: var(--tk-text-base);
   --contrast-sidebar-muted-foreground: var(--tk-text-muted);
-  --contrast-sidebar-border: var(--tk-border-muted);
+  --contrast-sidebar-border: var(--tk-border-base);
   --contrast-message-foreground: var(--tk-bubble-me-tx);
   --contrast-placeholder: var(--tk-text-faint);
   --contrast-icon-muted: var(--tk-icon-muted);
 }
 
-/* Opencode v2 typography, chrome & composer dock polish */
-body {
-  font-family: var(--tk-font-sans);
-  letter-spacing: var(--tk-tracking);
-  font-weight: var(--tk-weight-regular);
-  text-rendering: geometricPrecision;
+/* Typography & chrome defaults inside @layer base so Tailwind utilities (e.g. group-hover/row:pe-22) always win */
+@layer base {
+  body {
+    font-family: var(--tk-font-sans);
+    letter-spacing: var(--tk-tracking);
+    font-weight: var(--tk-weight-regular);
+    font-feature-settings: "cv02", "cv03", "cv04";
+    text-rendering: geometricPrecision;
+  }
+  [data-app-sidebar] [data-row] {
+    height: var(--tk-control-md);
+    border-radius: var(--tk-radius-sm);
+    font-size: var(--tk-text-md);
+    font-weight: var(--tk-weight-regular);
+    gap: 8px;
+  }
+  [data-app-sidebar] [data-row][data-selected] {
+    font-weight: var(--tk-weight-medium);
+    background: var(--tk-overlay-pressed);
+  }
+  [data-app-sidebar] [data-row]:hover {
+    background: var(--tk-overlay-hover);
+  }
+  [data-chat-header] [data-slot="workspace-breadcrumb"] {
+    font-size: var(--tk-text-md);
+    font-weight: var(--tk-weight-medium);
+  }
+  [data-chat-composer-form] [class*="group/field"] {
+    border-radius: var(--tk-radius-dock);
+    box-shadow: var(--tk-elevation-raised);
+  }
 }
-[data-app-sidebar] [data-row] { height: var(--tk-control-md); border-radius: var(--tk-radius-sm); font-size: var(--tk-text-md); font-weight: var(--tk-weight-regular); gap: 8px; padding-inline: 8px; }
-[data-app-sidebar] [data-row][data-selected] { font-weight: var(--tk-weight-medium); background: var(--tk-overlay-pressed); }
-[data-app-sidebar] [data-row]:hover { background: var(--tk-overlay-hover); }
-[data-chat-header] [data-slot="workspace-breadcrumb"] { font-size: var(--tk-text-md); font-weight: var(--tk-weight-medium); }
-[data-chat-composer-form] [class*="group/field"] { border-radius: var(--tk-radius-dock); box-shadow: var(--tk-elevation-raised); }
 
 /* ── Chat Bubbles (human + agent, grouped corners & user tail) ── */
 .tk-bubble-me {
