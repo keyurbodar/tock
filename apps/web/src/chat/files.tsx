@@ -43,7 +43,7 @@ async function load(id: string, name: string) {
   setMetas((all) => void (all[id] = { state: "loading", size: null, lines: null }))
   const needsBody = kindOf(name) === "text"
   try {
-    const response = await fetch(fileUrl(id), { method: needsBody ? "GET" : "HEAD" })
+    const response = await fetch(fileUrl(id), { method: needsBody ? "GET" : "HEAD", signal: AbortSignal.timeout(15_000) })
     if (response.status === 404) return setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
     if (!response.ok) {
       requested.delete(id)

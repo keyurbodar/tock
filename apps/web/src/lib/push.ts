@@ -37,7 +37,7 @@ async function subscribe() {
 /** Called once after sign-in: learns the server's key and keeps an allowed browser subscribed. */
 export async function initPush() {
   if (!supported) return
-  const status = await fetch("/api/status", { credentials: "same-origin" }).then((response) => (response.ok ? response.json() : null)).catch(() => null) as { pushPublicKey?: string | null } | null
+  const status = await fetch("/api/status", { credentials: "same-origin", signal: AbortSignal.timeout(10_000) }).then((response) => (response.ok ? response.json() : null)).catch(() => null) as { pushPublicKey?: string | null } | null
   setKey(status?.pushPublicKey ?? null)
   if (Notification.permission === "granted") await subscribe().catch(() => undefined)
 }

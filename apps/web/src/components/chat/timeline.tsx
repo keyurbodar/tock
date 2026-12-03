@@ -412,7 +412,7 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
 
 function WorkingTimer(props: { createdAt: string }) {
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 100)
+  const timer = setInterval(() => setNow(Date.now()), 250)
   onCleanup(() => clearInterval(timer))
   const text = () => {
     const startedAtMs = Date.parse(props.createdAt)

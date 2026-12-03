@@ -12,7 +12,7 @@ export function Gate() {
     if (state() === "checking") return
     if (!key().trim()) return setState("empty")
     setState("checking")
-    const res = await fetch("/api/auth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: key() }) }).catch(() => null)
+    const res = await fetch("/api/auth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: key() }), signal: AbortSignal.timeout(10_000) }).catch(() => null)
     if (!res?.ok) return setState("wrong")
     rpc.start()
   }

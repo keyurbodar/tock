@@ -108,9 +108,8 @@ export function MessageRow(props: {
       <div
         class={
           (props.side === "me"
-            ? "group @container flex w-full items-center justify-end gap-1.5"
-            : "group/assistant flex w-full min-w-0 items-center justify-start gap-1.5") +
-          (props.reaction ? " pb-2.5" : "") +
+            ? "group @container flex w-full items-center justify-end gap-1.5 pb-1.5"
+            : "group/assistant flex w-full min-w-0 items-center justify-start gap-1.5 pb-1.5") +
           (props.class ? " " + props.class : "")
         }
         data-side={props.side}

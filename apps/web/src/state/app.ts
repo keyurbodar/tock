@@ -10,6 +10,7 @@ import { hasPendingAsk } from "../chat/items"
 import { idb } from "../lib/idb"
 import { RequestError, rpc, type ConnectionState } from "../lib/rpc"
 import { addNote, needsNote } from "./notes"
+import { toast } from "~/components/ui/toast"
 import type { Pending } from "@tock/client/tock/pending"
 import { applyLocalEvent, applyServerEvent, initialChatState, liveView, partingAnswer, pendingSends, type ChatState } from "@tock/client/state/chat"
 import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
@@ -337,7 +338,7 @@ export async function boot() {
       rememberWarm(id, { entries, stream })
     }
   })
-  void fetch("/api/sessions")
+  void fetch("/api/sessions", { signal: AbortSignal.timeout(10_000) })
     .then((res) => (res.ok ? res.json() : null))
     .then((raw) => {
       if (!isRecord(raw) || !Array.isArray(raw.threads)) return
@@ -737,6 +738,7 @@ export async function updateThread(threadId: string, patch: Partial<ThreadMeta>)
     apply(result.meta ?? {})
   } catch {
     apply(prior, true)
+    toast.error("Couldn’t save change. Please try again.")
   }
   void idb.put("sessions", "list", snapshot(app.sessions))
 }

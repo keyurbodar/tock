@@ -846,28 +846,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
   )
   /**
-   * t3code arms the new turn's anchor at send (useComposerSend.ts:1422-1425), with the message id the row keys on. Tock's
-   * send is an optimistic bubble that is not a timeline row until the server hands it into the entries (pending.ts
-   * "placed"), so the anchor is armed on that handover, still before the run's first tool activity can release it.
+   * Keep newly sent bubbles anchored cleanly at the bottom (iMessage/Muse bubble flow)
+   * without injecting a full-viewport empty spacer or yanking the chat upward mid-send.
    */
-  const anchoredSends = new Set<string>()
-  let lastPendingSend: { readonly id: string; readonly text: string } | null = null
-  createEffect(
-    () => {
-      const sent = props.state?.pending.at(-1)
-      if (sent) lastPendingSend = { id: sent.id, text: sent.text }
-      const target = lastPendingSend
-      if (!target || anchoredSends.has(target.id)) return null
-      const entry = [...timelineEntries()].reverse().find((entry) => entry.kind === "message" && entry.message.role === "user" && entry.message.text === target.text)
-      return entry ? { id: target.id, messageId: MessageId.make(entry.id) } : null
-    },
-    (armed) => {
-      if (!armed) return
-      anchoredSends.add(armed.id)
-      if (lastPendingSend?.id === armed.id) lastPendingSend = null
-      follow.anchorNewTurn(props.sessionId, armed.messageId)
-    },
-  )
   /** t3code shows an assistant message's meta (actions and time) only on the turn's last answer; narration between bursts has none. */
   type MessageRow = Extract<MessagesTimelineRow, { kind: "message" }>
   const statusOf = (row?: { readonly projectedItem?: { readonly item: { readonly status: string } } }) => row?.projectedItem?.item.status
