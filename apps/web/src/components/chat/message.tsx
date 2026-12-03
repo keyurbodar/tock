@@ -9,6 +9,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu"
 import { toast } from "~/components/ui/toast"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { lazyModule } from "~/lib/lazy"
+import { clampPopover } from "~/lib/motion"
 import { BURST_PARTICLES, QUICK_EMOJIS, type ReactionEntry } from "./reactions"
 
 const [pickerMod, setPickerMod] = createSignal<typeof import("./EmojiPickerPopover")>()
@@ -204,10 +205,9 @@ export function MuseActionBar(props: {
           onClick={() => {
             const next = !reactOpen()
             if (next && wrapRef) {
-              const rect = wrapRef.getBoundingClientRect()
-              const pillWidth = 236
-              setReactBelow(rect.top < 160)
-              setReactAlignEnd(props.side === "me" ? rect.right - pillWidth >= 12 : rect.left + pillWidth > window.innerWidth - 12)
+              const clamped = clampPopover(wrapRef.getBoundingClientRect(), 236, 56, props.side === "me")
+              setReactBelow(clamped.below)
+              setReactAlignEnd(clamped.alignEnd)
             }
             setReactOpen(next)
             if (!next) setGridOpen(false)
@@ -248,10 +248,9 @@ export function MuseActionBar(props: {
                   void loadPicker()
                   const nextGrid = !gridOpen()
                   if (nextGrid && wrapRef) {
-                    const rect = wrapRef.getBoundingClientRect()
-                    const gridWidth = 284
-                    setReactBelow(rect.top < 320)
-                    setReactAlignEnd(props.side === "me" ? rect.right - gridWidth >= 12 : rect.left + gridWidth > window.innerWidth - 12)
+                    const clamped = clampPopover(wrapRef.getBoundingClientRect(), 284, 310, props.side === "me")
+                    setReactBelow(clamped.below)
+                    setReactAlignEnd(clamped.alignEnd)
                   }
                   setGridOpen(nextGrid)
                   notifyOpen()

@@ -42,6 +42,7 @@ export function TimelineMinimap(props: {
   atEnd: boolean
   items: ReadonlyArray<TimelineMinimapItem>
   stripMap: Map<string, HTMLSpanElement>
+  onStripsReady?: () => void
   preview: (item: TimelineMinimapItem | null) => TimelineMinimapItem | null
   onWheel: (event: WheelEvent) => void
   onSelect: (item: TimelineMinimapItem) => void
@@ -176,11 +177,16 @@ export function TimelineMinimap(props: {
               <For each={marks()} keyed={false}>
                 {(markItems, index) => {
                   let strip: HTMLSpanElement | undefined
-                  createEffect(markItems, (items) => {
-                    const node = strip
+                  const syncStrip = (node: HTMLSpanElement | undefined, items: ReadonlyArray<TimelineMinimapItem>) => {
                     if (!node) return
                     for (const item of items) props.stripMap.set(item.id, node)
+                    props.onStripsReady?.()
+                  }
+                  createEffect(markItems, (items) => {
+                    syncStrip(strip, items)
                     return () => {
+                      const node = strip
+                      if (!node) return
                       for (const item of items) if (props.stripMap.get(item.id) === node) props.stripMap.delete(item.id)
                     }
                   })
@@ -200,7 +206,10 @@ export function TimelineMinimap(props: {
                       )}
                       data-in-view="false"
                       data-minimap-strip=""
-                      ref={(node: HTMLSpanElement) => (strip = node)}
+                      ref={(node: HTMLSpanElement) => {
+                        strip = node
+                        syncStrip(node, markItems())
+                      }}
                       style={{ top: `${resolveTimelineMinimapTopPercent(index, markCount())}%` }}
                     />
                   )

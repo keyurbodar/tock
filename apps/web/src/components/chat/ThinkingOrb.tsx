@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, onSettled } from "solid-js"
 import type { OrbSize, OrbState } from "thinking-orbs/engine"
 import { lazyModule } from "~/lib/lazy"
+import { prefersReducedMotion } from "~/lib/motion"
 
 type Engine = typeof import("thinking-orbs/engine")
 
@@ -56,8 +57,7 @@ export function ThinkingOrb(props: { state: OrbState; size?: OrbSize; class?: st
         mod.paintFrame(ctx, modeFrame(size, tSec * resolved.speed, resolved.opts), isDark)
       }
 
-      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-      if (reduced) {
+      if (prefersReducedMotion()) {
         draw(0.6)
         return
       }

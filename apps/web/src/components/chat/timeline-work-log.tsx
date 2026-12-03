@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web"
-import { createContext, createSignal, createUniqueId, onCleanup, onSettled, Show, useContext } from "solid-js"
+import { createContext, createUniqueId, onSettled, Show, useContext } from "solid-js"
 import type { ToolActivityIcon } from "@tock/client/contracts/index"
 import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivityIcon"
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
@@ -95,9 +95,7 @@ export function WorkLogRow(props: RowContent & { toggle?: LineProps | undefined;
     <div role={props.role} aria-label={props["aria-label"]} class={rowClassName(grouped, props.onClick !== undefined, false)} onClick={() => props.onClick?.()} data-work-entry-id={props.entryId} data-v2-item-type={props.itemType} data-v2-item-visibility={props.visibility}>
       <WorkLogLine aria-controls={props.toggle ? detailsId : undefined} {...props.toggle} icon={props.icon} label={props.label} trailing={props.trailing} wrapLabel={props.wrapLabel} />
       <Show when={props.toggle} fallback={props.children}>
-        <div id={detailsId}>
-          <AnimatedHeight>{props.children}</AnimatedHeight>
-        </div>
+        <div id={detailsId}>{props.children}</div>
       </Show>
     </div>
   )
@@ -158,16 +156,6 @@ export function TimelineRowTimestamp(props: { createdAt: string; class?: string;
   )
 }
 
-export function ActivityShimmerOverlay(props: { children: JSX.Element; class?: string }) {
-  return (
-    <span aria-hidden="true" class="live-activity-focus pointer-events-none absolute inset-y-0 select-none">
-      <span class="live-activity-focus-counter block">
-        <span class={cn("live-activity-focus-aligned block text-foreground", props.class)}>{props.children}</span>
-      </span>
-    </span>
-  )
-}
-
 // ---- TimelineToolActivityIcon.tsx ----
 
 export const failedToolIconClassName = "text-tool-error-icon/40"
@@ -206,62 +194,4 @@ const WORK_ENTRY_ICONS: Record<WorkEntryIconName, IconName> = {
   wrench: "wrench",
   x: "x",
   zap: "lightning",
-}
-
-// ---- components/AnimatedHeight.tsx ----
-
-const HEIGHT_TRANSITION_FALLBACK_MS = 250
-
-export function AnimatedHeight(props: { children: JSX.Element; holdHeight?: boolean }) {
-  let content: HTMLDivElement | undefined
-  const [state, setState] = createSignal<{ readonly height: number | null; readonly isClipping: boolean }>({ height: null, isClipping: false })
-  let fallback = 0
-  const endClip = () => setState((current) => (current.isClipping ? { ...current, isClipping: false } : current))
-  onSettled(() => {
-    if (props.holdHeight || !content) return
-    const element = content
-    let first = 0
-    let second = 0
-    const update = () => {
-      const next = Math.ceil(element.scrollHeight || element.getBoundingClientRect().height)
-      const current = state()
-      if (current.height === next) return
-      clearTimeout(fallback)
-      if (current.height !== null) fallback = window.setTimeout(endClip, HEIGHT_TRANSITION_FALLBACK_MS)
-      setState({ height: next, isClipping: current.height !== null })
-    }
-    const afterPaint = () => {
-      cancelAnimationFrame(first)
-      cancelAnimationFrame(second)
-      update()
-      first = requestAnimationFrame(() => {
-        update()
-        second = requestAnimationFrame(update)
-      })
-    }
-    afterPaint()
-    const observer = new ResizeObserver(afterPaint)
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(first)
-      cancelAnimationFrame(second)
-    }
-  })
-  onCleanup(() => clearTimeout(fallback))
-  return (
-    <div
-      data-slot="animated-height"
-      class="transition-[height] duration-200 ease-out motion-reduce:transition-none [overflow-clip-margin:2px]"
-      style={state().height === null ? undefined : { height: state().height + "px", overflow: props.holdHeight || state().isClipping ? "clip" : "visible" }}
-      onTransitionEnd={(event) => {
-        if (event.target !== event.currentTarget || event.propertyName !== "height") return
-        endClip()
-      }}
-    >
-      <div ref={(el: HTMLDivElement) => (content = el)} style={props.holdHeight ? { height: "100%" } : undefined}>
-        {props.children}
-      </div>
-    </div>
-  )
 }

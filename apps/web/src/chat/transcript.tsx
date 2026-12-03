@@ -385,10 +385,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   onCleanup(() => cancelAnimationFrame(minimapFrame))
   createEffect(() => [minimapItems(), positioned(), props.kept, markdownModule()] as const, () => scheduleMinimapRefresh())
-  /** t3code's minimap selection: scroll the turn's row to the target offset. */
+  /** Minimap selection: resolve the row's actual index in virtua's merged keys list. */
   const selectMinimapItem = (item: { readonly rowIndex: number }) => {
     chatScroll.releaseFollow()
-    list?.scrollToIndex(item.rowIndex, { align: "start", offset: -TIMELINE_MINIMAP_TARGET_OFFSET })
+    const row = untrack(rows)[item.rowIndex]
+    const keyIndex = row ? untrack(keys).indexOf("row:" + row.id) : -1
+    const targetIndex = keyIndex >= 0 ? keyIndex : item.rowIndex
+    list?.scrollToIndex(targetIndex, { align: "start", offset: -TIMELINE_MINIMAP_TARGET_OFFSET })
+    scheduleMinimapRefresh()
   }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
   const [responding, setResponding] = createSignal<ReadonlySet<string>>(new Set())
@@ -769,6 +773,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           currentIndex={minimapCurrentIndex()}
           atEnd={minimapAtEnd()}
           stripMap={minimapStrips}
+          onStripsReady={scheduleMinimapRefresh}
           preview={(item) => words().resolveTimelineMinimapPreview(item)}
           onWheel={(event) => words().forwardWheelToTimeline(event, scroller)}
           onSelect={selectMinimapItem}

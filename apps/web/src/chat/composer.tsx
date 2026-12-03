@@ -8,8 +8,6 @@ import { TooltipLabel } from "~/components/ui/tooltip"
 import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
-import { ComposerBannerStack } from "~/components/chat/ComposerBannerStack"
-import { heldComposerSendBannerItem } from "~/components/chat/ComposerHeldSendBanner"
 import { ComposerStashBadge, ComposerStashMenu } from "~/components/chat/ComposerStash"
 import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
 import { rpc, visibleTimeout } from "../lib/rpc"
@@ -1123,7 +1121,17 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         </ComposerCommandMenuLayer>
       </Show>
       <Show when={held() && pending().length > 0}>
-        <ComposerBannerStack items={[heldComposerSendBannerItem({ count: pending().length, onCancel: () => setHeld(false) })]} />
+        <ComposerBannerAttachment>
+          <ComposerNotice
+            icon={<Icon name="paperclip" class="size-3.5" />}
+            title={`Waiting for ${pending().length === 1 ? "attachment" : `${pending().length} attachments`} to finish uploading…`}
+            actions={
+              <Button type="button" variant="ghost-muted" size="xs" onClick={() => setHeld(false)}>
+                Cancel
+              </Button>
+            }
+          />
+        </ComposerBannerAttachment>
       </Show>
       <Show when={tooLong()}>
         {(message) => (

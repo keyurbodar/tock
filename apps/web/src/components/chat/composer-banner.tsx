@@ -207,15 +207,6 @@ export function ComposerBannerContent(props: { class?: string; children: JSX.Ele
   )
 }
 
-/** t3code:ComposerBanner.tsx:213-223 (Separator). */
-export function ComposerBannerSeparator() {
-  return (
-    <span aria-hidden="true" data-slot="composer-banner-separator" class="mx-1 inline-block flex-none text-muted-foreground/40">
-      ·
-    </span>
-  )
-}
-
 /** t3code:ComposerBanner.tsx:225-238 (Actions). */
 export function ComposerBannerActions(props: { class?: string; children: JSX.Element }) {
   return (
@@ -233,11 +224,6 @@ export function ComposerBannerActions(props: { class?: string; children: JSX.Ele
   )
 }
 
-/** t3code:ComposerBanner.tsx:240-249 (Children). */
-export function ComposerBannerChildren(props: { class?: string; children: JSX.Element }) {
-  return <div class={cn("grid gap-px [&_[data-composer-banner-row]]:min-h-5", props.class)}>{props.children}</div>
-}
-
 /** t3code:ComposerBanner.tsx:265-275 (Count). */
 export function ComposerBannerCount(props: { class?: string; children: JSX.Element }) {
   return (
@@ -245,16 +231,6 @@ export function ComposerBannerCount(props: { class?: string; children: JSX.Eleme
       {props.children}
     </span>
   )
-}
-
-/** t3code:ComposerBanner.tsx:277-279 (Body). */
-export function ComposerBannerBody(props: { class?: string; children: JSX.Element }) {
-  return <div class={cn("min-w-0 ps-8 sm:ps-7", props.class)}>{props.children}</div>
-}
-
-/** t3code:ComposerBanner.tsx:281-285 (Dot). */
-export function ComposerBannerDot(props: { class?: string }) {
-  return <span class={cn("size-1.5 flex-none rounded-full bg-current", props.class)} />
 }
 
 /** t3code:ComposerBanner.tsx:301-307 (Dismiss): a ghost icon-xs button with an X at size-3.5. */

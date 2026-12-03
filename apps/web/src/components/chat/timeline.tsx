@@ -23,6 +23,7 @@ import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
 import type { OrbState } from "thinking-orbs/engine"
+import { morphWidth } from "~/lib/motion"
 import { ThinkingOrb } from "./ThinkingOrb"
 import {
   ariaBool,
@@ -426,17 +427,25 @@ function WorkingTimer(props: { createdAt: string }) {
 
 export function WorkingTimelineRow(props: { row: Row<"working"> }) {
   const ctx = useRowCtx()
+  let chipRef: HTMLSpanElement | undefined
   const [morphed, setMorphed] = createSignal(
     props.row.createdAt ? Date.now() - Date.parse(props.row.createdAt) >= 650 : false,
   )
   if (!untrack(morphed)) {
-    const t = setTimeout(() => setMorphed(true), 650)
+    const t = setTimeout(() => {
+      const prevWidth = chipRef?.getBoundingClientRect().width ?? 0
+      setMorphed(true)
+      requestAnimationFrame(() => morphWidth(chipRef, prevWidth))
+    }, 650)
     onCleanup(() => clearTimeout(t))
   }
   return (
     <Show when={!ctx.hasLiveWork}>
       <div class="tk-chips pb-1 pt-0.5">
         <span
+          ref={(el) => {
+            chipRef = el
+          }}
           class={cn("tk-chip", morphed() ? "tk-chip-live" : "tk-chip-typing")}
           role="status"
           aria-label={morphed() ? undefined : m(msg("Working..."))}
@@ -504,6 +513,16 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   }
   const orbState = () => toolOrbState(workEntryIconName(props.row.entry))
   const stepText = () => (thoughtIsStatus() ? (props.row.active ? m(msg("Thinking")) : m(msg("Thought"))) : label())
+  let stepChipRef: HTMLButtonElement | undefined
+  let lastStepWidth = 0
+  createEffect(stepText, () => {
+    const prev = lastStepWidth
+    requestAnimationFrame(() => {
+      if (!stepChipRef) return
+      if (prev > 0) morphWidth(stepChipRef, prev)
+      lastStepWidth = stepChipRef.getBoundingClientRect().width
+    })
+  })
 
   return (
     <Show
@@ -526,6 +545,10 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
           </button>
           <Show when={!thoughtIsStatus()}>
             <button
+              ref={(el) => {
+                stepChipRef = el
+                lastStepWidth = el.getBoundingClientRect().width
+              }}
               type="button"
               aria-label={failed() ? m(msg("{label}, tool call failed", { label: stepText() })) : stepText()}
               aria-expanded={ariaBool(props.row.expanded)}
