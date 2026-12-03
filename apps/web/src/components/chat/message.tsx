@@ -289,7 +289,7 @@ export function MuseActionBar(props: {
       >
         <MenuTrigger
           aria-label="More"
-          render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full hover:bg-[var(--tk-overlay-hover)] hover:text-[var(--tk-text-base)]" />}
+          render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full text-[rgb(var(--text-secondary))] hover:bg-[rgb(var(--tint-primary))] hover:text-[rgb(var(--text-primary))]" />}
         >
           <Icon name="dots-three" class="!size-4" />
         </MenuTrigger>
@@ -423,7 +423,7 @@ function ActionButton(props: { label: string; disabled?: boolean; onClick: () =>
       <TooltipTrigger
         aria-label={props.label}
         disabled={props.disabled}
-        render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full hover:bg-[var(--tk-overlay-hover)] hover:text-[var(--tk-text-base)]" />}
+        render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full text-[rgb(var(--text-secondary))] hover:bg-[rgb(var(--tint-primary))] hover:text-[rgb(var(--text-primary))]" />}
         onClick={() => props.onClick()}
       >
         {props.children}

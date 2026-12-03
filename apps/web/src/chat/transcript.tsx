@@ -240,10 +240,18 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     viewportAttach?.navigate({ releasesFollow: navigation.releasesFollow })
     maintainScrollAtEnd.cancel()
   }
+  const [scrolledUp, setScrolledUp] = createSignal(false)
+  const distFromBottom = () => {
+    if (!scroller) return 0
+    const effectiveHeight = Math.max(scroller.clientHeight, scroller.scrollHeight - anchoredEndSpace.height())
+    return Math.max(0, effectiveHeight - scroller.scrollTop - scroller.clientHeight)
+  }
+  const syncScrolledUp = () => setScrolledUp(distFromBottom() > 48)
   /** The scrollTop the follow glide last wrote: its own scroll events skip the reader-intent checks and their layout reads. */
   const onScroll = () => {
     rememberPosition(following())
     syncAtEnd()
+    syncScrolledUp()
     scheduleMinimapRefresh()
   }
   /**
@@ -253,6 +261,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    */
   const grow = new ResizeObserver(() => {
     scheduleMinimapRefresh()
+    syncScrolledUp()
     if (anchoredEndSpace.place()) return syncAtEnd()
     // Until it is positioned the settle loop owns the scroll. After that the end is maintained only
     // while a reply streams in; content that lands at rest moves the end at once.
@@ -299,7 +308,20 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     setListStart(inset)
     // t3code turns native anchoring off and keeps the line being read in place itself, unless the view follows the end, a new turn is anchored, or find owns the scroll.
     stopPreserving = preserveReadingPosition(scroller, () => !following() && timelineAnchorMessageId() === null && !untrack(findActive))
+    const onUserScrollIntent = (event: Event) => {
+      if (event.type === "wheel" && (event as WheelEvent).deltaY >= 0) return
+      cancelAnimationFrame(fastScrollFrame)
+      fastScrollFrame = 0
+      maintainScrollAtEnd.cancel()
+      viewportAttach?.navigate({ releasesFollow: true })
+    }
+    scroller.addEventListener("wheel", onUserScrollIntent, { passive: true })
+    scroller.addEventListener("touchstart", onUserScrollIntent, { passive: true })
     scroller.addEventListener("tock:hold", hold)
+    onCleanup(() => {
+      scroller.removeEventListener("wheel", onUserScrollIntent)
+      scroller.removeEventListener("touchstart", onUserScrollIntent)
+    })
     // border-box: the column's bottom padding is the composer and follow-up reserve; when it grows (chips arrive, the
     // composer gets taller) the chat must keep following the end, and a content-box observer never sees padding change.
     grow.observe(column, { box: "border-box" })
@@ -951,6 +973,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         scroller.scrollTop = targetOf()
         follow.scrollToEnd(false)
         syncAtEnd()
+        syncScrolledUp()
         refreshMinimap()
       }
     }
@@ -1039,7 +1062,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         />
       )}
     </Show>
-    <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !minimapAtEnd() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />
+    <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && scrolledUp() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <Show when={!props.kept}>
       <LinkMenu />

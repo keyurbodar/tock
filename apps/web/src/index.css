@@ -2631,26 +2631,30 @@ code {
 /* ── Muse-style Emoji Reaction Badge + Radial Particle Burst ── */
 .tk-react-badge {
   position: absolute;
-  bottom: -10px;
+  bottom: -13px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  height: 22px;
-  padding: 0 5px;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 7px;
   border-radius: var(--tk-radius-full);
-  background: var(--tk-bg-layer-02);
-  box-shadow: 0 2px 6px var(--tk-alpha-dark-40), 0 0 0 1.5px var(--tk-bg-base);
-  font-size: 13px;
+  border: 1px solid rgb(var(--border-primary));
+  background: rgb(var(--bg-elevated));
+  box-shadow: 0 3px 10px rgb(var(--shadow-shadow-lg)), 0 0 0 2px rgb(var(--bg-page));
+  font-size: 16px;
   line-height: 1;
   cursor: pointer;
   z-index: 4;
-  animation: tk-react-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: transform 160ms var(--tk-ease-out), background-color 140ms ease;
+  animation: tk-react-pop 420ms cubic-bezier(0.22, 1.38, 0.36, 1) both;
 }
+.tk-react-badge:hover { transform: scale(1.12); }
+.tk-react-badge:active { transform: scale(0.94); }
 @keyframes tk-react-pop {
-  0% { opacity: 0; transform: scale(0.35); }
-  65% { opacity: 1; transform: scale(1.18); }
-  100% { opacity: 1; transform: scale(1); }
+  0% { opacity: 0; transform: scale(0.3) translateY(4px); }
+  60% { opacity: 1; transform: scale(1.16) translateY(-1px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 .tk-react-burst {
   position: absolute;

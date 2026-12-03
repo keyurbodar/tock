@@ -652,6 +652,10 @@ export class TockDO extends DurableObject<Env> {
           this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text: frame.text }]);
         }
         await this.ensureSessionWatch(sessionId);
+        // Instant iMessage-style send: if a normal turn is running (not paused on an owner ask), pivot immediately instead of queueing.
+        if (this.runningSessions.has(sessionId) && !this.pendingAsks.has(sessionId)) {
+          await this.harness.abort({ session: sessionId });
+        }
         const receipt = await this.harness.submit(frame.text, {
           session: sessionId,
           operationId: frame.operationId,
