@@ -1042,7 +1042,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         />
       )}
     </Show>
-    <ScrollPill ref={(el) => (jump = el)} shown={away() && !minimapAtEnd() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />
+    <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !minimapAtEnd() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>

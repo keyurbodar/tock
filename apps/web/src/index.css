@@ -2271,9 +2271,9 @@ code {
   --tk-orb-ink: rgb(var(--text-primary));
   --tk-worked-for: rgb(var(--text-secondary));
   --tk-code-inline: rgb(var(--tint-secondary));
-  --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm)), 0 0 0 1px rgb(var(--border-primary));
-  --tk-elevation-floating: 0 4px 12px 0 rgb(var(--shadow-shadow-lg)), 0 0 0 1px rgb(var(--border-primary));
-  --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl)), 0 0 0 1px rgb(var(--border-primary));
+  --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm));
+  --tk-elevation-floating: 0 6px 16px 0 rgb(var(--shadow-shadow-lg));
+  --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl));
 }
 
 /* Dark semantic tokens — ported from app.devin.ai production token system */
@@ -2353,9 +2353,9 @@ code {
   --tk-orb-ink: rgb(var(--text-primary));
   --tk-worked-for: rgb(var(--text-secondary));
   --tk-code-inline: rgb(var(--tint-secondary));
-  --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm)), 0 0 0 1px rgb(var(--border-primary));
-  --tk-elevation-floating: 0 8px 20px 0 rgb(var(--shadow-shadow-lg)), 0 0 0 1px rgb(var(--border-primary));
-  --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl)), 0 0 0 1px rgb(var(--border-primary));
+  --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm));
+  --tk-elevation-floating: 0 8px 20px 0 rgb(var(--shadow-shadow-lg));
+  --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl));
 }
 
 /* Layer 3 bindings: map app variables onto app.devin.ai + --tk-* semantic layer */

@@ -206,8 +206,9 @@ export function MuseActionBar(props: {
             const next = !reactOpen()
             if (next && wrapRef) {
               const rect = wrapRef.getBoundingClientRect()
+              const pillWidth = 236
               setReactBelow(rect.top < 160)
-              setReactAlignEnd(rect.left + 296 > window.innerWidth - 12 ? true : rect.right - 296 < 12 ? false : props.side === "me")
+              setReactAlignEnd(props.side === "me" ? rect.right - pillWidth >= 12 : rect.left + pillWidth > window.innerWidth - 12)
             }
             setReactOpen(next)
             if (!next) setGridOpen(false)
