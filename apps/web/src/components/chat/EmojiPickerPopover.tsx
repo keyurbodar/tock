@@ -45,7 +45,7 @@ export function EmojiPickerGrid(props: { selected?: string; onSelect: (emoji: st
   const current = () => CATEGORIES[cat()] ?? CATEGORIES[0]
   return (
     <div
-      class="flex w-[276px] flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-[var(--tk-elevation-floating)]"
+      class="flex w-[min(276px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-[var(--tk-elevation-floating)]"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div class="flex items-center gap-0.5 border-b border-border px-2 py-1.5">

@@ -265,7 +265,7 @@ async function screenshot(): Promise<File | null> {
   }
 }
 
-export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void; onStop: () => void }) {
+export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void }) {
   const navigate = useNavigate()
   const [empty, setEmpty] = createSignal(true)
   const [plusOpen, setPlusOpen] = createSignal(false)

@@ -85,7 +85,6 @@ const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWh
 function Bubble(props: {
   item: Extract<Item, { kind: "user" | "routine" }>
   has: (ref: string) => boolean
-  steered?: boolean
   groupedWithPrev?: boolean
   groupedWithNext?: boolean
   enter?: boolean
@@ -104,7 +103,6 @@ function Bubble(props: {
       <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
         <UserBubble
-          steered={props.steered}
           groupedWithPrev={props.groupedWithPrev}
           groupedWithNext={props.groupedWithNext}
           enter={props.enter}
@@ -892,7 +890,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           <Bubble
             item={item() as Extract<Item, { kind: "user" | "routine" }>}
             has={(ref) => refs().has(ref)}
-            steered={row?.()?.message.inputIntent === "steer" || row?.()?.message.inputIntent === "promoted_queued_to_steer"}
             groupedWithPrev={groupedPrev(row?.())}
             groupedWithNext={row?.()?.groupedWithNext}
             enter={item().kind === "user" && (item() as Extract<Item, { kind: "user" }>).ref === undefined}
@@ -1044,7 +1041,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </Show>
     <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !minimapAtEnd() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
-    <LinkMenu />
+    <Show when={!props.kept}>
+      <LinkMenu />
+    </Show>
     </>
   )
 }

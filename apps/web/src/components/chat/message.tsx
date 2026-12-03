@@ -247,7 +247,14 @@ export function MuseActionBar(props: {
                 aria-label="More emojis"
                 onClick={() => {
                   void loadPicker()
-                  setGridOpen((v) => !v)
+                  const nextGrid = !gridOpen()
+                  if (nextGrid && wrapRef) {
+                    const rect = wrapRef.getBoundingClientRect()
+                    const gridWidth = 284
+                    setReactBelow(rect.top < 320)
+                    setReactAlignEnd(props.side === "me" ? rect.right - gridWidth >= 12 : rect.left + gridWidth > window.innerWidth - 12)
+                  }
+                  setGridOpen(nextGrid)
                   notifyOpen()
                 }}
                 class="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--tk-overlay-hover)] hover:text-foreground"
@@ -351,7 +358,6 @@ export function MessageRail(props: { time?: string; datetime?: string; class?: s
 export function UserBubble(
   props: JSX.HTMLAttributes<HTMLDivElement> & {
     class?: string
-    steered?: boolean
     groupedWithPrev?: boolean
     groupedWithNext?: boolean
     enter?: boolean

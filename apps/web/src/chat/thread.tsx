@@ -5,7 +5,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack }
 import { Icon } from "~/components/ui/icon"
 import { createAttachments } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
-import { abort, app, clearError, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
+import { app, clearError, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer, fillComposer } from "./composer"
@@ -148,7 +148,7 @@ export function Thread() {
       </Show>
       <Boundary surface="composer">
         <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
-        <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments()} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} onStop={() => void abort(params.id)} />
+        <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments()} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} />
       </Boundary>
       <Show when={dragging()}>
         <div class="dialog-backdrop pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center shadow-[inset_0_0_0_1px_var(--primary)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-primary [&>span:last-child]:text-xs [&>span:last-child]:text-muted-foreground data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--destructive)_60%,transparent)] data-bad:[&_b]:text-destructive" aria-hidden="true">
