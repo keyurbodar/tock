@@ -16,7 +16,7 @@ import { resolveWorkGroupScrollAnchor } from "@tock/client/timeline/scrollAnchor
 import { startTimelinePositionRestore } from "./useTimelinePositionRestore"
 import { createMaintainScrollAtEnd } from "./maintainScrollAtEnd"
 import { createAnchoredEndSpace } from "./anchoredEndSpace"
-import { releaseChatTimelineAnchor, useTimelineFollow, type TimelineAnchor, type TimelineListRef } from "./useTimelineFollow"
+import { useTimelineFollow, type TimelineAnchor, type TimelineListRef } from "./useTimelineFollow"
 import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
 import { AskCard } from "./ask"
@@ -186,23 +186,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
     cancelScroll: () => maintainScrollAtEnd.cancel(),
   }
-  /** t3code's new-turn anchor, keyed by the message the run started from. */
-  const [timelineAnchor, setTimelineAnchor] = createSignal<TimelineAnchor>(releaseChatTimelineAnchor)
-  const timelineAnchorMessageId = () => timelineAnchor().messageId
+  /** Bubble chat keeps newly sent turns cleanly at the bottom without injecting a full-viewport anchor spacer. */
+  const setTimelineAnchor = (_anchor: TimelineAnchor) => {}
+  const timelineAnchorMessageId = (): MessageId | null => null
   let anchorSpace!: HTMLDivElement
   /** t3code settles the chat before its first paint: set once the list has landed where the thread opens. */
   const [positioned, setPositioned] = createSignal(false)
-  createEffect(
-    timelineAnchorMessageId,
-    (messageId) => {
-      anchoredEndSpace.anchor(messageId)
-      if (messageId === null) return
-      // t3code's list sizes the space before the hook positions the anchored row in its layout frame.
-      requestAnimationFrame(() => {
-        if (anchoredEndSpace.place()) follow.onTimelineAnchorReady(messageId)
-      })
-    },
-  )
   /** The anchored message's index in the list's data, for the hook's positioning scroll. */
   const anchorIndex = (messageId: MessageId) => untrack(keys).indexOf("row:" + messageId)
   /** t3code's useTimelineFollow, constructed once the rows it observes exist below. */
