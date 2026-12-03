@@ -506,7 +506,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const minimapItems = createMemo(() => markdownModule()?.deriveTimelineMinimapItems(rows()) ?? [])
   const minimapStrips = new Map<string, HTMLSpanElement>()
   const [minimapCurrentIndex, setMinimapCurrentIndex] = createSignal<number | null>(null)
-  const [minimapAtEnd, setMinimapAtEnd] = createSignal(false)
+  const [minimapVisibleEnd, setMinimapVisibleEnd] = createSignal<number | null>(null)
+  const [minimapAtEnd, setMinimapAtEnd] = createSignal(true)
   const [minimapSideGutter, setMinimapSideGutter] = createSignal(0)
   let minimapFrame = 0
   /** t3code's refreshMinimap reads the visible range from the list's cached positions, never from a rect per row. */
@@ -516,12 +517,15 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     setMinimapSideGutter(column.getBoundingClientRect().left - scroller.getBoundingClientRect().left)
     const shown = untrack(keys)
     const rowIndex = untrack(rowIndexByKey)
+    const startOffset = untrack(listStart)
     const bottom = scroller.scrollTop + scroller.clientHeight
     const range = (top: number) => {
       let start: number | null = null
       let end: number | null = null
       if (!list || shown.length === 0 || top >= bottom) return { start, end }
-      for (let at = list.findItemIndex(top), last = list.findItemIndex(bottom - 1); at <= last; at++) {
+      const firstIdx = list.findItemIndex(Math.max(0, top - startOffset))
+      const lastIdx = list.findItemIndex(Math.max(0, bottom - 1 - startOffset))
+      for (let at = firstIdx; at <= lastIdx; at++) {
         const index = rowIndex.get(shown[at]!)
         if (index === undefined) continue
         start ??= index
@@ -541,7 +545,11 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     for (const [strip, inView] of stripsInView) if (strip.dataset.inView !== String(inView)) strip.dataset.inView = String(inView)
     const current = range(scroller.scrollTop + inset + 1)
     setMinimapCurrentIndex(resolveTimelineMinimapCurrentIndex({ visibleStart: current.start, visibleEnd: current.end, rowIndices: items.map((item) => item.rowIndex) }))
-    setMinimapAtEnd(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 1)
+    setMinimapVisibleEnd(visible.end)
+    const effectiveHeight = Math.max(scroller.clientHeight, scroller.scrollHeight - anchoredEndSpace.height())
+    const ended = effectiveHeight - scroller.scrollTop - scroller.clientHeight <= 24
+    setMinimapAtEnd(ended)
+    if (ended) syncAtEnd()
   }
   const scheduleMinimapRefresh = () => {
     if (minimapFrame) return
@@ -797,20 +805,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     removeEventListener("tock:transcript-all", onFind)
     removeEventListener("tock:transcript-windowed", onFind)
   })
-  /** Count of message rows currently below the visible viewport for the Muse-style scroll pill ("N messages ↓"). */
+  /** Count of message rows strictly below the visible viewport for the Muse-style scroll pill ("N messages ↓"). */
   const belowCount = createMemo(() => {
-    if (!away()) return 0
+    if (!away() || minimapAtEnd()) return 0
     const all = rows()
-    const current = minimapCurrentIndex()
-    if (current === null) {
-      return all.filter((row) => row.kind === "message").length
-    }
-    const itemsList = minimapItems()
-    const currentItem = itemsList[current]
-    if (!currentItem) return 0
-    const fromRow = Math.min(all.length, currentItem.rowIndex + 1)
+    const visibleEnd = minimapVisibleEnd()
+    if (visibleEnd === null) return 0
     let count = 0
-    for (let i = fromRow; i < all.length; i++) {
+    for (let i = visibleEnd + 1; i < all.length; i++) {
       if (all[i]?.kind === "message") count += 1
     }
     return count
@@ -997,7 +999,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         />
       )}
     </Show>
-    <ScrollPill ref={(el) => (jump = el)} shown={away() && !findActive()} count={belowCount()} onClick={() => follow.scrollToEnd(true)} />
+    <ScrollPill ref={(el) => (jump = el)} shown={away() && !minimapAtEnd() && !findActive()} count={belowCount()} onClick={() => follow.scrollToEnd(true)} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <LinkMenu />
     </>
