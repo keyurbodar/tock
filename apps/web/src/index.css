@@ -2081,21 +2081,19 @@ code {
     --tk-grey-1100: #161616;
     --tk-grey-1200: #080808;
 
-    /* Muse.ai Blue Ramp (extracted from muse.ai production CSS) */
-    --tk-blue-50: #ebf5ff;
-    --tk-blue-100: #d8ecff;
-    --tk-blue-200: #abd8ff;
-    --tk-blue-300: #70beff;
-    --tk-blue-400: #3eaaff;
-    --tk-blue-500: #0097ff;
-    --tk-blue-600: #0074e4;
-    --tk-blue-700: #0059d4;
-    --tk-blue-800: #0845b1;
-    --tk-blue-900: #0e3684;
-    --tk-blue-950: #14316c;
-    --tk-blue-1000: #142850;
-    --tk-blue-1050: #111e3c;
-    --tk-blue-1100: #081125;
+    /* Muse Blue Ramp (sampled pixel-exact from Muse: #3172e0 primary bubble/pill) */
+    --tk-blue-50: #ebf3ff;
+    --tk-blue-100: #d6e6ff;
+    --tk-blue-200: #adcaff;
+    --tk-blue-300: #7eaef8;
+    --tk-blue-400: #528ef0;
+    --tk-blue-500: #3172e0;
+    --tk-blue-600: #2964cc;
+    --tk-blue-700: #2154b0;
+    --tk-blue-800: #1a4491;
+    --tk-blue-900: #143673;
+    --tk-blue-950: #0f2957;
+    --tk-blue-1000: #0b1f42;
 
     /* Alpha ladders */
     --tk-alpha-light-0: #ffffff00;
