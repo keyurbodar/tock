@@ -1,5 +1,6 @@
 import { Dynamic } from "@solidjs/web"
 import { createFold } from "./fold"
+import { entersOnce } from "./entering"
 import { createEffect, createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
 import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
 import { buildItems, type Item } from "./items"
@@ -85,6 +86,8 @@ function Bubble(props: {
   groupedWithNext?: boolean
 }) {
   const mine = () => props.item.kind === "user"
+  // The bubble you just sent reveals as it lands; its saved copy, which replaces it a moment later, shows in place.
+  const reveal = untrack(() => props.item.kind === "user" && props.item.ref === undefined && entersOnce(props.item.key))
   const parts = createMemo(() => splitFiles(props.item.text))
   const quoted = createMemo(() => parseQuote(parts().text))
   const fold = createFold(() => (props.item.kind === "user" ? props.item.ref : undefined) ?? props.item.key)
@@ -102,6 +105,7 @@ function Bubble(props: {
           ref={(el: HTMLDivElement) => fold.attach(el)}
           data-side={mine() ? "me" : "agent"}
           data-ref={props.item.kind === "user" ? props.item.ref : undefined}
+          data-reveal={reveal ? "" : undefined}
         >
           <Show when={quoted() ? "> " + authorOf(quoted()!.ref) + ": " + quoted()!.excerpt + "\n\n" + quoted()!.body.trim() : parts().text}>
             {(body) => <ChatMarkdown text={body()} class="text-bubble-human-fg user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
@@ -165,6 +169,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!untrack(positioned)) return
     chatScroll.onContentResize()
   })
+
+  /**
+   * virtua measures rows in its own ResizeObserver and grows the list in the microtask after it, too late for the column's
+   * observer in the same frame (an observer only re-delivers deeper elements), so a streamed line would paint one frame
+   * below the fold before the pin caught up. Pinning after that microtask keeps the end in place in the frame it grows.
+   */
+  const onRowsResize = () => {
+    scheduleMinimapRefresh()
+    if (untrack(positioned)) queueMicrotask(chatScroll.onContentResize)
+  }
 
   const hold = () => {
     if (!isWorking(untrack(() => props.state))) chatScroll.releaseFollow()
@@ -627,6 +641,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           groupedWithNext={row?.()?.groupedWithNext}
           status={statusOf(row?.())}
           streaming={(item() as Extract<Item, { kind: "text" }>).streaming || row?.()?.assistantCopyStreaming}
+          revealKey={(item() as Extract<Item, { kind: "text" }>).streaming ? (item() as Extract<Item, { kind: "text" }>).key : undefined}
           copy={row?.()?.showAssistantCopyButton}
           target={(item() as Extract<Item, { kind: "text" }>).ref}
           at={(item() as Extract<Item, { kind: "text" }>).at}
@@ -706,7 +721,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     keepMounted={keepMounted()}
                     bufferSize={600}
                     cache={remembered.get(props.sessionId)?.count === keys().length ? remembered.get(props.sessionId)?.cache : undefined}
-                    onResize={scheduleMinimapRefresh}
+                    onResize={onRowsResize}
                   >
                     {(key: string, index: () => number) => {
                       const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })

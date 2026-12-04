@@ -182,8 +182,13 @@ html[data-theme-token-probe] *::before,
 html[data-theme-token-probe] *::after {
   transition: none !important;
 }
-html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
+html[data-still] [data-entering] {
   animation: none !important;
+}
+/* Reveals finish at once while the page is held still rather than lose their animation: removing an animation and
+   giving it back restarts it, which replayed every word of a streaming reply each time a hold let go. */
+html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-reveal]) {
+  animation-duration: var(--speed-instant) !important;
 }
 
 /* A 44px touch target around a small control on a coarse pointer, with no change to its layout. The control must be
@@ -328,14 +333,16 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
   mask-size: calc(100% - var(--scrollbar-size)) 100%, var(--scrollbar-size) 100%;
 }
 
-/* Glass, restored from before the Linear swap: the translucent, blurred surface under the composer, its attached @ and #
-   menus, menus, popovers and dialogs. Without backdrop-filter support each falls back to the opaque raised surface. */
+/* Glass, restored from before the Linear swap: the translucent, blurred surface of the composer's attached @, # and /
+   menus, the question and approval docks, menus, popovers and dialogs. glass takes its fill from --glass-fill (the
+   raised surface unless a component sets one), so a tinted banner stays tinted. Without backdrop-filter support each
+   falls back to its opaque fill. packages/lint/check.ts keeps every overlay on one of these. */
 @utility glass {
-  background: color-mix(in srgb, var(--color-surface-raised) var(--glass-opacity), transparent);
+  background: color-mix(in srgb, var(--glass-fill, var(--color-surface-raised)) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--color-surface-raised) !important;
+    background: var(--glass-fill, var(--color-surface-raised)) !important;
   }
 }
 @utility glass-menu {
@@ -359,6 +366,8 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
 }
 @utility dialog-backdrop {
   background: var(--color-overlay);
+  -webkit-backdrop-filter: blur(var(--glass-backdrop-blur));
+  backdrop-filter: blur(var(--glass-backdrop-blur));
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass,
@@ -907,16 +916,24 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
   line-height: inherit;
   color: inherit;
 }
-/* Streaming motion: each newly arrived word fades in from a soft 2px blur. Under reduced motion it fades only. */
-.tk-wd {
-  display: inline;
-  animation: tk-word-in var(--speed-stream) var(--ease-out-quint) both;
-}
-@keyframes tk-word-in {
+/* The reveal: everything that streams in (a reply's words, a step chip and its label, a bubble you send or the agent
+   starts) settles out of a light blur on --speed-stream, rising --reveal-rise (at most 2px) where the box can move.
+   Opacity, filter and translate only, so it never touches layout. Words stay inline, so they wrap exactly as the
+   plain text they become, and do not rise. Under reduced motion it fades only. */
+@keyframes tk-reveal {
   from {
     opacity: 0;
-    filter: blur(2px);
+    filter: blur(var(--reveal-blur));
+    translate: 0 var(--reveal-rise, 0);
   }
+}
+.tk-wd {
+  display: inline;
+  animation: tk-reveal var(--speed-stream) var(--ease-out-quint) both;
+}
+:is(.tk-bubble-me, .tk-bubble-agent)[data-reveal] {
+  --reveal-rise: 2px;
+  animation: tk-reveal var(--speed-stream) var(--ease-out-quint) both;
 }
 
 /* Status chips in the timeline: a borderless control pill, as before the swap. */
@@ -1015,32 +1032,10 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
 
 /* A new step fades in from the inline start; a label that changes rolls up into place. data-new marks a step that
    arrived just now, so a remount or a return to the chat never replays the slide. */
-.tk-chip-slide-in[data-new] {
-  animation: tk-chip-slide var(--speed-stream) var(--ease-out-quint) both;
-}
-.tk-chip-slide-in[data-new]:dir(rtl) {
-  animation-name: tk-chip-slide-rtl;
-}
-@keyframes tk-chip-slide {
-  from {
-    opacity: 0;
-    transform: translateX(-10px);
-  }
-}
-@keyframes tk-chip-slide-rtl {
-  from {
-    opacity: 0;
-    transform: translateX(10px);
-  }
-}
+.tk-chip-slide-in[data-new],
 .tk-roll-in {
-  animation: tk-roll-in var(--speed-stream) var(--ease-out-quint) both;
-}
-@keyframes tk-roll-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
+  --reveal-rise: 2px;
+  animation: tk-reveal var(--speed-stream) var(--ease-out-quint) both;
 }
 .tk-chip-done {
   padding: 0 10px;
@@ -1078,7 +1073,7 @@ button.tk-chip:active {
 }
 .tk-roll-in.tk-shim {
   animation:
-    tk-roll-in var(--speed-stream) var(--ease-out-quint) both,
+    tk-reveal var(--speed-stream) var(--ease-out-quint) both,
     var(--animate-shim);
   animation-play-state: running, var(--visible-animation-state, running);
 }
@@ -1147,7 +1142,10 @@ button.tk-chip:active {
 /* Reduced motion keeps meaning (tokens.css stops the rest): words fade in, the live indicators pulse in place, and the
    burst does not fire. */
 @media (prefers-reduced-motion: reduce) {
-  .tk-wd {
+  .tk-wd,
+  .tk-roll-in,
+  .tk-chip-slide-in[data-new],
+  :is(.tk-bubble-me, .tk-bubble-agent)[data-reveal] {
     animation: stream-in var(--speed-stream) var(--ease-out-quint) both !important;
   }
   .tk-chip-typing i,

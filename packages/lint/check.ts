@@ -95,7 +95,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
     // Streaming text, scroll glide and width morphs, plus the entrances the system starts on its own and nobody waits on:
     // the follow-up row landing after a reply, the question and connection banners, the working chip's morphed children
     // and the chat error banner.
-    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/visual/visual.tsx", "apps/web/src/chat/followups.tsx", "apps/web/src/components/chat/composer-banner.tsx", "apps/web/src/components/chat/timeline.tsx", "apps/web/src/components/chat/thread-error-banner.tsx"]],
+    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/chat/reveal.ts", "apps/web/src/visual/visual.tsx", "apps/web/src/chat/followups.tsx", "apps/web/src/components/chat/composer-banner.tsx", "apps/web/src/components/chat/timeline.tsx", "apps/web/src/components/chat/thread-error-banner.tsx"]],
     [/--speed-flourish|animate-burst/, "the flourish speed", ["apps/web/src/index.css"]],
   ]
   for (const file of walk("apps/web/src")) {
@@ -106,8 +106,9 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
   }
   for (const file of [TOKENS, "apps/web/src/index.css"])
     for (const match of read(file).matchAll(/@keyframes\s+([\w-]+)\s*\{/g))
-      // Streaming words blur into focus as they arrive (Keyur: streaming as it was before the Linear swap); nothing waits on them.
-      if (match[1] !== "tk-word-in" && /filter:\s*blur/.test(balanced(read(file), match.index + match[0].length - 1, "{", "}")))
+      // The reveal: streamed words, step chips and new bubbles blur into focus as they arrive (Keyur: "airy + blurry"
+      // streaming, as it was before the Linear swap); nothing waits on them. It is the one keyframe allowed to blur.
+      if (match[1] !== "tk-reveal" && /filter:\s*blur/.test(balanced(read(file), match.index + match[0].length - 1, "{", "}")))
         problems.push(file + ": @keyframes " + match[1] + " blurs in or out. Things appear instantly or fade within --speed-feedback.")
 
   const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose"
@@ -161,7 +162,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
       if (overlay && OVERLAY_MOTION.test(line))
         problems.push(at + "an overlay animates (" + OVERLAY_MOTION.exec(line)![1] + "). Menus, popovers, tooltips and dialogs open and close at once: transition-none or transition-colors only.")
       if (ROLE_FORK.test(line))
-        problems.push(at + "an opacity on a role (" + ROLE_FORK.exec(line)![0] + "). Use a role from tokens.css (fg-soft, fg-subtle, wash, surface-tint, scrim-control…) or add one there.")
+        problems.push(at + "an opacity on a role (" + ROLE_FORK.exec(line)![0] + "). Use a role from tokens.css (fg-soft, fg-subtle, wash, surface-tint, scrim-control…) or add one there. A translucent overlay is glass: the glass utility with --glass-fill, never an opaque fill.")
       if (/\bsetTimeout\(.*,\s*\d{2,}\s*\)/.test(line) && !line.includes("lint-tokens-ignore"))
         problems.push(at + "a literal wait. Read it from speed() or ~/lib/behavior.")
       if (/calc\(\s*var\(--speed-[\w-]+\)[\s_]*[*/]/.test(line)) problems.push(at + "a multiplied speed. Use the --speed-* token as it is.")
@@ -185,6 +186,26 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
     })
   }
   const css = read("apps/web/src/index.css")
+  // Glass (Keyur, 2026-12-04: "the blur is gone… we were using some cheap CSS trick before. we can keep that"): the
+  // overlays stay frosted. 8412113 swapped the composer banners' translucent glass for an opaque fill to satisfy the
+  // opacity-on-a-role rule, and 12d0369 dropped the dialog backdrop's blur. Opening stays instant either way: a blur
+  // that is simply on carries no motion, and reduced transparency zeroes it through tokens.css.
+  const GLASS: [string, string][] = [["glass", "--glass-blur"], ["glass-menu", "--glass-blur"], ["glass-dialog", "--glass-blur"], ["dialog-backdrop", "--glass-backdrop-blur"]]
+  for (const [utility, blur] of GLASS) {
+    const at = css.indexOf("@utility " + utility + " {")
+    if (at < 0 || !new RegExp("(?<!-webkit-)backdrop-filter:\\s*blur\\(var\\(" + blur + "\\)\\)").test(balanced(css, css.indexOf("{", at), "{", "}")))
+      problems.push("apps/web/src/index.css: @utility " + utility + " must keep backdrop-filter: blur(var(" + blur + ")). Overlays are frosted glass; tune the blur in tokens.css, never remove it.")
+  }
+  const SURFACES: [string, string][] = [
+    ["apps/web/src/components/ui/menu.tsx", "glass-menu"],
+    ["apps/web/src/components/ui/popover.tsx", "glass-menu"],
+    ["apps/web/src/components/ui/dialog-styles.ts", "glass-dialog"],
+    ["apps/web/src/components/ui/dialog-styles.ts", "dialog-backdrop"],
+    ["apps/web/src/components/chat/composer-banner.tsx", "before:glass"],
+  ]
+  for (const [file, utility] of SURFACES)
+    if (!new RegExp("(?<![\\w:-])" + utility + "(?![\\w-])").test(read(file)))
+      problems.push(file + ": the overlay lost its glass (" + utility + "). Menus, popovers, dialogs, the palette and the composer's @, # and / menus and docks are translucent and blurred.")
   for (const match of css.matchAll(/:hover[^{]*\{([^}]*)\}/g))
     if (/\b(?:scale|transform):\s*(?:scale)?/.test(match[1]!) && /scale/.test(match[1]!)) problems.push("apps/web/src/index.css: a :hover rule scales. Hover changes the background only.")
 }

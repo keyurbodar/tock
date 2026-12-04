@@ -1,10 +1,11 @@
-import { createMemo, createSignal, Show } from "solid-js"
+import { createMemo, createSignal, Show, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 import { AgentBubble, AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton } from "~/components/chat/message"
 import { getReaction, toggleReaction } from "~/components/chat/reactions"
 import { cn } from "~/lib/utils"
+import { entersOnce } from "./entering"
 
 export interface ReplyTarget {
   readonly ref: string
@@ -46,9 +47,12 @@ export function Message(props: {
   text: string
   status?: string
   streaming?: boolean
+  /** A reply that starts streaming in front of you: its bubble reveals once as it appears (./entering). */
+  revealKey?: string
   copy?: boolean
   children: JSX.Element
 }) {
+  const reveal = untrack(() => entersOnce(props.revealKey))
   const actions = () => actionsBy().get(props.sessionId)
   const time = createMemo(() => (props.at ? { text: timeOf(props.at), iso: new Date(props.at).toISOString() } : undefined))
   const [barOpen, setBarOpen] = createSignal(false)
@@ -97,7 +101,7 @@ export function Message(props: {
             </div>
           }
         >
-          <AgentBubble groupedWithPrev={props.groupedWithPrev} groupedWithNext={props.groupedWithNext}>
+          <AgentBubble groupedWithPrev={props.groupedWithPrev} groupedWithNext={props.groupedWithNext} data-reveal={reveal ? "" : undefined}>
             <div data-thread-find-text="true">
               {props.children}
             </div>

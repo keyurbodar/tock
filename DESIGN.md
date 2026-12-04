@@ -18,6 +18,8 @@ Every rule traces to Keyur. Values are tokens in `apps/web/src/tokens.css`; `pac
   Why: Keyur, "one plane… no line beside it" (f39ad45).
 - **Modal dialogs are glass** (`glass-dialog`, `shadow-high`), with the tinted `bg-surface-tint` footer.
   Why: Keyur's call, 2026-12-04.
+- **Overlays are frosted glass: a translucent fill plus `backdrop-filter` blur.** Menus and popovers use `glass-menu`, dialogs and the palette `glass-dialog` over a blurred `dialog-backdrop`, and the composer's @, #, / menus and question and approval docks `before:glass` with `--glass-fill`. Never trade the glass for an opaque fill to satisfy another rule; tune `--glass-*` in tokens.css. The lint fails if a utility or surface loses its blur.
+  Why: Keyur, "the blur is gone… we were using some cheap CSS trick before. we can keep that" (2026-12-04).
 
 ## Color
 
@@ -45,6 +47,10 @@ Every rule traces to Keyur. Values are tokens in `apps/web/src/tokens.css`; `pac
 
 - **Hover and press carry no delay; hover never scales.** Hover is fine-pointer only (the `hover:` variant is gated). Press is `active:scale-(--scale-press)`, and a transition list names every property a state changes.
 - **Small controls get `hit-coarse`**, a 44px touch target with no layout change.
+- **Sending a message ends the run in front of it.** A run that is working or parked on an unanswered ask is aborted first, its ask cleared everywhere (dock, "Waiting on you", the sidebar's Input), and the message starts the next turn. Picks plus a typed message answer the ask first and the message follows. The server does this in `chat.send`, so every client gets it.
+  Why: Keyur, "make it kind of global rule that when i send msg it should terminate" (2026-12-04).
+- **An ask shows once it is whole.** The dock and the ask's row appear when the harness holds the call, never while its arguments stream, and a run parked on an ask is waiting, not thinking: no Thinking row, no timer. A run that resumes after an answer times from the answer.
+  Why: Keyur, "ask card comes very slowly, and glitchy way" (2026-12-04).
 
 ## Cards
 

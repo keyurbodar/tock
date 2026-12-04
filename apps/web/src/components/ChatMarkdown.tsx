@@ -1,9 +1,10 @@
-import { createEffect, createMemo, For, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { shouldPreserveAssistantLineBreaks } from "@tock/client/shared/assistantInsights"
 import type { MarkdownExtensions, WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
 import { cn } from "~/lib/utils"
 import { markdownModule, splitStreamedBlocks } from "~/components/chat/markdownRenderer"
+import { createReveal } from "~/chat/reveal"
 
 export { shouldPreserveAssistantLineBreaks }
 
@@ -59,13 +60,19 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
   )
   const inline = untrack(() => props.inline ?? false)
   const extensions = () => props.extensions ?? NO_EXTENSIONS
-  const source = createMemo(() => props.text.replace(TOCK_LINK, "](/tock-$1/$2)"))
+  // A streamed reply arrives paced into whole words (chat/reveal.ts); one remounted mid-stream starts from what it showed.
+  const reveal = createReveal(() => props.text, () => props.isStreaming === true, remounted || !untrack(() => props.isStreaming))
+  // Words already on screen when a chat remounts mid-stream (switching back, the list remounting a row) stay still;
+  // only words that arrive after the first render enter.
+  const [settled, setSettled] = createSignal(!remounted)
+  onSettled(() => void setSettled(true))
+  const source = createMemo(() => reveal.shown().replace(TOCK_LINK, "](/tock-$1/$2)"))
   // Streaming re-renders only the last block; extensions that read the whole message need the whole text. t3code renders a
   // finished reply as one block; a reply that streamed here keeps its blocks after the stream ends, since each block renders
   // exactly as it does inside the whole text (splitMarkdownBlocks' contract), so committing the stream changes no DOM.
   let streamed = false
   const streamingBlocks = createMemo(() => {
-    streamed = streamed || props.isStreaming === true
+    streamed = streamed || reveal.revealing()
     return streamed && !inline && extensions() === NO_EXTENSIONS ? (splitStreamedBlocks(source()) ?? [source()]) : null
   })
   const markdown = createMemo(() =>
@@ -79,7 +86,10 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
   const blocks = () => streamingBlocks() ?? [source()]
   const state = {
     get isStreaming() {
-      return props.isStreaming ?? false
+      return reveal.revealing()
+    },
+    get wordsEnter() {
+      return settled()
     },
     get headingLevelOffset() {
       return props.headingLevelOffset ?? 0
@@ -96,7 +106,7 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
         !inline && "text-sm leading-relaxed text-fg",
         props.class,
       )}
-      data-streaming={props.isStreaming && (!remounted || props.text !== textAtMount) ? "" : undefined}
+      data-streaming={reveal.revealing() && (!remounted || props.text !== textAtMount) ? "" : undefined}
       data-ref={props.address}
       onCopy={(event: ClipboardEvent) => {
         const selection = getSelection()
@@ -116,7 +126,7 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
           inline ? <span class="whitespace-pre-wrap">{source()}</span> : <For each={source().split(/\n{2,}/)}>{(paragraph) => <p class={props.lineBreaks ? "whitespace-pre-wrap" : undefined}>{paragraph}</p>}</For>
         }
       >
-        {(module) => <Dynamic component={module().MarkdownBlocks} state={state} blocks={blocks()} markdown={markdown()} streaming={props.isStreaming ?? false} />}
+        {(module) => <Dynamic component={module().MarkdownBlocks} state={state} blocks={blocks()} markdown={markdown()} streaming={reveal.revealing()} />}
       </Show>
     </Dynamic>
   )

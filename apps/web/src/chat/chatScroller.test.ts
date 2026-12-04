@@ -56,11 +56,40 @@ describe("createChatScroller", () => {
     })
   })
 
+  it("re-pins a scroll nobody asked for while following, as a run settles", () => {
+    createRoot((dispose) => {
+      const node = fakeScroller(2000, 500)
+      const scroller = createChatScroller(() => "chat-4")
+      const detach = scroller.attach(node as unknown as HTMLElement)
+      node.scrollTop = 1465
+      node.scrollHeight = 2294
+      scroller.onScroll()
+      expect(node.scrollTop).toBe(1794)
+      expect(scroller.following()).toBe(true)
+      expect(scroller.scrolledUp()).toBe(false)
+      detach()
+      dispose()
+    })
+  })
+
+  it("releases follow on an upward navigation key", () => {
+    createRoot((dispose) => {
+      const node = fakeScroller(2000, 500)
+      const scroller = createChatScroller(() => "chat-5")
+      const detach = scroller.attach(node as unknown as HTMLElement)
+      node.emit("keydown", { key: "PageUp" } as Partial<WheelEvent>)
+      expect(scroller.following()).toBe(false)
+      detach()
+      dispose()
+    })
+  })
+
   it("clears scrolledUp immediately when within 48px of bottom", () => {
     createRoot((dispose) => {
       const node = fakeScroller(1000, 500, 300)
       const scroller = createChatScroller(() => "chat-3")
       const detach = scroller.attach(node as unknown as HTMLElement)
+      node.emit("pointerdown")
       scroller.onScroll()
       expect(scroller.scrolledUp()).toBe(true)
       node.scrollTop = 470

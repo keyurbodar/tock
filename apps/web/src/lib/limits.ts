@@ -48,7 +48,6 @@ export const limits = {
   "divider-passed-min": 20,
   "comment-chars": 2000,
   "quote-chars": 140,
-  "pin-cols": 4,
   "threads-mounted": 10,
   /** TanStack Router's intent preload: how long a pointer rests on a sidebar row before its chat is warmed. */
   "preload-intent-ms": 50,
