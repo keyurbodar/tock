@@ -54,13 +54,3 @@ export function toggleReaction(sessionId: string, target: string, emoji: string)
   })
 }
 
-export const BURST_PARTICLES = [
-  { dx: "-18px", dy: "-14px", color: "#f6c251" },
-  { dx: "0px", dy: "-22px", color: "#e58fb4" },
-  { dx: "18px", dy: "-14px", color: "#f6c251" },
-  { dx: "22px", dy: "2px", color: "#ffa478" },
-  { dx: "14px", dy: "16px", color: "#f6c251" },
-  { dx: "-2px", dy: "20px", color: "#e58fb4" },
-  { dx: "-16px", dy: "14px", color: "#ffa478" },
-  { dx: "-22px", dy: "0px", color: "#f6c251" },
-] as const

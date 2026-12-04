@@ -19,12 +19,12 @@ const withClass = <S,>(base: string, extra: Cls<S> | undefined) => (typeof extra
 
 /** t3code's MenuPopup classes, for a popup ui-sdk Menu doesn't draw (the composer's suggestion list). */
 export const menuPopupClass =
-  "dropdown-glass relative flex origin-(--transform-origin) rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] outline-none focus:outline-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] [-webkit-app-region:no-drag] max-w-[calc(100vw-2rem)]"
+  "bg-conversationCardBg border border-bgBorder relative flex origin-(--transform-origin) rounded-8 shadow-medium outline-none focus:outline-none  [-webkit-app-region:no-drag] max-w-[calc(100vw-2rem)]"
 /** t3code's MenuPopup viewport: the scrolling box inside the popup. */
 export const menuViewportClass = "max-h-(--available-height) w-full overflow-y-auto p-1"
 /** t3code's MenuItem classes. */
 export const menuItemClass =
-  "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground hover:[&>svg:not([class*='text-'])]:text-current data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-highlighted:[&>svg:not([class*='text-'])]:text-current data-[variant=destructive]:text-destructive-foreground data-[variant=destructive]:hover:bg-error-surface data-[variant=destructive]:hover:text-destructive-foreground data-[variant=destructive]:data-highlighted:bg-error-surface data-[variant=destructive]:data-highlighted:text-destructive-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0"
+  "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-4 px-2 py-1 text-regular text-labelBase outline-none transition-colors hover:bg-bgFocus hover:text-labelTitle hover:[&>svg:not([class*='text-'])]:text-current data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-bgFocus data-inset:ps-8 data-highlighted:text-labelTitle data-highlighted:[&>svg:not([class*='text-'])]:text-current data-[variant=destructive]:text-redText data-[variant=destructive]:hover:bg-redTint data-[variant=destructive]:hover:text-redText data-[variant=destructive]:data-highlighted:bg-redTint data-[variant=destructive]:data-highlighted:text-redText data-disabled:opacity-64 sm:min-h-7 sm:text-small [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-labelMuted data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0"
 
 export const { MenuTrigger, MenuContextTrigger, MenuSub, MenuGroup, MenuRadioGroup, MenuItems, createMenuController } = M
 
@@ -82,7 +82,7 @@ export function MenuItem(props: ComponentProps<typeof M.MenuItem> & { inset?: bo
       class={withClass(
         cn(
           menuItemClass,
-          props.variant === "ghost" && buttonVariants({ variant: "ghost", size: "compact", className: "h-auto min-h-7 w-full sm:text-xs" }),
+          props.variant === "ghost" && buttonVariants({ variant: "ghost", size: "compact", className: "h-auto min-h-7 w-full sm:text-mini" }),
           props.density === "touch" && "min-h-10 sm:min-h-10",
         ),
         props.class,
@@ -102,7 +102,7 @@ export function MenuCheckboxItem(props: ComponentProps<typeof M.MenuCheckboxItem
       {...omit(props, "class", "children", "variant")}
       class={withClass(
         cn(
-          "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-sm py-1 ps-2 text-base text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-4 py-1 ps-2 text-regular text-labelBase outline-none transition-colors hover:bg-bgFocus hover:text-labelTitle data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-bgFocus data-highlighted:text-labelTitle data-disabled:opacity-64 sm:min-h-7 sm:text-small [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
           "grid-cols-[1rem_minmax(0,1fr)] pe-4",
           props.variant === "icon" && "grid-cols-[0.625rem_minmax(0,1fr)]",
         ),
@@ -124,7 +124,7 @@ export function MenuRadioItem(props: ComponentProps<typeof M.MenuRadioItem>) {
     <M.MenuRadioItem
       {...omit(props, "class", "children")}
       class={withClass(
-        "[&_svg]:-mx-0.5 flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center rounded-sm px-2 py-1 text-base text-foreground outline-none transition-colors data-checked:bg-[rgb(var(--tint-tertiary))] hover:bg-accent hover:text-accent-foreground data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "[&_svg]:-mx-0.5 flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center rounded-4 px-2 py-1 text-regular text-labelBase outline-none transition-colors data-checked:bg-bgBaseHover hover:bg-bgFocus hover:text-labelTitle data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-bgFocus data-highlighted:text-labelTitle data-disabled:opacity-64 sm:min-h-7 sm:text-small [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         props.class,
       )}
     >
@@ -148,23 +148,23 @@ export function MenuGroupLabel(props: ComponentProps<typeof M.MenuGroupLabel> & 
     <M.MenuGroupLabel
       data-inset={props.inset ? "" : undefined}
       {...omit(props, "class", "inset")}
-      class={withClass("px-2 py-1.5 font-medium text-muted-foreground text-xs data-inset:ps-9 sm:data-inset:ps-8", props.class)}
+      class={withClass("px-2 py-1.5 font-medium text-labelMuted text-mini data-inset:ps-9 sm:data-inset:ps-8", props.class)}
     />
   )
 }
 
 export function MenuSeparator(props: ComponentProps<typeof M.MenuSeparator>) {
-  return <M.MenuSeparator {...omit(props, "class")} class={withClass("mx-2 my-1 h-px bg-border", props.class)} />
+  return <M.MenuSeparator {...omit(props, "class")} class={withClass("mx-2 my-1 h-px bg-bgBorder", props.class)} />
 }
 
 /** t3code's MenuShortcut: a key chord at the row's end. */
 export function MenuShortcut(props: JSX.HTMLAttributes<HTMLElement> & { class?: string }) {
-  return <kbd data-slot="menu-shortcut" {...props} class={cn("ms-auto font-medium font-sans text-secondary-label text-xs tracking-widest", props.class)} />
+  return <kbd data-slot="menu-shortcut" {...props} class={cn("ms-auto font-medium font-regular text-labelMuted text-mini", props.class)} />
 }
 
 /** t3code's MenuItemDetail: a trailing value on a row, read as text at the row's size. */
 export function MenuItemDetail(props: JSX.HTMLAttributes<HTMLSpanElement> & { class?: string }) {
-  return <span data-slot="menu-item-detail" {...props} class={cn("ms-auto shrink-0 ps-4 text-secondary-label tabular-nums", props.class)} />
+  return <span data-slot="menu-item-detail" {...props} class={cn("ms-auto shrink-0 ps-4 text-labelMuted tabular-nums", props.class)} />
 }
 
 export function MenuSubTrigger(props: ComponentProps<typeof M.MenuSubTrigger> & { inset?: boolean; density?: "default" | "touch" }) {
@@ -175,7 +175,7 @@ export function MenuSubTrigger(props: ComponentProps<typeof M.MenuSubTrigger> & 
       {...omit(props, "class", "children", "inset", "density")}
       class={withClass(
         cn(
-          "[&>svg:not(:last-child)]:-mx-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground hover:[&_svg:not([class*='text-'])]:text-current data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-accent data-popup-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-highlighted:[&_svg:not([class*='text-'])]:text-current data-popup-open:text-accent-foreground data-popup-open:[&_svg:not([class*='text-'])]:text-current data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0",
+          "[&>svg:not(:last-child)]:-mx-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-4 px-2 py-1 text-regular text-labelBase outline-none transition-colors hover:bg-bgFocus hover:text-labelTitle hover:[&_svg:not([class*='text-'])]:text-current data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-bgFocus data-popup-open:bg-bgFocus data-inset:ps-8 data-highlighted:text-labelTitle data-highlighted:[&_svg:not([class*='text-'])]:text-current data-popup-open:text-labelTitle data-popup-open:[&_svg:not([class*='text-'])]:text-current data-disabled:opacity-64 sm:min-h-7 sm:text-small [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-labelMuted [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0",
           props.density === "touch" && "min-h-10 sm:min-h-10",
         ),
         props.class,

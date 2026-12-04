@@ -12,13 +12,13 @@ export function ReplyLine(props: { author: string; excerpt: string; partial?: bo
       disabled={props.gone}
       onClick={() => props.onJump()}
       aria-label={props.gone ? "Quoted message removed" : "Go to quoted message from " + props.author}
-      class="flex max-w-[80%] min-w-0 items-center gap-1.5 pe-1 text-left text-xs text-muted-foreground transition-colors duration-(--duration-color) ease-in-out hover:text-foreground disabled:opacity-60"
+      class="flex max-w-[80%] min-w-0 items-center gap-1.5 pe-1 text-left text-mini text-labelMuted transition-colors duration-(--speed-quickTransition) ease-in-out-quad hover:text-labelBase disabled:opacity-60"
     >
       <span class="flex-none">
         <Icon class="size-3" name={props.partial ? "quotes" : "arrow-bend-up-left"} />
       </span>
-      <Show when={props.thumb}>{(src) => <img class="size-4 flex-none rounded-sm object-cover" src={src()} alt="" draggable={false} />}</Show>
-      <b class="flex-none font-medium text-muted-foreground">{props.gone ? "Message removed" : props.author}</b>
+      <Show when={props.thumb}>{(src) => <img class="size-4 flex-none rounded-4 object-cover" src={src()} alt="" draggable={false} />}</Show>
+      <b class="flex-none font-medium text-labelMuted">{props.gone ? "Message removed" : props.author}</b>
       <span class="min-w-0 truncate">{props.gone ? "Original message is no longer in this channel" : props.excerpt}</span>
     </Pressable>
   )

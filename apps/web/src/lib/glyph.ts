@@ -3,15 +3,15 @@ import { isChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol
 
 /** Each Tock tone's text hue class. */
 const HUE: Record<ChannelTone, string> = {
-  sky: "text-[#9FB6DC]",
-  rose: "text-[#D9A0B6]",
-  sage: "text-[#A3C8AC]",
-  lilac: "text-[#A9A4D6]",
-  sand: "text-[#D6B48A]",
-  ochre: "text-[#E3C77E]",
-  teal: "text-[#8FCBBE]",
-  slate: "text-[#9FC3E6]",
-  plum: "text-[#E3A7C2]",
+  sky: "text-blueText",
+  rose: "text-redText",
+  sage: "text-greenText",
+  lilac: "text-purpleText",
+  sand: "text-orangeText",
+  ochre: "text-yellowText",
+  teal: "text-tealText",
+  slate: "text-labelMuted",
+  plum: "text-purpleBase",
 }
 
 /** Placeholder glyphs while the server's namer has not answered yet. */

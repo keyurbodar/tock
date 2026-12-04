@@ -1,4 +1,5 @@
 import { createSignal, Show } from "solid-js"
+import { ease, prefersReducedMotion, speed } from "~/lib/motion"
 import { useNavigate } from "@solidjs/router"
 import { Icon } from "~/components/ui/icon"
 import { Orb } from "~/components/ui/orb"
@@ -33,8 +34,8 @@ async function show(session: Session, row: HTMLElement, where: Place) {
   shownId = session.id
   warm = true
   void card.open({ payload: session, anchor: row })
-  // Peek keeps its own swap (a Tock feature the user kept): the new chat's lines come up out of a 2px blur in 220ms.
-  if (swapping) queueMicrotask(() => document.querySelector("[data-slot=peek-body]")?.animate([{ opacity: 0.35, filter: "blur(2px)" }, { opacity: 1, filter: "blur(0px)" }], { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" }))
+  // Peek keeps its own swap (a Tock feature the user kept): the new chat's lines fade up.
+  if (swapping && !prefersReducedMotion()) queueMicrotask(() => document.querySelector("[data-slot=peek-body]")?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: speed("regularTransition"), easing: ease("out-quint") }))
 }
 
 /** Resting on a row shows its peek; once one is open, moving to the next row swaps it in place. */

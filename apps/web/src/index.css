@@ -1,14 +1,10 @@
-/* vendored from t3code@f0a25747 apps/web/src/index.css by apps/web/scripts/sync-t3-theme.ts; edit only below the TOCK marker */
-/* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
-@layer ui-sdk, theme, base, clerk, components, utilities;
+/* Tock's app stylesheet. Every value comes from Linear's tokens in ./linear.css; this file holds only rules. */
+@layer ui-sdk, theme, base, components, utilities;
 @import "tailwindcss";
+@import "./linear.css";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
-/* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
-@custom-variant wco (&:is(.wco, .wco *));
-
-/* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
 @custom-variant any-hover {
   @media (any-hover: hover) {
     &:hover {
@@ -17,49 +13,37 @@
   }
 }
 
-@keyframes t3-mobile-draft-headline-exit {
-  from {
-    opacity: 1;
-    transform: translateY(0);
+/* The stash badge flashes when a prompt is stashed: Linear's highlight, in at once and out over its slow speed. Two
+   identical keyframes so each stash restarts the row without a remount. */
+@theme {
+  --animate-stash-pulse-row: stash-pulse var(--speed-slowTransition) var(--ease-out-quad);
+  --animate-stash-pulse-row-alt: stash-pulse-alt var(--speed-slowTransition) var(--ease-out-quad);
+  --animate-stash-pulse-count: stash-pulse-count var(--speed-slowTransition) var(--ease-out-quad);
+  @keyframes stash-pulse {
+    from {
+      color: var(--color-labelTitle);
+    }
   }
-  to {
-    opacity: 0;
-    transform: translateY(-6px);
+  @keyframes stash-pulse-alt {
+    from {
+      color: var(--color-labelTitle);
+    }
+  }
+  @keyframes stash-pulse-count {
+    from {
+      color: var(--color-controlPrimary);
+    }
   }
 }
 
 :root {
-  --app-scrollbar-width: 6px;
-  --appearance-contrast-base: 100%;
-  --appearance-contrast-boost: 0%;
-  --appearance-contrast-border-boost: 0%;
-  --appearance-contrast-target: black;
-  --app-scrollbar-thumb: rgb(217 217 217);
-  --app-scrollbar-thumb-hover: rgb(191 191 191);
-  /*
-   * Compact UI geometry. Keep these values semantic so sidebar, palette,
-   * tooltip, and toolbar controls cannot quietly drift apart.
-   */
-  --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
-  --sidebar-icon-color: color-mix(
-    in srgb,
-    var(--contrast-sidebar-muted-foreground) 85%,
-    var(--sidebar)
-  );
   --sidebar-row-content-inset: 0.625rem;
   --command-shell-inset: 0.5rem;
   --command-content-inset: 1rem;
   --floating-content-inset: 0.75rem;
-  /* App layer order: the bottom terminal drawer (45, above the timeline minimap),
-     docked sheets, then the floating preview player (47–49, see
-     previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
   --z-sheet: 46;
-  --glass-blur: 12px;
-  --glass-opacity: 80%;
-  --glass-saturation: 1.14;
-  --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
   --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
@@ -67,1181 +51,121 @@
   --workspace-native-controls-inset: 0px;
   --workspace-titlebar-control-size: 1.75rem;
   --workspace-titlebar-control-gap: 0.75rem;
-  --workspace-titlebar-scroll-fade-height: 1.5rem;
   --chat-content-max-width: 46rem;
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
-  /* The prompt on phones: iOS zooms into any input under 16px on focus. */
   --font-size-prompt-touch: max(var(--font-size-prompt, 1rem), 16px);
-  /* Horizontal gutter shared by the page header and the chat column, clear of
-     the device's safe area. */
+  --font-size-code: var(--text-small);
   --workspace-gutter: 0.75rem;
   --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
   --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
+  --diffs-font-family: var(--font-monospace);
+  --diffs-header-font-family: var(--font-regular);
 
   @variant sm {
     --workspace-gutter: 1.25rem;
   }
-
-  @variant dark {
-    --appearance-contrast-target: white;
-    /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #000; 35% renders as gray 89, just under. */
-    --app-scrollbar-thumb: rgb(255 255 255 / 36%);
-    --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
-    --glass-blur: 16px;
-    --glass-saturation: 1.08;
-  }
 }
 
-/* The font tokens are declared outside the inline theme so utilities reference
-   the variables and Settings -> Appearance can override them at runtime. The
-   default stacks are mirrored in `appearanceFonts.ts`. */
-@theme {
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+:root[data-chat-width="wide"] {
+  --chat-content-max-width: 72rem;
 }
 
-@theme inline {
-  /* Two steps below Tailwind's text-xs (12px) for dense UI: metadata rows,
-     badges, counters, keyboard hints and diagnostics tables. 2xs is 11px,
-     3xs is 10px. Provider icon overlays use 4xs (8px) and 5xs (7px) to fit
-     their smaller badges. Registered with tailwind-merge in
-     lib/utils.ts so cn() treats them as font sizes, not colours. */
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: calc(1 / 0.6875);
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: calc(0.875 / 0.625);
-  --text-4xs: 0.5rem;
-  --text-4xs--line-height: 1;
-  --text-5xs: 0.4375rem;
-  --text-5xs--line-height: 1;
-  /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
-     (composer context, pills). */
-  --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
-  --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  /* The composer's elevation: a soft drop pulled in under the surface, shared
-     by the composer, its context strip and attached banners. */
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
-  --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
-  /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
-  --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
-  /* Dark-mode shade where an attached surface meets the composer: 10px of
-     shadow fading away from the seam. Inline, so the offsets resolve on the
-     element. below: the context strip under the composer (1rem seam, faint
-     white fill). above: an attached banner over it (its tint on top). */
-  --background-image-composer-seam-below:
-    linear-gradient(
-      to bottom,
-      transparent 0 1rem,
-      rgb(0 0 0 / 18%) 1rem,
-      transparent calc(1rem + 10px)
-    ),
-    linear-gradient(rgb(255 255 255 / 1%), rgb(255 255 255 / 1%));
-  --background-image-composer-seam-above:
-    linear-gradient(var(--chat-composer-attached-tint), var(--chat-composer-attached-tint)),
-    linear-gradient(
-      to top,
-      transparent 0 var(--chat-composer-attachment-overlap),
-      var(--chat-composer-attached-seam, rgb(0 0 0 / 18%)) var(--chat-composer-attachment-overlap),
-      transparent calc(var(--chat-composer-attachment-overlap) + 10px)
-    );
-  --color-zinc-25: oklch(99.2% 0 0);
-  --animate-skeleton: skeleton 2.4s infinite;
-  /* Duty-cycled indicator animations: long holds with stepped ramps, so the
-     compositor updates discrete frames instead of every vsync. */
-  --animate-status-pulse: status-pulse 2s infinite;
-  --animate-status-ping: status-ping 2s infinite;
-  /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
-     The row alternates two identical keyframes so each stash restarts it without a remount. */
-  --animate-stash-pulse-row: stash-pulse-row 1400ms;
-  --animate-stash-pulse-row-alt: stash-pulse-row-alt 1400ms;
-  --animate-stash-pulse-count: stash-pulse-count 1400ms step-start;
-  /* One-off arrivals in a workflow run's timeline; nothing here loops. */
-  --animate-step-in: step-in 180ms ease-out;
-  --animate-step-ping: step-ping 520ms ease-out;
-  --animate-check-draw: check-draw 200ms ease-out;
-  --color-warning-foreground: var(--warning-foreground);
-  --color-warning: var(--warning);
-  --color-warning-surface: var(--warning-surface);
-  --color-error-foreground: var(--error-foreground);
-  --color-tool-error-icon: var(--tool-error-icon);
-  --color-error: var(--error);
-  --color-error-surface: var(--error-surface);
-  --color-update-foreground: var(--update-foreground);
-  --color-update: var(--update);
-  --color-success-foreground: var(--success-foreground);
-  --color-success: var(--success);
-  --color-diff-addition: var(--diff-addition);
-  --color-diff-deletion: var(--diff-deletion);
-  --color-diff-addition-foreground: var(--diff-addition-foreground);
-  --color-diff-deletion-foreground: var(--diff-deletion-foreground);
-  --color-info-foreground: var(--info-foreground);
-  --color-info: var(--info);
-  --color-guest: var(--guest);
-  --color-guest-foreground: var(--guest-foreground);
-  --color-guest-surface: var(--guest-surface);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-ring: var(--ring);
-  --color-input: var(--contrast-input);
-  --color-border: var(--contrast-border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--contrast-accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--contrast-muted-foreground);
-  --color-muted: var(--muted);
-  --color-placeholder: var(--contrast-placeholder);
-  --color-secondary-label: var(--contrast-secondary-label);
-  --color-icon-muted: var(--contrast-icon-muted);
-  --color-secondary-foreground: var(--contrast-secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--contrast-popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--contrast-card-foreground);
-  --color-card: var(--card);
-  --color-code: var(--code-background);
-  --color-foreground: var(--contrast-foreground);
-  --color-background: var(--background);
-  --color-message: var(--message-surface);
-  --color-message-foreground: var(--contrast-message-foreground);
-  --color-message-action: var(--message-action);
-  --color-message-action-foreground: var(--message-action-foreground);
-  --color-message-action-hover: var(--message-action-hover);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--contrast-sidebar-foreground);
-  --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
-  --color-sidebar-control-surface: var(--sidebar-control-surface);
-  --color-sidebar-row-hover: var(--sidebar-row-hover);
-  --color-sidebar-row-active: var(--sidebar-row-active);
-  --color-sidebar-row-selected: var(--sidebar-row-selected);
-  --color-sidebar-border: var(--contrast-sidebar-border);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  @keyframes skeleton {
-    /* The single loading-bar breath used by every skeleton: one opacity pulse
-       per container, stepped so however many bars sit under it, the compositor
-       draws a handful of discrete frames per cycle rather than one per vsync —
-       which on a 120Hz display is the difference between ~14 and ~288 updates. */
-    0%,
-    42% {
-      opacity: 1;
-      animation-timing-function: steps(4);
-    }
-    50%,
-    92% {
-      opacity: 0.55;
-      animation-timing-function: steps(4);
-    }
-    100% {
-      opacity: 1;
-    }
-  }
-  @keyframes stash-pulse-row {
-    from,
-    85.7% {
-      color: var(--color-foreground);
-    }
-  }
-  @keyframes stash-pulse-row-alt {
-    from,
-    85.7% {
-      color: var(--color-foreground);
-    }
-  }
-  @keyframes stash-pulse-count {
-    from,
-    85.7% {
-      color: var(--color-primary);
-    }
-  }
-  @keyframes status-pulse {
-    0%,
-    40% {
-      opacity: 1;
-      animation-timing-function: steps(6);
-    }
-    50%,
-    90% {
-      opacity: 0.5;
-      animation-timing-function: steps(6);
-    }
-    100% {
-      opacity: 1;
-    }
-  }
-  @keyframes step-in {
-    from {
-      opacity: 0;
-      translate: 0 4px;
-    }
-  }
-  @keyframes step-ping {
-    from {
-      opacity: 0.55;
-      scale: 0.7;
-    }
-    to {
-      opacity: 0;
-      scale: 1.45;
-    }
-  }
-  @keyframes check-draw {
-    from {
-      stroke-dashoffset: 12;
-    }
-  }
-  @keyframes status-ping {
-    /* Burst first (immediate feedback for click ripples), then hold
-       invisible for the rest of the cycle. Mirrors animate-ping's
-       75%-scale start. */
-    0% {
-      opacity: 0.9;
-      scale: 0.75;
-      animation-timing-function: steps(8);
-    }
-    40%,
-    100% {
-      opacity: 0;
-      scale: 2;
-    }
-  }
-}
-
-@utility surface-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
-  }
-}
-
-@utility alert-glass {
-  --alert-glass-tint: transparent;
-  background:
-    linear-gradient(
-      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent),
-      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
-    ),
-    color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-
-  &[data-variant="error"] {
-    --alert-glass-tint: var(--destructive);
-  }
-
-  &[data-variant="info"] {
-    --alert-glass-tint: var(--info);
-  }
-
-  &[data-variant="success"] {
-    --alert-glass-tint: var(--success);
-  }
-
-  &[data-variant="warning"] {
-    --alert-glass-tint: var(--warning);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
-  }
-}
-
-/* Paint find results without changing rendered markdown or copied text. */
-::highlight(t3-thread-find) {
-  color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
-  background-color: var(--app-theme-search-match-background, oklch(0.915 0.11 85));
-
-  @variant dark {
-    color: var(--app-theme-search-match-foreground, oklch(0.970151 0 0));
-    background-color: var(--app-theme-search-match-background, oklch(0.55 0.1 85));
-  }
-}
-
-::highlight(t3-thread-find-active) {
-  color: var(--app-theme-search-match-active-foreground, oklch(0.216164 0.028283 77.423));
-  background-color: var(
-    --app-theme-search-match-active-background,
-    oklch(0.774202 0.151946 74.331)
-  );
-}
-
-@utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
-
-  @variant dark {
-    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 4%),
-      0 24px 72px -20px rgb(0 0 0 / 90%);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
-}
-
-@utility dialog-backdrop {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-
-  @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
-  }
-}
-
-@utility dropdown-glass {
-  background: color-mix(
-    in srgb,
-    var(--popover) 18%,
-    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
-}
-
-@utility topbar-scroll-fade {
-  -webkit-mask-image:
-    linear-gradient(
-      to bottom,
-      transparent 0%,
-      rgb(0 0 0 / 10%) 10%,
-      rgb(0 0 0 / 30%) 24%,
-      rgb(0 0 0 / 58%) 42%,
-      rgb(0 0 0 / 82%) 62%,
-      rgb(0 0 0 / 96%) 82%,
-      black 100%
-    ),
-    linear-gradient(black, black), linear-gradient(black, black);
-  -webkit-mask-position: top, bottom, right;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-size:
-    100% calc(var(--workspace-titlebar-scroll-fade-height) + 1px),
-    100% calc(100% - var(--workspace-titlebar-scroll-fade-height)),
-    var(--app-scrollbar-width) 100%;
-  mask-image:
-    linear-gradient(
-      to bottom,
-      transparent 0%,
-      rgb(0 0 0 / 10%) 10%,
-      rgb(0 0 0 / 30%) 24%,
-      rgb(0 0 0 / 58%) 42%,
-      rgb(0 0 0 / 82%) 62%,
-      rgb(0 0 0 / 96%) 82%,
-      black 100%
-    ),
-    linear-gradient(black, black), linear-gradient(black, black);
-  mask-position: top, bottom, right;
-  mask-repeat: no-repeat;
-  mask-size:
-    100% calc(var(--workspace-titlebar-scroll-fade-height) + 1px),
-    100% calc(100% - var(--workspace-titlebar-scroll-fade-height)),
-    var(--app-scrollbar-width) 100%;
-}
-
-/* Virtualizers own their native scroll element, so they cannot use ScrollArea's
-   viewport fade. Keep the scrollbar lane opaque while sharing the same fade
-   contract across those lists. */
-@utility virtualized-scroll-fade {
-  -webkit-mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(black, black);
-  mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(black, black);
-  -webkit-mask-position: left, right;
-  mask-position: left, right;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-size:
-    calc(100% - var(--app-scrollbar-width)) 100%,
-    var(--app-scrollbar-width) 100%;
-  mask-size:
-    calc(100% - var(--app-scrollbar-width)) 100%,
-    var(--app-scrollbar-width) 100%;
-}
-
-/* Stage-channel art needs a mask and pseudo-element gradient, so keep the
-   behavior composable without tying it to the global components layer. */
-@utility sidebar-stage-backdrop {
-  --stage-fade: var(--sidebar-stage-fade, var(--app-chrome-background));
-  mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 92%);
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 92%);
-
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      to bottom,
-      transparent 0%,
-      transparent 28%,
-      color-mix(in srgb, var(--stage-fade) 10%, transparent) 40%,
-      color-mix(in srgb, var(--stage-fade) 30%, transparent) 52%,
-      color-mix(in srgb, var(--stage-fade) 58%, transparent) 64%,
-      color-mix(in srgb, var(--stage-fade) 82%, transparent) 75%,
-      color-mix(in srgb, var(--stage-fade) 96%, transparent) 85%,
-      var(--stage-fade) 93%
-    );
-  }
-}
-
-@keyframes live-tool-shine {
-  from {
-    background-position:
-      -4.5rem 0,
-      0 0;
-  }
-  to {
-    background-position:
-      calc(100% + 4.5rem) 0,
-      0 0;
-  }
-}
-
-@utility live-tool-shine {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    color: transparent;
-    background-image:
-      linear-gradient(to right, transparent, var(--contrast-foreground), transparent),
-      linear-gradient(var(--contrast-secondary-label), var(--contrast-secondary-label));
-    background-size:
-      4.5rem 100%,
-      100% 100%;
-    background-repeat: no-repeat;
-    background-clip: text;
-    animation: live-tool-shine 2.2s steps(30) infinite;
-    animation-play-state: var(--visible-animation-state, paused);
-  }
-}
-
-@utility visible-animate-spin {
-  animation: var(--animate-spin);
-  animation-play-state: var(--visible-animation-state, paused);
-  will-change: var(--visible-animation-will-change, auto);
-}
-
-@keyframes live-activity-focus {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes live-activity-focus-counter {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-100%);
-  }
-}
-
-@utility live-activity-focus {
-  --live-activity-focus-width: 4.5rem;
-
-  right: auto;
-  left: calc(-1 * var(--live-activity-focus-width));
-  width: calc(100% + var(--live-activity-focus-width) + var(--live-activity-focus-width));
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    rgb(0 0 0 / 12%) 0.675rem,
-    rgb(0 0 0 / 55%) 1.575rem,
-    black 2.25rem,
-    rgb(0 0 0 / 55%) 2.925rem,
-    rgb(0 0 0 / 12%) 3.825rem,
-    transparent var(--live-activity-focus-width),
-    transparent 100%
-  );
-  -webkit-mask-repeat: no-repeat;
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    rgb(0 0 0 / 12%) 0.675rem,
-    rgb(0 0 0 / 55%) 1.575rem,
-    black 2.25rem,
-    rgb(0 0 0 / 55%) 2.925rem,
-    rgb(0 0 0 / 12%) 3.825rem,
-    transparent var(--live-activity-focus-width),
-    transparent 100%
-  );
-  mask-repeat: no-repeat;
-  animation: live-activity-focus 2.2s steps(30) infinite;
-  animation-play-state: var(--visible-animation-state, paused);
-  will-change: var(--visible-animation-will-change, auto);
-
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-    animation: none;
-    opacity: 0;
-    will-change: auto;
-  }
-}
-
-@utility live-activity-focus-counter {
-  width: 100%;
-  animation: live-activity-focus-counter 2.2s steps(30) infinite;
-  animation-play-state: var(--visible-animation-state, paused);
-  will-change: var(--visible-animation-will-change, auto);
-
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-    animation: none;
-    will-change: auto;
-  }
-}
-
-@utility live-activity-focus-aligned {
-  width: calc(100% - var(--live-activity-focus-width) - var(--live-activity-focus-width));
-  margin-inline-start: var(--live-activity-focus-width);
-}
-
-@property --assistant-citation-highlight-opacity {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
+:root[data-chat-width="full"] {
+  --chat-content-max-width: 100%;
 }
 
 @layer base {
-  ::highlight(t3-assistant-citation) {
-    background-color: color-mix(
-      in oklab,
-      var(--primary) calc(var(--assistant-citation-highlight-opacity) * 100%),
-      transparent
-    );
-  }
-  ::highlight(t3-assistant-citation-comment) {
-    background-color: color-mix(in oklab, var(--primary) 45%, transparent);
-  }
-  :root {
-    /* Keep the original T3 Code artwork palettes as the defaults. Built-in
-       themes override them with their own pigments in the components layer. */
-    --stage-art-top: oklch(0.782169 0.123386 240.226);
-    --stage-art-mid: oklch(0.616111 0.195824 259.735);
-    --stage-art-bottom: oklch(0.441553 0.232394 265.474);
-    --stage-art-highlight: oklch(0.951597 0.037289 215.482);
-    --stage-art-secondary: oklch(0.794668 0.12136 235.46);
-    --stage-art-tertiary: oklch(0.678991 0.170261 275.365);
-    --stage-art-line: oklch(0.959666 0.029238 218.179);
-    --stage-art-celeste-highlight: oklch(0.968763 0.045822 196.42);
-    --stage-art-celeste-secondary: oklch(0.827395 0.126071 211.26);
-    --stage-art-violet-highlight: oklch(0.895381 0.053248 286.447);
-    --stage-art-grid-line: oklch(0.966822 0.01757 239.99);
-    --stage-night-base-top: oklch(0.283792 0.117327 297.201);
-    --stage-night-base-mid: oklch(0.227147 0.086086 277.99);
-    --stage-night-base-bottom: oklch(0.200528 0.055699 261.216);
-    --stage-night-top: var(--stage-night-base-top);
-    --stage-night-mid: var(--stage-night-base-mid);
-    --stage-night-bottom: var(--stage-night-base-bottom);
-    --stage-night-highlight: oklch(0.707246 0.157418 252.091);
-    --stage-night-secondary: oklch(0.600473 0.182225 277.296);
-    --stage-night-tertiary: oklch(0.62583 0.210886 305.994);
-    --stage-night-line: oklch(0.938794 0.029114 273.103);
-    --stage-night-glow-highlight: oklch(0.553749 0.176543 271.958);
-    --stage-night-glow-secondary: oklch(0.345571 0.117466 273.568);
-    --stage-night-sparkle: oklch(0.880867 0.057747 269.011);
-
-    @variant dark {
-      --stage-art-top: oklch(0.581473 0.149124 256.9);
-      --stage-art-mid: oklch(0.456509 0.159377 261.945);
-      --stage-art-bottom: oklch(0.291327 0.136578 267.649);
-    }
-  }
-
-  * {
-    @apply border-border outline-ring/50;
-  }
-  /* The app's 2px outlines stay inside controls at clipped and scrollport edges. */
   *,
   ::before,
   ::after {
-    outline-offset: -2px;
+    box-sizing: border-box;
+    border-color: var(--color-bgBorder);
   }
-  :where([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):focus,
-  :where(
-    [data-slot="menu-popup"],
-    [data-slot="select-popup"],
-    [data-slot="popover-popup"]
-  ):focus-visible {
-    @apply outline-none ring-0;
+  html {
+    height: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
   }
   html,
   body {
-    background-color: var(--app-chrome-background);
+    background-color: var(--color-bgSub);
+    color: var(--color-labelBase);
   }
   body {
-    @apply text-foreground relative;
+    margin: 0;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: var(--font-regular);
+    font-size: var(--text-small);
+    font-weight: var(--font-weight-normal);
+    font-feature-settings: "cv01", "ss03";
+    font-variation-settings: "opsz" auto;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
-}
-
-@layer components {
-  /* AnimatedHeight owns resizing for its contents. Nested collapsibles must
-     expose their final layout immediately, otherwise each animation frame
-     restarts the parent's transition and the dialog trails behind its content. */
-  [data-slot="animated-height"] [data-slot="collapsible-panel"] {
-    height: auto !important;
-    transition: none !important;
+  #app {
+    height: 100%;
   }
-
-  [data-slot="animated-height"] [data-slot="collapsible-panel"][data-closed] {
-    display: none;
+  input,
+  textarea,
+  button,
+  select,
+  [contenteditable] {
+    font-family: inherit;
   }
-
-  @keyframes settings-search-target-pulse {
-    0%,
-    100% {
-      box-shadow: inset 0 0 0 0 transparent;
-    }
-    50% {
-      box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-primary) 70%, transparent);
-    }
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-monospace);
+    font-variant-ligatures: none;
+    font-feature-settings: "kern", "calt" 0, "liga" 0;
   }
-
-  [data-settings-page-scroll] div.settings-search-target-pulse,
-  [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
-    animation: settings-search-target-pulse 650ms ease-in-out 2;
-    border-radius: 0.75rem;
+  ::selection {
+    color: var(--color-selection-text);
+    background: var(--color-selection-bg);
   }
-
-  /* The pulse is the destination indicator; without it (reduced motion), the
-     focus outline takes over, so exactly one indicator shows at a time. */
-  [data-settings-page-scroll] .settings-search-target-pulse:focus {
+  :focus:not(:focus-visible) {
     outline: none;
   }
-
-  [data-preview-panel-mode="inline"] [data-right-panel-surface-content] [data-surface-subheader] {
-    height: calc(var(--spacing) * 7);
-    min-height: calc(var(--spacing) * 7);
-    margin-bottom: calc(var(--spacing) * 3);
-    border-bottom-color: transparent;
+  :focus-visible {
+    outline: var(--focus-ring-outline);
+    outline-offset: var(--focus-ring-offset);
   }
-
-  .chat-content-lane {
-    margin-inline: auto;
-    width: 100%;
-    min-width: 0;
-    max-width: var(--chat-content-max-width);
+  :where(a:focus-visible, button:focus-visible) {
+    border-radius: var(--radius-4);
   }
-
-  /* ChatCanvas sets these only while HTML previews run wider than the chat column. */
-  .html-preview-lane {
-    width: var(--html-preview-lane-width, auto);
-    margin-inline-start: var(--html-preview-lane-offset, 0px);
-  }
-
-  .messages-timeline-row-frame {
-    padding-inline: 0;
-  }
-
-  .settings-slider {
-    --settings-slider-progress: 0%;
-    --settings-slider-fill-offset: 0.5rem;
-    --settings-slider-fill-position: calc(
-      var(--settings-slider-progress) + var(--settings-slider-fill-offset)
-    );
-    appearance: none;
-    height: 1.5rem;
-    background: transparent;
-    cursor: pointer;
-  }
-
-  .settings-slider::-webkit-slider-runnable-track {
-    height: 0.375rem;
-    border-radius: 9999px;
-    background: linear-gradient(
-      to right,
-      var(--primary) 0 var(--settings-slider-fill-position),
-      color-mix(in srgb, var(--contrast-muted-foreground) 22%, transparent)
-        var(--settings-slider-fill-position) 100%
-    );
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-border) 55%, transparent);
-  }
-
-  .settings-slider::-moz-range-track {
-    height: 0.375rem;
-    border-radius: 9999px;
-    background: color-mix(in srgb, var(--contrast-muted-foreground) 22%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-border) 55%, transparent);
-  }
-
-  .settings-slider::-moz-range-progress {
-    height: 0.375rem;
-    border-radius: 9999px;
-    background: var(--primary);
-  }
-
-  .settings-slider::-webkit-slider-thumb {
-    appearance: none;
-    width: 1rem;
-    height: 1rem;
-    margin-top: -0.3125rem;
-    border: 2px solid var(--primary);
-    border-radius: 9999px;
-    background: var(--background);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
-  }
-
-  .settings-slider::-moz-range-thumb {
-    width: 1rem;
-    height: 1rem;
-    border: 2px solid var(--primary);
-    border-radius: 9999px;
-    background: var(--background);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
-  }
-
-  .settings-slider:hover::-webkit-slider-thumb {
-    transform: scale(1.08);
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--contrast-foreground) 20%, transparent);
-  }
-
-  .settings-slider:hover::-moz-range-thumb {
-    transform: scale(1.08);
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--contrast-foreground) 20%, transparent);
-  }
-
-  .settings-slider:active::-webkit-slider-thumb {
-    transform: scale(0.94);
-  }
-
-  .settings-slider:active::-moz-range-thumb {
-    transform: scale(0.94);
-  }
-
-  .settings-slider:focus-visible {
+  :where([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):focus-visible {
     outline: none;
   }
-
-  .settings-slider:focus-visible::-webkit-slider-thumb {
-    box-shadow:
-      inset 0 0 0 1px var(--background),
-      inset 0 0 0 3px var(--ring);
+  :where(svg.lucide[stroke-width="2"]) {
+    stroke-width: 1.75;
   }
-
-  .settings-slider:focus-visible::-moz-range-thumb {
-    box-shadow:
-      inset 0 0 0 1px var(--background),
-      inset 0 0 0 3px var(--ring);
+  button,
+  a,
+  [role="button"],
+  [role="menuitem"],
+  [role="tab"],
+  [role="option"] {
+    touch-action: manipulation;
   }
-
-  @media (forced-colors: active) {
-    .settings-slider {
-      appearance: auto;
-      accent-color: Highlight;
-    }
-
-    .settings-slider::-webkit-slider-runnable-track,
-    .settings-slider::-webkit-slider-thumb {
-      all: revert;
-    }
-
-    .settings-slider::-moz-range-track,
-    .settings-slider::-moz-range-progress,
-    .settings-slider::-moz-range-thumb {
-      all: revert;
-    }
+  button,
+  [role="button"],
+  [role="menuitem"],
+  [role="tab"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
-}
-
-/* Safe-area inset utilities for surfaces that opt into edge-to-edge rendering.
-   Insets resolve to 0 when the browser already constrains the layout viewport
-   to the safe area. */
-@utility pt-safe {
-  padding-top: max(env(safe-area-inset-top), 0px);
-}
-@utility pb-safe {
-  padding-bottom: max(env(safe-area-inset-bottom), 0px);
-}
-@utility pl-safe {
-  padding-left: max(env(safe-area-inset-left), 0px);
-}
-@utility pr-safe {
-  padding-right: max(env(safe-area-inset-right), 0px);
-}
-
-/* Grain texture for chrome surfaces that float above the body (see the
-   --surface-grain note). Layered over the element's background-color, so it
-   composes with bg-* utilities. */
-@utility surface-grain {
-  background-image: var(--surface-grain);
-  background-repeat: repeat;
-  background-size: var(--surface-grain-size);
-}
-
-/* Suppress all transitions during theme changes */
-.no-transitions,
-.no-transitions *,
-.no-transitions *::before,
-.no-transitions *::after {
-  transition-duration: 0s !important;
-  animation-duration: 0s !important;
-}
-
-:root {
-  color-scheme: light;
-  --radius: 0.5rem;
-  --background: var(--color-zinc-25);
-  --app-chrome-background: var(--background);
-  --toolbar-background: var(--app-chrome-background);
-  --toolbar-foreground: var(--foreground);
-  --toolbar-border: var(--border);
-  --toolbar-control: var(--popover);
-  --toolbar-control-foreground: var(--foreground);
-  --toolbar-control-hover: var(--accent);
-  --surface-raised: color-mix(in srgb, var(--card) 20%, transparent);
-  --foreground: var(--color-zinc-900);
-  --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
-  --popover: var(--color-white);
-  --popover-foreground: var(--color-zinc-900);
-  --primary: oklch(0.488 0.217 264);
-  --primary-foreground: var(--color-white);
-  --secondary: var(--color-zinc-50);
-  --secondary-foreground: var(--color-zinc-800);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --placeholder: var(--muted-foreground);
-  --secondary-label: var(--muted-foreground);
-  --icon-muted: var(--muted-foreground);
-  /* One step past the accent, so a user turn stands off the near-white canvas. */
-  --message-surface: color-mix(in srgb, var(--color-zinc-200) 55%, var(--color-zinc-100));
-  --message-foreground: var(--foreground);
-  --message-action: var(--primary);
-  --message-action-foreground: var(--primary-foreground);
-  --message-action-hover: color-mix(in srgb, var(--primary) 90%, var(--background));
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --error: var(--color-red-500);
-  --error-foreground: var(--color-red-700);
-  --tool-error-icon: var(--error);
-  --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
-  --destructive: var(--error);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --ring: var(--primary);
-  --destructive-foreground: var(--error-foreground);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
-  /* Messages from a guest link, and the sidebar Request status. */
-  --guest: var(--color-fuchsia-500);
-  --guest-foreground: var(--color-fuchsia-600);
-  --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
-  --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
-  --update: var(--primary);
-  --update-foreground: var(--primary);
-  /* Keep every sidebar primitive on the same light surface hierarchy, including
-     portaled mobile sheets and settings navigation outside the app sidebar. */
-  --sidebar: var(--color-zinc-50);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-muted-foreground: var(--muted-foreground);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--border);
-  --sidebar-stage-fade: var(--sidebar);
-  --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
-  --code-foreground: var(--foreground);
-  --terminal-background: var(--background);
-  --terminal-foreground: var(--foreground);
-  --terminal-cursor: rgb(38 56 78);
-  --terminal-selection-background: rgb(37 63 99 / 20%);
-
-  @variant dark {
-    color-scheme: dark;
-    /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
-       over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
-       states provide separation without milky gray fills. */
-    --background: #000;
-    --surface-raised: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --foreground: var(--color-neutral-100);
-    --card: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --card-foreground: var(--color-neutral-100);
-    --popover: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --popover-foreground: var(--color-neutral-100);
-    --primary: oklch(0.571 0.21 264);
-    --secondary: --alpha(var(--color-white) / 3%);
-    --secondary-foreground: var(--color-neutral-100);
-    --muted: --alpha(var(--color-white) / 3%);
-    --muted-foreground: var(--color-neutral-400);
-    --accent: --alpha(var(--color-white) / 4%);
-    --accent-foreground: var(--color-neutral-100);
-    /* A user turn sits above the composer tone, level with the selected sidebar row. */
-    --message-surface: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
-    --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-    --error-foreground: var(--color-red-400);
-    --tool-error-icon: #fca5a5;
-    --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
-    --border: --alpha(var(--color-white) / 8%);
-    --input: --alpha(var(--color-white) / 11%);
-    --info-foreground: var(--color-blue-400);
-    --guest-foreground: var(--color-fuchsia-300);
-    --success-foreground: var(--color-emerald-400);
-    --warning-foreground: var(--color-amber-400);
-    --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
-    --update-foreground: var(--color-blue-400);
-    --sidebar: var(--card);
-    --sidebar-control-surface: var(--muted);
-    --sidebar-row-hover: var(--accent);
-    --sidebar-row-active: var(--accent);
-    --sidebar-row-selected: var(--muted);
-    --sidebar-stage-fade: var(--card);
-    --terminal-cursor: rgb(180 203 255);
-    --terminal-selection-background: rgb(180 203 255 / 25%);
+  main[tabindex="-1"]:focus {
+    outline: none;
   }
-}
-
-/* Keep both sidebar implementations (default and legacy) on the same quiet
-   zinc hierarchy: zinc-50 navigation, zinc-25 hover, and white selected/raised
-   surfaces. */
-[data-app-sidebar] {
-  --background: var(--color-zinc-25);
-  --foreground: var(--color-zinc-900);
-  --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --sidebar: var(--color-zinc-50);
-  --sidebar-foreground: var(--color-zinc-900);
-  --sidebar-muted-foreground: var(--color-zinc-500);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--color-zinc-200);
-  --sidebar-stage-fade: var(--sidebar);
-
-  @variant dark {
-    --background: #000;
-    --foreground: #f1f3f7;
-    --card: #000;
-    --card-foreground: var(--foreground);
-    --accent: #191a1d;
-    --accent-foreground: #f7f9ff;
-    --muted: #0a0a0a;
-    --muted-foreground: #a3a3a3;
-    --border: rgb(255 255 255 / 8%);
-    --input: rgb(255 255 255 / 18%);
-    --sidebar: var(--card);
-    --sidebar-foreground: var(--foreground);
-    --sidebar-muted-foreground: var(--muted-foreground);
-    --sidebar-control-surface: var(--muted);
-    --sidebar-row-hover: color-mix(in srgb, var(--contrast-foreground) 8%, transparent);
-    --sidebar-row-active: color-mix(in srgb, var(--contrast-foreground) 11%, transparent);
-    --sidebar-row-selected: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
-    --sidebar-border: var(--border);
-    --sidebar-stage-fade: var(--card);
-    /* Row metadata sits a step below read titles (75% white). */
-    --secondary-label: #8f8f8f;
-  }
-}
-
-/* Modified files get a muted blue so added and deleted files lead. Built from the info token,
-   which themes do not override, so it stays blue in every theme. */
-:root {
-  --diff-modified-icon: color-mix(in srgb, var(--info-foreground) 50%, var(--muted-foreground));
-
-  @variant dark {
-    /* On black a gray mix stays as bright as the blue, so dim with transparency instead. */
-    --diff-modified-icon: color-mix(in srgb, var(--info-foreground) 65%, transparent);
-    --diff-added-icon: var(--success-foreground);
-  }
-}
-
-/* Sections in the provider detail pane sit flat in its card instead of nesting cards inside
-   it. Headings and row dividers still separate them. */
-[data-provider-detail] [data-slot="settings-group"] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-
-/* A diff header's copy button shows on file hover or focus. */
-@media (hover: hover) {
-  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within) {
-    opacity: 0;
-  }
-}
-
-/* Theme files are expressed in app color roles and mapped to the existing
-   semantic surface tokens here. Keep this block after the sidebar-version
-   compatibility overrides so both navigation implementations receive the
-   same palette. Success, info, provider, and channel identity colors remain
-   independent;
-
-/* Theme-token dependency probes are restored synchronously, before paint. Keep
-   transitions from observing the temporary sentinel color in between. */
-html[data-theme-token-probe],
-html[data-theme-token-probe] *,
-html[data-theme-token-probe] *::before,
-html[data-theme-token-probe] *::after {
-  transition: none !important;
-}
-
-/* The panel layout toggles stay ghost: they render both inside the header and
-   in the titlebar strip, so filling them would make them change appearance as
-   the panel opens. They only take the themed foreground;
-
-/* Chat code blocks join the other code surfaces on the code tokens. The
-   default look keeps its secondary/input tints;
-
-/* Recompute contrast wherever a subtree owns its own semantic color palette. */
-:root,
-[data-app-sidebar] {
-  --contrast-toolbar-foreground: color-mix(
-    in oklab,
-    color-mix(
-      in oklab,
-      var(--toolbar-foreground) var(--appearance-contrast-base),
-      var(--toolbar-background)
-    ),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-toolbar-border: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--toolbar-border) var(--appearance-contrast-base), transparent),
-    var(--toolbar-foreground) var(--appearance-contrast-border-boost)
-  );
-  --contrast-toolbar-control-foreground: color-mix(
-    in oklab,
-    color-mix(
-      in oklab,
-      var(--toolbar-control-foreground) var(--appearance-contrast-base),
-      var(--toolbar-control)
-    ),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-input: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--input) var(--appearance-contrast-base), transparent),
-    var(--foreground) var(--appearance-contrast-border-boost)
-  );
-  --contrast-accent: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--accent) var(--appearance-contrast-base), transparent),
-    var(--foreground) var(--appearance-contrast-border-boost)
-  );
-  --contrast-border: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--border) var(--appearance-contrast-base), transparent),
-    var(--foreground) var(--appearance-contrast-border-boost)
-  );
-  --contrast-foreground: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--foreground) var(--appearance-contrast-base), var(--background)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-muted-foreground: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--muted-foreground) var(--appearance-contrast-base), var(--background)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-placeholder: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--placeholder) var(--appearance-contrast-base), var(--background)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-secondary-label: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--secondary-label) var(--appearance-contrast-base), var(--background)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-icon-muted: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--icon-muted) var(--appearance-contrast-base), var(--background)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-card-foreground: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--card-foreground) var(--appearance-contrast-base), var(--card)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-popover-foreground: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--popover-foreground) var(--appearance-contrast-base), var(--popover)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-accent-foreground: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--accent-foreground) var(--appearance-contrast-base), var(--accent)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-secondary-foreground: color-mix(
-    in oklab,
-    color-mix(
-      in oklab,
-      var(--secondary-foreground) var(--appearance-contrast-base),
-      var(--secondary)
-    ),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-message-foreground: color-mix(
-    in oklab,
-    color-mix(
-      in oklab,
-      var(--message-foreground) var(--appearance-contrast-base),
-      var(--message-surface)
-    ),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-sidebar-foreground: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--sidebar-foreground) var(--appearance-contrast-base), var(--sidebar)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-sidebar-muted-foreground: color-mix(
-    in oklab,
-    color-mix(
-      in oklab,
-      var(--sidebar-muted-foreground) var(--appearance-contrast-base),
-      var(--sidebar)
-    ),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
-  );
-  --contrast-sidebar-border: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--sidebar-border) var(--appearance-contrast-base), transparent),
-    var(--sidebar-foreground) var(--appearance-contrast-border-boost)
-  );
-}
-
-body {
-  /* Reference the theme token (not a literal stack) so the Settings ->
-     Appearance runtime override of --font-sans reaches all interface text. */
-  font-family: var(--font-sans);
-  margin: 0;
-  padding: 0;
 }
 
 [data-preview-url-input],
@@ -1249,108 +173,152 @@ body {
   font-variant-ligatures: none;
 }
 
-/* Lighter default icon stroke. In the base layer so stroke-* utilities still win; any
-   CSS beats lucide's stroke-width="2" attribute. */
-@layer base {
-  :where(svg.lucide[stroke-width="2"]) {
-    stroke-width: 1.75;
-  }
+/* While a pane edge or the window is dragged (shell/resize.ts), and while a theme token probe runs, nothing transitions. */
+html[data-resizing],
+html[data-resizing] *,
+html[data-resizing] *::before,
+html[data-resizing] *::after,
+html[data-theme-token-probe],
+html[data-theme-token-probe] *,
+html[data-theme-token-probe] *::before,
+html[data-theme-token-probe] *::after {
+  transition: none !important;
 }
 
-html,
-body {
-  min-height: calc(100svh + env(safe-area-inset-top));
-  overscroll-behavior: none;
-}
-
-body {
-  height: 100%;
-  overflow: hidden;
-}
-
-/* App-chrome grain. Baked into each surface's own background (behind
-   content) rather than a fixed overlay on top: a full-viewport overlay
-   forces the compositor to re-blend every frame any animation produces,
-   which multiplied idle GPU cost. The overlay's 0.035 opacity lives in the
-   SVG rect instead. Surfaces that float over the body (e.g. the inset main
-   card) must opt in via the surface-grain utility, or they lose the
-   grain's subtle brightening and stand out against the body. */
-:root {
-  --surface-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
-  --surface-grain-size: 256px 256px;
-}
-
-body {
-  background-image: var(--surface-grain);
-  background-repeat: repeat;
-  background-size: var(--surface-grain-size);
-}
-
-pre,
-code {
-  font-family: var(--font-mono);
-}
-
-/* Code blocks in chat carry the size preference. Scoped to chat markdown
-   rather than every pre: a global rule would beat text-size utilities and
-   inherited sizes on unrelated pre surfaces (terminal previews, approvals).
-   Inline code stays relative to its sentence so it never towers over prose;
-   diffs and file previews take the size through --diffs-font-size. */
-.chat-markdown .chat-markdown-shiki :is(.shiki, .diffs),
-.chat-markdown .chat-markdown-codeblock pre,
-:is(.chat-markdown, .composer-tiptap) pre code {
-  font-size: var(--font-size-code, inherit);
-}
-
-/* @pierre/diffs surfaces (diffs, file previews, annotatable code, search
-   lines) render inside shadow roots but consult these hooks with their own
-   literal stacks as fallback. Custom properties inherit across the shadow
-   boundary, so defining them once here routes every code surface through the
-   appearance font tokens. */
-:root {
-  --diffs-font-family: var(--font-mono);
-  --diffs-header-font-family: var(--font-sans);
-}
-
-/* Window drag region (frameless titlebar) */
-.drag-region {
-  -webkit-app-region: drag;
-}
-
-/* Electron 44 inherits app-region. Reset children to the initial value so they
-   do not add drag rectangles over fixed controls. Explicit `none` is treated
-   as `no-drag` and breaks titlebar dragging; `initial` emits no rectangle.
-   The base layer lets explicit drag/no-drag utilities take precedence. */
-@layer base {
-  .drag-region > * {
-    -webkit-app-region: initial;
-  }
-}
-
-.drag-region button,
-.drag-region input,
-.drag-region textarea,
-.drag-region select,
-.drag-region a {
-  -webkit-app-region: no-drag;
-}
-
-/* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops: https://webkit.org/b/324485 */
 :where(:not(iframe))::-webkit-scrollbar {
-  width: var(--app-scrollbar-width);
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
-
 :where(:not(iframe))::-webkit-scrollbar-track {
-  background: transparent;
+  background: var(--color-scrollBackground);
 }
-
 :where(:not(iframe))::-webkit-scrollbar-thumb {
-  background: var(--app-scrollbar-thumb);
-  border-radius: 3px;
+  background: var(--color-scrollbarBg);
+  border-radius: var(--radius-rounded);
+}
+:where(:not(iframe))::-webkit-scrollbar-thumb:hover {
+  background: var(--color-scrollbarBgHover);
+}
+:where(:not(iframe))::-webkit-scrollbar-thumb:active {
+  background: var(--color-scrollbarBgActive);
 }
 
-:where(:not(iframe))::-webkit-scrollbar-thumb:hover {
-  background: var(--app-scrollbar-thumb-hover);
+::highlight(t3-thread-find) {
+  background-color: var(--color-findMatchBg);
+}
+::highlight(t3-thread-find-active) {
+  background-color: var(--color-findMatchActiveBg);
+}
+::highlight(t3-assistant-citation) {
+  background-color: color-mix(in oklab, var(--color-controlPrimary) calc(var(--assistant-citation-highlight-opacity) * 100%), transparent);
+}
+::highlight(t3-assistant-citation-comment) {
+  background-color: color-mix(in oklab, var(--color-controlPrimary) 45%, transparent);
+}
+@property --assistant-citation-highlight-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@layer components {
+  [data-slot="animated-height"] [data-slot="collapsible-panel"] {
+    height: auto !important;
+    transition: none !important;
+  }
+  [data-slot="animated-height"] [data-slot="collapsible-panel"][data-closed] {
+    display: none;
+  }
+  [data-settings-page-scroll] div.settings-search-target-pulse,
+  [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
+    border-radius: var(--radius-12);
+    box-shadow: var(--shadow-focus);
+    animation: fadeIn var(--speed-slowTransition) var(--ease-in-out-quad) 2 alternate;
+  }
+  [data-settings-page-scroll] .settings-search-target-pulse:focus {
+    outline: none;
+  }
+  [data-preview-panel-mode="inline"] [data-right-panel-surface-content] [data-surface-subheader] {
+    height: calc(var(--spacing) * 7);
+    min-height: calc(var(--spacing) * 7);
+    margin-bottom: calc(var(--spacing) * 3);
+    border-bottom-color: transparent;
+  }
+  [data-provider-detail] [data-slot="settings-group"] {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  [data-chat-canvas] .messages-timeline-scroll {
+    padding-inline: calc(0.75rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)) calc(0.75rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px));
+  }
+  .chat-scroll-to-bottom,
+  .chat-banner-lane {
+    inset-inline-start: var(--chat-lane-inset-start, 0px);
+    inset-inline-end: var(--chat-lane-inset-end, 0px);
+  }
+  @media (min-width: 640px) {
+    [data-chat-canvas] .messages-timeline-scroll {
+      padding-inline: calc(3rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)) calc(3rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px));
+    }
+  }
+}
+
+@media (hover: hover) {
+  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within) {
+    opacity: 0;
+  }
+}
+
+[data-workspace-area]:focus-visible,
+.messages-timeline-scroll:focus-visible {
+  outline: none;
+}
+[data-workspace-keyboard-focus]:focus,
+[data-workspace-area="conversation"]:has(.messages-timeline-scroll[data-workspace-keyboard-focus]:focus) {
+  outline: var(--focus-ring-outline);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* Live indicators run only while visible (lib/visibleAnimation.ts sets --visible-animation-state). They use Linear's
+   loading shimmer, which sweeps a highlight across muted text. */
+@utility live-tool-shine {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    color: transparent;
+    background-image: linear-gradient(90deg, var(--color-labelMuted) 0 40%, var(--color-labelTitle) 50%, var(--color-labelMuted) 60% 100%);
+    background-size: 200% 100%;
+    background-clip: text;
+    animation: var(--animate-shimmer);
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+}
+@utility live-activity-focus {
+  background-image: linear-gradient(90deg, transparent 0 40%, var(--color-bgBaseHover) 50%, transparent 60% 100%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+    animation: none;
+    opacity: 0;
+  }
+}
+@utility live-activity-focus-counter {
+  width: 100%;
+}
+@utility live-activity-focus-aligned {
+  width: 100%;
+}
+@utility visible-animate-spin {
+  animation: var(--animate-spin);
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+}
+@utility virtualized-scroll-fade {
+  mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(black, black);
+  mask-position: left, right;
+  mask-repeat: no-repeat;
+  mask-size: calc(100% - var(--scrollbar-size)) 100%, var(--scrollbar-size) 100%;
 }
 
 /* Chat markdown rendering */
@@ -1383,7 +351,7 @@ code {
   margin: 1.25rem 0 0.5rem;
   font-weight: 600;
   line-height: 1.3;
-  color: var(--contrast-foreground);
+  color: var(--color-labelBase);
 }
 
 :is(.chat-markdown, .composer-tiptap) h1 {
@@ -1405,7 +373,7 @@ code {
 }
 
 :is(.chat-markdown, .composer-tiptap) h6 {
-  color: var(--contrast-muted-foreground);
+  color: var(--color-labelMuted);
 }
 
 :is(.chat-markdown, .composer-tiptap) ul {
@@ -1565,7 +533,7 @@ code {
 
 /* File links and context chips own their color and focus ring. */
 .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
-  color: var(--info-foreground);
+  color: var(--color-blueText);
 }
 
 .chat-markdown
@@ -1599,7 +567,7 @@ code {
 /* Surface borders can blend into dark message bubbles; rules need a readable color. */
 :is(.chat-markdown, .composer-tiptap) hr {
   @variant dark {
-    border-color: var(--contrast-muted-foreground);
+    border-color: var(--color-labelMuted);
   }
 }
 
@@ -1628,15 +596,15 @@ code {
   border-radius: 0.25rem;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--color-labelBase) 10%, transparent);
   padding: 0.1em 0.35em;
-  color: var(--contrast-foreground);
+  color: var(--color-labelBase);
   font-size: 0.85em;
 }
 
 .chat-markdown.user-message-markdown :not(pre) > code {
-  background: color-mix(in srgb, var(--contrast-message-foreground) 10%, transparent);
-  color: var(--contrast-message-foreground);
+  background: color-mix(in srgb, var(--color-labelBase) 10%, transparent);
+  color: var(--color-labelBase);
 }
 
 .chat-markdown strong {
@@ -1646,12 +614,12 @@ code {
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--contrast-border);
+  border: 1px solid var(--color-bgBorder);
   border-radius: 0.5rem;
-  background: var(--muted);
+  background: var(--color-bgShade);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--contrast-border) 78%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--color-bgBorder) 78%, transparent) transparent;
 }
 
 .chat-markdown pre code {
@@ -1661,16 +629,16 @@ code {
 }
 
 .chat-markdown pre::-webkit-scrollbar {
-  height: var(--app-scrollbar-width);
+  height: var(--scrollbar-size);
 }
 
 .chat-markdown pre::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--contrast-border) 78%, transparent);
+  background: color-mix(in srgb, var(--color-bgBorder) 78%, transparent);
 }
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock-header {
-  color: color-mix(in srgb, var(--contrast-foreground) 72%, transparent);
+  color: color-mix(in srgb, var(--color-labelBase) 72%, transparent);
 }
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock pre {
@@ -1726,7 +694,7 @@ code {
     [data-language="plain" i],
     [data-language="plaintext" i]
   ) {
-  color: var(--contrast-foreground) !important;
+  color: var(--color-labelBase) !important;
 }
 
 /* Paragraphs and code blocks arrive in chunks while a response streams. Fade
@@ -1739,7 +707,7 @@ code {
   .chat-markdown[data-streaming] > *,
   .chat-markdown[data-streaming] .chat-markdown-shiki,
   .chat-markdown[data-streaming] .chat-markdown-mermaid {
-    transition: opacity 600ms ease-out;
+    transition: opacity var(--speed-regularTransition) var(--ease-out-quad);
 
     @starting-style {
       opacity: 0;
@@ -1780,13 +748,13 @@ code {
 }
 
 .chat-markdown thead th {
-  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-bgBorder) 60%, transparent);
   padding-block: 0.55rem;
   font-weight: 600;
 }
 
 .chat-markdown tbody td {
-  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-bgBorder) 60%, transparent);
 }
 
 /* Caps a long path, URL, or chip at 24rem; text past the cap wraps. */
@@ -1814,936 +782,206 @@ code {
   .chat-markdown-table-container
   [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
   opacity: 1;
-  --app-scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
-  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
+  --app-scrollbar-thumb: color-mix(in srgb, var(--color-labelMuted) 60%, transparent);
+  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--color-labelMuted) 80%, transparent);
 }
 
-:root {
-  --diff-addition: var(--success);
-  --diff-deletion: var(--destructive);
-  --diff-addition-foreground: light-dark(var(--color-emerald-700), var(--color-emerald-400));
-  --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
-}
 
-/* Chat width setting. Comfortable keeps the default --chat-content-max-width,
-   which sizes the timeline lane, the composer, and ChatCanvas's width probe. */
-:root[data-chat-width="wide"] {
-  --chat-content-max-width: 72rem;
-}
-
-:root[data-chat-width="full"] {
-  --chat-content-max-width: 100%;
-}
-
-@keyframes preview-loading-progress {
-  from {
-    transform: scaleX(0.04);
-  }
-
-  to {
-    transform: scaleX(0.9);
-  }
-}
-
-.preview-loading-progress {
-  opacity: 0;
-  transform: scaleX(1);
-  transition:
-    transform 150ms ease-out,
-    opacity 150ms ease-out 220ms;
-}
-
-.preview-loading-progress[data-loading="true"] {
-  opacity: 1;
-  animation: preview-loading-progress 5.3s cubic-bezier(0.1, 0.5, 0.2, 1) forwards;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .preview-loading-progress,
-  .preview-loading-progress[data-loading="true"] {
-    transition: none;
-    animation: none;
-  }
-
-  .preview-loading-progress[data-loading="true"] {
-    transform: scaleX(0.9);
-  }
-}
-
-/* Let the sortable rows open label clearance before painting the dividers.
-   This runs once per pickup; rows retain dnd-kit's normal 200ms transitions. */
-.sidebar-drag-boundary-label {
-  animation: sidebar-drag-label-reveal 200ms step-end;
-}
-
-@keyframes sidebar-drag-label-reveal {
-  from {
-    visibility: hidden;
-  }
-  to {
-    visibility: visible;
-  }
-}
-
-/* Rich text composer (Tiptap). The stored prompt stays markdown; only the
-   surface renders styled text. Markers (** * ` ~~) appear as non-editable
-   widgets while the caret is on styled text. */
-.composer-tiptap {
-  position: relative;
-}
-
-/* Tiptap's injected base CSS disables ligatures; match sent messages.
-   Chromium reshapes edited text from a reused prefix that assumes two
-   characters of context, so long contextual runs (Fira Code's dots) vanish.
-   Any non-zero word-spacing makes it reshape the whole run instead. */
-.composer-tiptap.ProseMirror {
-  font-variant-ligatures: normal;
-  font-feature-settings: normal;
-  word-spacing: 0.01px;
-}
-
-.composer-tiptap p {
-  margin: 0;
-}
-
-.composer-tiptap:focus,
-.composer-tiptap .ProseMirror:focus {
-  outline: none;
-}
-
-.composer-tiptap :not(pre) > code {
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-  background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
-  border-radius: 0.3em;
-  padding: 0.05em 0.25em;
-}
-
-/* Markdown delimiters shown, as editable text, around styled text with the caret in it. */
-.composer-rich-marker {
-  color: var(--muted-foreground);
-  opacity: 0.75;
-  font-weight: 400;
-  font-style: normal;
-  text-decoration: none;
-}
-
-/* Delimiters of source restored by undo or redo, once the caret leaves it. */
-.composer-rich-marker-hidden {
-  display: none;
-}
-
-/* Selected chips (node selection from arrowing into or clicking a chip). */
-.composer-tiptap .ProseMirror-selectednode {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-  border-radius: 6px;
-}
-
-.composer-tiptap .composer-chip-range-selected {
-  position: relative;
-}
-
-.composer-tiptap.ProseMirror-focused .composer-chip-range-selected::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  background: Highlight;
-  opacity: 0.3;
-  pointer-events: none;
-}
-
-/* Rich-text task lists render as real checkboxes. Tiptap's TaskItem NodeView
-   builds the <li> imperatively with only a data-checked attribute (no
-   data-type), so items are targeted that way. Indentation comes from list
-   nesting (two spaces per level from Tab), matching the stored Markdown. */
-.composer-tiptap ul[data-type="taskList"] {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.composer-tiptap ul[data-type="taskList"] ul[data-type="taskList"] {
-  padding-inline-start: 1.375rem;
-}
-
-.composer-tiptap li[data-checked] {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-}
-
-.composer-tiptap li[data-checked] > label {
-  display: flex;
-  align-items: center;
-  flex: none;
-  height: 1lh;
-  cursor: pointer;
-}
-
-.composer-tiptap li[data-checked] > label input[type="checkbox"] {
-  display: block;
-  margin: 0;
-  width: 0.95rem;
-  height: 0.95rem;
-  cursor: pointer;
-}
-
-.composer-tiptap li[data-checked] > div {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.composer-tiptap li[data-checked] > div > p {
-  margin: 0;
-}
-
-@layer components {
-  .chat-composer-lane {
-    padding-inline-start: calc(
-      env(safe-area-inset-left) + 0.75rem + var(--chat-lane-inset-start, 0px)
-    );
-    padding-inline-end: calc(
-      env(safe-area-inset-right) + 0.75rem + var(--chat-lane-inset-end, 0px)
-    );
-  }
-  [data-chat-canvas] .messages-timeline-scroll {
-    padding-inline-start: calc(
-      0.75rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)
-    );
-    padding-inline-end: calc(
-      0.75rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px)
-    );
-  }
-  .chat-scroll-to-bottom,
-  .chat-banner-lane {
-    inset-inline-start: var(--chat-lane-inset-start, 0px);
-    inset-inline-end: var(--chat-lane-inset-end, 0px);
-  }
-  @media (min-width: 640px) {
-    .chat-composer-lane {
-      padding-inline-start: calc(
-        env(safe-area-inset-left) + 3rem + var(--chat-lane-inset-start, 0px)
-      );
-      padding-inline-end: calc(env(safe-area-inset-right) + 3rem + var(--chat-lane-inset-end, 0px));
-    }
-    [data-chat-canvas] .messages-timeline-scroll {
-      padding-inline-start: calc(
-        3rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)
-      );
-      padding-inline-end: calc(
-        3rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px)
-      );
-    }
-  }
-}
-
-/* A workspace area with no control of its own takes F6 focus itself; keep that visible.
-   workspaceFocus.ts marks those, since :focus-visible also matches a clicked area after a key press.
-   The conversation's timeline takes it instead, and its top fade mask would hide its own ring. */
-[data-workspace-area]:focus-visible {
-  outline: none;
-}
-[data-workspace-keyboard-focus]:focus,
-[data-workspace-area="conversation"]:has(
-  .messages-timeline-scroll[data-workspace-keyboard-focus]:focus
-) {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-
-.messages-timeline-scroll:focus-visible {
-  outline: none;
-}
-
-/* ── TOCK ── Tock-only rules below; the sync keeps them. ── */
-
-/* Layer 1: Raw primitives (ported from @opencode-ai/ui v2/styles/colors.css + Tock rose ramp) */
-@layer theme {
-  :root {
-    --font-size-code: 13px;
-
-    /* Grey ladder */
-    --tk-grey-50: #ffffff;
-    --tk-grey-100: #fafafa;
-    --tk-grey-200: #f2f2f2;
-    --tk-grey-300: #eeeeee;
-    --tk-grey-400: #dbdbdb;
-    --tk-grey-500: #aeaeae;
-    --tk-grey-600: #808080;
-    --tk-grey-700: #5c5c5c;
-    --tk-grey-800: #3a3a3a;
-    --tk-grey-900: #2e2e2e;
-    --tk-grey-1000: #242424;
-    --tk-grey-1100: #161616;
-    --tk-grey-1200: #080808;
-
-    /* Muse Blue Ramp (sampled pixel-exact from Muse: #3172e0 primary bubble/pill) */
-    --tk-blue-50: #ebf3ff;
-    --tk-blue-100: #d6e6ff;
-    --tk-blue-200: #adcaff;
-    --tk-blue-300: #7eaef8;
-    --tk-blue-400: #528ef0;
-    --tk-blue-500: #3172e0;
-    --tk-blue-600: #2964cc;
-    --tk-blue-700: #2154b0;
-    --tk-blue-800: #1a4491;
-    --tk-blue-900: #143673;
-    --tk-blue-950: #0f2957;
-    --tk-blue-1000: #0b1f42;
-
-    /* Alpha ladders */
-    --tk-alpha-light-0: #ffffff00;
-    --tk-alpha-light-2: #ffffff05;
-    --tk-alpha-light-4: #ffffff0a;
-    --tk-alpha-light-6: #ffffff0f;
-    --tk-alpha-light-8: #ffffff14;
-    --tk-alpha-light-10: #ffffff1a;
-    --tk-alpha-light-12: #ffffff1f;
-    --tk-alpha-light-16: #ffffff29;
-    --tk-alpha-light-20: #ffffff33;
-    --tk-alpha-light-40: #ffffff66;
-    --tk-alpha-light-70: #ffffffb2;
-    --tk-alpha-dark-0: #00000000;
-    --tk-alpha-dark-4: #0000000a;
-    --tk-alpha-dark-6: #0000000f;
-    --tk-alpha-dark-8: #00000014;
-    --tk-alpha-dark-10: #0000001a;
-    --tk-alpha-dark-12: #0000001f;
-    --tk-alpha-dark-20: #00000033;
-    --tk-alpha-dark-30: #0000004c;
-    --tk-alpha-dark-40: #00000066;
-    --tk-alpha-dark-60: #00000099;
-
-    /* Geometry, typography & motion */
-    --tk-radius-xs: 4px;
-    --tk-radius-sm: 6px;
-    --tk-radius-md: 8px;
-    --tk-radius-lg: 12px;
-    --tk-radius-xl: 16px;
-    --tk-radius-bubble: 18px;
-    --tk-radius-dock: 12px;
-    --tk-radius-full: 9999px;
-    --tk-weight-regular: 440;
-    --tk-weight-medium: 530;
-    --tk-tracking: -0.04px;
-    --tk-tracking-caps: 0.05px;
-    --tk-control-sm: 24px;
-    --tk-control-md: 28px;
-    --tk-control-lg: 32px;
-    --tk-font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    --tk-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-    --tk-text-xs: 11px;
-    --tk-text-sm: 12px;
-    --tk-text-md: 13px;
-    --tk-text-chat: 14px;
-    --tk-text-chat-lh: 20px;
-    --motion-fast: 140ms;
-    --motion-base: 220ms;
-    --motion-morph: 360ms;
-    --tk-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-    --tk-ease-spring: cubic-bezier(0.22, 1.38, 0.36, 1);
-    --tk-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  }
-}
-
-/* Layer 2 & 3: Semantic surfaces + app slot bindings (app.devin.ai production palette + @opencode-ai/ui v2 structure) */
-@layer theme {
-  html,
-  html.light,
-  html.light * {
-    color-scheme: light;
-    --bg-page: 252 252 252;
-    --bg-wash: 248 248 248;
-    --bg-elevated: 255 255 255;
-    --text-primary: 25 25 25;
-    --text-secondary: 25 25 25 / 0.56;
-    --text-disabled: 25 25 25 / 0.4;
-    --text-primary-inverse: 255 255 255;
-    --tint-tertiary: 0 0 0 / 0.035;
-    --tint-secondary: 0 0 0 / 0.06;
-    --tint-primary: 0 0 0 / 0.085;
-    --tint-strong: 0 0 0 / 0.12;
-    --border-secondary: 0 0 0 / 0.06;
-    --border-primary: 0 0 0 / 0.09;
-    --text-destructive: 245 59 58;
-    --bg-red: 245 59 58 / 0.12;
-    --text-green: 0 165 88;
-    --bg-green: 62 237 155 / 0.2;
-    --text-orange: 245 142 58;
-    --bg-orange: 245 142 58 / 0.12;
-    --text-blue: 51 125 244;
-    --bg-blue: 51 125 244 / 0.1;
-    --bg-scrim: 0 0 0 / 0.12;
-    --shadow-shadow-sm: 0 0 0 / 0.05;
-    --shadow-shadow-lg: 0 0 0 / 0.1;
-    --shadow-shadow-2xl: 0 0 0 / 0.25;
-
-    --tk-bg-base: rgb(var(--bg-page));
-    --tk-bg-deep: rgb(var(--bg-wash));
-    --tk-bg-layer-01: rgb(var(--bg-wash));
-    --tk-bg-layer-02: rgb(var(--bg-elevated));
-    --tk-bg-floating: rgb(var(--bg-elevated));
-    --tk-text-base: rgb(var(--text-primary));
-    --tk-text-muted: rgb(var(--text-secondary));
-    --tk-text-faint: rgb(var(--text-disabled));
-    --tk-text-inverse: rgb(var(--text-primary-inverse));
-    --tk-icon-muted: rgb(var(--text-secondary));
-    --tk-border-muted: rgb(var(--border-secondary));
-    --tk-border-base: rgb(var(--border-primary));
-    --tk-border-focus: var(--tk-blue-400);
-    --tk-overlay-selected: rgb(var(--tint-tertiary));
-    --tk-overlay-hover: rgb(var(--tint-primary));
-    --tk-overlay-pressed: rgb(var(--tint-strong));
-    --tk-accent: var(--tk-blue-500);
-    --tk-accent-hover: var(--tk-blue-600);
-    --tk-accent-fg: var(--tk-grey-50);
-    --surface-grain: none;
-    --tk-success-fg: rgb(var(--text-green));
-    --tk-warning-fg: rgb(var(--text-orange));
-    --tk-warning-bg: rgb(var(--bg-orange));
-    --tk-danger-fg: rgb(var(--text-destructive));
-    --tk-danger-bg: rgb(var(--bg-red));
-    --tk-info-fg: rgb(var(--text-blue));
-    --tk-bubble-me: var(--tk-blue-500);
-    --tk-bubble-me-tx: var(--tk-grey-50);
-    --tk-bubble-agent: rgb(var(--bg-wash));
-    --tk-bubble-agent-tx: rgb(var(--text-primary));
-    --tk-chip: rgb(var(--bg-wash));
-    --tk-chip-hover: rgb(var(--tint-primary));
-    --tk-chip-fog: var(--tk-alpha-dark-6);
-    --tk-chip-sheen: var(--tk-alpha-light-70);
-    --tk-worked-for: rgb(var(--text-secondary));
-    --tk-code-inline: rgb(var(--tint-secondary));
-    --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm));
-    --tk-elevation-floating: 0 6px 16px 0 rgb(var(--shadow-shadow-lg));
-    --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl));
-  }
-
-  html.dark,
-  html.dark * {
-    color-scheme: dark;
-    --bg-page: 20 20 20;
-    --bg-wash: 25 25 25;
-    --bg-elevated: 31 31 31;
-    --text-primary: 255 255 255 / 0.9;
-    --text-secondary: 255 255 255 / 0.54;
-    --text-disabled: 255 255 255 / 0.4;
-    --text-primary-inverse: 0 0 0;
-    --tint-tertiary: 255 255 255 / 0.035;
-    --tint-secondary: 255 255 255 / 0.06;
-    --tint-primary: 255 255 255 / 0.09;
-    --tint-strong: 255 255 255 / 0.13;
-    --border-secondary: 255 255 255 / 0.05;
-    --border-primary: 255 255 255 / 0.09;
-    --text-destructive: 245 59 58;
-    --bg-red: 245 59 58 / 0.12;
-    --text-green: 0 236 126;
-    --bg-green: 0 236 126 / 0.08;
-    --text-orange: 245 142 58;
-    --bg-orange: 245 142 58 / 0.08;
-    --text-blue: 51 125 244;
-    --bg-blue: 51 125 244 / 0.1;
-    --bg-scrim: 0 0 0 / 0.32;
-    --shadow-shadow-sm: 0 0 0 / 0.2;
-    --shadow-shadow-lg: 0 0 0 / 0.3;
-    --shadow-shadow-2xl: 0 0 0 / 0.5;
-
-    --tk-bg-base: rgb(var(--bg-page));
-    --tk-bg-deep: rgb(var(--bg-page));
-    --tk-bg-layer-01: rgb(var(--bg-wash));
-    --tk-bg-layer-02: rgb(var(--bg-elevated));
-    --tk-bg-floating: rgb(var(--bg-elevated));
-    --tk-text-base: rgb(var(--text-primary));
-    --tk-text-muted: rgb(var(--text-secondary));
-    --tk-text-faint: rgb(var(--text-disabled));
-    --tk-text-inverse: rgb(var(--text-primary-inverse));
-    --tk-icon-muted: rgb(var(--text-secondary));
-    --tk-border-muted: rgb(var(--border-secondary));
-    --tk-border-base: rgb(var(--border-primary));
-    --tk-border-focus: var(--tk-blue-400);
-    --tk-overlay-selected: rgb(var(--tint-tertiary));
-    --tk-overlay-hover: rgb(var(--tint-primary));
-    --tk-overlay-pressed: rgb(var(--tint-strong));
-    --tk-accent: var(--tk-blue-500);
-    --tk-accent-hover: var(--tk-blue-600);
-    --tk-accent-fg: var(--tk-grey-50);
-    --surface-grain: none;
-    --tk-success-fg: rgb(var(--text-green));
-    --tk-warning-fg: rgb(var(--text-orange));
-    --tk-warning-bg: rgb(var(--bg-orange));
-    --tk-danger-fg: rgb(var(--text-destructive));
-    --tk-danger-bg: rgb(var(--bg-red));
-    --tk-info-fg: rgb(var(--text-blue));
-    --tk-bubble-me: var(--tk-blue-500);
-    --tk-bubble-me-tx: var(--tk-grey-50);
-    --tk-bubble-agent: rgb(var(--bg-elevated));
-    --tk-bubble-agent-tx: rgb(var(--text-primary));
-    --tk-chip: rgb(var(--bg-elevated));
-    --tk-chip-hover: rgb(var(--tint-primary));
-    --tk-chip-fog: var(--tk-alpha-light-12);
-    --tk-chip-sheen: var(--tk-alpha-light-12);
-    --tk-worked-for: rgb(var(--text-secondary));
-    --tk-code-inline: rgb(var(--tint-secondary));
-    --tk-elevation-raised: 0 1px 2px 0 rgb(var(--shadow-shadow-sm));
-    --tk-elevation-floating: 0 8px 20px 0 rgb(var(--shadow-shadow-lg));
-    --tk-elevation-overlay: 0 16px 32px 0 rgb(var(--shadow-shadow-2xl));
-  }
-}
-
-/* Layer 3 slot bindings: every app variable points at Layer 2 */
-:root,
-.light,
-.light *,
-.dark,
-.dark *,
-html.dark [data-app-sidebar],
-html.dark [data-app-sidebar] *,
-html.light [data-app-sidebar],
-html.light [data-app-sidebar] * {
-  --background: var(--tk-bg-base);
-  --foreground: var(--tk-text-base);
-  --card: var(--tk-bg-layer-01);
-  --card-foreground: var(--tk-text-base);
-  --popover: var(--tk-bg-floating);
-  --popover-foreground: var(--tk-text-base);
-  --primary: var(--tk-accent);
-  --primary-foreground: var(--tk-accent-fg);
-  --secondary: var(--tk-bg-layer-01);
-  --secondary-foreground: var(--tk-text-base);
-  --muted: var(--tk-bg-layer-01);
-  --muted-foreground: var(--tk-text-muted);
-  --accent: var(--tk-overlay-hover);
-  --accent-foreground: var(--tk-text-base);
-  --border: var(--tk-border-base);
-  --input: var(--tk-border-base);
-  --ring: var(--tk-border-focus);
-  --placeholder: var(--tk-text-faint);
-  --icon-muted: var(--tk-icon-muted);
-  --secondary-label: var(--tk-text-muted);
-  --destructive: var(--tk-danger-fg);
-  --destructive-foreground: var(--tk-danger-fg);
-  --error: var(--tk-danger-fg);
-  --error-surface: var(--tk-danger-bg);
-  --success: var(--tk-success-fg);
-  --success-foreground: var(--tk-success-fg);
-  --warning: var(--tk-warning-fg);
-  --warning-foreground: var(--tk-warning-fg);
-  --warning-surface: var(--tk-warning-bg);
-  --info: var(--tk-info-fg);
-  --info-foreground: var(--tk-info-fg);
-  --sidebar: var(--tk-bg-base);
-  --sidebar-foreground: var(--tk-text-base);
-  --sidebar-muted-foreground: var(--tk-text-muted);
-  --sidebar-border: var(--tk-border-base);
-  --sidebar-control-surface: var(--tk-bg-layer-01);
-  --sidebar-row-hover: var(--tk-overlay-hover);
-  --sidebar-row-selected: var(--tk-overlay-pressed);
-  --sidebar-row-active: var(--tk-overlay-pressed);
-  --sidebar-icon-color: var(--tk-icon-muted);
-  --app-chrome-background: var(--tk-bg-base);
-  --toolbar-background: var(--tk-bg-base);
-  --toolbar-border: var(--tk-border-base);
-  --toolbar-foreground: var(--tk-text-base);
-  --toolbar-control-hover: var(--tk-overlay-hover);
-  --surface-raised: var(--tk-bg-layer-01);
-  --code-background: var(--tk-bg-deep);
-  --code-foreground: var(--tk-text-base);
-  --terminal-background: var(--tk-bg-deep);
-  --message-surface: var(--tk-bubble-me);
-  --message-foreground: var(--tk-bubble-me-tx);
-  --message-action: var(--tk-text-faint);
-  --message-action-hover: var(--tk-overlay-hover);
-  --followup-chip: var(--tk-chip);
-  --followup-chip-hover: var(--tk-chip-hover);
-  --guest-surface: var(--tk-bg-layer-01);
-  --chat-composer-glass-surface: var(--tk-bg-layer-01);
-  --chat-composer-outline: var(--tk-border-base);
-  --chat-composer-highlight: var(--tk-alpha-light-6);
-  --app-scrollbar-thumb: var(--tk-alpha-light-10);
-  --app-scrollbar-thumb-hover: var(--tk-alpha-light-20);
-  --contrast-foreground: var(--tk-text-base);
-  --contrast-muted-foreground: var(--tk-text-muted);
-  --contrast-border: var(--tk-border-base);
-  --contrast-sidebar-foreground: var(--tk-text-base);
-  --contrast-sidebar-muted-foreground: var(--tk-text-muted);
-  --contrast-sidebar-border: var(--tk-border-base);
-  --contrast-message-foreground: var(--tk-bubble-me-tx);
-  --contrast-placeholder: var(--tk-text-faint);
-  --contrast-icon-muted: var(--tk-icon-muted);
-}
-
-@layer base {
-  body {
-    font-family: var(--tk-font-sans);
-    letter-spacing: var(--tk-tracking);
-    font-weight: var(--tk-weight-regular);
-    font-feature-settings: "cv02", "cv03", "cv04";
-    text-rendering: geometricPrecision;
-  }
-  [data-app-sidebar] [data-row] {
-    height: var(--tk-control-md);
-    border-radius: var(--tk-radius-sm);
-    font-size: var(--tk-text-md);
-    font-weight: var(--tk-weight-regular);
-    gap: 8px;
-  }
-  [data-app-sidebar] [data-row][data-selected] {
-    font-weight: var(--tk-weight-medium);
-    background: var(--tk-overlay-pressed);
-  }
-  [data-app-sidebar] [data-row]:hover {
-    background: var(--tk-overlay-hover);
-  }
-  [data-chat-header] [data-slot="workspace-breadcrumb"] {
-    font-size: var(--tk-text-md);
-    font-weight: var(--tk-weight-medium);
-  }
-  [data-chat-composer-form] [class*="group/field"] {
-    border-radius: var(--tk-radius-dock);
-    box-shadow: var(--tk-elevation-raised);
-  }
-}
-
-/* Chat bubbles, morphing thinking-orbs chips, airy streaming, and Muse emoji reactions */
-
-.tk-bubble-me {
-  position: relative;
-  max-width: 100%;
-  background: var(--tk-bubble-me);
-  color: var(--tk-bubble-me-tx);
-  font-size: var(--tk-text-chat);
-  line-height: var(--tk-text-chat-lh);
-  font-weight: var(--tk-weight-regular);
-  padding: 8px 13px;
-  border-radius: var(--tk-radius-bubble);
-  overflow-wrap: anywhere;
-}
-.tk-bubble-me[data-tail="true"] {
-  border-bottom-right-radius: 4px;
-  margin-right: 6px;
-}
-.tk-bubble-me[data-tail="true"]::before {
-  content: "";
-  position: absolute;
-  right: -7px;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  background: var(--tk-bubble-me);
-  border-bottom-left-radius: 12px 10px;
-  pointer-events: none;
-}
-.tk-bubble-me[data-tail="true"]::after {
-  content: "";
-  position: absolute;
-  right: -12px;
-  bottom: 0;
-  width: 12px;
-  height: 16px;
-  background: var(--tk-bg-base);
-  border-bottom-left-radius: 9px;
-  pointer-events: none;
-}
-.tk-bubble-me[data-group-prev="true"] { border-top-right-radius: 5px; }
-.tk-bubble-me[data-group-next="true"] { border-bottom-right-radius: 5px; margin-right: 6px; }
-.tk-bubble-me[data-enter="true"] { animation: tk-bubble-in 240ms var(--tk-ease-out) both; }
-
+/* Chat turns. A user turn is Linear's conversation bubble; an agent turn sits on the conversation card. */
+.tk-bubble-me,
 .tk-bubble-agent {
   position: relative;
   max-width: 100%;
-  background: var(--tk-bubble-agent);
-  color: var(--tk-bubble-agent-tx);
-  font-size: var(--tk-text-chat);
-  line-height: var(--tk-text-chat-lh);
-  font-weight: var(--tk-weight-regular);
-  padding: 8px 13px;
-  border-radius: var(--tk-radius-bubble);
+  padding: 8px 12px;
+  border-radius: var(--radius-16);
+  font-size: var(--text-regular);
+  line-height: var(--text-regular--line-height);
+  letter-spacing: var(--tracking-regular);
   overflow-wrap: anywhere;
 }
-.tk-bubble-agent[data-group-prev="true"] { border-top-left-radius: 5px; }
-.tk-bubble-agent[data-group-next="true"] { border-bottom-left-radius: 5px; }
-.tk-bubble-agent .chat-markdown { font-size: var(--tk-text-chat); line-height: var(--tk-text-chat-lh); color: var(--tk-bubble-agent-tx); }
-.tk-bubble-agent .chat-markdown code:not(pre code) { font-size: 12.5px; border-radius: var(--tk-radius-xs); background: var(--tk-code-inline); }
-.tk-bubble-agent[data-streaming-enter="true"] { animation: tk-agent-reveal 180ms ease-out both; }
-
-@keyframes tk-bubble-in { from { opacity: 0; transform: translateY(6px); } }
-@keyframes tk-agent-reveal { from { opacity: 0.72; } to { opacity: 1; } }
-
-@media (prefers-reduced-motion: no-preference) {
-  .tk-wd {
-    display: inline;
-    animation: tk-word-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  }
-  @keyframes tk-word-in {
-    from { opacity: 0; filter: blur(6px); }
-    to { opacity: 1; filter: blur(0); }
-  }
+.tk-bubble-me {
+  background: var(--color-conversationBubbleBg);
+  color: var(--color-labelBase);
+}
+.tk-bubble-me[data-tail="true"],
+.tk-bubble-me[data-group-next="true"] {
+  border-bottom-right-radius: var(--radius-4);
+}
+.tk-bubble-me[data-group-prev="true"] {
+  border-top-right-radius: var(--radius-4);
+}
+.tk-bubble-me[data-enter="true"] {
+  animation: var(--animate-fadeIn);
+}
+.tk-bubble-agent {
+  background: var(--color-conversationCardBg);
+  color: var(--color-labelBase);
+}
+.tk-bubble-agent[data-group-prev="true"] {
+  border-top-left-radius: var(--radius-4);
+}
+.tk-bubble-agent[data-group-next="true"] {
+  border-bottom-left-radius: var(--radius-4);
+}
+.tk-bubble-agent .chat-markdown {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+.tk-bubble-agent[data-streaming-enter="true"],
+.tk-wd {
+  animation: var(--animate-fadeIn);
 }
 
-/* Morphing status chips */
-.tk-chips { display: flex; align-items: center; gap: 6px; min-height: 28px; max-width: 100%; flex-wrap: wrap; }
+/* Status chips in the timeline: Linear's secondary control, with its highlight fade on hover. */
+.tk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  max-width: 100%;
+}
 .tk-chip {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 28px;
-  padding: 0 12px 0 7px;
-  border-radius: var(--tk-radius-full);
-  background: var(--tk-chip);
-  color: var(--tk-text-base);
-  font-size: var(--tk-text-md);
-  font-weight: var(--tk-weight-medium);
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: pointer;
   max-width: min(360px, 100%);
-  transition: background-color 180ms ease;
+  padding: 0 12px 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--color-bgBorder);
+  border-radius: var(--radius-rounded);
+  background: var(--color-controlSecondary);
+  color: var(--color-controlSecondaryLabel);
+  font-size: var(--text-small);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--speed-highlightFadeOut) var(--ease-out-quad);
 }
-.tk-chip > * { position: relative; }
-.tk-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tk-chip:hover { background: var(--tk-chip-hover); }
-.tk-chip .tk-clk { flex: none; color: var(--tk-text-muted); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: var(--tk-weight-regular); }
-.tk-chip .tk-orb { width: 20px; height: 20px; flex: none; display: block; }
-.tk-chip-typing { width: 52px; min-width: 52px; padding: 0; justify-content: center; gap: 4px; cursor: default; }
-.tk-chip-typing i { width: 5px; height: 5px; border-radius: 3px; background: var(--tk-text-muted); animation: tk-dot 1.2s ease-in-out infinite; }
-.tk-chip-typing i:nth-child(2) { animation-delay: 0.15s; }
-.tk-chip-typing i:nth-child(3) { animation-delay: 0.3s; }
-@keyframes tk-dot { 0%, 60%, 100% { transform: none; opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
-
-.tk-chip-live { isolation: isolate; animation: tk-breathe 3.4s ease-in-out infinite; }
-.tk-chip-live::before {
-  content: "";
-  position: absolute;
-  inset: -60% -25%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(38% 55% at 18% 55%, var(--tk-chip-fog), transparent 70%),
-    radial-gradient(32% 60% at 62% 35%, var(--tk-chip-fog), transparent 72%),
-    radial-gradient(30% 50% at 92% 70%, var(--tk-chip-fog), transparent 70%);
-  filter: blur(7px);
-  animation: tk-fog 6s ease-in-out infinite alternate;
+.tk-chip:hover {
+  background: var(--color-controlSecondaryHover);
+  transition-duration: var(--speed-highlightFadeIn);
 }
-.tk-chip-live::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.07) 48%, var(--tk-chip-sheen) 50%, rgba(255, 255, 255, 0.07) 52%, transparent 65%);
-  background-size: 260% 100%;
-  animation: tk-sheen 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+.tk-chip > * {
+  position: relative;
 }
-@keyframes tk-fog { 0% { transform: translateX(-14%) scale(1); } 50% { transform: translateX(4%) scale(1.18); } 100% { transform: translateX(16%) scale(0.94); } }
-@keyframes tk-sheen { 0% { background-position: 130% 0; } 100% { background-position: -30% 0; } }
-@keyframes tk-breathe {
-  0%, 100% { background-color: var(--tk-chip); }
-  50% { background-color: color-mix(in srgb, var(--tk-chip) 84%, var(--tk-chip-hover)); }
+.tk-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-.tk-chip-slide-in { animation: tk-chip-slide 280ms var(--tk-ease-out) both; }
-@keyframes tk-chip-slide { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
-
-.tk-chip-done { animation: none; background: transparent; padding: 0 10px; font-weight: var(--tk-weight-regular); }
-.tk-chip-done:first-child { margin-inline-start: -10px; }
-.tk-chip-done:hover { background: var(--tk-overlay-hover); }
-.tk-chip-done .tk-wl { color: var(--tk-worked-for); }
-.tk-chip-done .tk-clk { color: var(--tk-text-base); font-size: var(--tk-text-md); font-weight: var(--tk-weight-medium); }
-
+.tk-chip .tk-clk {
+  flex: none;
+  color: var(--color-labelMuted);
+  font-size: var(--text-mini);
+  font-weight: var(--font-weight-normal);
+  font-variant-numeric: tabular-nums;
+}
+.tk-chip .tk-orb {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.tk-chip-typing {
+  justify-content: center;
+  gap: 4px;
+  width: 52px;
+  min-width: 52px;
+  padding: 0;
+  cursor: default;
+}
+.tk-chip-typing i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-circle);
+  background: var(--color-labelMuted);
+  animation: var(--animate-pulse);
+}
+.tk-chip-typing i:nth-child(2) {
+  animation-delay: var(--speed-highlightFadeOut);
+}
+.tk-chip-typing i:nth-child(3) {
+  animation-delay: var(--speed-slowTransition);
+}
+.tk-chip-slide-in,
+.tk-roll-in {
+  animation: var(--animate-fadeIn);
+}
+.tk-chip-done {
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+  font-weight: var(--font-weight-normal);
+}
+.tk-chip-done:first-child {
+  margin-inline-start: -10px;
+}
+.tk-chip-done:hover {
+  background: var(--color-bgBaseHover);
+}
+.tk-chip-done .tk-wl {
+  color: var(--color-labelMuted);
+}
+.tk-chip-done .tk-clk {
+  color: var(--color-labelBase);
+  font-size: var(--text-small);
+  font-weight: var(--font-weight-medium);
+}
 .tk-shim {
-  background: linear-gradient(100deg, var(--tk-text-muted) 0 38%, var(--tk-text-base) 50%, var(--tk-text-muted) 62% 100%);
-  background-size: 260% 100%;
-  -webkit-background-clip: text;
+  background-image: linear-gradient(90deg, var(--color-labelMuted) 0 40%, var(--color-labelTitle) 50%, var(--color-labelMuted) 60% 100%);
+  background-size: 200% 100%;
   background-clip: text;
   color: transparent;
-  animation: tk-shim 1.4s linear infinite;
+  animation: var(--animate-shimmer);
 }
-@keyframes tk-shim { from { background-position: 100% 0; } to { background-position: 0 0; } }
-.tk-roll-in { animation: tk-roll-in 240ms var(--tk-ease-out) both; }
-@keyframes tk-roll-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
-/* Muse-style borderless emoji reaction badge + custom emoji-picker-element theme */
+/* Reactions: a Linear secondary control under the bubble. */
 .tk-react-badge {
   position: absolute;
   bottom: -13px;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 32px;
-  height: 27px;
+  height: 26px;
   padding: 0 8px;
-  border-radius: var(--tk-radius-full);
-  border: none;
-  background: rgb(var(--bg-elevated));
-  color: #ffffff;
-  box-shadow: 0 4px 14px rgb(var(--shadow-shadow-lg)), 0 0 0 2px rgb(var(--bg-page));
-  font-size: 17px;
+  border: 1px solid var(--color-bgBorder);
+  border-radius: var(--radius-rounded);
+  background: var(--color-controlSecondary);
+  box-shadow: var(--shadow-low);
+  font-size: var(--text-large);
   line-height: 1;
   cursor: pointer;
-  z-index: 4;
-  transition: transform 160ms var(--tk-ease-out), background-color 140ms ease;
-  animation: tk-react-pop 400ms var(--tk-ease-spring) both;
+  transition: background-color var(--speed-highlightFadeOut) var(--ease-out-quad);
+  animation: var(--animate-tooltipOpen);
 }
-.tk-react-badge:hover { transform: scale(1.14); }
-.tk-react-badge:active { transform: scale(0.94); }
+.tk-react-badge:hover {
+  background: var(--color-controlSecondaryHover);
+  transition-duration: var(--speed-highlightFadeIn);
+}
 
 emoji-picker.tk-emoji-picker {
   width: 100%;
   height: 360px;
-  --background: rgb(var(--bg-elevated));
+  --background: var(--color-conversationCardBg);
   --border-color: transparent;
   --border-size: 0px;
-  --border-radius: 16px;
-  --button-hover-background: rgb(var(--tint-primary));
-  --button-active-background: rgb(var(--tint-strong));
-  --indicator-color: var(--tk-blue-500);
-  --input-border-color: rgb(var(--border-primary));
-  --input-border-radius: 10px;
-  --input-font-color: rgb(var(--text-primary));
-  --input-placeholder-color: rgb(var(--text-secondary));
-  --category-font-color: rgb(var(--text-secondary));
-  --outline-color: var(--tk-blue-400);
+  --border-radius: var(--radius-12);
+  --button-hover-background: var(--color-bgBaseHover);
+  --button-active-background: var(--color-bgSelected);
+  --indicator-color: var(--color-controlPrimary);
+  --input-border-color: var(--color-bgBorder);
+  --input-border-radius: var(--radius-8);
+  --input-font-color: var(--color-labelBase);
+  --input-placeholder-color: var(--color-labelFaint);
+  --category-font-color: var(--color-labelMuted);
+  --outline-color: var(--color-focusColor);
   --num-columns: 8;
   --emoji-size: 1.35rem;
   --emoji-padding: 0.35rem;
 }
-@keyframes tk-react-pop {
-  0% { opacity: 0; transform: scale(0.3) translateY(4px); }
-  60% { opacity: 1; transform: scale(1.16) translateY(-1px); }
-  100% { opacity: 1; transform: scale(1) translateY(0); }
-}
-.tk-react-burst { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
-.tk-react-burst i {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 4px;
-  height: 4px;
-  margin: -2px;
-  border-radius: 50%;
-  background: var(--tk-particle, #f6c251);
-  animation: tk-particle-fly 520ms var(--tk-ease-out) forwards;
-}
-@keyframes tk-particle-fly {
-  0% { opacity: 1; transform: translate(0, 0) scale(1); }
-  70% { opacity: 0.9; }
-  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tk-bubble-me[data-enter="true"],
-  .tk-bubble-agent[data-streaming-enter="true"],
-  .tk-chip-live,
-  .tk-chip-live::before,
-  .tk-chip-live::after,
-  .tk-chip-slide-in,
-  .tk-shim,
-  .tk-roll-in,
-  .tk-react-badge,
-  .tk-react-burst i { animation: none !important; }
-}
-
-
-/* t3code's root rules are unlayered and size body at 100% of html (its app mounts in #root); Tock's shell needs the
-   viewport, so html is the viewport here and the mount node fills it. */
-html { height: 100%; }
-#app { height: 100%; }
-
-@layer base {
-  /* Type and ground are t3code's: its font stacks, Tailwind's default scale, its canvas. */
-  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  body { margin: 0; height: 100dvh; overflow: hidden; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-  #app { height: 100%; }
-  input, textarea, button, select, [contenteditable] { font-family: inherit; }
-  code, kbd, pre, samp { font-family: var(--font-mono); }
-  *, *::before, *::after { box-sizing: border-box }
-  code, kbd, pre, samp { font-variant-ligatures: none; font-feature-settings: "kern", "calt" 0, "liga" 0 }
-  .num { font-variant-numeric: tabular-nums; }
-}
-
-/* What motion.css left that is Tock's own: the attachment and file placeholders' sweep (attachments.css, files.css),
-   and the live-resize guard (shell/resize.ts): while a pane edge or the window is dragged nothing transitions. */
-html[data-resizing], html[data-resizing] *, html[data-resizing] *::before, html[data-resizing] *::after { transition: none !important }
-
-/* Tock's platform layer (from base.css): a chat that feels installed on a phone (no tap flash, no rubber band, no
-   double-tap zoom on controls, no text selection on a long press), and the main landmark focused by the skip link
-   draws no ring. */
-@layer base {
-  html { -webkit-tap-highlight-color: transparent; overscroll-behavior: none }
-  body { overscroll-behavior: none }
-  button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"] { touch-action: manipulation }
-  button, [role="button"], [role="menuitem"], [role="tab"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
-  main[tabindex="-1"]:focus { outline: none }
-}
-
-/* Channel glyph motion, without the vendored WAAPI engine: each glyph carries the gesture the icon set picks for it
-   (data-motion, generated with the sprite), and the row's hover plays it. Translations are the engine's 256-box units as
-   percentages of the box, so a 14px glyph and an 18px one move by the same fraction. */
-@media (prefers-reduced-motion: no-preference) {
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover > svg[data-glyph],
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover svg[data-glyph] { animation: icon-pop 0.34s cubic-bezier(0.3, 0.7, 0.3, 1) }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="wiggle"] { animation-name: icon-wiggle; animation-duration: 0.46s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="lift"] { animation-name: icon-lift; animation-duration: 0.42s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="bounce"] { animation-name: icon-bounce; animation-duration: 0.46s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="tick"] { animation-name: icon-tick; animation-duration: 0.52s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="swing"] { animation-name: icon-swing; animation-duration: 0.62s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="spin"] { animation-name: icon-spin; animation-duration: 0.62s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="float"] { animation-name: icon-float; animation-duration: 0.64s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="shake"] { animation-name: icon-shake; animation-duration: 0.42s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="beat"] { animation-name: icon-beat; animation-duration: 0.52s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="twinkle"] { animation-name: icon-twinkle; animation-duration: 0.52s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="grow"] { animation-name: icon-grow; animation-duration: 0.48s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="tilt"] { animation-name: icon-tilt; animation-duration: 0.44s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="scribble"] { animation-name: icon-scribble; animation-duration: 0.52s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="nudge-r"] { animation-name: icon-nudge-r; animation-duration: 0.38s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="nudge-u"] { animation-name: icon-nudge-u; animation-duration: 0.38s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="turn"] { animation-name: icon-turn; animation-duration: 0.48s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="flip"] { animation-name: icon-flip; animation-duration: 0.56s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="search"] { animation-name: icon-search; animation-duration: 0.56s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="launch"] { animation-name: icon-launch; animation-duration: 0.56s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="drip"] { animation-name: icon-drip; animation-duration: 0.48s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):hover [data-motion="squash"] { animation-name: icon-squash; animation-duration: 0.42s }
-  :is(a, button, [role="button"], [role="option"], [data-tock-target]):active svg[data-glyph] { animation: icon-press 0.34s cubic-bezier(0.3, 0, 0.2, 1) }
-  svg[data-selected] > [data-icon-region] { animation: icon-region 0.38s cubic-bezier(0.34, 1.5, 0.5, 1) }
-}
-
-@keyframes icon-pop { 50% { transform: scale(1.1) } }
-@keyframes icon-beat { 14% { transform: scale(1.14) } 28% { transform: scale(1) } 42% { transform: scale(1.08) } }
-@keyframes icon-swing { 20% { transform: rotate(16deg) } 40% { transform: rotate(-12deg) } 60% { transform: rotate(7deg) } 80% { transform: rotate(-3deg) } }
-@keyframes icon-spin { to { transform: rotate(180deg) } }
-@keyframes icon-turn { 33% { transform: rotate(30deg) } 66% { transform: rotate(-6deg) } }
-@keyframes icon-nudge-r { 33% { transform: translateX(8.6%) } 66% { transform: translateX(-1.6%) } }
-@keyframes icon-nudge-u { 33% { transform: translateY(-8.6%) } 66% { transform: translateY(1.6%) } }
-@keyframes icon-bounce { 25% { transform: translateY(-10.2%) scale(0.97, 1.04) } 50% { transform: scale(1.06, 0.9) } 75% { transform: translateY(-2.3%) } }
-@keyframes icon-lift { 33% { transform: translateY(-7%) scale(1.04) } 66% { transform: translateY(0.8%) } }
-@keyframes icon-float { 33% { transform: translate(3.1%, -4.7%) } 66% { transform: translate(-2.3%, -1.6%) } }
-@keyframes icon-tilt { 33% { transform: rotate(-14deg) } 66% { transform: rotate(4deg) } }
-@keyframes icon-scribble { 25% { transform: rotate(-10deg) translateX(-2.3%) } 50% { transform: rotate(6deg) translateX(3.1%) } 75% { transform: rotate(-4deg) translateX(-1.6%) } }
-@keyframes icon-wiggle { 20% { transform: rotate(-8deg) } 45% { transform: rotate(7deg) } 70% { transform: rotate(-4deg) } }
-@keyframes icon-twinkle { 33% { transform: scale(1.18) rotate(20deg) } 66% { transform: scale(0.94) rotate(-6deg) } }
-@keyframes icon-grow { 33% { transform: scale(0.95, 1.14) } 66% { transform: scale(1, 0.97) } }
-@keyframes icon-tick { 25% { transform: rotate(10deg) } 50% { transform: rotate(-8deg) } 75% { transform: rotate(4deg) } }
-@keyframes icon-flip { to { transform: scaleX(-1) } }
-@keyframes icon-shake { 20% { transform: translateX(-4.7%) } 40% { transform: translateX(4.3%) } 60% { transform: translateX(-2.7%) } 80% { transform: translateX(1.6%) } }
-@keyframes icon-squash { 33% { transform: scale(1.12, 0.86) } 66% { transform: scale(0.95, 1.07) } }
-@keyframes icon-drip { 33% { transform: translateY(4.7%) scale(1.08, 0.88) } 66% { transform: translateY(-3.1%) scale(1, 1.06) } }
-@keyframes icon-search { 25% { transform: translate(-4.7%, -3.9%) } 50% { transform: translate(4.7%, -2.3%) } 75% { transform: translate(-1.6%, 1.6%) } }
-@keyframes icon-launch { 20% { transform: translate(1.6%, 2.3%) } 45% { opacity: 0; transform: translate(15.6%, -23%) } 70% { opacity: 0; transform: translate(-11.7%, 18%) } }
-@keyframes icon-press { 30% { transform: scale(0.84) } 60% { transform: scale(1.07) } }
-@keyframes icon-region { 0% { opacity: 0; transform: scale(0.45) } 60% { opacity: 1; transform: scale(1.08) } 100% { opacity: 1; transform: scale(1) } }
-
-/* Scrollbars 4px, thinner than t3code's 6px: Keyur asked for it on Dec 2 ("t3code scrolling is not smooth. we can make it a
-   bit thinner"). One width everywhere: native scrollbars, scroll-area overlay thumbs and code blocks; thumb colours and
-   the hover state stay t3code's. */
-:where(:not(iframe))::-webkit-scrollbar { width: 4px; height: 4px; }
-:where(:not(iframe))::-webkit-scrollbar-thumb { border-radius: 2px; }
-.chat-markdown pre::-webkit-scrollbar { height: 4px; }
-.chat-markdown pre, [data-approval-detail] { scrollbar-width: auto; scrollbar-color: auto; }
-[data-slot="scroll-area-scrollbar"][data-orientation="vertical"] { width: 4px; }
-[data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] { height: 4px; }
-

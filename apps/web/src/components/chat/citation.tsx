@@ -21,7 +21,7 @@ export function CitationEmbed(props: { citation: AssistantCitation; href: string
         href={props.href}
         data-thread-find-ignore
         aria-label={`Go to quoted response: ${assistantCitationLabel({ ...props.citation, comment: undefined })}`}
-        class="block min-w-0 rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm text-muted-foreground! no-underline! wrap-break-word hover:bg-black/14 focus-visible:outline-2 focus-visible:outline-ring dark:bg-black/35 dark:hover:bg-black/50"
+        class="block min-w-0 rounded-8 bg-black/10 px-2.5 py-1.5 text-start text-small text-labelMuted! no-underline! wrap-break-word hover:bg-black/14 focus-visible:outline-2 focus-visible:outline-focusColor dark:bg-black/35 dark:hover:bg-black/50"
         onClick={(event) => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
           event.preventDefault()
@@ -31,7 +31,7 @@ export function CitationEmbed(props: { citation: AssistantCitation; href: string
         <span class="line-clamp-2" dir="auto">
           <Show when={!wholeResponse()} fallback={flat(props.citation.text)}>
             {props.citation.prefix ? `…${flat(props.citation.prefix)}` : null}
-            <mark class="rounded-sm bg-foreground/12 px-0.5 text-foreground">{flat(props.citation.text)}</mark>
+            <mark class="rounded-4 bg-labelBase/12 px-0.5 text-labelBase">{flat(props.citation.text)}</mark>
             {props.citation.suffix ? `${flat(props.citation.suffix)}…` : null}
           </Show>
         </span>
@@ -111,7 +111,7 @@ export function CitationCommentEditor(props: { comment?: string; onSubmit: (comm
         placeholder="Add an optional comment..."
         rows={2}
         dir="auto"
-        class="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+        class="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-regular outline-none placeholder:text-labelMuted sm:text-small"
         value={comment()}
         onValueChange={(value: string) => update(value)}
         onKeyDown={(event: KeyboardEvent) => {
@@ -124,7 +124,7 @@ export function CitationCommentEditor(props: { comment?: string; onSubmit: (comm
         }}
       />
       <Show when={tooLong()}>
-        <p role="status" class="pt-1 text-xs text-destructive">
+        <p role="status" class="pt-1 text-mini text-redText">
           Comments can contain up to {ASSISTANT_CITATION_MAX_COMMENT_LENGTH.toLocaleString()} characters.
         </p>
       </Show>

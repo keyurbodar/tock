@@ -84,7 +84,7 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
         <AskQuestion>{props.ask.question || `Provide ${name()}`}</AskQuestion>
         <form class="flex flex-col gap-2" onSubmit={(event) => (event.preventDefault(), void save())}>
           <div class="flex items-center gap-1.5">
-            <div class="flex h-8 w-full min-w-0 items-center rounded-lg border border-border bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
+            <div class="flex h-8 w-full min-w-0 items-center rounded-8 border border-bgBorder bg-bgBase px-2.5 focus-within:border-focusColor focus-within:ring-2 focus-within:ring-focusColor/25">
               <Input
                 bare
                 type={shown() ? "text" : "password"}
@@ -104,7 +104,7 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
               <Icon class="size-3.5" name={shown() ? "eye" : "lock-simple"} />
             </IconButton>
           </div>
-          <p class={"text-xs " + (state() === "failed" ? "text-destructive-foreground" : "text-muted-foreground/72")}>
+          <p class={"text-mini " + (state() === "failed" ? "text-redText" : "text-labelMuted/72")}>
             {state() === "failed" ? (value().trim() ? "Couldn’t save it. Try again." : "Paste the value first.") : props.ask.summary ? "Encrypted in your vault and only ever sent to " + props.ask.summary.replace(/^https:\/\//, "") + ". toast never sees it." : "Encrypted in your vault. toast never sees it."}
           </p>
           <AskFoot
@@ -261,7 +261,7 @@ function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | unde
       <div class="contents" ref={() => announce("Needs you: " + untrack(() => props.ask.question))}>
         <AskShell label={approval() ? "Needs your approval" : "Needs your answer"} icon="hand" step={many() ? { at: step(), of: props.ask.questions.length } : undefined}>
           <AskQuestion>{approval() ? props.ask.question : current().question}</AskQuestion>
-          <Show when={props.ask.summary}>{(summary) => <pre class="max-h-40 overflow-auto rounded-md bg-card px-2.5 py-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">{summary()}</pre>}</Show>
+          <Show when={props.ask.summary}>{(summary) => <pre class="max-h-40 overflow-auto rounded-6 bg-conversationCardBg px-2.5 py-2 font-monospace text-mini whitespace-pre-wrap text-labelMuted">{summary()}</pre>}</Show>
           <Show
             when={!approval()}
             fallback={
@@ -336,12 +336,12 @@ function Answered(props: { ask: Ask; value: string; held: boolean; onUndo: () =>
         <AskAnswered tone="yes" icon="check" undo={undo()}>
           Answered <b>{pairs().length} questions</b>
         </AskAnswered>
-        <dl class="flex flex-col gap-1 pl-6 text-sm">
+        <dl class="flex flex-col gap-1 pl-6 text-small">
           <For each={pairs()} keyed={false}>
             {(pair) => (
               <div>
-                <dt class="text-muted-foreground/72" dir="auto">{pair().question}</dt>
-                <dd class="text-foreground" dir="auto">{pair().answer}</dd>
+                <dt class="text-labelMuted/72" dir="auto">{pair().question}</dt>
+                <dd class="text-labelBase" dir="auto">{pair().answer}</dd>
               </div>
             )}
           </For>

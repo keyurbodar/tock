@@ -78,7 +78,7 @@ export function Shortcuts() {
           <div class="flex flex-col">
             <For each={sheet} keyed={false}>
               {(entry) => (
-                <div class={"flex h-7 items-center justify-between text-sm " + (status(entry().ids) === "active" ? "text-foreground" : "text-muted-foreground")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
+                <div class={"flex h-7 items-center justify-between text-small " + (status(entry().ids) === "active" ? "text-labelBase" : "text-labelMuted")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
                   <span>{entry().label}</span>
                   <Keys keys={keysFor(entry().ids)} />
                 </div>

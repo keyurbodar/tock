@@ -295,7 +295,7 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
           <TooltipTrigger render={(trigger) => <span {...(trigger as object)}>{chip()}</span>} />
           <TooltipPopup variant="glass" class="max-w-80 text-left whitespace-normal">
             <div class="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
-              <div class="min-w-0 truncate text-xs leading-tight font-medium text-foreground">{props.view.label}</div>
+              <div class="min-w-0 truncate text-mini leading-tight font-medium text-labelBase">{props.view.label}</div>
             </div>
           </TooltipPopup>
         </Tooltip>
@@ -335,7 +335,7 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
     const resolved = mod?.resolvePierreIconForEntry(path, entryKind)
     if (resolved) {
       const colors = mod!.ICON_COLORS[resolved.token ?? "default"] ?? mod!.ICON_COLORS.default!
-      return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 16 16", class: "size-3.5 shrink-0", style: `color: light-dark(${colors[0]}, ${colors[1]})` }, ["use", { href: `#${resolved.name}` }]]]
+      return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 16 16", class: "size-3.5 shrink-0", style: `color: ${colors}` }, ["use", { href: `#${resolved.name}` }]]]
     }
     return ["span", { class: chipLead.slot, "data-lead": "pierre", "aria-hidden": "true" }, [svg, { viewBox: "0 0 256 256", class: "size-3.5 shrink-0 fill-current opacity-85" }, ["use", { href: entryKind === "directory" ? "#i-folder-simple" : "#i-file" }]]]
   }
@@ -364,7 +364,7 @@ export const GROUP_NAMES: Record<string, string> = { helper: "Helpers", person: 
 
 export function LeadOnly(props: { view: View }) {
   return (
-    <span class={contextChipClass(chipKind(props.view), "text-muted-foreground")} data-k={props.view.look}>
+    <span class={contextChipClass(chipKind(props.view), "text-labelMuted")} data-k={props.view.look}>
       <LeadSlot lead={props.view.lead} />
     </span>
   )

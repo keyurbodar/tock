@@ -37,8 +37,8 @@ export function ComposerStashBadge(props: {
           aria-label={`Stashed prompts: ${props.count}. Open stash.`}
           aria-expanded={props.menuOpen ? "true" : "false"}
           class={cn(
-            "w-full rounded-[inherit] transition-colors duration-200",
-            props.menuOpen ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+            "w-full rounded-[inherit] transition-colors duration-(--speed-regularTransition)",
+            props.menuOpen ? "text-labelBase" : "text-labelMuted hover:text-labelBase",
             props.pulseKey > 0 && (props.pulseKey % 2 === 0 ? "animate-stash-pulse-row-alt" : "animate-stash-pulse-row"),
           )}
           onPointerDown={(event) => event.preventDefault()}
@@ -52,7 +52,7 @@ export function ComposerStashBadge(props: {
             <ComposerBannerActions>
               <ComposerBannerCount
                 class={cn(
-                  "text-muted-foreground",
+                  "text-labelMuted",
                   props.pulseKey > 0 && "animate-stash-pulse-count",
                 )}
               >
@@ -129,7 +129,7 @@ export function ComposerStashMenu(props: {
           data-prompt-stash-badge="true"
           aria-label={`Stashed prompts: ${props.entries.length}. Close stash.`}
           aria-expanded="true"
-          class="w-full rounded-[inherit] text-muted-foreground transition-colors hover:text-foreground"
+          class="w-full rounded-[inherit] text-labelMuted transition-colors hover:text-labelBase"
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => props.onClose()}
         >
@@ -139,8 +139,8 @@ export function ComposerStashMenu(props: {
             </ComposerBannerIcon>
             <ComposerBannerContent>Stash</ComposerBannerContent>
             <ComposerBannerActions>
-              <ComposerBannerCount class="text-muted-foreground">{props.entries.length}</ComposerBannerCount>
-              <Icon name="caret-down" class="size-3.5 text-muted-foreground" />
+              <ComposerBannerCount class="text-labelMuted">{props.entries.length}</ComposerBannerCount>
+              <Icon name="caret-down" class="size-3.5 text-labelMuted" />
             </ComposerBannerActions>
           </ComposerBannerRow>
         </Pressable>
@@ -153,19 +153,19 @@ export function ComposerStashMenu(props: {
                   role="option"
                   aria-selected={isHighlighted() ? "true" : "false"}
                   class={cn(
-                    "group/stash-row flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors",
-                    isHighlighted() ? "bg-accent text-foreground" : "text-foreground/85 hover:bg-accent/70",
+                    "group/stash-row flex items-center gap-2 rounded-8 px-2 py-1.5 text-small transition-colors",
+                    isHighlighted() ? "bg-bgFocus text-labelBase" : "text-labelBase/85 hover:bg-bgFocus/70",
                   )}
                   onPointerEnter={() => setHighlightedId(entry().id)}
                 >
-                  <Icon name="file-text" class="size-3.5 shrink-0 text-muted-foreground" />
+                  <Icon name="file-text" class="size-3.5 shrink-0 text-labelMuted" />
                   <Pressable
                     class="min-w-0 flex-1 truncate text-left"
                     onClick={() => props.onRestore(entry())}
                   >
                     {stashSnippet(entry()) || "(empty)"}
                   </Pressable>
-                  <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  <span class="shrink-0 text-mini text-labelMuted tabular-nums">
                     {relativeStashTime(entry().createdAt)}
                   </span>
                   <IconButton

@@ -106,7 +106,7 @@ function Bubble(props: {
           data-ref={props.item.kind === "user" ? props.item.ref : undefined}
         >
           <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
-            {(body) => <ChatMarkdown text={body()} class="text-message-foreground user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
+            {(body) => <ChatMarkdown text={body()} class="text-labelBase user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
           {fold.more()}
         </UserBubble>
@@ -773,9 +773,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </div>
     {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. The tail above the composer shows only while there is more chat below. */}
     <div class={"pointer-events-none absolute inset-0 [contain:strict]" + (props.kept ? " hidden" : "")} aria-hidden="true">
-      <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--background)_52px,transparent)]" />
-      <div class="absolute inset-x-0 bottom-0 h-[var(--composer-reserve,48px)] bg-background" />
-      <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--background),transparent)] transition-opacity duration-200 ease-out " + (away() ? "opacity-100" : "opacity-0")} />
+      <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--color-bgBase)_52px,transparent)]" />
+      <div class="absolute inset-x-0 bottom-0 h-[var(--composer-reserve,48px)] bg-bgBase" />
+      <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--color-bgBase),transparent)] transition-opacity duration-(--speed-regularTransition) ease-out-quad " + (away() ? "opacity-100" : "opacity-0")} />
     </div>
     <Show when={!props.kept && positioned() && markdownModule()}>
       {(words) => (

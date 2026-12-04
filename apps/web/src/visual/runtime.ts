@@ -12,6 +12,7 @@ export interface VisualConfig {
   readonly tween: number
   readonly draw: number
   readonly fade: number
+  readonly ease: string
   /** Control values saved from an earlier visit (or an earlier version of this visual), restored on load. */
   readonly saved?: Readonly<Record<string, unknown>>
 }
@@ -138,7 +139,7 @@ export function visualRuntime(cfg: VisualConfig) {
           if (attr === "value" && reflect && tag !== "app-stat") return reflect(now)
           if (attr === "checked" && reflect) return reflect(now !== null && now !== "false")
           builders[tag]!(this)
-          if (tag === "app-stat" && attr === "value") this.querySelector(".vx-stat-value")?.animate([{ opacity: 0.35, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: cfg.fade, easing: "ease-out" }) // lint-tokens-ignore: the frame has no motion library
+          if (tag === "app-stat" && attr === "value") this.querySelector(".vx-stat-value")?.animate([{ opacity: 0.35, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: cfg.fade, easing: cfg.ease }) // lint-tokens-ignore: the frame has no motion library
         }
       },
     )
@@ -184,13 +185,13 @@ export function visualRuntime(cfg: VisualConfig) {
     unmark()
     lastKey = null
     if (first) {
-      svg.animate([{ clipPath: "inset(0 100% 0 0)", opacity: 0.4 }, { clipPath: "inset(0 0 0 0)", opacity: 1 }], { duration: cfg.draw, easing: "cubic-bezier(.2,.7,.2,1)" }) // lint-tokens-ignore: runs inside the frame
+      svg.animate([{ clipPath: "inset(0 100% 0 0)", opacity: 0.4 }, { clipPath: "inset(0 0 0 0)", opacity: 1 }], { duration: cfg.draw, easing: cfg.ease }) // lint-tokens-ignore: runs inside the frame
       return
     }
     for (const el of svg.querySelectorAll("[id],[data-key]")) {
       const old = before.get(keyOf(el))
       if (!old) {
-        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: cfg.fade, easing: "ease-out" }) // lint-tokens-ignore: the frame has no motion library
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: cfg.fade, easing: cfg.ease }) // lint-tokens-ignore: the frame has no motion library
         continue
       }
       const moves: { attr: string; to: string; from: number[]; end: number[] }[] = []
@@ -670,10 +671,10 @@ export function visualRuntime(cfg: VisualConfig) {
         minWidth: "160px",
         padding: "4px",
         borderRadius: "8px",
-        border: "1px solid rgba(255,255,255,0.12)",
-        background: "rgba(18,18,20,0.96)",
+        border: "1px solid var(--border)",
+        background: "var(--surface-hi)",
         backdropFilter: "blur(12px)",
-        boxShadow: "0 12px 32px -8px rgba(0,0,0,0.6)",
+        boxShadow: "var(--shadow)",
         display: "flex",
         flexDirection: "column",
         gap: "2px",
@@ -704,7 +705,7 @@ export function visualRuntime(cfg: VisualConfig) {
           textAlign: "left",
           cursor: "pointer",
         })
-        item.onmouseenter = () => (item.style.background = "rgba(255,255,255,0.08)")
+        item.onmouseenter = () => (item.style.background = "var(--grid)")
         item.onmouseleave = () => (item.style.background = "transparent")
         const text = make("span", undefined, label)
         item.append(text)

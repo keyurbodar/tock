@@ -122,7 +122,7 @@ interface Commenting {
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-sm leading-relaxed text-foreground caret-primary whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-placeholder [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-[5px] [&_code]:bg-foreground/10 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-foreground/90 [&_blockquote]:shadow-[inset_2px_0_0_color-mix(in_srgb,var(--foreground)_16%,transparent)] [&_a]:text-foreground [&_a]:underline [&_a]:decoration-primary/75 [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-[0.9375rem] [&_:is(h1,h2,h3)]:leading-[calc(20/15)] [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-[-0.006em] [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-foreground/16 [&_hr.ProseMirror-selectednode]:bg-primary [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-primary [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-muted-foreground [&_li[data-checked=true]>div]:line-through"
+  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-small leading-relaxed text-labelBase caret-labelLink whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-labelFaint [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-[5px] [&_code]:bg-labelBase/10 [&_code]:px-1 [&_code]:font-monospace [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-labelBase/90 [&_blockquote]:shadow-[inset_2px_0_0_color-mix(in_srgb,var(--color-labelBase)_16%,transparent)] [&_a]:text-labelBase [&_a]:underline [&_a]:decoration-labelLink/75 [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-regular [&_:is(h1,h2,h3)]:leading-[calc(20/15)] [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-regular [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-labelBase/16 [&_hr.ProseMirror-selectednode]:bg-controlPrimary [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-controlPrimary [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-labelMuted [&_li[data-checked=true]>div]:line-through"
 
 /** The composer on screen: which chat it drafts for, whether its draft is empty, and how to put text in it. */
 let mounted: { key: () => string; isEmpty: () => boolean; fill: (text: string) => void } | undefined
@@ -1105,8 +1105,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   )
 
   return (
-    <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)] [&_:focus:not(:focus-visible)]:outline-none">
-      <div ref={veil} class="dialog-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
+    <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--color-conversationComposerBg)] [--chat-composer-outline:var(--color-conversationComposerBorder)] [&_:focus:not(:focus-visible)]:outline-none">
+      <div ref={veil} class="bg-bgModalOverlay pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
       <Show when={trigger() && commandItems().length > 0}>
         <ComposerCommandMenuLayer anchor={formEl}>
           <ComposerCommandMenu
@@ -1135,14 +1135,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <Show when={tooLong()}>
         {(message) => (
-          <p class="mb-2 text-xs text-destructive-foreground" role="alert">
+          <p class="mb-2 text-mini text-redText" role="alert">
             {message()}
           </p>
         )}
       </Show>
       <Show when={note()}>
         {(current) => (
-          <p class="mb-2 text-xs text-destructive-foreground data-[tone=mono]:text-muted-foreground" data-tone={current().tone} role="status">
+          <p class="mb-2 text-mini text-redText data-[tone=mono]:text-labelMuted" data-tone={current().tone} role="status">
             {current().text}
           </p>
         )}
@@ -1206,7 +1206,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           <TooltipLabel
             label="Add"
             render={(trigger) => (
-              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-lg bg-transparent text-muted-foreground shadow-none [grid-area:plus] aria-expanded:text-foreground pointer-fine:hover:bg-accent pointer-fine:hover:text-foreground active:scale-[0.97]" aria-label="Add">
+              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-8 bg-transparent text-labelMuted shadow-none [grid-area:plus] aria-expanded:text-labelBase pointer-fine:hover:bg-bgFocus pointer-fine:hover:text-labelBase active:scale-[0.97]" aria-label="Add">
                 <Icon name="plus" class="size-4.5 group-aria-expanded/plus:rotate-45" />
               </MenuTrigger>
             )}
@@ -1239,7 +1239,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                     <MenuItem value={entry().key} disabled>
                       <Icon name={entry().icon} />
                       <MenuItemLabel>{entry().label}</MenuItemLabel>
-                      <MenuItemDetail class="text-xs">Soon</MenuItemDetail>
+                      <MenuItemDetail class="text-mini">Soon</MenuItemDetail>
                     </MenuItem>
                   )}
                 </For>
@@ -1247,8 +1247,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </MenuSub>
           </MenuContent>
         </Menu>
-        <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-150 ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-foreground/16 before:content-[''] hover:before:bg-foreground/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-2xl shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-150 ease-out before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-destructive/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs dark:after:inset-shadow-(color:--chat-composer-highlight)" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
+        <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-(--speed-highlightFadeOut) ease-out-quad group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-rounded before:bg-labelBase/16 before:content-[''] hover:before:bg-labelBase/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
+        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-16 shadow-low [grid-area:field] transition-[background-color,box-shadow] duration-(--speed-highlightFadeOut) ease-out-quad before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-redBase/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:inset-shadow-2xs" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
           <Show when={mediaAttachments(props.attachments.items()).length > 0 || videoAttachments(props.attachments.items()).length > 0 || fileAttachments(props.attachments.items()).some((f) => f.status === "failed" || (!inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId))))}>
             <div ref={(el) => (stripEl = el)} class="flex-none px-3.25 pt-3" data-composer-attachments="">
               <ComposerAttachmentMediaRow
@@ -1318,7 +1318,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <TooltipLabel
           label={held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type="submit" class="mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-full bg-[var(--tk-bubble-me)] text-white shadow-xs [grid-area:send] transition-[transform,background-color,opacity] duration-150 active:scale-[0.95] data-empty:bg-accent data-empty:text-muted-foreground data-empty:shadow-none data-held:bg-info pointer-fine:[&:not([data-empty])]:hover:bg-[var(--tk-accent-hover)]" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
+            <Pressable {...trigger} type="submit" class="mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-rounded bg-controlPrimary text-controlPrimaryLabel shadow-border hover:bg-controlPrimaryHover [grid-area:send] transition-[transform,background-color,opacity] duration-(--speed-highlightFadeOut) active:scale-[0.95] data-empty:bg-bgFocus data-empty:text-labelMuted data-empty:shadow-none data-held:bg-blueBase pointer-fine:[&:not([data-empty])]:hover:bg-controlPrimaryHover" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
               <Icon class="size-4" name="arrow-up" />
             </Pressable>
           )}

@@ -21,7 +21,7 @@ export function ScrollPill(props: {
     <Show when={props.shown}>
       <div
         data-motion=""
-        class="chat-scroll-to-bottom pointer-events-none absolute inset-x-0 z-30 flex justify-center py-1.5 transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
+        class="chat-scroll-to-bottom pointer-events-none absolute inset-x-0 z-30 flex justify-center py-1.5 transition-[opacity,transform] duration-(--speed-highlightFadeOut) ease-out-quad starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
         style={{ bottom: "calc(var(--composer-reserve, 112px) + var(--followup-reserve, 0px) + 8px)" }}
       >
         <button
@@ -30,7 +30,7 @@ export function ScrollPill(props: {
           data-scroll-to-end="true"
           onPointerDown={(event: PointerEvent) => event.preventDefault()}
           onClick={() => props.onClick()}
-          class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--tk-bubble-me)] px-3.5 text-[13px] font-medium text-[var(--tk-bubble-me-tx)] shadow-[0_8px_22px_rgb(0_0_0/0.42),0_0_0_0.5px_rgb(255_255_255/0.1)] transition-[transform,background-color] duration-150 hover:bg-[var(--tk-accent-hover)] active:scale-97"
+          class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-rounded border border-bgBorder bg-controlSecondary px-3.5 text-small font-medium text-controlSecondaryLabel shadow-medium transition-colors duration-(--speed-highlightFadeOut) hover:bg-controlSecondaryHover hover:duration-(--speed-highlightFadeIn)"
         >
           <span>{label()}</span>
           <Icon class="size-3.5" name="caret-down" />

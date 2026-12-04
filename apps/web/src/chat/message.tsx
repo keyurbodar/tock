@@ -126,7 +126,7 @@ export function AssistantMessageMeta(props: { sessionId: string; target?: string
   })
   const reveal = () => (props.always ? "opacity-100" : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100")
   return (
-    <MessageRail class={"transition-opacity duration-200 " + reveal() + (props.class ? " " + props.class : "")} time={props.streaming ? undefined : time()?.text} datetime={time()?.iso}>
+    <MessageRail class={"transition-opacity duration-(--speed-regularTransition) " + reveal() + (props.class ? " " + props.class : "")} time={props.streaming ? undefined : time()?.text} datetime={time()?.iso}>
       <Show when={props.status && props.status !== "completed"}>
         <AssistantStatusBadge status={props.status!} />
       </Show>

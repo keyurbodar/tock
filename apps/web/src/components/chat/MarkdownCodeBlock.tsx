@@ -18,18 +18,18 @@ import { highlightCode } from "~/chat/code"
  * entity.name.type, editor.foreground, punctuation, support.type.property-name, entity.name.function, string, keyword, comment.
  */
 export const SUGAR_HIGH =
-  "[--sh-class:#d568ea] [--sh-identifier:#fafafa] [--sh-sign:#636363] [--sh-property:#636363] [--sh-entity:#9d6afb] [--sh-jsxliterals:#fafafa] [--sh-string:#5ecc71] [--sh-keyword:#ff678d] [--sh-comment:#737373]"
+  "[--sh-class:var(--color-purpleText)] [--sh-identifier:var(--color-labelBase)] [--sh-sign:var(--color-labelMuted)] [--sh-property:var(--color-labelMuted)] [--sh-entity:var(--color-blueText)] [--sh-jsxliterals:var(--color-labelBase)] [--sh-string:var(--color-greenText)] [--sh-keyword:var(--color-redText)] [--sh-comment:var(--color-labelFaint)]"
 
 export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: string | null; wrapped?: boolean; actions?: JSX.Element; children: JSX.Element }) {
   return (
     <div
       dir="ltr"
-      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
+      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-8 border border-bgBorder/70 bg-controlSecondary leading-snug dark:border-transparent dark:bg-bgBorderSolid/32"
       data-language={props.language}
       data-wrap={props.wrapped === false ? "false" : "true"}
     >
       <div data-thread-find-ignore="" class="chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 select-none">
-        <span class="inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs">
+        <span class="inline-flex min-w-0 items-center gap-1.5 font-monospace text-micro">
           <MarkdownCodeBlockTitleContent fenceTitle={props.fenceTitle} language={props.language} />
         </span>
         {props.actions}
@@ -56,7 +56,7 @@ function MarkdownCodeBlockTitleContent(props: { fenceTitle: string | null; langu
             <TooltipLabel
               label={props.language}
               render={(trigger) => (
-                <span {...trigger} class="inline-flex shrink-0 rounded-sm" aria-label={`Language: ${props.language}`}>
+                <span {...trigger} class="inline-flex shrink-0 rounded-4" aria-label={`Language: ${props.language}`}>
                   <PierreEntryIcon pathValue={name()} class="size-3.5" />
                 </span>
               )}

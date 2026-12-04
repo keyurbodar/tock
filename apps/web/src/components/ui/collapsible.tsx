@@ -16,7 +16,7 @@ export function CollapsiblePanel(props: ComponentProps<typeof C.CollapsiblePanel
       {...props}
       class={
         cn(
-          "overflow-hidden h-(--collapsible-panel-height) transition-[height] duration-200 motion-reduce:transition-none data-ending-style:h-0 data-starting-style:h-0 data-open:data-ending-style:[height:var(--collapsible-panel-height)]",
+          "overflow-hidden h-(--collapsible-panel-height) transition-[height] duration-(--speed-regularTransition) motion-reduce:transition-none data-ending-style:h-0 data-starting-style:h-0 data-open:data-ending-style:[height:var(--collapsible-panel-height)]",
           props.class as string | undefined,
         ) as never
       }

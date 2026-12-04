@@ -10,8 +10,8 @@ import { Icon, type IconName } from "~/components/ui/icon"
  */
 export function AskShell(props: { label: string; icon?: IconName; step?: { at: number; of: number }; children: JSX.Element }) {
   return (
-    <div class="flex w-full max-w-lg min-w-0 flex-col gap-2 self-start rounded-xl bg-popover p-3 shadow-xs/5" role="group" aria-label={props.label}>
-      <div class="flex h-4 items-center gap-1.5 text-xs text-muted-foreground/72">
+    <div class="flex w-full max-w-lg min-w-0 flex-col gap-2 self-start rounded-12 bg-conversationCardBg p-3 shadow-border/5" role="group" aria-label={props.label}>
+      <div class="flex h-4 items-center gap-1.5 text-mini text-labelMuted/72">
         <Show when={props.icon}>{(icon) => <Icon class="size-3" name={icon()} />}</Show>
         <span>{props.label}</span>
         <Show when={props.step}>
@@ -22,7 +22,7 @@ export function AskShell(props: { label: string; icon?: IconName; step?: { at: n
               </span>
               <span class="ml-auto flex gap-1">
                 <For each={Array.from({ length: step().of }, (_, i) => i)} keyed={false}>
-                  {(i) => <i class={"size-1 rounded-full " + (i() === step().at ? "bg-primary" : "bg-accent")} />}
+                  {(i) => <i class={"size-1 rounded-rounded " + (i() === step().at ? "bg-controlPrimary" : "bg-bgFocus")} />}
                 </For>
               </span>
             </>
@@ -36,7 +36,7 @@ export function AskShell(props: { label: string; icon?: IconName; step?: { at: n
 
 export function AskQuestion(props: { children: JSX.Element }) {
   return (
-    <div class="text-sm font-medium text-foreground" dir="auto">
+    <div class="text-small font-medium text-labelBase" dir="auto">
       {props.children}
     </div>
   )
@@ -49,11 +49,11 @@ export function AskOption(props: { index: number; label: string; on?: boolean; c
       data-option={props.label}
       aria-pressed={props.multiple ? (props.checked ? "true" : "false") : undefined}
       class={
-        "-mx-1 flex h-7 min-w-0 items-center gap-3 rounded-md px-1 text-left text-sm transition-colors duration-(--duration-color) ease-in-out hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring " +
-        (props.on || props.checked ? "bg-accent text-foreground" : "text-muted-foreground")
+        "-mx-1 flex h-7 min-w-0 items-center gap-3 rounded-6 px-1 text-left text-small transition-colors duration-(--speed-quickTransition) ease-in-out-quad hover:bg-bgFocus hover:text-labelBase focus-visible:outline-2 focus-visible:outline-focusColor " +
+        (props.on || props.checked ? "bg-bgFocus text-labelBase" : "text-labelMuted")
       }
     >
-      <span class="flex w-4 flex-none justify-center text-muted-foreground/72 tabular-nums">
+      <span class="flex w-4 flex-none justify-center text-labelMuted/72 tabular-nums">
         <Show when={props.checked} fallback={props.index + 1}>
           <Icon class="size-3" name="check" />
         </Show>
@@ -75,11 +75,11 @@ export function AskFoot(props: { start?: JSX.Element; end?: JSX.Element }) {
 /** An answered ask folds to one 13px line: a mark, what you said, and Undo while it is still yours to take back. */
 export function AskAnswered(props: { tone: "yes" | "no"; icon: IconName; children: JSX.Element; undo?: JSX.Element }) {
   return (
-    <div class="flex min-w-0 items-center gap-2 self-start text-sm text-muted-foreground">
-      <span class={"flex size-4 flex-none items-center justify-center rounded-full " + (props.tone === "yes" ? "bg-success/20 text-success" : "bg-destructive/12 text-destructive")}>
+    <div class="flex min-w-0 items-center gap-2 self-start text-small text-labelMuted">
+      <span class={"flex size-4 flex-none items-center justify-center rounded-rounded " + (props.tone === "yes" ? "bg-greenBase/20 text-greenText" : "bg-redBg/12 text-redText")}>
         <Icon class="size-3" name={props.icon} />
       </span>
-      <span class="min-w-0 [&_b]:font-medium [&_b]:text-foreground" dir="auto">
+      <span class="min-w-0 [&_b]:font-medium [&_b]:text-labelBase" dir="auto">
         {props.children}
       </span>
       {props.undo}

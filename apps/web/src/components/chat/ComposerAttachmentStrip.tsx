@@ -22,7 +22,7 @@ import { TooltipLabel } from "~/components/ui/tooltip"
 /** t3code:ComposerAttachmentStrip.tsx:67-78 (ComposerImageFallback). */
 function ComposerImageFallback() {
   return (
-    <span role="img" aria-label="Image attachment" class="flex size-full items-center justify-center p-3 text-secondary-label">
+    <span role="img" aria-label="Image attachment" class="flex size-full items-center justify-center p-3 text-labelMuted">
       <Icon aria-hidden="true" class="size-4" name="image" />
     </span>
   )
@@ -61,7 +61,7 @@ export function ComposerAttachmentMediaRow(props: {
         {(image) => (
           <div
             data-chat-composer-expanded-image="true"
-            class={cn("group/attachment shrink-0 snap-start bg-background", "relative h-16 w-16 overflow-hidden rounded-lg border border-border/80")}
+            class={cn("group/attachment shrink-0 snap-start bg-bgBase", "relative h-16 w-16 overflow-hidden rounded-8 border border-bgBorder/80")}
           >
             <Show when={image.file}>
               <Pressable
@@ -87,7 +87,7 @@ export function ComposerAttachmentMediaRow(props: {
               </Pressable>
             </Show>
             <Show when={image.status === "converting" || image.status === "uploading"}>
-              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-bgBase/85 px-1 text-center text-tiny text-labelBase">
                 {image.status === "uploading" ? progressLabel(image) : "Preparing"}
               </span>
             </Show>
@@ -112,7 +112,7 @@ export function ComposerAttachmentMediaRow(props: {
       </For>
       <For each={props.videos}>
         {(file) => (
-          <div class="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg border border-border/80 bg-black">
+          <div class="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-8 border border-bgBorder/80 bg-black">
             <Pressable
               class="flex h-full w-full cursor-zoom-in flex-col items-center justify-center gap-1 px-1 text-white"
               aria-label={`Play ${file.name}`}
@@ -130,10 +130,10 @@ export function ComposerAttachmentMediaRow(props: {
                   </>
                 )}
               </Show>
-              <Icon class="relative z-10 size-4 fill-current drop-shadow-md" name="play" />
+              <Icon class="relative z-10 size-4 fill-current" name="play" />
             </Pressable>
             <Show when={file.status === "uploading"}>
-              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">{progressLabel(file)}</span>
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-bgBase/85 px-1 text-center text-tiny text-labelBase">{progressLabel(file)}</span>
             </Show>
             <Show when={file.status === "failed"}>
               <Button
@@ -167,7 +167,7 @@ export function ComposerAttachmentFileList(props: {
     <div class="mb-3 flex flex-col gap-1">
       <For each={props.files}>
         {(file) => (
-          <div class="flex min-w-0 items-center gap-2 py-1 text-sm text-foreground">
+          <div class="flex min-w-0 items-center gap-2 py-1 text-small text-labelBase">
             <PierreEntryIcon pathValue={file.name} kind="file" />
             <Pressable
               class="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2"
@@ -175,7 +175,7 @@ export function ComposerAttachmentFileList(props: {
             >
               {file.name}
             </Pressable>
-            <span class="shrink-0 text-xs text-secondary-label">
+            <span class="shrink-0 text-mini text-labelMuted">
               {file.status === "failed" ? (file.error ?? "Upload failed") : file.status === "reading" || file.status === "converting" ? readingLabel(file.name) : progressLabel(file)}
             </span>
             <Show when={file.status === "failed"}>

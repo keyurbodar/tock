@@ -78,7 +78,7 @@ export function QuotePreview(props: { sessionId: string }) {
             icon={<Icon name="arrow-bend-up-left" />}
             title="Replying to"
             description={
-              <Pressable class="cursor-pointer hover:text-foreground" onClick={() => void jumpTo(quote().ref)}>
+              <Pressable class="cursor-pointer hover:text-labelBase" onClick={() => void jumpTo(quote().ref)}>
                 {excerpt(quote().text)}
               </Pressable>
             }

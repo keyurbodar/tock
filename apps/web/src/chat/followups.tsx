@@ -44,10 +44,10 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
   return (
     <Show when={shown()} keyed>
       {(set) => (
-        <div class="pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve,112px)+--spacing(2))] z-4 mx-auto flex w-[calc(100%-2.5rem)] max-w-(--chat-content-max-width) flex-wrap items-center gap-1 transition-opacity duration-150 ease-out *:pointer-events-auto in-data-narrow:px-3 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:pointer-events-none [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:*:pointer-events-none" data-key={set.key}>
+        <div class="pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve,112px)+--spacing(2))] z-4 mx-auto flex w-[calc(100%-2.5rem)] max-w-(--chat-content-max-width) flex-wrap items-center gap-1 transition-opacity duration-(--speed-highlightFadeOut) ease-out-quad *:pointer-events-auto in-data-narrow:px-3 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:pointer-events-none [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:*:pointer-events-none" data-key={set.key}>
           <FollowupRow label="Suggested next steps">
             <For each={set.items} keyed={false}>
-              {(item, index) => <FollowupChip index={index} label={item().label} description={item().prompt} icon={<Icon name={followupIcon(item())} variant="duet" class="size-4 drop-shadow-[0_1px_1px_rgb(0_0_0/0.45)]" />} onClick={() => props.onPick(item().prompt)} />}
+              {(item, index) => <FollowupChip index={index} label={item().label} description={item().prompt} icon={<Icon name={followupIcon(item())} variant="duet" class="size-4" />} onClick={() => props.onPick(item().prompt)} />}
             </For>
             <IconButton size="icon-sm" label="Dismiss suggestions" class="opacity-0 group-hover/followups:opacity-100 focus-visible:opacity-100" onClick={() => dismiss(set.key)}>
               <Icon class="size-3" name="x" />
