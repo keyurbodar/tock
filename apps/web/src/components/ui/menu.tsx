@@ -19,7 +19,7 @@ const withClass = <S,>(base: string, extra: Cls<S> | undefined) => (typeof extra
 
 /** t3code's MenuPopup classes, for a popup ui-sdk Menu doesn't draw (the composer's suggestion list). */
 export const menuPopupClass =
-  "bg-conversationCardBg border border-bgBorder relative flex origin-(--transform-origin) rounded-8 shadow-medium outline-none focus:outline-none  [-webkit-app-region:no-drag] max-w-[calc(100vw-2rem)]"
+  "bg-conversationCardBg border border-bgBorder relative flex origin-(--transform-origin) transition-[scale,opacity,filter] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 data-ending-style:blur-reveal data-starting-style:blur-reveal duration-(--speed-spring) ease-spring data-ending-style:duration-(--menu-duration) data-ending-style:ease-in-out-quad rounded-8 shadow-medium outline-none focus:outline-none  [-webkit-app-region:no-drag] max-w-[calc(100vw-2rem)]"
 /** t3code's MenuPopup viewport: the scrolling box inside the popup. */
 export const menuViewportClass = "max-h-(--available-height) w-full overflow-y-auto p-1"
 /** t3code's MenuItem classes. */
