@@ -40,7 +40,7 @@ export function WorkLogList(props: { children: JSX.Element }) {
 
 type RowContent = { icon?: JSX.Element; label: JSX.Element; trailing?: JSX.Element; wrapLabel?: boolean }
 
-const focusRingClassName = "rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor/70"
+const focusRingClassName = "rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus/70"
 
 export type LineProps = { role?: "button"; tabIndex?: 0; "aria-label"?: string; "aria-expanded"?: boolean; "aria-controls"?: string; onKeyDown?: (event: KeyboardEvent) => void }
 
@@ -53,7 +53,7 @@ function WorkLogLine(props: RowContent & LineProps) {
       aria-expanded={ariaBool(props["aria-expanded"])}
       aria-controls={props["aria-controls"]}
       onKeyDown={(event) => props.onKeyDown?.(event)}
-      class={cn("flex min-h-6 min-w-0 gap-1.5 text-small leading-relaxed select-none [&_*]:select-none", props.wrapLabel ? "items-start" : "items-center", props.role === "button" && focusRingClassName)}
+      class={cn("flex min-h-6 min-w-0 gap-1.5 text-sm leading-relaxed select-none [&_*]:select-none", props.wrapLabel ? "items-start" : "items-center", props.role === "button" && focusRingClassName)}
     >
       <div class="flex min-w-0 flex-1 items-baseline gap-1.5">
         <Show when={props.icon}>
@@ -63,7 +63,7 @@ function WorkLogLine(props: RowContent & LineProps) {
             </span>
           </span>
         </Show>
-        <div class={cn("min-w-0 flex-1 text-labelMuted", !props.wrapLabel && "truncate [&_*]:whitespace-nowrap")}>{props.label}</div>
+        <div class={cn("min-w-0 flex-1 text-fg-muted", !props.wrapLabel && "truncate [&_*]:whitespace-nowrap")}>{props.label}</div>
       </div>
       {props.trailing}
     </div>
@@ -144,7 +144,7 @@ export function TimelineRowTimestamp(props: { createdAt: string; class?: string;
       <TooltipTrigger
         render={(trigger) => <span {...(trigger as object)} />}
         class={cn(
-          "pointer-events-none absolute me-1 shrink-0 whitespace-nowrap rounded-6 text-labelMuted text-mini tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:static group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:static group-focus-within/timeline-row:opacity-100",
+          "pointer-events-none absolute me-1 shrink-0 whitespace-nowrap rounded-6 text-fg-muted text-xs tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:static group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:static group-focus-within/timeline-row:opacity-100",
           props.alwaysVisible && "pointer-events-auto static opacity-100",
           props.class,
         )}
@@ -158,7 +158,7 @@ export function TimelineRowTimestamp(props: { createdAt: string; class?: string;
 
 // ---- TimelineToolActivityIcon.tsx ----
 
-export const failedToolIconClassName = "text-redText/40"
+export const failedToolIconClassName = "text-danger/40"
 
 export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boolean {
   return toolIcon === undefined

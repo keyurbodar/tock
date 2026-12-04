@@ -124,7 +124,7 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     }
     const startTop = el.scrollTop
     const startedAt = performance.now()
-    const duration = speed("regularTransition")
+    const duration = speed("stream")
     const step = (now: number) => {
       if (!el) return
       const t = Math.min(1, (now - startedAt) / duration)

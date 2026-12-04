@@ -31,7 +31,7 @@ const contextChipKind = {
 
 /** t3code's chip states: unresolved falls back to the text colour; invalid takes the invalid accent. */
 export const contextChipStateClass =
-  "data-[state=unresolved]:[--context-chip-accent:currentColor] data-[state=invalid]:[--context-chip-accent:var(--context-chip-invalid,var(--color-redText))] data-[state=invalid]:[--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))]"
+  "data-[state=unresolved]:[--context-chip-accent:currentColor] data-[state=invalid]:[--context-chip-accent:var(--context-chip-invalid,var(--color-danger))] data-[state=invalid]:[--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))]"
 
 /**
  * Tock's chip leads, which t3code's chips have no counterpart for (an avatar letter, a picture, a skill's slash, a site's
@@ -41,9 +41,9 @@ export const chipLead = {
   slot: "inline-grid size-[1em] flex-none place-items-center self-center",
   avatar: "rounded-rounded bg-(--context-chip-accent)/17 text-[0.6em] font-semibold",
   thumb: "rounded-4 object-cover",
-  slash: "text-labelMuted",
+  slash: "text-fg-muted",
   favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-4 [&>svg]:absolute [&>svg]:inset-0",
-  selected: "[&.ProseMirror-selectednode]:bg-(--context-chip-accent,var(--color-labelBase))/17 [&.ProseMirror-selectednode]:outline-none",
+  selected: "[&.ProseMirror-selectednode]:bg-(--context-chip-accent,var(--color-fg))/17 [&.ProseMirror-selectednode]:outline-none",
 } as const
 
 /** t3code's documentChipKindForFileName (t3code:apps/web/src/pierre-icons.ts): a file whose Pierre icon is a document takes that document's hue; until the icons load a file chip keeps the file hue. */

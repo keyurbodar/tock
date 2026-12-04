@@ -50,7 +50,7 @@ function Setting<T extends string>(props: { name: string; field: keyof ChannelVi
     <MenuSub delay={behavior.submenuRestMs}>
       <MenuSubTrigger>
         <span class="flex-1">{props.name}</span>
-        <span class="min-w-0 max-w-32 truncate text-mini text-labelMuted">{label(props.list, props.value)}</span>
+        <span class="min-w-0 max-w-32 truncate text-xs text-fg-muted">{label(props.list, props.value)}</span>
       </MenuSubTrigger>
       <MenuSubContent>
         <MenuRadioGroup value={props.value} onValueChange={(next) => next !== props.value && setChannelView({ [props.field]: next } as Partial<ChannelView>)}>
@@ -89,7 +89,7 @@ export function ChannelFilterButton() {
             aria-label="Filter and sort channels"
           >
             <Icon class="size-4" name="funnel-simple" />
-            <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-rounded bg-controlPrimary opacity-0 ring-2 ring-bgSub transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
+            <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-rounded bg-accent opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
           </MenuTrigger>
         )}
       />

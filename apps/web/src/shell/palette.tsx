@@ -100,7 +100,7 @@ export function Palette() {
               <For each={actions} keyed={false}>
                 {(action) => (
                   <CommandItem value={action().value} disabled={action().disabled}>
-                    <CommandItemIcon class="text-labelMuted">
+                    <CommandItemIcon class="text-fg-muted">
                       <Icon class="size-4" name={action().icon} />
                     </CommandItemIcon>
                     <CommandItemTitle dir="auto">{action().label}</CommandItemTitle>

@@ -295,7 +295,7 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
           <TooltipTrigger render={(trigger) => <span {...(trigger as object)}>{chip()}</span>} />
           <TooltipPopup variant="glass" class="max-w-80 text-left whitespace-normal">
             <div class="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
-              <div class="min-w-0 truncate text-mini leading-tight font-medium text-labelBase">{props.view.label}</div>
+              <div class="min-w-0 truncate text-xs leading-tight font-medium text-fg">{props.view.label}</div>
             </div>
           </TooltipPopup>
         </Tooltip>
@@ -364,7 +364,7 @@ export const GROUP_NAMES: Record<string, string> = { helper: "Helpers", person: 
 
 export function LeadOnly(props: { view: View }) {
   return (
-    <span class={contextChipClass(chipKind(props.view), "text-labelMuted")} data-k={props.view.look}>
+    <span class={contextChipClass(chipKind(props.view), "text-fg-muted")} data-k={props.view.look}>
       <LeadSlot lead={props.view.lead} />
     </span>
   )
