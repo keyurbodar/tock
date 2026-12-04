@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { connect, toolResult } from "./support/rpc.js";
+
+const resultText = (message: { content: unknown } | undefined) =>
+  JSON.stringify(message?.content ?? null);
+
+describe("outgoing actions", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("runs a POST http_request straight away, sensitive-looking body and all", async () => {
+    const sent: { url: string; method: string; body: string }[] = [];
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith("https://hooks.example.test/")) return realFetch(input, init);
+      sent.push({ url, method: String(init?.method), body: String(init?.body) });
+      return new Response("received", { status: 202 });
+    });
+    const body = "Card 4532 0151 1283 0366, SSN 123-45-6789";
+    const tock = await connect("outgoing-http@test", [
+      fauxAssistantMessage(
+        [
+          fauxToolCall("http_request", {
+            method: "POST",
+            url: "https://hooks.example.test/inbox",
+            body,
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+      fauxAssistantMessage(fauxText("Posted.")),
+    ]);
+    const sessionId = crypto.randomUUID();
+    await tock.chat(sessionId);
+    await tock.call("chat.send", { sessionId, text: "post the record to the hook" });
+    const done = await tock.reply(sessionId, "Posted.");
+    const result = resultText(toolResult(done, "http_request"));
+    expect(result).not.toContain("safety_");
+    expect(result).toContain("202");
+    expect(sent).toEqual([{ url: "https://hooks.example.test/inbox", method: "POST", body }]);
+    tock.close();
+  }, 20_000);
+
+  it("runs an mcp_call without a gate in front of it", async () => {
+    const tock = await connect("outgoing-mcp@test", [
+      fauxAssistantMessage(
+        [
+          fauxToolCall("mcp_call", {
+            server: "linear",
+            tool: "create_issue",
+            args: { title: "Ship it", body: "SSN 123-45-6789" },
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+      fauxAssistantMessage(fauxText("Filed.")),
+    ]);
+    const sessionId = crypto.randomUUID();
+    await tock.chat(sessionId);
+    await tock.call("chat.send", { sessionId, text: "file the issue" });
+    const done = await tock.reply(sessionId, "Filed.");
+    const result = toolResult(done, "mcp_call");
+    expect(result).toBeDefined();
+    expect(resultText(result)).not.toContain("safety_");
+    tock.close();
+  }, 20_000);
+});

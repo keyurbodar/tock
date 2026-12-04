@@ -2,7 +2,6 @@ export type TaskStatus =
   | "proposed"
   | "working"
   | "needs_input"
-  | "awaiting_approval"
   | "suggested_done"
   | "to_do"
   | "completed"
@@ -28,7 +27,6 @@ const VALID_AGENT_STATUSES = new Set<AgentTaskStatus>([
   "proposed",
   "working",
   "needs_input",
-  "awaiting_approval",
   "suggested_done",
   "to_do",
   "dismissed",

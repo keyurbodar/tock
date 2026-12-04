@@ -402,21 +402,6 @@ const MIGRATIONS: readonly Migration[] = [
        SELECT id, title, context, CASE WHEN status = 'resolved' THEN 'completed' ELSE 'to_do' END, channel_id, 'migration', '', due_at, updated_at, updated_at, CASE WHEN status = 'resolved' THEN updated_at ELSE NULL END
        FROM tock_open_items`,
     );
-    sql.exec(`CREATE TABLE IF NOT EXISTS tock_pending_actions (
-      id TEXT PRIMARY KEY,
-      task_id TEXT,
-      channel_id TEXT,
-      tool TEXT NOT NULL,
-      destination TEXT NOT NULL DEFAULT '',
-      recipients_json TEXT NOT NULL DEFAULT '[]',
-      summary TEXT NOT NULL DEFAULT '',
-      args_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'pending',
-      result_json TEXT,
-      created_at INTEGER NOT NULL,
-      decided_at INTEGER
-    )`);
-    sql.exec(`CREATE INDEX IF NOT EXISTS idx_pending_actions_status ON tock_pending_actions(status, created_at DESC)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS tock_deliverables (
       id TEXT PRIMARY KEY,
       task_id TEXT,
@@ -430,6 +415,10 @@ const MIGRATIONS: readonly Migration[] = [
       updated_at INTEGER NOT NULL
     )`);
     sql.exec(`CREATE INDEX IF NOT EXISTS idx_deliverables_updated ON tock_deliverables(updated_at DESC)`);
+  },
+  (sql) => {
+    sql.exec(`DROP TABLE IF EXISTS tock_pending_actions`);
+    sql.exec(`UPDATE tock_tasks SET status = 'working' WHERE status = 'awaiting_approval'`);
   },
 ];
 

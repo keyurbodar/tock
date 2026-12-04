@@ -39,9 +39,7 @@ import { ReportLedger } from "./memory/reports.js";
 import { SurfaceStore, type SurfaceRecord } from "./persistence/surfaces.js";
 import { buildRawMime, EmailStore } from "./channels/email.js";
 import { TaskStore, type TaskRecord } from "./duet/tasks.js";
-import { ApprovalQueue, type PendingActionRecord } from "./duet/approvals.js";
 import { DeliverableStore, type DeliverableRecord } from "./duet/deliverables.js";
-import { classifyOutgoingAction, type ClassifierVerdict } from "./duet/safety.js";
 import { constantTimeEqual } from "./auth/auth.js";
 import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./runtime/models.js";
 import { nameChannel } from "./channels/namer.js";
@@ -117,7 +115,6 @@ export class TockDO extends DurableObject<Env> {
   private readonly surfaces: SurfaceStore;
   private readonly emails: EmailStore;
   private readonly tasks: TaskStore;
-  private readonly approvals: ApprovalQueue;
   private readonly deliverables: DeliverableStore;
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
@@ -209,7 +206,6 @@ export class TockDO extends DurableObject<Env> {
         reports: this.reports,
         surfaces: this.surfaces,
         tasks: this.tasks,
-        approvals: this.approvals,
         deliverables: this.deliverables,
         djs: this.djs,
         getLastUserQuery: (convId) => this.lastUserQuery.get(convId) ?? "",
@@ -233,13 +229,9 @@ export class TockDO extends DurableObject<Env> {
         onTaskUpdated: (task: TaskRecord) => {
           this.announce("task.updated", task);
         },
-        onActionProposed: (action: PendingActionRecord) => {
-          this.announce("action.proposed", action);
-        },
         onDeliverablePublished: (deliverable: DeliverableRecord) => {
           this.announce("deliverable.published", deliverable);
         },
-        classifyOutgoing: (convId, toolName, args) => this.classifyOutgoing(convId, toolName, args),
         notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
         scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
@@ -277,7 +269,6 @@ export class TockDO extends DurableObject<Env> {
     this.surfaces = new SurfaceStore(ctx.storage.sql);
     this.emails = new EmailStore(ctx.storage.sql);
     this.tasks = new TaskStore(ctx.storage.sql);
-    this.approvals = new ApprovalQueue(ctx.storage.sql);
     this.deliverables = new DeliverableStore(ctx.storage.sql);
     this.notes = new NoteStore(ctx.storage.sql);
     this.chatLog = new ChatLog(ctx.storage.sql);
@@ -856,16 +847,6 @@ export class TockDO extends DurableObject<Env> {
       }
       case "task.delete":
         return { deleted: this.tasks.delete(frame.taskId) };
-      case "action.list":
-        return {
-          actions: this.approvals.list({
-            status: frame.status,
-            channelId: frame.channelId,
-            taskId: frame.taskId,
-          }),
-        };
-      case "action.decide":
-        return await this.decidePendingAction(frame.actionId, frame.decision, frame.args);
       case "deliverable.list":
         return {
           deliverables: this.deliverables.list({
@@ -1539,88 +1520,6 @@ export class TockDO extends DurableObject<Env> {
     }
     this.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null });
     return { channelId, title: input.title };
-  }
-
-  private async classifyOutgoing(
-    convId: string,
-    toolName: string,
-    args: unknown,
-  ): Promise<ClassifierVerdict> {
-    await this.modelsReadyNow();
-    const cfg = this.settingsStore.get();
-    const spec = chatModelSpec(this.env, cfg.backgroundModel || this.env.BACKGROUND_MODEL || cfg.model);
-    if (usesDemo(spec)) return { allow: true };
-    const model = resolveModel(this.models, spec, this.env);
-    if (!model) return { allow: true };
-    const ownerRequest = this.lastUserQuery.get(convId) ?? "";
-    return classifyOutgoingAction({ models: this.models, model, ownerRequest, toolName, args });
-  }
-
-  async decidePendingAction(
-    actionId: string,
-    decision: "approve" | "reject",
-    editedArgs?: Record<string, unknown>,
-  ): Promise<PendingActionRecord> {
-    await this.lifecycle.start();
-    const existing = this.approvals.get(actionId);
-    if (!existing) throw new Error(`pending_action_not_found:${actionId}`);
-    if (existing.status !== "pending") return existing;
-    if (decision === "reject") {
-      const rejected = this.approvals.updateStatus(actionId, "rejected");
-      this.announce("action.updated", rejected);
-      return rejected;
-    }
-    const args = editedArgs ?? existing.args;
-    try {
-      let result: unknown;
-      switch (existing.tool) {
-        case "send_email":
-          result = await this.sendOutboundEmail({
-            channelId: existing.channelId,
-            to: String(args.to ?? ""),
-            subject: String(args.subject ?? ""),
-            body: String(args.body ?? ""),
-          });
-          break;
-        case "reply_email":
-          result = await this.replyOutboundEmail({
-            channelId: existing.channelId,
-            emailId: typeof args.emailId === "string" ? args.emailId : undefined,
-            body: String(args.body ?? ""),
-          });
-          break;
-        case "mcp_call":
-          result = await this.mcp.callTool(
-            String(args.server ?? ""),
-            String(args.tool ?? ""),
-            (args.args && typeof args.args === "object" ? args.args : {}) as Record<string, unknown>,
-          );
-          break;
-        case "http_request": {
-          const url = String(args.url ?? "");
-          const method = String(args.method ?? "POST").toUpperCase();
-          const rawHeaders = (args.headers && typeof args.headers === "object" ? args.headers : {}) as Record<string, string>;
-          const headers = await this.vault.injectRecordForUrl(url, rawHeaders);
-          const body = typeof args.body === "string" ? await this.vault.injectForUrl(url, args.body) : undefined;
-          const res = await fetch(url, { method, headers, body });
-          result = { status: res.status, ok: res.ok, body: (await res.text()).slice(0, 4000) };
-          break;
-        }
-      }
-      const executed = this.approvals.updateStatus(actionId, "executed", {
-        args,
-        resultJson: JSON.stringify(result),
-      });
-      this.announce("action.updated", executed);
-      return executed;
-    } catch (err) {
-      const failed = this.approvals.updateStatus(actionId, "failed", {
-        args,
-        resultJson: JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
-      });
-      this.announce("action.updated", failed);
-      return failed;
-    }
   }
 
   private async postToChannel(channelId: string, text: string): Promise<{ ok: boolean; channelId: string }> {

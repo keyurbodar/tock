@@ -199,7 +199,7 @@ export class RoutineStore {
       schedule: "0 */3 * * *",
       scheduleType: "cron",
       prompt:
-        "Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check was_reported before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables with sources), propose actionable work via task_propose or propose_action, mark_reported, and notify_owner only when warranted.",
+        "Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check was_reported before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables with sources), propose actionable work via task_propose, mark_reported, and notify_owner only when warranted.",
       checkScript: null,
       quietIfUnchanged: false,
       enabled: settings.proactiveHeartbeat,
@@ -212,7 +212,7 @@ export class RoutineStore {
       schedule: briefCron,
       scheduleType: "cron",
       prompt:
-        "Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via propose_action/task_propose, publish the brief as a deliverable with sources, and send one clean summary via notify_owner with urgency 'normal'.",
+        "Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via task_propose, publish the brief as a deliverable with sources, and send one clean summary via notify_owner with urgency 'normal'.",
       checkScript: null,
       quietIfUnchanged: false,
       enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime),

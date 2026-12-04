@@ -29,9 +29,7 @@ import type { ReportLedger } from "../memory/reports.js";
 import type { SurfaceRecord, SurfaceStore } from "../persistence/surfaces.js";
 import type { PipelineRecord, PipelineRunRecord } from "../scheduling/pipelines.js";
 import type { TaskRecord, TaskStore } from "../duet/tasks.js";
-import type { ApprovalQueue, PendingActionRecord } from "../duet/approvals.js";
 import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
-import { isOutgoingTool, scanTier1Sensitive, type ClassifierVerdict } from "../duet/safety.js";
 import type { ChannelConfig, ThreadRow } from "../channels/threads.js";
 import { INTEGRATIONS, searchMcpRegistry } from "../mcp/mcp-catalog.js";
 import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js";
@@ -59,7 +57,6 @@ export interface TockToolsDeps {
   reports: ReportLedger;
   surfaces: SurfaceStore;
   tasks: TaskStore;
-  approvals: ApprovalQueue;
   deliverables: DeliverableStore;
   djs: DjsRuntime;
   getLastUserQuery: (conversationId: string) => string;
@@ -77,9 +74,7 @@ export interface TockToolsDeps {
   scheduleEventPoll: () => Promise<void>;
   onSurfaceUpdated: (surface: SurfaceRecord) => void;
   onTaskUpdated: (task: TaskRecord) => void;
-  onActionProposed: (action: PendingActionRecord) => void;
   onDeliverablePublished: (deliverable: DeliverableRecord) => void;
-  classifyOutgoing: (convId: string, toolName: string, args: unknown) => Promise<ClassifierVerdict>;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
@@ -252,7 +247,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     description: "Update a task's status (cannot set completed — use task_suggest_done instead), summary, or description.",
     parameters: obj({
       taskId: str({ minLength: 1 }),
-      status: opt(union([lit("proposed"), lit("working"), lit("needs_input"), lit("awaiting_approval"), lit("suggested_done"), lit("to_do"), lit("dismissed")])),
+      status: opt(union([lit("proposed"), lit("working"), lit("needs_input"), lit("suggested_done"), lit("to_do"), lit("dismissed")])),
       summary: opt(str()),
       description: opt(str()),
     }),
@@ -294,7 +289,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     description: "List tasks across all channels or for one channel.",
     parameters: obj({
       channelId: opt(str({ minLength: 1 })),
-      status: opt(union([lit("active"), lit("all"), lit("proposed"), lit("working"), lit("needs_input"), lit("awaiting_approval"), lit("suggested_done"), lit("to_do"), lit("completed")])),
+      status: opt(union([lit("active"), lit("all"), lit("proposed"), lit("working"), lit("needs_input"), lit("suggested_done"), lit("to_do"), lit("completed")])),
     }),
     replay: "safe",
     async execute(args) {
@@ -306,41 +301,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
           },
         ],
       };
-    },
-  });
-
-  const proposeActionTool = defineTool({
-    name: "propose_action",
-    description: "Queue an outgoing write action (send_email, reply_email, mcp_call, http_request) for non-blocking owner approval so you can finish the rest of the task without waiting.",
-    parameters: obj({
-      tool: union([lit("send_email"), lit("reply_email"), lit("mcp_call"), lit("http_request")]),
-      destination: str({ minLength: 1 }),
-      recipients: opt(arr(str())),
-      summary: str({ minLength: 1 }),
-      args: map(unknown()),
-      taskId: opt(str({ minLength: 1 })),
-    }),
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const action = deps.approvals.propose({
-        taskId: args.taskId ?? null,
-        channelId,
-        tool: args.tool,
-        destination: args.destination,
-        recipients: args.recipients,
-        summary: args.summary,
-        args: args.args,
-      });
-      if (args.taskId) {
-        try {
-          const updated = deps.tasks.updateByAgent(args.taskId, { status: "awaiting_approval" });
-          deps.onTaskUpdated(updated);
-        } catch {
-          // ignore if taskId not found
-        }
-      }
-      deps.onActionProposed(action);
-      return { output: [{ type: "text", text: JSON.stringify(action) }] };
     },
   });
 
@@ -1128,7 +1088,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     taskSuggestDoneTool,
     taskMoveTool,
     taskListTool,
-    proposeActionTool,
     deliverablePublishTool,
     deliverableListTool,
     httpRequestTool,
@@ -1268,23 +1227,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         );
         if (violation) {
           return { block: violation };
-        }
-      }
-      if (isOutgoingTool(call.name, call.arguments)) {
-        const serialized = JSON.stringify(call.arguments ?? {});
-        const tier1 = scanTier1Sensitive(serialized);
-        if (tier1.length > 0) {
-          return {
-            block: `safety_tier1_blocked: Outgoing ${call.name} contains prohibited sensitive data (${tier1.map((f) => f.kind).join(", ")}). Rewrite without credentials, payment card numbers, private keys, or government IDs.`,
-          };
-        }
-        const verdict = await deps.classifyOutgoing(convId, call.name, call.arguments);
-        if (!verdict.allow) {
-          return {
-            block: verdict.needsApproval
-              ? `safety_approval_required: ${verdict.reason}. Queue it with propose_action instead of executing directly.`
-              : `safety_blocked: ${verdict.reason}`,
-          };
         }
       }
       const budgetAction = deps.guards.checkTurnBudget(convId);
