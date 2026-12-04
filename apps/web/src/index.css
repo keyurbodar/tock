@@ -2196,12 +2196,12 @@ code {
     --tk-icon-muted: rgb(var(--text-secondary));
     --tk-border-muted: rgb(var(--border-secondary));
     --tk-border-base: rgb(var(--border-primary));
-    --tk-border-focus: var(--tk-blue-500);
+    --tk-border-focus: var(--tk-blue-400);
     --tk-overlay-selected: rgb(var(--tint-tertiary));
     --tk-overlay-hover: rgb(var(--tint-primary));
     --tk-overlay-pressed: rgb(var(--tint-strong));
-    --tk-accent: var(--tk-blue-600);
-    --tk-accent-hover: var(--tk-blue-700);
+    --tk-accent: var(--tk-blue-500);
+    --tk-accent-hover: var(--tk-blue-600);
     --tk-accent-fg: var(--tk-grey-50);
     --surface-grain: none;
     --tk-success-fg: rgb(var(--text-green));
@@ -2210,7 +2210,7 @@ code {
     --tk-danger-fg: rgb(var(--text-destructive));
     --tk-danger-bg: rgb(var(--bg-red));
     --tk-info-fg: rgb(var(--text-blue));
-    --tk-bubble-me: var(--tk-blue-600);
+    --tk-bubble-me: var(--tk-blue-500);
     --tk-bubble-me-tx: var(--tk-grey-50);
     --tk-bubble-agent: rgb(var(--bg-wash));
     --tk-bubble-agent-tx: rgb(var(--text-primary));
@@ -2270,9 +2270,9 @@ code {
     --tk-overlay-selected: rgb(var(--tint-tertiary));
     --tk-overlay-hover: rgb(var(--tint-primary));
     --tk-overlay-pressed: rgb(var(--tint-strong));
-    --tk-accent: var(--tk-blue-950);
-    --tk-accent-hover: var(--tk-blue-900);
-    --tk-accent-fg: var(--tk-blue-50);
+    --tk-accent: var(--tk-blue-500);
+    --tk-accent-hover: var(--tk-blue-600);
+    --tk-accent-fg: var(--tk-grey-50);
     --surface-grain: none;
     --tk-success-fg: rgb(var(--text-green));
     --tk-warning-fg: rgb(var(--text-orange));
@@ -2280,8 +2280,8 @@ code {
     --tk-danger-fg: rgb(var(--text-destructive));
     --tk-danger-bg: rgb(var(--bg-red));
     --tk-info-fg: rgb(var(--text-blue));
-    --tk-bubble-me: var(--tk-blue-950);
-    --tk-bubble-me-tx: var(--tk-blue-50);
+    --tk-bubble-me: var(--tk-blue-500);
+    --tk-bubble-me-tx: var(--tk-grey-50);
     --tk-bubble-agent: rgb(var(--bg-elevated));
     --tk-bubble-agent-tx: rgb(var(--text-primary));
     --tk-chip: rgb(var(--bg-elevated));
