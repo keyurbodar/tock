@@ -550,6 +550,9 @@ function streamChat(sessionId: string, reset: boolean) {
           fresh.add(sessionId)
           markRead(sessionId)
         }
+        // A resumed stream (cached chat, reconnect) ends its catch-up with synced instead of a snapshot: the server has
+        // answered just the same, so a waiting ask may dock.
+        if (event.type === "synced") fresh.add(sessionId)
         if (sameSnapshot && app.threads[sessionId]?.phase === "ready") {
           cacheThread(sessionId)
           return

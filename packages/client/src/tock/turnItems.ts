@@ -323,7 +323,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             ...(text(args.summary) ? { reason: text(args.summary) } : {}),
             options: ASK_APPROVAL_OPTIONS,
           });
-          if (askStatus === "waiting" && !streaming)
+          if (askStatus === "waiting" && (!streaming || message.stopReason !== undefined))
             pendingApprovals.push({
               requestId,
               requestKind: "permission",
@@ -333,13 +333,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               options: ASK_APPROVAL_OPTIONS,
               responseCapability: "live",
             });
-          if (askStatus === "waiting" && !streaming)
+          if (askStatus === "waiting" && (!streaming || message.stopReason !== undefined))
             pendingQuestions.push({ requestId: block.id, questions: askQuestions({ options: [...APPROVAL_ANSWERS] }, [text(args.question), text(args.summary)].filter(Boolean).join("\n\n"), "Approval") });
           return;
         }
         const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question), "Feedback") : askQuestions(args, text(args.question));
         push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
-        if (askStatus === "waiting" && !streaming)
+        if (askStatus === "waiting" && (!streaming || message.stopReason !== undefined))
           pendingQuestions.push({ requestId: block.id, questions });
         return;
       }
@@ -483,8 +483,10 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     attachmentUrlById,
     latestRun,
     runningRunId: running ? runId : null,
-    isWorking: running,
-    activeTurnStartedAt: running ? startedAt : null,
+    // A run parked on the owner's answer is waiting, not working: no Thinking row and no ticking timer (t3code's
+    // waiting-for-input thread state).
+    isWorking: running && pendingQuestions.length === 0,
+    activeTurnStartedAt: running && pendingQuestions.length === 0 ? startedAt : null,
     pendingApprovals,
     pendingQuestions,
   };
