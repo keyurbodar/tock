@@ -510,7 +510,7 @@ export function subscribe(sessionId: string, options: { force?: boolean } = {}):
   const meta = app.sessions.find((session) => session.id === sessionId)?.meta
   readFrom.set(sessionId, meta?.unread && meta.readAt > 0 ? meta.readAt : null)
   if (!options.force) warmSync(sessionId)
-  if (!options.force && streams.has(sessionId) && app.threads[sessionId]?.phase === "ready") return Promise.resolve()
+  if (!options.force && streams.has(sessionId)) return Promise.resolve()
   streamChat(sessionId, options.force === true)
   return Promise.resolve()
 }
@@ -579,19 +579,23 @@ async function warm(sessionId: string) {
   }
 }
 
+/** The chat preloaded on hover intent that has not been opened: one at a time, so passing over rows keeps no streams. */
+let previewing: string | undefined
+
 /**
- * Loads a chat ahead of opening it (hover intent) without subscribing: the transcript is decoded at the boundary and
- * painted as a snapshot, so a preview neither marks the chat read nor starts a stream.
+ * Loads a chat ahead of opening it (hover intent, a press): its stream starts now, so opening it reuses the same
+ * subscription and the transcript is fetched once. A preview never marks the chat read (markRead waits for the open
+ * chat), and the previous preview's stream closes unless that chat was opened meanwhile.
  */
-export async function preload(sessionId: string) {
-  if (app.threads[sessionId]?.phase === "ready") return
-  void warm(sessionId)
-  try {
-    const entries = await rpc.call("session.messages", { sessionId })
-    paintCached(sessionId, entries, null)
-  } catch {
-    return
+export function preload(sessionId: string) {
+  if (streams.has(sessionId)) return
+  const last = previewing
+  if (last && last !== openChat() && !recent.includes(last)) {
+    streams.get(last)?.()
+    streams.delete(last)
   }
+  previewing = sessionId
+  streamChat(sessionId, false)
 }
 
 export async function send(sessionId: string, text: string) {
