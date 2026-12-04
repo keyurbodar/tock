@@ -1,4 +1,4 @@
-import { onCleanup, onSettled } from "solid-js"
+import { onSettled } from "solid-js"
 import "emoji-picker-element"
 
 interface EmojiClickEvent extends Event {
@@ -23,10 +23,10 @@ export function EmojiPickerGrid(props: { selected?: string; onSelect: (emoji: st
     }
     picker.addEventListener("emoji-click", onPick)
     host.replaceChildren(picker)
-    onCleanup(() => {
+    return () => {
       picker.removeEventListener("emoji-click", onPick)
       picker.remove()
-    })
+    }
   })
 
   return (

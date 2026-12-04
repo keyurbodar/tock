@@ -1,5 +1,3 @@
-import { onCleanup } from "solid-js"
-
 interface ObservedAnimation {
   element: HTMLElement | SVGElement
   intersecting: boolean
@@ -64,10 +62,4 @@ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null
       document.removeEventListener("visibilitychange", updateAnimations)
     }
   }
-}
-
-/** SolidJS ref helper that attaches `observeVisibleAnimation` and disposes it on unmount. */
-export function visibleAnimationRef(element: HTMLElement | SVGElement) {
-  const stop = observeVisibleAnimation(element)
-  if (stop) onCleanup(stop)
 }

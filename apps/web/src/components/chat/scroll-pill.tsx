@@ -22,7 +22,7 @@ export function ScrollPill(props: {
       <div
         data-motion=""
         class="chat-scroll-to-bottom pointer-events-none absolute inset-x-0 z-30 flex justify-center py-1.5 transition-[opacity,transform] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
-        style={{ bottom: "calc(var(--composer-reserve, 112px) + var(--followup-reserve, 0px) + 8px)" }}
+        style={{ bottom: "calc(var(--composer-reserve, 112px) + 8px)" }}
       >
         <button
           ref={props.ref}

@@ -34,7 +34,7 @@ export function ThinkingOrb(props: { state: OrbState; size?: OrbSize; class?: st
   onSettled(() => {
     const observer = new MutationObserver(() => setDark(isDocumentDark()))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
-    onCleanup(() => observer.disconnect())
+    return () => observer.disconnect()
   })
 
   createEffect(

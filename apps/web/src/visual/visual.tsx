@@ -1,6 +1,6 @@
 import { limits } from "~/lib/limits"
 // oxlint-disable tock/no-values -- the host hands the sandboxed visual frame its theme, timings and sizes as plain values
-import { createEffect, createRenderEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { writeBlobToClipboard } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
@@ -10,7 +10,7 @@ const V = { hoverMs: 150, ease: "cubic-bezier(.77,0,.175,1)", bleed: 10, dimDela
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
-import { visibleAnimationRef } from "~/lib/visibleAnimation"
+import { observeVisibleAnimation } from "~/lib/visibleAnimation"
 import { readVisualHeight, rememberVisualHeight } from "../chat/visual-heights"
 import { buttonClass } from "~/components/ui/button"
 
@@ -225,7 +225,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
     const cached = readVisualHeight(props.cacheKey, measured)
     if (cached !== undefined) setHeight(cached)
   }
-  createRenderEffect(() => props.cacheKey, () => cacheHeight())
+  createEffect(() => props.cacheKey, () => cacheHeight())
   const onMessage = (event: MessageEvent) => {
     if (!frame || event.source !== frame.contentWindow) return
     const data = event.data as { vx?: number; type?: string; h?: number; text?: string; url?: string; message?: string; state?: unknown; label?: string | null } | null
@@ -312,6 +312,17 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
 }
 
 /** A visual in the chat: a placeholder of its eventual size while the agent writes it, then the live frame. */
+/** The shimmer a visual shows while it loads, paused while off screen. */
+function LoadingShine() {
+  let shine!: HTMLDivElement
+  onSettled(() => observeVisibleAnimation(shine))
+  return (
+    <div ref={shine} class="live-tool-shine">
+      Loading
+    </div>
+  )
+}
+
 export function VisualCard(props: { title: string; html: string; live: boolean; store?: string; cacheKey?: string; onSend: (text: string) => void }) {
   let box!: HTMLElement
   const [full, setFull] = createSignal(false)
@@ -322,7 +333,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
         fallback={
           <div class="flex flex-col gap-3 text-sm text-muted-foreground" aria-busy="true">
             <span class="flex min-h-7 items-center">{props.title}</span>
-            <div ref={visibleAnimationRef} class="live-tool-shine">Loading</div>
+            <LoadingShine />
           </div>
         }
       >

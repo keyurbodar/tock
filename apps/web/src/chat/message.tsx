@@ -4,7 +4,6 @@ import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 import { AgentBubble, AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton } from "~/components/chat/message"
 import { getReaction, toggleReaction } from "~/components/chat/reactions"
-import { CITATION_ENVIRONMENT } from "./citation"
 
 export interface ReplyTarget {
   readonly ref: string
@@ -26,7 +25,7 @@ export const registerActions = (sessionId: string, actions: MessageActions) => {
 }
 
 /** A unit's ref is "<message ref>#<key>"; the message is the part before the #. */
-export const messageRef = (ref: string) => ref.split("#", 1)[0]!
+const messageRef = (ref: string) => ref.split("#", 1)[0]!
 
 const timeOf = (at: number) => formatDayAwareTimestamp(new Date(at).toISOString(), "locale", Date.now(), undefined, m)
 
@@ -91,14 +90,14 @@ export function Message(props: {
           when={isBubble()}
           fallback={
             <div class="relative min-w-0 py-0.5">
-              <div data-thread-find-text="true" data-assistant-citation-source={props.target} data-assistant-citation-thread={props.target ? props.sessionId : undefined} data-assistant-citation-environment={props.target ? CITATION_ENVIRONMENT : undefined}>
+              <div data-thread-find-text="true">
                 {props.children}
               </div>
             </div>
           }
         >
           <AgentBubble groupedWithPrev={props.groupedWithPrev} groupedWithNext={props.groupedWithNext} streamingEnter={props.streaming}>
-            <div data-thread-find-text="true" data-assistant-citation-source={props.target} data-assistant-citation-thread={props.target ? props.sessionId : undefined} data-assistant-citation-environment={props.target ? CITATION_ENVIRONMENT : undefined}>
+            <div data-thread-find-text="true">
               {props.children}
             </div>
           </AgentBubble>
