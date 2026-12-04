@@ -38,54 +38,41 @@ function orderedListGutterStyle(itemValues: ReadonlyArray<unknown>, start: unkno
 }
 
 
-interface RendererState {
-  readonly isStreaming: boolean
-  readonly headingLevelOffset: number
-  readonly side: "me" | "agent"
-}
-const ChatMarkdownRendererContext = createContext<RendererState>()
+const ChatMarkdownRendererContext = createContext<RendererStateInput>()
 const ChatMarkdownTextContext = createContext<() => string>(() => "")
-interface StreamingBlockTracker {
-  readonly active: () => boolean
-  readonly seenChars: () => number
-}
-const NO_STREAMING_BLOCK: StreamingBlockTracker = { active: () => false, seenChars: () => Infinity }
-const ChatMarkdownStreamingBlockContext = createContext<StreamingBlockTracker>(NO_STREAMING_BLOCK)
 const useRenderer = () => useContext(ChatMarkdownRendererContext)!
 
-/** Wire mentions in prose become chips; in an active streaming block, only newly arrived words blur softly into focus. */
+/** Wire mentions in prose become chips. */
 function mentionText(value: string): JSX.Element {
   const parts = splitMentions(value)
   if (parts.length === 1 && typeof parts[0] === "string") return value
   return parts.map((part) => (typeof part === "string" ? part : part.kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === part.value) ? value.slice(part.start, part.end) : <Mention kind={part.kind as MentionKind} value={part.value} />))
 }
 
-function AiryWords(props: { text: string; seenChars: number }) {
-  const settled = () => props.text.slice(0, Math.min(props.text.length, props.seenChars))
-  const fresh = () => props.text.slice(Math.min(props.text.length, props.seenChars))
-  const freshTokens = createMemo(() => (fresh().length > 0 ? fresh().split(/(\s+)/) : []))
+/**
+ * A text run of a reply that is still revealing, one span per word. The list is kept by position, so a word already on
+ * screen keeps its span and only words that arrive add spans; each new span runs the reveal once as it is inserted
+ * (.tk-wd in index.css). Words drawn by a remount's first render enter still. Whitespace stays plain text, so lines
+ * break exactly as the plain text will once the reveal ends.
+ */
+function RevealWords(props: { text: string }) {
+  const enter = untrack(() => useRenderer().wordsEnter)
+  const tokens = createMemo(() => props.text.split(/(\s+)/))
   return (
-    <>
-      {settled()}
-      <For each={freshTokens()} keyed={false}>
-        {(token) => (
-          <Show when={token().trim().length > 0} fallback={token()}>
-            <span class="tk-wd">{token()}</span>
-          </Show>
-        )}
-      </For>
-    </>
+    <For each={tokens()} keyed={false}>
+      {(token, index) => (index % 2 === 1 ? token() : <Show when={token()}>{(word) => <span class={enter ? "tk-wd" : undefined}>{word()}</span>}</Show>)}
+    </For>
   )
 }
 
-function streamingMentionText(value: string, seenChars: number): JSX.Element {
+function revealingMentionText(value: string): JSX.Element {
   const parts = splitMentions(value)
-  if (parts.length === 1 && typeof parts[0] === "string") return <AiryWords text={value} seenChars={seenChars} />
+  if (parts.length === 1 && typeof parts[0] === "string") return <RevealWords text={value} />
   return parts.map((part) =>
     typeof part === "string" ? (
-      <AiryWords text={part} seenChars={seenChars} />
+      <RevealWords text={part} />
     ) : part.kind === "skill" && skillsLoaded() && !skillList().some((skill) => skill.name === part.value) ? (
-      <AiryWords text={value.slice(part.start, part.end)} seenChars={seenChars} />
+      <RevealWords text={value.slice(part.start, part.end)} />
     ) : (
       <Mention kind={part.kind as MentionKind} value={part.value} />
     ),
@@ -143,19 +130,18 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
   h6: heading(6),
   p: function MarkdownParagraph(props) {
     const renderer = useRenderer()
-    const streamingBlock = useContext(ChatMarkdownStreamingBlockContext)
     const files = createMemo(() => filesOnly(props.node))
     return (
       <Dynamic component={files() ? "div" : "p"} {...(files() ? {} : hastAttributes(props.node))}>
-        {files() ? <Attachments files={files()!} side={renderer.side} /> : <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={streamingBlock.active() ? (v) => streamingMentionText(v, streamingBlock.seenChars()) : mentionText} />}
+        {files() ? <Attachments files={files()!} side={renderer.side} /> : <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={renderer.isStreaming ? revealingMentionText : mentionText} />}
       </Dynamic>
     )
   },
   li: function MarkdownListItem(props) {
-    const streamingBlock = useContext(ChatMarkdownStreamingBlockContext)
+    const renderer = useRenderer()
     return (
       <li {...hastAttributes(props.node)}>
-        <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={streamingBlock.active() ? (v) => streamingMentionText(v, streamingBlock.seenChars()) : mentionText} />
+        <HastChildren nodes={props.node.children} components={CHAT_MARKDOWN_COMPONENTS} text={renderer.isStreaming ? revealingMentionText : mentionText} />
       </li>
     )
   },
@@ -312,32 +298,26 @@ function markdownRenderer(markdown: WordsHastOptions) {
   return renderer
 }
 
-function MarkdownSource(props: { text: string; markdown: WordsHastOptions; cache: boolean; activeStream?: boolean }) {
-  let prevLen = props.activeStream ? 0 : props.text.length
-  const streamSeen = createMemo(() => {
-    const cur = props.text.length
-    const from = prevLen
-    prevLen = cur
-    return from
-  })
+function MarkdownSource(props: { text: string; markdown: WordsHastOptions; cache: boolean }) {
   const tree = createMemo(() => markdownRenderer(props.markdown).parse(props.text))
   createEffect(
     () => [props.cache, props.text, tree()] as const,
     ([cache, text, entry]) => void (cache && entry && markdownRenderer(untrack(() => props.markdown)).remember(text, entry)),
   )
   return (
-    <ChatMarkdownStreamingBlockContext value={{ active: () => props.activeStream === true, seenChars: streamSeen }}>
-      <ChatMarkdownTextContext value={() => props.text}>
-        <Show when={tree()} fallback={<p class="whitespace-pre-wrap">{props.text}</p>}>
-          {(entry) => <HastChildren nodes={entry().children} components={CHAT_MARKDOWN_COMPONENTS} />}
-        </Show>
-      </ChatMarkdownTextContext>
-    </ChatMarkdownStreamingBlockContext>
+    <ChatMarkdownTextContext value={() => props.text}>
+      <Show when={tree()} fallback={<p class="whitespace-pre-wrap">{props.text}</p>}>
+        {(entry) => <HastChildren nodes={entry().children} components={CHAT_MARKDOWN_COMPONENTS} />}
+      </Show>
+    </ChatMarkdownTextContext>
   )
 }
 
 export interface RendererStateInput {
+  /** The reply is still revealing: its prose renders word by word and open code fences stay open. */
   readonly isStreaming: boolean
+  /** Words rendered now run their entrance; false only for a remount's first render, whose words were already shown. */
+  readonly wordsEnter: boolean
   readonly headingLevelOffset: number
   readonly side: "me" | "agent"
 }
@@ -352,7 +332,6 @@ export function MarkdownBlocks(props: { state: RendererStateInput; blocks: reado
             text={block()}
             markdown={props.markdown}
             cache={!props.streaming || index < props.blocks.length - 1}
-            activeStream={props.streaming && index === props.blocks.length - 1}
           />
         )}
       </For>
