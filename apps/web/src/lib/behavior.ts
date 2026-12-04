@@ -11,6 +11,8 @@ export const behavior = {
   codeCache: 200,
   ackSettleMs: 650,
   readMinMs: 900,
+  /** t3code hooks/useAttachmentUploadProgress.ts: an upload shows its percentage only once it has run this long. */
+  uploadProgressShowMs: 150,
   filesStaleMs: 30000,
   /** t3code state/queries.ts THREAD_SEARCH_DEBOUNCE_MS: how long typing rests before the palette asks the server. */
   searchDebounceMs: 120,
@@ -29,7 +31,6 @@ export const behavior = {
    */
   reveal: { minCps: 90, lagMs: 280, smoothMs: 160 },
   narrowPx: 720,
-  fileTilePx: 40,
   centrePx: 380,
   fold: { clamp: 320, fade: 72, more: 22 },
   columnBottomPx: 112,

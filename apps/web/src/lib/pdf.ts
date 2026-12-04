@@ -23,16 +23,3 @@ export async function renderPage(doc: PDFDocumentProxy, number: number, width: n
   await page.render({ canvas, viewport }).promise
   return canvas
 }
-
-const thumbs = new Map<string, Promise<string | null>>()
-/** The first page as an image URL, rendered once per file and shared by every card that shows it. */
-export function pdfThumb(url: string, width: number): Promise<string | null> {
-  const known = thumbs.get(url)
-  if (known) return known
-  const made = openPdf(url)
-    .then((doc) => renderPage(doc, 1, width))
-    .then((canvas) => new Promise<string | null>((done) => canvas.toBlob((blob) => done(blob ? URL.createObjectURL(blob) : null))))
-    .catch(() => null)
-  thumbs.set(url, made)
-  return made
-}

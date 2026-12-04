@@ -7,8 +7,11 @@ import { chipLead, contextChipClass, contextChipLabelClass, contextChipStateClas
 import type { IconName } from "~/components/ui/icon"
 import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
 import { app, titleOf } from "../state/app"
-import { fileUrl, isImage } from "./attachments"
-import { fileMeta } from "./files"
+import { fileUrl, isImage, isVideo } from "./attachments"
+import { fileMeta, openFile } from "./files"
+import { formatAttachmentSize, middleTruncateAttachmentName } from "@tock/client/chat/attachmentFormat"
+import { Icon } from "~/components/ui/icon"
+import { Pressable } from "~/components/ui/button"
 import { brokenFavicon, fadeFavicon, iconUrl, shortUrl, webHost } from "./link"
 
 /**
@@ -101,7 +104,7 @@ export function viewOf(kind: MentionKind | "code" | "link", value: string): View
     case "file": {
       const { id, name } = fileParts(value)
       const pending = id.startsWith("pending:")
-      const gone = !pending && fileMeta(id, name)?.state === "missing"
+      const gone = !pending && fileMeta(id)?.state === "missing"
       const preview = uploadedFilePreviews.get(id)
       if (isImage(name)) return { look: "image", kind, value, label: name, lead: { type: "thumb", src: preview ?? fileUrl(id) }, gone }
       return { look: kind, kind, value, label: name, lead: { type: "pierre", path: name }, gone }
@@ -134,10 +137,9 @@ export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): st
     case "code": return undefined
     case "file": {
       const id = view.value.split("/", 1)[0]
-      const hit = id ? fileMeta(id, view.label) : undefined
+      const hit = id && !id.startsWith("pending:") ? fileMeta(id) : undefined
       if (!hit?.size) return view.label
-      const size = hit.size >= 1_048_576 ? `${(hit.size / 1_048_576).toFixed(1)} MB` : hit.size >= 1024 ? `${Math.round(hit.size / 1024)} KB` : `${hit.size} B`
-      return `${view.label} · ${size}`
+      return `${view.label}\n${formatAttachmentSize(hit.size)}`
     }
     default: return view.label
   }
@@ -229,12 +231,85 @@ export const rememberFileSize = (id: string, size: number, preview?: string | nu
   }
 }
 
+/** A file chip's size as t3code writes it (formatAttachmentSize), from the upload that made it or the file itself. */
 const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined => {
   if (view.gone || view.kind !== "file") return undefined
   const id = view.value.split("/", 1)[0]
-  const bytes = (id ? uploadedFileSizes.get(id) : undefined) ?? (id ? fileMeta(id, view.label)?.size : undefined)
-  if (!bytes) return undefined
-  return bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`
+  const bytes = (id ? uploadedFileSizes.get(id) : undefined) ?? (id && !id.startsWith("pending:") ? fileMeta(id)?.size : undefined)
+  return bytes ? formatAttachmentSize(bytes) : undefined
+}
+
+/** t3code:components/contextChipParts.tsx ImageChipButton/FileChipContent's label: the middle-truncated name, then its size and suffix in text-3xs. */
+const FILE_CHIP_LABEL_CLASS = "flex items-baseline gap-[0.33em]"
+const FILE_CHIP_NAME_CLASS = "min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap"
+const FILE_CHIP_SIZE_CLASS = "shrink-0 text-3xs text-current"
+
+function FileChipLabel(props: { name: string; size: string | undefined; suffix?: string | null }) {
+  return (
+    <span class={cn(contextChipLabelClass, FILE_CHIP_LABEL_CLASS)} data-slot="context-chip-label">
+      <span class={FILE_CHIP_NAME_CLASS}>{middleTruncateAttachmentName(props.name)}</span>
+      <Show when={props.size}>{(size) => <span class={FILE_CHIP_SIZE_CLASS}>{size()}</span>}</Show>
+      <Show when={props.suffix}>{(suffix) => <span class="text-3xs text-current">{suffix()}</span>}</Show>
+    </span>
+  )
+}
+
+/**
+ * A file chip in a sent message, t3code's UserMessageContextChips image and file renderers
+ * (t3code:components/chat/UserMessageContextChips.tsx:365-430 over contextChipParts.tsx ImageChipButton and FileChip): a
+ * button that opens the picture in the lightbox, or the file in its preview (a video in the player); "Sending…" and
+ * disabled while the message has not landed; unresolved once the file is gone.
+ */
+function FileMentionChip(props: { view: View; class?: string }) {
+  const parts = () => fileParts(props.view.value)
+  const sending = () => parts().id.startsWith("pending:")
+  const image = () => isImage(parts().name)
+  const video = () => isVideo(parts().name)
+  const size = () => (sending() ? "Sending…" : (fileSizeLabel(props.view) ?? ""))
+  const attrs = (kind: ContextChipKind) => ({
+    class: contextChipClass(kind, contextChipStateClass + (props.class ? " " + props.class : "")),
+    "data-slot": "context-chip",
+    "data-state": props.view.gone ? "unresolved" : undefined,
+    "data-context-unresolved": props.view.gone ? "true" : undefined,
+    "data-mention": "",
+    "data-k": props.view.look,
+    "data-kind": props.view.kind,
+    "data-value": props.view.value,
+    "data-label": parts().name,
+    disabled: sending() && !(video() && uploadedFilePreviews.has(parts().id)),
+    onClick: (event: MouseEvent) => openFile(parts(), event.currentTarget as HTMLElement),
+  })
+  return (
+    <Show
+      when={image() && !props.view.gone}
+      fallback={
+        <TooltipLabel
+          label={`${parts().name}\n${size()}`}
+          class="pointer-events-auto whitespace-pre-wrap"
+          render={(trigger) => (
+            <Pressable {...trigger} {...attrs(video() ? "video" : (documentChipKind(parts().name) ?? "file"))} aria-label={`${video() ? "Video" : "File"} attachment, ${parts().name}, ${size()}`}>
+              <Switch fallback={<PierreEntryIcon pathValue={parts().name} kind="file" />}>
+                <Match when={props.view.gone}>
+                  <Icon name="circle-dashed" />
+                </Match>
+                <Match when={video()}>
+                  <Icon name="film-strip" />
+                </Match>
+              </Switch>
+              <FileChipLabel name={parts().name} size={size()} />
+            </Pressable>
+          )}
+        />
+      }
+    >
+      <Pressable {...attrs("image")} aria-label={`Image attachment, ${parts().name}, ${size()}`}>
+        <Show when={props.view.lead.type === "thumb" && props.view.lead} fallback={<Icon name="image" />}>
+          {(lead) => <img src={(lead() as { src: string }).src} alt="" class="size-[1em] shrink-0 self-center rounded-2 object-cover" />}
+        </Show>
+        <FileChipLabel name={parts().name} size={size()} />
+      </Pressable>
+    </Show>
+  )
 }
 
 /** One chip, every kind, as t3code's ContextChip: its glyph and label in the chip's ink; a gone target is unresolved. */
@@ -250,14 +325,12 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
     "data-value": props.view.value,
     "data-gone": props.view.gone ? "" : undefined,
   })
-  const size = () => fileSizeLabel(props.view)
   const chip = () => (
     <Switch
       fallback={
         <span {...attrs()}>
           <LeadSlot lead={props.view.lead} />
           <span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span>
-          <Show when={size()}>{(text) => <span class="ms-1 shrink-0 text-[0.78em] opacity-70 tabular-nums">{text()}</span>}</Show>
         </span>
       }
     >
@@ -284,6 +357,9 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
   const tip = () => props.title ?? tipOf(props.view)
   return (
     <Switch fallback={chip()}>
+      <Match when={props.view.kind === "file" && props.card !== false}>
+        <FileMentionChip view={props.view} class={props.class} />
+      </Match>
       <Match when={props.card !== false && props.view.kind === "channel" && !props.view.gone}>
         <Tooltip closeOnPress={false}>
           <TooltipTrigger render={(trigger) => <span {...(trigger as object)}>{chip()}</span>} />
@@ -312,7 +388,38 @@ export function Mention(props: { kind: MentionKind | "code" | "link"; value: str
  * icon and its name, set left to right.
  */
 export function MarkdownFileLink(props: { id: string; name: string }) {
-  return <MentionChip view={viewOf("file", props.id + "/" + props.name)} class="chat-markdown-file-link" kind={documentChipKind(props.name) ?? "mention"} />
+  const gone = () => fileMeta(props.id)?.state === "missing"
+  return (
+    <TooltipLabel
+      label={props.name}
+      variant="code"
+      class="pointer-events-auto"
+      render={(trigger) => (
+        <a
+          {...trigger}
+          href={fileUrl(props.id)}
+          dir="ltr"
+          class={contextChipClass(documentChipKind(props.name) ?? "mention", contextChipStateClass + " chat-markdown-file-link")}
+          data-slot="context-chip"
+          data-state={gone() ? "unresolved" : undefined}
+          data-file={props.id}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return
+            event.preventDefault()
+            event.stopPropagation()
+            openFile({ id: props.id, name: props.name }, event.currentTarget)
+          }}
+        >
+          <span class={chipLead.slot} data-lead="pierre" aria-hidden="true">
+            <PierreEntryIcon pathValue={props.name} class="size-[1em]" />
+          </span>
+          <span class={contextChipLabelClass} data-slot="context-chip-label">
+            {props.name}
+          </span>
+        </a>
+      )}
+    />
+  )
 }
 
 /**
@@ -343,14 +450,14 @@ export function mentionSpec(kind: MentionKind | "link", value: string, label: st
     : null
   const tip = tipOf(view)
   const size = fileSizeLabel(view)
-  const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, contenteditable: "false", ...(tip ? { title: tip } : {}), ...(view.gone ? { "data-gone": "" } : {}) }
-  return [
-    "span",
-    attrs,
-    ...(slot ? [slot] : []),
-    ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label],
-    ...(size ? [["span", { class: "ms-1 shrink-0 text-[0.78em] opacity-70 tabular-nums" }, size]] : []),
-  ]
+  const attrs = { class: contextChipClass(chipKind({ kind, label: label || view.label }), contextChipStateClass + " " + chipLead.selected), "data-slot": "context-chip", ...(view.gone ? { "data-state": "unresolved" } : {}), "data-mention": "", "data-k": view.look, "data-kind": kind, "data-value": value, ...(kind === "file" ? { "data-label": label || view.label } : {}), contenteditable: "false", ...(tip ? { title: tip } : {}), ...(view.gone ? { "data-gone": "" } : {}) }
+  // t3code's composer file chips (composerContextPresentation.tsx over ImageChipButton and FileChip): the name middle-
+  // truncated, its size, and a suffix slot the composer fills with the upload's percentage.
+  const text =
+    kind === "file"
+      ? ["span", { class: contextChipLabelClass + " " + FILE_CHIP_LABEL_CLASS, "data-slot": "context-chip-label" }, ["span", { class: FILE_CHIP_NAME_CLASS }, middleTruncateAttachmentName(label || view.label)], ...(size ? [["span", { class: FILE_CHIP_SIZE_CLASS }, size]] : []), ["span", { class: "text-3xs text-current empty:hidden", "data-slot": "context-chip-suffix" }]]
+      : ["span", { class: contextChipLabelClass, "data-slot": "context-chip-label" }, label || view.label]
+  return ["span", attrs, ...(slot ? [slot] : []), text]
 }
 
 /** Lists for the composer's menu, grouped as the prototype: @ helpers, people, files, apps; # channels, tasks; / skills. */

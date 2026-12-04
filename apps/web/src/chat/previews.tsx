@@ -6,7 +6,7 @@ import { IconButton } from "~/components/ui/button"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
 import { lang } from "sugar-high/lang"
-import { formatSize } from "./attachments"
+import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
 import { CodeBlock, highlightCode } from "./code"
 import { SUGAR_HIGH } from "~/components/chat/MarkdownCodeBlock"
 import { ChatMarkdown } from "~/components/ChatMarkdown"
@@ -172,7 +172,7 @@ function Archive(props: { blob: Blob; name: string; onFail: (message: string) =>
                 {(entry) => (
                   <tr data-directory={entry().directory ? "" : undefined}>
                     <td><Icon class="me-1.5 inline-block size-3 align-middle text-fg-muted" name={entry().directory ? "folder-simple" : "file"} /> {entry().path}</td>
-                    <td class="text-right text-fg-muted">{entry().directory ? "" : formatSize(entry().size)}</td>
+                    <td class="text-right text-fg-muted">{entry().directory ? "" : formatAttachmentSize(entry().size)}</td>
                   </tr>
                 )}
               </For>
