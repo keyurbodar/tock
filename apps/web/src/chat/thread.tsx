@@ -203,7 +203,7 @@ export function Home() {
       {/* Home has no chat header, so with the sidebar closed it still needs the way back to it. */}
       <Show when={!narrow() && !sidebarOpen()}>
         <div class="absolute inset-x-0 top-0 z-20 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) pointer-events-none [&>*]:pointer-events-auto">
-          <div data-chat-header-start class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+          <div data-chat-header-start class="flex min-h-5.5 min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <IconButton label="Open sidebar" side="bottom" onClick={() => toggleSidebar(true)}>
               <Icon class="size-4.5" name="sidebar-simple" />
             </IconButton>
