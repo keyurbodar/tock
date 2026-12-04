@@ -89,7 +89,8 @@ describe("createChatScroller", () => {
       const node = fakeScroller(1000, 500, 300)
       const scroller = createChatScroller(() => "chat-3")
       const detach = scroller.attach(node as unknown as HTMLElement)
-      node.emit("pointerdown")
+      // A press on the scrollbar gutter (the scroller itself) is a scroll; a press on a row inside it is not.
+      node.emit("pointerdown", { target: node } as unknown as Partial<WheelEvent>)
       scroller.onScroll()
       expect(scroller.scrolledUp()).toBe(true)
       node.scrollTop = 470

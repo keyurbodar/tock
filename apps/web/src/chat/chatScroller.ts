@@ -31,6 +31,16 @@ export interface ChatScroller {
   readonly releaseFollow: () => void
   readonly restore: () => void
   readonly save: () => void
+  /**
+   * t3code's anchorVisibleContent for a disclosure (MessagesTimeline.tsx preserveDisclosurePosition): the toggled row keeps
+   * its place on screen while the content below it opens or closes. When content below shrinks at the end, the browser
+   * would clamp scrollTop and drop the row; end space (LegendList's anchoredEndSpace) holds the scroll range instead.
+   */
+  readonly anchor: (row: HTMLElement) => void
+  /** Extra space below the last row that keeps an anchored row in place; it drains as the reader scrolls. */
+  readonly endSpace: () => number
+  /** Reveal expanded content that landed under the composer, as t3code's revealExpandedDisclosure does. */
+  readonly reveal: (delta: number) => void
 }
 
 /**
@@ -51,6 +61,28 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
   const [scrolledUp, setScrolledUp] = createSignal(false)
   const [gliding, setGliding] = createSignal(false)
   let el: HTMLElement | null = null
+  const [endSpace, setEndSpace] = createSignal(0)
+  let space = 0
+  // Written straight onto the scroller (the column's padding reads it), so the scroll range changes in the same task,
+  // before the browser can clamp scrollTop on the next layout.
+  const setSpace = (value: number) => {
+    space = Math.max(0, Math.round(value))
+    el?.style.setProperty("--end-space", space + "px")
+    setEndSpace(space)
+  }
+  let trimTimer = 0
+  /** Keep only the end space the reader's position still needs. */
+  const trimSpace = () => {
+    if (!el || !space) return
+    const contentMax = el.scrollHeight - space - el.clientHeight
+    setSpace(el.scrollTop - contentMax)
+  }
+  /** The row a disclosure toggle holds still, with its viewport top, until the reader moves the chat or it settles. */
+  let held: { row: HTMLElement; top: number; until: number } | null = null
+  /** When a person last moved the chat (wheel, touch, key, pointer). Only their scrolls may re-arm following. */
+  let lastIntent = -Infinity
+  let lastTop = 0
+  const intentRecent = () => performance.now() - lastIntent < 800
   let glideFrame = 0
   let dragging = false
   /** The follow state the handlers read: a Solid 2 signal read right after its write still returns the old value until the batch flushes. */
@@ -71,22 +103,66 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     setGliding(false)
   }
 
+  // A scroll the reader made can re-arm following at the end; one layout caused (a row collapsing, the browser clamping
+  // scrollTop) must not, or the end-pin yanks the chat away from what the reader just toggled (t3code's
+  // navigationReleasesFollow: only navigation changes follow state).
   const sync = () => {
     if (!el) return
     const dist = distFromBottom()
     setScrolledUp(dist > 48)
-    if (dist <= 48) setFollow(true)
+    if (dist <= 48 && intentRecent() && !held) setFollow(true)
     else if (dist > 64 && dragging) setFollow(false)
+  }
+
+  /** Put the held row back where the reader left it; grow end space when the scroll range alone cannot. */
+  const holdAnchor = () => {
+    if (!el || !held) return false
+    if (!held.row.isConnected || performance.now() > held.until) {
+      held = null
+      return false
+    }
+    const delta = held.row.getBoundingClientRect().top - held.top
+    if (Math.abs(delta) < 0.5) return true
+    if (el.scrollTop + delta < 0) return true
+    const want = el.scrollTop + delta
+    const max = maxTop()
+    if (want > max) setSpace(space + (want - max))
+    el.scrollTop = want
+    lastTop = el.scrollTop
+    return true
+  }
+
+  const anchor = (row: HTMLElement) => {
+    if (!el) return
+    cancelGlide()
+    setFollow(false)
+    held = { row, top: row.getBoundingClientRect().top, until: performance.now() + 1000 }
+    // Room below before the toggle lays out: a collapse near the end can then never clamp scrollTop under the row.
+    setSpace(Math.max(space, el.clientHeight))
+    clearTimeout(trimTimer)
+    trimTimer = window.setTimeout(() => {
+      held = null
+      trimSpace()
+    }, 1000)
+  }
+
+  const reveal = (delta: number) => {
+    if (!el || delta <= 0) return
+    held = null
+    el.scrollBy({ top: delta, behavior: prefersReducedMotion() ? "auto" : "smooth" })
   }
 
   const releaseFollow = () => {
     cancelGlide()
+    held = null
     setFollow(false)
     setScrolledUp(distFromBottom() > 48)
   }
 
   const pinToEnd = () => {
     cancelGlide()
+    held = null
+    setSpace(0)
     setFollow(true)
     if (el) el.scrollTop = maxTop()
     setScrolledUp(false)
@@ -111,13 +187,22 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
   }
 
   const onScroll = () => {
-    if (el && follow && !dragging && !glideFrame && distFromBottom() > 0) el.scrollTop = maxTop()
+    if (!el) return
+    if (held && !intentRecent()) holdAnchor()
+    else if (follow && !dragging && !glideFrame && distFromBottom() > 0) el.scrollTop = maxTop()
+    // End space drains by however far the reader scrolls, so it never sits as a blank band they scroll into.
+    if (space && intentRecent()) setSpace(space - Math.abs(el.scrollTop - lastTop))
+    lastTop = el.scrollTop
     sync()
     save()
   }
 
   const onContentResize = () => {
     if (!el) return
+    if (holdAnchor()) {
+      setScrolledUp(distFromBottom() > 48)
+      return
+    }
     if (follow && !glideFrame) {
       el.scrollTop = maxTop()
       setScrolledUp(false)
@@ -165,17 +250,25 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
   const attach = (node: HTMLElement) => {
     el = node
     const onIntent = (event: Event) => {
+      lastIntent = performance.now()
+      held = null
       if (event.type === "wheel" && (event as WheelEvent).deltaY >= 0) return
       releaseFollow()
     }
     node.addEventListener("wheel", onIntent, { passive: true })
     node.addEventListener("touchstart", onIntent, { passive: true })
-    const onPointerDown = () => {
+    const onPointerDown = (event: PointerEvent) => {
       cancelGlide()
-      dragging = true
+      // Only a press on the scrollbar gutter moves the chat; a click on a row (a disclosure toggle) is not a scroll.
+      if (event.target === node) {
+        lastIntent = performance.now()
+        held = null
+        dragging = true
+      }
     }
     const onPointerUp = () => (dragging = false)
     const onKey = (event: KeyboardEvent) => {
+      lastIntent = performance.now()
       if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) releaseFollow()
       else cancelGlide()
     }
@@ -208,5 +301,8 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     releaseFollow,
     restore,
     save,
+    anchor,
+    endSpace,
+    reveal,
   }
 }

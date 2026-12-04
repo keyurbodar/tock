@@ -213,16 +213,25 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    */
   const onRowsResize = () => {
     scheduleMinimapRefresh()
-    if (untrack(positioned)) queueMicrotask(chatScroll.onContentResize)
+    // After virtua's own jump fix (_fixScrollJump keeps a re-measured row's start, not the reader's line), in the same frame.
+    queueMicrotask(() => {
+      stopPreserving.settle?.()
+      if (untrack(positioned)) chatScroll.onContentResize()
+    })
   }
 
   const hold = () => {
     if (!isWorking(untrack(() => props.state))) chatScroll.releaseFollow()
   }
 
+  // t3code's preserveDisclosurePosition (MessagesTimeline.tsx:560-582): an anchor ends end-follow until the reader
+  // scrolls, so a streaming turn keeps the live end; otherwise the toggled row stays still (anchorVisibleContent) and
+  // content that opened under the composer is revealed after it measures (revealExpandedDisclosure, :521-549).
   const preserveDisclosure = (anchorKey: string, reveal?: { readonly entryId?: string; readonly contentKey?: string }) => {
     if (isWorking(untrack(() => props.state)) && following()) return
-    chatScroll.releaseFollow()
+    const anchorRow = column.querySelector<HTMLElement>('[data-timeline-row-id="' + CSS.escape(anchorKey) + '"]')
+    if (anchorRow) chatScroll.anchor(anchorRow)
+    else chatScroll.releaseFollow()
     if (!reveal) return
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -237,16 +246,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           rowBottom: content?.getBoundingClientRect().bottom ?? bounds.bottom,
           viewportTop: viewportRect.top,
           viewportBottom: viewportRect.bottom,
-          composerOverlayHeight: parseFloat(getComputedStyle(column).paddingBottom) || 0,
+          composerOverlayHeight: (parseFloat(getComputedStyle(column).paddingBottom) || 0) - chatScroll.endSpace(),
           anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
         })
-        if (delta > 0) scroller.scrollBy({ top: delta, behavior: "instant" })
+        chatScroll.reveal(delta)
       }),
     )
   }
 
   let detachScroll = () => {}
-  let stopPreserving = () => {}
+  let stopPreserving: (() => void) & { settle?: () => void } = () => {}
   onSettled(() => {
     detachScroll = chatScroll.attach(scroller)
     setViewportReady(true)
@@ -741,7 +750,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[calc(max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))+var(--end-space,0px))] in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
