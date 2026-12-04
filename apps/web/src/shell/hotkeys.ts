@@ -24,8 +24,9 @@ export const appHotkeys = defineAppHotkeys({
 
 export type HotkeyId = keyof typeof appHotkeys
 
-/** The sheet, in px2 keys() order: one row per action, several ids when one row names a pair (↑ ↓). */
-export const sheet: readonly { label: string; ids: readonly HotkeyId[] }[] = [
+/** The sheet, in px2 keys() order: one row per action, several ids when one row names a pair (↑ ↓). A row with keys and no
+ * ids is a shortcut a primitive binds itself (the toast region's ⌥T). */
+export const sheet: readonly { label: string; ids: readonly HotkeyId[]; keys?: readonly string[] }[] = [
   { label: "Search chats", ids: ["chats.search"] },
   { label: "New chat", ids: ["chats.new"] },
   { label: "Previous or next chat", ids: ["chats.previous", "chats.next"] },
@@ -36,6 +37,7 @@ export const sheet: readonly { label: string; ids: readonly HotkeyId[] }[] = [
   { label: "Attach files", ids: ["composer.attach"] },
   { label: "Undo the last change", ids: ["toast.undo"] },
   { label: "Stop toast", ids: ["layer.escape"] },
+  { label: "Focus notifications", ids: [], keys: formatForDisplay("Alt+T", { parts: true }) },
   { label: "Show or hide the sidebar", ids: ["sidebar.toggle"] },
   { label: "Keyboard shortcuts", ids: ["help.shortcuts"] },
 ]

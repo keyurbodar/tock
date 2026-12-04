@@ -11,7 +11,7 @@ import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
-import { ease, speed } from "~/lib/motion"
+import { ease, prefersReducedMotion, speed } from "~/lib/motion"
 import { readVisualHeight, rememberVisualHeight } from "../chat/visual-heights"
 import { buttonClass } from "~/components/ui/button"
 
@@ -37,6 +37,8 @@ const THEME: Record<string, string> = {
   "--surface-hi": "--color-control",
   "--bg": "--color-surface",
   "--shadow": "--shadow-high",
+  "--radius": "--radius-8",
+  "--radius-sm": "--radius-6",
 }
 /** Chart series colours in slot order: Linear's neutral label, then its hue bases. */
 const CHART = ["--color-fg-muted", "--color-hue-blue-solid", "--color-hue-yellow-solid", "--color-hue-purple-solid", "--color-hue-teal-solid", "--color-hue-red-solid", "--color-hue-green-solid", "--color-hue-orange-solid"] as const
@@ -45,9 +47,8 @@ const themeOf = (host: Element) => {
   const vars: string[] = Object.entries(THEME).map(([name, token]) => name + ":" + css.getPropertyValue(token).trim())
   CHART.forEach((token, i) => vars.push("--chart-" + (i + 1) + ":" + css.getPropertyValue(token).trim()))
   vars.push("--font:" + css.getPropertyValue("--font-sans").trim(), "--mono:" + css.getPropertyValue("--font-mono").trim())
-  vars.push("--dur:" + speed("stream") + "ms", "--ease:" + ease("in-out-quart"))
+  vars.push("--dur:" + speed("feedback") + "ms", "--ease:" + ease("out-quint"))
   vars.push("--bleed:" + V.bleed + "px")
-  vars.push("--dim-delay:" + speed("stream") + "ms")
   return ":root{" + vars.join(";") + "}"
 }
 
@@ -80,7 +81,7 @@ const fontFaces = () =>
     .then((sans) => '@font-face{font-family:"Inter Variable";font-weight:100 900;src:url(' + sans + ') format("woff2-variations")}')
     .catch(() => ""))
 
-const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: speed("stream"), draw: speed("feedback"), fade: speed("feedback"), ease: ease("in-out-quart") })
+const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: speed("stream"), fade: speed("feedback"), ease: ease("in-out-quart"), reduced: prefersReducedMotion() })
 
 /** What a visual still being written can show: its markup with every script held back and the half-written tail cut. */
 const previewOf = (html: string) => {
@@ -91,7 +92,7 @@ const previewOf = (html: string) => {
 }
 
 /** ui-sdk's --ui-* tokens from the frame's theme, so its controls wear Tock's look unless the model restyles them. */
-const UI_THEME = ":root{--ui-background:var(--bg);--ui-foreground:var(--text);--ui-muted:var(--surface);--ui-muted-foreground:var(--muted);--ui-border:var(--border);--ui-input:var(--surface);--ui-primary:var(--text);--ui-primary-foreground:var(--bg);--ui-destructive:var(--negative);--ui-ring:var(--accent);--ui-ring-border:var(--border);--ui-overlay:var(--surface);--ui-font-sans:var(--font);--ui-font-mono:var(--mono)}"
+const UI_THEME = ":root{--ui-radius:var(--radius);--ui-background:var(--bg);--ui-foreground:var(--text);--ui-muted:var(--surface);--ui-muted-foreground:var(--muted);--ui-border:var(--border);--ui-input:var(--surface);--ui-primary:var(--text);--ui-primary-foreground:var(--bg);--ui-destructive:var(--negative);--ui-ring:var(--accent);--ui-ring-border:var(--border);--ui-overlay:var(--surface);--ui-font-sans:var(--font);--ui-font-mono:var(--mono)}"
 declare const __UI_SDK__: string
 /** Where the app serves @ui-sdk/web's browser build (see vite.config.ts); its loader defines each component the first time its tag appears. */
 export const UI_SDK = __UI_SDK__
@@ -152,7 +153,7 @@ function Readout(props: { tip: Tip }) {
     },
   )
   return (
-    <div ref={el} class="pointer-events-none fixed top-0 left-0 z-50 min-w-24 max-w-65 rounded-6 border bg-surface-raised px-2 py-1 text-xs text-fg shadow-medium/5 not-dark:bg-clip-padding [&_b]:mb-0.5 [&_b]:block [&_b]:font-medium [&_b]:text-fg [&_div]:flex [&_div]:items-center [&_div]:gap-1.5 [&_div]:text-fg-muted [&_i]:size-2 [&_i]:flex-none [&_i]:rounded-2 [&_span]:flex-1 [&_em]:text-fg [&_em]:not-italic [&_em]:tabular-nums" style={{ transform: "translate(" + at().x + "px, " + at().y + "px)" }}>
+    <div ref={el} class="pointer-events-none fixed top-0 left-0 z-50 min-w-24 max-w-65 rounded-6 bg-surface-raised px-2 py-1 text-xs text-fg shadow-medium [&_b]:mb-0.5 [&_b]:block [&_b]:font-medium [&_b]:text-fg [&_div]:flex [&_div]:items-center [&_div]:gap-1.5 [&_div]:text-fg-muted [&_i]:size-2 [&_i]:flex-none [&_i]:rounded-2 [&_span]:flex-1 [&_em]:text-fg [&_em]:not-italic [&_em]:tabular-nums" style={{ transform: "translate(" + at().x + "px, " + at().y + "px)" }}>
       <b>{props.tip.title}</b>
       <For each={props.tip.rows}>
         {(row) => (
@@ -181,6 +182,8 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
   // A new version of the same visual (show_visual again with its id) rebuilds the page in place; the controls come back
   // where you left them (saved per visual), so a refinement never resets what you were looking at.
   let loaded = false
+  /** While a streamed page reloads whole, the height it last showed: the card never shrinks under the reader meanwhile. */
+  let floor = 0
   let pending = ""
   let streamTimer: ReturnType<typeof setTimeout> | undefined
   let settle: ReturnType<typeof setTimeout> | undefined
@@ -190,6 +193,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
   const show = (html: string, whole: boolean) => {
     const key = whole ? html : "stream"
     if (asked === key || (!whole && asked !== "")) return
+    if (whole && asked === "stream") floor = height()
     asked = key
     const n = ++ask
     if (whole) {
@@ -234,6 +238,8 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
     if (!data || data.vx !== 1) return
     if (data.type === "size" && typeof data.h === "number") {
       const measured = Math.min(data.h, V.maxHeight)
+      if (floor && !loaded) return void setHeight(Math.max(measured, floor))
+      floor = 0
       rememberVisualHeight(props.cacheKey, width(), measured)
       setHeight(measured)
     }
@@ -298,7 +304,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
           ref={(el) => (frame = el)}
           loading="lazy"
           onLoad={() => ((loaded = true), props.live && pushStream())}
-          class="-ml-2.5 block w-[calc(100%+20px)] border-0 bg-transparent [color-scheme:dark] opacity-0 transition-[opacity,height] duration-(--speed-feedback) ease-out-quad data-drawn:opacity-100"
+          class="-ml-2.5 block w-[calc(100%+20px)] border-0 bg-transparent [color-scheme:dark] opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint data-drawn:opacity-100"
           title={props.title || "Visual"}
           // t3code's policy: an opaque origin (no cookies, no access to the app) that may load libraries, fetch and download.
           sandbox="allow-scripts allow-forms allow-popups allow-downloads"
@@ -348,10 +354,10 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
             <DialogClose aria-label="Close" class={buttonClass("media-close", "icon-xs", "absolute right-0 -top-10 z-20")}>
               <Icon name="x" />
             </DialogClose>
-            <div class="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-8 bg-surface p-4 shadow-high ring-1 ring-border/70">
+            <div class="max-h-[min(86dvh,calc(100dvh-160px))] overflow-y-auto overscroll-contain rounded-8 bg-surface p-4 shadow-high">
               <Frame title={props.title} html={props.html} store={props.store} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
             </div>
-            <div class="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-on-scrim/80">
+            <div class="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-on-scrim-muted">
               <span class="truncate">{props.title || "Visual"}</span>
             </div>
           </div>

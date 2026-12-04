@@ -1,13 +1,18 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { beginResize } from "./resize"
+import { hold, stillKey } from "./resize"
 import { Empty } from "../chat/empty"
 import { Skeleton } from "~/components/ui/skeleton"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { MenuTrigger } from "~/components/ui/menu"
-import { Icon } from "~/components/ui/icon"
+import { Icon, type IconName } from "~/components/ui/icon"
 import { ORB, Orb, type OrbStatus } from "~/components/ui/orb"
 import { behavior } from "~/lib/behavior"
+import { lockAxis } from "~/lib/gesture"
+import { ease, speed } from "~/lib/motion"
+import { cn } from "~/lib/utils"
+// oxlint-disable-next-line tock/no-ui-sdk -- gesture physics until components/ui re-exports them (Core-B request, reports/emil-shell.md)
+import { rubberBand } from "@ui-sdk/solid/gesture"
 import { limits } from "~/lib/limits"
 
 /** The pending intent preload for the row under the pointer. */
@@ -38,8 +43,6 @@ import { centreOpen, setCentreOpen } from "./centre"
 import { unreadNotes } from "../state/notes"
 import { clampThreadSidebarWidth, resolveInitialThreadSidebarWidth, resolveThreadSidebarMaximumWidth, resolveThreadSidebarMinimumWidth } from "@tock/client/threadSidebarWidth"
 
-/** Axis lock for row swipes: undecided inside a 10px dead zone, then x only for a clearly sideways move (1.4x), y otherwise. */
-const lockAxis = (dx: number, dy: number): "x" | "y" | undefined => (Math.hypot(dx, dy) < 10 ? undefined : Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y")
 
 type Shelf = "snoozed" | "settled"
 type Entry = { kind: "row"; session: Session } | { kind: "shelf"; shelf: Shelf } | { kind: "archive-empty" } | { kind: "more"; count: number } | { kind: "group"; label: string }
@@ -66,6 +69,11 @@ const rowEntry = (session: Session): Entry => {
   if (!entry) rowEntries.set(session, (entry = { kind: "row", session }))
   return entry
 }
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+/** The owner's initial: the name's first grapheme (an emoji or an accented letter whole), upper-cased. */
+const initialOf = (name: string) => graphemes.segment(name.trim())[Symbol.iterator]().next().value?.segment.toLocaleUpperCase()
+
 const ARCHIVE_EMPTY: Entry = { kind: "archive-empty" }
 /** One head per shelf: the count beside it rolls in place instead of the head remounting for each new count. */
 const SHELF_HEAD: Record<Shelf, Entry> = { snoozed: { kind: "shelf", shelf: "snoozed" }, settled: { kind: "shelf", shelf: "settled" } }
@@ -116,19 +124,42 @@ const maxWidth = () => resolveThreadSidebarMaximumWidth(viewportWidth(), MIN_WID
 const clampWidth = (w: number) => Math.round(clampThreadSidebarWidth(w, MIN_WIDTH, maxWidth()))
 const renderedWidth = () => clampWidth(sidebarWidth())
 
+/** t3code sidebar.tsx: a drag writes the width straight onto the sidebar each move and commits it once, on release. Past
+ * the minimum or maximum the edge rubber-bands, and the clamped width is what commits. Escape restores the start width. */
 function ResizeHandle() {
   const [dragging, setDragging] = createSignal(false)
+  let aside: HTMLElement | undefined
   let from = 0
   let base = 0
-  let last = 0
   let release = () => {}
-  const commit = (w: number) => {
-    last = w
+  const show = (w: number) => aside?.style.setProperty("--sidebar-width", `${w}px`)
+  const save = (w: number) => {
     setSidebarWidth(w)
+    show(w)
+    localStorage.setItem(WIDTH_KEY, String(w))
+  }
+  const stop = () => {
+    setDragging(false)
+    release()
+    removeEventListener("keydown", onKey, true)
+  }
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return
+    e.preventDefault()
+    e.stopPropagation()
+    show(base)
+    stop()
+  }
+  const rubber = (w: number) => {
+    const min = MIN_WIDTH
+    const max = maxWidth()
+    if (w > max) return max + rubberBand(w - max, innerWidth)
+    if (w < min) return min - rubberBand(min - w, innerWidth)
+    return w
   }
   return (
     <div
-      class="absolute inset-y-0 right-0 z-[3] w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-border after:opacity-0 after:transition-opacity hover:after:opacity-100 hover:after:delay-(--speed-feedback) focus-visible:after:opacity-100 data-dragging:after:opacity-100 data-dragging:after:delay-(--speed-instant)"
+      class="absolute inset-y-0 right-0 z-[3] w-2 hit-coarse cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-border after:opacity-0 after:transition-opacity hover:after:opacity-100 focus-visible:after:opacity-100 data-dragging:after:opacity-100"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
@@ -140,32 +171,35 @@ function ResizeHandle() {
       onPointerDown={(e) => {
         if (e.button !== 0) return
         e.preventDefault()
+        aside = e.currentTarget.closest<HTMLElement>("[data-app-sidebar]") ?? undefined
         from = e.clientX
         base = untrack(renderedWidth)
-        last = base
         setDragging(true)
-        release = beginResize("sidebar")
+        release = hold("sidebar")
+        addEventListener("keydown", onKey, true)
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
       onPointerMove={(e) => {
         if (!untrack(dragging)) return
-        commit(clampWidth(base + e.clientX - from))
+        show(Math.round(rubber(base + e.clientX - from)))
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
         if (!untrack(dragging)) return
-        setDragging(false)
-        release()
-        localStorage.setItem(WIDTH_KEY, String(last))
+        stop()
+        save(clampWidth(base + e.clientX - from))
       }}
-      onPointerCancel={() => (setDragging(false), release())}
-      onDblClick={() => (localStorage.removeItem(WIDTH_KEY), commit(resolveInitialThreadSidebarWidth(null)))}
+      onPointerCancel={() => {
+        if (!untrack(dragging)) return
+        show(base)
+        stop()
+      }}
+      onDblClick={() => (localStorage.removeItem(WIDTH_KEY), setSidebarWidth(resolveInitialThreadSidebarWidth(null)))}
       onKeyDown={(e) => {
         const step = e.shiftKey ? SB.bigStep : SB.step
         const next = e.key === "ArrowLeft" ? untrack(renderedWidth) - step : e.key === "ArrowRight" ? untrack(renderedWidth) + step : NaN
         if (Number.isNaN(next)) return
         e.preventDefault()
-        commit(clampWidth(next))
-        localStorage.setItem(WIDTH_KEY, String(last))
+        save(clampWidth(next))
       }}
     />
   )
@@ -174,47 +208,82 @@ function ResizeHandle() {
 let suppressClick = false
 const swallowClick = () => ((suppressClick = true), requestAnimationFrame(() => requestAnimationFrame(() => (suppressClick = false))))
 
-/** t3code's sidebar row status (Sidebar.logic.ts resolveSidebarRowStatus, SidebarThreadRow topStatus): working and waiting-on-you always show; a failure or a finished run shows until it is seen. */
+/** t3code's sidebar row status (Sidebar.logic.ts resolveSidebarRowStatus, SidebarThreadRow topStatus): working and waiting-on-you always show; a failure or a finished run shows until it is seen. An approval waits on you as its own status. */
 const orbOf = (session: Session): OrbStatus | undefined => {
   const status = statusOf(session)
-  if (status === "working" || status === "needs") return status
+  if (status === "needs") return session.needsKind === "approval" ? "approval" : "needs"
+  if (status === "working") return status
   if (session.meta.unread) return status === "failed" ? "failed" : "done"
   return undefined
 }
+const ORB_STATUSES = Object.keys(ORB) as OrbStatus[]
+
+/** Row actions: shown on hover, always on touch; they appear over --speed-feedback and hide at once. */
+const rowAction = "absolute top-1/2 -translate-y-1/2 hit-coarse text-fg-muted opacity-0 outline-none transition-[opacity,background-color,color] duration-(--speed-instant) hover:bg-surface-pressed hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus group-hover/row:opacity-100 group-hover/row:duration-(--speed-feedback) pointer-coarse:opacity-100"
 
 function Row(props: { session: Session; selected: boolean; multi: boolean; current: string | undefined; navigate: (to: string) => void }) {
   const glyph = () => glyphOf(props.session)
+  let wrap!: HTMLDivElement
   let row!: HTMLDivElement
-  let start: { x: number; y: number; id: number; mouse: boolean } | undefined
-  let dragging = false
-  let ghost: HTMLElement | undefined
+  let start: { x: number; y: number; id: number } | undefined
+  let drag: { ghost: HTMLElement; box: DOMRect; pins: DOMRect | undefined; dy: number } | undefined
+  let press: ReturnType<typeof setTimeout> | undefined
 
-  const dragStart = (e: PointerEvent) => {
+  const ghostAt = (dy: number) => drag && (drag.ghost.style.transform = `translateY(${dy}px)`)
+  const dragStart = () => {
     const box = row.getBoundingClientRect()
-    ghost = row.cloneNode(true) as HTMLElement
+    const ghost = row.cloneNode(true) as HTMLElement
     ghost.classList.add("fixed", "z-50", "pointer-events-none", "list-none", "bg-sidebar-row-active", "shadow-medium")
     Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px` })
-    ghost.dataset.y = String(box.top - e.clientY)
     document.body.append(ghost)
-    row.style.opacity = ".3"
+    drag = { ghost, box, pins: document.querySelector("[data-pins]")?.getBoundingClientRect(), dy: 0 }
+    row.setAttribute("data-dragging", "")
     setDropping("near")
     hidePeek()
+    addEventListener("keydown", onDragKey, true)
   }
   const dragMove = (e: PointerEvent) => {
-    if (!ghost) return
-    ghost.style.top = `${e.clientY + Number(ghost.dataset.y)}px`
-    const pins = document.querySelector("[data-pins]")?.getBoundingClientRect()
-    setDropping(pins && e.clientY < pins.bottom ? "over" : "near")
+    if (!drag || !start) return
+    drag.dy = e.clientY - start.y
+    ghostAt(drag.dy)
+    setDropping(drag.pins && e.clientY < drag.pins.bottom ? "over" : "near")
   }
-  const dragEnd = () => {
-    const over = dropping() === "over"
+  /** The ghost flies to the pin strip when dropped on it, or back to its row, then leaves. */
+  const dragEnd = (commit: boolean) => {
+    const current = drag
+    if (!current) return
+    drag = undefined
+    removeEventListener("keydown", onDragKey, true)
+    const over = commit && dropping() === "over"
     setDropping("")
-    row.style.opacity = ""
-    const g = ghost
-    ghost = undefined
-    if (!g) return
-    g.remove()
+    row.removeAttribute("data-dragging")
+    const to = over && current.pins ? `translate(${current.pins.left - current.box.left}px, ${current.pins.top - current.box.top}px)` : "translateY(0)"
+    const flight = current.ghost.animate([{ transform: current.ghost.style.transform || "none" }, { transform: to, opacity: over ? 0 : 1 }], { duration: speed("feedback"), easing: ease("out-quint") })
+    void flight.finished.then(
+      () => current.ghost.remove(),
+      () => current.ghost.remove(),
+    )
     if (over) pin(untrack(() => props.session))
+  }
+  const onDragKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return
+    e.preventDefault()
+    e.stopPropagation()
+    dragEnd(false)
+    start = undefined
+    swallowClick()
+  }
+  const reset = () => {
+    clearTimeout(press)
+    start = undefined
+  }
+  /** A touch long-press opens the row's menu, as a right-click does. */
+  const longPress = () => {
+    reset()
+    hidePeek()
+    navigator.vibrate?.(8)
+    swallowClick()
+    wrap.querySelector<HTMLElement>("[data-row-more]")?.click()
   }
 
   // t3code's shouldRecedeSidebarThread: a chat you are not on recedes (regular weight, 75% ink) while it works, or once it
@@ -223,6 +292,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
   return (
     <div
       ref={(el) => {
+        wrap = el
         if (takeEntering(props.session.id)) el.setAttribute("data-entering", "")
       }}
       data-row-wrap=""
@@ -231,6 +301,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
       data-archived={props.session.meta.archived ? "" : undefined}
       onContextMenu={(e) => {
         e.preventDefault()
+        reset()
         hidePeek()
         e.currentTarget.querySelector<HTMLElement>("[data-row-more]")?.click()
       }}
@@ -240,7 +311,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         role="button"
         tabindex="0"
         data-row=""
-        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-8 px-2.5 text-left font-medium text-sm text-fg no-underline data-recede:font-normal data-recede:text-fg-muted/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-fg group-hover/row:pe-24 group-data-archived/row:group-hover/row:pe-9 group-has-[[data-row-more][aria-expanded=true]]/row:pe-24 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus data-selected:bg-sidebar-row-active data-selected:text-fg light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-border/70 data-multi:bg-sidebar-row-active data-multi:text-fg light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-border/70 group-data-archived/row:text-fg-muted/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-fg transition-opacity"
+        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-8 px-2.5 pe-24 text-left font-medium text-sm text-fg no-underline outline-hidden transition-[opacity,background-color] duration-(--speed-feedback) [-webkit-touch-callout:none] [-webkit-user-drag:none] data-recede:font-normal data-recede:text-fg-subtle hover:bg-sidebar-row-hover hover:text-fg active:bg-surface-pressed group-data-archived/row:pe-9 group-data-archived/row:text-fg-subtle focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus data-selected:bg-sidebar-row-active data-selected:text-fg data-multi:bg-sidebar-row-active data-multi:text-fg group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-fg group-data-acked/row:bg-surface-selected group-data-acked/row:duration-(--speed-instant) data-dragging:opacity-30"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
@@ -254,52 +325,48 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           // TanStack Router's intent preload: after 50ms on the row, cancelled if the pointer leaves first.
           clearTimeout(intent)
           intent = setTimeout(() => {
-            if (!warmSync(session.id, false)) void preload(session.id)
+            if (!warmSync(session.id, false)) preload(session.id)
           }, limits["preload-intent-ms"])
         }}
         onPointerLeave={() => {
           clearTimeout(intent)
           peekLeave()
         }}
+        onFocus={(e) => e.currentTarget.matches(":focus-visible") && peekEnter(untrack(() => props.session), e.currentTarget)}
+        onBlur={() => peekLeave()}
         onPointerDown={(e) => {
           hidePeek()
           const id = untrack(() => props.session.id)
-          if (e.button === 0 && !warmSync(id)) void preload(id)
+          if (e.button === 0 && !warmSync(id)) preload(id)
           if (e.button !== 0 || renaming() === id) return
+          if (e.pointerType === "touch") {
+            start = { x: e.clientX, y: e.clientY, id: e.pointerId }
+            press = setTimeout(longPress, behavior.holdMs)
+            return
+          }
           if (e.pointerType !== "mouse" || untrack(() => props.session.meta.archived)) return
-          start = { x: e.clientX, y: e.clientY, id: e.pointerId, mouse: true }
-          dragging = false
+          start = { x: e.clientX, y: e.clientY, id: e.pointerId }
+          e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
           if (!start) return
-          if (!dragging) {
-            const axis = lockAxis(e.clientX - start.x, e.clientY - start.y)
-            if (!axis) return
-            if (axis === "y") {
-              dragging = true
-              dragStart(e)
-              try {
-                e.currentTarget.setPointerCapture(start.id)
-              } catch {}
-            } else {
-              start = undefined
-              return
-            }
-          }
+          if (drag) return dragMove(e)
+          const axis = lockAxis(e.clientX - start.x, e.clientY - start.y)
+          if (!axis) return
+          if (e.pointerType === "touch" || axis === "x") return reset()
+          dragStart()
           dragMove(e)
         }}
         onPointerUp={() => {
-          if (dragging) {
+          if (drag) {
             swallowClick()
-            dragEnd()
+            dragEnd(true)
           }
-          start = undefined
-          dragging = false
+          reset()
         }}
         onPointerCancel={() => {
-          if (dragging) dragEnd()
-          start = undefined
-          dragging = false
+          dragEnd(false)
+          reset()
         }}
         onClick={(e) => {
           if (suppressClick) return e.preventDefault()
@@ -329,37 +396,46 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         }}
         onDblClick={(e) => (e.target as HTMLElement).closest("[data-row-title]") && setRenaming(untrack(() => props.session.id))}
       >
-        <span data-row-icon="" class={"grid size-4 flex-none place-items-center " + glyph().hue}>
+        <span data-row-icon="" class={cn("grid size-4 flex-none place-items-center", glyph().hue)}>
           <Icon name={glyph().icon} variant="duet" class="size-4" selected={props.selected} />
         </span>
-        <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))}>
+        <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))} title={titleOf(props.session)}>
           <Show when={renaming() === props.session.id} fallback={titleOf(props.session)}>
             <RenameField session={props.session} label="Channel name" class="-mx-1 w-full rounded-4 bg-surface-raised px-1 text-fg caret-link outline-none" onClose={() => setRenaming(undefined)} />
           </Show>
         </span>
-        <span class="me-0.5 grid min-w-1.5 flex-none place-items-center transition-opacity empty:hidden group-hover/row:opacity-0 group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0" skullet-ignore="">
-          <Show when={orbOf(props.session)}>
-            {(status) => (
-              <span class={"inline-flex items-center gap-1 text-xs font-medium " + ORB[status()].class}>
-                <Orb status={status()} />
-                {ORB[status()].label}
-              </span>
-            )}
-          </Show>
-        </span>
       </div>
+      {/* The status sits in the row's action reserve, so the title never reflows; it gives way to the actions on hover and touch. */}
+      <span class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 opacity-100 transition-opacity duration-(--speed-feedback) group-hover/row:opacity-0 group-hover/row:duration-(--speed-instant) group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0 pointer-coarse:opacity-0" skullet-ignore="">
+        <Show when={orbOf(props.session)}>
+          {(status) => (
+            <span class={cn("inline-grid text-xs font-medium *:col-start-1 *:row-start-1 *:inline-flex *:items-center *:justify-end *:gap-1", ORB[status()].class)}>
+              <For each={ORB_STATUSES}>
+                {(each) => (
+                  <span class={each === status() ? undefined : "invisible"} aria-hidden={each === status() ? undefined : "true"}>
+                    <Show when={each === status()}>
+                      <Orb status={status()} />
+                    </Show>
+                    {ORB[each].label}
+                  </span>
+                )}
+              </For>
+            </span>
+          )}
+        </Show>
+      </span>
       <Show when={!props.session.meta.archived}>
         <Pressable
           data-row-settle=""
           aria-label={"Settle " + titleOf(props.session)}
-          class="absolute top-1/2 right-8 inline-flex h-6 -translate-y-1/2 items-center gap-1 rounded-6 px-1.5 text-fg-muted text-xs opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-surface-pressed/80 hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus group-hover/row:opacity-100"
+          class={cn(rowAction, "right-8 inline-flex h-6 items-center gap-1 rounded-6 px-1.5 text-xs")}
           onClick={() => archive([untrack(() => props.session)], props.current, props.navigate)}
         >
           <Icon class="size-3" name="check" />
           Settle
         </Pressable>
       </Show>
-      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-6 text-fg-muted opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-surface-pressed/80 hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus group-hover/row:opacity-100 aria-expanded:bg-surface-pressed aria-expanded:text-fg aria-expanded:opacity-100" aria-label={`Actions for ${titleOf(props.session)}`}>
+      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class={cn(rowAction, "right-1 grid size-6 place-items-center rounded-6 aria-expanded:bg-surface-pressed aria-expanded:text-fg aria-expanded:opacity-100")} aria-label={`Actions for ${titleOf(props.session)}`}>
         <Icon class="size-4" name="dots-three" />
       </MenuTrigger>
     </div>
@@ -412,7 +488,7 @@ export function Sidebar() {
   const routeOnly = (list: readonly Session[]) => list.filter((s) => s.id === params.id)
   const entries = createMemo<Entry[]>(() => {
     const v = channelView()
-    const order = (list: Session[]) => (v.sort === "name" ? [...list].sort((a, b) => titleOf(a).localeCompare(titleOf(b))) : list)
+    const order = (list: Session[]) => (v.sort === "name" ? [...list].sort((a, b) => byName.compare(titleOf(a), titleOf(b))) : list)
     const { active, snoozed: snoozedList } = sections()
     const live = order(active)
     let rows: Entry[]
@@ -460,10 +536,10 @@ export function Sidebar() {
     e.preventDefault()
     peekToggle({ session, row })
   })
-  createHotkey(appHotkeys["sidebar.toggle"], () => toggleSidebar())
+  createHotkey(appHotkeys["sidebar.toggle"], stillKey(() => toggleSidebar()))
 
   return (
-    <aside data-app-sidebar="" class="relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-r border-sidebar-border bg-sidebar text-fg transition-[width,opacity] duration-(--speed-feedback) ease-out-quad motion-reduce:transition-none data-collapsed:w-0 data-collapsed:opacity-0 in-data-resizing:transition-none in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sidebar-width": `${renderedWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
+    <aside data-app-sidebar="" class="relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden bg-sidebar text-fg data-collapsed:w-0 data-collapsed:opacity-0 in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sidebar-width": `${renderedWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
       <div class="relative flex h-full flex-col [contain:layout_paint] in-data-narrow:w-full!" style={{ width: "var(--sidebar-width)" }}>
         <div class="flex h-(--workspace-topbar-height) flex-none items-center justify-between px-(--sidebar-content-inset)">
           <IconButton data-sidebar-close="" class="in-data-narrow:invisible" label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>
@@ -495,9 +571,11 @@ export function Sidebar() {
               <Show
                 when={entries().length > 0}
                 fallback={
-                  <div class="px-3 py-9">
-                    <Empty art={filterActive() ? "search" : "hi"} small class="min-h-0 p-0 md:p-0" />
-                  </div>
+                  <Show when={filterActive()}>
+                    <div class="px-3 py-9">
+                      <Empty art="search" small class="min-h-0 p-0 md:p-0" />
+                    </div>
+                  </Show>
                 }
               >
                 <ScrollArea scrollFade scrollFadePadding={false} viewportRef={(el) => (roster = el)} viewportClass="flex flex-col gap-px p-(--sidebar-content-inset) *:flex-none" viewportProps={{ "data-roster": "" }}>
@@ -507,7 +585,7 @@ export function Sidebar() {
                         return (
                           <div class="mx-0.5 flex h-8 items-center gap-2 px-2 font-medium text-fg-muted text-xs">
                             <span class="min-w-0 truncate">{entry.label}</span>
-                            <span class="h-px min-w-2 flex-1 bg-border/50" aria-hidden="true" />
+                            <span class="h-px min-w-2 flex-1 bg-border-faint" aria-hidden="true" />
                           </div>
                         )
                       if (entry.kind === "archive-empty")
@@ -520,11 +598,11 @@ export function Sidebar() {
                         const settledShelf = entry.shelf === "settled"
                         const open = () => (settledShelf ? settledOpen() : snoozedOpen())
                         return (
-                          <Pressable class="mx-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-6 px-2 text-left font-medium text-fg-muted text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus/70" aria-expanded={open() ? "true" : "false"} onClick={() => (settledShelf ? toggleSettled() : toggleSnoozed())}>
+                          <Pressable class="mx-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-6 px-2 text-left font-medium text-fg-muted text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus" aria-expanded={open() ? "true" : "false"} onClick={() => (settledShelf ? toggleSettled() : toggleSnoozed())}>
                             <span class="min-w-0 truncate">{settledShelf ? "Settled" : "Snoozed"}</span>
-                            <span class="invisible h-px min-w-2 flex-1 bg-border/50" aria-hidden="true" />
+                            <span class="invisible h-px min-w-2 flex-1 bg-border-faint" aria-hidden="true" />
                             <span class="font-normal tabular-nums">{settledShelf ? settledCount() : sections().snoozed.length}</span>
-                            <Icon name="caret-down" class={"size-3 shrink-0 transition-transform" + (open() ? "" : " -rotate-90")} />
+                            <Icon name="caret-down" class={cn("size-3 shrink-0 transition-transform", !open() && "-rotate-90")} />
                           </Pressable>
                         )
                       }
@@ -532,14 +610,10 @@ export function Sidebar() {
                         return (
                           <Button variant="ghost-muted" size="sm" class="w-full justify-start gap-2.5 ps-2.5 font-normal text-fg-muted text-sm aria-disabled:cursor-default" aria-disabled={olderSettledPages().status === "pending" ? "true" : undefined} onClick={showMoreSettled}>
                             <Icon name="caret-down" class="size-3 flex-none" />
-                            <span>{olderSettledPages().status === "pending" ? "Loading" : olderSettledPages().status === "failed" ? "Could not load older threads. Retry" : `Show ${Math.min(entry.count, SETTLED_TAIL_PAGE_COUNT)} more`}</span>
+                            <span class="min-w-0 truncate">{olderSettledPages().status === "pending" ? "Loading" : olderSettledPages().status === "failed" ? "Couldn’t load. Retry" : `Show ${Math.min(entry.count, SETTLED_TAIL_PAGE_COUNT)} more`}</span>
                           </Button>
                         )
-                      return (
-                        <div class="[content-visibility:auto] [contain-intrinsic-size:auto_32px]">
-                          <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
-                        </div>
-                      )
+                      return <Row session={entry.session} selected={params.id === entry.session.id} multi={selected().includes(entry.session.id)} current={params.id} navigate={navigate} />
                     }}
                   </For>
                 </ScrollArea>
@@ -549,33 +623,44 @@ export function Sidebar() {
           </Skeleton>
         </div>
 
-        <div class="pointer-events-none absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-16 items-center gap-1 rounded-rounded bg-surface-raised border border-border ps-4 pe-1.5 text-sm opacity-0 transition-[translate,opacity] duration-(--speed-feedback) ease-out-quint data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100" data-open={selected().length > 1 ? "" : undefined} role="toolbar" aria-label="Selected channels" inert={selected().length > 1 ? undefined : true}>
-          <b class="min-w-0 flex-1 whitespace-nowrap font-semibold tabular-nums">
-            {`${selected().length} selected`}
-          </b>
-          <Button size="xs" variant="ghost-muted" onClick={() => (markRead(chosen()), setSelected([]))}>
-            <Icon class="size-4" name="circle" />
-            Read
-          </Button>
-          <Button size="xs" variant="ghost-muted" onClick={() => (archive(chosen(), params.id, navigate), setSelected([]))}>
-            <Icon class="size-4" name="check" />
-            Settle
-          </Button>
-          <Button size="xs" variant="destructive-outline" onClick={() => (remove(chosen(), params.id, navigate), setSelected([]))}>
-            <Icon class="size-4" name="trash" />
-            Delete
-          </Button>
+        <div
+          role="toolbar"
+          onKeyDown={roveToolbar}
+          class="pointer-events-none @container absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-2 items-center gap-1 rounded-rounded bg-surface-raised ps-4 pe-1.5 text-sm opacity-0 shadow-medium transition-[translate,opacity] duration-(--speed-instant) data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100 data-open:duration-(--speed-feedback)"
+          data-open={selected().length > 1 ? "" : undefined}
+          aria-label="Selected channels"
+          inert={selected().length > 1 ? undefined : true}
+        >
+          <b class="min-w-0 flex-1 truncate font-semibold tabular-nums">{`${selected().length} selected`}</b>
+          <For each={bulkActions}>
+            {(action, index) => (
+              <Button size="xs" variant={action.danger ? "destructive-outline" : "ghost-muted"} tabindex={index() === 0 ? 0 : -1} aria-label={action.label} title={action.label} onClick={() => (action.run(chosen(), params.id, navigate), setSelected([]))}>
+                <Icon class="size-4" name={action.icon} />
+                <span class="@max-[15rem]:sr-only">{action.label}</span>
+              </Button>
+            )}
+          </For>
         </div>
 
         <footer class="flex flex-none items-center gap-1 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset) text-sm">
-          <div class="flex h-8 min-w-0 flex-1 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) font-medium text-fg-muted/80">
-          <span class="grid size-6 flex-none place-items-center rounded-rounded bg-surface-sunken font-medium text-fg text-xs" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
-          <b class="font-medium" title={app.owner?.email}>{app.owner?.name ?? ""}</b>
+          <div class="flex h-8 min-w-0 flex-1 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) font-medium text-fg-subtle">
+          <Show when={app.owner} fallback={<span class="min-w-16" />}>
+            {(owner) => (
+              <>
+                <span class="grid size-6 flex-none place-items-center rounded-rounded bg-surface-sunken font-medium text-fg text-xs" aria-hidden="true">
+                  <Show when={initialOf(owner().name)} fallback={<Icon class="size-3.5" name="users" />}>
+                    {(initial) => initial()}
+                  </Show>
+                </span>
+                <b class="min-w-0 truncate font-medium" title={owner().email}>{owner().name}</b>
+              </>
+            )}
+          </Show>
           {/* t3code's SidebarThreadUndoNotice: fills the footer's free space, never covers the list. */}
           <span data-motion="" class="flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap justify-start gap-x-1 overflow-hidden whitespace-nowrap text-2xs text-fg-muted leading-6" aria-live="polite">
             <Show when={undoNotice()}>
               {(notice) => (
-                <span class="contents transition-opacity duration-(--speed-feedback) ease-out-quad starting:opacity-0">
+                <span class="contents">
                   <Pressable class="inline-flex min-w-0 shrink cursor-pointer items-center gap-0.5 font-medium text-fg underline-offset-2 hover:underline" onClick={() => undoNewestRow()}>
                     Undo ⌘Z
                   </Pressable>
@@ -603,6 +688,25 @@ export function Sidebar() {
     </aside>
   )
 }
+
+/** A toolbar is one tab stop: the arrows, Home and End move between its buttons, and the one you leave on keeps the stop. */
+function roveToolbar(event: KeyboardEvent) {
+  const buttons = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button")]
+  const at = buttons.indexOf(document.activeElement as HTMLElement)
+  const to = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : NaN
+  if (at < 0 || Number.isNaN(to)) return
+  event.preventDefault()
+  const next = buttons[(to + buttons.length) % buttons.length]!
+  for (const button of buttons) button.tabIndex = button === next ? 0 : -1
+  next.focus()
+}
+
+/** The bulk bar's actions, in t3code's order. */
+const bulkActions: readonly { label: string; icon: IconName; danger?: boolean; run: (sessions: readonly Session[], current: string | undefined, navigate: (to: string) => void) => void }[] = [
+  { label: "Read", icon: "circle", run: (sessions) => markRead(sessions) },
+  { label: "Settle", icon: "check", run: archive },
+  { label: "Delete", icon: "trash", danger: true, run: remove },
+]
 
 function BellButton() {
   return (

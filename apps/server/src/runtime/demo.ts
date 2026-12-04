@@ -215,7 +215,6 @@ const scripted: FauxResponseFactory = (context) => {
         questions: [
           { question: "Which branch should I base the fix on?", options: ["main", "release/2.4", "fix/login-loop"] },
           { question: "Should I open a pull request when it passes?", options: ["Yes, open it", "No, just push"] },
-          { question: "Who should review it?", options: ["Ana", "Ben", "Chloe"], multiple: true },
         ],
       }),
     ], { stopReason: "toolUse" })
@@ -226,8 +225,11 @@ const scripted: FauxResponseFactory = (context) => {
         ? fauxToolCall("ask_owner", { kind: "approval", question: "Deploy the fix to production?", summary: "Ships fix/login-loop to the tock worker; takes about a minute and can be rolled back." })
         : fauxToolCall("ask_owner", { kind: "question", question: "Which branch should I base the fix on?", options: ["main", "release/2.4", "fix/login-loop"] }),
     ], { stopReason: "toolUse" })
-  if (answered && /"answer":"Deny"/.test(JSON.stringify(answered.content)))
+  const decision = answered ? /answer\\?":\\?"(Approve|Deny)/.exec(JSON.stringify(answered.content))?.[1] : undefined
+  if (decision === "Deny")
     return fauxAssistantMessage(fauxText("Understood, I won't deploy. The branch stays as it is, ready whenever you want to ship it."))
+  if (decision === "Approve" && /deploy/i.test(asked))
+    return fauxAssistantMessage(fauxText("Deployed fix/login-loop to the tock worker. It went live in 52 seconds, health checks pass, and the previous version is kept for a one-step rollback."))
   const quoted = /^> \[((?:\\.|[^\]\\\n])*)\]\(tock-quote:[^)\s]+\)\s*([\s\S]*)$/.exec(asked)
   if (!done.size && quoted) return fauxAssistantMessage(fauxText(`On “${quoted[1]!.replace(/\\([\\[\]])/g, "$1")}”: ${quoted[2] || "noted"}. Got it, I'll work from that line.`))
   if (!done.size) {

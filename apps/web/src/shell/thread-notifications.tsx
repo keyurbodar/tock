@@ -1,4 +1,5 @@
 import { createThreadNotificationGate, type ThreadNotificationKind, type ThreadNotificationObservation } from "@tock/client/ThreadNotificationCoordinator.logic"
+import { flush } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { toast } from "~/components/ui/toast"
 import { app, selectedChat, titleOf } from "../state/app"
@@ -22,18 +23,14 @@ interface NotificationState extends ThreadNotificationObservation {
 /** How each chat's latest run ended, by the time it ended; a stopped run is quiet. */
 const runs = new Map<string, { readonly at: number; readonly failed: boolean; readonly quiet: boolean }>()
 const previous = new Map<string, NotificationState>()
-const openToasts = new Map<string, string[]>()
-
-const forgetToast = (key: string, toastId: string) => {
-  const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId)
-  if (remaining.length === 0) openToasts.delete(key)
-  else openToasts.set(key, remaining)
-}
+/** The chats with a toast up. One toast per chat (id thread:<chat>), so a newer state replaces the older one. */
+const openToasts = new Set<string>()
+const toastId = (threadId: string) => `thread:${threadId}`
 
 const closeToasts = (shouldClose: (key: string) => boolean) => {
-  for (const [key, toastIds] of openToasts) {
+  for (const key of openToasts) {
     if (!shouldClose(key)) continue
-    for (const toastId of toastIds) toast.dismiss(toastId)
+    toast.dismiss(toastId(key))
     openToasts.delete(key)
   }
 }
@@ -46,18 +43,24 @@ export const closeOpenedThreadToasts = (pathname: string) => {
   if (opened !== undefined) closeToasts((key) => key === opened)
 }
 
+/** Raised by the latest present() call, so a finished run that toasted is not also announced. */
+let raised = false
+
 function present(threadId: string, state: NotificationState, kind: ThreadNotificationKind) {
-  const title = kind === "completion" ? "Thread completed" : state.status === "approval" ? "Approval needed" : state.status === "failed" ? "Thread failed" : "Input needed"
   if (document.visibilityState !== "visible" || !document.hasFocus() || activeThread() === threadId) return
-  const toastId: string = toast({
-    onDismiss: () => forgetToast(threadId, toastId),
-    type: kind === "completion" ? "success" : state.status === "failed" ? "error" : "warning",
+  const attention = kind === "input"
+  const title = !attention ? "Channel finished" : state.status === "approval" ? "Approval needed" : state.status === "failed" ? "Channel failed" : "Input needed"
+  toast({
+    id: toastId(threadId),
+    onDismiss: () => openToasts.delete(threadId),
+    type: !attention ? "success" : state.status === "failed" ? "error" : "warning",
     title,
     description: state.title,
+    ...(attention && state.status !== "failed" ? { duration: Infinity } : {}),
     data: {
       hideCopyButton: true,
       leadingIcon: () =>
-        kind === "completion" ? (
+        !attention ? (
           <Icon name="check-circle" class="size-4 text-success" />
         ) : state.status === "approval" ? (
           <Icon name="hand" class="size-4 text-warning" />
@@ -67,9 +70,10 @@ function present(threadId: string, state: NotificationState, kind: ThreadNotific
           <Icon name="question" class="size-4 text-info" />
         ),
     },
-    action: { label: "Open thread", href: `/t/${threadId}` },
+    action: { label: "Open channel", href: `/t/${threadId}` },
   })
-  openToasts.set(threadId, [...(openToasts.get(threadId) ?? []), toastId])
+  openToasts.add(threadId)
+  raised = true
 }
 
 const gate = createThreadNotificationGate<string>((threadId, kind) => {
@@ -79,6 +83,8 @@ const gate = createThreadNotificationGate<string>((threadId, kind) => {
 
 /** Observes one chat as it stands in app.sessions; the first sighting only records it. */
 export function observeThread(threadId: string) {
+  // The event that called this has just written the store; Solid applies writes on flush, so read what it wrote.
+  flush()
   const session = app.sessions.find((item) => item.id === threadId)
   if (!session) return
   const run = runs.get(threadId)
@@ -97,6 +103,8 @@ export function observeThread(threadId: string) {
   }
   const prior = previous.get(threadId)
   previous.set(threadId, state)
+  // An attention toast stays until the chat stops waiting on you.
+  if (prior?.requestId && state.requestId === null && openToasts.has(threadId)) closeToasts((key) => key === threadId)
   const now = Date.now()
   gate.observe(threadId, prior, state, {
     archived: session.meta.archived,
@@ -105,14 +113,17 @@ export function observeThread(threadId: string) {
   })
 }
 
-/** A run ended: completed, failed, or stopped by you (quiet). */
-export function threadRunEnded(threadId: string, failure: { readonly reason: string } | undefined) {
+/** A run ended: completed, failed, or stopped by you (quiet). Returns whether that raised a toast. */
+export function threadRunEnded(threadId: string, failure: { readonly reason: string } | undefined): boolean {
   runs.set(threadId, { at: Date.now(), failed: failure !== undefined && failure.reason !== "aborted", quiet: failure?.reason === "aborted" })
+  raised = false
   observeThread(threadId)
+  return raised
 }
 
 /** Observes every chat in the list and forgets the ones that left it. */
 export function observeThreads() {
+  flush()
   const ids = new Set(app.sessions.map((session) => session.id))
   for (const id of previous.keys()) if (!ids.has(id)) previous.delete(id)
   for (const id of runs.keys()) if (!ids.has(id)) runs.delete(id)
