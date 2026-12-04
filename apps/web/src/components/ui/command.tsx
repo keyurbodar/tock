@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils"
 /**
  * The command palette, t3code's (t3code:apps/web/src/components/ui/command.tsx, autocomplete.tsx, input.tsx, kbd.tsx,
  * CommandPaletteResults.tsx, CommandPaletteContent.tsx @f0a25747): its borderless lg search input with the start addon,
- * the list padded 8px, autocomplete rows (min-h-7, text-small, foreground 9% highlight) with a 20px icon slot, title,
+ * the list padded 8px, autocomplete rows (min-h-7, text-sm, foreground 9% highlight) with a 20px icon slot, title,
  * muted timestamp and a shortcut label, muted group labels, and the tinted footer of Kbd hints. ui-sdk Command owns
  * filtering, highlight and keyboard.
  */
@@ -30,7 +30,7 @@ export function CommandDialogPopup(props: Omit<ComponentProps<typeof D.DialogCon
         {...(props as object)}
         class={cn(
           DIALOG_POPUP_CLASS,
-          "pointer-events-auto max-h-105 max-w-xl text-labelBase data-ending-style:pointer-events-none",
+          "pointer-events-auto max-h-105 max-w-xl text-fg data-ending-style:pointer-events-none",
           "fixed inset-x-0 top-[max(--spacing(4),4vh)] bottom-auto z-50 mx-auto my-0 w-[calc(100%-2rem)] max-h-[min(--spacing(105),calc(100%-2*max(--spacing(4),4vh)))] sm:top-[10vh] sm:max-h-[min(--spacing(105),80vh)]",
           props.class,
         )}
@@ -48,14 +48,14 @@ export function Command(props: ComponentProps<typeof C.Command>) {
 export function CommandInput(props: ComponentProps<typeof C.CommandInput> & { icon?: JSX.Element }) {
   return (
     <div class="flex-none px-(--command-shell-inset) py-1.5">
-      <span data-slot="input-control" data-size="lg" class="relative inline-flex w-full rounded-8 text-regular text-labelBase sm:text-small">
+      <span data-slot="input-control" data-size="lg" class="relative inline-flex w-full rounded-8 text-base text-fg sm:text-sm">
         <span data-slot="autocomplete-start-addon" class="pointer-events-none absolute inset-y-0 start-px z-10 flex items-center ps-[calc(var(--command-shell-inset)+0.0625rem)] opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4">
-          <span class="flex translate-x-0.5 items-center text-labelMuted">{props.icon}</span>
+          <span class="flex translate-x-0.5 items-center text-fg-muted">{props.icon}</span>
         </span>
         <C.CommandInput
           {...props}
           data-slot="autocomplete-input"
-          class="h-9.5 w-full min-w-0 rounded-[inherit] bg-transparent ps-9 pe-[calc(--spacing(3)-1px)] leading-9.5 outline-none placeholder:text-labelFaint sm:h-8.5 sm:ps-[calc(var(--command-shell-inset)+1.5rem)] sm:leading-8.5"
+          class="h-9.5 w-full min-w-0 rounded-[inherit] bg-transparent ps-9 pe-[calc(--spacing(3)-1px)] leading-9.5 outline-none placeholder:text-fg-faint sm:h-8.5 sm:ps-[calc(var(--command-shell-inset)+1.5rem)] sm:leading-8.5"
         />
       </span>
     </div>
@@ -65,17 +65,17 @@ export function CommandList(props: ComponentProps<typeof C.CommandList>) {
   return <C.CommandList {...props} class="min-h-0 flex-1 scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2 py-2" />
 }
 export function CommandEmpty(props: ComponentProps<typeof C.CommandEmpty>) {
-  return <C.CommandEmpty {...props} class="py-10 text-center text-small text-labelMuted empty:hidden" />
+  return <C.CommandEmpty {...props} class="py-10 text-center text-sm text-fg-muted empty:hidden" />
 }
 export function CommandGroupLabel(props: ComponentProps<typeof C.CommandGroupLabel>) {
-  return <C.CommandGroupLabel {...props} data-slot="command-group-label" class="px-2 py-1.5 font-medium text-labelMuted text-mini" />
+  return <C.CommandGroupLabel {...props} data-slot="command-group-label" class="px-2 py-1.5 font-medium text-fg-muted text-xs" />
 }
 export function CommandItem(props: ComponentProps<typeof C.CommandItem>) {
   return (
     <C.CommandItem
       {...props}
       data-slot="command-item"
-      class="flex min-h-8 cursor-default select-none items-center gap-2 rounded-4 px-2 py-1.5 text-regular outline-none data-disabled:pointer-events-none data-disabled:opacity-64 sm:min-h-7 sm:text-small [&_svg:not([class*='text-'])]:text-labelMuted data-selected:bg-labelBase/[0.06] data-highlighted:bg-labelBase/[0.09] data-highlighted:text-labelBase"
+      class="flex min-h-8 cursor-default select-none items-center gap-2 rounded-4 px-2 py-1.5 text-base outline-none data-disabled:pointer-events-none data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='text-'])]:text-fg-muted data-selected:bg-fg/[0.06] data-highlighted:bg-fg/[0.09] data-highlighted:text-fg"
     />
   )
 }
@@ -87,25 +87,25 @@ export function CommandItemIcon(props: { class?: string; children: JSX.Element }
 /** The row title, t3code's single-line title span. */
 export function CommandItemTitle(props: { dir?: "ltr" | "rtl" | "auto"; children: JSX.Element }) {
   return (
-    <span class="flex min-w-0 flex-1 items-center gap-1.5 text-small text-labelBase">
+    <span class="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-fg">
       <span class="truncate" dir={props.dir}>{props.children}</span>
     </span>
   )
 }
 /** t3code's timestamp column. */
 export function CommandItemTime(props: { children: JSX.Element }) {
-  return <span class="min-w-12 shrink-0 text-right text-mini tabular-nums text-labelMuted/70">{props.children}</span>
+  return <span class="min-w-12 shrink-0 text-right text-xs tabular-nums text-fg-muted/70">{props.children}</span>
 }
 /** t3code's CommandShortcut: the shortcut as text, not key caps. */
 export function CommandShortcut(props: { keys: readonly string[] }) {
   const symbols = () => props.keys.every((key) => key.length === 1)
-  return <kbd data-slot="command-shortcut" class="ms-auto font-medium font-regular text-labelMuted text-mini">{props.keys.join(symbols() ? "" : "+")}</kbd>
+  return <kbd data-slot="command-shortcut" class="ms-auto font-medium font-sans text-fg-muted text-xs">{props.keys.join(symbols() ? "" : "+")}</kbd>
 }
 
 /** Key caps, t3code's Kbd and KbdGroup. */
 export function Kbd(props: { children: JSX.Element }) {
   return (
-    <kbd data-slot="kbd" class="pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded-4 px-1 font-medium font-regular text-labelMuted text-mini [&_svg:not([class*='size-'])]:size-3">
+    <kbd data-slot="kbd" class="pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded-4 px-1 font-medium font-sans text-fg-muted text-xs [&_svg:not([class*='size-'])]:size-3">
       {props.children}
     </kbd>
   )
@@ -123,7 +123,7 @@ export function CommandFoot(props: { hints: readonly [readonly string[], string]
   return (
     <div
       data-slot="command-footer"
-      class="relative flex flex-none items-center justify-between gap-2 rounded-b-[calc(var(--radius-16)-1px)] border-t border-labelBase/[0.07] bg-labelBase/[0.025] px-(--command-content-inset) py-2.5 font-medium text-small text-labelMuted [&_[data-slot=kbd-group]]:font-regular [&_[data-slot=kbd]]:bg-labelBase/[0.08] [&_[data-slot=kbd]]:text-labelBase [&_[data-slot=kbd]]:ring-0"
+      class="relative flex flex-none items-center justify-between gap-2 rounded-b-[calc(var(--radius-16)-1px)] border-t border-fg/[0.07] bg-fg/[0.025] px-(--command-content-inset) py-2.5 font-medium text-sm text-fg-muted [&_[data-slot=kbd-group]]:font-sans [&_[data-slot=kbd]]:bg-fg/[0.08] [&_[data-slot=kbd]]:text-fg [&_[data-slot=kbd]]:ring-0"
       aria-hidden="true"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">

@@ -32,7 +32,7 @@ export function AlertDialogPopup(props: Omit<ComponentProps<typeof A.AlertDialog
         container={document.body}
         {...omit(props, "class", "children")}
         data-slot="alert-dialog-popup"
-        class={cn(DIALOG_POPUP_CLASS, "max-h-full max-w-lg text-labelBase", DIALOG_MOBILE_SHEET_CLASS, viewportPlacement, mobileViewportPlacement, props.class)}
+        class={cn(DIALOG_POPUP_CLASS, "max-h-full max-w-lg text-fg", DIALOG_MOBILE_SHEET_CLASS, viewportPlacement, mobileViewportPlacement, props.class)}
       >
         {props.children}
       </A.AlertDialogContent>
@@ -45,13 +45,13 @@ export function AlertDialogHeader(props: JSX.HTMLAttributes<HTMLDivElement> & { 
 }
 
 export function AlertDialogFooter(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
-  return <div data-slot="alert-dialog-footer" {...props} class={cn("flex flex-col-reverse gap-2 border-t bg-bgShade/72 px-6 py-4 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-16)-1px)]", props.class)} />
+  return <div data-slot="alert-dialog-footer" {...props} class={cn("flex flex-col-reverse gap-2 border-t bg-surface-sunken/72 px-6 py-4 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-16)-1px)]", props.class)} />
 }
 
 export function AlertDialogTitle(props: ComponentProps<typeof A.AlertDialogTitle>) {
-  return <A.AlertDialogTitle {...omit(props, "class")} data-slot="alert-dialog-title" class={cn("wrap-anywhere shrink-0 font-semibold text-title3 leading-snug", props.class as string)} />
+  return <A.AlertDialogTitle {...omit(props, "class")} data-slot="alert-dialog-title" class={cn("wrap-anywhere shrink-0 font-semibold text-xl leading-snug", props.class as string)} />
 }
 
 export function AlertDialogDescription(props: ComponentProps<typeof A.AlertDialogDescription>) {
-  return <A.AlertDialogDescription {...omit(props, "class")} data-slot="alert-dialog-description" class={cn("wrap-anywhere max-h-[min(24rem,60dvh)] min-h-0 overflow-y-auto overscroll-contain text-labelMuted text-small select-text", props.class as string)} />
+  return <A.AlertDialogDescription {...omit(props, "class")} data-slot="alert-dialog-description" class={cn("wrap-anywhere max-h-[min(24rem,60dvh)] min-h-0 overflow-y-auto overscroll-contain text-fg-muted text-sm select-text", props.class as string)} />
 }

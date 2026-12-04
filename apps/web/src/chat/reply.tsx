@@ -29,7 +29,7 @@ export function QuotePreview(props: { sessionId: string }) {
   return (
     <Show when={quoteFor(props.sessionId)}>
       {(quote) => (
-        <p class="mb-2 flex min-w-0 items-center gap-2 text-mini text-labelMuted">
+        <p class="mb-2 flex min-w-0 items-center gap-2 text-xs text-fg-muted">
           <span class="min-w-0 truncate">Replying to “{excerpt(quote().text)}”</span>
           <Button size="xs" variant="ghost-muted" onClick={() => (clear(), focusComposer())}>
             Cancel reply

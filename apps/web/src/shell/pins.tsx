@@ -39,8 +39,8 @@ function flow(box: HTMLElement) {
 
 function PinLabel(props: { session: Session }) {
   return (
-    <Show when={renamingPin() === props.session.id} fallback={<span class="w-full overflow-hidden whitespace-nowrap text-center text-labelMuted text-mini [mask-image:linear-gradient(to_right,black_calc(100%-(--spacing(3))),transparent)] group-data-active/pin:text-labelBase group-data-unread/pin:text-labelBase group-hover/pin:text-labelBase" dir={dirOf(titleOf(props.session))}>{titleOf(props.session)}</span>}>
-      <RenameField session={props.session} label="Pin name" class="w-full rounded-4 bg-bgFocus text-center text-labelBase text-mini caret-labelLink outline-none" onClose={() => setRenamingPin(undefined)} contained />
+    <Show when={renamingPin() === props.session.id} fallback={<span class="w-full overflow-hidden whitespace-nowrap text-center text-fg-muted text-xs [mask-image:linear-gradient(to_right,black_calc(100%-(--spacing(3))),transparent)] group-data-active/pin:text-fg group-data-unread/pin:text-fg group-hover/pin:text-fg" dir={dirOf(titleOf(props.session))}>{titleOf(props.session)}</span>}>
+      <RenameField session={props.session} label="Pin name" class="w-full rounded-4 bg-surface-pressed text-center text-fg text-xs caret-link outline-none" onClose={() => setRenamingPin(undefined)} contained />
     </Show>
   )
 }
@@ -68,11 +68,11 @@ export function Pins(props: { show: boolean }) {
           if (value === "rename") setRenamingPin(session.id)
         }}
       >
-        <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-12 transition-[background-color,box-shadow] data-drop:bg-controlPrimary/6 data-drop:ring-1 data-drop:ring-inset data-drop:ring-controlPrimary/30" ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
+        <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-12 transition-[background-color,box-shadow] data-drop:bg-accent/6 data-drop:ring-1 data-drop:ring-inset data-drop:ring-accent/30" ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="contents">
-                <Pressable data-pin="" class={"group/pin flex h-16 min-w-0 flex-col items-center gap-1.5 rounded-12 bg-conversationCardBg px-1 pt-3 pb-2 transition-colors hover:bg-bgFocus data-active:bg-[color-mix(in_srgb,currentColor_17%,var(--color-bgBase))] data-active:hover:bg-[color-mix(in_srgb,currentColor_22%,var(--color-bgBase))] " + glyphOf(session()).hue} onPointerEnter={(e) => { const s = untrack(session); peekEnter(s, e.currentTarget, "side"); if (!warmSync(s.id)) void preload(s.id) }} onPointerLeave={() => peekLeave()} onPointerDown={() => { hidePeek(); const id = untrack(session).id; if (!warmSync(id)) void preload(id) }} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => { const id = untrack(session).id; warmSync(id); navigate(`/t/${id}`) }}>
+                <Pressable data-pin="" class={"group/pin flex h-16 min-w-0 flex-col items-center gap-1.5 rounded-12 bg-surface-raised px-1 pt-3 pb-2 transition-colors hover:bg-surface-pressed data-active:bg-[color-mix(in_srgb,currentColor_17%,var(--color-surface))] data-active:hover:bg-[color-mix(in_srgb,currentColor_22%,var(--color-surface))] " + glyphOf(session()).hue} onPointerEnter={(e) => { const s = untrack(session); peekEnter(s, e.currentTarget, "side"); if (!warmSync(s.id)) void preload(s.id) }} onPointerLeave={() => peekLeave()} onPointerDown={() => { hidePeek(); const id = untrack(session).id; if (!warmSync(id)) void preload(id) }} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => { const id = untrack(session).id; warmSync(id); navigate(`/t/${id}`) }}>
                   <i class="relative grid size-5 place-items-center">
                     <Icon name={glyphOf(session()).icon} variant="duet" class="size-4.5" selected={params.id === session().id} />
                     <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="absolute -right-1 -bottom-1" />}</Show>

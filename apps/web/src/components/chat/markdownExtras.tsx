@@ -70,12 +70,12 @@ export function MarkdownTable(props: { attributes: Record<string, string>; child
 
 /** t3code's GITHUB_ALERT_PRESENTATIONS (ChatMarkdown.tsx), with Phosphor glyphs for its lucide ones. */
 export const GITHUB_ALERT_PRESENTATIONS: Record<string, { label: string; icon: IconName; borderClassName: string; titleClassName: string }> = {
-  insight: { label: "Insight", icon: "star", borderClassName: "border-blueBase", titleClassName: "text-blueText" },
-  note: { label: "Note", icon: "info", borderClassName: "border-blueBase/70", titleClassName: "text-blueText dark:text-blueText" },
-  tip: { label: "Tip", icon: "lightbulb", borderClassName: "border-greenBase/70", titleClassName: "text-greenText dark:text-greenText" },
-  important: { label: "Important", icon: "chat-centered-text", borderClassName: "border-purpleBase/70", titleClassName: "text-purpleText dark:text-purpleText" },
-  warning: { label: "Warning", icon: "warning", borderClassName: "border-yellowBase/70", titleClassName: "text-yellowText dark:text-yellowText" },
-  caution: { label: "Caution", icon: "warning-octagon", borderClassName: "border-redBase/70", titleClassName: "text-redText dark:text-redText" },
+  insight: { label: "Insight", icon: "star", borderClassName: "border-info-solid", titleClassName: "text-info" },
+  note: { label: "Note", icon: "info", borderClassName: "border-info-solid/70", titleClassName: "text-info dark:text-info" },
+  tip: { label: "Tip", icon: "lightbulb", borderClassName: "border-success-solid/70", titleClassName: "text-success dark:text-success" },
+  important: { label: "Important", icon: "chat-centered-text", borderClassName: "border-hue-purple-solid/70", titleClassName: "text-hue-purple dark:text-hue-purple" },
+  warning: { label: "Warning", icon: "warning", borderClassName: "border-warning-solid/70", titleClassName: "text-warning dark:text-warning" },
+  caution: { label: "Caution", icon: "warning-octagon", borderClassName: "border-danger-solid/70", titleClassName: "text-danger dark:text-danger" },
 }
 
 export function MarkdownAlert(props: { kind: string; dir?: string; children: JSX.Element }) {
@@ -94,14 +94,14 @@ export function MarkdownAlert(props: { kind: string; dir?: string; children: JSX
 /** t3code:apps/web/src/components/chat/MarkdownDetails.tsx: a disclosure between hairlines, its summary as the trigger. */
 export function MarkdownDetails(props: { open: boolean; dir?: string; summary: JSX.Element; children: JSX.Element }) {
   return (
-    <div class="my-2 border-y border-bgBorder/60" dir={props.dir as "ltr" | "rtl" | "auto" | undefined}>
+    <div class="my-2 border-y border-border/60" dir={props.dir as "ltr" | "rtl" | "auto" | undefined}>
       <Collapsible defaultOpen={props.open}>
-        <CollapsibleTrigger class="flex w-full items-center gap-2 py-2 text-start text-small font-medium text-labelBase [&:dir(rtl):not([data-panel-open])_svg]:rotate-180 data-panel-open:[&_svg]:rotate-90">
-          <Icon class="size-4 shrink-0 text-labelMuted transition-transform" name="caret-right" />
+        <CollapsibleTrigger class="flex w-full items-center gap-2 py-2 text-start text-sm font-medium text-fg [&:dir(rtl):not([data-panel-open])_svg]:rotate-180 data-panel-open:[&_svg]:rotate-90">
+          <Icon class="size-4 shrink-0 text-fg-muted transition-transform" name="caret-right" />
           <span>{props.summary}</span>
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div class="pb-3 ps-6 text-labelBase">{props.children}</div>
+          <div class="pb-3 ps-6 text-fg">{props.children}</div>
         </CollapsiblePanel>
       </Collapsible>
     </div>

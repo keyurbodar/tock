@@ -35,7 +35,7 @@ async function show(session: Session, row: HTMLElement, where: Place) {
   warm = true
   void card.open({ payload: session, anchor: row })
   // Peek keeps its own swap (a Tock feature the user kept): the new chat's lines fade up.
-  if (swapping && !prefersReducedMotion()) queueMicrotask(() => document.querySelector("[data-slot=peek-body]")?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: speed("regularTransition"), easing: ease("out-quint") }))
+  if (swapping && !prefersReducedMotion()) queueMicrotask(() => document.querySelector("[data-slot=peek-body]")?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: speed("feedback"), easing: ease("out-quint") }))
 }
 
 /** Resting on a row shows its peek; once one is open, moving to the next row swaps it in place. */

@@ -1,11 +1,12 @@
 /**
- * Linear's motion for script-driven animation. Speeds and easings are read from the tokens in ../linear.css, so WAAPI
- * animations, the scroll glide and width morphs move like the stylesheet does. linear.css stops every CSS animation and
- * transition under prefers-reduced-motion; script animations check prefersReducedMotion() themselves. Also the 4-edge
- * viewport clamp for floating popovers.
+ * Motion for script-driven animation. Speeds and easings are read from the tokens in ../tokens.css, so WAAPI animations,
+ * the scroll glide and width morphs move like the stylesheet does. An interaction is instant or answers within "feedback";
+ * "stream" is for motion nobody waits on while a reply arrives (scroll glide, width morphs, chart tweens). tokens.css stops
+ * every CSS animation and transition under prefers-reduced-motion; script animations check prefersReducedMotion()
+ * themselves. Also the 4-edge viewport clamp for floating popovers.
  */
-export type Speed = "highlightFadeIn" | "highlightFadeOut" | "quickTransition" | "regularTransition" | "slowTransition"
-export type Ease = `${"in" | "out" | "in-out"}-${"quad" | "cubic" | "quart" | "quint" | "expo" | "circ"}`
+export type Speed = "instant" | "feedback" | "stream"
+export type Ease = "in-quad" | "out-quad" | "out-cubic" | "out-quint" | "in-out-quad" | "in-out-quart"
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
@@ -33,7 +34,7 @@ export function morphWidth(el: HTMLElement | null | undefined, fromWidth: number
   if (!el || prefersReducedMotion() || fromWidth <= 0 || typeof el.animate !== "function") return
   const toWidth = el.getBoundingClientRect().width
   if (!Number.isFinite(toWidth) || Math.abs(toWidth - fromWidth) < 2) return
-  el.animate([{ width: `${fromWidth}px` }, { width: `${toWidth}px` }], { duration: speed("regularTransition"), easing: ease("in-out-quad") })
+  el.animate([{ width: `${fromWidth}px` }, { width: `${toWidth}px` }], { duration: speed("stream"), easing: ease("in-out-quad") })
 }
 
 /**

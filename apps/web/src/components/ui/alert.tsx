@@ -3,8 +3,8 @@ import { children, Show } from "solid-js"
 
 const alertSurface = { default: "", glass: "alert-glass" } as const
 const alertVariant = {
-  default: "bg-transparent dark:bg-bgBorderSolid/32 [&_svg]:text-labelMuted",
-  error: "border-redBase/32 bg-redTint text-redText [&_[data-slot=alert-description]]:text-redText/80 [&_svg]:text-redText",
+  default: "bg-transparent dark:bg-border-strong/32 [&_svg]:text-fg-muted",
+  error: "border-danger-solid/32 bg-danger-tint text-danger [&_[data-slot=alert-description]]:text-danger/80 [&_svg]:text-danger",
 } as const
 
 const slotOf = (node: unknown) => (node instanceof HTMLElement ? node.dataset.slot : undefined)
@@ -22,7 +22,7 @@ export function Alert(props: { variant?: keyof typeof alertVariant; surface?: ke
   const firstLine = () => (props.controlAlignment ?? "center") === "first-line"
   return (
     <div
-      class={"relative rounded-12 border px-3.5 py-3 text-labelBase text-small " + alertSurface[props.surface ?? "default"] + " " + alertVariant[props.variant ?? "default"] + (props.class ? " " + props.class : "")}
+      class={"relative rounded-12 border px-3.5 py-3 text-fg text-sm " + alertSurface[props.surface ?? "default"] + " " + alertVariant[props.variant ?? "default"] + (props.class ? " " + props.class : "")}
       data-slot="alert"
       data-variant={props.variant ?? "default"}
       role="alert"
@@ -47,7 +47,7 @@ export function AlertTitle(props: { class?: string; children: JSX.Element }) {
 }
 
 export function AlertDescription(props: { class?: string; children: JSX.Element }) {
-  return <div class={"flex flex-col gap-2.5 text-labelMuted" + (props.class ? " " + props.class : "")} data-slot="alert-description">{props.children}</div>
+  return <div class={"flex flex-col gap-2.5 text-fg-muted" + (props.class ? " " + props.class : "")} data-slot="alert-description">{props.children}</div>
 }
 
 export function AlertAction(props: { class?: string; children: JSX.Element }) {

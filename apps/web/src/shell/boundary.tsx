@@ -8,8 +8,8 @@ type Surface = "transcript" | "sidebar" | "composer"
 
 /** Where each surface's error state sits: the transcript's and the sidebar's place, or over the composer. */
 const PLACE: Record<Surface, string> = {
-  transcript: "absolute inset-0 z-20 min-h-0 bg-bgBase",
-  sidebar: "w-65 flex-none bg-bgSub",
+  transcript: "absolute inset-0 z-20 min-h-0 bg-surface",
+  sidebar: "w-65 flex-none bg-sidebar",
   composer: "absolute inset-x-0 bottom-0 flex-none py-4",
 }
 
@@ -39,7 +39,7 @@ export function Boundary(props: { surface: Surface; hidden?: boolean; children: 
             <EmptyHeader>
               <EmptyMedia>
                 <Show when={props.surface === "composer"} fallback={<img class="h-auto w-[150px]" src="/brand/empty/obj-error.svg" alt="" draggable={false} />}>
-                  <Icon class="size-4 text-redText" name="warning-circle" />
+                  <Icon class="size-4 text-danger" name="warning-circle" />
                 </Show>
               </EmptyMedia>
               <EmptyTitle>{COPY[props.surface].title}</EmptyTitle>

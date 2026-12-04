@@ -18,18 +18,18 @@ import { highlightCode } from "~/chat/code"
  * entity.name.type, editor.foreground, punctuation, support.type.property-name, entity.name.function, string, keyword, comment.
  */
 export const SUGAR_HIGH =
-  "[--sh-class:var(--color-purpleText)] [--sh-identifier:var(--color-labelBase)] [--sh-sign:var(--color-labelMuted)] [--sh-property:var(--color-labelMuted)] [--sh-entity:var(--color-blueText)] [--sh-jsxliterals:var(--color-labelBase)] [--sh-string:var(--color-greenText)] [--sh-keyword:var(--color-redText)] [--sh-comment:var(--color-labelFaint)]"
+  "[--sh-class:var(--color-hue-purple)] [--sh-identifier:var(--color-fg)] [--sh-sign:var(--color-fg-muted)] [--sh-property:var(--color-fg-muted)] [--sh-entity:var(--color-hue-blue)] [--sh-jsxliterals:var(--color-fg)] [--sh-string:var(--color-hue-green)] [--sh-keyword:var(--color-hue-red)] [--sh-comment:var(--color-fg-faint)]"
 
 export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: string | null; wrapped?: boolean; actions?: JSX.Element; children: JSX.Element }) {
   return (
     <div
       dir="ltr"
-      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-8 border border-bgBorder/70 bg-controlSecondary leading-snug dark:border-transparent dark:bg-bgBorderSolid/32"
+      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-8 border border-border/70 bg-control leading-snug dark:border-transparent dark:bg-border-strong/32"
       data-language={props.language}
       data-wrap={props.wrapped === false ? "false" : "true"}
     >
       <div data-thread-find-ignore="" class="chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 select-none">
-        <span class="inline-flex min-w-0 items-center gap-1.5 font-monospace text-micro">
+        <span class="inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs">
           <MarkdownCodeBlockTitleContent fenceTitle={props.fenceTitle} language={props.language} />
         </span>
         {props.actions}

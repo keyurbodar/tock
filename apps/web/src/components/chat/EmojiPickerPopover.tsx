@@ -34,7 +34,7 @@ export function EmojiPickerGrid(props: { selected?: string; onSelect: (emoji: st
       ref={(el) => {
         host = el
       }}
-      class="w-[min(324px,calc(100vw-24px))] overflow-hidden rounded-16 border border-bgBorder bg-conversationCardBg shadow-high"
+      class="w-[min(324px,calc(100vw-24px))] overflow-hidden rounded-16 border border-border bg-surface-raised shadow-high"
       onPointerDown={(e) => e.stopPropagation()}
     />
   )
