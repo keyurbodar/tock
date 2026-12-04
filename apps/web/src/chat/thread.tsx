@@ -5,7 +5,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack }
 import { Icon } from "~/components/ui/icon"
 import { createAttachments } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
-import { app, clearError, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
+import { app, clearError, isThreadId, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer, fillComposer } from "./composer"
@@ -32,11 +32,14 @@ const sendReply = (sessionId: string, text: string) => {
 
 export function Thread() {
   const params = useParams<{ id: string }>()
+  const navigate = useNavigate()
   // The route is the one source of which chat is open: the store reads this signal instead of each module regexing the
   // pathname, so a search param or a nested route can no longer silently detach read receipts and the stream.
   createEffect(
     () => params.id,
     (id) => {
+      // A route that names no chat (a mistyped /t/…) goes home instead of starting one the sidebar would then list.
+      if (!isThreadId(id)) return void navigate("/", { replace: true })
       holdFrame("switch")
       setSelectedChat(id)
       void untrack(() => subscribe(id))

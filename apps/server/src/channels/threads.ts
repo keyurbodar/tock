@@ -157,6 +157,11 @@ export class ThreadIds {
     return this.#rows.get(threadId)?.session;
   }
 
+  /** The chat a pi session already belongs to, without minting one. */
+  threadOfSession(session: string): string | undefined {
+    return this.#threadOf.get(session);
+  }
+
   thread(session: string): string {
     const known = this.#threadOf.get(session);
     if (known) return known;

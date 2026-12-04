@@ -3,7 +3,7 @@ import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { behavior } from "~/lib/behavior"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import { decodeEach, EntryRecord as EntrySchema, ThreadRow } from "@tock/protocol"
+import { decodeEach, EntryRecord as EntrySchema, OlderSettled as OlderSettledSchema, ThreadRow } from "@tock/protocol"
 import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, SessionStream, SessionSummary, StepsById, ThreadMeta } from "@tock/protocol"
 import type { ChatStatus } from "../lib/status"
 import { hasPendingAsk } from "../chat/items"
@@ -319,10 +319,15 @@ rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event
   }
 })
 
+/** The settled shelf's count of older chats, as last listed: painted with the cached list, so the shelf head is there from the first frame. */
+const olderSettledOf = (raw: unknown): OlderSettled | null => (Schema.is(OlderSettledSchema)(raw) ? raw : null)
+
 export async function boot() {
   const cached = decodeEach(ThreadRow)(await idb.get<unknown>("sessions", "list")).items as Session[]
+  const cachedOlder = olderSettledOf(await idb.get<unknown>("sessions", "olderSettled"))
   if (cached?.length && !app.sessionsLoaded)
     setApp((s) => {
+      s.olderSettled = cachedOlder
       s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
       for (const session of s.sessions) markSession(s, session.id)
       // A cached list is a list: the shell opens on it while the server's copy is on its way.
@@ -347,11 +352,14 @@ export async function boot() {
       const fromServer = decoded.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
       const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
       for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
+      const older = olderSettledOf(raw.olderSettled)
       setApp((s) => {
         reconcile(sessions, "id")(s.sessions)
+        s.olderSettled = older
         s.sessionsLoaded = true
       })
       void idb.put("sessions", "list", sessions)
+      void idb.put("sessions", "olderSettled", older)
     })
     .catch(() => undefined)
   await flushOutbox()
@@ -388,6 +396,7 @@ export async function refreshSessions() {
     for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
     observeThreads()
     void idb.put("sessions", "list", sessions)
+    void idb.put("sessions", "olderSettled", list.olderSettled)
     listFailures = 0
     if (listTimer !== undefined) {
       clearTimeout(listTimer)

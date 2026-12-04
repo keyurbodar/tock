@@ -1938,7 +1938,9 @@ export class TockDO extends DurableObject<Env> {
     const self = this;
     return Stream.unwrap(
       Effect.gen(function* () {
-        const threadId = self.publicThread(payload.sessionId);
+        // A route the client made up (/t/anything) reads as an empty chat; only a session the server holds is mapped.
+        const asked = payload.sessionId ?? ROOT_SESSION;
+        const threadId = asked === ROOT_SESSION || isThreadId(asked) ? asked : (self.threads.threadOfSession(asked) ?? asked);
         // Subscribed before the journal is read and drained only after the head is sent: a change published while the
         // snapshot and the updates are being read waits in the subscription instead of falling into the gap between them.
         const live = yield* PubSub.subscribe(self.bus.topic(threadId));
