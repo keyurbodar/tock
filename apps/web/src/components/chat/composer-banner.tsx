@@ -57,8 +57,8 @@ export function ComposerBannerSurface(props: {
           ? "[--chat-composer-attachment-overlap:0px] before:rounded-16"
           : // Bleed the mask 1px past the seam to cover Chromium's fractional-pixel backdrop loss.
             "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-16 before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-scrim before:mask-t-to-4",
-        // The transcript's opaque band sits behind the composer and its banners, so a backdrop blur would blur a flat colour.
-        "before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:bg-(--chat-composer-attached-surface)",
+        // Only the bottom of a banner sits on the transcript's opaque band; the rest rises over the conversation, so it is glass.
+        "[--glass-fill:var(--chat-composer-attached-surface)] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:glass",
         "before:shadow-composer dark:before:shadow-composer-dark",
         props.class,
       )}

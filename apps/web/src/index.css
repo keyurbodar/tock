@@ -333,14 +333,16 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-reveal]) {
   mask-size: calc(100% - var(--scrollbar-size)) 100%, var(--scrollbar-size) 100%;
 }
 
-/* Glass, restored from before the Linear swap: the translucent, blurred surface under the composer, its attached @ and #
-   menus, menus, popovers and dialogs. Without backdrop-filter support each falls back to the opaque raised surface. */
+/* Glass, restored from before the Linear swap: the translucent, blurred surface of the composer's attached @, # and /
+   menus, the question and approval docks, menus, popovers and dialogs. glass takes its fill from --glass-fill (the
+   raised surface unless a component sets one), so a tinted banner stays tinted. Without backdrop-filter support each
+   falls back to its opaque fill. packages/lint/check.ts keeps every overlay on one of these. */
 @utility glass {
-  background: color-mix(in srgb, var(--color-surface-raised) var(--glass-opacity), transparent);
+  background: color-mix(in srgb, var(--glass-fill, var(--color-surface-raised)) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--color-surface-raised) !important;
+    background: var(--glass-fill, var(--color-surface-raised)) !important;
   }
 }
 @utility glass-menu {
@@ -364,6 +366,8 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-reveal]) {
 }
 @utility dialog-backdrop {
   background: var(--color-overlay);
+  -webkit-backdrop-filter: blur(var(--glass-backdrop-blur));
+  backdrop-filter: blur(var(--glass-backdrop-blur));
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass,

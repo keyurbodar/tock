@@ -17,7 +17,6 @@ const pinStatus = (session: Session) => {
 }
 import { createSignal } from "solid-js"
 import { cn } from "~/lib/utils"
-import { limits } from "~/lib/limits"
 
 const pinMenu = createMenuController<Session>()
 const [renamingPin, setRenamingPin] = createSignal<string>()
@@ -41,16 +40,16 @@ function flow(box: HTMLElement) {
 
 function PinLabel(props: { session: Session }) {
   return (
-    <Show when={renamingPin() === props.session.id} fallback={<span class="w-full overflow-hidden whitespace-nowrap text-center text-fg-muted text-xs [mask-image:linear-gradient(to_right,black_calc(100%-(--spacing(3))),transparent)] group-data-active/pin:text-fg group-data-unread/pin:text-fg group-hover/pin:text-fg" dir={dirOf(titleOf(props.session))}>{titleOf(props.session)}</span>}>
+    <Show when={renamingPin() === props.session.id} fallback={<span class="w-full truncate text-center text-fg-muted text-xs group-data-active/pin:text-fg group-data-unread/pin:text-fg group-hover/pin:text-fg" dir={dirOf(titleOf(props.session))}>{titleOf(props.session)}</span>}>
       <RenameField session={props.session} label="Pin name" class="w-full rounded-4 bg-surface-pressed text-center text-fg text-xs caret-link outline-none" onClose={() => setRenamingPin(undefined)} contained />
     </Show>
   )
 }
 
-/** limits pin-cols equal tiles that can shrink, so a long title never widens its column. */
-const PIN_COLUMNS = "repeat(" + limits["pin-cols"] + ", minmax(0, 1fr))"
+/** As many equal columns as the sidebar fits, none narrower than a readable tile; empty tracks hold their width, so one pin never stretches. */
+const PIN_GRID = "grid-cols-[repeat(auto-fill,minmax(--spacing(18),1fr))]"
 
-/** Pinned channels as Duet tiles: a four-column grid of 18 icons over 12/16 labels, tinted by the icon colour when open. */
+/** Pinned channels as Duet tiles: an auto-fill grid of 18 icons over 12/16 labels, tinted by the icon colour when open. */
 export function Pins(props: { show: boolean }) {
   const navigate = useNavigate()
   const params = useParams<{ id?: string }>()
@@ -58,7 +57,7 @@ export function Pins(props: { show: boolean }) {
   return (
     <>
     <Show when={props.show && !app.sessionsLoaded && pinnedSessions().length === 0 && reserved() > 0}>
-      <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none gap-2 rounded-12" aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px", "grid-template-columns": PIN_COLUMNS }} />
+      <div data-pins="" class={cn("mx-(--sidebar-content-inset) mt-2 grid flex-none gap-2 rounded-12", PIN_GRID)} aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px" }} />
     </Show>
     <Show when={props.show && (pinnedSessions().length > 0 || dropping() !== "")}>
       <Menu
@@ -73,7 +72,7 @@ export function Pins(props: { show: boolean }) {
           if (value === "rename") setRenamingPin(session.id)
         }}
       >
-        <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none gap-2 rounded-12 transition-[background-color] data-drop:bg-accent-tint" style={{ "grid-template-columns": PIN_COLUMNS }} ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
+        <div data-pins="" class={cn("mx-(--sidebar-content-inset) mt-2 grid flex-none gap-2 rounded-12 transition-[background-color] data-drop:bg-accent-tint", PIN_GRID)} ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="contents">
