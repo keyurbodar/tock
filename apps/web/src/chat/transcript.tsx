@@ -645,9 +645,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           />
         </Message>
       </Match>
-      <Match when={item().kind === "note" && (item() as Extract<Item, { kind: "note" }>)}>
-        {(note) => <ChatMarkdown text={note().text} headingLevelOffset={MESSAGE_HEADING_LEVEL} />}
-      </Match>
       <Match when={item().kind === "card" && (item() as Extract<Item, { kind: "card" }>)}>
         {(card) => (
           // Visuals stay full-width outside bubbles, while keeping message actions.
