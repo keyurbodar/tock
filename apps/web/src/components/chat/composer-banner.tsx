@@ -1,5 +1,8 @@
 import type { JSX } from "@solidjs/web"
 import { cn } from "~/lib/utils"
+import { ScrollArea } from "~/components/ui/scroll-area"
+import { buttonClass } from "~/components/ui/button"
+import { Icon } from "~/components/ui/icon"
 
 /**
  * Ported from t3code:apps/web/src/components/chat/ComposerBanner.tsx (Surface, Attachment, Column, Root, Row, Icon,
@@ -148,21 +151,25 @@ export function ComposerBannerRoot(props: {
   )
 }
 
-/** t3code:ComposerBanner.tsx:154-180 (Row). */
+/** t3code:ComposerBanner.tsx:154-180 (Row) class strings; a row rendered as a button (t3code's render prop) takes them too. */
+export const composerBannerRowClass = (layout: "inline" | "wrap-actions" | "approval" = "inline", extra?: string) =>
+  cn(
+    "group/banner-row grid min-h-(--composer-banner-icon-column) w-full min-w-0 grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)_auto] items-center gap-x-1 text-start",
+    "not-has-[>[data-slot=composer-banner-actions]]:grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)]",
+    "[&:is(button)]:cursor-pointer [&:is(button)]:rounded-12 [&:is(button)]:hover:bg-labelBase/5 [&:is(button)]:focus-visible:outline-2 [&:is(button)]:focus-visible:-outline-offset-2 [&:is(button)]:focus-visible:outline-focusColor",
+    layout === "wrap-actions" &&
+      "flex flex-wrap *:data-[slot=composer-banner-content]:max-w-[calc(100%-var(--composer-banner-icon-column)-var(--spacing))] *:data-[slot=composer-banner-content]:grow",
+    layout === "approval" && "items-start gap-x-2 gap-y-3",
+    extra,
+  )
+
 export function ComposerBannerRow(props: { layout?: "inline" | "wrap-actions" | "approval"; class?: string; children: JSX.Element }) {
   const layout = () => props.layout ?? "inline"
   return (
     <div
       data-composer-banner-row="true"
       data-composer-banner-layout={layout()}
-      class={cn(
-        "group/banner-row grid min-h-(--composer-banner-icon-column) w-full min-w-0 grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)_auto] items-center gap-x-1 text-start",
-        "not-has-[>[data-slot=composer-banner-actions]]:grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)]",
-        layout() === "wrap-actions" &&
-          "flex flex-wrap *:data-[slot=composer-banner-content]:max-w-[calc(100%-var(--composer-banner-icon-column)-var(--spacing))] *:data-[slot=composer-banner-content]:grow",
-        layout() === "approval" && "items-start gap-x-2 gap-y-3",
-        props.class,
-      )}
+      class={composerBannerRowClass(layout(), props.class)}
     >
       {props.children}
     </div>
@@ -247,5 +254,37 @@ export function ComposerNotice(props: { variant?: ComposerBannerVariant; icon: J
         {props.actions ? <ComposerBannerActions class="min-w-14 sm:min-w-12">{props.actions}</ComposerBannerActions> : null}
       </ComposerBannerRow>
     </ComposerBannerRoot>
+  )
+}
+
+/** t3code:ComposerBanner.tsx:213-223 (Separator). */
+export function ComposerBannerSeparator() {
+  return (
+    <span aria-hidden="true" data-slot="composer-banner-separator" class="mx-1 inline-block flex-none text-labelMuted/40">
+      ·
+    </span>
+  )
+}
+
+/** t3code:ComposerBanner.tsx:251-263 (Scroll): capped at min(24rem, 40dvh), with room for the bar once it overflows. */
+export function ComposerBannerScroll(props: { class?: string; children: JSX.Element }) {
+  return (
+    <ScrollArea class={cn("h-auto max-h-[min(24rem,40dvh)]", props.class)}>
+      <div class="[[data-has-overflow-y]>&]:pe-2">{props.children}</div>
+    </ScrollArea>
+  )
+}
+
+/** t3code:ComposerBanner.tsx:277-279 (Body). */
+export function ComposerBannerBody(props: { class?: string; children: JSX.Element }) {
+  return <div class={cn("min-w-0 ps-8 sm:ps-7", props.class)}>{props.children}</div>
+}
+
+/** t3code:ComposerBanner.tsx:287-299 (ToggleIcon): a ghost icon-button look, never focusable. */
+export function ComposerBannerToggleIcon(props: { expanded: boolean }) {
+  return (
+    <span aria-hidden="true" tabindex={-1} class={buttonClass("ghost", "icon-xs", "pointer-events-none")}>
+      <Icon name="caret-down" class={cn("size-3.5", !props.expanded && "rotate-180")} />
+    </span>
   )
 }

@@ -9,7 +9,7 @@ import { app, clearError, isWorking, newThreadId, send, setSelectedChat, subscri
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer } from "./composer"
-import { QuestionDock } from "./cards/question-dock"
+import { ComposerPendingUserInputPanel } from "./cards/question-dock"
 import { answerWithText, pendingQuestion, registerTextAnswer } from "./cards/pending"
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
@@ -156,7 +156,7 @@ export function Thread() {
           onSend={(text) => untrack(() => answerWithText(params.id, text) || sendReply(params.id, text))}
           dock={
             <Show when={app.threads[params.id]?.fresh === true && pendingQuestion(params.id)} keyed>
-              {(ask) => <QuestionDock sessionId={params.id} ask={ask} answerWithText={(answer) => registerTextAnswer(params.id, answer)} />}
+              {(ask) => <ComposerPendingUserInputPanel sessionId={params.id} ask={ask} answerWithText={(answer) => registerTextAnswer(params.id, answer)} />}
             </Show>
           }
         />

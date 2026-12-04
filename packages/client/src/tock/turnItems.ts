@@ -25,6 +25,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2TurnItem,
   type OrchestrationV2TurnItemStatus,
+  type OrchestrationV2UserInputQuestion,
   type ProviderApprovalOption,
 } from "../contracts";
 import type { ThreadPendingApproval } from "../state/threadRequests";
@@ -61,7 +62,8 @@ export interface TockTimelineInput {
 
 export interface PendingQuestion {
   readonly requestId: string;
-  readonly questions: ReadonlyArray<{ readonly id: string; readonly question: string; readonly options: ReadonlyArray<string>; readonly multiSelect: boolean }>;
+  /** t3code's UserInputQuestion, as its ComposerPendingUserInputPanel reads it. */
+  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
 }
 
 /** What an approval answers with: Tock's ask_owner reads "Approve" or "Deny". */
@@ -83,7 +85,7 @@ const askIsApproval = (args: Record<string, unknown>) => {
   return !listed(args.options) && !(Array.isArray(args.questions) && args.questions.length > 0);
 };
 
-const askQuestions = (args: Record<string, unknown>, fallback: string) => {
+const askQuestions = (args: Record<string, unknown>, fallback: string, header = "Question") => {
   const strings = (value: unknown) => (Array.isArray(value) ? value.filter((option): option is string => typeof option === "string") : []);
   const asked = Array.isArray(args.questions)
     ? args.questions.flatMap((entry: unknown) =>
@@ -95,7 +97,7 @@ const askQuestions = (args: Record<string, unknown>, fallback: string) => {
   const list = asked.length > 0 ? asked : [{ question: fallback, options: strings(args.options), multiSelect: args.multiple === true }];
   return list.map((question, index) => ({
     id: `q${index}`,
-    header: "",
+    header,
     question: question.question,
     options: question.options.map((label) => ({ label, description: "" })),
     multiSelect: question.multiSelect,
@@ -332,13 +334,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               responseCapability: "live",
             });
           if (askStatus === "waiting" && !streaming)
-            pendingQuestions.push({ requestId: block.id, questions: [{ id: "q0", question: [text(args.question), text(args.summary)].filter(Boolean).join("\n\n"), options: APPROVAL_ANSWERS, multiSelect: false }] });
+            pendingQuestions.push({ requestId: block.id, questions: askQuestions({ options: [...APPROVAL_ANSWERS] }, [text(args.question), text(args.summary)].filter(Boolean).join("\n\n"), "Approval") });
           return;
         }
-        const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question)) : askQuestions(args, text(args.question));
+        const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question), "Feedback") : askQuestions(args, text(args.question));
         push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
         if (askStatus === "waiting" && !streaming)
-          pendingQuestions.push({ requestId: block.id, questions: questions.map((q) => ({ id: q.id, question: q.question, options: q.options.map((option) => option.label), multiSelect: q.multiSelect })) });
+          pendingQuestions.push({ requestId: block.id, questions });
         return;
       }
       const slot = slots.get(block.id);

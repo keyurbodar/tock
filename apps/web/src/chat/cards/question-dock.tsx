@@ -1,154 +1,305 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import type { PendingQuestion } from "@tock/client/tock/turnItems"
-import { ComposerBannerAttachment, ComposerBannerSurface } from "~/components/chat/composer-banner"
-import { Icon } from "~/components/ui/icon"
-import { Button, Pressable } from "~/components/ui/button"
+import { derivePendingUserInputProgress } from "@tock/client/timeline/pendingUserInput"
+import {
+  buildPendingUserInputAnswers,
+  setPendingUserInputCustomAnswer,
+  togglePendingUserInputOptionSelection,
+  type PendingUserInputDraftAnswer,
+} from "@tock/client/state/pendingUserInput"
+import { markdownProseDirection, textDirection } from "@tock/client/timeline/textDirection"
+import { ChatMarkdown } from "~/components/ChatMarkdown"
+import {
+  ComposerBannerActions,
+  ComposerBannerAttachment,
+  ComposerBannerBody,
+  ComposerBannerContent,
+  ComposerBannerCount,
+  ComposerBannerRoot,
+  ComposerBannerScroll,
+  ComposerBannerSeparator,
+  ComposerBannerToggleIcon,
+  composerBannerRowClass,
+} from "~/components/chat/composer-banner"
+import { CheckboxMark } from "~/components/ui/checkbox"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
+import { Kbd } from "~/components/ui/kbd"
+import { Pressable } from "~/components/ui/button"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "../../state/app"
 
-/** t3code's single-select advance: the pick shows at once, then the next question after a beat. */
-const ADVANCE_MS = 200
-
-const editableFocused = (target: EventTarget | null) =>
+const isEditableFocused = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable=true]") !== null)
 
-/** Tock focuses the composer on open, so an empty composer still takes digits as picks; one with a draft types them. */
-const emptyComposer = (target: EventTarget | null) =>
+/** Tock focuses the composer on open, so an empty composer still takes 1-9 as picks; one holding a draft types them. */
+const isEmptyComposer = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("[data-chat-composer-form]") !== null && (target.textContent ?? "").trim() === ""
 
-/** One line per question when several were asked, the way Tock's ask_owner reads them back. */
-export const joinAnswers = (ask: PendingQuestion, answers: readonly string[]) =>
-  ask.questions.length === 1 ? (answers[0] ?? "") : ask.questions.map((q, index) => q.question + ": " + (answers[index] ?? "")).join("\n")
+/** Tock's ask_owner reads one answer, or one "question: answer" line per question when several were asked. */
+export const askAnswerText = (ask: PendingQuestion, answers: Record<string, unknown>) =>
+  ask.questions.length === 1
+    ? [answers[ask.questions[0]!.id]].flat().join(", ")
+    : ask.questions.map((question) => question.question + ": " + [answers[question.id]].flat().join(", ")).join("\n")
 
 /**
- * t3code's ComposerPendingUserInputPanel (apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx @66526de),
- * docked on the composer: the first waiting ask, digits 1-9 pick, a single-select pick advances after a beat, a
- * multi-select toggles, "2/3" counts the questions, and what the owner types in the composer is the free-text answer
- * (the composer routes its send here through answerWithText). Approvals arrive as a two-option question.
+ * t3code's ComposerPendingUserInputPanel (apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx @66526def) and
+ * the draft state ChatComposer keeps for it (answers, questionIndex, onToggleOption, onAdvance), translated to Solid.
+ * Markup and classes follow t3code line for line; colours use Tock's names.
  */
-export function QuestionDock(props: { sessionId: string; ask: PendingQuestion; answerWithText: (register: ((text: string) => boolean) | undefined) => void }) {
-  const [index, setIndex] = createSignal(0)
-  const [answers, setAnswers] = createSignal<readonly string[]>([])
-  const [collapsed, setCollapsed] = createSignal(false)
-  const [sending, setSending] = createSignal(false)
-  const question = createMemo(() => props.ask.questions[index()])
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const clearTimer = () => timer !== undefined && (clearTimeout(timer), (timer = undefined))
-
+export function ComposerPendingUserInputPanel(props: {
+  sessionId: string
+  ask: PendingQuestion
+  disabled?: boolean
+  /** The composer hands its text here while a question waits: the typed custom answer. */
+  answerWithText: (register: ((text: string) => boolean) | undefined) => void
+}) {
+  const [answers, setAnswers] = createSignal<Record<string, PendingUserInputDraftAnswer>>({})
+  const [questionIndex, setQuestionIndex] = createSignal(0)
+  const [isResponding, setResponding] = createSignal(false)
   createEffect(
     () => props.ask.requestId,
     () => {
-      clearTimer()
-      setIndex(0)
-      setAnswers([])
-      setSending(false)
+      setAnswers({})
+      setQuestionIndex(0)
+      setResponding(false)
     },
   )
-  onCleanup(clearTimer)
 
-  const selected = (option: string) => (answers()[index()] ?? "").split(", ").includes(option)
-  const setAnswer = (value: string) => setAnswers((all) => Object.assign([...all], { [index()]: value }))
-
-  const finish = (all: readonly string[]) => {
-    if (sending()) return
-    setSending(true)
-    void answerAsk(props.sessionId, joinAnswers(props.ask, all)).finally(() => setSending(false))
+  const submit = () => {
+    const built = buildPendingUserInputAnswers(props.ask.questions, answers())
+    if (built === null || isResponding()) return
+    setResponding(true)
+    void answerAsk(props.sessionId, askAnswerText(props.ask, built)).finally(() => setResponding(false))
   }
-  const advance = () => {
-    const all = answers()
-    if (index() + 1 < props.ask.questions.length) setIndex(index() + 1)
-    else finish(all)
+  const onToggleOption = (questionId: string, optionValue: string) => {
+    const question = props.ask.questions.find((q) => q.id === questionId)
+    if (!question) return
+    setAnswers((all) => ({ ...all, [questionId]: togglePendingUserInputOptionSelection(question, all[questionId], optionValue) }))
   }
-  const pick = (option: string) => {
-    if (sending()) return
-    const current = question()
-    if (!current) return
-    if (current.multiSelect) {
-      const now = (answers()[index()] ?? "").split(", ").filter(Boolean)
-      setAnswer((now.includes(option) ? now.filter((o) => o !== option) : [...now, option]).join(", "))
-      return
-    }
-    setAnswer(option)
-    clearTimer()
-    timer = setTimeout(() => ((timer = undefined), advance()), ADVANCE_MS)
+  const onAdvance = () => {
+    const progress = derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex())
+    if (!progress.canAdvance) return
+    if (progress.isLastQuestion) submit()
+    else setQuestionIndex(progress.questionIndex + 1)
   }
 
-  // Typing in the composer answers the docked question in your own words.
+  // t3code: what the owner types in the composer is the active question's custom answer, sent with the composer's send.
   props.answerWithText((text) => {
-    if (sending() || !text.trim()) return false
-    setAnswer(text.trim())
-    advance()
+    const active = derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex()).activeQuestion
+    if (!active || isResponding() || !text.trim()) return false
+    setAnswers((all) => ({ ...all, [active.id]: setPendingUserInputCustomAnswer(active, all[active.id], text) }))
+    onAdvance()
     return true
   })
   onCleanup(() => props.answerWithText(undefined))
 
-  const onKey = (event: KeyboardEvent) => {
-    if (collapsed() || sending() || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (editableFocused(event.target) && !emptyComposer(event.target))) return
-    if (event.target instanceof HTMLElement && event.target.closest('[role="dialog"], [role="menu"], [role="combobox"]')) return
-    const digit = Number.parseInt(event.key, 10)
-    const option = Number.isNaN(digit) ? undefined : question()?.options[digit - 1]
-    if (option === undefined) return
-    event.preventDefault()
-    if (!event.repeat) pick(option)
-  }
-  // Capture, so the pick lands before the composer types the digit.
-  document.addEventListener("keydown", onKey, true)
-  onCleanup(() => document.removeEventListener("keydown", onKey, true))
-
   return (
     <ComposerBannerAttachment>
-      <ComposerBannerSurface>
-      <Collapsible open={!collapsed()} onOpenChange={(open: boolean) => setCollapsed(!open)} class="flex min-w-0 flex-col pb-[var(--chat-composer-attachment-overlap)]" data-v2-item-type="user_input_request">
-        <CollapsibleTrigger class="flex min-w-0 items-center gap-2 px-4 py-1.5 text-left text-small" title={collapsed() ? "Show the question and its options" : "Hide the question and its options"}>
-          <span class={cn("min-w-0 flex-1 text-labelBase", collapsed() ? "truncate" : "wrap-anywhere whitespace-pre-line")} dir="auto">
-            {question()?.question}
-          </span>
-          <Show when={props.ask.questions.length > 1}>
-            <span class="shrink-0 tabular-nums text-mini text-labelMuted">
-              {index() + 1}/{props.ask.questions.length}
-            </span>
-          </Show>
-          <Icon name={collapsed() ? "caret-up" : "caret-down"} class="size-3.5 shrink-0 text-labelMuted" />
-        </CollapsibleTrigger>
-        <CollapsiblePanel>
-          <div class="flex flex-col px-2 pb-2">
-            <For each={question()?.options ?? []}>
-              {(option, i) => (
-                <Pressable
-                  aria-pressed={selected(option) ? "true" : "false"}
-                  disabled={sending()}
-                  onClick={() => pick(option)}
-                  class={cn(
-                    "group flex w-full items-center gap-2.5 rounded-8 px-2 py-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focusColor",
-                    selected(option) ? "text-labelBase" : "text-labelBase/70 hover:bg-bgShade",
-                    sending() ? "cursor-not-allowed opacity-50" : "cursor-pointer",
-                  )}
-                >
-                  <span class={cn("flex size-4 shrink-0 items-center justify-center", question()?.multiSelect ? "rounded-4" : "rounded-full", selected(option) ? "bg-controlPrimary text-controlPrimaryLabel" : "bg-bgShade")}>
-                    <Show when={selected(option)}>
-                      <Icon name="check" class="size-3" />
-                    </Show>
-                  </span>
-                  <span class="min-w-0 flex-1 text-small font-medium" dir="auto">
-                    {option}
-                  </span>
-                  <Show when={i() < 9}>
-                    <kbd class="shrink-0 rounded-4 bg-bgShade px-1.5 text-micro text-labelMuted">{i() + 1}</kbd>
-                  </Show>
-                </Pressable>
-              )}
-            </For>
-            <Show when={question()?.multiSelect}>
-              <Button size="xs" class="mt-1 self-end" disabled={sending() || !(answers()[index()] ?? "")} onClick={advance}>
-                {index() + 1 < props.ask.questions.length ? "Next" : "Send"}
-              </Button>
-            </Show>
-            <p class="px-2 pt-1 text-micro text-labelMuted">Or type your own answer below.</p>
-          </div>
-        </CollapsiblePanel>
-      </Collapsible>
-      </ComposerBannerSurface>
+      <ComposerBannerRoot data-chat-composer-top-drawer="true" variant="info">
+        <ComposerPendingUserInputCard
+          ask={props.ask}
+          disabled={props.disabled ?? false}
+          isResponding={isResponding()}
+          answers={answers()}
+          questionIndex={questionIndex()}
+          onToggleOption={onToggleOption}
+          onAdvance={onAdvance}
+        />
+      </ComposerBannerRoot>
     </ComposerBannerAttachment>
+  )
+}
+
+function ComposerPendingUserInputCard(props: {
+  ask: PendingQuestion
+  disabled: boolean
+  isResponding: boolean
+  answers: Record<string, PendingUserInputDraftAnswer>
+  questionIndex: number
+  onToggleOption: (questionId: string, optionValue: string) => void
+  onAdvance: () => void
+}) {
+  const responseDisabled = () => props.disabled || props.isResponding
+  let autoAdvanceTimer: ReturnType<typeof setTimeout> | null = null
+  const [optimisticSingleSelect, setOptimisticSingleSelect] = createSignal<{ questionId: string; optionValue: string } | null>(null)
+  const [collapsedQuestionId, setCollapsedQuestionId] = createSignal<string | null>(null)
+  const progress = createMemo(() => derivePendingUserInputProgress(props.ask.questions, props.answers, props.questionIndex))
+  const activeQuestion = () => progress().activeQuestion
+  const customAnswerActive = () => progress().customAnswer.trim().length > 0
+  const isCollapsed = () => collapsedQuestionId() !== null && collapsedQuestionId() === activeQuestion()?.id
+  const clearAutoAdvance = () => {
+    if (autoAdvanceTimer !== null) {
+      clearTimeout(autoAdvanceTimer)
+      autoAdvanceTimer = null
+    }
+  }
+  // t3code clears the optimistic pick once the draft holds it or the question moved on.
+  createEffect(
+    () => [optimisticSingleSelect(), activeQuestion()?.id, progress().selectedOptionValues] as const,
+    ([optimistic, activeId, selected]) => {
+      const active = activeQuestion()
+      if (optimistic && active && !active.multiSelect && (optimistic.questionId !== activeId || (!customAnswerActive() && selected.includes(optimistic.optionValue)))) setOptimisticSingleSelect(null)
+    },
+  )
+  createEffect(
+    () => [activeQuestion()?.id, props.disabled] as const,
+    ([activeId, disabled]) => {
+      if (disabled || activeId === undefined) clearAutoAdvance()
+    },
+  )
+  onCleanup(clearAutoAdvance)
+
+  const handleOptionSelection = (questionId: string, optionValue: string) => {
+    if (props.disabled || props.isResponding) return
+    if (activeQuestion()?.multiSelect) {
+      props.onToggleOption(questionId, optionValue)
+      return
+    }
+    setOptimisticSingleSelect({ questionId, optionValue })
+    props.onToggleOption(questionId, optionValue)
+    clearAutoAdvance()
+    autoAdvanceTimer = setTimeout(() => {
+      autoAdvanceTimer = null
+      props.onAdvance()
+    }, 200)
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const active = activeQuestion()
+    if (!active || responseDisabled() || isCollapsed()) return
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+    const target = event.target
+    if (isEditableFocused(target) && !isEmptyComposer(target)) return
+    if (target instanceof HTMLElement && target.closest('[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]')) return
+    const digit = Number.parseInt(event.key, 10)
+    if (Number.isNaN(digit) || digit < 1 || digit > 9) return
+    const option = active.options[digit - 1]
+    if (!option) return
+    event.preventDefault()
+    if (event.repeat) return
+    handleOptionSelection(active.id, option.value ?? option.label)
+  }
+  // Capture, so the pick lands before the composer types the digit.
+  document.addEventListener("keydown", onKeyDown, true)
+  onCleanup(() => document.removeEventListener("keydown", onKeyDown, true))
+
+  const promptDirection = createMemo(() =>
+    markdownProseDirection(props.ask.questions.flatMap((question) => [question.header, question.question, ...question.options.flatMap((option) => [option.label, option.description ?? ""])]).join(" ")),
+  )
+  const questionTextAlign = () => (promptDirection() === "rtl" ? "text-right" : "text-left")
+
+  return (
+    <Show when={activeQuestion()}>
+      {(active) => (
+        <Collapsible dir={promptDirection()} open={!isCollapsed()} onOpenChange={(open: boolean) => setCollapsedQuestionId(open ? null : active().id)}>
+          <CollapsibleTrigger
+            data-composer-banner-row="true"
+            data-composer-banner-layout="inline"
+            data-pending-user-input-toggle={isCollapsed() ? "collapsed" : "expanded"}
+            title={isCollapsed() ? "Show the question and its options" : "Hide the question and its options"}
+            class={composerBannerRowClass("inline", "px-4 py-1.5")}
+          >
+            <ComposerBannerContent>
+              <span class={cn("min-w-0 text-labelMuted", isCollapsed() ? "max-w-1/2 truncate" : "wrap-anywhere")} dir={textDirection(active().header)}>
+                {active().header}
+              </span>
+              <Show when={isCollapsed()}>
+                <ComposerBannerSeparator />
+                <span class={cn("min-w-0 flex-1 truncate text-labelMuted", questionTextAlign())} dir={markdownProseDirection(active().question)}>
+                  {active().question}
+                </span>
+              </Show>
+            </ComposerBannerContent>
+            <ComposerBannerActions class="gap-0">
+              <Show when={props.ask.questions.length > 1}>
+                <ComposerBannerCount>
+                  {props.questionIndex + 1}/{props.ask.questions.length}
+                </ComposerBannerCount>
+              </Show>
+              <ComposerBannerToggleIcon expanded={!isCollapsed()} />
+            </ComposerBannerActions>
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <ComposerBannerScroll>
+              <ComposerBannerBody class="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
+                <ChatMarkdown text={active().question} lineBreaks class={cn("pt-0.5 text-labelBase/85", questionTextAlign())} />
+                {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the toggle. */}
+                <div class="-ms-2 mt-1.5 sm:-ms-1.5">
+                  <For each={active().options}>
+                    {(option, index) => {
+                      const optionValue = () => option.value ?? option.label
+                      const isSelected = () => {
+                        const optimistic = optimisticSingleSelect()
+                        return (optimistic?.questionId === active().id && optimistic.optionValue === optionValue()) || (!customAnswerActive() && progress().selectedOptionValues.includes(optionValue()))
+                      }
+                      return (
+                        <div>
+                          <Pressable
+                            type="button"
+                            aria-pressed={isSelected() ? "true" : "false"}
+                            disabled={props.disabled || props.isResponding}
+                            onClick={() => handleOptionSelection(active().id, optionValue())}
+                            class={cn(
+                              questionTextAlign(),
+                              "group flex w-full items-start gap-2.5 rounded-6 bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-(--speed-quickTransition) focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focusColor/25",
+                              isSelected() ? "text-labelBase" : "text-labelBase/70 hover:bg-bgShade/30",
+                              (props.disabled || props.isResponding) && "opacity-50 cursor-not-allowed",
+                              !props.disabled && !props.isResponding && "cursor-pointer",
+                            )}
+                          >
+                            {/* The h-5 slots match the label's line box, so the indicator and shortcut stay on its first line. */}
+                            <span class="pointer-events-none flex h-5 shrink-0 items-center">
+                              <Show when={active().multiSelect} fallback={<OptionRadio checked={isSelected()} />}>
+                                <CheckboxMark checked={isSelected()} variant="contrast" />
+                              </Show>
+                            </span>
+                            <div class="min-w-0 flex-1 flex flex-col gap-0.5">
+                              <span class="text-small font-medium" dir={textDirection(option.label)}>
+                                {option.label}
+                              </span>
+                              <Show when={option.description && option.description !== option.label}>
+                                <span class="text-labelMuted text-micro" dir={textDirection(option.description ?? "")}>
+                                  {option.description}
+                                </span>
+                              </Show>
+                            </div>
+                            <Show when={index() < 9}>
+                              <span class="flex h-5 w-7 shrink-0 items-center justify-center sm:w-6">
+                                <Kbd>{index() + 1}</Kbd>
+                              </span>
+                            </Show>
+                          </Pressable>
+                          <Show when={option.preview}>
+                            {(preview) => <ChatMarkdown text={preview()} lineBreaks class="ps-9 pe-2 pb-1.5 text-mini text-labelBase/70 sm:ps-8" />}
+                          </Show>
+                        </div>
+                      )
+                    }}
+                  </For>
+                </div>
+              </ComposerBannerBody>
+            </ComposerBannerScroll>
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+    </Show>
+  )
+}
+
+// Drawn with ui/radio-group's look instead of using its Radio: Radio only checks inside a RadioGroup, whose arrow keys
+// select options and would trip the single-select auto-advance.
+function OptionRadio(props: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      class={cn(
+        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-labelBase/55 bg-bgBase sm:size-4 dark:bg-bgBorder/32",
+        props.checked ? "shadow-none" : "shadow-xs/5",
+      )}
+    >
+      <Show when={props.checked}>
+        <span class="-inset-px absolute flex items-center justify-center rounded-full bg-controlPrimary before:size-2 before:rounded-full before:bg-controlPrimaryLabel sm:before:size-1.5" />
+      </Show>
+    </span>
   )
 }

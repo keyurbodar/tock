@@ -245,11 +245,11 @@ describe("tockTimelineInput", () => {
 
     it("docks every waiting question, approval and feedback request for the composer, and none once answered", () => {
       const question = tockTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
-      expect(question.pendingQuestions).toEqual([{ requestId: "call-ask", questions: [{ id: "q0", question: "Which branch?", options: ["main", "dev"], multiSelect: false }] }]);
+      expect(question.pendingQuestions).toEqual([{ requestId: "call-ask", questions: [{ id: "q0", header: "Question", question: "Which branch?", options: [{ label: "main", description: "" }, { label: "dev", description: "" }], multiSelect: false }] }]);
       const asked = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting }));
-      expect(asked.pendingQuestions).toEqual([{ requestId: "call-ask", questions: [{ id: "q0", question: "Ship the staged change?\n\nPublishes it.", options: ["Approve", "Deny"], multiSelect: false }] }]);
+      expect(asked.pendingQuestions[0]?.questions[0]).toMatchObject({ question: "Ship the staged change?\n\nPublishes it.", options: [{ label: "Approve" }, { label: "Deny" }], multiSelect: false });
       const feedback = tockTimelineInput(source({ entries: [askTurn("request_feedback", { question: "How was it?" })], live: waiting }));
-      expect(feedback.pendingQuestions[0]?.questions[0]?.options).toEqual(["Good", "Needs work"]);
+      expect(feedback.pendingQuestions[0]?.questions[0]?.options.map((option) => option.label)).toEqual(["Good", "Needs work"]);
       const answered = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));
       expect(answered.pendingQuestions).toEqual([]);
     });
