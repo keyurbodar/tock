@@ -1,4 +1,5 @@
 import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
+import { cn } from "~/lib/utils"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
@@ -6,6 +7,8 @@ import { IconButton } from "~/components/ui/button"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 import { highlightCode } from "~/chat/code"
+import { MiddleTruncate } from "~/components/ui/middle-truncate"
+import { narrow } from "~/shell/narrow"
 
 /**
  * t3code:apps/web/src/components/chat/MarkdownCodeBlock.tsx: its frame, header and actions with their classes as written.
@@ -68,7 +71,7 @@ function MarkdownCodeBlockTitleContent(props: { fenceTitle: string | null; langu
       {(title) => (
         <>
           <PierreEntryIcon pathValue={title()} class="size-3.5" />
-          <span class="truncate">{title()}</span>
+          <MiddleTruncate text={title()} split="path" />
         </>
       )}
     </Show>
@@ -104,7 +107,8 @@ export function MarkdownCodeBlock(props: { code: string; language: string; fence
   const lines = () => (props.isStreaming ? incremental(props.code, props.language) : highlightCode(props.code, props.language).split("\n"))
   const { copied, copy } = createCopy({ timeout: 1200, target: { target: "the code", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the code." } })
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null)
-  const wrapped = () => wrapOverride() ?? true
+  // A narrow window scrolls code sideways instead of wrapping it into a ribbon.
+  const wrapped = () => wrapOverride() ?? !narrow()
   const handleCopy = () => copy(props.code.endsWith("\n") ? props.code.slice(0, -1) : props.code)
   return (
     <MarkdownCodeBlockFrame
@@ -118,13 +122,13 @@ export function MarkdownCodeBlock(props: { code: string; language: string; fence
           </IconButton>
           <IconButton variant="ghost-muted" size="icon-xs" onClick={handleCopy} label={copied() ? "Copied" : "Copy code"}>
             <Show when={copied()} fallback={<Icon name="copy" class="size-3" />}>
-              <Icon name="check" class="size-3" />
+              <Icon name="check" class="size-3 transition-[scale,opacity] duration-(--speed-feedback) ease-out-quint starting:scale-50 starting:opacity-0" />
             </Show>
           </IconButton>
         </span>
       }
     >
-      <div class={"chat-markdown-shiki " + SUGAR_HIGH}>
+      <div class={cn("chat-markdown-shiki", SUGAR_HIGH)}>
         <pre class="shiki">
           <Show when={hasStreamed()} fallback={<code innerHTML={highlightCode(props.code, props.language)} />}>
             <code>

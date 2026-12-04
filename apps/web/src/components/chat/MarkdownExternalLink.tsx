@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from "solid-js"
+import { cn } from "~/lib/utils"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
 import { iconUrl } from "~/chat/link"
@@ -22,7 +23,7 @@ function MarkdownLinkFavicon(props: { host: string }) {
           alt=""
           loading="lazy"
           draggable={false}
-          class={MARKDOWN_LINK_FAVICON_CLASS_NAME + " rounded-4"}
+          class={cn(MARKDOWN_LINK_FAVICON_CLASS_NAME, "rounded-4")}
           onError={() => {
             failedFaviconHosts.add(props.host)
             setFailed(true)

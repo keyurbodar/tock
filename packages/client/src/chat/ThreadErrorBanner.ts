@@ -1,6 +1,10 @@
 // t3code:apps/web/src/components/chat/ThreadErrorBanner.tsx (its framework-free part, verbatim)
 
+/** Tock's own: the server's unknown-chat codes, as the owner would say it. */
+const UNKNOWN_CHAT = /^(?:unknown_thread|unknown_channel:.*)$/;
+
 export function getThreadErrorBannerMessage(error: string): string {
+  if (UNKNOWN_CHAT.test(error.trim())) return "This chat doesn't exist or was deleted";
   let payload: unknown;
   try {
     payload = JSON.parse(error);

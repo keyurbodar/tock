@@ -56,4 +56,4 @@ export type ContextChipKind = keyof typeof contextChipKind
 export const contextChipClass = (kind: ContextChipKind = "neutral", extra?: string) => cn(contextChipBase, contextChipKind[kind], extra)
 
 export const contextChipLabelClass =
-  "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors motion-reduce:transition-none [:is(button:enabled,a,[data-mention]):hover>&]:decoration-current"
+  "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors [:is(button:enabled,a,[data-mention]):hover>&]:decoration-current"

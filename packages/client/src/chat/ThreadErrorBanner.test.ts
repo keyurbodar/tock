@@ -10,6 +10,11 @@ import {
 } from "./ThreadErrorBanner";
 
 describe("getThreadErrorBannerMessage", () => {
+  it("says an unknown chat doesn't exist instead of showing the server's code", () => {
+    expect(getThreadErrorBannerMessage("unknown_thread")).toBe("This chat doesn't exist or was deleted");
+    expect(getThreadErrorBannerMessage("unknown_channel:c-1")).toBe("This chat doesn't exist or was deleted");
+  });
+
   it("extracts a readable nested message without trimming its whitespace", () => {
     const message =
       "  This model is not supported with a ChatGPT account.\nChoose another model.  ";

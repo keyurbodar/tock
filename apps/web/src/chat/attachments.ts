@@ -29,7 +29,8 @@ export interface Rejection {
   readonly hint: string
 }
 
-const LINK = /\[([^\]\n]+)\]\(tock-file:([\w-]+)\)/g
+/** A tock-file link; its name escapes Markdown's [ ] * _ ` and \ (withFiles), so a name keeps every character it had. */
+const LINK = /\[((?:\\.|[^\]\\\n])+)\]\(tock-file:([\w-]+)\)/g
 const MB = 1024 * 1024
 const TEXTUAL = /\.(md|markdown|mdx|m?[jt]sx?|py|sql|json|css|html?|svg|go|rs|rb|swift|sh|ya?ml|toml|txt|csv|log)$/i
 /** HEIC is a kind of its own here: attachments converts it to JPEG before upload (heic-to), and preview-kind's table predates it. */
@@ -57,9 +58,9 @@ export function formatSize(bytes: number) {
 
 /** Files ride in the message text as tock-file links, so the model sees the id it can read with file_read. */
 export const withFiles = (text: string, files: readonly { name: string; id: string }[]) =>
-  [text.trim(), files.map((file) => `[${file.name.replace(/[[\]]/g, "")}](tock-file:${file.id})`).join("\n")].filter(Boolean).join("\n\n")
+  [text.trim(), files.map((file) => `[${file.name.replace(/[[\]*_`\\]/g, "\\$&")}](tock-file:${file.id})`).join("\n")].filter(Boolean).join("\n\n")
 
-const FILE_LINE = /^\s*(\[[^\]\n]+\]\(tock-file:[\w-]+\)\s*)+$/
+const FILE_LINE = /^\s*(\[(?:\\.|[^\]\\\n])+\]\(tock-file:[\w-]+\)\s*)+$/
 
 export function splitFiles(text: string) {
   const lines = text.split("\n")
@@ -70,7 +71,7 @@ export function splitFiles(text: string) {
     else break
   }
   const tail = lines.slice(cut).join("\n")
-  const files = [...tail.matchAll(LINK)].map((match) => ({ name: match[1]!, id: match[2]! }))
+  const files = [...tail.matchAll(LINK)].map((match) => ({ name: match[1]!.replace(/\\(.)/g, "$1"), id: match[2]! }))
   if (files.length === 0) return { text: text.trim(), files: [] }
   return { text: lines.slice(0, cut).join("\n").trim(), files }
 }

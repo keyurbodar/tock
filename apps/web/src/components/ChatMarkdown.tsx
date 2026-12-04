@@ -1,4 +1,4 @@
-import { createEffect, createMemo, Show, untrack } from "solid-js"
+import { createEffect, createMemo, For, Show, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { shouldPreserveAssistantLineBreaks } from "@tock/client/shared/assistantInsights"
 import type { MarkdownExtensions, WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
@@ -109,7 +109,13 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
         event.clipboardData.setData("text/html", payload.html)
       }}
     >
-      <Show when={markdownModule()} fallback={<Dynamic component={inline ? "span" : "p"} class="whitespace-pre-wrap">{source()}</Dynamic>}>
+      <Show
+        when={markdownModule()}
+        fallback={
+          // Until Words lands, paragraphs split where the parser will split them, so the parsed render lands at the same height.
+          inline ? <span class="whitespace-pre-wrap">{source()}</span> : <For each={source().split(/\n{2,}/)}>{(paragraph) => <p class={props.lineBreaks ? "whitespace-pre-wrap" : undefined}>{paragraph}</p>}</For>
+        }
+      >
         {(module) => <Dynamic component={module().MarkdownBlocks} state={state} blocks={blocks()} markdown={markdown()} streaming={props.isStreaming ?? false} />}
       </Show>
     </Dynamic>

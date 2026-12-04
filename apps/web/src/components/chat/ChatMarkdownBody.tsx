@@ -1,4 +1,5 @@
 import type { Element } from "hast"
+import { cn } from "~/lib/utils"
 import { createContext, createEffect, createMemo, createSignal, For, Show, untrack, useContext } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { splitMentions, type MentionKind } from "@tock/protocol"
@@ -119,9 +120,9 @@ function authoredImageSizeStyle(width: unknown, height: unknown, maxHeightRem = 
 
 /** t3code's ChatMarkdownMedia class names. */
 const CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME = "inline-block!"
-const CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME = "rounded-8 border border-border/40"
+const CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME = "rounded-8"
 const CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME = "h-auto w-auto object-contain max-h-[30rem] max-w-[min(100%,30rem)]"
-const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = "aspect-video w-full overflow-hidden bg-surface-sunken/60 max-w-[min(100%,30rem)] rounded-8 border border-border/40"
+const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = "aspect-video w-full overflow-hidden bg-surface-tint max-w-[min(100%,30rem)] rounded-8"
 
 const heading = (level: number): HastComponent =>
   function MarkdownHeading(props) {
@@ -258,8 +259,8 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
       <Show
         when={settled()}
         fallback={
-          <Show when={standalone()} fallback={<span role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"} class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME + " text-xs text-fg-muted"}>{failed() === src() ? alt() || "Image unavailable" : ""}</span>}>
-            <span class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME + " " + CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME + " relative"} style={style()} role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"}>
+          <Show when={standalone()} fallback={<span role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"} class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, "text-xs text-fg-muted")}>{failed() === src() ? alt() || "Image unavailable" : ""}</span>}>
+            <span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME, "relative")} style={style()} role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"}>
               <Show when={failed() === src()} fallback={<img ref={markLoadedIfComplete} src={src()} alt={alt()} decoding="async" loading="lazy" draggable={false} class="invisible absolute inset-0 size-full" {...events} />}>
                 <span class="flex size-full items-center justify-center p-2 text-center text-xs text-fg-muted">{alt() || "Image unavailable"}</span>
               </Show>
@@ -267,7 +268,7 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
           </Show>
         }
       >
-        <img src={src()} alt={alt()} title={typeof props.node.properties.title === "string" ? props.node.properties.title : undefined} decoding="async" loading="lazy" draggable={false} class={CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME + " " + CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME} style={style()} {...events} />
+        <img src={src()} alt={alt()} title={typeof props.node.properties.title === "string" ? props.node.properties.title : undefined} decoding="async" loading="lazy" draggable={false} class={cn(CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME, CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME)} style={style()} {...events} />
       </Show>
     )
   },

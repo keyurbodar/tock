@@ -10,10 +10,29 @@ import { previewKind, readsText } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { pdfThumb } from "../lib/pdf"
+import { MiddleTruncate } from "~/components/ui/middle-truncate"
 
 export interface SentFile {
   readonly id: string
   readonly name: string
+}
+
+/**
+ * Each sent picture's shape once it has decoded, kept across reloads, so a bubble that mounts again (a chat switch, the
+ * list paging it back in, a reload) reserves the picture's width before its bytes arrive.
+ */
+const SHAPES = "tock.file.shapes"
+const shapes: Map<string, number> = (() => {
+  try {
+    return new Map(JSON.parse(localStorage.getItem(SHAPES) ?? "[]") as [string, number][])
+  } catch {
+    return new Map()
+  }
+})()
+const rememberShape = (id: string, img: HTMLImageElement) => {
+  if (!img.naturalWidth || !img.naturalHeight || shapes.has(id)) return
+  shapes.set(id, img.naturalWidth / img.naturalHeight)
+  localStorage.setItem(SHAPES, JSON.stringify([...shapes].slice(-500)))
 }
 
 export type FileKind = "image" | "video" | "text" | "doc"
@@ -85,7 +104,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 /** A picture that won't decode: a quiet placeholder instead of the browser's broken-image glyph and its alt text. */
 export function MediaBroken() {
   return (
-    <span class="flex size-full min-h-[72px] flex-col items-center justify-center gap-1 px-2 py-3 text-center text-2xs text-fg-muted/70">
+    <span class="flex size-full min-h-[72px] flex-col items-center justify-center gap-1 px-2 py-3 text-center text-2xs text-fg-subtle">
       <Icon class="size-4" name="image" />
       <span>Can’t show this image</span>
     </span>
@@ -100,25 +119,25 @@ function MediaTile(props: { file: SentFile; more: number; single: boolean; count
     <Pressable
       class={cn(
         "relative block h-full w-full cursor-zoom-in [&_img]:block [&_img]:transform-gpu [&_video]:block",
-        props.single ? "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-scrim/9 dark:after:ring-on-scrim/12 overflow-hidden rounded-16 bg-surface/70 [&_img]:h-48 [&_img]:w-auto [&_img]:max-w-full [&_img]:min-w-24 [&_img]:object-contain [&_video]:h-48 [&_video]:w-auto [&_video]:max-w-full" : cn("overflow-hidden bg-surface [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover", props.count === 3 && props.index === 0 && "row-span-2"),
+        props.single ? "relative overflow-hidden rounded-16 bg-surface-veil [&_img]:h-48 [&_img]:w-auto [&_img]:max-w-full [&_img]:min-w-24 [&_img]:object-contain [&_video]:h-48 [&_video]:w-auto [&_video]:max-w-full" : cn("overflow-hidden bg-surface [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover", props.count === 3 && props.index === 0 && "row-span-2"),
       )}
       data-kind={video() ? "video" : "image"} data-broken={broken() ? "" : undefined} data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={broken() ? `${props.file.name} can’t be shown` : `Open ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
       <Show
         when={video()}
         fallback={
           <Show when={!broken()} fallback={<MediaBroken />}>
-            <img src={fileUrl(props.file.id)} alt="" loading="lazy" draggable={false} onError={() => setBroken(true)} />
+            <img src={fileUrl(props.file.id)} alt="" loading="lazy" decoding="async" draggable={false} style={{ "aspect-ratio": shapes.get(props.file.id) }} onLoad={(event) => rememberShape(props.file.id, event.currentTarget)} onError={() => setBroken(true)} />
           </Show>
         }
       >
         <video src={`${fileUrl(props.file.id)}#t=0.1`} preload="metadata" muted playsinline onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)} />
-        <span class="pointer-events-none absolute inset-0 grid place-items-center bg-gradient-to-t from-scrim/70 via-scrim/10 to-scrim/10 text-on-scrim" aria-hidden="true">
+        <span class="pointer-events-none absolute inset-0 grid place-items-center bg-gradient-to-t from-scrim-veil via-scrim-wash to-scrim-wash text-on-scrim" aria-hidden="true">
           <Icon class="relative z-10 size-4" name="play:fill" />
         </span>
-        <Show when={duration()}>{(seconds) => <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface/85 px-1 text-center text-3xs text-fg tabular-nums">{clock(seconds())}</span>}</Show>
+        <Show when={duration()}>{(seconds) => <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg tabular-nums">{clock(seconds())}</span>}</Show>
       </Show>
       <Show when={props.more > 0}>
-        <span class="absolute inset-0 grid place-items-center bg-surface/70 text-sm font-medium text-fg tabular-nums">+{props.more}</span>
+        <span class="absolute inset-0 grid place-items-center bg-surface-veil text-sm font-medium text-fg tabular-nums">+{props.more}</span>
       </Show>
     </Pressable>
   )
@@ -153,13 +172,15 @@ function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
             props.onOpen(event.currentTarget)
           }}
         >
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-8 bg-surface/60 overflow-hidden data-thumb:bg-paper [&_img]:size-full [&_img]:object-cover [&_img]:object-top" data-thumb={thumb() ? "" : undefined}>
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-8 bg-surface-veil overflow-hidden data-thumb:bg-paper [&_img]:size-full [&_img]:object-cover [&_img]:object-top" data-thumb={thumb() ? "" : undefined}>
             <Show when={thumb()} fallback={<PierreEntryIcon pathValue={props.file.name} />}>
               {(src) => <img src={src()} alt="" draggable={false} />}
             </Show>
           </span>
           <span class="min-w-0 flex-1">
-            <b class="block truncate text-sm font-medium group-hover/file:underline">{props.file.name}</b>
+            <b class="flex text-sm font-medium group-hover/file:underline">
+              <MiddleTruncate text={props.file.name} />
+            </b>
             <span class="block text-xs text-fg-muted tabular-nums">
               {line()}
             </span>
@@ -183,7 +204,7 @@ export function Attachments(props: { files: readonly SentFile[]; side: "me" | "a
         <div
           class={cn(
             "grid",
-            layout() === "single" ? "max-w-full" : cn("relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-scrim/9 dark:after:ring-on-scrim/12 w-80 max-w-full gap-px overflow-hidden rounded-16 bg-scrim/9 dark:bg-on-scrim/12", shown().length === 2 ? "auto-rows-[12rem] grid-cols-2" : shown().length === 3 ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]" : "auto-rows-[6rem] grid-cols-2"),
+            layout() === "single" ? "max-w-full" : cn("relative w-80 max-w-full gap-px overflow-hidden rounded-16 bg-scrim-wash dark:bg-on-scrim-wash", shown().length === 2 ? "auto-rows-[12rem] grid-cols-2" : shown().length === 3 ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]" : "auto-rows-[6rem] grid-cols-2"),
           )}
           data-layout={layout()}
           data-count={shown().length}

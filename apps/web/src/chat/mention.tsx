@@ -1,4 +1,5 @@
 import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
+import { cn } from "~/lib/utils"
 import { createSignal, Match, Show, Switch, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Tooltip, TooltipLabel, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
@@ -150,12 +151,12 @@ const failedIcons = new Set<string>()
 function LeadSlot(props: { lead: Lead }) {
   return (
     <Switch>
-      <Match when={props.lead.type === "avatar" && props.lead}>{(lead) => <span class={chipLead.slot + " " + chipLead.avatar} aria-hidden="true">{(lead() as { text: string }).text}</span>}</Match>
-      <Match when={props.lead.type === "thumb" && props.lead}>{(lead) => <img class={chipLead.slot + " " + chipLead.thumb} src={(lead() as { src: string }).src} alt="" draggable={false} decoding="async" />}</Match>
-      <Match when={props.lead.type === "slash"}><span class={chipLead.slot + " " + chipLead.slash} aria-hidden="true">/</span></Match>
+      <Match when={props.lead.type === "avatar" && props.lead}>{(lead) => <span class={cn(chipLead.slot, chipLead.avatar)} aria-hidden="true">{(lead() as { text: string }).text}</span>}</Match>
+      <Match when={props.lead.type === "thumb" && props.lead}>{(lead) => <img class={cn(chipLead.slot, chipLead.thumb)} src={(lead() as { src: string }).src} alt="" draggable={false} decoding="async" />}</Match>
+      <Match when={props.lead.type === "slash"}><span class={cn(chipLead.slot, chipLead.slash)} aria-hidden="true">/</span></Match>
       <Match when={props.lead.type === "favicon" && props.lead}>
         {(lead) => (
-          <span class={chipLead.slot + " " + chipLead.favicon} aria-hidden="true">
+          <span class={cn(chipLead.slot, chipLead.favicon)} aria-hidden="true">
             <svg class="pointer-events-none block shrink-0 overflow-visible fill-current" data-fav-glyph=""><use href="#i-globe" /></svg>
             <Show when={!failedIcons.has((lead() as { host: string }).host)}>
               <img src={iconUrl((lead() as { host: string }).host)} alt="" decoding="async" draggable={false} onLoad={(event) => fadeFavicon(event.currentTarget)} onError={(event) => (failedIcons.add((untrack(lead) as { host: string }).host), brokenFavicon(event.currentTarget, (untrack(lead) as { host: string }).host))} />
@@ -265,25 +266,18 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
         <a {...attrs()} data-link="web" data-shape="chip" href={props.view.value} target="_blank" rel="noopener noreferrer"><LeadSlot lead={props.view.lead} /><span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span></a>
       </Match>
       <Match when={props.view.kind === "channel" && !props.view.gone}>
-        <span
+        <a
           {...attrs()}
-          role="button"
-          tabindex="0"
+          href={`/t/${props.view.value}`}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
             e.preventDefault()
             navigate(`/t/${props.view.value}`)
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault()
-              navigate(`/t/${props.view.value}`)
-            }
-          }}
         >
           <LeadSlot lead={props.view.lead} />
           <span class={contextChipLabelClass} data-slot="context-chip-label">{props.view.label}</span>
-        </span>
+        </a>
       </Match>
     </Switch>
   )

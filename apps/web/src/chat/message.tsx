@@ -4,6 +4,7 @@ import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 import { AgentBubble, AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton } from "~/components/chat/message"
 import { getReaction, toggleReaction } from "~/components/chat/reactions"
+import { cn } from "~/lib/utils"
 
 export interface ReplyTarget {
   readonly ref: string
@@ -96,7 +97,7 @@ export function Message(props: {
             </div>
           }
         >
-          <AgentBubble groupedWithPrev={props.groupedWithPrev} groupedWithNext={props.groupedWithNext} streamingEnter={props.streaming}>
+          <AgentBubble groupedWithPrev={props.groupedWithPrev} groupedWithNext={props.groupedWithNext}>
             <div data-thread-find-text="true">
               {props.children}
             </div>
@@ -123,9 +124,9 @@ export function AssistantMessageMeta(props: { sessionId: string; target?: string
     const visible = props.copy !== false && hasText && props.streaming !== true
     return { text: hasText ? props.text : null, visible }
   })
-  const reveal = () => (props.always ? "opacity-100" : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100")
+  const reveal = () => (props.always ? "opacity-100" : "opacity-0 duration-(--speed-instant) pointer-coarse:opacity-100 focus-within:opacity-100 focus-within:duration-(--speed-feedback) group-hover/assistant:opacity-100 group-hover/assistant:duration-(--speed-feedback)")
   return (
-    <MessageRail class={"transition-opacity duration-(--speed-feedback) " + reveal() + (props.class ? " " + props.class : "")} time={props.streaming ? undefined : time()?.text} datetime={time()?.iso}>
+    <MessageRail class={cn("transition-opacity duration-(--speed-feedback) ease-out-quint", reveal(), props.class)} time={props.streaming ? undefined : time()?.text} datetime={time()?.iso}>
       <Show when={props.status && props.status !== "completed"}>
         <AssistantStatusBadge status={props.status!} />
       </Show>

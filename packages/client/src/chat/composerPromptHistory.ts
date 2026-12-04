@@ -75,7 +75,7 @@ function stripInlineTerminalLabels(prompt: string, headers: ReadonlyArray<string
  * attachments.ts strips it back): t3code keeps its reply in a draft record, so its recallable prompt has no such line.
  */
 const TOCK_QUOTE_PREFIX = /^> \[[^\n]*\]\(tock-quote:[^)]*\)\s*/
-const TOCK_ATTACHMENT_ONLY = /^\s*(\[[^\]\n]+\]\(tock-file:[\w-]+\)\s*)+$/
+const TOCK_ATTACHMENT_ONLY = /^\s*(\[(?:\\.|[^\]\\\n])+\]\(tock-file:[\w-]+\)\s*)+$/
 
 export function recallableComposerPrompt(messageText: string): string {
   let prompt = messageText.trim()
