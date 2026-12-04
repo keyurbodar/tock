@@ -3,6 +3,8 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 const weekday = new Intl.DateTimeFormat("en", { weekday: "short" })
 const monthDay = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" })
+const monthDayYear = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" })
+const sameYear = (at: number, now: number) => new Date(at).getFullYear() === new Date(now).getFullYear()
 
 export function shortTime(at: number | null | undefined, now = Date.now()): string {
   if (!at) return ""
@@ -11,7 +13,7 @@ export function shortTime(at: number | null | undefined, now = Date.now()): stri
   if (diff < HOUR) return `${Math.floor(diff / MIN)}m`
   if (diff < DAY) return `${Math.floor(diff / HOUR)}h`
   if (diff < 6 * DAY) return weekday.format(at)
-  return monthDay.format(at)
+  return (sameYear(at, now) ? monthDay : monthDayYear).format(at)
 }
 
 /** A day heading in the reader's own timezone: Today, Yesterday, then the weekday and date. */
@@ -19,5 +21,5 @@ export function dayLabel(at: number, now = Date.now()): string {
   const day = (t: number) => new Date(t).toDateString()
   if (day(at) === day(now)) return "Today"
   if (day(at) === day(now - DAY)) return "Yesterday"
-  return new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
+  return new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(sameYear(at, now) ? {} : { year: "numeric" }) })
 }

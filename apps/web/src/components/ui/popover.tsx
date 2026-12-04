@@ -39,10 +39,9 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
       alignOffset={0}
       {...omit(props, "class", "children", "padding", "width")}
       class={cn(
-        "z-[130] max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] transition-transform data-instant:transition-none",
+        "z-[130] max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))]",
         "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-8 text-fg outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] before:shadow-[0_1px_--theme(--color-scrim/4%)] has-data-[slot=calendar]:rounded-12 has-data-[slot=calendar]:before:rounded-[calc(var(--radius-12)-1px)] dark:before:shadow-[0_-1px_--theme(--color-on-scrim/6%)]",
         "glass-menu",
-        "will-change-[scale]",
         "[-webkit-app-region:no-drag]",
         "shadow-medium ",
         width() !== "auto" && ["max-w-[calc(100vw-2rem)]", popoverPopupWidthClass[width()]],
@@ -52,7 +51,7 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
       <div
         data-slot="popover-viewport"
         class={cn(
-          "relative size-full max-h-(--available-height) overflow-clip px-(--viewport-inline-padding) has-data-[slot=calendar]:p-2 data-instant:transition-none **:data-current:data-ending-style:opacity-0 **:data-current:data-starting-style:opacity-0 **:data-previous:data-ending-style:opacity-0 **:data-previous:data-starting-style:opacity-0 **:data-current:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-previous:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-current:opacity-100 **:data-previous:opacity-100 **:data-current:transition-opacity **:data-previous:transition-opacity",
+          "relative size-full max-h-(--available-height) overflow-clip px-(--viewport-inline-padding) has-data-[slot=calendar]:p-2 **:data-current:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-previous:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)]",
           popoverViewportPaddingClass[props.padding ?? "default"],
           "not-data-transitioning:overflow-y-auto",
         )}
@@ -81,7 +80,7 @@ export function HoverCardContent<Payload = unknown>(props: ComponentProps<typeof
       {...omit(props, "class")}
       class={cn(
         "z-[140] max-w-(--available-width)",
-        "origin-(--transform-origin) rounded-8 border bg-surface-raised text-fg shadow-medium outline-none",
+        "origin-(--transform-origin) rounded-8 bg-surface-raised text-fg shadow-medium outline-none",
         props.class as string,
       )}
     />

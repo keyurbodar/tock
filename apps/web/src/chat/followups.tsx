@@ -1,8 +1,11 @@
-import { createRenderEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { createRenderEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { IconButton } from "~/components/ui/button"
 import { FollowupChip, FollowupRow } from "~/components/chat/followups"
+import { speed } from "~/lib/motion"
+import { cn } from "~/lib/utils"
 import { followupIcon } from "./followup-icons"
+import { composerReserve, setFollowupReserve } from "./reserve"
 import type { Followup } from "@tock/protocol"
 
 type Set = { readonly key: string; readonly items: readonly Followup[] }
@@ -15,8 +18,12 @@ const dismissed = (): ReadonlySet<string> => {
     return new Set()
   }
 }
-/** The room the row holds above the composer, so chips arriving or leaving never shift the chat. */
-const RESERVE = "calc(var(--spacing) * 7 + var(--spacing) * 3)"
+/** The room one row of chips holds above the composer before the row has been measured. */
+const ONE_ROW = "calc(var(--spacing) * 7 + var(--spacing) * 3)"
+/** Sets whose row has already entered: a chat switch or a cleared draft shows them again without replaying the entrance. */
+const entered = new Set<string>()
+/** Chats seen working while open: only a reply that finishes in front of you brings its row in; one you arrive at is just there. */
+const watched = new Set<string>()
 
 /**
  * Follow-up suggestions: once a reply has finished revealing, up to three chips sit above the composer. A pick puts the
@@ -28,33 +35,64 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
   const onDraft = (event: Event) => setTyped(!(event as CustomEvent<boolean>).detail)
   addEventListener("tock:composer-empty", onDraft)
   onCleanup(() => removeEventListener("tock:composer-empty", onDraft))
-  const wanted = () => (props.set && !props.working && !typed() && !gone().has(props.set.key) ? props.set : undefined)
-  const shown = wanted
+  const shown = () => (props.set && !props.working && !typed() && !gone().has(props.set.key) ? props.set : undefined)
   const dismiss = (current: string) => {
     localStorage.setItem(KEY, JSON.stringify([...dismissed(), current].slice(-200)))
     setGone(dismissed())
   }
+  /** The row's measured height: wrapped chips reserve their real height, so they never cover the last line. */
+  const [height, setHeight] = createSignal(0)
+  const measure = new ResizeObserver(([entry]) => setHeight(Math.ceil(entry!.borderBoxSize[0]!.blockSize)))
+  onCleanup(() => measure.disconnect())
   // The reserve is part of the first layout: a passive effect lands a frame after the chips paint, so they would sit on
   // top of the last paragraph for one frame and then push it up. t3code writes its composer inset in a layout effect.
   createRenderEffect(
-    () => !!shown() || props.working,
-    (busy) => void document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", busy ? RESERVE : "0px"),
+    () => (shown() || props.working ? height() : -1),
+    (rowHeight) => void setFollowupReserve(rowHeight < 0 ? "0px" : rowHeight === 0 ? ONE_ROW : `calc(${rowHeight}px + var(--spacing) * 3)`),
   )
-  onCleanup(() => document.querySelector<HTMLElement>("[data-pane=thread]")?.style.setProperty("--followup-reserve", "0px"))
+  onCleanup(() => setFollowupReserve("0px"))
+  createRenderEffect(
+    () => (props.working ? props.chat : undefined),
+    (chat) => void (chat && watched.add(chat)),
+  )
   return (
     <Show when={shown()} keyed>
-      {(set) => (
-        <div class="pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve,112px)+--spacing(2))] z-4 mx-auto flex w-[calc(100%-2.5rem)] max-w-(--chat-content-max-width) flex-wrap items-center gap-1 transition-opacity duration-(--speed-feedback) ease-out-quad *:pointer-events-auto in-data-narrow:px-3 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:pointer-events-none [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:*:pointer-events-none" data-key={set.key}>
-          <FollowupRow label="Suggested next steps">
-            <For each={set.items} keyed={false}>
-              {(item, index) => <FollowupChip index={index} label={item().label} description={item().prompt} icon={<Icon name={followupIcon(item())} variant="duet" class="size-4 text-fg-muted" />} onClick={() => props.onPick(item().prompt)} />}
-            </For>
-            <IconButton size="icon-sm" label="Dismiss suggestions" class="opacity-0 group-hover/followups:opacity-100 focus-visible:opacity-100" onClick={() => dismiss(set.key)}>
-              <Icon class="size-3" name="x" />
-            </IconButton>
-          </FollowupRow>
-        </div>
-      )}
+      {(set) => {
+        const fresh = !entered.has(set.key) && untrack(() => watched.has(props.chat))
+        entered.add(set.key)
+        // A fresh row lands just after the reply's last words and takes no clicks until it has.
+        const [waiting, setWaiting] = createSignal(fresh)
+        if (fresh) {
+          const timer = setTimeout(() => setWaiting(false), speed("stream"))
+          onCleanup(() => clearTimeout(timer))
+        }
+        let row!: HTMLDivElement
+        onSettled(() => {
+          measure.observe(row)
+          return () => measure.unobserve(row)
+        })
+        return (
+          <div
+            ref={row}
+            data-key={set.key}
+            data-fresh={fresh ? "" : undefined}
+            style={{ "--composer-reserve": composerReserve() }}
+            class={cn(
+              "pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve)+--spacing(2))] z-4 mx-auto flex w-[calc(100%-2.5rem)] max-w-(--chat-content-max-width) flex-wrap items-center gap-1 transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint *:pointer-events-auto in-data-narrow:px-3 data-fresh:starting:translate-y-1 data-fresh:starting:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:pointer-events-none [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:*:pointer-events-none",
+              waiting() && "[transition-delay:var(--speed-stream)] *:pointer-events-none",
+            )}
+          >
+            <FollowupRow label="Suggested next steps">
+              <For each={set.items} keyed={false}>
+                {(item) => <FollowupChip label={item().label} description={item().prompt} icon={<Icon name={followupIcon(item())} variant="duet" class="size-4 text-fg-muted" />} onClick={() => props.onPick(item().prompt)} />}
+              </For>
+              <IconButton size="icon-sm" label="Dismiss suggestions" class="opacity-0 transition-[background-color,scale,opacity] duration-(--speed-instant) group-hover/followups:opacity-100 group-hover/followups:duration-(--speed-feedback) focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={() => dismiss(set.key)}>
+                <Icon class="size-3" name="x" />
+              </IconButton>
+            </FollowupRow>
+          </div>
+        )
+      }}
     </Show>
   )
 }

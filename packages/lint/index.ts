@@ -2,7 +2,7 @@ import { definePlugin, defineRule } from "@oxlint/plugins"
 
 /**
  * Tock's architecture as lint rules, t3code's layout: every primitive comes from ~/components/ui (built on ui-sdk), and
- * the only app stylesheet is ./index.css. Values and motion are t3code's Tailwind classes. Each message names the fix.
+ * the only app stylesheet is ./index.css. Values and motion are tokens from apps/web/src/tokens.css. Each message names the fix.
  */
 
 const PRIMITIVES: Record<string, string> = {
@@ -65,7 +65,7 @@ const noCssImport = defineRule({
       ImportDeclaration(node) {
         const source = String(node.source.value)
         // The entry imports the one theme stylesheet, apps/web/src/index.css, as t3code main.tsx does.
-        if (source.endsWith(".css") && !source.startsWith("@tock/") && !source.startsWith("~/components/") && !source.startsWith("@fontsource") && source !== "./index.css") context.report({ node, message: "Apps carry no CSS of their own: style with Tailwind classes, as t3code does; the theme is ./index.css." })
+        if (source.endsWith(".css") && !source.startsWith("@tock/") && !source.startsWith("~/components/") && !source.startsWith("@fontsource") && source !== "./index.css") context.report({ node, message: "Apps carry no CSS of their own: style with Tailwind classes; the theme is ./index.css." })
       },
     }
   },

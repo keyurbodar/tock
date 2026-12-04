@@ -55,7 +55,7 @@ function quoteFrom(el: HTMLElement, text: (ref: string) => string | undefined): 
   if (el.dataset.kind === "media") {
     const names = fileNames(el)
     const photos = el.querySelectorAll("img").length
-    const label = names.length === 1 ? names[0]! : photos && photos === names.length ? photos + " photos" : Math.max(names.length, 1) + " files"
+    const label = names.length === 1 ? names[0]! : photos && photos === names.length ? photos + " photos" : names.length > 1 ? names.length + " files" : "1 file"
     return { ref, kind: "media", text: label }
   }
   return { ref, kind: "text", text: plainText(text(ref) ?? "") }

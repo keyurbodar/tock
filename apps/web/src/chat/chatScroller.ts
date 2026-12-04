@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { behavior } from "~/lib/behavior"
 import { prefersReducedMotion, speed } from "~/lib/motion"
 
 /** Per-channel remembered scroll position across switches (in-memory, bounded). */
@@ -17,6 +18,8 @@ function remember(id: string, atEnd: boolean, scrollTop: number) {
 export interface ChatScroller {
   readonly following: () => boolean
   readonly scrolledUp: () => boolean
+  /** True from a scroll-to-end click until the glide lands or is cancelled, so the pill leaves on the click. */
+  readonly gliding: () => boolean
   readonly distFromBottom: () => number
   readonly attach: (el: HTMLElement) => () => void
   readonly onScroll: () => void
@@ -35,12 +38,14 @@ export interface ChatScroller {
  * maintainScrollAtEnd, anchoredEndSpace) with one deterministic state machine:
  * - Following pins synchronously on ResizeObserver ticks (zero restarting smooth-scroll jitter).
  * - Upward wheel / touchstart immediately releases follow so reading older messages never yanks back.
- * - fastScrollToBottom teleports near the end when far up (zero blank virtua frames) and glides 180ms.
+ * - fastScrollToBottom jumps near the end when far up (zero blank virtua frames), then glides the rest within the
+ *   feedback speed. A pointer, wheel, touch or key on the transcript cancels the glide.
  * - scrolledUp is computed directly from distFromBottom() > 48 so ScrollPill can never hang at the bottom.
  */
 export function createChatScroller(sessionId: () => string): ChatScroller {
   const [following, setFollowing] = createSignal(true)
   const [scrolledUp, setScrolledUp] = createSignal(false)
+  const [gliding, setGliding] = createSignal(false)
   let el: HTMLElement | null = null
   let glideFrame = 0
 
@@ -52,6 +57,7 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
       cancelAnimationFrame(glideFrame)
       glideFrame = 0
     }
+    setGliding(false)
   }
 
   const sync = () => {
@@ -118,17 +124,18 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
       return
     }
     const dist = target - el.scrollTop
-    const glideSpan = Math.min(260, Math.round(el.clientHeight * 0.35))
-    if (dist > el.clientHeight * 1.6) {
+    const glideSpan = Math.min(behavior.glide.snapPx, Math.round(el.clientHeight * behavior.glide.spanRatio))
+    if (dist > el.clientHeight * behavior.glide.farRatio) {
       el.scrollTop = Math.max(0, target - glideSpan)
     }
     const startTop = el.scrollTop
     const startedAt = performance.now()
-    const duration = speed("stream")
+    const duration = speed("feedback")
+    setGliding(true)
     const step = (now: number) => {
       if (!el) return
       const t = Math.min(1, (now - startedAt) / duration)
-      const eased = 1 - (1 - t) ** 4
+      const eased = 1 - (1 - t) ** 5
       const endTop = maxTop()
       el.scrollTop = startTop + (endTop - startTop) * eased
       if (t < 1) {
@@ -151,10 +158,14 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     }
     node.addEventListener("wheel", onIntent, { passive: true })
     node.addEventListener("touchstart", onIntent, { passive: true })
+    node.addEventListener("pointerdown", cancelGlide)
+    node.addEventListener("keydown", cancelGlide)
     return () => {
       cancelGlide()
       node.removeEventListener("wheel", onIntent)
       node.removeEventListener("touchstart", onIntent)
+      node.removeEventListener("pointerdown", cancelGlide)
+      node.removeEventListener("keydown", cancelGlide)
       if (el === node) el = null
     }
   }
@@ -162,6 +173,7 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
   return {
     following,
     scrolledUp,
+    gliding,
     distFromBottom,
     attach,
     onScroll,

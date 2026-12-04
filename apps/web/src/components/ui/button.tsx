@@ -8,45 +8,45 @@ import { cn } from "~/lib/utils"
  * Buttons, t3code's (t3code:apps/web/src/components/ui/button.tsx @f0a25747): its base, sizes and variants verbatim, on
  * ui-sdk Button, which owns pending, disabled and keyboard behaviour.
  */
-const buttonBase = "[--control-icon-color:currentColor] [&_svg]:-mx-0.5 relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-8)] border border-transparent font-medium text-base outline-none transition-[background-color,box-shadow,scale] [&:not([aria-haspopup]):not(:disabled):not([aria-disabled=true])]:will-change-[scale] [&:active:not([aria-haspopup])]:scale-[0.97] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 sm:text-sm [&_svg:not([class*='text-'])]:text-[var(--control-icon-color)] [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+const buttonBase = "[--control-icon-color:currentColor] [&_svg]:-mx-0.5 relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-8)] font-medium text-base outline-none transition-[background-color,scale] [&:active:not([aria-haspopup])]:scale-(--scale-press) before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 sm:text-sm [&_svg:not([class*='text-'])]:text-[var(--control-icon-color)] [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 const sizes = {
-  "compact": "h-7 gap-1.5 rounded-6 px-[calc(--spacing(2)-1px)] text-xs before:rounded-[calc(var(--radius-6)-1px)] [&_svg:not([class*='size-'])]:size-3.5",
-  "default": "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",
+  "compact": "h-7 gap-1.5 rounded-6 px-2 text-xs before:rounded-[calc(var(--radius-6)-1px)] [&_svg:not([class*='size-'])]:size-3.5",
+  "default": "h-9 px-3 sm:h-8",
   "icon": "size-9 sm:size-8",
   "icon-lg": "size-10 sm:size-9",
-  "icon-micro": "size-5 rounded-4 p-0 before:rounded-[calc(var(--radius-4)-1px)] [&_svg:not([class*='size-'])]:size-3",
-  "icon-tiny": "size-4 p-0 [&_svg:not([class*='size-'])]:size-3",
+  "icon-micro": "hit-coarse size-5 rounded-4 p-0 before:rounded-[calc(var(--radius-4)-1px)] [&_svg:not([class*='size-'])]:size-3",
+  "icon-tiny": "hit-coarse size-4 p-0 [&_svg:not([class*='size-'])]:size-3",
   "icon-sm": "size-8 sm:size-7",
   "icon-sm-pill": "size-8 rounded-rounded before:rounded-rounded sm:size-7",
   "icon-xl": "size-11 sm:size-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
   "icon-xs": "size-7 sm:size-6 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
-  "lg": "h-10 px-[calc(--spacing(3.5)-1px)] sm:h-9",
-  "micro": "h-5 gap-1.5 rounded-4 px-[calc(--spacing(1.5)-1px)] text-2xs before:rounded-[calc(var(--radius-4)-1px)] sm:text-2xs [&_svg:not([class*='size-'])]:size-3 sm:[&_svg:not([class*='size-'])]:size-3",
-  "multiline": "min-h-9 px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] whitespace-normal sm:min-h-8",
-  "sm": "h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] sm:h-7",
-  "sm-touch": "h-11 gap-1.5 px-[calc(--spacing(2.5)-1px)] sm:h-7",
+  "lg": "h-10 px-3.5 sm:h-9",
+  "micro": "h-5 gap-1.5 rounded-4 px-1.5 text-2xs before:rounded-[calc(var(--radius-4)-1px)] sm:text-2xs [&_svg:not([class*='size-'])]:size-3 sm:[&_svg:not([class*='size-'])]:size-3",
+  "multiline": "min-h-9 px-3 py-1.5 whitespace-normal sm:min-h-8",
+  "sm": "h-8 gap-1.5 px-2.5 sm:h-7",
+  "sm-touch": "h-11 gap-1.5 px-2.5 sm:h-7",
   "sm-pill": "h-8 gap-1.5 rounded-rounded px-2.5 sm:h-7",
-  "sm-multiline": "min-h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)] whitespace-normal sm:min-h-7",
-  "xl": "h-11 px-[calc(--spacing(4)-1px)] text-lg sm:h-10 sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
-  "xs": "h-7 gap-1.5 px-[calc(--spacing(2)-1px)] text-sm sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5",
+  "sm-multiline": "min-h-8 gap-1.5 px-2.5 py-1 whitespace-normal sm:min-h-7",
+  "xl": "h-11 px-4 text-lg sm:h-10 sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+  "xs": "h-7 gap-1.5 px-2 text-sm sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5",
 } as const
 
 const variants = {
-  "default": "bg-accent text-accent-fg [:hover,[data-pressed]]:bg-accent-hover",
-  "destructive": "bg-danger-emphasis text-on-scrim [:hover,[data-pressed]]:bg-danger-emphasis/90",
-  "destructive-outline": "bg-control text-danger [:hover,[data-pressed]]:bg-danger-tint",
-  "ghost": "[--control-icon-color:var(--color-fg-muted)] text-fg data-pressed:bg-surface-pressed [:hover,[data-pressed]]:bg-surface-pressed [:hover,[data-pressed]]:[--control-icon-color:currentColor]",
-  "ghost-muted": "[--control-icon-color:currentColor] text-fg-muted data-pressed:bg-surface-pressed [:hover,[data-pressed]]:bg-surface-pressed [:hover,[data-pressed]]:text-fg",
-  "ghost-destructive": "[--control-icon-color:currentColor] text-fg-muted data-pressed:bg-surface-pressed [:hover,[data-pressed]]:bg-surface-pressed [:hover,[data-pressed]]:text-danger",
-  "glass": "glass [--control-icon-color:var(--color-fg-muted)] rounded-rounded text-fg shadow-low before:rounded-rounded [:hover,[data-pressed]]:[--control-icon-color:currentColor]",
-  "link": "underline-offset-4 [:hover,[data-pressed]]:underline",
-  "media-close": "[--control-icon-color:currentColor] bg-scrim/65 text-on-scrim shadow-low [:hover,[data-pressed]]:bg-scrim/80 focus-visible:ring-on-scrim",
-  "media-navigation": "[--control-icon-color:currentColor] absolute top-1/2 z-20 -translate-y-1/2 text-on-scrim/90 [:hover,[data-pressed]]:bg-on-scrim/10 [:hover,[data-pressed]]:text-on-scrim focus-visible:ring-on-scrim focus-visible:ring-offset-transparent",
-  "outline": "[--control-icon-color:var(--color-fg-muted)] bg-control text-fg [:hover,[data-pressed]]:bg-control-hover [:hover,[data-pressed]]:[--control-icon-color:currentColor]",
-  "overlay": "bg-scrim/70 text-on-scrim/65 [:hover,[data-pressed]]:bg-scrim/90",
-  "secondary": "bg-control text-control-fg [:hover,[data-pressed]]:bg-control-hover",
-  "warning-outline": "bg-warning-tint text-warning [:hover,[data-pressed]]:bg-warning-solid/16 dark:[:hover,[data-pressed]]:bg-warning-solid/24",
+  "default": "bg-accent text-accent-fg hover:bg-accent-hover data-pressed:bg-accent-hover",
+  "destructive": "bg-danger-emphasis text-on-scrim hover:bg-danger-emphasis-hover data-pressed:bg-danger-emphasis-hover",
+  "destructive-outline": "bg-control text-danger hover:bg-danger-tint data-pressed:bg-danger-tint",
+  "ghost": "[--control-icon-color:var(--color-fg-muted)] text-fg data-pressed:bg-surface-pressed hover:bg-surface-pressed hover:[--control-icon-color:currentColor] data-pressed:[--control-icon-color:currentColor]",
+  "ghost-muted": "[--control-icon-color:currentColor] text-fg-muted data-pressed:bg-surface-pressed hover:bg-surface-pressed hover:text-fg data-pressed:text-fg",
+  "ghost-destructive": "[--control-icon-color:currentColor] text-fg-muted data-pressed:bg-surface-pressed hover:bg-surface-pressed hover:text-danger data-pressed:text-danger",
+  "glass": "glass [--control-icon-color:var(--color-fg-muted)] rounded-rounded text-fg shadow-low before:rounded-rounded hover:[--control-icon-color:currentColor] data-pressed:[--control-icon-color:currentColor]",
+  "link": "underline-offset-4 hover:underline data-pressed:underline",
+  "media-close": "[--control-icon-color:currentColor] bg-scrim-control text-on-scrim shadow-low hover:bg-scrim-control-hover data-pressed:bg-scrim-control-hover focus-visible:ring-on-scrim",
+  "media-navigation": "[--control-icon-color:currentColor] absolute top-1/2 z-20 -translate-y-1/2 text-on-scrim-muted hover:bg-on-scrim-wash data-pressed:bg-on-scrim-wash hover:text-on-scrim data-pressed:text-on-scrim focus-visible:ring-on-scrim focus-visible:ring-offset-transparent",
+  "outline": "[--control-icon-color:var(--color-fg-muted)] bg-control text-fg hover:bg-control-hover data-pressed:bg-control-hover hover:[--control-icon-color:currentColor] data-pressed:[--control-icon-color:currentColor]",
+  "overlay": "bg-scrim-control text-on-scrim-muted hover:bg-scrim-control-hover data-pressed:bg-scrim-control-hover",
+  "secondary": "bg-control text-control-fg hover:bg-control-hover data-pressed:bg-control-hover",
+  "warning-outline": "bg-warning-tint text-warning hover:bg-warning-tint-hover data-pressed:bg-warning-tint-hover",
 } as const
 
 /** t3code's buttonVariants: the same cva call, base, sizes and variants. */

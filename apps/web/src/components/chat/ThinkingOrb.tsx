@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onSettled } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import type { OrbSize, OrbState } from "thinking-orbs/engine"
 import { lazyModule } from "~/lib/lazy"
 import { prefersReducedMotion } from "~/lib/motion"
@@ -23,23 +23,64 @@ const LABELS: Record<OrbState, string> = {
 const isDocumentDark = () => document.documentElement.classList.contains("dark")
 
 /**
+ * Every orb on screen paints from one frame loop at about 30fps, and the page's theme and reduced-motion setting are
+ * watched once for all of them. The loop runs only while an orb is visible, the tab is shown and motion is allowed.
+ */
+type Painter = { visible: boolean; draw: (seconds: number) => void }
+const painters = new Map<Element, Painter>()
+const FRAME_MS = 1000 / 30
+let frame = 0
+let painted = 0
+let watching: { io: IntersectionObserver | null; reduce: MediaQueryList } | undefined
+const [dark, setDark] = createSignal(isDocumentDark())
+const [reduced, setReduced] = createSignal(prefersReducedMotion())
+
+const loop = (now: number) => {
+  frame = 0
+  if (now - painted >= FRAME_MS) {
+    painted = now
+    for (const painter of painters.values()) if (painter.visible) painter.draw(now / 1000)
+  }
+  schedule()
+}
+function schedule() {
+  if (frame || document.visibilityState === "hidden" || reduced()) return
+  for (const painter of painters.values()) if (painter.visible) return void (frame = requestAnimationFrame(loop))
+}
+const watch = () => {
+  if (watching) return watching
+  new MutationObserver(() => setDark(isDocumentDark())).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+  document.addEventListener("visibilitychange", schedule)
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)")
+  reduce.addEventListener("change", () => {
+    setReduced(reduce.matches)
+    schedule()
+  })
+  const io =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            const painter = painters.get(entry.target)
+            if (painter) painter.visible = entry.isIntersecting
+          }
+          schedule()
+        })
+  return (watching = { io, reduce })
+}
+
+/**
  * SolidJS wrapper around `thinking-orbs/engine`, lazy-loaded so the 2D canvas orb
  * engine stays out of the initial JS bundle. Pauses offscreen and on hidden tabs.
  */
 export function ThinkingOrb(props: { state: OrbState; size?: OrbSize; class?: string; "aria-label"?: string }) {
   void loadEngine()
   let canvas: HTMLCanvasElement | undefined
-  const [dark, setDark] = createSignal(isDocumentDark())
-
-  onSettled(() => {
-    const observer = new MutationObserver(() => setDark(isDocumentDark()))
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
-    return () => observer.disconnect()
-  })
+  const { io } = watch()
 
   createEffect(
-    () => [engine(), props.state, props.size ?? 20, dark()] as const,
-    ([mod, state, size, isDark]) => {
+    () => [engine(), props.state, props.size ?? 20, dark(), reduced()] as const,
+    ([mod, state, size, isDark, still]) => {
       const el = canvas
       if (!mod || !el) return
 
@@ -57,49 +98,17 @@ export function ThinkingOrb(props: { state: OrbState; size?: OrbSize; class?: st
         mod.paintFrame(ctx, modeFrame(size, tSec * resolved.speed, resolved.opts), isDark)
       }
 
-      if (prefersReducedMotion()) {
+      if (still) {
         draw(0.6)
         return
       }
-
-      let raf = 0
-      let running = false
-      let visible = true
-      const loop = () => {
-        draw(performance.now() / 1000)
-        if (running) raf = requestAnimationFrame(loop)
-      }
-      const start = () => {
-        if (running) return
-        running = true
-        raf = requestAnimationFrame(loop)
-      }
-      const stop = () => {
-        running = false
-        cancelAnimationFrame(raf)
-      }
-
       draw(performance.now() / 1000)
-      const io =
-        typeof IntersectionObserver !== "undefined"
-          ? new IntersectionObserver(([entry]) => {
-              visible = entry?.isIntersecting ?? true
-              if (visible && document.visibilityState !== "hidden") start()
-              else stop()
-            })
-          : null
+      painters.set(el, { visible: io === null, draw })
       io?.observe(el)
-      const onVis = () => {
-        if (document.visibilityState === "hidden") stop()
-        else if (visible) start()
-      }
-      document.addEventListener("visibilitychange", onVis)
-      if (!io) start()
-
+      schedule()
       onCleanup(() => {
-        stop()
-        io?.disconnect()
-        document.removeEventListener("visibilitychange", onVis)
+        painters.delete(el)
+        io?.unobserve(el)
       })
     },
   )

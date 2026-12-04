@@ -1,5 +1,6 @@
-import type { JSX } from "@solidjs/web"
-import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
+import { Dynamic, type JSX } from "@solidjs/web"
+import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
+import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext, type Component } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { m } from "@tock/client/i18n"
 import type { RunId, OrchestrationV2TurnItem } from "@tock/client/contracts/index"
@@ -23,6 +24,9 @@ import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
 import type { OrbState } from "thinking-orbs/engine"
 import { morphWidth } from "~/lib/motion"
+import { behavior } from "~/lib/behavior"
+import { observeVisibleAnimation } from "~/lib/visibleAnimation"
+import { MiddleTruncate } from "~/components/ui/middle-truncate"
 import { ThinkingOrb } from "./ThinkingOrb"
 import { SecretRequestCard } from "~/chat/cards/secret-card"
 import {
@@ -59,6 +63,8 @@ export interface TimelineRowContextValue {
   readonly workspaceRoot: string | undefined
   readonly isWorking: boolean
   readonly hasLiveWork: boolean
+  /** A step chip is live: the Thinking chip beside it holds still, so one chip shimmers. */
+  readonly hasLiveStep: boolean
   readonly activeTurnStartedAt: string | null
   readonly latestRunId: RunId | null
   readonly liveAnswerPreview: string | null
@@ -179,13 +185,13 @@ function TurnFoldTimelineRow(props: { row: Row<"turn-fold"> }) {
         aria-expanded={ariaBool(props.row.expanded)}
         data-scroll-anchor-ignore=""
         onClick={() => ctx.onToggleTurnFold(props.row.runId)}
-        class="tk-chip tk-chip-done focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus/70"
+        class="tk-chip tk-chip-done focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
       >
         <span class="tk-wl">{parts().lead}</span>
         <Show when={parts().time}>
           <span class="tk-clk">{parts().time}</span>
         </Show>
-        <ChevronRightIcon class={cn("size-3 text-fg-faint transition-transform duration-(--speed-feedback)", props.row.expanded && "rotate-90")} />
+        <ChevronRightIcon class={cn("size-3 text-fg-faint transition-transform duration-(--speed-feedback) ease-in-out-quart", props.row.expanded && "rotate-90")} />
       </button>
     </div>
   )
@@ -200,11 +206,11 @@ function AttemptFoldTimelineRow(props: { row: Row<"attempt-fold"> }) {
         data-scroll-anchor-ignore=""
         data-superseded-attempt-id={props.row.attemptId}
         onClick={() => ctx.onToggleAttemptFold?.(props.row.attemptId)}
-        class="flex w-full cursor-pointer select-none items-center gap-2 rounded-6 border border-border/60 bg-surface-sunken/20 px-2.5 py-2 text-left transition-colors hover:bg-surface-sunken/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus/70"
+        class="flex w-full cursor-pointer select-none items-center gap-2 rounded-6 bg-wash-faint px-2.5 py-2 text-left transition-colors hover:bg-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
       >
-        <ChevronRightIcon class={cn("size-3.5 shrink-0 text-fg-muted transition-transform duration-(--speed-feedback)", props.row.expanded && "rotate-90")} />
-        <span class="text-xs font-medium text-fg/80">{props.row.label}</span>
-        <span class="text-2xs text-fg-muted">Cut off by a steer</span>
+        <ChevronRightIcon class={cn("size-3.5 shrink-0 text-fg-muted transition-transform duration-(--speed-feedback) ease-in-out-quart", props.row.expanded && "rotate-90")} />
+        <span class="min-w-0 truncate text-xs font-medium text-fg-soft">{props.row.label}</span>
+        <span class="shrink-0 text-2xs text-fg-muted">Cut off by a steer</span>
       </Pressable>
     </div>
   )
@@ -230,20 +236,20 @@ function V2EventTimelineRow(props: { row: Row<"event"> }) {
 export function TimelineSystemDivider(props: { label: string; detail?: string | null; tone?: "neutral" | "danger"; icon?: JSX.Element; wrapDetail?: boolean }) {
   return (
     <div class={cn("flex min-w-0 items-center gap-2 py-2 text-2xs text-fg-muted", props.tone === "danger" && "text-danger")}>
-      <span aria-hidden="true" class="h-px flex-1 bg-border/70" />
+      <span aria-hidden="true" class="h-px flex-1 bg-border" />
       <span class={cn("min-w-0 rounded-rounded px-2 py-1", props.wrapDetail ? "text-center" : "flex flex-wrap items-center justify-center gap-1.5")}>
         <span class={cn("inline-flex items-baseline gap-1.5 align-baseline font-medium", props.wrapDetail && "shrink-0 whitespace-nowrap")}>
           {props.icon}
           {props.label}
         </span>
         <Show when={props.detail}>
-          <span class={cn("min-w-0 opacity-70", props.wrapDetail ? "ml-1.5 wrap-anywhere" : "inline-flex items-center", props.wrapDetail ? "whitespace-pre-wrap" : "max-w-80 truncate")}>
+          <span title={props.wrapDetail ? undefined : props.detail ?? undefined} class={cn("min-w-0 opacity-70", props.wrapDetail ? "ml-1.5 wrap-anywhere" : "inline-flex items-center", props.wrapDetail ? "whitespace-pre-wrap" : "max-w-80 truncate")}>
             {"·\u00a0"}
             {props.detail}
           </span>
         </Show>
       </span>
-      <span aria-hidden="true" class="h-px flex-1 bg-border/70" />
+      <span aria-hidden="true" class="h-px flex-1 bg-border" />
     </div>
   )
 }
@@ -280,28 +286,22 @@ const COMPACT_WORK_ENTRY_HEIGHT = 24
  * t3code's expanded work group (t3code:apps/web/src/components/chat/TimelineWorkGroupRows.tsx:190-345 @f0a25747): its rows
  * scroll inside a box capped at calc(min(18rem, 50dvh) + the opened rows' extra height), a row appended while the reader is
  * at the bottom keeps them there, and the entry the reader left at is restored when the group remounts. t3code virtualizes
- * the rows with LegendList; Tock's list is the plain scroller those measurements describe, and the row offsets come from the
- * rows it lays out instead of the virtualizer's sizes.
+ * the rows with LegendList; Tock uses virtua's Virtualizer (shipped with the Words chunk the rows already wait for) on the
+ * group's own scroller, and row offsets come from its measured sizes.
  */
 function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEntry[] }) {
   const ctx = useRowCtx()
   const viewState = ctx.workGroupViewState
   let region: HTMLDivElement | undefined
   let scroller: HTMLDivElement | undefined
+  let list: VirtualizerHandle | undefined
   /** t3code's initialScrollIndex: the entry the reader was left at, when this group is remounting. */
   const initialScrollIndex = untrack(() => resolveWorkGroupScrollIndex(props.entries, viewState.scrollPositions.get(props.anchorKey)))
   /** t3code's expandedContentHeight: what opened entries add beyond one row each, so opening one grows the box instead of scrolling it. */
   const [expandedContentHeight, setExpandedContentHeight] = createSignal(0)
   const [fades, setFades] = createSignal({ top: false, bottom: false, viewportHeight: 0 })
 
-  const rows = () => [...(region?.querySelectorAll<HTMLElement>(":scope > [data-work-entry-id]") ?? [])]
-  const positionAtIndex = (index: number) => {
-    const all = rows()
-    if (index >= all.length) return undefined
-    let top = 0
-    for (let i = 0; i < index; i++) top += all[i]!.offsetHeight
-    return top
-  }
+  const positionAtIndex = (index: number) => (list && index < props.entries.length ? list.getItemOffset(index) : undefined)
 
   const updateScrollFades = () => {
     if (!scroller) return
@@ -322,7 +322,7 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
   const updateExpandedContentHeight = () => {
     let height = 0
     for (const entryId of viewState.expandedEntries) {
-      const row = region?.querySelector<HTMLElement>(`:scope > [data-work-entry-id="${CSS.escape(entryId)}"]`)
+      const row = region?.querySelector<HTMLElement>(`[data-work-entry-id="${CSS.escape(entryId)}"]`)
       if (!row) continue
       height += Math.max(0, row.offsetHeight - COMPACT_WORK_ENTRY_HEIGHT)
     }
@@ -390,25 +390,57 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
         data-tool-group-scroll=""
         onScroll={handleScroll}
         class={cn(
-          "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden overflow-y-auto rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus/70",
+          "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden overflow-y-auto rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
           getVirtualizedScrollFadeClassName(fades()),
         )}
         style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
       >
         <div ref={(el: HTMLDivElement) => (region = el)}>
-          <For each={props.entries} keyed={(entry) => entry.id}>
-            {(entry) => <WorkEntryLogRow workEntry={entry()} />}
-          </For>
+          <Show when={markdownModule()}>
+            {(words) => (
+              <Dynamic component={words().Virtualizer as Component<VirtualizerProps<WorkLogEntry>>} ref={list} data={props.entries} scrollRef={scroller} itemSize={COMPACT_WORK_ENTRY_HEIGHT}>
+                {(entry: WorkLogEntry) => <WorkEntryLogRow workEntry={entry} />}
+              </Dynamic>
+            )}
+          </Show>
         </div>
       </div>
     </WorkLogList>
   )
 }
 
+/** One quarter-second clock for every live timer, running only while one is mounted. */
+const [tickNow, setTickNow] = createSignal(Date.now())
+let tickers = 0
+let ticker: ReturnType<typeof setInterval> | undefined
+const useTicker = () => {
+  if (tickers++ === 0) ticker = setInterval(() => setTickNow(Date.now()), 250)
+  onCleanup(() => {
+    if (--tickers === 0) clearInterval(ticker)
+  })
+  return tickNow
+}
+
+/** A chip label that shimmers while live; its loop runs only while it is on screen (--visible-animation-state). */
+function Shim(props: { live: boolean; class?: string; children: JSX.Element }) {
+  let el!: HTMLSpanElement
+  onSettled(() => observeVisibleAnimation(el))
+  return (
+    <span ref={el} class={cn(props.class, props.live && "tk-shim")}>
+      {props.children}
+    </span>
+  )
+}
+
+/** One typing dot, paused while off screen. */
+function Dot() {
+  let el!: HTMLElement
+  onSettled(() => observeVisibleAnimation(el))
+  return <i ref={el} />
+}
+
 function WorkingTimer(props: { createdAt: string }) {
-  const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 250)
-  onCleanup(() => clearInterval(timer))
+  const now = useTicker()
   const text = () => {
     const startedAtMs = Date.parse(props.createdAt)
     if (!Number.isFinite(startedAtMs)) return "0.0s"
@@ -416,21 +448,21 @@ function WorkingTimer(props: { createdAt: string }) {
     if (elapsedMs < 60_000) return `${(elapsedMs / 1000).toFixed(1)}s`
     return formatDuration(Math.floor(elapsedMs / 1000) * 1_000, m)
   }
-  return <span class="tk-clk">{text()}</span>
+  return <span class="tk-clk inline-block min-w-[4ch] tabular-nums">{text()}</span>
 }
 
 export function WorkingTimelineRow(props: { row: Row<"working"> }) {
   const ctx = useRowCtx()
   let chipRef: HTMLSpanElement | undefined
   const [morphed, setMorphed] = createSignal(
-    props.row.createdAt ? Date.now() - Date.parse(props.row.createdAt) >= 650 : false,
+    props.row.createdAt ? Date.now() - Date.parse(props.row.createdAt) >= behavior.workingMorphMs : false,
   )
   if (!untrack(morphed)) {
     const t = setTimeout(() => {
       const prevWidth = chipRef?.getBoundingClientRect().width ?? 0
       setMorphed(true)
       requestAnimationFrame(() => morphWidth(chipRef, prevWidth))
-    }, 650)
+    }, behavior.workingMorphMs)
     onCleanup(() => clearTimeout(t))
   }
   return (
@@ -448,15 +480,19 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
             when={morphed()}
             fallback={
               <>
-                <i />
-                <i />
-                <i />
+                <Dot />
+                <Dot />
+                <Dot />
               </>
             }
           >
-            <ThinkingOrb state="working" size={20} />
-            <span class="tk-roll-in tk-shim">{m(msg("Thinking"))}</span>
-            <Show when={props.row.createdAt}>{(createdAt) => <WorkingTimer createdAt={createdAt()} />}</Show>
+            <span class="contents *:animate-stream-in">
+              <ThinkingOrb state="working" size={20} />
+              <Shim live class="tk-roll-in">
+                {m(msg("Thinking"))}
+              </Shim>
+              <Show when={props.row.createdAt}>{(createdAt) => <WorkingTimer createdAt={createdAt()} />}</Show>
+            </span>
           </Show>
         </span>
       </div>
@@ -466,34 +502,60 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
 
 export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
   const ctx = useRowCtx()
-  const live = () => ctx.pendingApprovals.size === 0
+  // One chip shimmers at a time: while a step chip is live, Thinking holds still.
+  const live = () => ctx.pendingApprovals.size === 0 && !ctx.hasLiveStep
   const label = () => props.row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))
-  const chip = () => (
-    <span class={cn("tk-chip", live() ? "tk-chip-live" : "tk-chip-done")}>
+  let chipRef: HTMLElement | undefined
+  let lastWidth = 0
+  createEffect(label, () => {
+    const prev = lastWidth
+    requestAnimationFrame(() => {
+      if (chipRef) lastWidth = prev > 0 ? morphWidth(chipRef, prev) : chipRef.getBoundingClientRect().width
+    })
+  })
+  const content = () => (
+    <>
       <Show when={live()}>
         <ThinkingOrb state="working" size={20} />
       </Show>
-      <span class={cn("tk-roll-in truncate max-w-[320px]", live() && "tk-shim")}>{label()}</span>
+      <Show when={label()} keyed>
+        {(text) => (
+          <Shim live={live()} class="tk-roll-in truncate max-w-[320px]">
+            {text}
+          </Shim>
+        )}
+      </Show>
       <Show when={live() && ctx.activeTurnStartedAt}>{(startedAt) => <WorkingTimer createdAt={startedAt()} />}</Show>
-    </span>
+    </>
   )
   return (
     <div class="tk-chips pb-1 pt-0.5">
-      <Show when={props.row.groupId} fallback={chip()}>
+      <Show
+        when={props.row.groupId}
+        fallback={
+          <span ref={(el) => (chipRef = el)} class={cn("tk-chip", live() ? "tk-chip-live" : "tk-chip-done")}>
+            {content()}
+          </span>
+        }
+      >
         {(groupId) => (
           <button
+            ref={(el) => (chipRef = el)}
             type="button"
-            class="contents cursor-pointer focus-visible:outline-none"
+            class={cn("tk-chip cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus", live() ? "tk-chip-live" : "tk-chip-done")}
             aria-expanded={ariaBool(props.row.expanded === true)}
             onClick={() => ctx.onToggleWorkGroup(groupId(), props.row.id)}
           >
-            {chip()}
+            {content()}
           </button>
         )}
       </Show>
     </div>
   )
 }
+
+/** Step chips seen live in this session: a remount or a return to the chat shows them in place instead of sliding again. */
+const slidSteps = new Set<string>()
 
 export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   const ctx = useRowCtx()
@@ -503,14 +565,18 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   const thoughtIsStatus = () => thoughtLine() !== "" && props.row.entry === props.row.thought
   const orbState = () => toolOrbState(workEntryIconName(props.row.entry))
   const stepText = () => (thoughtIsStatus() ? (props.row.active ? m(msg("Thinking")) : m(msg("Thought"))) : label())
+  const stepLive = () => props.row.active && !failed()
+  // The thought chip shimmers only while it is the status; beside a live step chip it holds still.
+  const thoughtLive = () => props.row.active && thoughtIsStatus()
+  const isNew = untrack(() => props.row.active && !slidSteps.has(props.row.entry.id))
+  slidSteps.add(untrack(() => props.row.entry.id))
   let stepChipRef: HTMLButtonElement | undefined
   let lastStepWidth = 0
   createEffect(stepText, () => {
     const prev = lastStepWidth
     requestAnimationFrame(() => {
       if (!stepChipRef) return
-      if (prev > 0) morphWidth(stepChipRef, prev)
-      lastStepWidth = stepChipRef.getBoundingClientRect().width
+      lastStepWidth = prev > 0 ? morphWidth(stepChipRef, prev) : stepChipRef.getBoundingClientRect().width
     })
   })
 
@@ -520,14 +586,14 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
         type="button"
         aria-expanded={ariaBool(props.row.expanded)}
         onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
-        class={cn("tk-chip", props.row.active ? "tk-chip-live" : "tk-chip-done")}
+        class={cn("tk-chip", thoughtLive() ? "tk-chip-live" : "tk-chip-done")}
       >
-        <Show when={props.row.active}>
+        <Show when={thoughtLive()}>
           <ThinkingOrb state="working" size={20} />
         </Show>
-        <span class={cn("truncate max-w-[180px]", props.row.active && "tk-shim")}>
+        <Shim live={thoughtLive()} class="truncate max-w-[180px]">
           {thoughtLine() || m(msg("Thinking"))}
-        </span>
+        </Shim>
         <Show when={props.row.active && ctx.activeTurnStartedAt}>{(startedAt) => <WorkingTimer createdAt={startedAt()} />}</Show>
       </button>
       <Show when={!thoughtIsStatus()}>
@@ -537,15 +603,19 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
             lastStepWidth = el.getBoundingClientRect().width
           }}
           type="button"
+          title={stepText()}
+          data-new={isNew ? "" : undefined}
           aria-label={failed() ? m(msg("{label}, tool call failed", { label: stepText() })) : stepText()}
           aria-expanded={ariaBool(props.row.expanded)}
           onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
-          class={cn("tk-chip tk-chip-slide-in max-w-[360px]", props.row.active && !failed() ? "tk-chip-live" : "tk-chip-done")}
+          class={cn("tk-chip tk-chip-slide-in max-w-[360px]", stepLive() ? "tk-chip-live" : "tk-chip-done")}
         >
-          <Show when={props.row.active && !failed()} fallback={<Show when={failed()}><XIcon class={cn("size-3.5 shrink-0", failedToolIconClassName)} /></Show>}>
+          <Show when={stepLive()} fallback={<Show when={failed()}><XIcon class={cn("size-3.5 shrink-0", failedToolIconClassName)} /></Show>}>
             <ThinkingOrb state={orbState()} size={20} />
           </Show>
-          <span class="tk-roll-in truncate">{stepText()}</span>
+          <Show when={stepText()} keyed>
+            {(text) => <MiddleTruncate text={text} split="path" class="tk-roll-in" />}
+          </Show>
           <ExpandChipIcon />
         </button>
       </Show>
@@ -612,7 +682,7 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
             trailing={<TimelineRowTimestamp createdAt={entry().createdAt} alwaysVisible />}
           >
             <Show when={!warning()}>
-              <p class="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-fg/80">{failure().failure.message}</p>
+              <p class="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-fg-soft">{failure().failure.message}</p>
             </Show>
           </WorkLogRow>
         )
@@ -657,7 +727,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
       "flex size-4 items-center justify-center",
       showWarningIndicator() ? "text-warning" : showDestructiveRowStyle() ? "text-danger" : showFailedIndicator() ? failedToolIconClassName : workEntry().tone === "tool" ? "text-fg-muted" : iconConfig().className,
     )
-  const headingClass = () => (showWarningIndicator() ? "font-medium text-warning" : showDestructiveRowStyle() ? "font-medium text-danger" : workLogEntryIsToolLike(workEntry()) ? "text-fg-muted" : "text-fg/80")
+  const headingClass = () => (showWarningIndicator() ? "font-medium text-warning" : showDestructiveRowStyle() ? "font-medium text-danger" : workLogEntryIsToolLike(workEntry()) ? "text-fg-muted" : "text-fg-soft")
   const accessibleDisplayText = () => (showFailedIndicator() ? m(msg("{label}, tool call failed", { label: previewText() })) : previewText())
   const rowToggleProps = (): LineProps | undefined =>
     canExpandProjectedItem()
@@ -710,7 +780,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
           </Show>
           <Show when={canExpandProjectedItem()}>
             <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-              <ChevronRightIcon class={cn("size-3 shrink-0 text-fg-muted opacity-70 transition-transform duration-(--speed-feedback)", props.expanded && "rotate-90")} />
+              <ChevronRightIcon class={cn("size-3 shrink-0 text-fg-muted opacity-70 transition-transform duration-(--speed-feedback) ease-in-out-quart", props.expanded && "rotate-90")} />
             </span>
           </Show>
         </>
@@ -762,7 +832,7 @@ function ToolOutputImages(props: { item: OrchestrationV2TurnItem }) {
   const images = () => (props.item.type === "dynamic_tool" ? toolOutputImages(props.item.output).filter((image) => image.data) : [])
   return (
     <For each={images()}>
-      {(image) => <img src={`data:${image.mimeType};base64,${image.data}`} alt="Tool output image" loading="lazy" class="block h-auto max-h-64 max-w-full rounded-6 object-contain" />}
+      {(image) => <img src={`data:${image.mimeType};base64,${image.data}`} alt="Tool output image" loading="lazy" decoding="async" class="block h-auto min-h-16 max-h-64 max-w-full rounded-6 object-contain object-left" />}
     </For>
   )
 }
@@ -782,7 +852,7 @@ function ToolCallBody(props: { item: Extract<OrchestrationV2TurnItem, { type: "d
       <ToolOutputImages item={props.item} />
       <Show when={call().args}>
         {(args) => (
-          <div class="text-fg/85">
+          <div class="text-fg-soft">
             <For each={args()}>
               {(arg) => (
                 <div>
@@ -831,7 +901,7 @@ function V2ItemInspector(props: { item: OrchestrationV2TurnItem }) {
         <Match when={item().type === "dynamic_tool" && (item() as Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>)}>{(tool) => <ToolCallBody item={tool()} />}</Match>
         <Match when={item().type === "command_execution" && (item() as Extract<OrchestrationV2TurnItem, { type: "command_execution" }>)}>{(command) => <CommandCallBody item={command()} />}</Match>
         <Match when={item().type === "file_change" && (item() as Extract<OrchestrationV2TurnItem, { type: "file_change" }>)}>
-          {(change) => <div class={cn("space-y-1.5", monoClassName)}><div class="text-fg/85">{change().fileName}</div><StructuredValue value={change().newStr ?? ""} /></div>}
+          {(change) => <div class={cn("space-y-1.5", monoClassName)}><div class="text-fg-soft">{change().fileName}</div><StructuredValue value={change().newStr ?? ""} /></div>}
         </Match>
         <Match when={item().type === "approval_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "approval_request" }>)}>{(approval) => <StructuredValue value={approval().prompt} />}</Match>
         <Match when={item().type === "user_input_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>)}>

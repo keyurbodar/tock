@@ -14,7 +14,15 @@ export const behavior = {
   filesStaleMs: 30000,
   /** t3code state/queries.ts THREAD_SEARCH_DEBOUNCE_MS: how long typing rests before the palette asks the server. */
   searchDebounceMs: 120,
-  submenuRestMs: 100,
+  submenuRestMs: 75,
+  /** How long the working chip's orb, label and timer take to morph into the step chip. */
+  workingMorphMs: 650,
+  /** A touch long-press that opens a row's menu. */
+  holdMs: 480,
+  /** Two taps within this make a double tap (the lightbox's zoom on touch). */
+  doubleTapMs: 300,
+  /** The scroll-to-end glide: within snapPx (or spanRatio of the viewport) it glides; past farRatio viewports it jumps first. */
+  glide: { snapPx: 260, spanRatio: 0.35, farRatio: 1.6 },
   narrowPx: 720,
   fileTilePx: 40,
   centrePx: 380,
@@ -23,7 +31,7 @@ export const behavior = {
   lightboxDocPx: 760,
   submenuOffsetPx: 4,
   composer: { height: 41, max: 224, header: 52, sheetTop: 12, menuOffset: 4, draftSaveMs: 250, noteMs: 5000, noteErrorMs: 7000, strokeCrisp: 1.3333 },
-  lightbox: { w: 1080, h: 700, min: 160, pixelated: 64, nav: 40, navX: 28 },
-  peek: { restMs: 600, swapMs: 80, leaveMs: 160, coolMs: 450 },
+  lightbox: { w: 1080, h: 700, min: 160, pixelated: 64, nav: 40, navX: 28, revealMs: 220 },
+  peek: { restMs: 600, leaveMs: 160, coolMs: 450 },
   linger: { undo: 6000, delete: 10000 },
 } as const

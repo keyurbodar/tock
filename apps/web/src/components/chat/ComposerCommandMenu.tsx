@@ -70,9 +70,10 @@ export function ComposerCommandMenu(props: {
         }
       >
         <SuggestList
+          ref={(el) => (el.id = props.listId)}
           label={props.label}
           kind={props.triggerKind === "slash-command" || props.triggerKind === "skill" ? "command" : "mention"}
-          class="min-h-0 scroll-pb-6 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2 py-2"
+          class="min-h-0 scroll-pb-6 overflow-x-hidden overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable] px-2 py-2"
           onScroll={(event) => {
             // Keeping the highlighted row in view must not close the tooltip it just opened.
             if (event.currentTarget.scrollTop === lastScrollTop) return
@@ -148,7 +149,7 @@ function ComposerCommandMenuItem(props: {
       onPick={() => props.onSelect(props.item)}
       class={cn(
         "flex min-h-8 cursor-default select-none items-center gap-2 rounded-8 px-2 py-1.5 text-base outline-none sm:min-h-7 sm:text-sm [&_svg:not([class*='text-'])]:text-fg-muted",
-        "data-highlighted:bg-fg/[0.09] data-highlighted:text-fg",
+        "data-highlighted:bg-wash data-highlighted:text-fg",
       )}
     >
       <Show when={!props.item.view && props.item.path}>{(path) => <PierreEntryIcon pathValue={path()} kind="file" />}</Show>

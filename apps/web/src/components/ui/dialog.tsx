@@ -96,7 +96,7 @@ export function DialogFooter(props: JSX.HTMLAttributes<HTMLDivElement> & { class
       {...omit(props, "class", "variant")}
       class={cn(
         "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-16)-1px)]",
-        (props.variant ?? "default") === "default" && "border-t bg-surface-sunken/72 py-4",
+        (props.variant ?? "default") === "default" && "bg-surface-tint py-4",
         props.variant === "bare" && "py-4",
         props.class,
       )}
@@ -118,7 +118,7 @@ export function DialogPanel(props: JSX.HTMLAttributes<HTMLDivElement> & { class?
       <div
         data-slot="dialog-panel"
         {...omit(props, "class", "scrollFade")}
-        class={cn("space-y-4 p-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-content]:has([data-slot=dialog-footer]:not(.border-t))]:pb-1", props.class)}
+        class={cn("space-y-4 p-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-content]:has([data-slot=dialog-footer]:not(.bg-surface-tint))]:pb-1", props.class)}
       />
     </ScrollArea>
   )

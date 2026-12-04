@@ -270,6 +270,11 @@ export class TockDO extends DurableObject<Env> {
     this.emails = new EmailStore(ctx.storage.sql);
     this.tasks = new TaskStore(ctx.storage.sql);
     this.deliverables = new DeliverableStore(ctx.storage.sql);
+    // A run parked on an owner ask outlives the object (a deploy, an idle eviction): the ask is kept in storage so the
+    // answer still finds its task, and the chat still shows that it waits.
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending_asks (session_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, ask TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    for (const row of ctx.storage.sql.exec<{ session_id: string; task_id: string; ask: string; created_at: number }>("SELECT session_id, task_id, ask, created_at FROM pending_asks"))
+      this.pendingAsks.set(row.session_id, { taskId: JSON.parse(row.task_id) as TaskId, ask: JSON.parse(row.ask) as OwnerAsk, createdAt: row.created_at });
     this.notes = new NoteStore(ctx.storage.sql);
     this.chatLog = new ChatLog(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.vault, this.guards, {
@@ -643,8 +648,14 @@ export class TockDO extends DurableObject<Env> {
           this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text: frame.text }]);
         }
         await this.ensureSessionWatch(sessionId);
-        // Instant iMessage-style send: if a normal turn is running (not paused on an owner ask), pivot immediately instead of queueing.
-        if (this.runningSessions.has(sessionId) && !this.pendingAsks.has(sessionId)) {
+        // A message sent while the run waits on an owner ask answers it as declined, so the run reads the decline and then
+        // the message; left alone, the message would queue behind a run parked forever.
+        if (this.pendingAsks.has(sessionId)) {
+          await this.answerAsk(sessionId, "(The owner didn't answer this and sent a new message instead.)").catch(() => undefined);
+          const stale = this.pendingAsks.get(sessionId);
+          if (stale) this.trackAsk(sessionId, stale.taskId, null);
+        } else if (this.runningSessions.has(sessionId)) {
+          // Instant iMessage-style send: a normal turn that is running pivots immediately instead of queueing.
           await this.harness.abort({ session: sessionId });
         }
         const receipt = await this.harness.submit(frame.text, {
@@ -1564,7 +1575,7 @@ export class TockDO extends DurableObject<Env> {
       const age = now - pending.createdAt;
       if (age >= TWENTY_FOUR_HOURS) {
         await this.answerAsk(sessionId, "expired_no_response").catch(() => {});
-        this.pendingAsks.delete(sessionId);
+        this.trackAsk(sessionId, pending.taskId, null);
       } else if (age >= FOUR_HOURS && !pending.reminded) {
         pending.reminded = true;
         await this.notifyOwner(
@@ -1869,8 +1880,14 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private trackAsk(sessionId: string, taskId: TaskId, ask: OwnerAsk | null): void {
-    if (ask) this.pendingAsks.set(sessionId, { taskId, ask, createdAt: Date.now() });
-    else this.pendingAsks.delete(sessionId);
+    if (ask) {
+      const createdAt = Date.now();
+      this.pendingAsks.set(sessionId, { taskId, ask, createdAt });
+      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pending_asks (session_id, task_id, ask, created_at) VALUES (?, ?, ?, ?)", sessionId, JSON.stringify(taskId), JSON.stringify(ask), createdAt);
+    } else {
+      this.pendingAsks.delete(sessionId);
+      this.ctx.storage.sql.exec("DELETE FROM pending_asks WHERE session_id = ?", sessionId);
+    }
     this.announce("session.needs", { sessionId, needs: ask?.question ?? null, needsKind: ask?.kind ?? null });
   }
 
@@ -1921,7 +1938,9 @@ export class TockDO extends DurableObject<Env> {
     const self = this;
     return Stream.unwrap(
       Effect.gen(function* () {
-        const threadId = self.publicThread(payload.sessionId);
+        // A route the client made up (/t/anything) reads as an empty chat; only a session the server holds is mapped.
+        const asked = payload.sessionId ?? ROOT_SESSION;
+        const threadId = asked === ROOT_SESSION || isThreadId(asked) ? asked : (self.threads.threadOfSession(asked) ?? asked);
         // Subscribed before the journal is read and drained only after the head is sent: a change published while the
         // snapshot and the updates are being read waits in the subscription instead of falling into the gap between them.
         const live = yield* PubSub.subscribe(self.bus.topic(threadId));

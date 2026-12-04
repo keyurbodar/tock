@@ -10,15 +10,16 @@ export interface VisualConfig {
   readonly title: string
   readonly expandable: boolean
   readonly tween: number
-  readonly draw: number
   readonly fade: number
   readonly ease: string
+  /** The reader asked for reduced motion: redraws and fades land at once. */
+  readonly reduced: boolean
   /** Control values saved from an earlier visit (or an earlier version of this visual), restored on load. */
   readonly saved?: Readonly<Record<string, unknown>>
 }
 
 /** The frame's base sheet. Only theme variables: the host sets them from Tock's tokens on :root. */
-export const VISUAL_CSS = "*,*::before,*::after{box-sizing:border-box}html{padding:0 var(--bleed);color-scheme:dark;background:transparent;-webkit-text-size-adjust:100%}body{margin:0;padding:2px 0 4px;background:transparent;color:var(--text);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}body>*+*{margin-top:16px}body>*{max-width:100%}body>app-stat{display:flex}svg,canvas,img{display:block;max-width:100%}svg{overflow:visible;font-family:var(--font);touch-action:pan-y}svg text{font-family:var(--mono)}svg text:not([fill]){fill:var(--faint)}svg text:not([font-size]){font-size:11px}p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}h1,h2,h3,h4{margin:0;font-weight:500;font-size:13px;color:var(--text)}div:has(>app-stat){display:flex;flex-wrap:wrap;gap:12px 32px}div:has(>ui-select,>ui-slider,>ui-button,>ui-number-input,>ui-input,>ui-combobox,>label>ui-switch,>label>ui-checkbox){display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 20px}div>ui-slider{flex:1 1 160px;min-width:140px;max-width:280px}div>ui-select,div>ui-slider,div>ui-number-input{display:flex;flex-direction:column;gap:6px}ui-select-label,ui-slider-label,ui-slider-value{color:var(--muted);font-size:12px}.vx-head{display:flex;align-items:center;gap:12px;min-height:28px}.vx-title{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-expand{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;opacity:0;transition:opacity var(--dur) var(--ease),background-color var(--dur) var(--ease)}body:hover .vx-expand,.vx-expand:focus-visible{opacity:1}.vx-expand:hover{background:var(--surface);color:var(--text)}button{font:inherit;color:inherit}:focus{outline:none}:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}.vx-label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px}.vx-head app-stat{display:inline-flex;flex-direction:column;gap:2px;min-width:72px}.vx-stat-label{color:var(--muted);font-size:12px}.vx-stat-value{color:var(--text);font-size:20px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vx-stat-delta{font-size:12px;font-variant-numeric:tabular-nums}.vx-stat-delta[data-tone=up]{color:var(--positive)}.vx-stat-delta[data-tone=down]{color:var(--negative)}.vx-stat-note{color:var(--faint);font-size:11.5px}app-table{display:block;overflow-x:auto}app-table table{width:100%;border-collapse:collapse;font-size:12.5px}app-table th{height:28px;padding:0 12px 0 0;color:var(--faint);font-weight:400;font-size:11.5px;text-align:left;border-bottom:1px solid var(--border)}app-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--grid);white-space:nowrap}app-table tr:last-child td{border-bottom:0}app-table [data-align=end]{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}app-table tbody tr{transition:background-color var(--dur) var(--ease)}app-table tbody tr:hover{background:var(--grid)}app-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}.vx-key{display:inline-flex;align-items:center;gap:6px;cursor:default}.vx-swatch{width:8px;height:8px;border-radius:2px}[data-series],[data-label]{transition:opacity var(--dur) var(--ease),fill-opacity var(--dur) var(--ease),stroke-width var(--dur) var(--ease)}.vx-off{opacity:.3;transition-delay:var(--dim-delay)}:is(rect,path[fill-opacity]).vx-off{opacity:.6}[data-hot]{fill-opacity:.9}circle[data-hot]{r:4px;stroke:var(--bg);stroke-width:2;fill-opacity:1}.vx-guide{stroke:var(--border);stroke-width:1;pointer-events:none}.vx-dot{stroke:var(--bg);stroke-width:2;pointer-events:none}@media (prefers-reduced-motion:reduce){*{transition:none!important}}"
+export const VISUAL_CSS = "*,*::before,*::after{box-sizing:border-box}html{padding:0 var(--bleed);color-scheme:dark;background:transparent;-webkit-text-size-adjust:100%}body{margin:0;padding:2px 0 4px;background:transparent;color:var(--text);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}body>*+*{margin-top:16px}body>*{max-width:100%}body>app-stat{display:flex}svg,canvas,img{display:block;max-width:100%}svg{overflow:visible;font-family:var(--font);touch-action:pan-y}svg text{font-family:var(--mono)}svg text:not([fill]){fill:var(--faint)}svg text:not([font-size]){font-size:11px}p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}h1,h2,h3,h4{margin:0;font-weight:500;font-size:13px;color:var(--text)}div:has(>app-stat){display:flex;flex-wrap:wrap;gap:12px 32px}div:has(>ui-select,>ui-slider,>ui-button,>ui-number-input,>ui-input,>ui-combobox,>label>ui-switch,>label>ui-checkbox){display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 20px}div>ui-slider{flex:1 1 160px;min-width:140px;max-width:280px}div>ui-select,div>ui-slider,div>ui-number-input{display:flex;flex-direction:column;gap:6px}ui-select-label,ui-slider-label,ui-slider-value{color:var(--muted);font-size:12px}.vx-head{display:flex;align-items:center;gap:12px;min-height:28px}.vx-title{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vx-expand{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--faint);cursor:pointer;opacity:0;transition:opacity var(--dur) var(--ease),background-color var(--dur) var(--ease)}body:hover .vx-expand,.vx-expand:focus-visible{opacity:1}.vx-expand:hover{background:var(--surface);color:var(--text)}button{font:inherit;color:inherit}:focus{outline:none}:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}.vx-label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px}.vx-head app-stat{display:inline-flex;flex-direction:column;gap:2px;min-width:72px}.vx-stat-label{color:var(--muted);font-size:12px}.vx-stat-value{color:var(--text);font-size:20px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vx-roll{display:inline-block;height:1lh;overflow:hidden;vertical-align:top}.vx-roll>span{display:flex;flex-direction:column}:where([data-slot=button],[data-slot=select-trigger],[data-slot=input-group],[data-slot=number-input-group],[data-slot=slider-track]){border:0;background:var(--surface)}:where([data-slot=slider-indicator]){background:var(--accent)}:where([data-slot=slider-thumb]){border:0;border-radius:50%;background:var(--accent)}.vx-stat-delta{font-size:12px;font-variant-numeric:tabular-nums}.vx-stat-delta[data-tone=up]{color:var(--positive)}.vx-stat-delta[data-tone=down]{color:var(--negative)}.vx-stat-note{color:var(--faint);font-size:11.5px}app-table{display:block;overflow-x:auto}app-table table{width:100%;border-collapse:collapse;font-size:12.5px}app-table th{height:28px;padding:0 12px 0 0;color:var(--faint);font-weight:400;font-size:11.5px;text-align:left;border-bottom:1px solid var(--border)}app-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--grid);white-space:nowrap}app-table tr:last-child td{border-bottom:0}app-table [data-align=end]{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}app-table tbody tr{transition:background-color var(--dur) var(--ease)}app-table tbody tr:hover{background:var(--grid)}app-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}.vx-key{display:inline-flex;align-items:center;gap:6px;cursor:default}.vx-swatch{width:8px;height:8px;border-radius:2px}[data-series],[data-label]{transition:opacity var(--dur) var(--ease),fill-opacity var(--dur) var(--ease),stroke-width var(--dur) var(--ease)}.vx-off{opacity:.3}:is(rect,path[fill-opacity]).vx-off{opacity:.6}[data-hot]{fill-opacity:.9}circle[data-hot]{r:4px;stroke:var(--bg);stroke-width:2;fill-opacity:1}.vx-guide{stroke:var(--border);stroke-width:1;pointer-events:none}.vx-dot{stroke:var(--bg);stroke-width:2;pointer-events:none}@media (prefers-reduced-motion:reduce){*{transition:none!important}}"
 
 export function visualRuntime(cfg: VisualConfig) {
   type Listener = (state: Record<string, unknown>, name: string) => void
@@ -139,7 +140,7 @@ export function visualRuntime(cfg: VisualConfig) {
           if (attr === "value" && reflect && tag !== "app-stat") return reflect(now)
           if (attr === "checked" && reflect) return reflect(now !== null && now !== "false")
           builders[tag]!(this)
-          if (tag === "app-stat" && attr === "value") this.querySelector(".vx-stat-value")?.animate([{ opacity: 0.35, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: cfg.fade, easing: cfg.ease }) // lint-tokens-ignore: the frame has no motion library
+          if (tag === "app-stat" && attr === "value") roll(this.querySelector(".vx-stat-value"), was ?? "", now ?? "")
         }
       },
     )
@@ -149,7 +150,58 @@ export function visualRuntime(cfg: VisualConfig) {
   const TWEENED = ["x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "d", "points", "opacity", "fill-opacity", "stroke-opacity", "transform"]
   const drawn = new WeakSet<Element>()
   const keyOf = (el: Element) => el.getAttribute("data-key") || el.id
-  const ease = (t: number) => 1 - Math.pow(1 - t, 3)
+  /** cfg.ease as a function of time: its cubic-bezier's four control points, solved for x with a few Newton steps. */
+  const ease = ((css: string) => {
+    const [x1, y1, x2, y2] = (css.match(/-?\d*\.?\d+/g) ?? []).map(Number)
+    if (y2 === undefined) return (t: number) => t
+    const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3
+    const slope = (s: number) => 3 * x1! * (1 - s) ** 2 + 6 * (x2! - x1!) * s * (1 - s) + 3 * (1 - x2!) * s * s
+    return (t: number) => {
+      let s = t
+      for (let i = 0; i < 8; i++) {
+        const off = at(x1!, x2!, s) - t
+        if (Math.abs(off) < 1e-4 || !slope(s)) break
+        s = Math.min(1, Math.max(0, s - off / slope(s)))
+      }
+      return at(y1!, y2, s)
+    }
+  })(cfg.ease)
+  /**
+   * A bar or point that only moved or resized glides on the compositor: its final attributes are already set, so it
+   * animates a transform from where it was. Anything else (a path's d, a colour) tweens its attributes. Null when the
+   * mark can't move that way (it carries its own transform, or collapsed to nothing).
+   */
+  const shiftOf = (el: Element, old: Record<string, string>): { transform: string; origin: string } | null => {
+    if (el.hasAttribute("transform")) return null
+    const now = (attr: string) => Number(el.getAttribute(attr) ?? 0)
+    const was = (attr: string) => Number(old[attr] ?? el.getAttribute(attr) ?? 0)
+    if (el.hasAttribute("cx") || el.hasAttribute("cy")) return { transform: "translate(" + (was("cx") - now("cx")) + "px, " + (was("cy") - now("cy")) + "px)", origin: "0 0" }
+    const w = now("width")
+    const h = now("height")
+    if (!w || !h) return null
+    return { transform: "translate(" + (was("x") - now("x")) + "px, " + (was("y") - now("y")) + "px) scale(" + was("width") / w + ", " + was("height") / h + ")", origin: now("x") + "px " + now("y") + "px" }
+  }
+  const GEOMETRY = ["x", "y", "width", "height", "cx", "cy"]
+  /** A stat's new value rolls in digit by digit, up when it grew and down when it shrank; other characters change at once. */
+  const roll = (el: Element | null, was: string, now: string) => {
+    if (!el || cfg.reduced) return
+    const up = Number.parseFloat(now.replace(/[^\d.-]/g, "")) >= Number.parseFloat(was.replace(/[^\d.-]/g, ""))
+    const pad = now.length - was.length
+    el.textContent = ""
+    for (const [i, char] of [...now].entries()) {
+      const before = was[i - pad]
+      if (!/\d/.test(char) || before === char) {
+        el.append(char)
+        continue
+      }
+      const cell = make("span", "vx-roll")
+      const strip = make("span")
+      strip.append(make("span", undefined, up ? (before ?? " ") : char), make("span", undefined, up ? char : (before ?? " ")))
+      cell.append(strip)
+      el.append(cell)
+      strip.animate([{ transform: up ? "translateY(0)" : "translateY(-50%)" }, { transform: up ? "translateY(-50%)" : "translateY(0)" }], { duration: cfg.tween, easing: cfg.ease, fill: "forwards" }) // lint-tokens-ignore: the frame has no motion library
+    }
+  }
   /**
    * Never crop: an svg drawn at a fixed width with no viewBox would be cut at the frame's edge, so it gets one and scales
    * down to the frame instead, keeping its aspect.
@@ -184,10 +236,7 @@ export function visualRuntime(cfg: VisualConfig) {
     // redraws every frame would otherwise blink it).
     unmark()
     lastKey = null
-    if (first) {
-      svg.animate([{ clipPath: "inset(0 100% 0 0)", opacity: 0.4 }, { clipPath: "inset(0 0 0 0)", opacity: 1 }], { duration: cfg.draw, easing: cfg.ease }) // lint-tokens-ignore: runs inside the frame
-      return
-    }
+    if (first || cfg.reduced) return
     for (const el of svg.querySelectorAll("[id],[data-key]")) {
       const old = before.get(keyOf(el))
       if (!old) {
@@ -205,6 +254,12 @@ export function visualRuntime(cfg: VisualConfig) {
         moves.push({ attr, to, from, end })
       }
       if (!moves.length) continue
+      const shift = moves.every((move) => GEOMETRY.includes(move.attr)) ? shiftOf(el, old) : null
+      if (shift) {
+        ;(el as SVGElement).style.transformBox = "view-box"
+        el.animate([{ transform: shift.transform, transformOrigin: shift.origin }, { transform: "none", transformOrigin: shift.origin }], { duration: cfg.tween, easing: cfg.ease }) // lint-tokens-ignore: the frame has no motion library
+        continue
+      }
       const start = performance.now()
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / cfg.tween)
@@ -670,10 +725,8 @@ export function visualRuntime(cfg: VisualConfig) {
         zIndex: "30",
         minWidth: "160px",
         padding: "4px",
-        borderRadius: "8px",
-        border: "1px solid var(--border)",
+        borderRadius: "var(--radius)",
         background: "var(--surface-hi)",
-        backdropFilter: "blur(12px)",
         boxShadow: "var(--shadow)",
         display: "flex",
         flexDirection: "column",
@@ -697,7 +750,7 @@ export function visualRuntime(cfg: VisualConfig) {
           width: "100%",
           padding: "6px 8px",
           border: "0",
-          borderRadius: "6px",
+          borderRadius: "var(--radius-sm)",
           background: "transparent",
           color: "inherit",
           font: "inherit",

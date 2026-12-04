@@ -3,7 +3,7 @@ import { limits } from "~/lib/limits"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { behavior } from "~/lib/behavior"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import { decodeEach, EntryRecord as EntrySchema, ThreadRow } from "@tock/protocol"
+import { decodeEach, EntryRecord as EntrySchema, OlderSettled as OlderSettledSchema, ThreadRow } from "@tock/protocol"
 import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, SessionStream, SessionSummary, StepsById, ThreadMeta } from "@tock/protocol"
 import type { ChatStatus } from "../lib/status"
 import { hasPendingAsk } from "../chat/items"
@@ -257,7 +257,7 @@ document.addEventListener("visibilitychange", () => {
   if (open) markRead(open)
 })
 
-rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
+rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
   if (event === "thread.meta" && isRecord(payload) && typeof payload.threadId === "string" && isRecord(payload.meta)) {
     const threadId = payload.threadId
     setMeta(threadId, payload.meta as Partial<ThreadMeta>)
@@ -319,10 +319,15 @@ rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: st
   }
 })
 
+/** The settled shelf's count of older chats, as last listed: painted with the cached list, so the shelf head is there from the first frame. */
+const olderSettledOf = (raw: unknown): OlderSettled | null => (Schema.is(OlderSettledSchema)(raw) ? raw : null)
+
 export async function boot() {
   const cached = decodeEach(ThreadRow)(await idb.get<unknown>("sessions", "list")).items as Session[]
+  const cachedOlder = olderSettledOf(await idb.get<unknown>("sessions", "olderSettled"))
   if (cached?.length && !app.sessionsLoaded)
     setApp((s) => {
+      s.olderSettled = cachedOlder
       s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
       for (const session of s.sessions) markSession(s, session.id)
       // A cached list is a list: the shell opens on it while the server's copy is on its way.
@@ -347,11 +352,14 @@ export async function boot() {
       const fromServer = decoded.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
       const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
       for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
+      const older = olderSettledOf(raw.olderSettled)
       setApp((s) => {
         reconcile(sessions, "id")(s.sessions)
+        s.olderSettled = older
         s.sessionsLoaded = true
       })
       void idb.put("sessions", "list", sessions)
+      void idb.put("sessions", "olderSettled", older)
     })
     .catch(() => undefined)
   await flushOutbox()
@@ -388,6 +396,7 @@ export async function refreshSessions() {
     for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
     observeThreads()
     void idb.put("sessions", "list", sessions)
+    void idb.put("sessions", "olderSettled", list.olderSettled)
     listFailures = 0
     if (listTimer !== undefined) {
       clearTimeout(listTimer)
@@ -404,10 +413,10 @@ export async function refreshSessions() {
 
 /** A run that ends while you look elsewhere leaves a note in the centre, as TDS px2 Centre. */
 function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
-  threadRunEnded(sessionId, failure)
+  const toasted = threadRunEnded(sessionId, failure)
   if (failure?.reason === "aborted") return
   const named = titleOf(app.sessions.find((item) => item.id === sessionId))
-  announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
+  if (!toasted) announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
   if (!document.hidden && openChat() === sessionId) return
   const session = app.sessions.find((item) => item.id === sessionId)
   const title = titleOf(session)
@@ -491,8 +500,9 @@ function paintCached(sessionId: string, entries: readonly EntryRecord[], stream:
 }
 
 /** Synchronously seeds a thread from the in-memory IDB warm cache so navigation paints on frame 0 with zero blank flash. */
-export function warmSync(sessionId: string): boolean {
-  touch(sessionId)
+export function warmSync(sessionId: string, open = true): boolean {
+  // Only an opened chat moves up the recently-opened list: hovering rows must not evict chats the owner actually opened.
+  if (open) touch(sessionId)
   if (app.threads[sessionId]?.entries.length) return true
   const hit = warmCache.get(sessionId)
   if (!hit || hit.entries.length === 0) return false
@@ -509,7 +519,7 @@ export function subscribe(sessionId: string, options: { force?: boolean } = {}):
   const meta = app.sessions.find((session) => session.id === sessionId)?.meta
   readFrom.set(sessionId, meta?.unread && meta.readAt > 0 ? meta.readAt : null)
   if (!options.force) warmSync(sessionId)
-  if (!options.force && streams.has(sessionId) && app.threads[sessionId]?.phase === "ready") return Promise.resolve()
+  if (!options.force && streams.has(sessionId)) return Promise.resolve()
   streamChat(sessionId, options.force === true)
   return Promise.resolve()
 }
@@ -550,6 +560,9 @@ function streamChat(sessionId: string, reset: boolean) {
           fresh.add(sessionId)
           markRead(sessionId)
         }
+        // A resumed stream (cached chat, reconnect) ends its catch-up with synced instead of a snapshot: the server has
+        // answered just the same, so a waiting ask may dock.
+        if (event.type === "synced") fresh.add(sessionId)
         if (sameSnapshot && app.threads[sessionId]?.phase === "ready") {
           cacheThread(sessionId)
           return
@@ -575,19 +588,23 @@ async function warm(sessionId: string) {
   }
 }
 
+/** The chat preloaded on hover intent that has not been opened: one at a time, so passing over rows keeps no streams. */
+let previewing: string | undefined
+
 /**
- * Loads a chat ahead of opening it (hover intent) without subscribing: the transcript is decoded at the boundary and
- * painted as a snapshot, so a preview neither marks the chat read nor starts a stream.
+ * Loads a chat ahead of opening it (hover intent, a press): its stream starts now, so opening it reuses the same
+ * subscription and the transcript is fetched once. A preview never marks the chat read (markRead waits for the open
+ * chat), and the previous preview's stream closes unless that chat was opened meanwhile.
  */
-export async function preload(sessionId: string) {
-  if (app.threads[sessionId]?.phase === "ready") return
-  void warm(sessionId)
-  try {
-    const entries = await rpc.call("session.messages", { sessionId })
-    paintCached(sessionId, entries, null)
-  } catch {
-    return
+export function preload(sessionId: string) {
+  if (streams.has(sessionId)) return
+  const last = previewing
+  if (last && last !== openChat() && !recent.includes(last)) {
+    streams.get(last)?.()
+    streams.delete(last)
   }
+  previewing = sessionId
+  streamChat(sessionId, false)
 }
 
 export async function send(sessionId: string, text: string) {
@@ -733,9 +750,16 @@ export async function updateThread(threadId: string, patch: Partial<ThreadMeta>)
   try {
     const result = await rpc.call("thread.update", { threadId, ...patch })
     apply(result.meta ?? {})
-  } catch {
+  } catch (error) {
     apply(prior, true)
-    toast.error("Couldn’t save change. Please try again.")
+    toast({
+      id: "thread-update-failed",
+      type: "error",
+      title: "Couldn’t save change",
+      description: titleOf(before),
+      data: { detail: error instanceof Error ? error.message : undefined },
+      action: { label: "Retry", onAction: () => void updateThread(threadId, patch) },
+    })
   }
   void idb.put("sessions", "list", snapshot(app.sessions))
 }

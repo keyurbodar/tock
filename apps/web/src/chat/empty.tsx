@@ -20,7 +20,7 @@ export function Empty(props: { art: keyof typeof ART; small?: boolean; action?: 
     <EmptyRoot size={props.small ? "compact" : "default"} class={props.class}>
       <EmptyHeader>
         <EmptyMedia>
-          <img src={`/brand/empty/${props.small ? "obj" : "toast"}-${props.art}.svg`} alt="" draggable={false} class={props.small ? "h-auto w-[150px]" : "h-auto w-[240px]"} />
+          <img src={`/brand/empty/${props.small ? "obj" : "toast"}-${props.art}.svg`} alt="" draggable={false} width={props.small ? 150 : 240} height={props.small ? 125 : 180} class={props.small ? "h-auto w-[150px]" : "h-auto w-[240px]"} />
         </EmptyMedia>
         <EmptyTitle>{ART[props.art].title}</EmptyTitle>
         <EmptyDescription>{ART[props.art].body}</EmptyDescription>

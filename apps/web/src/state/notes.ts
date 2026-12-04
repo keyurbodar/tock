@@ -46,7 +46,7 @@ export async function loadNotes() {
 }
 
 rpc.onState((state) => state === "open" && void loadNotes())
-rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
+rpc.subscribe("events:notes", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
   if (event !== "notes.sync" || !payload || typeof payload !== "object") return
   const sync = payload as { put?: Note[]; read?: { chat: string | null; all: boolean }; drop?: string[] }
   if (sync.put) upsert(sync.put.map((note) => ({ ...note, chat: note.chat ?? undefined })))

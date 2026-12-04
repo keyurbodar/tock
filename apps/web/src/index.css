@@ -6,35 +6,24 @@
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
-@custom-variant any-hover {
-  @media (any-hover: hover) {
+/* hover: answers a fine pointer only, so a tap never leaves a control looking hovered. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
     &:hover {
       @slot;
     }
   }
 }
 
-/* The stash badge flashes when a prompt is stashed: Linear's highlight, in at once and out over its slow speed. Two
-   identical keyframes so each stash restarts the row without a remount. */
-@theme {
-  --animate-stash-pulse-row: stash-pulse var(--speed-feedback) var(--ease-out-quad);
-  --animate-stash-pulse-row-alt: stash-pulse-alt var(--speed-feedback) var(--ease-out-quad);
-  --animate-stash-pulse-count: stash-pulse-count var(--speed-feedback) var(--ease-out-quad);
-  @keyframes stash-pulse {
-    from {
-      color: var(--color-fg-strong);
-    }
-  }
-  @keyframes stash-pulse-alt {
-    from {
-      color: var(--color-fg-strong);
-    }
-  }
-  @keyframes stash-pulse-count {
-    from {
-      color: var(--color-accent);
-    }
-  }
+/* Arial sized to Inter's metrics (measured from inter-latin-wght-normal.woff2 with @capsizecss/unpack), so the text laid
+   out before Inter lands does not move when it does. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("ArialMT");
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
 }
 
 :root {
@@ -112,7 +101,6 @@
     overscroll-behavior: none;
     font-family: var(--font-sans);
     font-weight: var(--font-weight-body);
-    letter-spacing: var(--tracking-body);
     font-feature-settings: "cv02", "cv03", "cv04";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -182,16 +170,32 @@
   font-variant-ligatures: none;
 }
 
-/* While a pane edge or the window is dragged (shell/resize.ts), and while a theme token probe runs, nothing transitions. */
-html[data-resizing],
-html[data-resizing] *,
-html[data-resizing] *::before,
-html[data-resizing] *::after,
+/* While the shell holds still (shell/resize.ts: a pane or window drag, a chat switch, a hotkey), and while a theme token
+   probe runs, nothing transitions and no entrance replays. */
+html[data-still],
+html[data-still] *,
+html[data-still] *::before,
+html[data-still] *::after,
 html[data-theme-token-probe],
 html[data-theme-token-probe] *,
 html[data-theme-token-probe] *::before,
 html[data-theme-token-probe] *::after {
   transition: none !important;
+}
+html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
+  animation: none !important;
+}
+
+/* A 44px touch target around a small control on a coarse pointer, with no change to its layout. The control must be
+   positioned. */
+@utility hit-coarse {
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset: min(0px, calc((100% - --spacing(11)) / 2));
+    }
+  }
 }
 
 :where(:not(iframe))::-webkit-scrollbar {
@@ -289,7 +293,7 @@ html[data-theme-token-probe] *::after {
 }
 
 /* Live indicators run only while visible (lib/visibleAnimation.ts sets --visible-animation-state). The tool shine steps a
-   narrow highlight across muted text; the activity focus uses Linear's loading shimmer. */
+   narrow highlight across muted text. */
 @keyframes live-tool-shine {
   from {
     background-position:
@@ -313,31 +317,9 @@ html[data-theme-token-probe] *::after {
       100% 100%;
     background-repeat: no-repeat;
     background-clip: text;
-    animation: live-tool-shine calc(var(--speed-stream) * 8.8) steps(30) infinite;
+    animation: var(--animate-tool-shine);
     animation-play-state: var(--visible-animation-state, paused);
   }
-}
-@utility live-activity-focus {
-  background-image: linear-gradient(90deg, transparent 0 40%, var(--color-surface-hover) 50%, transparent 60% 100%);
-  background-size: 200% 100%;
-  animation: var(--animate-shimmer);
-  animation-play-state: var(--visible-animation-state, paused);
-  will-change: var(--visible-animation-will-change, auto);
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-    animation: none;
-    opacity: 0;
-  }
-}
-@utility live-activity-focus-counter {
-  width: 100%;
-}
-@utility live-activity-focus-aligned {
-  width: 100%;
-}
-@utility visible-animate-spin {
-  animation: var(--animate-spin);
-  animation-play-state: var(--visible-animation-state, paused);
-  will-change: var(--visible-animation-will-change, auto);
 }
 @utility virtualized-scroll-fade {
   mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(black, black);
@@ -360,7 +342,7 @@ html[data-theme-token-probe] *::after {
   background: color-mix(in srgb, var(--color-surface-raised) 18%, color-mix(in srgb, var(--color-surface-raised) var(--glass-opacity), transparent));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  box-shadow: 0 0 0 1px var(--glass-edge), var(--shadow-medium);
+  box-shadow: inset 0 1px 0 var(--composer-highlight), var(--shadow-medium);
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--color-surface-raised) !important;
   }
@@ -377,8 +359,15 @@ html[data-theme-token-probe] *::after {
 }
 @utility dialog-backdrop {
   background: var(--color-overlay);
-  -webkit-backdrop-filter: blur(var(--glass-backdrop-blur));
-  backdrop-filter: blur(var(--glass-backdrop-blur));
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-menu,
+  .glass-dialog {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--color-surface-raised);
+  }
 }
 
 /* Chat markdown rendering */
@@ -409,27 +398,34 @@ html[data-theme-token-probe] *::after {
 :is(.chat-markdown, .composer-tiptap) h5,
 :is(.chat-markdown, .composer-tiptap) h6 {
   margin: 1.25rem 0 0.5rem;
-  font-weight: 600;
-  line-height: 1.3;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-fg);
 }
 
 :is(.chat-markdown, .composer-tiptap) h1 {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  letter-spacing: var(--text-xl--letter-spacing);
 }
 
 :is(.chat-markdown, .composer-tiptap) h2 {
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  letter-spacing: var(--text-lg--letter-spacing);
 }
 
 :is(.chat-markdown, .composer-tiptap) h3 {
-  font-size: 1rem;
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  letter-spacing: var(--text-base--letter-spacing);
 }
 
 :is(.chat-markdown, .composer-tiptap) h4,
 :is(.chat-markdown, .composer-tiptap) h5,
 :is(.chat-markdown, .composer-tiptap) h6 {
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  letter-spacing: var(--text-sm--letter-spacing);
 }
 
 :is(.chat-markdown, .composer-tiptap) h6 {
@@ -674,9 +670,8 @@ html[data-theme-token-probe] *::after {
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--color-border);
   border-radius: 0.5rem;
-  background: var(--color-surface-sunken);
+  background: var(--color-code-block);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-border) 78%, transparent) transparent;
@@ -757,21 +752,15 @@ html[data-theme-token-probe] *::after {
   color: var(--color-fg) !important;
 }
 
-/* Paragraphs and code blocks arrive in chunks while a response streams. Fade
-   each new block in so the chunk does not pop. @starting-style only applies
-   when an element is first inserted, and ChatMarkdown leaves data-streaming off
-   a reply it already showed until new text arrives, so remounting it (thread
-   switch, virtualized scroll) never replays the fade. Opacity only, one shot,
-   no layout change. */
-@media (prefers-reduced-motion: no-preference) {
-  .chat-markdown[data-streaming] > *,
-  .chat-markdown[data-streaming] .chat-markdown-shiki,
-  .chat-markdown[data-streaming] .chat-markdown-mermaid {
-    transition: opacity calc(var(--speed-stream) * 2.4) var(--ease-out-quad);
+/* Words own their arrival (.tk-wd). Blocks that carry no word spans (code, tables, rules, images, diagrams) fade in
+   once as they arrive. @starting-style only applies when an element is first inserted, and ChatMarkdown leaves
+   data-streaming off a reply it already showed, so remounting it never replays the fade. */
+.chat-markdown[data-streaming] > :is(pre, table, hr, img, .chat-markdown-table-container),
+.chat-markdown[data-streaming] :is(.chat-markdown-shiki, .chat-markdown-mermaid) {
+  transition: opacity var(--speed-stream) var(--ease-out-quint);
 
-    @starting-style {
-      opacity: 0;
-    }
+  @starting-style {
+    opacity: 0;
   }
 }
 
@@ -785,8 +774,9 @@ html[data-theme-token-probe] *::after {
   border-collapse: collapse;
   overflow-wrap: normal;
   word-break: normal;
-  /* One step under 15px prose. */
-  font-size: 0.875rem;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  letter-spacing: var(--text-xs--letter-spacing);
 }
 
 /* Top-aligned so wrapped rows share a first line, and the outer columns sit
@@ -853,10 +843,11 @@ html[data-theme-token-probe] *::after {
 .tk-bubble-agent {
   position: relative;
   max-width: 100%;
-  padding: 8px 13px;
+  padding: 0.5rem 0.8125rem;
   border-radius: var(--bubble-radius);
-  font-size: var(--text-chat);
-  line-height: var(--text-chat--line-height);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  letter-spacing: var(--text-sm--letter-spacing);
   font-weight: var(--font-weight-body);
   overflow-wrap: anywhere;
 }
@@ -916,33 +907,15 @@ html[data-theme-token-probe] *::after {
   line-height: inherit;
   color: inherit;
 }
-/* Streaming motion, as it was before the Linear swap: a streaming bubble settles from 72% opacity, and only newly arrived
-   words blur softly into focus. Timings are multiples of Linear's speeds so they stay on the token scale. */
-.tk-bubble-agent[data-streaming-enter="true"] {
-  animation: tk-agent-reveal var(--speed-stream) var(--ease-out-quad) both;
+/* Streaming motion: each newly arrived word fades in from a soft 2px blur. Under reduced motion it fades only. */
+.tk-wd {
+  display: inline;
+  animation: tk-word-in var(--speed-stream) var(--ease-out-quint) both;
 }
-@keyframes tk-agent-reveal {
+@keyframes tk-word-in {
   from {
-    opacity: 0.72;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .tk-wd {
-    display: inline;
-    animation: tk-word-in calc(var(--speed-stream) * 1.68) var(--ease-out-quint) both;
-  }
-  @keyframes tk-word-in {
-    from {
-      opacity: 0;
-      filter: blur(6px);
-    }
-    to {
-      opacity: 1;
-      filter: blur(0);
-    }
+    opacity: 0;
+    filter: blur(2px);
   }
 }
 
@@ -952,7 +925,7 @@ html[data-theme-token-probe] *::after {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: 1.75rem;
   max-width: 100%;
 }
 .tk-chip {
@@ -960,21 +933,26 @@ html[data-theme-token-probe] *::after {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 28px;
+  height: 1.75rem;
   max-width: min(360px, 100%);
   padding: 0 12px 0 7px;
   overflow: hidden;
   border-radius: var(--radius-rounded);
   background: var(--color-control);
   color: var(--color-fg);
-  font-size: 13px;
+  font-size: var(--text-ui);
+  letter-spacing: var(--text-ui--letter-spacing);
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--speed-feedback) var(--ease-out-quad);
+  transition:
+    background-color var(--speed-feedback) var(--ease-out-quint),
+    scale var(--speed-feedback) var(--ease-out-quint);
 }
-.tk-chip:hover {
-  background: var(--color-control-hover);
+@media (hover: hover) and (pointer: fine) {
+  .tk-chip:hover {
+    background: var(--color-control-hover);
+  }
 }
 .tk-chip > * {
   position: relative;
@@ -988,6 +966,7 @@ html[data-theme-token-probe] *::after {
   flex: none;
   color: var(--color-fg-muted);
   font-size: var(--text-xs);
+  letter-spacing: var(--text-xs--letter-spacing);
   font-weight: var(--font-weight-body);
   font-variant-numeric: tabular-nums;
 }
@@ -1010,13 +989,14 @@ html[data-theme-token-probe] *::after {
   height: 5px;
   border-radius: var(--radius-circle);
   background: var(--color-fg-muted);
-  animation: tk-dot calc(var(--speed-stream) * 4.8) var(--ease-in-out-quad) infinite;
+  animation: var(--animate-dot);
+  animation-play-state: var(--visible-animation-state, running);
 }
 .tk-chip-typing i:nth-child(2) {
-  animation-delay: calc(var(--speed-stream) * 0.6);
+  animation-delay: var(--dot-delay-2);
 }
 .tk-chip-typing i:nth-child(3) {
-  animation-delay: calc(var(--speed-stream) * 1.2);
+  animation-delay: var(--dot-delay-3);
 }
 @keyframes tk-dot {
   0%,
@@ -1031,105 +1011,38 @@ html[data-theme-token-probe] *::after {
   }
 }
 
-/* A live chip breathes, with fog drifting behind it and a sheen passing over it. */
-.tk-chip-live {
-  --tk-chip-fog: color-mix(in srgb, var(--color-fg-strong) 6%, transparent);
-  --tk-chip-sheen: color-mix(in srgb, var(--color-paper) 70%, transparent);
-  isolation: isolate;
-  animation: tk-breathe calc(var(--speed-stream) * 13.6) var(--ease-in-out-quad) infinite;
-}
-.dark .tk-chip-live {
-  --tk-chip-fog: color-mix(in srgb, var(--color-fg-strong) 12%, transparent);
-  --tk-chip-sheen: color-mix(in srgb, var(--color-fg-strong) 12%, transparent);
-}
-.tk-chip-live::before {
-  content: "";
-  position: absolute;
-  inset: -60% -25%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(38% 55% at 18% 55%, var(--tk-chip-fog), transparent 70%),
-    radial-gradient(32% 60% at 62% 35%, var(--tk-chip-fog), transparent 72%),
-    radial-gradient(30% 50% at 92% 70%, var(--tk-chip-fog), transparent 70%);
-  filter: blur(7px);
-  animation: tk-fog calc(var(--speed-stream) * 24) var(--ease-in-out-quad) infinite alternate;
-}
-.tk-chip-live::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(
-    100deg,
-    transparent 35%,
-    color-mix(in srgb, var(--color-fg-strong) 7%, transparent) 48%,
-    var(--tk-chip-sheen) 50%,
-    color-mix(in srgb, var(--color-fg-strong) 7%, transparent) 52%,
-    transparent 65%
-  );
-  background-size: 260% 100%;
-  animation: tk-sheen calc(var(--speed-stream) * 11.2) var(--ease-in-out-quad) infinite;
-}
-@keyframes tk-fog {
-  0% {
-    transform: translateX(-14%) scale(1);
-  }
-  50% {
-    transform: translateX(4%) scale(1.18);
-  }
-  100% {
-    transform: translateX(16%) scale(0.94);
-  }
-}
-@keyframes tk-sheen {
-  0% {
-    background-position: 130% 0;
-  }
-  100% {
-    background-position: -30% 0;
-  }
-}
-@keyframes tk-breathe {
-  0%,
-  100% {
-    background-color: var(--color-control);
-  }
-  50% {
-    background-color: color-mix(in srgb, var(--color-control) 84%, var(--color-control-hover));
-  }
-}
+/* A live chip (.tk-chip-live) is the plain pill: the shimmering label and the orb are its one liveness signal. */
 
-/* A new step slides in from the left; a label that changes rolls up into place. */
-.tk-chip-slide-in {
-  animation: tk-chip-slide calc(var(--speed-stream) * 1.12) var(--ease-out-quint) both;
+/* A new step fades in from the inline start; a label that changes rolls up into place. data-new marks a step that
+   arrived just now, so a remount or a return to the chat never replays the slide. */
+.tk-chip-slide-in[data-new] {
+  animation: tk-chip-slide var(--speed-stream) var(--ease-out-quint) both;
+}
+.tk-chip-slide-in[data-new]:dir(rtl) {
+  animation-name: tk-chip-slide-rtl;
 }
 @keyframes tk-chip-slide {
   from {
     opacity: 0;
     transform: translateX(-10px);
   }
-  to {
-    opacity: 1;
-    transform: none;
+}
+@keyframes tk-chip-slide-rtl {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
   }
 }
 .tk-roll-in {
-  animation: tk-roll-in calc(var(--speed-stream) * 0.96) var(--ease-out-quint) both;
+  animation: tk-roll-in var(--speed-stream) var(--ease-out-quint) both;
 }
 @keyframes tk-roll-in {
   from {
     opacity: 0;
     transform: translateY(3px);
   }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 .tk-chip-done {
-  animation: none;
   padding: 0 10px;
   background: transparent;
   font-weight: var(--font-weight-body);
@@ -1137,15 +1050,22 @@ html[data-theme-token-probe] *::after {
 .tk-chip-done:first-child {
   margin-inline-start: -10px;
 }
-.tk-chip-done:hover {
-  background: var(--color-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .tk-chip-done:hover {
+    background: var(--color-surface-hover);
+  }
+}
+button.tk-chip:active {
+  scale: var(--scale-press);
+  background: var(--color-surface-pressed);
 }
 .tk-chip-done .tk-wl {
   color: var(--color-fg-muted);
 }
 .tk-chip-done .tk-clk {
   color: var(--color-fg);
-  font-size: 13px;
+  font-size: var(--text-ui);
+  letter-spacing: var(--text-ui--letter-spacing);
   font-weight: var(--font-weight-medium);
 }
 .tk-shim {
@@ -1153,7 +1073,14 @@ html[data-theme-token-probe] *::after {
   background-size: 260% 100%;
   background-clip: text;
   color: transparent;
-  animation: tk-shim calc(var(--speed-stream) * 5.6) linear infinite;
+  animation: var(--animate-shim);
+  animation-play-state: var(--visible-animation-state, running);
+}
+.tk-roll-in.tk-shim {
+  animation:
+    tk-roll-in var(--speed-stream) var(--ease-out-quint) both,
+    var(--animate-shim);
+  animation-play-state: running, var(--visible-animation-state, running);
 }
 @keyframes tk-shim {
   from {
@@ -1164,8 +1091,8 @@ html[data-theme-token-probe] *::after {
   }
 }
 
-/* Reactions: the borderless badge on the bubble's outer corner, which pops in within the feedback speed, and the
-   particle burst that follows a new reaction (restored from 4b8ef0a). */
+/* Reactions: the borderless badge on the bubble's outer corner, which scales in within the feedback speed when the
+   reaction is new (data-new), and the particle burst that leaves as the badge lands (restored from 4b8ef0a). */
 .tk-react-badge {
   position: absolute;
   bottom: -13px;
@@ -1173,24 +1100,30 @@ html[data-theme-token-probe] *::after {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  height: 27px;
-  padding: 0 8px;
+  min-width: 2rem;
+  height: 1.6875rem;
+  padding: 0 0.5rem;
   border: none;
   border-radius: var(--radius-rounded);
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-medium), 0 0 0 2px var(--react-badge-ring);
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1;
   cursor: pointer;
-  transition: transform var(--speed-feedback) var(--ease-out-quad);
-  animation: var(--animate-pop);
+  transition:
+    transform var(--speed-feedback) var(--ease-out-quint),
+    background-color var(--speed-feedback) var(--ease-out-quint);
 }
-.tk-react-badge:hover {
-  transform: scale(1.14);
+.tk-react-badge[data-new] {
+  animation: var(--animate-scale-in);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tk-react-badge:hover {
+    background: var(--color-surface-hover);
+  }
 }
 .tk-react-badge:active {
-  transform: scale(0.94);
+  transform: scale(var(--scale-press));
 }
 .tk-react-burst {
   position: absolute;
@@ -1208,6 +1141,23 @@ html[data-theme-token-probe] *::after {
   border-radius: var(--radius-circle);
   background: var(--tk-particle);
   animation: var(--animate-burst);
+  animation-delay: var(--speed-feedback);
+}
+
+/* Reduced motion keeps meaning (tokens.css stops the rest): words fade in, the live indicators pulse in place, and the
+   burst does not fire. */
+@media (prefers-reduced-motion: reduce) {
+  .tk-wd {
+    animation: stream-in var(--speed-stream) var(--ease-out-quint) both !important;
+  }
+  .tk-chip-typing i,
+  .tk-shim {
+    animation: var(--animate-pulse) !important;
+  }
+  .tk-react-burst i {
+    animation: none !important;
+    opacity: 0;
+  }
 }
 
 emoji-picker.tk-emoji-picker {

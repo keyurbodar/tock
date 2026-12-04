@@ -3,6 +3,7 @@ import type { PromptStashEntry } from "@tock/client/chat/promptStash"
 import { stashSnippet } from "@tock/client/chat/promptStash"
 import { Icon } from "~/components/ui/icon"
 import { IconButton, Pressable } from "~/components/ui/button"
+import { Morph } from "~/components/ui/morph"
 import { cn } from "~/lib/utils"
 import {
   ComposerBannerActions,
@@ -26,7 +27,6 @@ function relativeStashTime(createdAt: string): string {
 export function ComposerStashBadge(props: {
   count: number
   menuOpen: boolean
-  pulseKey: number
   onToggleMenu: () => void
 }) {
   return (
@@ -39,7 +39,6 @@ export function ComposerStashBadge(props: {
           class={cn(
             "w-full rounded-[inherit] transition-colors duration-(--speed-feedback)",
             props.menuOpen ? "text-fg" : "text-fg-muted hover:text-fg",
-            props.pulseKey > 0 && (props.pulseKey % 2 === 0 ? "animate-stash-pulse-row-alt" : "animate-stash-pulse-row"),
           )}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => props.onToggleMenu()}
@@ -50,13 +49,8 @@ export function ComposerStashBadge(props: {
             </ComposerBannerIcon>
             <ComposerBannerContent>Stash</ComposerBannerContent>
             <ComposerBannerActions>
-              <ComposerBannerCount
-                class={cn(
-                  "text-fg-muted",
-                  props.pulseKey > 0 && "animate-stash-pulse-count",
-                )}
-              >
-                {props.count}
+              <ComposerBannerCount class="text-fg-muted">
+                <Morph numbers text={String(props.count)} />
               </ComposerBannerCount>
             </ComposerBannerActions>
           </ComposerBannerRow>
@@ -153,8 +147,8 @@ export function ComposerStashMenu(props: {
                   role="option"
                   aria-selected={isHighlighted() ? "true" : "false"}
                   class={cn(
-                    "group/stash-row flex items-center gap-2 rounded-8 px-2 py-1.5 text-sm transition-colors",
-                    isHighlighted() ? "bg-surface-pressed text-fg" : "text-fg/85 hover:bg-surface-pressed/70",
+                    "group/stash-row flex items-center gap-2 rounded-8 px-2 py-1.5 text-sm transition-colors duration-(--speed-instant)",
+                    isHighlighted() ? "bg-surface-pressed text-fg" : "text-fg-soft hover:bg-surface-hover",
                   )}
                   onPointerEnter={() => setHighlightedId(entry().id)}
                 >

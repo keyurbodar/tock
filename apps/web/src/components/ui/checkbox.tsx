@@ -2,9 +2,9 @@ import { cn } from "~/lib/utils"
 
 /** t3code:apps/web/src/components/ui/checkbox.tsx (CheckboxMark): the checkbox's look without its behaviour, for rows that own the click. */
 const rootClassName =
-  "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-[.25rem] border border-border bg-surface shadow-xs/5 outline-none sm:size-4 dark:not-data-checked:bg-border/32 [[data-checked]]:shadow-none"
-const indicatorClassName = "-inset-px absolute flex items-center justify-center rounded-[.25rem] text-accent-fg data-unchecked:hidden data-checked:bg-accent"
-const variantClassNames = { default: "", contrast: "border-fg/55" }
+  "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-[.25rem] bg-control shadow-xs/5 outline-none sm:size-4 [[data-checked]]:shadow-none"
+const indicatorClassName = "inset-0 absolute flex items-center justify-center rounded-[.25rem] text-accent-fg data-unchecked:hidden data-checked:bg-accent"
+const variantClassNames = { default: "", contrast: "bg-wash-strong" }
 
 export function CheckboxMark(props: { checked: boolean; variant?: keyof typeof variantClassNames }) {
   const state = () => (props.checked ? { "data-checked": "" } : { "data-unchecked": "" })

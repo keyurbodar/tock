@@ -18,6 +18,7 @@ import { threadMenu } from "../shell/thread-menu"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
 import { unfold } from "./fold"
+import { cn } from "~/lib/utils"
 
 const LABEL: Record<OrbStatus, string> = STATUS_LABEL
 
@@ -27,8 +28,8 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   // t3code's copyThreadReference toast.
   const shareCopy = createCopy({
     timeout: behavior.ackMs,
-    target: { target: "the thread link", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Failed to copy thread" },
-    onError: (error) => toast(stackedThreadToast({ type: "error", title: "Failed to copy thread", description: error.message })),
+    target: { target: "the channel link", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy link" },
+    onError: (error) => toast(stackedThreadToast({ type: "error", title: "Couldn’t copy link", description: "Your browser didn’t allow copying. Try again.", data: { detail: error.message } })),
   })
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
@@ -46,12 +47,12 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const status = () => (props.status && props.status !== "done" ? props.status : undefined)
   const title = () => (
     <>
-      <span class={`inline-flex size-3.5 shrink-0 items-center justify-center ${glyph()?.hue ?? ""}`} aria-hidden="true">
+      <span class={cn("inline-flex size-3.5 shrink-0 items-center justify-center", glyph()?.hue)} aria-hidden="true">
         <Show when={glyph()}>{(g) => <Icon name={g().icon} variant="duet" class="size-3.5" />}</Show>
       </span>
-      <span data-slot="workspace-breadcrumb-text" class="block min-w-0 truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1.5" dir={dirOf(props.title)}>
+      <span data-slot="workspace-breadcrumb-text" class="block min-w-0 truncate [contain:layout_paint] [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1.5" dir={dirOf(props.title)} title={props.title}>
         <Skeleton loading={props.loading === true} id={props.shape ?? "chat-title"} label="Loading chat">
-          <Morph text={props.title || "Untitled chat"} />
+          <Morph text={props.title || "Untitled chat"} key={params.id} />
         </Skeleton>
       </span>
     </>
@@ -59,8 +60,8 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   return (
     <>
       <header data-chat-header class="absolute inset-x-0 top-0 z-20 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) pointer-events-none [&>*]:pointer-events-auto">
-        <h1 class="sr-only">{props.title}</h1>
-        <div data-chat-header-start class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <h1 class="sr-only font-medium">{props.title}</h1>
+        <div data-chat-header-start class="flex min-h-5.5 min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <Show when={narrow() || !sidebarOpen()}>
             <IconButton label={narrow() ? "Channels" : "Open sidebar"} side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
               <Icon class="size-4" name="sidebar-simple" />
@@ -70,23 +71,27 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
             {(s) => (
               <MenuTrigger controller={threadMenu} payload={s()} class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-sm font-medium text-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus cursor-pointer" aria-label={`${props.title}, channel options`}>
                 {title()}
-                <Icon name="caret-down" class="size-3.5 shrink-0 text-fg-muted opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100" />
+                <Icon name="caret-down" class="size-3.5 shrink-0 text-fg-muted opacity-0 transition-opacity duration-(--speed-instant) group-hover/thread-title:opacity-100 group-hover/thread-title:duration-(--speed-feedback) group-focus-visible/thread-title:opacity-100 pointer-coarse:opacity-100" />
               </MenuTrigger>
             )}
           </Show>
           {/* Duet's bar: the channel's icon, name and menu only. Run status lives on the turn's activity line and the sidebar row. */}
           <span class="sr-only" role="status">{status() ? LABEL[status()!] : ""}</span>
         </div>
-        <div class="flex h-full shrink-0 items-center gap-1" data-finding={finding() ? "" : undefined}>
+        <div class={cn("flex h-full items-center gap-1", finding() ? "min-w-0" : "shrink-0")} data-finding={finding() ? "" : undefined}>
           <Show when={finding()}>
             <Finder onClose={() => setFinding(false)} />
           </Show>
-          <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
-            <Icon class="size-4" name="magnifying-glass" />
-          </IconButton>
-          <IconButton label={shareCopy.copied() ? "Link copied" : "Share"} side="bottom" onClick={() => shareCopy.copy(location.href)}>
-            <Icon class="size-4" name={shareCopy.copied() ? "check" : "export"} />
-          </IconButton>
+          <Show when={!(finding() && narrow())}>
+            <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
+              <Icon class="size-4" name="magnifying-glass" />
+            </IconButton>
+            <IconButton label={shareCopy.copied() ? "Link copied" : "Share"} side="bottom" onClick={() => shareCopy.copy(location.href)}>
+              <Show when={shareCopy.copied()} fallback={<Icon class="size-4" name="export" />}>
+                <Icon class="size-4 transition-[scale,opacity] duration-(--speed-feedback) ease-out-quint starting:scale-50 starting:opacity-0" name="check" />
+              </Show>
+            </IconButton>
+          </Show>
         </div>
       </header>
     </>
@@ -128,7 +133,7 @@ function Finder(props: { onClose: () => void }) {
     setCount(ranges.length)
     setAt(pick)
     unfold(ranges[pick]?.startContainer)
-    ranges[pick]?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" })
+    ranges[pick]?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "instant" })
   }
   createEffect(query, (q) => untrack(() => paint(q, 0)))
   const step = (by: number) => paint(query(), at() + by)
@@ -138,7 +143,7 @@ function Finder(props: { onClose: () => void }) {
   })
   queueMicrotask(() => input?.focus())
   return (
-    <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-6 bg-border-strong pr-0.5 pl-2 shadow-xs/5" role="search">
+    <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-6 bg-border-strong pr-0.5 pl-2" role="search">
       <span class="text-fg-muted">
         <Icon class="size-4" name="magnifying-glass" />
       </span>
@@ -155,8 +160,8 @@ function Finder(props: { onClose: () => void }) {
           if (e.key === "Escape") props.onClose()
         }}
       />
-      <span class={"text-xs whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-danger" : "text-fg-muted")}>
-        {!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"}
+      <span class={cn("text-xs whitespace-nowrap tabular-nums", query().trim() && count() === 0 ? "text-danger" : "text-fg-muted")}>
+        {!query().trim() ? "" : count() ? `${(at() + 1).toLocaleString()} of ${count().toLocaleString()}` : "No matches"}
       </span>
       <IconButton size="icon-xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>
         <Icon class="size-3" name="caret-up" />

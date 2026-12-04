@@ -1,37 +1,50 @@
 /**
- * Live resize: while a pane edge or the window is being dragged, layout follows the pointer 1:1 and nothing animates.
- * html[data-resizing] is the one switch: CSS transitions stop app-wide (index.css), watchLayout snaps instead of
- * gliding, and anything else that would morph on a size change should check resizing() first. A tween that starts
- * every frame of a drag restarts every frame, which is the jitter; a layout that only reads the new size stays still.
+ * Stillness: while a pane edge or the window is being dragged, while a chat switch lands and while a hotkey's change
+ * paints, nothing animates. html[data-still] is the one switch: CSS transitions and entrance animations stop app-wide
+ * (index.css), so a layout that follows the pointer 1:1 never restarts a tween every frame, and a chat switch or a key
+ * never replays an entrance.
  */
-const holders = new Set<string>()
+const holders = new Set<symbol>()
+let windowHold: (() => void) | undefined
 let windowTimer = 0
 
-const sync = () => document.documentElement.toggleAttribute("data-resizing", holders.size > 0)
+const sync = () => document.documentElement.toggleAttribute("data-still", holders.size > 0)
 
-/** True while any live resize is in progress (a dragged pane edge, the window being resized). */
-export const resizing = () => holders.size > 0
-
-/** Mark a live resize for as long as the returned stop() is not called. Pane edges call this on pointerdown. */
-export function beginResize(owner = "pane") {
-  holders.add(owner)
+/** Hold the app still for as long as the returned stop() is not called. Pane edges call this on pointerdown. */
+export function hold(owner: string) {
+  const token = Symbol(owner)
+  holders.add(token)
   sync()
   return () => {
-    holders.delete(owner)
+    holders.delete(token)
     sync()
   }
 }
 
-/** Window resizes are live resizes too: held while resize events keep coming, released a beat after the last. */
+/** Hold still through the frame a change lands in and the one after, so its first paint starts no motion. */
+export function holdFrame(owner: string) {
+  const stop = hold(owner)
+  requestAnimationFrame(() => requestAnimationFrame(stop))
+}
+
+/** A hotkey handler that holds still around its change: the key lands at once, with no motion. */
+export const stillKey =
+  <E,>(fn: (event: E) => unknown) =>
+  (event: E) => {
+    holdFrame("hotkey")
+    fn(event)
+  }
+
+/** Window resizes hold still too: held while resize events keep coming, released a beat after the last. */
 export function installLiveResize(quiet = 150) {
   addEventListener(
     "resize",
     () => {
-      if (!holders.has("window")) beginResize("window")
+      windowHold ??= hold("window")
       clearTimeout(windowTimer)
       windowTimer = window.setTimeout(() => {
-        holders.delete("window")
-        sync()
+        windowHold?.()
+        windowHold = undefined
       }, quiet)
     },
     { passive: true },

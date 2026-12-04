@@ -1,5 +1,6 @@
 // oxlint-disable tock/no-values -- builds sandboxed preview frame documents (HTML and font specimens) as strings
 import { createSignal, For, onCleanup, Show, untrack, type Accessor } from "solid-js"
+import { cn } from "~/lib/utils"
 import { Slider } from "~/components/ui/slider"
 import { IconButton } from "~/components/ui/button"
 import type { JSX } from "@solidjs/web"
@@ -106,9 +107,9 @@ function Table(props: { text: string; delimiter: "," | "\t"; name: string }) {
   const { rows, truncated } = untrack(() => parseDelimited(props.text, props.delimiter))
   const [head, ...body] = rows
   return (
-    <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-sunken/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
+    <div /* lint-border-ok: row rules between table cells in a file preview */ class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-tint [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur-(--glass-blur) [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
       <Show when={truncated}>
-        <p class="border-b border-border/60 bg-surface-sunken/30 px-3 py-1.5 text-xs text-fg-muted" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
+        <p class="bg-surface-tint px-3 py-1.5 text-xs text-fg-muted" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
       </Show>
       <table aria-label={untrack(() => props.name)}>
         <thead><tr><th class="w-14 min-w-14! text-fg-muted" aria-label="Row" /><For each={head ?? []} keyed={false}>{(cell) => <th>{cell()}</th>}</For></tr></thead>
@@ -162,8 +163,8 @@ function Archive(props: { blob: Blob; name: string; onFail: (message: string) =>
   return (
     <Show when={entries()} fallback={<Loading />}>
       {(list) => (
-        <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-sunken/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
-          <p class="border-b border-border/60 bg-surface-sunken/30 px-3 py-1.5 text-xs text-fg-muted" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
+        <div /* lint-border-ok: row rules between table cells in a file preview */ class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-tint [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur-(--glass-blur) [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
+          <p class="bg-surface-tint px-3 py-1.5 text-xs text-fg-muted" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
           <table aria-label={name}>
             <thead><tr><th>Name</th><th class="text-right">Size</th></tr></thead>
             <tbody>
@@ -222,20 +223,20 @@ function Notebook(props: { text: string; onFail: (message: string) => void }) {
     <Show when={parsed}>
       {(book) => (
         <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto">
-          <p class="sticky top-0 z-10 border-b border-border/60 bg-surface-sunken/30 px-3 py-1.5 text-xs text-fg-muted" role="status">Saved outputs only. Code is never executed.</p>
+          <p class="sticky top-0 z-10 bg-surface-tint px-3 py-1.5 text-xs text-fg-muted" role="status">Saved outputs only. Code is never executed.</p>
           <div class="mx-auto max-w-4xl space-y-5 px-5 py-6">
           <For each={book().cells} keyed={false}>
             {(cell) => (
-              <section class="min-w-0 overflow-hidden rounded-6 border border-border/60" data-type={cell().type}>
-                <Show when={cell().type === "markdown"} fallback={<><span class="block border-b border-border/60 px-3 py-2 text-xs text-fg-muted tabular-nums">[{cell().count ?? " "}]</span><pre class={"overflow-x-auto p-4 font-mono text-xs whitespace-pre-wrap break-words " + SUGAR_HIGH} innerHTML={highlightCode(cell().source, cell().type === "code" ? book().language : "text")} /></>}>
+              <section class="min-w-0 overflow-hidden rounded-6 bg-wash-faint" data-type={cell().type}>
+                <Show when={cell().type === "markdown"} fallback={<><span class="block bg-wash px-3 py-2 text-xs text-fg-muted tabular-nums">[{cell().count ?? " "}]</span><pre class={cn("overflow-x-auto p-4 font-mono text-xs whitespace-pre-wrap break-words", SUGAR_HIGH)} innerHTML={highlightCode(cell().source, cell().type === "code" ? book().language : "text")} /></>}>
                   <div class="px-4 py-3"><ChatMarkdown text={cell().source} /></div>
                 </Show>
                 <For each={cell().outputs} keyed={false}>
                   {(output) => {
                     const out = untrack(output)
-                    if (out.kind === "image") return <img class="box-content max-h-96 max-w-full border-t border-border/60 object-contain p-4" src={out.src} alt="Cell output" />
-                    if (out.kind === "html") return <iframe class="box-content block h-40 w-full border-0 border-t border-border/60 bg-paper" sandbox="" title="Cell output" srcdoc={withPolicy(out.html, "default-src 'none'; style-src 'unsafe-inline'; img-src data:")} />
-                    return <pre class="box-content overflow-x-auto border-t border-border/60 p-4 text-xs whitespace-pre-wrap break-words">{out.text}</pre>
+                    if (out.kind === "image") return <img class="box-content max-h-96 max-w-full object-contain p-4" src={out.src} alt="Cell output" />
+                    if (out.kind === "html") return <iframe class="box-content block h-40 w-full border-0 bg-paper" sandbox="" title="Cell output" srcdoc={withPolicy(out.html, "default-src 'none'; style-src 'unsafe-inline'; img-src data:")} />
+                    return <pre class="box-content overflow-x-auto p-4 text-xs whitespace-pre-wrap break-words">{out.text}</pre>
                   }}
                 </For>
               </section>
@@ -287,7 +288,7 @@ function Pdf(props: { url: string; name: string; onFail: (message: string) => vo
   const { url, onFail, onPages } = untrack(() => ({ url: props.url, onFail: props.onFail, onPages: props.onPages }))
   if (nativePdf()) return <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-paper" title={untrack(() => props.name)} src={url.split("#", 1)[0] + "#navpanes=0&view=FitH"} />
   const doc = document.createElement("div")
-  doc.className = "[scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain bg-surface-sunken/30 p-4"
+  doc.className = "[scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain bg-surface-tint p-4"
   void openPdf(url)
     .then(async (pdf) => {
       onPages(pdf.numPages)
@@ -324,7 +325,7 @@ export function FileBody(props: BodyProps): JSX.Element {
       {(read) => (
         <>
           <Show when={read().truncated}>
-            <p class="border-b border-border/60 bg-surface-sunken/30 px-3 py-1.5 text-xs text-fg-muted" role="status">{"Preview limited to the first 1 MB of a " + p.blob.size.toLocaleString() + " byte file. Save the file to read it in full."}</p>
+            <p class="bg-surface-tint px-3 py-1.5 text-xs text-fg-muted" role="status">{"Preview limited to the first 1 MB of a " + p.blob.size.toLocaleString() + " byte file. Save the file to read it in full."}</p>
           </Show>
           <Show when={!(p.mode || p.kind === "ipynb") || props.view() === "source"} fallback={<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-mode={p.mode ?? "notebook"}>{
             p.kind === "ipynb" ? <Notebook text={read().text} onFail={(m) => p.onFail(m)} />

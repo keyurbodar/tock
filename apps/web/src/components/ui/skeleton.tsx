@@ -27,7 +27,11 @@ export function Skeleton(props: { loading: boolean; id: string; label: string; c
   })
   createEffect(() => props.loading, sync)
   onCleanup(() => reveal?.destroy())
-  return <div ref={host} data-slot="skeleton" class={props.class} />
+  return (
+    <div ref={host} data-slot="skeleton" class={props.class}>
+      {content}
+    </div>
+  )
 }
 
 /** Clears remembered skeleton shapes; call on sign-out so the next person never sees the last one's outline. */

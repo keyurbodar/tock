@@ -5,7 +5,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack }
 import { Icon } from "~/components/ui/icon"
 import { createAttachments } from "./attachments"
 import { useNavigate, useParams } from "@solidjs/router"
-import { app, clearError, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
+import { app, clearError, isThreadId, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer, fillComposer } from "./composer"
@@ -14,6 +14,7 @@ import { answerWithText, pendingQuestion, registerTextAnswer } from "./cards/pen
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
+import { holdFrame } from "../shell/resize"
 import { glyphOf } from "../lib/glyph"
 import { Empty } from "./empty"
 import type { OrbStatus } from "~/components/ui/orb"
@@ -21,6 +22,7 @@ import { Transcript } from "./transcript"
 import { Boundary } from "../shell/boundary"
 import { followupsIn, hasPendingAsk } from "./items"
 import { Followups } from "./followups"
+import { LinkMenu } from "./link"
 import { quoteFor, setQuote, withQuote } from "./quote"
 
 /** A send while a reply is docked leads with its quote, and the dock clears. */
@@ -31,11 +33,15 @@ const sendReply = (sessionId: string, text: string) => {
 
 export function Thread() {
   const params = useParams<{ id: string }>()
+  const navigate = useNavigate()
   // The route is the one source of which chat is open: the store reads this signal instead of each module regexing the
   // pathname, so a search param or a nested route can no longer silently detach read receipts and the stream.
   createEffect(
     () => params.id,
     (id) => {
+      // A route that names no chat (a mistyped /t/…) goes home instead of starting one the sidebar would then list.
+      if (!isThreadId(id)) return void navigate("/", { replace: true })
+      holdFrame("switch")
       setSelectedChat(id)
       void untrack(() => subscribe(id))
     },
@@ -145,6 +151,8 @@ export function Thread() {
           </Show>
         )}
       </For>
+      {/* One link menu for every kept transcript: it drives a single controller, so it mounts once, not per switch. */}
+      <LinkMenu />
       <Show when={state()?.phase === "ready" && state()!.entries.length === 0 && state()!.pending.length === 0}>
         <div class="absolute inset-0 isolate grid overflow-y-auto overscroll-contain bg-surface"><Empty art="hi" /></div>
       </Show>
@@ -155,7 +163,15 @@ export function Thread() {
           channel={session()?.title ? titleOf(session()) : undefined}
           attachments={attachments()}
           working={isWorking(state())}
-          onSend={(text) => untrack(() => answerWithText(params.id, text) || sendReply(params.id, text))}
+          onSend={(text) =>
+            untrack(() => {
+              const handled = answerWithText(params.id, text)
+              if (handled === true) return
+              if (handled instanceof Promise) void handled.then(() => sendReply(params.id, text))
+              else sendReply(params.id, text)
+            })
+          }
+          onEmptySend={() => void answerWithText(params.id, "")}
           dock={
             <Show when={app.threads[params.id]?.fresh === true && pendingQuestion(params.id)} keyed>
               {(ask) => <ComposerPendingUserInputPanel sessionId={params.id} ask={ask} answerWithText={(answer) => registerTextAnswer(params.id, answer)} />}
@@ -164,8 +180,8 @@ export function Thread() {
         />
       </Boundary>
       <Show when={dragging()}>
-        <div class="bg-overlay pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-24 text-center shadow-[inset_0_0_0_1px_var(--color-accent)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-link [&>span:last-child]:text-xs [&>span:last-child]:text-fg-muted data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--color-danger)_60%,transparent)] data-bad:[&_b]:text-danger" aria-hidden="true">
-          <span class="flex mb-2 gap-0 [&_i]:grid [&_i]:place-items-center [&_i]:bg-surface-sunken [&_i]:text-fg/90 [&_i]:shadow-medium [&_i]:-mx-1 [&_i]:h-14 [&_i]:w-11.5 [&_i]:rounded-[10px] [&_i]:transition-[rotate,translate] [&_i]:duration-(--speed-feedback) [&_i]:ease-out-quad [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:first-child]:starting:translate-0 [&_i:first-child]:starting:rotate-0 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10 [&_i:last-child]:starting:translate-0 [&_i:last-child]:starting:rotate-0">
+        <div class="bg-overlay pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-24 text-center [&_b]:text-sm [&_b]:font-medium [&_b]:text-link [&>span:last-child]:text-xs [&>span:last-child]:text-fg-muted data-bad:bg-danger-tint data-bad:[&_b]:text-danger" aria-hidden="true">
+          <span class="flex mb-2 gap-0 [&_i]:grid [&_i]:place-items-center [&_i]:bg-surface-sunken [&_i]:text-fg-soft [&_i]:shadow-medium [&_i]:-mx-1 [&_i]:h-14 [&_i]:w-11.5 [&_i]:rounded-12 [&_i]:transition-[rotate,translate] [&_i]:duration-(--speed-feedback) [&_i]:ease-out-quint [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:first-child]:starting:translate-0 [&_i:first-child]:starting:rotate-0 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10 [&_i:last-child]:starting:translate-0 [&_i:last-child]:starting:rotate-0">
             <i><Icon class="size-4" name="file-pdf" /></i>
             <i><Icon class="size-4" name="image" /></i>
             <i><Icon class="size-4" name="file-text" /></i>
@@ -190,7 +206,7 @@ export function Home() {
       {/* Home has no chat header, so with the sidebar closed it still needs the way back to it. */}
       <Show when={!narrow() && !sidebarOpen()}>
         <div class="absolute inset-x-0 top-0 z-20 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) pointer-events-none [&>*]:pointer-events-auto">
-          <div data-chat-header-start class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+          <div data-chat-header-start class="flex min-h-5.5 min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <IconButton label="Open sidebar" side="bottom" onClick={() => toggleSidebar(true)}>
               <Icon class="size-4.5" name="sidebar-simple" />
             </IconButton>

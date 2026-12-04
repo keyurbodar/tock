@@ -120,8 +120,6 @@ const RoutineUpsertParams = obj({
 });
 const RoutineDeleteParams = obj({ id: str() });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
-const RequestFeedbackParams = obj({ question: str() });
-const ProposePlanParams = obj({ title: str(), steps: arr(str()), notes: opt(str()) });
 const ShowVisualParams = obj({ title: str(), html: str(), id: opt(str()) });
 const EmptyParams = obj({});
 const NotifyOwnerParams = obj({
@@ -582,35 +580,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       }
       deps.onAsk(sessionId, api.taskId, { kind: "secret", question: args.purpose, summary: args.origin, options: [args.name] });
       return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
-    },
-  });
-
-  /** Ask the owner how something went: thumbs up or down and an optional line, in the chat. Resumes with their answer. */
-  const requestFeedbackTool = defineTool({
-    name: "request_feedback",
-    description:
-      "Ask the owner for quick feedback on something you just did (a draft, a plan, a result): they answer with thumbs up or down and an optional comment. Use sparingly, at natural checkpoints.",
-    parameters: RequestFeedbackParams,
-    async execute(args, api, context) {
-      const sessionId = String(api.conversationId);
-      const state = await api.readSignal(OwnerAnswer, "answer", context);
-      if (state?.kind === "value") {
-        deps.onAsk(sessionId, api.taskId, null);
-        return { output: [{ type: "text", text: JSON.stringify({ feedback: state.value.answer }) }] };
-      }
-      deps.onAsk(sessionId, api.taskId, { kind: "feedback", question: args.question, options: ["Good", "Needs work"] });
-      return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
-    },
-  });
-
-  /** A plan shown as a card the owner can approve (Implement sends "Go ahead with the plan"), copy or download. */
-  const proposePlanTool = defineTool({
-    name: "propose_plan",
-    description:
-      "Show the owner a plan before doing a multi-step job: a title, ordered steps (one line each) and optional notes. It renders as a card with Implement, Copy and Download. Do not start the work until they reply.",
-    parameters: ProposePlanParams,
-    async execute(args) {
-      return { output: [{ type: "text", text: JSON.stringify({ shown: true, steps: args.steps.length }) }] };
     },
   });
 
@@ -1102,8 +1071,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     suggestFollowupsTool,
     askOwnerTool,
     requestSecretTool,
-    requestFeedbackTool,
-    proposePlanTool,
     showVisualTool,
     notifyOwnerTool,
     mcpListTool,
@@ -1176,6 +1143,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     );
     sections.push(
       "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
+    );
+    sections.push(
+      "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose."
     );
     sections.push(visualPrompt());
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);

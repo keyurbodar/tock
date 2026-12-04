@@ -10,6 +10,7 @@ import { formatSize, isImage, isVideo, readingLabel, type Attachment } from "~/c
 import { attachVideoThumbnail, buildExpandedImagePreview, type ExpandedImagePreview } from "~/chat/ExpandedImagePreview"
 import { prepareVideoFirstFrame } from "@tock/client/lib/videoFirstFrame"
 import { TooltipLabel } from "~/components/ui/tooltip"
+import { MiddleTruncate } from "~/components/ui/middle-truncate"
 
 /**
  * Ported from t3code:apps/web/src/components/chat/ComposerAttachmentStrip.tsx:67-97 (the fallback and the video tile's
@@ -45,6 +46,10 @@ function ComposerVideoThumbnail(props: { file: File }) {
 
 /** t3code's upload progress text for both rows (useAttachmentUploadProgress falls back to the size). */
 const progressLabel = (item: Attachment) => (item.status === "uploading" ? `${formatSize(item.size * item.progress)} of ${formatSize(item.size)}` : formatSize(item.size))
+/** What a tile has room for: the upload as a percentage; progressLabel's full sentence goes to its aria-label. */
+const progressPercent = (item: Attachment) => (item.status === "uploading" ? `${Math.round(item.progress * 100)}%` : formatSize(item.size))
+/** A tile lands within the feedback speed instead of popping in. */
+const tileEnter = "transition-[opacity,scale] duration-(--speed-feedback) ease-out-quint starting:scale-(--scale-press) starting:opacity-0"
 
 /** t3code:ComposerAttachmentStrip.tsx:141-437 (ComposerAttachmentMediaRow): image and video tiles above the editor. */
 export function ComposerAttachmentMediaRow(props: {
@@ -61,7 +66,7 @@ export function ComposerAttachmentMediaRow(props: {
         {(image) => (
           <div
             data-chat-composer-expanded-image="true"
-            class={cn("group/attachment shrink-0 snap-start bg-surface", "relative h-16 w-16 overflow-hidden rounded-8 border border-border/80")}
+            class={cn("group/attachment shrink-0 snap-start bg-surface", "relative h-16 w-16 overflow-hidden rounded-8", tileEnter)}
           >
             <Show when={image.file}>
               <Pressable
@@ -87,8 +92,8 @@ export function ComposerAttachmentMediaRow(props: {
               </Pressable>
             </Show>
             <Show when={image.status === "converting" || image.status === "uploading"}>
-              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface/85 px-1 text-center text-3xs text-fg">
-                {image.status === "uploading" ? progressLabel(image) : "Preparing"}
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg tabular-nums" aria-label={image.status === "uploading" ? progressLabel(image) : undefined}>
+                {image.status === "uploading" ? progressPercent(image) : "Preparing"}
               </span>
             </Show>
             <Show when={image.status === "failed"}>
@@ -112,7 +117,7 @@ export function ComposerAttachmentMediaRow(props: {
       </For>
       <For each={props.videos}>
         {(file) => (
-          <div class="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-8 border border-border/80 bg-scrim">
+          <div class={cn("relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-8 bg-scrim", tileEnter)}>
             <Pressable
               class="flex h-full w-full cursor-zoom-in flex-col items-center justify-center gap-1 px-1 text-on-scrim"
               aria-label={`Play ${file.name}`}
@@ -126,14 +131,14 @@ export function ComposerAttachmentMediaRow(props: {
                 {(bytes) => (
                   <>
                     <ComposerVideoThumbnail file={bytes()} />
-                    <span class="pointer-events-none absolute inset-0 bg-linear-to-t from-scrim/70 via-scrim/10 to-scrim/10" />
+                    <span class="pointer-events-none absolute inset-0 bg-linear-to-t from-scrim-veil via-scrim-wash to-scrim-wash" />
                   </>
                 )}
               </Show>
               <Icon class="relative z-10 size-4 fill-current" name="play" />
             </Pressable>
             <Show when={file.status === "uploading"}>
-              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface/85 px-1 text-center text-3xs text-fg">{progressLabel(file)}</span>
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg tabular-nums" aria-label={progressLabel(file)}>{progressPercent(file)}</span>
             </Show>
             <Show when={file.status === "failed"}>
               <Button
@@ -167,17 +172,26 @@ export function ComposerAttachmentFileList(props: {
     <div class="mb-3 flex flex-col gap-1">
       <For each={props.files}>
         {(file) => (
-          <div class="flex min-w-0 items-center gap-2 py-1 text-sm text-fg">
+          <div class={cn("flex min-w-0 items-center gap-2 py-1 text-sm text-fg", tileEnter)}>
             <PierreEntryIcon pathValue={file.name} kind="file" />
             <Pressable
-              class="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2"
+              class="flex min-w-0 flex-1 text-left hover:underline focus-visible:outline-2"
               onClick={(event) => props.onPreviewFile(file.key, event.currentTarget)}
             >
-              {file.name}
+              <MiddleTruncate text={file.name} />
             </Pressable>
-            <span class="shrink-0 text-xs text-fg-muted">
-              {file.status === "failed" ? (file.error ?? "Upload failed") : file.status === "reading" || file.status === "converting" ? readingLabel(file.name) : progressLabel(file)}
-            </span>
+            <Show
+              when={file.status === "failed"}
+              fallback={
+                <span class="shrink-0 text-xs text-fg-muted tabular-nums" aria-label={file.status === "uploading" ? progressLabel(file) : undefined}>
+                  {file.status === "reading" || file.status === "converting" ? readingLabel(file.name) : progressPercent(file)}
+                </span>
+              }
+            >
+              <span class="min-w-0 max-w-1/2 truncate text-xs text-fg-muted" title={file.error ?? "Upload failed"}>
+                {file.error ?? "Upload failed"}
+              </span>
+            </Show>
             <Show when={file.status === "failed"}>
               <Button variant="ghost" size="icon-xs" onClick={() => props.onRetry(file.key)} aria-label={`Retry upload for ${file.name}`}>
                 <Icon name="arrow-clockwise" />

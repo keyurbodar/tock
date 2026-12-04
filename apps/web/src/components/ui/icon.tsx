@@ -1,5 +1,5 @@
 import { cn } from "~/lib/utils"
-import { motion, type DuetName, type FillName, type IconName } from "./icons.gen"
+import type { DuetName, FillName, IconName } from "./icons.gen"
 
 export type { DuetName, FillName, IconName }
 /** line: chrome, regular weight. duet: the light line over its tinted region (channels, featured). fill: solid. */
@@ -15,9 +15,7 @@ export type IconProps = { class?: string; label?: string; selected?: boolean } &
 /**
  * One <use> per finish, against the symbol sprite index.html carries (scripts/sprite.ts). t3code imports a component per
  * lucide icon; a sprite is the same one-element shape without the per-icon module, and it keeps the duet's two parts
- * separate so the region can flood in on select. data-glyph names the hover gesture the icon set picks for that glyph;
- * index.css plays it from the row's :hover, so no pointer listeners are installed. (data-motion belongs to Tock's other
- * motion layer, so the glyphs use their own marker.)
+ * separate so the region can flood in on select.
  */
 export function Icon(props: IconProps) {
   const variant = () => props.variant ?? "line"
@@ -29,7 +27,6 @@ export function Icon(props: IconProps) {
       aria-hidden={props.label ? undefined : "true"}
       aria-label={props.label}
       role={props.label ? "img" : undefined}
-      data-glyph={variant() === "duet" ? (motion[props.name] ?? "pop") : undefined}
       data-selected={props.selected ? "" : undefined}
     >
       {variant() === "duet" ? <use data-icon-region href={`#i-${props.name}:region`} /> : null}

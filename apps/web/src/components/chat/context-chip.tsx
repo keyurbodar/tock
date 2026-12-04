@@ -39,11 +39,11 @@ export const contextChipStateClass =
  */
 export const chipLead = {
   slot: "inline-grid size-[1em] flex-none place-items-center self-center",
-  avatar: "rounded-rounded bg-(--context-chip-accent)/17 text-[0.6em] font-semibold",
+  avatar: "rounded-rounded bg-context-chip-accent-wash text-[0.6em] font-semibold",
   thumb: "rounded-4 object-cover",
   slash: "text-fg-muted",
   favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-4 [&>svg]:absolute [&>svg]:inset-0",
-  selected: "[&.ProseMirror-selectednode]:bg-(--context-chip-accent,var(--color-fg))/17 [&.ProseMirror-selectednode]:outline-none",
+  selected: "[&.ProseMirror-selectednode]:bg-context-chip-accent-wash [&.ProseMirror-selectednode]:outline-none",
 } as const
 
 /** t3code's documentChipKindForFileName (t3code:apps/web/src/pierre-icons.ts): a file whose Pierre icon is a document takes that document's hue; until the icons load a file chip keeps the file hue. */
@@ -56,4 +56,4 @@ export type ContextChipKind = keyof typeof contextChipKind
 export const contextChipClass = (kind: ContextChipKind = "neutral", extra?: string) => cn(contextChipBase, contextChipKind[kind], extra)
 
 export const contextChipLabelClass =
-  "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors motion-reduce:transition-none [:is(button:enabled,a,[data-mention]):hover>&]:decoration-current"
+  "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors [:is(button:enabled,a,[data-mention]):hover>&]:decoration-current"

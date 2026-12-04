@@ -235,6 +235,14 @@ describe("tockTimelineInput", () => {
       expect(input.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "approval_request", status: "completed" });
     });
 
+    it("parks the run while a secret waits: not working and no live timer, then working again once it is saved", () => {
+      const waitingSecret = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" })], live: waiting }));
+      expect(waitingSecret.isWorking).toBe(false);
+      expect(waitingSecret.activeTurnStartedAt).toBeNull();
+      const saved = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')], live: waiting }));
+      expect(saved.isWorking).toBe(true);
+    });
+
     it("records questions as user_input_request and secrets as secret_request", () => {
       const question = tockTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
       expect(question.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "user_input_request", status: "waiting", questions: [{ question: "Which branch?", options: [{ label: "main" }, { label: "dev" }] }] });
@@ -243,11 +251,13 @@ describe("tockTimelineInput", () => {
       expect(secret.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "secret_request", label: "KEY", reason: "For forecasts", secretStatus: "saved" });
     });
 
-    it("docks every waiting question, approval and feedback request for the composer, and none once answered", () => {
+    it("docks every waiting question and feedback request for the composer, approvals as approvals, and none once answered", () => {
       const question = tockTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
-      expect(question.pendingQuestions).toEqual([{ requestId: "call-ask", questions: [{ id: "q0", header: "Question", question: "Which branch?", options: [{ label: "main", description: "" }, { label: "dev", description: "" }], multiSelect: false }] }]);
+      expect(question.pendingQuestions).toEqual([{ requestId: "call-ask", questions: [{ id: "q0", header: "Question", question: "Which branch?", options: [{ label: "main", description: "" }, { label: "dev", description: "" }], multiSelect: false }], dismissible: true }]);
       const asked = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting }));
-      expect(asked.pendingQuestions[0]?.questions[0]).toMatchObject({ question: "Ship the staged change?\n\nPublishes it.", options: [{ label: "Approve" }, { label: "Deny" }], multiSelect: false });
+      expect(asked.pendingQuestions).toEqual([]);
+      expect(asked.pendingApprovals).toHaveLength(1);
+      expect(asked.isWorking).toBe(false);
       const feedback = tockTimelineInput(source({ entries: [askTurn("request_feedback", { question: "How was it?" })], live: waiting }));
       expect(feedback.pendingQuestions[0]?.questions[0]?.options.map((option) => option.label)).toEqual(["Good", "Needs work"]);
       const answered = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));

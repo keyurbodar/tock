@@ -6,6 +6,7 @@ import { Orb } from "~/components/ui/orb"
 import { createHoverCardController, HoverCard, HoverCardContent } from "~/components/ui/popover"
 import { PeekBody, peekCard } from "~/components/ui/peek"
 import { behavior } from "~/lib/behavior"
+import { cn } from "~/lib/utils"
 import { glyphOf } from "../lib/glyph"
 import { shortTime } from "../lib/time"
 import { minute } from "../lib/clock"
@@ -34,15 +35,23 @@ async function show(session: Session, row: HTMLElement, where: Place) {
   shownId = session.id
   warm = true
   void card.open({ payload: session, anchor: row })
-  // Peek keeps its own swap (a Tock feature the user kept): the new chat's lines fade up.
-  if (swapping && !prefersReducedMotion()) queueMicrotask(() => document.querySelector("[data-slot=peek-body]")?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: speed("feedback"), easing: ease("out-quint") }))
+  // Peek keeps its own swap for the pointer (a Tock feature the user kept): the new chat's lines fade in from 35%. Keys
+  // and held-still moments swap at once.
+  const root = document.documentElement
+  if (!swapping || prefersReducedMotion() || root.hasAttribute("data-still") || root.hasAttribute("data-kbd")) return
+  queueMicrotask(() => {
+    const body = document.querySelector("[data-slot=peek-body]")
+    if (!body) return
+    for (const running of body.getAnimations()) running.cancel()
+    body.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: speed("feedback"), easing: ease("out-quint") })
+  })
 }
 
 /** Resting on a row shows its peek; once one is open, moving to the next row swaps it in place. */
 export function peekEnter(session: Session, row: HTMLElement, where: Place = "side") {
   hovered = { session, row, place: where }
   clearTimeout(timer)
-  timer = setTimeout(() => void show(session, row, where), warm || open() ? behavior.peek.swapMs : behavior.peek.restMs)
+  timer = setTimeout(() => void show(session, row, where), warm || open() ? speed("feedback") : behavior.peek.restMs)
 }
 
 export function peekLeave() {
@@ -85,7 +94,7 @@ export function Peek() {
             {(session) => (
               <PeekBody
                 icon={
-                  <span class={"grid size-4 place-items-center " + glyphOf(session()).hue}>
+                  <span class={cn("grid size-4 place-items-center", glyphOf(session()).hue)}>
                     <Icon name={glyphOf(session()).icon} variant="duet" class="size-4" />
                   </span>
                 }
@@ -101,7 +110,7 @@ export function Peek() {
                   <>
                     <span>
                       <Icon class="size-3" name="folder-simple" />
-                      {session().meta.folder ?? "No folder"}
+                      <span class="min-w-0 truncate">{session().meta.folder ?? "No folder"}</span>
                     </span>
                     <span>
                       <Icon class="size-3" name="cloud" />

@@ -3,12 +3,29 @@
  * the scroll glide and width morphs move like the stylesheet does. An interaction is instant or answers within "feedback";
  * "stream" is for motion nobody waits on while a reply arrives (scroll glide, width morphs, chart tweens). tokens.css stops
  * every CSS animation and transition under prefers-reduced-motion; script animations check prefersReducedMotion()
- * themselves. Also the 4-edge viewport clamp for floating popovers.
+ * themselves.
  */
 export type Speed = "instant" | "feedback" | "stream"
-export type Ease = "in-quad" | "out-quad" | "out-cubic" | "out-quint" | "in-out-quad" | "in-out-quart"
+export type Ease = "out-quint" | "in-out-quad" | "in-out-quart"
 
-const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+const tokens = new Map<string, string>()
+let watching = false
+
+/** Token reads are cached; a theme switch (a class or style change on the root) or a reduced-motion change clears them. */
+function token(name: string): string {
+  if (!watching && typeof window !== "undefined") {
+    watching = true
+    const clear = () => tokens.clear()
+    new MutationObserver(clear).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] })
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener("change", clear)
+  }
+  let value = tokens.get(name)
+  if (value === undefined) {
+    value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    tokens.set(name, value)
+  }
+  return value
+}
 
 /** A --speed-* token in milliseconds. */
 export function speed(name: Speed): number {
@@ -29,32 +46,22 @@ export function prefersReducedMotion(): boolean {
   return reducedQuery.matches
 }
 
-/** FLIP width morph: animates an element from its previous pixel width to its new natural width. */
-export function morphWidth(el: HTMLElement | null | undefined, fromWidth: number): void {
-  if (!el || prefersReducedMotion() || fromWidth <= 0 || typeof el.animate !== "function") return
-  const toWidth = el.getBoundingClientRect().width
-  if (!Number.isFinite(toWidth) || Math.abs(toWidth - fromWidth) < 2) return
-  el.animate([{ width: `${fromWidth}px` }, { width: `${toWidth}px` }], { duration: speed("stream"), easing: ease("in-out-quad") })
-}
+const isWidthMorph = (animation: Animation) =>
+  !(animation instanceof CSSAnimation) && !(animation instanceof CSSTransition) && animation.effect instanceof KeyframeEffect && animation.effect.getKeyframes().some((frame) => "width" in frame)
 
 /**
- * Shared 4-direction viewport clamp for floating popovers (emoji bar, emoji grid, menus).
- * Guarantees no floating panel can ever clip past the top, bottom, left, or right edges.
+ * FLIP width morph: animates an element to its new natural width from the width it showed before the change: the
+ * width a morph still running had reached, else fromWidth. Returns the natural width, so a caller can store it as the
+ * next morph's start without measuring again. Skipped when motion is reduced, the element is hidden, or the change is
+ * under 2px.
  */
-export function clampPopover(
-  rect: DOMRect,
-  width: number,
-  height: number,
-  preferEnd: boolean,
-  margin = 12,
-): { readonly below: boolean; readonly alignEnd: boolean } {
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1280
-  const vh = typeof window !== "undefined" ? window.innerHeight : 800
-  const fitsAbove = rect.top - height - margin >= 0
-  const fitsBelow = rect.bottom + height + margin <= vh
-  const below = !fitsAbove && fitsBelow
-  const alignEnd = preferEnd
-    ? rect.right - width >= margin
-    : rect.left + width > vw - margin
-  return { below, alignEnd }
+export function morphWidth(el: HTMLElement | null | undefined, fromWidth: number): number {
+  if (!el) return 0
+  const running = el.getAnimations().filter(isWidthMorph)
+  const from = running.length > 0 ? el.getBoundingClientRect().width : fromWidth
+  for (const animation of running) animation.cancel()
+  const toWidth = el.getBoundingClientRect().width
+  if (prefersReducedMotion() || from <= 0 || !Number.isFinite(toWidth) || Math.abs(toWidth - from) < 2 || el.checkVisibility?.() === false) return toWidth
+  el.animate([{ width: `${from}px` }, { width: `${toWidth}px` }], { duration: speed("stream"), easing: ease("out-quint") })
+  return toWidth
 }

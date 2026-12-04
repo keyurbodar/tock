@@ -41,7 +41,7 @@ export function DoneItem(props: {
       }}
     >
       <Icon name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} />
-      <MenuItemLabel>
+      <MenuItemLabel class="[contain:layout_paint]">
         <Morph text={state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label} />
       </MenuItemLabel>
     </MenuItem>

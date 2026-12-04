@@ -23,8 +23,6 @@ export type Item =
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
   /** A visual a tool draws in the chat (show_visual). */
   | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
-  /** What a tool hands the owner as plain markdown: a proposed plan. */
-  | { readonly kind: "note"; readonly key: string; readonly text: string }
 
 export type Card = { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
 
@@ -51,15 +49,6 @@ function cardOf(call: ToolCallBlock, status: "running" | "done" | "failed" | "ca
   if (call.name !== "show_visual" || (status !== "running" && status !== "done")) return undefined
   const s = (value: unknown) => (typeof value === "string" ? value : "")
   return { type: "visual", title: s(call.arguments.title), html: s(call.arguments.html), live: status === "running", id: s(call.arguments.id) || undefined, store: undefined }
-}
-
-/** A tool call whose arguments the owner reads as plain markdown: a proposed plan. */
-function noteOf(call: ToolCallBlock): string | undefined {
-  const args = call.arguments
-  if (call.name !== "propose_plan") return undefined
-  const steps = Array.isArray(args.steps) ? args.steps.filter((step): step is string => typeof step === "string") : []
-  if (!steps.length) return undefined
-  return "**" + (typeof args.title === "string" && args.title ? args.title : "Plan") + "**\n\n" + steps.map((step, i) => i + 1 + ". " + step).join("\n") + (typeof args.notes === "string" && args.notes ? "\n\n" + args.notes : "")
 }
 
 const MINUTE = 60_000
@@ -132,8 +121,8 @@ export function buildItems(
       }
       // Follow-ups are chips above the composer (./followups), never a transcript row.
       if (block.type === "thinking" || block.name === FOLLOWUPS_TOOL) return
-      const note = streaming ? undefined : noteOf(block)
-      if (note !== undefined) return void items.push({ kind: "note", key: `${blockKey}:note`, text: note })
+      // No fallback cards (Keyur): a proposed plan draws nothing until its card is ported from t3code.
+      if (block.name === "propose_plan") return
       const result = results.get(block.id)
       const slot = slots.get(block.id)
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"))

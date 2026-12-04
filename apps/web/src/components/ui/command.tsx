@@ -62,7 +62,7 @@ export function CommandInput(props: ComponentProps<typeof C.CommandInput> & { ic
   )
 }
 export function CommandList(props: ComponentProps<typeof C.CommandList>) {
-  return <C.CommandList {...props} class="min-h-0 flex-1 scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2 py-2" />
+  return <C.CommandList {...props} class="min-h-0 flex-1 scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2 py-2 [scrollbar-gutter:stable]" />
 }
 export function CommandEmpty(props: ComponentProps<typeof C.CommandEmpty>) {
   return <C.CommandEmpty {...props} class="py-10 text-center text-sm text-fg-muted empty:hidden" />
@@ -75,7 +75,7 @@ export function CommandItem(props: ComponentProps<typeof C.CommandItem>) {
     <C.CommandItem
       {...props}
       data-slot="command-item"
-      class="flex min-h-8 cursor-default select-none items-center gap-2 rounded-4 px-2 py-1.5 text-base outline-none data-disabled:pointer-events-none data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='text-'])]:text-fg-muted data-selected:bg-fg/[0.06] data-highlighted:bg-fg/[0.09] data-highlighted:text-fg"
+      class="flex min-h-8 cursor-default select-none items-center gap-2 rounded-4 px-2 py-1.5 text-base outline-none data-disabled:pointer-events-none data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='text-'])]:text-fg-muted data-selected:bg-wash data-highlighted:bg-wash-strong data-highlighted:text-fg"
     />
   )
 }
@@ -94,7 +94,7 @@ export function CommandItemTitle(props: { dir?: "ltr" | "rtl" | "auto"; children
 }
 /** t3code's timestamp column. */
 export function CommandItemTime(props: { children: JSX.Element }) {
-  return <span class="min-w-12 shrink-0 text-right text-xs tabular-nums text-fg-muted/70">{props.children}</span>
+  return <span class="min-w-12 shrink-0 text-right text-xs tabular-nums text-fg-subtle">{props.children}</span>
 }
 /** t3code's CommandShortcut: the shortcut as text, not key caps. */
 export function CommandShortcut(props: { keys: readonly string[] }) {
@@ -123,7 +123,7 @@ export function CommandFoot(props: { hints: readonly [readonly string[], string]
   return (
     <div
       data-slot="command-footer"
-      class="relative flex flex-none items-center justify-between gap-2 rounded-b-[calc(var(--radius-16)-1px)] border-t border-fg/[0.07] bg-fg/[0.025] px-(--command-content-inset) py-2.5 font-medium text-sm text-fg-muted [&_[data-slot=kbd-group]]:font-sans [&_[data-slot=kbd]]:bg-fg/[0.08] [&_[data-slot=kbd]]:text-fg [&_[data-slot=kbd]]:ring-0"
+      class="relative flex flex-none items-center justify-between gap-2 rounded-b-[calc(var(--radius-16)-1px)] bg-wash-faint px-(--command-content-inset) py-2.5 font-medium text-sm text-fg-muted [&_[data-slot=kbd-group]]:font-sans [&_[data-slot=kbd]]:bg-wash [&_[data-slot=kbd]]:text-fg [&_[data-slot=kbd]]:ring-0"
       aria-hidden="true"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
