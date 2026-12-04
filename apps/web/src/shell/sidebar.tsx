@@ -1,5 +1,5 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { beginResize } from "./resize"
+import { hold, stillKey } from "./resize"
 import { Empty } from "../chat/empty"
 import { Skeleton } from "~/components/ui/skeleton"
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
@@ -144,7 +144,7 @@ function ResizeHandle() {
         base = untrack(renderedWidth)
         last = base
         setDragging(true)
-        release = beginResize("sidebar")
+        release = hold("sidebar")
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
       onPointerMove={(e) => {
@@ -460,7 +460,7 @@ export function Sidebar() {
     e.preventDefault()
     peekToggle({ session, row })
   })
-  createHotkey(appHotkeys["sidebar.toggle"], () => toggleSidebar())
+  createHotkey(appHotkeys["sidebar.toggle"], stillKey(() => toggleSidebar()))
 
   return (
     <aside data-app-sidebar="" class="relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-r border-sidebar-border bg-sidebar text-fg transition-[width,opacity] duration-(--speed-feedback) ease-out-quad motion-reduce:transition-none data-collapsed:w-0 data-collapsed:opacity-0 in-data-resizing:transition-none in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sidebar-width": `${renderedWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>

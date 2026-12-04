@@ -14,6 +14,7 @@ import { answerWithText, pendingQuestion, registerTextAnswer } from "./cards/pen
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
+import { holdFrame } from "../shell/resize"
 import { glyphOf } from "../lib/glyph"
 import { Empty } from "./empty"
 import type { OrbStatus } from "~/components/ui/orb"
@@ -36,6 +37,7 @@ export function Thread() {
   createEffect(
     () => params.id,
     (id) => {
+      holdFrame("switch")
       setSelectedChat(id)
       void untrack(() => subscribe(id))
     },

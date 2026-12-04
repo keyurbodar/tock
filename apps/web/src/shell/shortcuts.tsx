@@ -2,6 +2,7 @@ import { createSignal, For, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Dialog, DialogContent, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog"
 import { Keys } from "~/components/ui/command"
+import { cn } from "~/lib/utils"
 import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
 import { app, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
@@ -10,6 +11,7 @@ import { layersOpen } from "../lib/layers"
 import { centreOpen } from "./centre"
 import { undoNewestRow } from "./thread-menu"
 import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
+import { holdFrame, stillKey } from "./resize"
 
 const [open, setOpen] = createSignal(false)
 export const setShortcutsOpen = setOpen
@@ -32,12 +34,13 @@ export function Shortcuts() {
     const session = current()
     if (!session || event.shiftKey) return
     event.preventDefault()
+    holdFrame("hotkey")
     threadAction(action, session, params.id, navigate)
   }
 
-  createHotkey(appHotkeys["chats.new"], () => navigate(`/t/${newThreadId()}`))
-  createHotkey(appHotkeys["chats.previous"], () => step(-1))
-  createHotkey(appHotkeys["chats.next"], () => step(1))
+  createHotkey(appHotkeys["chats.new"], stillKey(() => navigate(`/t/${newThreadId()}`)))
+  createHotkey(appHotkeys["chats.previous"], stillKey(() => step(-1)))
+  createHotkey(appHotkeys["chats.next"], stillKey(() => step(1)))
   createHotkey(appHotkeys["chat.archive"], onChat("archive"))
   createHotkey(appHotkeys["chat.unread"], onChat("unread"))
   createHotkey(appHotkeys["chat.rename"], (event) => {
@@ -45,19 +48,23 @@ export function Shortcuts() {
     const session = row && app.sessions.find((item) => item.id === row.getAttribute("href")?.slice("/t/".length))
     if (!session || event.isComposing) return
     event.preventDefault()
+    holdFrame("hotkey")
     threadAction("rename", session, params.id, navigate)
   })
   createHotkey(
     appHotkeys["layer.escape"],
     (event) => {
       if (event.isComposing || event.defaultPrevented) return
+      if (!selected().length && !peeking()) return
+      holdFrame("hotkey")
       if (selected().length) return setSelected([])
-      if (peeking()) return hidePeek()
+      hidePeek()
     },
     () => ({ enabled: !layersOpen() && !centreOpen() }),
   )
   createHotkey(appHotkeys["toast.undo"], (event) => {
     if (typing(event.target) || event.shiftKey) return
+    holdFrame("hotkey")
     if (undoNewestRow()) event.preventDefault()
   })
   createHotkey(appHotkeys["help.shortcuts"], (event) => {
@@ -78,7 +85,7 @@ export function Shortcuts() {
           <div class="flex flex-col">
             <For each={sheet} keyed={false}>
               {(entry) => (
-                <div class={"flex h-7 items-center justify-between text-sm " + (status(entry().ids) === "active" ? "text-fg" : "text-fg-muted")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
+                <div class={cn("flex h-7 items-center justify-between text-sm", status(entry().ids) === "active" ? "text-fg" : "text-fg-muted")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
                   <span>{entry().label}</span>
                   <Keys keys={keysFor(entry().ids)} />
                 </div>

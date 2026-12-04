@@ -106,7 +106,7 @@ export function archive(sessions: readonly Session[], current: string | undefine
   const ids = sessions.map((session) => session.id)
   leave(ids, current, navigate)
   for (const id of ids) void updateThread(id, { archived: true })
-  notify({ action: "Settled", count: ids.length, undo: () => (markEntering(ids), ids.forEach((id) => void updateThread(id, { archived: false }))) }, behavior.linger.undo)
+  notify({ action: "Settled", count: ids.length, undo: () => ids.forEach((id) => void updateThread(id, { archived: false })) }, behavior.linger.undo)
 }
 
 export function remove(sessions: readonly Session[], current: string | undefined, navigate: Go) {
@@ -119,7 +119,7 @@ export function remove(sessions: readonly Session[], current: string | undefined
     void deleteThread(id)
   }
   notify(
-    { action: "Deleted", count: ids.length, undo: () => (markEntering(ids), setDoomed((list) => list.filter((thread) => !ids.includes(thread)))) },
+    { action: "Deleted", count: ids.length, undo: () => setDoomed((list) => list.filter((thread) => !ids.includes(thread))) },
     behavior.linger.delete,
     () => ids.forEach(finish),
   )
@@ -205,7 +205,7 @@ export function snooze(session: Session, which: string, current: string | undefi
   if (!pick) return
   leave([session.id], current, navigate)
   void updateThread(session.id, { snoozedUntil: pick.until() })
-  notify({ action: "Snoozed", count: 1, undo: () => (markEntering([session.id]), void updateThread(session.id, { snoozedUntil: null })) }, behavior.linger.undo)
+  notify({ action: "Snoozed", count: 1, undo: () => void updateThread(session.id, { snoozedUntil: null }) }, behavior.linger.undo)
 }
 
 /** Rename, pin, unread, archive and copy link: shared by the row menu, swipes and the keyboard shortcuts. */
