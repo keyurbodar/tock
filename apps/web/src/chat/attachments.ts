@@ -42,6 +42,8 @@ const HEIC = /\.(heic|heif)$/i
 export const isImage = (name: string, mime = "") => classifyComposerAttachmentFile({ name, type: mime }) === "image" || (mime === "" && previewKind(name, mime) === "image")
 /** t3code:apps/web/src/types.ts:71-73 (isVideoAttachment) on the same attachment facts. */
 export const isVideo = (name: string, mime = "") => videoMimeType({ name, mimeType: mime }) !== null
+/** Photos and videos: the attachments a sent bubble draws as thumbnails. */
+export const isMedia = (name: string, mime = "") => isImage(name, mime) || isVideo(name, mime)
 export const extension = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase()
 /** Lines as an editor counts them: a trailing newline ends the last line instead of starting another, and an empty file has none. */
 export const lineCount = (text: string) => (text === "" ? 0 : text.replace(/\r?\n$/, "").split("\n").length)

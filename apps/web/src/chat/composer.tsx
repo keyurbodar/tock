@@ -30,7 +30,7 @@ import { announce } from "../shell/announce"
 import { setShortcutsOpen } from "../shell/shortcuts"
 import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
 import type { MentionAttrs } from "./editor-kit"
-import { extension, withFiles, type createAttachments, type Rejection } from "./attachments"
+import { extension, isMedia, withFiles, type createAttachments, type Rejection } from "./attachments"
 import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
 import { resolveComposerMenuActiveItemId } from "@tock/client/chat/composerMenuHighlight"
 import { clipboardHtmlImageContent, imagesToAttachBesidePastedText, shouldHandleComposerAttachmentPaste } from "@tock/client/chat/composerAttachmentFiles"
@@ -489,7 +489,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     () =>
       props.attachments
         .items()
-        .map((item) => ({ key: item.key, fileId: item.fileId, name: item.name, size: item.size, preview: item.preview, status: item.status })),
+        .map((item) => ({ key: item.key, fileId: item.fileId, name: item.name, mime: item.mime, size: item.size, preview: item.preview, status: item.status })),
     (items) => {
       for (const item of items) {
         if (item.status === "failed") continue
@@ -499,6 +499,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         }
         if (!insertedAttachments.has(item.key)) {
           insertedAttachments.add(item.key)
+          // t3code (useComposerAttachmentIntake): a photo or video gets an inline chip only when the prompt already holds
+          // text; on its own it is just the thumbnail.
+          if (isMedia(item.name, item.mime) && editor.isEmpty) continue
           const refId = item.fileId ?? pendingRefId(item.key)
           if (item.fileId) resolvedAttachments.add(item.key)
           insertInlineAttachment(refId, item.name, item.size, item.preview)
@@ -587,7 +590,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     setHeld(false)
     scanInlineFiles()
     const inline = untrack(inlineFileIds)
-    const unreferenced = props.attachments.files().filter((file) => !inline.has(file.id))
+    // Photos and videos always travel as attachments, so the bubble draws them as thumbnails (t3code) even when the text
+    // also carries their chip; other files go as attachments only when no chip names them.
+    const unreferenced = props.attachments.files().filter((file) => !inline.has(file.id) || isMedia(file.name))
     props.onSend(withFiles(text(), unreferenced))
     insertedAttachments.clear()
     resolvedAttachments.clear()
@@ -945,6 +950,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     for (const item of untrack(() => props.attachments.items())) {
       if (item.status === "failed" || insertedAttachments.has(item.key)) continue
       insertedAttachments.add(item.key)
+      if (isMedia(item.name, item.mime) && editor.isEmpty) continue
       const refId = item.fileId ?? pendingRefId(item.key)
       if (item.fileId) resolvedAttachments.add(item.key)
       insertInlineAttachment(refId, item.name, item.size, item.preview)
