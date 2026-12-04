@@ -8,25 +8,44 @@ const userTexts = (list: Message[]) => list.filter((message) => message.role ===
 
 describe("queued sends", () => {
   it("acks by operationId, dedupes a resend, and lists queued sends by id", async () => {
-    const tock = await connect("queue-ack@test", [askBranch(), fauxAssistantMessage(fauxText("Based on main.")), fauxAssistantMessage(fauxText("Queued handled."))]);
+    const tock = await connect("queue-ack@test", [askBranch(), fauxAssistantMessage(fauxText("Queued handled."))]);
     const sessionId = crypto.randomUUID();
     const feed = await tock.chat(sessionId);
     await tock.call("chat.send", { sessionId, text: "pick a branch", operationId: "op-first" });
     await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
 
-    // A send while the ask waits declines it (Keyur: typing instead of answering is a no) and goes out as a message.
+    // A send while the ask waits ends that run (Keyur: sending terminates it) and goes out as the next turn.
     const first = await tock.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
     expect(first).toMatchObject({ operationId: "op-queued", accepted: true });
     const again = await tock.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
     expect(again).toMatchObject({ operationId: "op-queued", accepted: false });
 
     const list = await tock.reply(sessionId, "Queued handled.");
-    const declined = list.find((message) => message.role === "toolResult" && message.toolName === "ask_owner");
-    expect(JSON.stringify(declined?.content)).toContain("didn't answer");
+    expect(pendingAsk(list)).toBeUndefined();
     expect(userTexts(list).filter((text) => text.includes("queued behind the ask"))).toHaveLength(1);
     const empty = await tock.chat(sessionId);
     expect((await until(() => empty.last("snapshot"), "the drained snapshot")).queued).toEqual([]);
     expect(feed.last("update")).toBeDefined();
+    tock.close();
+  }, 30_000);
+
+  it("a send while the run waits on an ask ends that run, clears the ask and runs the message as the next turn", async () => {
+    const tock = await connect("queue-ends-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Stopped, as you asked."))]);
+    const sessionId = crypto.randomUUID();
+    await tock.chat(sessionId);
+    await tock.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
+    await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
+
+    await tock.call("chat.send", { sessionId, text: "let's stop", operationId: "op-stop" });
+    // The ask is cleared for every surface the moment the send lands, not when the next turn ends.
+    await until(() => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
+    const list = await tock.reply(sessionId, "Stopped, as you asked.");
+    // The old run never read the message as an answer: its ask carries no owner answer.
+    const result = list.find((message) => message.role === "toolResult" && message.toolName === "ask_owner");
+    expect(JSON.stringify(result?.content ?? "")).not.toContain("answer\\\":");
+    expect(list.filter((message) => message.role === "assistant" && JSON.stringify(message.content).includes("Stopped, as you asked."))).toHaveLength(1);
+    expect((await tock.call("session.list")).threads.find((row) => row.id === sessionId)?.needs ?? null).toBeNull();
+    expect((await tock.fails("ask.answer", { sessionId, answer: "main" })).message).toContain("no_pending_ask");
     tock.close();
   }, 30_000);
 

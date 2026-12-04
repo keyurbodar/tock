@@ -154,7 +154,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly lastUserQuery = new Map<string, string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
-  private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded?: boolean }>();
+  private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded?: boolean; answered?: boolean }>();
   private readonly threads: ThreadIds;
   private readonly modelsReadyNow = (): Promise<void> => (this.demoModels ??= installDemoModels(this.models, this.env));
   private readonly steps: StepLog;
@@ -648,16 +648,11 @@ export class TockDO extends DurableObject<Env> {
           this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text: frame.text }]);
         }
         await this.ensureSessionWatch(sessionId);
-        // A message sent while the run waits on an owner ask answers it as declined, so the run reads the decline and then
-        // the message; left alone, the message would queue behind a run parked forever.
-        if (this.pendingAsks.has(sessionId)) {
-          await this.answerAsk(sessionId, "(The owner didn't answer this and sent a new message instead.)").catch(() => undefined);
-          const stale = this.pendingAsks.get(sessionId);
-          if (stale) this.trackAsk(sessionId, stale.taskId, null);
-        } else if (this.runningSessions.has(sessionId)) {
-          // Instant iMessage-style send: a normal turn that is running pivots immediately instead of queueing.
-          await this.harness.abort({ session: sessionId });
-        }
+        // Keyur: sending ends the run. A run that is working or parked on an unanswered ask is aborted and its ask cleared
+        // before the message starts the next turn, so nothing from the old run keeps going. An ask the owner just answered
+        // (picks plus a message) keeps its run: the answer lands first and the message follows it.
+        const ask = this.pendingAsks.get(sessionId);
+        if (ask ? !ask.answered : this.runningSessions.has(sessionId)) await this.endRun(sessionId);
         const receipt = await this.harness.submit(frame.text, {
           session: sessionId,
           operationId: frame.operationId,
@@ -1896,7 +1891,21 @@ export class TockDO extends DurableObject<Env> {
     if (!pending) throw new Error("no_pending_ask");
     const pi = await this.harness.pi();
     const result = await pi.signal(pending.taskId, OwnerAnswer, "answer", { answer }, BACKGROUND_CONTEXT);
-    return { answered: result === "delivered" || result === "duplicate" };
+    const answered = result === "delivered" || result === "duplicate";
+    if (answered) pending.answered = true;
+    return { answered };
+  }
+
+  /**
+   * Ends a chat's run for a new send: the model call is aborted, a waiting ask is cleared for every surface, and the chat
+   * reads idle at once, so no stale "Thinking" timer or "Waiting on you" outlives the run.
+   */
+  private async endRun(sessionId: string): Promise<void> {
+    await this.harness.abort({ session: sessionId });
+    const ask = this.pendingAsks.get(sessionId);
+    if (ask) this.trackAsk(sessionId, ask.taskId, null);
+    if (!this.runningSessions.delete(sessionId)) return;
+    this.announce("session.status", { sessionId, busy: false });
   }
 
   /** One app-wide announcement to every tab: a thread row, a note, a run starting (never replayed; a client refetches). */

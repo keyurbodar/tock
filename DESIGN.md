@@ -45,6 +45,10 @@ Every rule traces to Keyur. Values are tokens in `apps/web/src/tokens.css`; `pac
 
 - **Hover and press carry no delay; hover never scales.** Hover is fine-pointer only (the `hover:` variant is gated). Press is `active:scale-(--scale-press)`, and a transition list names every property a state changes.
 - **Small controls get `hit-coarse`**, a 44px touch target with no layout change.
+- **Sending a message ends the run in front of it.** A run that is working or parked on an unanswered ask is aborted first, its ask cleared everywhere (dock, "Waiting on you", the sidebar's Input), and the message starts the next turn. Picks plus a typed message answer the ask first and the message follows. The server does this in `chat.send`, so every client gets it.
+  Why: Keyur, "make it kind of global rule that when i send msg it should terminate" (2026-12-04).
+- **An ask shows once it is whole.** The dock and the ask's row appear when the harness holds the call, never while its arguments stream, and a run parked on an ask is waiting, not thinking: no Thinking row, no timer. A run that resumes after an answer times from the answer.
+  Why: Keyur, "ask card comes very slowly, and glitchy way" (2026-12-04).
 
 ## Cards
 
