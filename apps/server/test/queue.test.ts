@@ -6,8 +6,6 @@ const askBranch = () =>
   fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "release/2.4"] })], { stopReason: "toolUse" });
 const userTexts = (list: Message[]) => list.filter((message) => message.role === "user").map((message) => JSON.stringify(message.content));
 
-type Queued = { operationId: string; text: string };
-
 describe("queued sends", () => {
   it("acks by operationId, dedupes a resend, and lists queued sends by id", async () => {
     const tock = await connect("queue-ack@test", [askBranch(), fauxAssistantMessage(fauxText("Based on main.")), fauxAssistantMessage(fauxText("Queued handled."))]);
@@ -16,18 +14,15 @@ describe("queued sends", () => {
     await tock.call("chat.send", { sessionId, text: "pick a branch", operationId: "op-first" });
     await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
 
+    // A send while the ask waits declines it (Keyur: typing instead of answering is a no) and goes out as a message.
     const first = await tock.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
     expect(first).toMatchObject({ operationId: "op-queued", accepted: true });
     const again = await tock.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
     expect(again).toMatchObject({ operationId: "op-queued", accepted: false });
 
-    // A fresh subscription carries the queue as the server holds it, keyed by the client's operation ids.
-    const reload = await tock.chat(sessionId);
-    const snapshot = await until(() => reload.last("snapshot"), "the reloaded snapshot");
-    expect(snapshot.queued).toEqual([{ operationId: "op-queued", text: "queued behind the ask" }] satisfies Queued[]);
-
-    await tock.call("ask.answer", { sessionId, answer: "main" });
     const list = await tock.reply(sessionId, "Queued handled.");
+    const declined = list.find((message) => message.role === "toolResult" && message.toolName === "ask_owner");
+    expect(JSON.stringify(declined?.content)).toContain("didn't answer");
     expect(userTexts(list).filter((text) => text.includes("queued behind the ask"))).toHaveLength(1);
     const empty = await tock.chat(sessionId);
     expect((await until(() => empty.last("snapshot"), "the drained snapshot")).queued).toEqual([]);
@@ -35,15 +30,16 @@ describe("queued sends", () => {
     tock.close();
   }, 30_000);
 
-  it("delivers an ask answer while a message is queued, and keeps the queued message", async () => {
+  it("answers the ask first when the picks and a message go together, and keeps the message", async () => {
     const tock = await connect("queue-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Based on main.")), fauxAssistantMessage(fauxText("Running the long job."))]);
     const sessionId = crypto.randomUUID();
     const feed = await tock.chat(sessionId);
     await tock.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
     await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
+    // The client answers the picks, then sends the message in the same moment.
+    expect(await tock.call("ask.answer", { sessionId, answer: "main" })).toEqual({ answered: true });
     await tock.call("chat.send", { sessionId, text: "run the long job", operationId: "op-long" });
 
-    expect(await tock.call("ask.answer", { sessionId, answer: "main" })).toEqual({ answered: true });
     const list = await tock.reply(sessionId, "Running the long job.");
     const result = list.find((message) => message.role === "toolResult" && message.toolName === "ask_owner");
     expect(JSON.stringify(result?.content)).toContain("main");

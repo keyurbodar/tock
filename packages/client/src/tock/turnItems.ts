@@ -323,7 +323,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             ...(text(args.summary) ? { reason: text(args.summary) } : {}),
             options: ASK_APPROVAL_OPTIONS,
           });
-          if (askStatus === "waiting" && (!streaming || message.stopReason !== undefined))
+          if (askStatus === "waiting" && (!streaming || (message.stopReason !== undefined && Object.keys(args).length > 0)))
             pendingApprovals.push({
               requestId,
               requestKind: "permission",
@@ -333,13 +333,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               options: ASK_APPROVAL_OPTIONS,
               responseCapability: "live",
             });
-          if (askStatus === "waiting" && (!streaming || message.stopReason !== undefined))
+          if (askStatus === "waiting" && (!streaming || (message.stopReason !== undefined && Object.keys(args).length > 0)))
             pendingQuestions.push({ requestId: block.id, questions: askQuestions({ options: [...APPROVAL_ANSWERS] }, [text(args.question), text(args.summary)].filter(Boolean).join("\n\n"), "Approval") });
           return;
         }
         const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question), "Feedback") : askQuestions(args, text(args.question));
         push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
-        if (askStatus === "waiting" && (!streaming || message.stopReason !== undefined))
+        if (askStatus === "waiting" && (!streaming || (message.stopReason !== undefined && Object.keys(args).length > 0)))
           pendingQuestions.push({ requestId: block.id, questions });
         return;
       }

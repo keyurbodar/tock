@@ -10,12 +10,19 @@ const [pending, setPending] = createSignal<Readonly<Record<string, PendingQuesti
 export const pendingQuestion = (sessionId: string) => pending()[sessionId]
 
 export const setPendingQuestion = (sessionId: string, ask: PendingQuestion | undefined) => {
-  if (pending()[sessionId]?.requestId === ask?.requestId) return
+  // The same ask can arrive twice (live, then saved with its arguments whole): only an unchanged one is skipped.
+  const current = pending()[sessionId]
+  if (current?.requestId === ask?.requestId && JSON.stringify(current?.questions) === JSON.stringify(ask?.questions)) return
   setPending((all) => ({ ...all, [sessionId]: ask }))
 }
 
-/** The docked question's free-text answer: the composer's send goes here first while a question waits. */
-const textAnswerers = new Map<string, (text: string) => boolean>()
-export const registerTextAnswer = (sessionId: string, answer: ((text: string) => boolean) | undefined) =>
+/**
+ * The composer's send while a question waits. An empty send submits the picks (true). A typed message always goes out as
+ * a message: when picks were made they are answered first (the returned promise settles once the answer landed), and
+ * with no picks the server declines the question on the send itself (false).
+ */
+type TextAnswer = (text: string) => boolean | Promise<unknown>
+const textAnswerers = new Map<string, TextAnswer>()
+export const registerTextAnswer = (sessionId: string, answer: TextAnswer | undefined) =>
   answer ? textAnswerers.set(sessionId, answer) : textAnswerers.delete(sessionId)
 export const answerWithText = (sessionId: string, text: string) => textAnswerers.get(sessionId)?.(text) ?? false

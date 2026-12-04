@@ -3,7 +3,6 @@ import type { PendingQuestion } from "@tock/client/tock/turnItems"
 import { derivePendingUserInputProgress } from "@tock/client/timeline/pendingUserInput"
 import {
   buildPendingUserInputAnswers,
-  setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
 } from "@tock/client/state/pendingUserInput"
@@ -51,7 +50,7 @@ export function ComposerPendingUserInputPanel(props: {
   ask: PendingQuestion
   disabled?: boolean
   /** The composer hands its text here while a question waits: the typed custom answer. */
-  answerWithText: (register: ((text: string) => boolean) | undefined) => void
+  answerWithText: (register: ((text: string) => boolean | Promise<unknown>) | undefined) => void
 }) {
   const [answers, setAnswers] = createSignal<Record<string, PendingUserInputDraftAnswer>>({})
   const [questionIndex, setQuestionIndex] = createSignal(0)
@@ -83,7 +82,8 @@ export function ComposerPendingUserInputPanel(props: {
     else setQuestionIndex(progress.questionIndex + 1)
   }
 
-  // t3code: what the owner types in the composer is the active question's custom answer, sent with the composer's send.
+  // Keyur: a typed message is a message, never folded into the question. With picks made, the picks are answered and the
+  // message follows in the same moment; with none, sending the message declines the question (the server does that).
   props.answerWithText((text) => {
     const active = derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex()).activeQuestion
     if (!active || isResponding()) return false
@@ -93,9 +93,17 @@ export function ComposerPendingUserInputPanel(props: {
       onAdvance()
       return true
     }
-    setAnswers((all) => ({ ...all, [active.id]: setPendingUserInputCustomAnswer(active, all[active.id], text) }))
-    onAdvance()
-    return true
+    const picked = props.ask.questions.filter((question) => (answers()[question.id]?.selectedOptionValues?.length ?? 0) > 0 || (answers()[question.id]?.customAnswer ?? "").trim() !== "")
+    if (picked.length === 0) return false
+    const partial = Object.fromEntries(
+      props.ask.questions.map((question) => {
+        const draft = answers()[question.id]
+        const chosen = [...(draft?.selectedOptionValues ?? []), ...((draft?.customAnswer ?? "").trim() ? [draft!.customAnswer!.trim()] : [])]
+        return [question.id, chosen.length ? chosen : ["(no answer)"]]
+      }),
+    )
+    setResponding(true)
+    return answerAsk(props.sessionId, askAnswerText(props.ask, partial)).finally(() => setResponding(false))
   })
   onCleanup(() => props.answerWithText(undefined))
 
@@ -160,6 +168,11 @@ function ComposerPendingUserInputCard(props: {
   let autoAdvanceTimer: ReturnType<typeof setTimeout> | null = null
   const [optimisticSingleSelect, setOptimisticSingleSelect] = createSignal<{ questionId: string; optionValue: string } | null>(null)
   const [collapsedQuestionId, setCollapsedQuestionId] = createSignal<string | null>(null)
+  // Every ask numbers its questions q0, q1...: a new ask must not inherit the last one's collapsed question.
+  createEffect(
+    () => props.ask.requestId,
+    () => void setCollapsedQuestionId(null),
+  )
   const progress = createMemo(() => derivePendingUserInputProgress(props.ask.questions, props.answers, props.questionIndex))
   const activeQuestion = () => progress().activeQuestion
   const customAnswerActive = () => progress().customAnswer.trim().length > 0

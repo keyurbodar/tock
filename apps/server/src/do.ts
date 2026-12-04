@@ -648,8 +648,14 @@ export class TockDO extends DurableObject<Env> {
           this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text: frame.text }]);
         }
         await this.ensureSessionWatch(sessionId);
-        // Instant iMessage-style send: if a normal turn is running (not paused on an owner ask), pivot immediately instead of queueing.
-        if (this.runningSessions.has(sessionId) && !this.pendingAsks.has(sessionId)) {
+        // A message sent while the run waits on an owner ask answers it as declined, so the run reads the decline and then
+        // the message; left alone, the message would queue behind a run parked forever.
+        if (this.pendingAsks.has(sessionId)) {
+          await this.answerAsk(sessionId, "(The owner didn't answer this and sent a new message instead.)").catch(() => undefined);
+          const stale = this.pendingAsks.get(sessionId);
+          if (stale) this.trackAsk(sessionId, stale.taskId, null);
+        } else if (this.runningSessions.has(sessionId)) {
+          // Instant iMessage-style send: a normal turn that is running pivots immediately instead of queueing.
           await this.harness.abort({ session: sessionId });
         }
         const receipt = await this.harness.submit(frame.text, {

@@ -155,7 +155,14 @@ export function Thread() {
           channel={session()?.title ? titleOf(session()) : undefined}
           attachments={attachments()}
           working={isWorking(state())}
-          onSend={(text) => untrack(() => answerWithText(params.id, text) || sendReply(params.id, text))}
+          onSend={(text) =>
+            untrack(() => {
+              const handled = answerWithText(params.id, text)
+              if (handled === true) return
+              if (handled instanceof Promise) void handled.then(() => sendReply(params.id, text))
+              else sendReply(params.id, text)
+            })
+          }
           onEmptySend={() => void answerWithText(params.id, "")}
           dock={
             <Show when={app.threads[params.id]?.fresh === true && pendingQuestion(params.id)} keyed>
