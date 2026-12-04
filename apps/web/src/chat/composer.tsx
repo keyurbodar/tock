@@ -205,6 +205,8 @@ const apps = [
 ] as const
 
 const drafts = new Map<string, JSONContent>()
+/** Each chat's live editor state, swapped in on a switch (cleared on send, since a sent draft is gone). */
+const editorStates = new Map<string, Kit["EditorState"]["prototype"]>()
 const typing = (e: KeyboardEvent) => e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey
 const editable = (el: Element | null) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)
 const URL_ONLY = /^https?:\/\/\S+$/
@@ -524,6 +526,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const save = (forKey: string) => {
     clearTimeout(saveTimer)
     if (!editor || !forKey) return
+    // The whole editor state stays per chat (undo included): coming back swaps it in instead of rebuilding a document.
+    editorStates.set(forKey, editor.state)
     if (editor.isEmpty) {
       drafts.delete(forKey)
       void idb.del("drafts", forKey)
@@ -549,6 +553,13 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   }
 
   const restore = (forKey: string) => {
+    const kept = editorStates.get(forKey)
+    if (kept && editor && !refills.has(forKey)) {
+      editor.view.updateState(kept)
+      setTrigger(null)
+      sync()
+      return
+    }
     const cached = drafts.get(forKey)
     load(cached)
     const refill = refills.get(forKey)

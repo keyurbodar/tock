@@ -10,7 +10,7 @@ const torph = Promise.all([import("torph"), import("torph/plugins/odometer")])
  * what's gone fades out. `numbers` rolls digits on an odometer instead. It follows prefers-reduced-motion, picks up
  * mid-morph when values arrive fast, and screen readers and selection only ever see the plain string.
  */
-export function Morph(props: { text: string; numbers?: boolean; class?: string }) {
+export function Morph(props: { text: string; numbers?: boolean; class?: string; key?: string }) {
   let el!: HTMLSpanElement
   let morph: TextMorph | undefined
   onSettled(() => {
@@ -20,11 +20,24 @@ export function Morph(props: { text: string; numbers?: boolean; class?: string }
       morph.update(props.text)
     })
   })
+  // A new key is a different thing (another chat's title): it swaps at once. Only a change within one key morphs.
+  let lastKey = props.key
   createEffect(
-    () => props.text,
-    (text) => {
-      if (morph) morph.update(text)
-      else el.textContent = text
+    () => [props.text, props.key] as const,
+    ([text, key]) => {
+      const same = key === lastKey
+      lastKey = key
+      if (morph && same) morph.update(text)
+      else {
+        morph?.destroy()
+        morph = undefined
+        el.textContent = text
+        if (!same)
+          void torph.then(([{ TextMorph }, { odometer }]) => {
+            if (!el.isConnected || morph) return
+            morph = new TextMorph({ element: el, duration: speed("feedback"), ease: ease("out-quint"), plugins: props.numbers ? [odometer()] : [] })
+          })
+      }
     },
   )
   onCleanup(() => morph?.destroy())

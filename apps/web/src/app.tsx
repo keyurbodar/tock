@@ -11,6 +11,7 @@ import { Gate } from "./shell/gate"
 import { Shortcuts } from "./shell/shortcuts"
 import { Toaster } from "~/components/ui/toast"
 import { lazyModule } from "~/lib/lazy"
+import { loadMarkdownWords } from "~/components/chat/markdownRenderer"
 import { closeOpenedThreadToasts } from "./shell/thread-notifications"
 import { useLocation } from "@solidjs/router"
 import { Palette } from "./shell/palette"
@@ -22,6 +23,13 @@ import { appHotkeys } from "./shell/hotkeys"
 /** The viewer is its own chunk: it loads once the app is idle, or at once if something opens before that. */
 const [Viewer, setViewer] = createSignal<() => JSX.Element>()
 const loadViewer = lazyModule(() => import("./chat/lightbox").then((module) => void setViewer(() => module.Lightbox)))
+
+// The first chat's markdown renderer and editor load while the app is idle, not on the first click.
+const idle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 300))
+idle(() => {
+  void loadMarkdownWords()
+  void import("./chat/editor-kit")
+})
 
 function Shell(props: { children?: JSX.Element }) {
   createEffect(opening, (open) => {

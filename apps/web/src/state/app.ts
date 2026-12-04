@@ -491,8 +491,9 @@ function paintCached(sessionId: string, entries: readonly EntryRecord[], stream:
 }
 
 /** Synchronously seeds a thread from the in-memory IDB warm cache so navigation paints on frame 0 with zero blank flash. */
-export function warmSync(sessionId: string): boolean {
-  touch(sessionId)
+export function warmSync(sessionId: string, open = true): boolean {
+  // Only an opened chat moves up the recently-opened list: hovering rows must not evict chats the owner actually opened.
+  if (open) touch(sessionId)
   if (app.threads[sessionId]?.entries.length) return true
   const hit = warmCache.get(sessionId)
   if (!hit || hit.entries.length === 0) return false

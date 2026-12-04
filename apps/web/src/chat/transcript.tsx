@@ -154,6 +154,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   onCleanup(() => removeEventListener("tock:composer-page-scroll", onComposerPageScroll))
 
   const onScroll = () => {
+    // A kept (hidden) chat's scroll events are layout reads for nothing; its place is restored as it was.
+    if (props.kept) return
     chatScroll.onScroll()
     scheduleMinimapRefresh()
   }
@@ -665,8 +667,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
 
   return (
     <>
-    {/* t3code's timeline scrolls in its ScrollArea. The scroller keeps its place when content above it changes (overflow-anchor), and a kept chat stays laid out but unpainted. */}
-    <div class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible" data-kept={props.kept ? "" : undefined}>
+    {/* t3code's timeline scrolls in its ScrollArea. The scroller keeps its place when content above it changes (overflow-anchor). A kept chat is skipped by layout altogether (content-visibility), so switching chats never lays out the ones behind it. */}
+    <div class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible data-kept:[content-visibility:hidden]" data-kept={props.kept ? "" : undefined} inert={props.kept}>
     <ScrollArea
       verticalScrollbarClass="mt-13"
       viewportRef={(el) => (scroller = el)}
@@ -728,8 +730,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       <div class="absolute inset-x-0 bottom-0 h-[var(--composer-reserve,48px)] bg-surface" />
       <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--color-surface),transparent)] transition-opacity duration-(--speed-feedback) ease-out-quad " + (away() ? "opacity-100" : "opacity-0")} />
     </div>
-    <Show when={!props.kept && positioned() && markdownModule()}>
+    <Show when={positioned() && markdownModule()}>
       {(words) => (
+        // Mounted once per kept chat and hidden with it, so a switch builds no minimap or tooltips.
+        <div class="contents" hidden={props.kept}>
         <Dynamic
           component={words().TimelineMinimap}
           items={minimapItems()}
@@ -743,6 +747,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           onWheel={(event) => words().forwardWheelToTimeline(event, scroller)}
           onSelect={selectMinimapItem}
         />
+        </div>
       )}
     </Show>
     <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />

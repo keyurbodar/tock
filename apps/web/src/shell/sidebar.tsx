@@ -8,6 +8,10 @@ import { MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { ORB, Orb, type OrbStatus } from "~/components/ui/orb"
 import { behavior } from "~/lib/behavior"
+import { limits } from "~/lib/limits"
+
+/** The pending intent preload for the row under the pointer. */
+let intent: ReturnType<typeof setTimeout> | undefined
 import { Button, IconButton , Pressable } from "~/components/ui/button"
 import { glyphOf } from "../lib/glyph"
 import { STATUS_LABEL, statusOf } from "../lib/status"
@@ -247,9 +251,16 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         onPointerEnter={(e) => {
           const session = untrack(() => props.session)
           peekEnter(session, e.currentTarget)
-          if (!warmSync(session.id)) void preload(session.id)
+          // TanStack Router's intent preload: after 50ms on the row, cancelled if the pointer leaves first.
+          clearTimeout(intent)
+          intent = setTimeout(() => {
+            if (!warmSync(session.id, false)) void preload(session.id)
+          }, limits["preload-intent-ms"])
         }}
-        onPointerLeave={() => peekLeave()}
+        onPointerLeave={() => {
+          clearTimeout(intent)
+          peekLeave()
+        }}
         onPointerDown={(e) => {
           hidePeek()
           const id = untrack(() => props.session.id)
