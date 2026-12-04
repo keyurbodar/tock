@@ -1,17 +1,20 @@
 import { cn } from "~/lib/utils"
-import { createSignal, For, Show, untrack } from "solid-js"
-import { Pressable } from "~/components/ui/button"
-import { behavior } from "~/lib/behavior"
+import { createSignal, For, Show } from "solid-js"
+import { Button, Pressable } from "~/components/ui/button"
 import { createStore } from "solid-js"
 import { Icon } from "~/components/ui/icon"
-import { extension, fileUrl, formatSize, lineCount } from "./attachments"
+import { fileUrl, isImage, isVideo } from "./attachments"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
-import { previewKind, readsText } from "./preview-kind"
+import { previewKind } from "./preview-kind"
 import { openLightbox, type LightboxItem } from "./lightbox-state"
 import { TooltipLabel } from "~/components/ui/tooltip"
-import { pdfThumb } from "../lib/pdf"
-import { MiddleTruncate } from "~/components/ui/middle-truncate"
+import { formatBytes } from "@tock/client/formatBytes"
 
+/**
+ * Files in a sent message, ported from t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx @66526def:
+ * UserFileCard (112-194), the media block (785-905) and the bubble's file rows (1077-1150). t3code reads structured
+ * attachments; Tock's ride in the text as tock-file links, so the size comes from the file itself (fileMeta).
+ */
 export interface SentFile {
   readonly id: string
   readonly name: string
@@ -35,68 +38,56 @@ const rememberShape = (id: string, img: HTMLImageElement) => {
   localStorage.setItem(SHAPES, JSON.stringify([...shapes].slice(-500)))
 }
 
-export type FileKind = "image" | "video" | "text" | "doc"
-
-export const isPdf = (name: string) => previewKind(name) === "pdf"
-/** Every file t3code has a preview kind for opens in the lightbox; the rest stay plain links. */
-const opensInViewer = (name: string) => previewKind(name) !== "unsupported"
-/** The tile's shape, from preview-kind: a picture, a clip, or a document read as text (code, markdown, tables) or shown as a card. */
-export const kindOf = (name: string): FileKind => {
-  const kind = previewKind(name)
-  if (kind === "image") return "image"
-  if (kind === "video") return "video"
-  return readsText(kind) ? "text" : "doc"
-}
+/** Every file t3code has a preview kind for opens in the lightbox; the rest open in a new tab. */
+export const opensInViewer = (name: string) => previewKind(name) !== "unsupported"
+export const isSentMedia = (file: SentFile) => isImage(file.name) || isVideo(file.name)
 
 interface Meta {
   readonly state: "loading" | "ready" | "missing"
   readonly size: number | null
-  readonly lines: number | null
 }
 
 const [metas, setMetas] = createStore<Record<string, Meta>>({})
 const requested = new Set<string>()
-const TEXT_LIMIT = 2 * 1024 * 1024
 
-async function load(id: string, name: string) {
-  setMetas((all) => void (all[id] = { state: "loading", size: null, lines: null }))
-  const needsBody = kindOf(name) === "text"
+async function load(id: string) {
+  setMetas((all) => void (all[id] = { state: "loading", size: null }))
   try {
-    const response = await fetch(fileUrl(id), { method: needsBody ? "GET" : "HEAD", signal: AbortSignal.timeout(15_000) })
-    if (response.status === 404) return setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
+    const response = await fetch(fileUrl(id), { method: "HEAD", signal: AbortSignal.timeout(15_000) })
     if (!response.ok) {
-      requested.delete(id)
-      return setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
+      if (response.status !== 404) requested.delete(id)
+      return setMetas((all) => void (all[id] = { state: "missing", size: null }))
     }
-    let size = Number(response.headers.get("x-file-size") || response.headers.get("content-length")) || null
-    let lines: number | null = null
-    if (needsBody && (size ?? 0) < TEXT_LIMIT) {
-      const bytes = await response.arrayBuffer()
-      size = bytes.byteLength
-      lines = lineCount(new TextDecoder().decode(bytes))
-    }
-    setMetas((all) => void (all[id] = { state: "ready", size, lines }))
+    const size = Number(response.headers.get("x-file-size") || response.headers.get("content-length")) || null
+    setMetas((all) => void (all[id] = { state: "ready", size }))
   } catch {
     requested.delete(id)
-    setMetas((all) => void (all[id] = { state: "missing", size: null, lines: null }))
+    setMetas((all) => void (all[id] = { state: "missing", size: null }))
   }
 }
 
-/** Size and line count for a sent file, read once from the file itself and shared by every card that shows it. */
-export function fileMeta(id: string, name: string): Meta | undefined {
+/** A sent file's size, read once from the file itself and shared by every card and chip that shows it. */
+export function fileMeta(id: string): Meta | undefined {
   if (!requested.has(id)) {
     requested.add(id)
-    queueMicrotask(() => void load(id, name))
+    queueMicrotask(() => void load(id))
   }
   return metas[id]
 }
 
-export const describe = (meta: { size: number | null; lines: number | null } | undefined) =>
-  meta ? [meta.size !== null ? formatSize(meta.size) : null, meta.lines !== null ? (new Intl.PluralRules().select(meta.lines) === "one" ? "# line" : "# lines").replace("#", meta.lines.toLocaleString()) : null].filter(Boolean).join(" · ") : ""
+/** t3code's onFileDownload: the file saved under its own name. */
+export function downloadFile(file: SentFile) {
+  const link = document.createElement("a")
+  link.href = fileUrl(file.id)
+  link.download = file.name
+  link.click()
+}
 
-const typeName = (name: string) => {
-  const ext = extension(name)
-  return ({ MD: "Markdown", TXT: "Text", PDF: "PDF", JSON: "JSON", CSV: "Spreadsheet", ZIP: "Archive", HTML: "HTML" } as Record<string, string>)[ext] ?? `${ext} file`
+/** t3code's onFileOpen: the file's preview where Tock has one, else the file itself in a new tab. */
+export function openFile(file: SentFile, from: HTMLElement, list: readonly SentFile[] = [file]) {
+  if (!opensInViewer(file.name)) return void window.open(fileUrl(file.id), "_blank", "noopener")
+  const viewable = list.filter((entry) => opensInViewer(entry.name))
+  openLightbox(viewable.map((entry): LightboxItem => ({ id: entry.id, name: entry.name })), Math.max(0, viewable.findIndex((entry) => entry.id === file.id)), from)
 }
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`
@@ -111,122 +102,140 @@ export function MediaBroken() {
   )
 }
 
-function MediaTile(props: { file: SentFile; more: number; single: boolean; count: number; index: number; onOpen: (el: HTMLElement) => void }) {
-  const [duration, setDuration] = createSignal<number | null>(null)
-  const [broken, setBroken] = createSignal(false)
-  const video = () => kindOf(props.file.name) === "video"
-  return (
-    <Pressable
-      class={cn(
-        "relative block h-full w-full cursor-zoom-in [&_img]:block [&_img]:transform-gpu [&_video]:block",
-        props.single ? "relative overflow-hidden rounded-16 bg-surface-veil [&_img]:h-48 [&_img]:w-auto [&_img]:max-w-full [&_img]:min-w-24 [&_img]:object-contain [&_video]:h-48 [&_video]:w-auto [&_video]:max-w-full" : cn("overflow-hidden bg-surface [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover", props.count === 3 && props.index === 0 && "row-span-2"),
-      )}
-      data-kind={video() ? "video" : "image"} data-broken={broken() ? "" : undefined} data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={broken() ? `${props.file.name} can’t be shown` : `Open ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
-      <Show
-        when={video()}
-        fallback={
-          <Show when={!broken()} fallback={<MediaBroken />}>
-            <img src={fileUrl(props.file.id)} alt="" loading="lazy" decoding="async" draggable={false} style={{ "aspect-ratio": shapes.get(props.file.id) }} onLoad={(event) => rememberShape(props.file.id, event.currentTarget)} onError={() => setBroken(true)} />
-          </Show>
-        }
-      >
-        <video src={`${fileUrl(props.file.id)}#t=0.1`} preload="metadata" muted playsinline onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)} />
-        <span class="pointer-events-none absolute inset-0 grid place-items-center bg-gradient-to-t from-scrim-veil via-scrim-wash to-scrim-wash text-on-scrim" aria-hidden="true">
-          <Icon class="relative z-10 size-4" name="play:fill" />
-        </span>
-        <Show when={duration()}>{(seconds) => <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg tabular-nums">{clock(seconds())}</span>}</Show>
-      </Show>
-      <Show when={props.more > 0}>
-        <span class="absolute inset-0 grid place-items-center bg-surface-veil text-sm font-medium text-fg tabular-nums">+{props.more}</span>
-      </Show>
-    </Pressable>
-  )
-}
-
-/** A sent document as one compact press target: a type-tinted glyph, the name, and "Markdown · 54 B · 4 lines" in quiet tabular type. Text opens in the lightbox, anything else in a new tab. */
-function DocCard(props: { file: SentFile; onOpen: (el: HTMLElement) => void }) {
-  const meta = () => fileMeta(props.file.id, props.file.name)
-  const [thumb, setThumb] = createSignal<string | null>(null)
-  untrack(() => isPdf(props.file.name) && void pdfThumb(fileUrl(props.file.id), behavior.fileTilePx).then(setThumb))
-  const line = () => (meta()?.state === "missing" ? "Unavailable" : [typeName(props.file.name), meta()?.state === "ready" ? describe(meta()) : ""].filter(Boolean).join(" · "))
-  const tooltipText = () => (meta()?.size != null ? `${props.file.name} · ${formatSize(meta()!.size!)}` : props.file.name)
+/** t3code's Download button beside a file (ghost-muted icon-xs, "Download <label>" tooltip). */
+function DownloadButton(props: { file: SentFile }) {
   return (
     <TooltipLabel
-      label={tooltipText()}
-      variant="code"
-      class="pointer-events-auto"
+      label={`Download ${props.file.name}`}
       render={(trigger) => (
-        <a
-          {...trigger}
-          href={fileUrl(props.file.id)}
-          target="_blank"
-          rel="noreferrer"
-          class="group/file flex w-64 max-w-full items-center gap-3 rounded-16 bg-bubble-human py-2 ps-2 pe-1 text-fg!"
-          data-file={props.file.id}
-          data-react={`file:${props.file.id}`}
-          data-react-label={props.file.name}
-          data-state={meta()?.state ?? "loading"}
-          onClick={(event) => {
-            if (!opensInViewer(props.file.name) || event.metaKey || event.ctrlKey) return
-            event.preventDefault()
-            props.onOpen(event.currentTarget)
-          }}
-        >
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-8 bg-surface-veil overflow-hidden data-thumb:bg-paper [&_img]:size-full [&_img]:object-cover [&_img]:object-top" data-thumb={thumb() ? "" : undefined}>
-            <Show when={thumb()} fallback={<PierreEntryIcon pathValue={props.file.name} />}>
-              {(src) => <img src={src()} alt="" draggable={false} />}
-            </Show>
-          </span>
-          <span class="min-w-0 flex-1">
-            <b class="flex text-sm font-medium group-hover/file:underline">
-              <MiddleTruncate text={props.file.name} />
-            </b>
-            <span class="block text-xs text-fg-muted tabular-nums">
-              {line()}
-            </span>
-          </span>
-        </a>
+        <Button {...trigger} size="icon-xs" variant="ghost-muted" aria-label={`Download ${props.file.name}`} onClick={() => downloadFile(props.file)}>
+          <Icon name="download-simple" />
+        </Button>
       )}
     />
   )
 }
 
-/** Files in the chat, from either side (Claude and CDS page 22): pictures and clips as one media group, documents as cards; the user's sit above their bubble on the right, the agent's under its text on the left. */
-export function Attachments(props: { files: readonly SentFile[]; side: "me" | "agent" }) {
-  const media = () => props.files.filter((file) => kindOf(file.name) === "image" || kindOf(file.name) === "video")
-  const docs = () => props.files.filter((file) => kindOf(file.name) === "text" || kindOf(file.name) === "doc")
-  const layout = () => (media().length === 1 ? "single" : media().length <= 3 ? "row" : "grid")
-  const shown = () => (layout() === "grid" ? media().slice(0, 4) : media())
-  const open = (list: readonly SentFile[], index: number, el: HTMLElement) => openLightbox(list.map((file): LightboxItem => ({ id: file.id, name: file.name })), index, el)
+/** t3code:TimelineUserMessageRow.tsx:112-194 (UserFileCard): a file sent without words, as a card instead of a bubble. */
+export function UserFileCard(props: { file: SentFile; list?: readonly SentFile[] }) {
+  const meta = () => fileMeta(props.file.id)
+  const ext = () => (/\.([a-z0-9]{1,8})$/i.exec(props.file.name)?.[1]?.toUpperCase() ?? "File")
   return (
-    <div class="flex max-w-full flex-col gap-1 data-queued:opacity-55 data-[side=agent]:mt-1.5 data-[side=agent]:items-start data-[side=agent]:self-start data-[side=me]:mt-3.5 data-[side=me]:items-end data-[side=me]:self-end" data-side={props.side}>
-      <Show when={media().length > 0}>
-        <div
-          class={cn(
-            "grid",
-            layout() === "single" ? "max-w-full" : cn("relative w-80 max-w-full gap-px overflow-hidden rounded-16 bg-scrim-wash dark:bg-on-scrim-wash", shown().length === 2 ? "auto-rows-[12rem] grid-cols-2" : shown().length === 3 ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]" : "auto-rows-[6rem] grid-cols-2"),
-          )}
-          data-layout={layout()}
-          data-count={shown().length}
-        >
-          <For each={shown()} keyed={(file) => file.id}>
-            {(file, index) => <MediaTile file={file()} single={layout() === "single"} count={shown().length} index={index()} more={layout() === "grid" && index() === 3 && media().length > 4 ? media().length - 3 : 0} onOpen={(el) => open(media(), index(), el)} />}
-          </For>
-        </div>
+    <div class="flex w-64 max-w-full items-center gap-1 rounded-16 bg-bubble-human py-2 ps-2 pe-1 text-bubble-human-fg" data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} data-state={meta()?.state ?? "loading"}>
+      <Pressable aria-label={`Preview ${props.file.name}`} class="group/file flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-12 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus" onClick={(event) => openFile(props.file, event.currentTarget, props.list)}>
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-8 bg-surface-veil">
+          <PierreEntryIcon pathValue={props.file.name} kind="file" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm font-medium group-hover/file:underline">{props.file.name}</span>
+          <span class="block text-xs text-fg-muted tabular-nums">{meta()?.size != null ? `${ext()} · ${formatBytes(meta()!.size!)}` : ext()}</span>
+        </span>
+      </Pressable>
+      <DownloadButton file={props.file} />
+    </div>
+  )
+}
+
+/** t3code:TimelineUserMessageRow.tsx:1077-1150: a file sent beside words, as a row inside the bubble above them. */
+export function UserFileRow(props: { file: SentFile; list?: readonly SentFile[] }) {
+  return (
+    <div class="flex min-w-0 items-center gap-1" data-file={props.file.id}>
+      <Pressable aria-label={`Preview ${props.file.name}`} class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-6 py-1 text-left text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus" onClick={(event) => openFile(props.file, event.currentTarget, props.list)}>
+        <PierreEntryIcon pathValue={props.file.name} kind="file" />
+        <span class="min-w-0 flex-1">
+          <span class="block truncate">{props.file.name}</span>
+        </span>
+        <Icon class="size-4 shrink-0" name="eye" />
+      </Pressable>
+      <DownloadButton file={props.file} />
+    </div>
+  )
+}
+
+function VideoTile(props: { file: SentFile; class?: string; onOpen: (el: HTMLElement) => void }) {
+  const [duration, setDuration] = createSignal<number | null>(null)
+  return (
+    <Pressable class={cn("relative block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-16 bg-scrim [&_video]:block [&_video]:size-full [&_video]:object-cover", props.class)} data-kind="video" data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={`Play ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
+      <video src={`${fileUrl(props.file.id)}#t=0.1`} preload="metadata" muted playsinline onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)} />
+      <span class="pointer-events-none absolute inset-0 grid place-items-center bg-gradient-to-t from-scrim-veil via-scrim-wash to-scrim-wash text-on-scrim" aria-hidden="true">
+        <Icon class="relative z-10 size-4" name="play:fill" />
+      </span>
+      <Show when={duration()}>{(seconds) => <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg tabular-nums">{clock(seconds())}</span>}</Show>
+    </Pressable>
+  )
+}
+
+/**
+ * t3code:TimelineUserMessageRow.tsx:785-905 (mediaBlock), standalone: one picture keeps its own shape, several share one
+ * rounded collage split by hairlines, and videos sit in 4:3 frames. Corners that touch the bubble or a neighbouring
+ * message tighten like the bubble's.
+ */
+export function MediaBlock(props: { images: readonly SentFile[]; videos: readonly SentFile[]; groupedWithPrev?: boolean; tightBottom?: boolean }) {
+  const loneImage = () => props.videos.length === 0 && props.images.length === 1
+  const collage = () => props.videos.length === 0 && props.images.length > 1
+  const corner = () => cn(props.groupedWithPrev && "rounded-tr-(--bubble-radius-joined)", props.tightBottom && "rounded-br-(--bubble-radius-joined)")
+  const openImage = (index: number, el: HTMLElement) => openLightbox(props.images.map((file): LightboxItem => ({ id: file.id, name: file.name })), index, el)
+  return (
+    <div
+      class={cn(
+        "grid",
+        loneImage()
+          ? "max-w-full"
+          : collage()
+            ? cn("w-80 max-w-full gap-px overflow-hidden rounded-16 bg-scrim-wash dark:bg-on-scrim-wash", corner(), props.images.length === 2 ? "auto-rows-[12rem] grid-cols-2" : props.images.length === 3 ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]" : "auto-rows-[6rem] grid-cols-2")
+            : props.images.length + props.videos.length === 1
+              ? "w-80 max-w-full"
+              : "w-80 max-w-full grid-cols-2 gap-2",
+      )}
+      data-layout={loneImage() ? "single" : collage() ? "collage" : "grid"}
+      data-count={props.images.length + props.videos.length}
+    >
+      <For each={props.images} keyed={(file) => file.id}>
+        {(file, index) => {
+          const [broken, setBroken] = createSignal(false)
+          return (
+            <div
+              class={cn(
+                "bg-surface-veil",
+                loneImage()
+                  ? cn("overflow-hidden rounded-16", corner())
+                  : collage()
+                    ? cn("overflow-hidden bg-surface", props.images.length === 3 && index() === 0 && "row-span-2", props.images.length > 3 && props.images.length % 2 === 1 && index() === props.images.length - 1 && "col-span-2")
+                    : "aspect-[4/3] overflow-hidden rounded-16",
+              )}
+            >
+              <Pressable class="block h-full w-full cursor-zoom-in" data-kind="image" data-broken={broken() ? "" : undefined} data-file={file().id} data-react={`file:${file().id}`} data-react-label={file().name} aria-label={broken() ? `${file().name} can’t be shown` : `Preview ${file().name}`} onClick={(event) => openImage(index(), event.currentTarget)}>
+                <Show when={!broken()} fallback={<MediaBroken />}>
+                  <img src={fileUrl(file().id)} alt={file().name} loading="lazy" decoding="async" draggable={false} class={cn("block transform-gpu", loneImage() ? "h-48 w-auto min-w-24 max-w-full object-contain" : "size-full object-cover")} style={{ "aspect-ratio": loneImage() ? shapes.get(file().id) : undefined }} onLoad={(event) => rememberShape(file().id, event.currentTarget)} onError={() => setBroken(true)} />
+                </Show>
+              </Pressable>
+            </div>
+          )
+        }}
+      </For>
+      <For each={props.videos} keyed={(file) => file.id}>
+        {(file) => <VideoTile file={file()} class={props.images.length + props.videos.length === 1 ? corner() : undefined} onOpen={(el) => openLightbox([{ id: file().id, name: file().name }], 0, el)} />}
+      </For>
+    </div>
+  )
+}
+
+/**
+ * The agent's files under its text (a paragraph of nothing but tock-file links). t3code's assistant has no file group,
+ * so it borrows the user's pieces: the media block, and a card per file.
+ */
+export function Attachments(props: { files: readonly SentFile[]; side: "me" | "agent" }) {
+  const images = () => props.files.filter((file) => isImage(file.name))
+  const videos = () => props.files.filter((file) => !isImage(file.name) && isVideo(file.name))
+  const docs = () => props.files.filter((file) => !isSentMedia(file))
+  return (
+    <div class="flex max-w-full flex-col gap-1 data-[side=agent]:mt-1.5 data-[side=agent]:items-start data-[side=agent]:self-start data-[side=me]:items-end data-[side=me]:self-end" data-side={props.side}>
+      <Show when={images().length + videos().length > 0}>
+        <MediaBlock images={images()} videos={videos()} />
       </Show>
-      <Show when={docs().length > 0}>
-        <div class="flex flex-wrap gap-2 data-[side=agent]:flex-col data-[side=me]:justify-end" data-side={props.side}>
-          <For each={docs()} keyed={(file) => file.id}>
-            {(file) => {
-              const text = () => docs().filter((entry) => opensInViewer(entry.name))
-              const onOpen = (el: HTMLElement) => open(text(), text().findIndex((entry) => entry.id === file().id), el)
-              return (
-                <DocCard file={file()} onOpen={onOpen} />
-              )
-            }}
-          </For>
-        </div>
-      </Show>
+      <For each={docs()} keyed={(file) => file.id}>
+        {(file) => <UserFileCard file={file()} list={docs()} />}
+      </For>
     </div>
   )
 }

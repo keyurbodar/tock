@@ -6,7 +6,8 @@ import { behavior } from "~/lib/behavior"
 import { buttonClass, Pressable } from "~/components/ui/button"
 import { Dialog, DialogBareContent } from "~/components/ui/dialog"
 import { render } from "@solidjs/web"
-import { fileUrl, formatSize, isImage } from "./attachments"
+import { fileUrl, isImage } from "./attachments"
+import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
 import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
 import { previewDelimiter, previewKind, renderedMode } from "./preview-kind"
@@ -597,7 +598,7 @@ function Viewer(props: { opening: Opening }) {
               {index() + 1 + " of " + items.length}
             </span>
           </Show>
-          <Show when={sizes()[item().id]}>{(bytes) => <span>{formatSize(bytes())}</span>}</Show>
+          <Show when={sizes()[item().id]}>{(bytes) => <span>{formatAttachmentSize(bytes())}</span>}</Show>
           <Show when={pages()[item().id]}>{(count) => <span>{count() === 1 ? "1 page" : count() + " pages"}</span>}</Show>
           <Show when={dims()[item().id]}>{(size) => <span data-dims="">{size()}</span>}</Show>
         </em>

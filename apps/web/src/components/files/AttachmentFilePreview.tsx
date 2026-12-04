@@ -1,7 +1,7 @@
 import { createSignal, Show } from "solid-js"
 import { Button } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
-import { formatSize } from "~/chat/attachments"
+import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
 import { behavior } from "~/lib/behavior"
 import { FileBody } from "~/chat/previews"
 import { previewDelimiter, previewKind, renderedMode } from "~/chat/preview-kind"
@@ -75,7 +75,7 @@ export function AttachmentFilePreview(props: {
             {props.name}
           </span>
           <Show when={(props.sizeBytes ?? 0) > 0}>
-            <span class="ms-2 shrink-0 text-fg-muted">{formatSize(props.sizeBytes!)}</span>
+            <span class="ms-2 shrink-0 text-fg-muted">{formatAttachmentSize(props.sizeBytes!)}</span>
           </Show>
         </div>
         <Show when={!failure() && mode()}>

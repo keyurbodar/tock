@@ -13,6 +13,9 @@ import { MarkdownExternalLinkContent } from "~/components/chat/MarkdownExternalL
 import { createMarkdownRenderer, HastChildren, hastAttributes, markdownModule, type HastComponent, type HastComponents } from "~/components/chat/markdownRenderer"
 import { MermaidBlock } from "~/chat/diagram"
 import { Attachments, type SentFile } from "~/chat/files"
+import { fileUrl } from "~/chat/attachments"
+import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
+import { Icon } from "~/components/ui/icon"
 import { webHost } from "~/chat/link"
 import { MarkdownFileLink, Mention, skillList, skillsLoaded } from "~/chat/mention"
 
@@ -103,6 +106,30 @@ function authoredImageSizeStyle(width: unknown, height: unknown, maxHeightRem = 
   if (hasWidth) return { "max-width": `min(100%, 30rem, ${parsedWidth}px)` }
   if (hasHeight) return { "max-height": `min(30rem, ${parsedHeight}px)` }
   return undefined
+}
+
+/** t3code:apps/web/src/components/chat/ChatMarkdownMedia.tsx ChatMarkdownMediaUnavailableLabel. */
+function MediaUnavailableLabel(props: { alt: string }) {
+  return (
+    <span data-thread-find-ignore="" class="inline-flex items-center gap-1.5">
+      <Icon aria-hidden="true" class="size-3.5 shrink-0" name="warning" />
+      {["Image unavailable", props.alt].filter(Boolean).join(" · ")}
+    </span>
+  )
+}
+
+/**
+ * t3code's expandableMarkdownImageProps and markdownImageGallery: a loaded image opens the lightbox with every loaded
+ * image of the same message, starting at the one pressed; an image inside a link follows the link instead.
+ */
+function expandMarkdownImage(event: MouseEvent | KeyboardEvent) {
+  const image = event.currentTarget as HTMLImageElement
+  if (image.closest("a")) return
+  event.preventDefault()
+  event.stopPropagation()
+  const gallery = [...(image.closest(".chat-markdown") ?? image.parentElement!).querySelectorAll<HTMLImageElement>("img[data-markdown-image]")].filter((entry) => !entry.closest("a"))
+  const items = gallery.map((entry, index): LightboxItem => ({ id: `markdown-${index}-${entry.currentSrc || entry.src}`, name: entry.alt.trim() || "image", src: entry.currentSrc || entry.src }))
+  openLightbox(items, Math.max(0, gallery.indexOf(image)), image)
 }
 
 /** t3code's ChatMarkdownMedia class names. */
@@ -227,7 +254,12 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
    * reserves; an image alone in its paragraph holds a 16:9 frame until it loads, so the rows below never jump as it decodes.
    */
   img: function MarkdownImage(props) {
-    const src = () => (typeof props.node.properties.src === "string" ? props.node.properties.src : "")
+    const authored = () => (typeof props.node.properties.src === "string" ? props.node.properties.src : "")
+    // t3code's ChatMarkdownAssetImage: an attached file resolves to the URL that serves it.
+    const src = () => {
+      const file = TOCK_PATH.exec(authored())
+      return file?.[1] === "file" ? fileUrl(file[2]!) : authored()
+    }
     const alt = () => (typeof props.node.properties.alt === "string" ? props.node.properties.alt : "")
     const standalone = () => props.node.properties.dataStandalone === true
     const style = () => authoredImageSizeStyle(props.node.properties.width, props.node.properties.height)
@@ -245,16 +277,34 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
       <Show
         when={settled()}
         fallback={
-          <Show when={standalone()} fallback={<span role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"} class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, "text-xs text-fg-muted")}>{failed() === src() ? alt() || "Image unavailable" : ""}</span>}>
+          <Show when={standalone()} fallback={<Show when={failed() === src()} fallback={<span role="status" aria-label="Loading image" class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME} />}><span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, "rounded-6 bg-surface-tint px-2 py-1 text-xs text-fg-muted")}><MediaUnavailableLabel alt={alt()} /></span></Show>}>
             <span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME, "relative")} style={style()} role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"}>
               <Show when={failed() === src()} fallback={<img ref={markLoadedIfComplete} src={src()} alt={alt()} decoding="async" loading="lazy" draggable={false} class="invisible absolute inset-0 size-full" {...events} />}>
-                <span class="flex size-full items-center justify-center p-2 text-center text-xs text-fg-muted">{alt() || "Image unavailable"}</span>
+                <span class="flex size-full items-center justify-center p-2 text-center text-xs text-fg-muted">
+                  <MediaUnavailableLabel alt={alt()} />
+                </span>
               </Show>
             </span>
           </Show>
         }
       >
-        <img src={src()} alt={alt()} title={typeof props.node.properties.title === "string" ? props.node.properties.title : undefined} decoding="async" loading="lazy" draggable={false} class={cn(CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME, CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME)} style={style()} {...events} />
+        <img
+          src={src()}
+          alt={alt()}
+          title={typeof props.node.properties.title === "string" ? props.node.properties.title : undefined}
+          decoding="async"
+          loading="lazy"
+          draggable={false}
+          data-markdown-image=""
+          class={cn(CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME, CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME, "cursor-zoom-in [a_&]:cursor-pointer")}
+          style={style()}
+          role="button"
+          tabindex={0}
+          aria-label={alt().trim() ? `Preview ${alt().trim()}` : "Preview image"}
+          onClick={expandMarkdownImage}
+          onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && expandMarkdownImage(event)}
+          {...events}
+        />
       </Show>
     )
   },

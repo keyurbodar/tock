@@ -18,7 +18,7 @@ import { rpc, visibleTimeout } from "../lib/rpc"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
 import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
-import { createEffect, createMemo, createSignal, flush, onCleanup, onSettled, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemLabel, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
@@ -42,7 +42,7 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "../shell/hotkeys"
 import { writeTextToClipboard } from "~/components/ui/copy"
 import { QuotePreview } from "./reply"
-import { ComposerAttachButton, ComposerAttachInput, ComposerAttachmentFileList, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
+import { ComposerAttachButton, ComposerAttachInput, ComposerAttachmentFileList, ComposerChipUploadStatus, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 
 type Kit = typeof import("./editor-kit")
@@ -422,7 +422,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let formEl!: HTMLFormElement
   let editorEl: HTMLDivElement | undefined
   const blank = () => empty() && props.attachments.items().length === 0
-  const pending = () => props.attachments.items().filter((item) => item.status === "converting" || item.status === "uploading" || item.status === "reading")
+  const pending = () => props.attachments.items().filter((item) => item.status === "preparing" || item.status === "uploading")
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
   /** t3code's composerSubmission: the prompt against the server's limit. */
   const [tooLong, setTooLong] = createSignal<string | null>(null)
@@ -497,6 +497,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       }
     })
     setInlineFileIds(ids)
+    return ids
   }
   const removeInlineFileChip = (fileId: string | null | undefined, pendingKey?: string) => {
     if (!editor) return
@@ -659,20 +660,18 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       if (!text() && props.attachments.items().length === 0) props.onEmptySend?.()
       return
     }
+    // t3code (attachmentUploadBlockReason): a failed upload never blocks a send; the send retries it and waits.
     const broken = untrack(failed)
-    if (broken.length > 0) {
-      // The reason docks in the composer.
-      noteComposer(broken.length > 1 ? `Fix or remove ${broken.length} files, then send again` : `Fix or remove ${broken[0]!.name}, then send again`)
-      return
-    }
+    for (const item of broken) props.attachments.retry(item.key)
+    if (broken.length > 0) flush()
     const waiting = untrack(pending)
     if (waiting.length > 0) {
       setHeld(true)
       return
     }
     setHeld(false)
-    scanInlineFiles()
-    const inline = untrack(inlineFileIds)
+    // The signal settles on the next flush, so the send reads the scan itself.
+    const inline = scanInlineFiles()
     // Photos and videos always travel as attachments, so the bubble draws them as thumbnails (t3code) even when the text
     // also carries their chip; other files go as attachments only when no chip names them.
     const unreferenced = props.attachments.files().filter((file) => !inline.has(file.id) || isMedia(file.name))
@@ -689,7 +688,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   createEffect(
     () => held() && pending().length === 0,
     (ready) => {
-      if (ready) untrack(submit)
+      if (!ready) return
+      // A retried upload that failed again releases the held send instead of retrying in a loop; the next send retries it.
+      if (untrack(failed).length > 0) setHeld(false)
+      else untrack(submit)
     },
   )
 
@@ -1011,6 +1013,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         if (history && !recalling && next.getMarkdown() !== recalled) history = null
         if (transaction.docChanged && linkTyped(next.view)) return
         if (untrack(held)) setHeld(false)
+        if (transaction.docChanged) scanInlineFiles()
         sync()
         watchTrigger()
         clearTimeout(saveTimer)
@@ -1235,8 +1238,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         </Menu>
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-pointer hit-coarse place-items-center opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-rounded before:bg-wash before:content-[''] hover:before:bg-wash-strong" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
         <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-16 shadow-composer [grid-area:field] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface) data-invalid:before:bg-danger-tint after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] data-sheet:h-(--sheet-to)! dark:shadow-none dark:after:shadow-[inset_0_1px_var(--chat-composer-highlight)]" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
-          <Show when={mediaAttachments(props.attachments.items()).length > 0 || videoAttachments(props.attachments.items()).length > 0 || fileAttachments(props.attachments.items()).some((f) => f.status === "failed" || (!inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId))))}>
-            <div ref={(el) => (stripEl = el)} class="flex-none px-3.25 pt-3" data-composer-attachments="">
+          <For each={props.attachments.items()}>{(item) => <ComposerChipUploadStatus item={item} refId={item.fileId ?? pendingRefId(item.key)} root={() => editorEl} />}</For>
+          <Show when={mediaAttachments(props.attachments.items()).length > 0 || videoAttachments(props.attachments.items()).length > 0 || fileAttachments(props.attachments.items()).some((f) => !inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId)))}>
+            <div ref={(el) => {
+              stripEl = el
+              stripObserver.observe(el)
+            }} class="flex-none px-3.25 pt-3" data-composer-attachments="">
               <ComposerAttachmentMediaRow
                 images={mediaAttachments(props.attachments.items())}
                 videos={videoAttachments(props.attachments.items())}
@@ -1256,7 +1263,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                 onRetry={(key) => props.attachments.retry(key)}
               />
               <ComposerAttachmentFileList
-                files={fileAttachments(props.attachments.items()).filter((f) => f.status === "failed" || (!inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId))))}
+                files={fileAttachments(props.attachments.items()).filter((f) => !inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId)))}
                 onPreviewFile={(key, from) => {
                   const item = props.attachments.items().find((entry) => entry.key === key)
                   if (item?.fileId) openLightbox([{ id: item.fileId, name: item.name }], 0, from)

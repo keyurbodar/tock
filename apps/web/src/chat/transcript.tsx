@@ -1,7 +1,7 @@
 import { Dynamic } from "@solidjs/web"
 import { createFold } from "./fold"
 import { entersOnce } from "./entering"
-import { createEffect, createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
 import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
 import { buildItems, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
@@ -22,8 +22,9 @@ import { AssistantMessageMeta, Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
-import { splitFiles } from "./attachments"
-import { Attachments } from "./files"
+import { isImage, isVideo, splitFiles } from "./attachments"
+import { isSentMedia, MediaBlock, UserFileCard, UserFileRow, type SentFile } from "./files"
+import { fileParts, parseMentions } from "@tock/protocol"
 import { openLinkMenu } from "./link"
 import { authorOf, parseQuote } from "./quote"
 import { ReplyActions } from "./reply"
@@ -80,6 +81,29 @@ const keepUnchanged = <T,>(key: (value: T) => string) => {
 /** t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx USER_MESSAGE_MARKDOWN. */
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true }
 
+/**
+ * A sent message's attachments, laid out as t3code's UserTimelineRow does
+ * (t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx:521-660 @66526def). Tock's files ride in the text: the
+ * tail tock-file links are the attachments, and an inline @file chip references one (t3code's context records).
+ */
+function attachmentLayout(text: string, tail: readonly SentFile[]) {
+  const chips = parseMentions(text).flatMap((mention) => (mention.kind === "file" ? [{ ...fileParts(mention.value), start: mention.start, end: mention.end }] : []))
+  const images = tail.filter((file) => isImage(file.name))
+  const videos = tail.filter((file) => !isImage(file.name) && isVideo(file.name))
+  const chippedOther = chips.filter((chip) => !isSentMedia(chip))
+  const otherFiles = [...tail.filter((file) => !isSentMedia(file)), ...chippedOther.filter((chip) => !tail.some((file) => file.id === chip.id))].map((file) => ({ id: file.id, name: file.name }))
+  const unchippedFiles = tail.filter((file) => !isSentMedia(file) && !chips.some((chip) => chip.id === file.id))
+  const media = images.length + videos.length
+  // Images or videos sent without words show as media, not as a bubble around them.
+  const mediaOnly = text.trim() === "" && unchippedFiles.length === 0 && media > 0
+  // Media sent with words sits above the bubble as its own shape, like a chat app.
+  const mediaAboveText = !mediaOnly && media > 0
+  // Files sent without words show as cards, not as a bubble around a name chip.
+  const withoutFileChips = chippedOther.reduceRight((rest, chip) => rest.slice(0, chip.start) + rest.slice(chip.end), text)
+  const fileCardsOnly = otherFiles.length > 0 && media === 0 && withoutFileChips.trim() === ""
+  return { images, videos, otherFiles, unchippedFiles, mediaOnly, mediaAboveText, fileCardsOnly }
+}
+
 function Bubble(props: {
   item: Extract<Item, { kind: "user" | "routine" }>
   groupedWithPrev?: boolean
@@ -89,24 +113,36 @@ function Bubble(props: {
   // The bubble you just sent reveals as it lands; its saved copy, which replaces it a moment later, shows in place.
   const reveal = untrack(() => props.item.kind === "user" && props.item.ref === undefined && entersOnce(props.item.key))
   const parts = createMemo(() => splitFiles(props.item.text))
+  const layout = createMemo(() => attachmentLayout(parts().text, parts().files))
   const quoted = createMemo(() => parseQuote(parts().text))
   const fold = createFold(() => (props.item.kind === "user" ? props.item.ref : undefined) ?? props.item.key)
+  const ref = () => (props.item.kind === "user" ? props.item.ref : undefined)
   return (
     <>
-      <Show when={parts().files.length > 0}>
-        <div class="flex min-w-0 max-w-full flex-col data-[side=agent]:max-w-full data-[side=me]:items-end" data-ref={props.item.kind === "user" ? props.item.ref : undefined} data-kind="media" data-side={mine() ? "me" : "agent"}>
-          <Attachments files={parts().files} side={mine() ? "me" : "agent"} />
+      <Show when={layout().mediaOnly || layout().mediaAboveText}>
+        <div class="flex min-w-0 max-w-full flex-col data-[side=me]:mt-3.5 data-[side=me]:items-end data-[side=agent]:mt-1.5" data-ref={ref()} data-kind="media" data-side={mine() ? "me" : "agent"}>
+          <MediaBlock images={layout().images} videos={layout().videos} groupedWithPrev={props.groupedWithPrev} tightBottom={layout().mediaAboveText || props.groupedWithNext} />
         </div>
       </Show>
-      <Show when={parts().text}>
+      <Show when={layout().fileCardsOnly}>
+        <div class="flex min-w-0 max-w-full flex-col gap-1 data-[side=me]:mt-3.5 data-[side=me]:items-end" data-ref={ref()} data-kind="files" data-side={mine() ? "me" : "agent"}>
+          <For each={layout().otherFiles}>{(file) => <UserFileCard file={file} list={layout().otherFiles} />}</For>
+        </div>
+      </Show>
+      <Show when={!layout().mediaOnly && !layout().fileCardsOnly}>
         <UserBubble
-          groupedWithPrev={props.groupedWithPrev}
+          groupedWithPrev={props.groupedWithPrev || layout().mediaAboveText}
           groupedWithNext={props.groupedWithNext}
           ref={(el: HTMLDivElement) => fold.attach(el)}
           data-side={mine() ? "me" : "agent"}
-          data-ref={props.item.kind === "user" ? props.item.ref : undefined}
+          data-ref={ref()}
           data-reveal={reveal ? "" : undefined}
         >
+          <Show when={layout().unchippedFiles.length > 0}>
+            <div class="mb-2 flex flex-col gap-1">
+              <For each={layout().unchippedFiles}>{(file) => <UserFileRow file={file} list={layout().unchippedFiles} />}</For>
+            </div>
+          </Show>
           <Show when={quoted() ? "> " + authorOf(quoted()!.ref) + ": " + quoted()!.excerpt + "\n\n" + quoted()!.body.trim() : parts().text}>
             {(body) => <ChatMarkdown text={body()} class="text-bubble-human-fg user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
