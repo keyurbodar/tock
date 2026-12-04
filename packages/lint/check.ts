@@ -1,6 +1,7 @@
 /**
  * The structural checks oxlint can't express. Run by `bun run check`.
- * - apps/web carries one stylesheet, index.css (t3code's theme); components are Tailwind classes.
+ * - apps/web carries two stylesheets: linear.css (Linear's tokens, the only place a colour, duration or easing is
+ *   written) and index.css (rules on those tokens); components are Tailwind classes on the same tokens.
  * - one ui-sdk version across every workspace that depends on it.
  * - no onCleanup inside a ref callback or an onSettled callback (Solid throws, and the surface's boundary takes the whole chat down).
  */
@@ -14,7 +15,8 @@ const problems: string[] = []
 const walk = (dir: string): string[] =>
   readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]))
 
-for (const file of walk("apps/web/src")) if (file.endsWith(".css") && file !== "apps/web/src/index.css") problems.push(file + ": no extra stylesheets. Style the component with Tailwind classes, as t3code does.")
+const TOKENS = "apps/web/src/linear.css"
+for (const file of walk("apps/web/src")) if (file.endsWith(".css") && file !== "apps/web/src/index.css" && file !== TOKENS) problems.push(file + ": no extra stylesheets. Style the component with Tailwind classes on Linear's tokens.")
 
 // Solid throws CLEANUP_IN_FORBIDDEN_SCOPE for onCleanup inside a ref callback or an onSettled callback, and the
 // transcript boundary then shows "That one got burnt" for the whole chat (the minimap's strip refs did this, and the
@@ -52,15 +54,27 @@ for (const pkg of manifests) {
 }
 if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [...versions].join(", ") + "): pin every @ui-sdk package to one version.")
 
-// Theme: t3code's apps/web/src/index.css is the only theme. Above its TOCK marker it is the vendored file (rerun the sync,
-// never hand-edit), and no source may reach for Tock's old token system: --tds-* variables, tds-* class or event names, or the @tock/tokens package.
+// Theme: every colour, duration and easing is one of Linear's tokens in apps/web/src/linear.css. Anywhere else in apps/web
+// a literal is a fork of the design system, so name the token instead (bg-bgBase, text-labelMuted,
+// duration-(--speed-quickTransition), ease-out-quad, var(--color-*), or speed() and ease() from ~/lib/motion).
 {
-  if (!read("apps/web/src/index.css").startsWith("/* vendored from t3code@")) problems.push("apps/web/src/index.css above the TOCK marker was edited by hand: rerun apps/web/scripts/sync-t3-theme.ts instead.")
+  const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose"
+  const rules: [RegExp, string, RegExp?][] = [
+    [/(?<![\w&/-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\w-])/, "a hex colour"],
+    [/(?<![a-zA-Z-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|light-dark)\(|(?<![a-zA-Z-])color\(display-p3/, "a colour function"],
+    [new RegExp("\\b(?:bg|text|border|ring|fill|stroke|from|via|to|outline|divide|shadow|decoration|caret|accent)-(?:" + PALETTE + ")-\\d{2,3}\\b"), "a Tailwind palette colour"],
+    [/\bcubic-bezier\(|\blinear\(\s*\d|\b(?:easing|transitionTimingFunction):\s*["'`](?!var\()/, "a literal easing"],
+    [/\b(?:duration|delay)-\d|\bduration:\s*\d|\[[^\]\s]*\d(?:ms|s)\b[^\]\s]*\]/, "a literal duration", /\.tsx?$/],
+    [/(?<![\w.-])\d*\.?\d+m?s(?![\w-])/, "a literal duration", /\.css$/],
+  ]
   for (const file of walk("apps/web/src")) {
-    if (!/[.](tsx?|css)$/.test(file)) continue
-    const text = read(file)
-    if (/var[(]--tds-|@tock[/]tokens/.test(text)) problems.push(file + ": uses Tock's deleted token system (--tds-* or @tock/tokens). Use t3code's names from apps/web/src/index.css or a Tailwind class.")
-    else if (/tds-/.test(text)) problems.push(file + ": names a tds-* class, event or hook. Tock's tds-* names are gone: hook scripts onto a data-* attribute and name events tock:*.")
+    if (file === TOKENS || !/[.](tsx?|css)$/.test(file) || file.endsWith(".test.ts")) continue
+    read(file).split("\n").forEach((line, index) => {
+      if (line.includes("lint-tokens-ignore")) return
+      for (const [pattern, what, only] of rules)
+        if ((!only || only.test(file)) && pattern.test(line))
+          problems.push(file + ":" + (index + 1) + ": " + what + " outside linear.css. Use one of Linear's tokens from apps/web/src/linear.css.")
+    })
   }
 }
 

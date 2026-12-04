@@ -1,0 +1,484 @@
+/*
+ * Linear's design tokens, extracted from linear.app on 2026-12-04. This is the only file that may hold a literal
+ * color, duration or easing; `packages/lint/tokens.ts` fails the build on one anywhere else in apps/web.
+ * Sources (full inventory: captain drive handoffs/linear-tokens/INVENTORY.md):
+ *   app theme   resolved from the StyleX theme object in static.linear.app/client/assets/startup-entry.Bl0AWd4r.js,
+ *               as computed on linear.app/login under prefers-color-scheme light and dark
+ *   type, motion  the same bundle's fontSize (vne), fontWeight (yne), speed (bne) and easing (xne) objects
+ *   radii, focus ring, text styles  static.linear.app/web/_next/static/chunks/DgcJ-Vas.css (:root)
+ *   tooltip, menu motion  the marketing site's Tooltip (_6QN9Vq_content) and NavigationMenu (TZTsQG_content) modules
+ *   pulse, shimmer  the app stylesheet's loading keyframes (opacity 1 -> .35 -> 1; background-position 200% -> -200%) at
+ *               1.5s, one of its three loop durations (1s, 1.5s, 2.5s)
+ */
+
+@theme {
+  --color-*: initial;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-bgSub: #eeeeef;
+  --color-bgSubHover: #e0e0e1;
+  --color-bgBase: #f8f8f9;
+  --color-bgBaseHover: #eeeeef;
+  --color-bgShade: #e9e9ea;
+  --color-bgShadeHover: #e4e4e5;
+  --color-bgSelected: #e7e8f3;
+  --color-bgSelectedHover: #e1e2ee;
+  --color-bgFocus: #eaeaeb;
+  --color-bgModalOverlay: #0000003f;
+  --color-bgBorder: #dedede;
+  --color-bgBorderHover: #d6d6d6;
+  --color-bgBorderThin: #dedede;
+  --color-bgBorderFaint: #f1f1f1;
+  --color-bgBorderFaintHover: #e9e9e9;
+  --color-bgBorderFaintThin: #f1f1f1;
+  --color-bgBorderSolid: #d2d2d2;
+  --color-bgBorderSolidHover: #b4b4b4;
+  --color-bgBorderSolidThin: #d2d2d2;
+  --color-bgBorderStrong: #7c7c7c;
+  --color-bgBorderStrongHover: #616161;
+  --color-bgBorderStrongThin: #7c7c7c;
+  --color-bgBorderAlpha: #0000001a;
+  --color-bgBorderAlphaHover: #00000022;
+  --color-bgBorderAlphaThin: #0000001a;
+  --color-bgBorderFaintAlpha: #00000007;
+  --color-bgBorderFaintAlphaHover: #0000000f;
+  --color-bgBorderFaintAlphaThin: #00000007;
+  --color-bgBorderSolidAlpha: #00000026;
+  --color-bgBorderSolidAlphaHover: #00000044;
+  --color-bgBorderSolidAlphaThin: #00000026;
+  --color-bgBorderStrongAlpha: #00000082;
+  --color-bgBorderStrongAlphaHover: #000000a0;
+  --color-bgBorderStrongAlphaThin: #00000082;
+  --color-bgSelectedBorder: #cdcdd3;
+  --color-bgSelectedBorderHover: #c5c6cc;
+  --color-labelTitle: #1b1b1b;
+  --color-labelTitleHover: #555555;
+  --color-labelBase: #2f2f31;
+  --color-labelBaseHover: #656567;
+  --color-labelMuted: #5b5c5e;
+  --color-labelMutedHover: #87888a;
+  --color-labelFaint: #9c9c9e;
+  --color-labelLink: #3f60d9;
+  --color-controlPrimary: #6d78d5;
+  --color-controlPrimaryLabel: #fefeff;
+  --color-controlPrimaryHover: #5e69c1;
+  --color-controlSecondary: #fefeff;
+  --color-controlSecondaryLabel: #2f2f31;
+  --color-controlSecondaryHover: #f3f3f3;
+  --color-controlSecondarySelected: #f0f0f0;
+  --color-controlTertiary: #fefeff;
+  --color-controlTertiaryLabel: #2f2f31;
+  --color-controlTertiaryHover: #f0f0f1;
+  --color-controlTertiarySelected: #ececed;
+  --color-tealBg: #007689;
+  --color-tealBase: #00b8cb;
+  --color-tealBaseHover: #00aabd;
+  --color-tealMid: #00a2b5;
+  --color-tealText: #0092b9;
+  --color-tealForeground: #c9ffff;
+  --color-tealTint: #e0edf1;
+  --color-greenBg: #007818;
+  --color-greenBase: #43bc58;
+  --color-greenBaseHover: #32ae4b;
+  --color-greenMid: #26a544;
+  --color-greenText: #008e08;
+  --color-greenForeground: #d5ffd6;
+  --color-greenTint: #e3eee5;
+  --color-yellowBg: #825f00;
+  --color-yellowBase: #f0bf00;
+  --color-yellowBaseHover: #e0b100;
+  --color-yellowMid: #d7a900;
+  --color-yellowText: #947100;
+  --color-yellowForeground: #fffaa6;
+  --color-yellowTint: #f7eee1;
+  --color-orangeBg: #b93200;
+  --color-orangeBase: #ff7235;
+  --color-orangeBaseHover: #f26428;
+  --color-orangeMid: #e85c20;
+  --color-orangeText: #cf4608;
+  --color-orangeForeground: #ffeac6;
+  --color-orangeTint: #fae6e3;
+  --color-redBg: #c31930;
+  --color-redBase: #f34e52;
+  --color-redBaseHover: #e33e46;
+  --color-redMid: #d9343f;
+  --color-redText: #e1243a;
+  --color-redForeground: #ffe7de;
+  --color-redTint: #f7e3e4;
+  --color-blueBg: #006cdb;
+  --color-blueBase: #55ccff;
+  --color-blueBaseHover: #3dbfff;
+  --color-blueMid: #2bb7ff;
+  --color-blueText: #007eff;
+  --color-blueForeground: #dbffff;
+  --color-blueTint: #e3f1ff;
+  --color-purpleBg: #4f5dc4;
+  --color-purpleBase: #5e6ad2;
+  --color-purpleBaseHover: #4f5ec4;
+  --color-purpleMid: #4656bb;
+  --color-purpleText: #4d6cfa;
+  --color-purpleForeground: #fcfaff;
+  --color-purpleTint: #e4e5f2;
+  --color-githubLogo: #5b5c5e;
+  --color-scrollBackground: #ffffff00;
+  --color-focusColor: #6d78d5;
+  --color-shadowColor: #00000007;
+  --color-sidebarLinkBg: #f0f0f1;
+  --color-sidebarLinkBgActive: #eaeaeb;
+  --color-scrollbarBg: #9d9d9f;
+  --color-scrollbarBgHover: #9e9ea1;
+  --color-scrollbarBgActive: #9c9c9e;
+  --color-chromeTabBg: #fefeff;
+  --color-chromeTabBgHover: #fefeff;
+  --color-chromeTabBgActive: #fefeff;
+  --color-findMatchBg: #ffd100;
+  --color-findMatchActiveBg: #ff7f3a;
+  --color-conversationBubbleBg: #e5e5e6;
+  --color-conversationCardBg: #fefeff;
+  --color-conversationCardBgHover: #f7f7f8;
+  --color-conversationRowBgHover: #eeeeef;
+  --color-conversationCardBorder: #dedede;
+  --color-conversationComposerBg: #fefeff;
+  --color-conversationComposerBorder: #dedede;
+  --color-conversationComposerBorderBottom: #d2d2d2;
+  --color-conversationComposerRowBgHover: #e7e7e8;
+  --color-conversationComposerRowBgActive: #dfdfe0;
+  --color-conversationComposerControlBgHover: #dfdfe0;
+  --color-conversationComposerControlBgActive: #d6d6d7;
+
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --shadow-focus: 0 0 0 1px #6d78d5;
+  --shadow-border: 0 0 0 0.5px #dedede;
+  --shadow-low: 0px 3px 6px -2px #00000005, 0px 1px 1px #0000000a;
+  --shadow-medium: 0 6px 18px #00000005, 0 3px 9px #0000000a, 0 1px 1px #0000000a;
+  --shadow-high: 0 9px 48px #00000014, 0 6px 24px #00000019, 0 1px 1px #0000000a;
+  --shadow-inset: 0 1px 1px inset #00000011, 0 1px 3px inset #00000011, 0 2px 5px inset #00000019;
+
+  --radius-*: initial;
+  --radius-2: 2px;
+  --radius-4: 4px;
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+  --radius-24: 24px;
+  --radius-32: 32px;
+  --radius-rounded: 9999px;
+  --radius-circle: 50%;
+
+  --font-*: initial;
+  --font-regular: "Inter Variable", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+  --font-monospace: "Berkeley Mono", "SFMono Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+  --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Segoe UI", "Twemoji Mozilla", "Noto Color Emoji", "Android Emoji";
+
+  --font-weight-*: initial;
+  --font-weight-light: 300;
+  --font-weight-normal: 450;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --text-*: initial;
+  --text-tiny: 0.625rem;
+  --text-tiny--line-height: 1.5;
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1.4;
+  --text-mini: 0.75rem;
+  --text-mini--line-height: 1.4;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.5;
+  --text-regular: 0.9375rem;
+  --text-regular--line-height: 1.6;
+  --text-large: 1.125rem;
+  --text-large--line-height: 1.6;
+  --text-title3: 1.25rem;
+  --text-title3--line-height: 1.33;
+  --text-title2: 1.5rem;
+  --text-title2--line-height: 1.33;
+  --text-title1: 2.25rem;
+  --text-title1--line-height: 1.125;
+
+  --tracking-*: initial;
+  --tracking-title: -0.012em;
+  --tracking-display: -0.022em;
+  --tracking-regular: -0.011em;
+  --tracking-small: -0.013em;
+  --tracking-mini: -0.01em;
+
+  --default-font-family: var(--font-regular);
+  --default-mono-font-family: var(--font-monospace);
+  --default-transition-duration: var(--speed-quickTransition);
+  --default-transition-timing-function: var(--ease-out-quad);
+
+  --ease-*: initial;
+  --ease-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --ease-in-cubic: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+  --ease-in-quart: cubic-bezier(0.895, 0.03, 0.685, 0.22);
+  --ease-in-quint: cubic-bezier(0.755, 0.05, 0.855, 0.06);
+  --ease-in-expo: cubic-bezier(0.95, 0.05, 0.795, 0.035);
+  --ease-in-circ: cubic-bezier(0.6, 0.04, 0.98, 0.335);
+  --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-out-circ: cubic-bezier(0.075, 0.82, 0.165, 1);
+  --ease-in-out-quad: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  --ease-in-out-cubic: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --ease-in-out-quart: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-in-out-quint: cubic-bezier(0.86, 0, 0.07, 1);
+  --ease-in-out-expo: cubic-bezier(1, 0, 0, 1);
+  --ease-in-out-circ: cubic-bezier(0.785, 0.135, 0.15, 0.86);
+
+  --animate-*: initial;
+  --animate-spin: spin 1s linear infinite;
+  --animate-pulse: pulse 1.5s var(--ease-in-out-quad) infinite;
+  --animate-shimmer: shimmer 1.5s linear infinite;
+  --animate-scaleIn: scaleIn var(--menu-duration) var(--ease-in-out-quad) both;
+  --animate-scaleOut: scaleOut var(--menu-duration) var(--ease-in-out-quad) both;
+  --animate-fadeIn: fadeIn var(--speed-regularTransition) var(--ease-out-quad) both;
+  --animate-fadeOut: fadeOut var(--speed-quickTransition) var(--ease-out-quad) both;
+  --animate-tooltipOpen: tooltipOpen var(--tooltip-duration) var(--ease-out-quad) forwards;
+  --animate-tooltipClose: tooltipClose var(--tooltip-duration) var(--ease-out-quad) forwards;
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 200%;
+    }
+    to {
+      background-position: -200%;
+    }
+  }
+  @keyframes scaleIn {
+    from {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  @keyframes scaleOut {
+    to {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fadeOut {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes tooltipOpen {
+    from {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+  }
+  @keyframes tooltipClose {
+    to {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+  }
+}
+
+:root {
+  color-scheme: light;
+  --speed-highlightFadeIn: 0s;
+  --speed-highlightFadeOut: 0.15s;
+  --speed-quickTransition: 0.1s;
+  --speed-regularTransition: 0.25s;
+  --speed-slowTransition: 0.35s;
+  --tooltip-duration: 0.12s;
+  --menu-duration: 0.18s;
+
+  --focus-ring-color: var(--color-focusColor);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring-outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  --border-hairline: 1px;
+  --scrollbar-size: 6px;
+  --input-padding-block: 6px;
+  --input-padding-inline: 12px;
+  --modal-margin: 13vh;
+  --color-overlay-dim-rgb: 0, 0, 0;
+  --color-selection-bg: color-mix(in lch, var(--color-controlPrimary), transparent 64%);
+  --color-selection-text: currentColor;
+}
+
+@media only screen and (min-resolution: 192dpi) {
+  :root {
+    --border-hairline: 0.5px;
+  }
+}
+
+.dark {
+  color-scheme: dark;
+  --color-bgSub: #09090a;
+  --color-bgSubHover: #0e1015;
+  --color-bgBase: #111212;
+  --color-bgBaseHover: #191a1b;
+  --color-bgShade: #151617;
+  --color-bgShadeHover: #171719;
+  --color-bgSelected: #1b1e37;
+  --color-bgSelectedHover: #1f223e;
+  --color-bgFocus: #222223;
+  --color-bgModalOverlay: #00000066;
+  --color-bgBorder: #232325;
+  --color-bgBorderHover: #27282a;
+  --color-bgBorderThin: #232325;
+  --color-bgBorderFaint: #1a1b1d;
+  --color-bgBorderFaintHover: #1d1e20;
+  --color-bgBorderFaintThin: #1a1b1d;
+  --color-bgBorderSolid: #27282a;
+  --color-bgBorderSolidHover: #303133;
+  --color-bgBorderSolidThin: #27282a;
+  --color-bgBorderStrong: #727376;
+  --color-bgBorderStrongHover: #88898c;
+  --color-bgBorderStrongThin: #727376;
+  --color-bgBorderAlpha: #ffffff17;
+  --color-bgBorderAlphaHover: #ffffff1d;
+  --color-bgBorderAlphaThin: #ffffff17;
+  --color-bgBorderFaintAlpha: #ffffff0b;
+  --color-bgBorderFaintAlphaHover: #ffffff10;
+  --color-bgBorderFaintAlphaThin: #ffffff0b;
+  --color-bgBorderSolidAlpha: #ffffff1d;
+  --color-bgBorderSolidAlphaHover: #ffffff28;
+  --color-bgBorderSolidAlphaThin: #ffffff1d;
+  --color-bgBorderStrongAlpha: #ffffff74;
+  --color-bgBorderStrongAlphaHover: #ffffff8b;
+  --color-bgBorderStrongAlphaThin: #ffffff74;
+  --color-bgSelectedBorder: #2b2d4b;
+  --color-bgSelectedBorderHover: #303250;
+  --color-labelTitle: #ffffff;
+  --color-labelTitleHover: #d6d6d6;
+  --color-labelBase: #e2e3e5;
+  --color-labelBaseHover: #bfc0c2;
+  --color-labelMuted: #949597;
+  --color-labelMutedHover: #ababad;
+  --color-labelFaint: #565658;
+  --color-labelLink: #6f7ffe;
+  --color-controlPrimary: #5e69d1;
+  --color-controlPrimaryLabel: #fefeff;
+  --color-controlPrimaryHover: #6974e1;
+  --color-controlSecondary: #1b1b1c;
+  --color-controlSecondaryLabel: #e2e3e5;
+  --color-controlSecondaryHover: #242526;
+  --color-controlSecondarySelected: #2c2d2e;
+  --color-controlTertiary: #1b1b1c;
+  --color-controlTertiaryLabel: #e2e3e5;
+  --color-controlTertiaryHover: #232324;
+  --color-controlTertiarySelected: #28292a;
+  --color-tealBg: #00889c;
+  --color-tealBase: #00b8cb;
+  --color-tealBaseHover: #00c4d8;
+  --color-tealMid: #00ccdf;
+  --color-tealText: #00e8ff;
+  --color-tealForeground: #c9ffff;
+  --color-tealTint: #0e272b;
+  --color-greenBg: #008a2a;
+  --color-greenBase: #26a544;
+  --color-greenBaseHover: #37b24f;
+  --color-greenMid: #40b956;
+  --color-greenText: #3de261;
+  --color-greenForeground: #d5ffd6;
+  --color-greenTint: #122315;
+  --color-yellowBg: #967000;
+  --color-yellowBase: #f0bf00;
+  --color-yellowBaseHover: #fecb00;
+  --color-yellowMid: #ffd200;
+  --color-yellowText: #edbf0a;
+  --color-yellowForeground: #fffaa6;
+  --color-yellowTint: #322810;
+  --color-orangeBg: #cf4608;
+  --color-orangeBase: #ff7235;
+  --color-orangeBaseHover: #ff7e40;
+  --color-orangeMid: #ff8647;
+  --color-orangeText: #ff9958;
+  --color-orangeForeground: #ffeac6;
+  --color-orangeTint: #351b14;
+  --color-redBg: #d9343f;
+  --color-redBase: #f34e52;
+  --color-redBaseHover: #ff5b5d;
+  --color-redMid: #ff6363;
+  --color-redText: #ff8583;
+  --color-redForeground: #ffe7de;
+  --color-redTint: #321617;
+  --color-blueBg: #007def;
+  --color-blueBase: #55ccff;
+  --color-blueBaseHover: #67d9ff;
+  --color-blueMid: #71e1ff;
+  --color-blueText: #00ceff;
+  --color-blueForeground: #dbffff;
+  --color-blueTint: #162b45;
+  --color-purpleBg: #636fd7;
+  --color-purpleBase: #5e6ad2;
+  --color-purpleBaseHover: #6b75df;
+  --color-purpleMid: #727ce6;
+  --color-purpleText: #adbaff;
+  --color-purpleForeground: #fcfaff;
+  --color-purpleTint: #18192c;
+  --color-githubLogo: #949597;
+  --color-scrollBackground: #00000001;
+  --color-focusColor: #5e69d1;
+  --color-shadowColor: #07070726;
+  --color-sidebarLinkBg: #1d1e1f;
+  --color-sidebarLinkBgActive: #28292b;
+  --color-scrollbarBg: #575759;
+  --color-scrollbarBgHover: #575759;
+  --color-scrollbarBgActive: #565658;
+  --color-chromeTabBg: #1a1b1e;
+  --color-chromeTabBgHover: #1e1f22;
+  --color-chromeTabBgActive: #232427;
+  --color-findMatchBg: #8c6f00;
+  --color-findMatchActiveBg: #ac4b24;
+  --color-conversationBubbleBg: #232324;
+  --color-conversationCardBg: #151617;
+  --color-conversationCardBgHover: #191a1b;
+  --color-conversationRowBgHover: #191a1b;
+  --color-conversationCardBorder: #232325;
+  --color-conversationComposerBg: #09090a;
+  --color-conversationComposerBorder: #27282a;
+  --color-conversationComposerBorderBottom: #1e1f21;
+  --color-conversationComposerRowBgHover: #171719;
+  --color-conversationComposerRowBgActive: #171719;
+  --color-conversationComposerControlBgHover: #232324;
+  --color-conversationComposerControlBgActive: #232324;
+  --shadow-focus: 0 0 0 1px #5e69d1;
+  --shadow-border: 0 0 0 0.5px #232325;
+  --shadow-low: 0px 0.5px 1px 1px #0000004c;
+  --shadow-medium: 0 3px 8px #0000001f, 0 2px 5px #0000001f, 0 1px 1px #0000001f;
+  --shadow-high: 0 4px 40px #00000019, 0 3px 20px #0000001f,0 3px 12px #0000001f, 0 2px 8px #0000001f, 0 1px 1px #0000001f;
+  --shadow-inset: 0 1px 1px inset #00000011, 0 1px 3px inset #00000011, 0 2px 5px inset #00000019;
+  --color-overlay-dim-rgb: 255, 255, 255;
+  --color-selection-bg: color-mix(in lch, var(--color-controlPrimary), black 10%);
+  --color-selection-text: var(--color-white);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+  }
+}

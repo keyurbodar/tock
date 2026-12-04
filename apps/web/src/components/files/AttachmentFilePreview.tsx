@@ -65,16 +65,16 @@ export function AttachmentFilePreview(props: {
   }
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-bgBase">
       <div class={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
-        <div class="flex min-w-0 flex-1 items-center text-xs">
-          <span class="shrink-0 px-0.5 text-muted-foreground">{props.origin ?? "Attachment"}</span>
-          <Icon class="mx-1 size-3.5 shrink-0 text-muted-foreground/60" name="caret-right" />
-          <span aria-current="page" class="min-w-0 truncate px-0.5 font-medium text-foreground">
+        <div class="flex min-w-0 flex-1 items-center text-mini">
+          <span class="shrink-0 px-0.5 text-labelMuted">{props.origin ?? "Attachment"}</span>
+          <Icon class="mx-1 size-3.5 shrink-0 text-labelMuted/60" name="caret-right" />
+          <span aria-current="page" class="min-w-0 truncate px-0.5 font-medium text-labelBase">
             {props.name}
           </span>
           <Show when={(props.sizeBytes ?? 0) > 0}>
-            <span class="ms-2 shrink-0 text-muted-foreground">{formatSize(props.sizeBytes!)}</span>
+            <span class="ms-2 shrink-0 text-labelMuted">{formatSize(props.sizeBytes!)}</span>
           </Show>
         </div>
         <Show when={!failure() && mode()}>
@@ -126,7 +126,7 @@ export function AttachmentFilePreview(props: {
 function FileFailureBand(props: { message: string; onRetry: () => void }) {
   return (
     <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
-      <p class="text-sm text-muted-foreground">{props.message}</p>
+      <p class="text-small text-labelMuted">{props.message}</p>
       <Button size="xs" variant="ghost" onClick={() => props.onRetry()}>
         Try again
       </Button>

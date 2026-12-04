@@ -22,14 +22,14 @@ export function ToastRow(props: { show: boolean }) {
   return (
     <Show when={props.show}>
       <Pressable
-        class="mx-2.5 mt-2.5 flex h-11 flex-none touch-none items-center gap-4 rounded-xl px-2.5 text-left text-foreground text-sm transition-colors hover:bg-sidebar-row-hover data-selected:bg-sidebar-row-selected aria-expanded:bg-sidebar-row-selected"
+        class="mx-2.5 mt-2.5 flex h-11 flex-none touch-none items-center gap-4 rounded-12 px-2.5 text-left text-labelBase text-small transition-colors hover:bg-sidebarLinkBg data-selected:bg-sidebarLinkBgActive aria-expanded:bg-sidebarLinkBgActive"
         aria-label={"toast, " + line()}
         data-selected={selectedChat() === MAIN_THREAD_ID ? "" : undefined}
         onClick={() => navigate("/t/" + MAIN_THREAD_ID)}
       >
-        <img src="/brand/toast-mascot-36.svg" alt="" class="size-7 flex-none rounded-lg" draggable={false} />
+        <img src="/brand/toast-mascot-36.svg" alt="" class="size-7 flex-none rounded-8" draggable={false} />
         <span class="flex-none font-medium">toast</span>
-        <span class="min-w-0 flex-1 text-right text-muted-foreground text-xs *:block *:truncate" aria-hidden="true">
+        <span class="min-w-0 flex-1 text-right text-labelMuted text-mini *:block *:truncate" aria-hidden="true">
           {line() === IDLE ? "" : line()}
         </span>
       </Pressable>

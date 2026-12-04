@@ -10,7 +10,7 @@ import { toast } from "~/components/ui/toast"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { lazyModule } from "~/lib/lazy"
 import { clampPopover } from "~/lib/motion"
-import { BURST_PARTICLES, QUICK_EMOJIS, type ReactionEntry } from "./reactions"
+import { QUICK_EMOJIS, type ReactionEntry } from "./reactions"
 
 const [pickerMod, setPickerMod] = createSignal<typeof import("./EmojiPickerPopover")>()
 const loadPicker = lazyModule(() => import("./EmojiPickerPopover").then((mod) => void setPickerMod(() => mod)))
@@ -30,7 +30,7 @@ function SmileIcon(props: { class?: string }) {
 /**
  * A transcript message row with Muse-style inline hover actions beside the bubble
  * (to the right of an agent bubble, to the left of a user bubble) and optional
- * reaction badge overlapping the bubble's outer bottom corner with particle burst.
+ * reaction badge overlapping the bubble's outer bottom corner.
  */
 export function MessageRow(props: {
   side: "me" | "agent"
@@ -43,14 +43,6 @@ export function MessageRow(props: {
   class?: string
 }) {
   const isBubble = () => props.bubble !== false
-  const [burstSeq, setBurstSeq] = createSignal(0)
-
-  createEffect(
-    () => props.reaction?.seq ?? 0,
-    (seq) => {
-      if (seq > 0) setBurstSeq(seq)
-    },
-  )
 
   const hoverClass = () =>
     props.open
@@ -69,21 +61,6 @@ export function MessageRow(props: {
           class={"tk-react-badge " + (props.side === "agent" ? "right-2" : "left-2")}
         >
           <span>{entry().emoji}</span>
-          <Show when={burstSeq() === entry().seq && entry().seq > 0}>
-            <span class="tk-react-burst" aria-hidden="true">
-              <For each={BURST_PARTICLES}>
-                {(p) => (
-                  <i
-                    style={{
-                      "--dx": p.dx,
-                      "--dy": p.dy,
-                      "--tk-particle": p.color,
-                    }}
-                  />
-                )}
-              </For>
-            </span>
-          </Show>
         </button>
       )}
     </Show>
@@ -99,7 +76,7 @@ export function MessageRow(props: {
             {badge()}
           </div>
           <Show when={props.rail}>
-            <div data-motion="" class={"mt-1 flex items-center gap-1 px-1 text-xs tabular-nums transition-opacity duration-150 " + hoverClass()}>
+            <div data-motion="" class={"mt-1 flex items-center gap-1 px-1 text-mini tabular-nums transition-opacity duration-(--speed-highlightFadeOut) " + hoverClass()}>
               {props.rail}
             </div>
           </Show>
@@ -116,7 +93,7 @@ export function MessageRow(props: {
         data-side={props.side}
       >
         <Show when={props.side === "me" && props.rail}>
-          <div data-motion="" class={"relative flex shrink-0 items-center transition-opacity duration-150 " + hoverClass()}>
+          <div data-motion="" class={"relative flex shrink-0 items-center transition-opacity duration-(--speed-highlightFadeOut) " + hoverClass()}>
             {props.rail}
           </div>
         </Show>
@@ -125,7 +102,7 @@ export function MessageRow(props: {
           {badge()}
         </div>
         <Show when={props.side === "agent" && props.rail}>
-          <div data-motion="" class={"relative flex shrink-0 items-center transition-opacity duration-150 " + hoverClass()}>
+          <div data-motion="" class={"relative flex shrink-0 items-center transition-opacity duration-(--speed-highlightFadeOut) " + hoverClass()}>
             {props.rail}
           </div>
         </Show>
@@ -225,7 +202,7 @@ export function MuseActionBar(props: {
             }
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <div class="flex items-center gap-0.5 rounded-full bg-[rgb(var(--bg-elevated))]/96 px-1.5 py-1 text-black backdrop-blur-md shadow-[0_10px_28px_rgb(0_0_0/0.45),0_0_0_0.5px_rgb(255_255_255/0.06)] dark:text-white">
+            <div class="flex items-center gap-0.5 rounded-rounded border border-bgBorder bg-conversationCardBg px-1.5 py-1 text-labelBase shadow-medium">
               <For each={QUICK_EMOJIS}>
                 {(emoji) => (
                   <button
@@ -233,8 +210,8 @@ export function MuseActionBar(props: {
                     aria-label={`React with ${emoji}`}
                     onClick={() => pickEmoji(emoji)}
                     class={
-                      "flex size-8 items-center justify-center rounded-full text-[19px] leading-none text-black transition-transform duration-120 hover:scale-125 hover:bg-[var(--tk-overlay-hover)] active:scale-95 dark:text-white" +
-                      (props.selectedEmoji === emoji ? " bg-[var(--tk-overlay-pressed)]" : "")
+                      "flex size-8 items-center justify-center rounded-rounded text-title3 leading-none text-black transition-transform duration-(--speed-quickTransition) hover:scale-125 hover:bg-bgBaseHover active:scale-95 dark:text-white" +
+                      (props.selectedEmoji === emoji ? " bg-bgSelected" : "")
                     }
                   >
                     {emoji}
@@ -255,7 +232,7 @@ export function MuseActionBar(props: {
                   setGridOpen(nextGrid)
                   notifyOpen()
                 }}
-                class="flex size-8 items-center justify-center rounded-full text-[rgb(var(--text-secondary))] transition-colors hover:bg-[var(--tk-overlay-hover)] hover:text-[rgb(var(--text-primary))]"
+                class="flex size-8 items-center justify-center rounded-rounded text-labelMuted transition-colors hover:bg-bgBaseHover hover:text-labelBase"
               >
                 <Icon name="plus" class="size-4" />
               </button>
@@ -287,7 +264,7 @@ export function MuseActionBar(props: {
       >
         <MenuTrigger
           aria-label="More"
-          render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full text-[rgb(var(--text-secondary))] hover:bg-[rgb(var(--tint-primary))] hover:text-[rgb(var(--text-primary))]" />}
+          render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-rounded text-labelMuted hover:bg-bgBaseHover hover:text-labelBase" />}
         >
           <Icon name="dots-three" class="!size-4" />
         </MenuTrigger>
@@ -307,7 +284,7 @@ export function MuseActionBar(props: {
             </MenuItem>
           </Show>
           <Show when={props.time}>
-            <div class="px-2 py-1 text-[11px] tabular-nums text-muted-foreground">
+            <div class="px-2 py-1 text-micro tabular-nums text-labelMuted">
               <time datetime={props.datetime}>{props.time}</time>
             </div>
           </Show>
@@ -317,7 +294,7 @@ export function MuseActionBar(props: {
   )
 
   return (
-    <Toolbar aria-label="Message actions" class="flex items-center gap-0.5 text-xs tabular-nums text-muted-foreground">
+    <Toolbar aria-label="Message actions" class="flex items-center gap-0.5 text-mini tabular-nums text-labelMuted">
       <Show when={props.status && props.status !== "completed"}>
         <AssistantStatusBadge status={props.status!} />
       </Show>
@@ -341,10 +318,10 @@ export function MuseActionBar(props: {
 /** The rail itself, kept for standalone meta rows (AssistantMetaTimelineRow). */
 export function MessageRail(props: { time?: string; datetime?: string; class?: string; children: JSX.Element }) {
   return (
-    <Toolbar aria-label="Message actions" class={"flex items-center gap-1 text-xs tabular-nums" + (props.class ? " " + props.class : "")}>
+    <Toolbar aria-label="Message actions" class={"flex items-center gap-1 text-mini tabular-nums" + (props.class ? " " + props.class : "")}>
       {props.children}
       <Show when={props.time}>
-        <time class="ms-1 text-muted-foreground text-xs tabular-nums" datetime={props.datetime}>
+        <time class="ms-1 text-labelMuted text-mini tabular-nums" datetime={props.datetime}>
           {props.time}
         </time>
       </Show>
@@ -404,7 +381,7 @@ export function AgentBubble(
 /** A centred stamp or divider row: time stamps, "N new" with hairlines on each side. */
 export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element }) {
   return (
-    <div role="separator" class={"flex h-7 items-center justify-center gap-3 text-[11px] font-medium tracking-[var(--tk-tracking-caps)] text-[var(--tk-text-faint)] " + (props.tone === "new" ? "text-primary before:h-px before:flex-1 before:bg-primary/40 after:h-px after:flex-1 after:bg-primary/40" : "")}>
+    <div role="separator" class={"flex h-7 items-center justify-center gap-3 text-micro font-medium text-labelFaint " + (props.tone === "new" ? "text-labelLink before:h-px before:flex-1 before:bg-controlPrimary/40 after:h-px after:flex-1 after:bg-controlPrimary/40" : "")}>
       {props.children}
     </div>
   )
@@ -412,7 +389,7 @@ export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element })
 
 /** An update line under a turn ("Stopped", "Sends when you're back online"): 12px, muted, on the message's side. */
 export function UpdateRow(props: { side?: "me" | "agent"; children: JSX.Element }) {
-  return <span class={"text-xs text-muted-foreground " + (props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
+  return <span class={"text-mini text-labelMuted " + (props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
 }
 
 function ActionButton(props: { label: string; disabled?: boolean; onClick: () => void; children: JSX.Element }) {
@@ -421,7 +398,7 @@ function ActionButton(props: { label: string; disabled?: boolean; onClick: () =>
       <TooltipTrigger
         aria-label={props.label}
         disabled={props.disabled}
-        render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-full text-[rgb(var(--text-secondary))] hover:bg-[rgb(var(--tint-primary))] hover:text-[rgb(var(--text-primary))]" />}
+        render={(trigger) => <Button {...(trigger as object)} type="button" size="xs" variant="ghost-muted" class="!size-7 !px-0 rounded-rounded text-labelMuted hover:bg-bgBaseHover hover:text-labelBase" />}
         onClick={() => props.onClick()}
       >
         {props.children}
@@ -436,7 +413,7 @@ export function MessageCopyButton(props: { text: () => string | Promise<string>;
   return (
     <ActionButton label={props.label ?? "Copy message"} disabled={copied()} onClick={() => void Promise.resolve(props.text()).then(copy)}>
       <Show when={copied()} fallback={<Icon name="copy" class="!size-3" />}>
-        <Icon name="check" class="!size-3 text-primary" />
+        <Icon name="check" class="!size-3 text-labelLink" />
       </Show>
     </ActionButton>
   )
@@ -452,7 +429,7 @@ export function ReplyButton(props: { onReply: () => void }) {
 
 export function AssistantStatusBadge(props: { status: string }) {
   return (
-    <span data-assistant-status={props.status} class="rounded-full border border-border/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
+    <span data-assistant-status={props.status} class="rounded-rounded border border-bgBorder/70 px-1.5 py-0.5 font-monospace text-tiny text-labelMuted">
       {props.status}
     </span>
   )

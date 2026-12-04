@@ -25,7 +25,7 @@ const popoverPopupWidthClass = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" } 
 const popoverViewportPaddingClass = {
   default: "py-4 [--viewport-inline-padding:--spacing(4)]",
   compact: "py-2 [--viewport-inline-padding:--spacing(3)]",
-  none: "rounded-[calc(var(--radius-lg)-1px)] py-0 [--viewport-inline-padding:0px]",
+  none: "rounded-[calc(var(--radius-8)-1px)] py-0 [--viewport-inline-padding:0px]",
 } as const
 
 export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & { padding?: keyof typeof popoverViewportPaddingClass; width?: keyof typeof popoverPopupWidthClass }) {
@@ -40,11 +40,11 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
       {...omit(props, "class", "children", "padding", "width")}
       class={cn(
         "z-[130] max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] transition-transform data-instant:transition-none",
-        "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg text-popover-foreground outline-none transition-[width,height,scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] has-data-[slot=calendar]:rounded-xl has-data-[slot=calendar]:before:rounded-[calc(var(--radius-xl)-1px)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-        "dropdown-glass",
+        "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-8 text-labelBase outline-none transition-[width,height,scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] has-data-[slot=calendar]:rounded-12 has-data-[slot=calendar]:before:rounded-[calc(var(--radius-12)-1px)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+        "bg-conversationCardBg border border-bgBorder",
         "will-change-[scale]",
         "[-webkit-app-region:no-drag]",
-        "shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
+        "shadow-medium ",
         width() !== "auto" && ["max-w-[calc(100vw-2rem)]", popoverPopupWidthClass[width()]],
         props.class as string,
       )}
@@ -65,7 +65,7 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
 export { PopoverContent as PopoverPopup }
 
 export function PopoverTitle(props: ComponentProps<typeof P.PopoverTitle>) {
-  return <P.PopoverTitle {...omit(props, "class")} class={cn("font-semibold text-sm leading-none", props.class as string)} />
+  return <P.PopoverTitle {...omit(props, "class")} class={cn("font-semibold text-small leading-none", props.class as string)} />
 }
 
 export const { HoverCard, HoverCardTrigger, createHoverCardController } = H
@@ -81,7 +81,7 @@ export function HoverCardContent<Payload = unknown>(props: ComponentProps<typeof
       {...omit(props, "class")}
       class={cn(
         "z-[140] max-w-(--available-width)",
-        "origin-(--transform-origin) rounded-lg border bg-popover text-popover-foreground shadow-lg outline-none transition-[scale,opacity] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        "origin-(--transform-origin) rounded-8 border bg-conversationCardBg text-labelBase shadow-medium outline-none transition-[scale,opacity] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0",
         props.class as string,
       )}
     />

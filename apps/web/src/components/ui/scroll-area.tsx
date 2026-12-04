@@ -55,7 +55,7 @@ export function ScrollArea(
         data-slot="scroll-area-viewport"
         data-no-scrollbar=""
         class={
-          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background data-has-overflow-x:overscroll-x-contain " +
+          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor focus-visible:ring-offset-1 focus-visible:ring-offset-bgBase data-has-overflow-x:overscroll-x-contain " +
           hidden +
           (own.chainVerticalScroll ? " overscroll-y-auto" : "") +
           (own.scrollFade ? " " + fade + (own.scrollFadePadding === false ? " has-focus-visible:mask-none" : " scroll-p-[var(--fade-size)]") : "") +
@@ -77,9 +77,9 @@ export function ScrollBar(props: { orientation: "vertical" | "horizontal"; class
     <S.ScrollAreaScrollbar
       orientation={props.orientation}
       data-slot="scroll-area-scrollbar"
-      class={cn("flex opacity-0 transition-opacity delay-300 data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-0 data-scrolling:delay-0 data-hovering:duration-100 data-scrolling:duration-100", props.class)}
+      class={cn("flex opacity-0 transition-opacity delay-(--speed-slowTransition) data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-(--speed-highlightFadeIn) data-scrolling:delay-(--speed-highlightFadeIn) data-hovering:duration-(--speed-quickTransition) data-scrolling:duration-(--speed-quickTransition)", props.class)}
     >
-      <S.ScrollAreaThumb data-slot="scroll-area-thumb" class="relative flex-1 rounded-full bg-[var(--app-scrollbar-thumb)] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover)]" />
+      <S.ScrollAreaThumb data-slot="scroll-area-thumb" class="relative flex-1 rounded-rounded bg-[var(--app-scrollbar-thumb)] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover)]" />
     </S.ScrollAreaScrollbar>
   )
 }

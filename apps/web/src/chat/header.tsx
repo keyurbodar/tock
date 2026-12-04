@@ -65,11 +65,11 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
               <Icon class="size-4" name="sidebar-simple" />
             </IconButton>
           </Show>
-          <Show when={session()} fallback={<span class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left text-sm font-medium text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{title()}</span>}>
+          <Show when={session()} fallback={<span class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-small font-medium text-labelBase focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor">{title()}</span>}>
             {(s) => (
-              <MenuTrigger controller={threadMenu} payload={s()} class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left text-sm font-medium text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring cursor-pointer" aria-label={`${props.title}, channel options`}>
+              <MenuTrigger controller={threadMenu} payload={s()} class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-small font-medium text-labelBase focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor cursor-pointer" aria-label={`${props.title}, channel options`}>
                 {title()}
-                <Icon name="caret-down" class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100" />
+                <Icon name="caret-down" class="size-3.5 shrink-0 text-labelMuted opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100" />
               </MenuTrigger>
             )}
           </Show>
@@ -137,8 +137,8 @@ function Finder(props: { onClose: () => void }) {
   })
   queueMicrotask(() => input?.focus())
   return (
-    <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-md bg-input pr-0.5 pl-2 shadow-xs/5" role="search">
-      <span class="text-muted-foreground">
+    <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-6 bg-bgBorderSolid pr-0.5 pl-2 shadow-border/5" role="search">
+      <span class="text-labelMuted">
         <Icon class="size-4" name="magnifying-glass" />
       </span>
       <Input
@@ -154,7 +154,7 @@ function Finder(props: { onClose: () => void }) {
           if (e.key === "Escape") props.onClose()
         }}
       />
-      <span class={"text-xs whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-destructive" : "text-muted-foreground")}>
+      <span class={"text-mini whitespace-nowrap tabular-nums " + (query().trim() && count() === 0 ? "text-redText" : "text-labelMuted")}>
         {!query().trim() ? "" : count() ? `${at() + 1} of ${count()}` : "No matches"}
       </span>
       <IconButton size="icon-xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>

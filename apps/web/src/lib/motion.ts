@@ -1,17 +1,24 @@
 /**
- * Global Motion, Morph & Floating-Clamp primitives for Tock.
- *
- * One source of truth for durations, curves, reduced-motion, WAAPI width morphs,
- * and 4-edge viewport clamping so components never invent ad-hoc timings or clip off-screen.
+ * Linear's motion for script-driven animation. Speeds and easings are read from the tokens in ../linear.css, so WAAPI
+ * animations, the scroll glide and width morphs move like the stylesheet does. linear.css stops every CSS animation and
+ * transition under prefers-reduced-motion; script animations check prefersReducedMotion() themselves. Also the 4-edge
+ * viewport clamp for floating popovers.
  */
-export const MOTION = {
-  fast: 140,
-  base: 220,
-  morph: 360,
-  glide: 180,
-  easeOut: "cubic-bezier(0.22, 1, 0.36, 1)",
-  easeSpring: "cubic-bezier(0.22, 1.38, 0.36, 1)",
-} as const
+export type Speed = "highlightFadeIn" | "highlightFadeOut" | "quickTransition" | "regularTransition" | "slowTransition"
+export type Ease = `${"in" | "out" | "in-out"}-${"quad" | "cubic" | "quart" | "quint" | "expo" | "circ"}`
+
+const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+/** A --speed-* token in milliseconds. */
+export function speed(name: Speed): number {
+  const value = token("--speed-" + name)
+  return value.endsWith("ms") ? Number.parseFloat(value) : Number.parseFloat(value) * 1000
+}
+
+/** A --ease-* token as a CSS timing function. */
+export function ease(name: Ease): string {
+  return token("--ease-" + name)
+}
 
 let reducedQuery: MediaQueryList | null = null
 
@@ -21,21 +28,12 @@ export function prefersReducedMotion(): boolean {
   return reducedQuery.matches
 }
 
-/**
- * True FLIP width morph via the Web Animations API: animates an element from its
- * exact previous pixel width to its new natural width with zero layout overshoot.
- */
-export function morphWidth(el: HTMLElement | null | undefined, fromWidth: number, duration: number = MOTION.morph): void {
+/** FLIP width morph: animates an element from its previous pixel width to its new natural width. */
+export function morphWidth(el: HTMLElement | null | undefined, fromWidth: number): void {
   if (!el || prefersReducedMotion() || fromWidth <= 0 || typeof el.animate !== "function") return
   const toWidth = el.getBoundingClientRect().width
   if (!Number.isFinite(toWidth) || Math.abs(toWidth - fromWidth) < 2) return
-  el.animate(
-    [
-      { width: `${fromWidth}px` },
-      { width: `${toWidth}px` },
-    ],
-    { duration, easing: MOTION.easeOut },
-  )
+  el.animate([{ width: `${fromWidth}px` }, { width: `${toWidth}px` }], { duration: speed("regularTransition"), easing: ease("in-out-quad") })
 }
 
 /**

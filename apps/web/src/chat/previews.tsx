@@ -48,7 +48,7 @@ const sourceLang = (props: BodyProps) => {
 }
 
 export function Loading() {
-  return <div class="flex min-h-0 flex-1 items-center justify-center px-6 text-xs text-muted-foreground" role="status" aria-label="Loading file">Loading…</div>
+  return <div class="flex min-h-0 flex-1 items-center justify-center px-6 text-mini text-labelMuted" role="status" aria-label="Loading file">Loading…</div>
 }
 
 /** What t3code shows for a format it has no viewer for, with the way out. */
@@ -56,8 +56,8 @@ export function Unsupported(props: { name: string; reason?: string }) {
   const ext = () => /\.([^./]+)$/.exec(props.name)?.[1] ?? null
   return (
     <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center" role="status">
-      <p class="text-sm font-medium">No preview for this file</p>
-      <p class="max-w-sm text-xs leading-relaxed text-muted-foreground">{props.reason ? props.reason + " Save it to open in another app." : ext() ? "Save it to open in an app that supports " + ext() + " files." : "Save it to open in an app that supports this format."}</p>
+      <p class="text-small font-medium">No preview for this file</p>
+      <p class="max-w-sm text-mini leading-relaxed text-labelMuted">{props.reason ? props.reason + " Save it to open in another app." : ext() ? "Save it to open in an app that supports " + ext() + " files." : "Save it to open in an app that supports this format."}</p>
     </div>
   )
 }
@@ -106,15 +106,15 @@ function Table(props: { text: string; delimiter: "," | "\t"; name: string }) {
   const { rows, truncated } = untrack(() => parseDelimited(props.text, props.delimiter))
   const [head, ...body] = rows
   return (
-    <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-muted/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
+    <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-mini [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-bgBorder [&_th]:bg-bgShade/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
       <Show when={truncated}>
-        <p class="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
+        <p class="border-b border-bgBorder/60 bg-bgShade/30 px-3 py-1.5 text-mini text-labelMuted" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
       </Show>
       <table aria-label={untrack(() => props.name)}>
-        <thead><tr><th class="w-14 min-w-14! text-muted-foreground" aria-label="Row" /><For each={head ?? []} keyed={false}>{(cell) => <th>{cell()}</th>}</For></tr></thead>
+        <thead><tr><th class="w-14 min-w-14! text-labelMuted" aria-label="Row" /><For each={head ?? []} keyed={false}>{(cell) => <th>{cell()}</th>}</For></tr></thead>
         <tbody>
           <For each={body} keyed={false}>
-            {(row, i) => <tr><td class="w-14 text-muted-foreground">{i + 1}</td><For each={row()} keyed={false}>{(cell) => <td>{cell()}</td>}</For></tr>}
+            {(row, i) => <tr><td class="w-14 text-labelMuted">{i + 1}</td><For each={row()} keyed={false}>{(cell) => <td>{cell()}</td>}</For></tr>}
           </For>
         </tbody>
       </table>
@@ -162,16 +162,16 @@ function Archive(props: { blob: Blob; name: string; onFail: (message: string) =>
   return (
     <Show when={entries()} fallback={<Loading />}>
       {(list) => (
-        <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-muted/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
-          <p class="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
+        <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-mini [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-bgBorder [&_th]:bg-bgShade/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
+          <p class="border-b border-bgBorder/60 bg-bgShade/30 px-3 py-1.5 text-mini text-labelMuted" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
           <table aria-label={name}>
             <thead><tr><th>Name</th><th class="text-right">Size</th></tr></thead>
             <tbody>
               <For each={list()} keyed={false}>
                 {(entry) => (
                   <tr data-directory={entry().directory ? "" : undefined}>
-                    <td><Icon class="me-1.5 inline-block size-3 align-middle text-muted-foreground" name={entry().directory ? "folder-simple" : "file"} /> {entry().path}</td>
-                    <td class="text-right text-muted-foreground">{entry().directory ? "" : formatSize(entry().size)}</td>
+                    <td><Icon class="me-1.5 inline-block size-3 align-middle text-labelMuted" name={entry().directory ? "folder-simple" : "file"} /> {entry().path}</td>
+                    <td class="text-right text-labelMuted">{entry().directory ? "" : formatSize(entry().size)}</td>
                   </tr>
                 )}
               </For>
@@ -222,20 +222,20 @@ function Notebook(props: { text: string; onFail: (message: string) => void }) {
     <Show when={parsed}>
       {(book) => (
         <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto">
-          <p class="sticky top-0 z-10 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">Saved outputs only. Code is never executed.</p>
+          <p class="sticky top-0 z-10 border-b border-bgBorder/60 bg-bgShade/30 px-3 py-1.5 text-mini text-labelMuted" role="status">Saved outputs only. Code is never executed.</p>
           <div class="mx-auto max-w-4xl space-y-5 px-5 py-6">
           <For each={book().cells} keyed={false}>
             {(cell) => (
-              <section class="min-w-0 overflow-hidden rounded-md border border-border/60" data-type={cell().type}>
-                <Show when={cell().type === "markdown"} fallback={<><span class="block border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums">[{cell().count ?? " "}]</span><pre class={"overflow-x-auto p-4 font-mono text-xs whitespace-pre-wrap break-words " + SUGAR_HIGH} innerHTML={highlightCode(cell().source, cell().type === "code" ? book().language : "text")} /></>}>
+              <section class="min-w-0 overflow-hidden rounded-6 border border-bgBorder/60" data-type={cell().type}>
+                <Show when={cell().type === "markdown"} fallback={<><span class="block border-b border-bgBorder/60 px-3 py-2 text-mini text-labelMuted tabular-nums">[{cell().count ?? " "}]</span><pre class={"overflow-x-auto p-4 font-monospace text-mini whitespace-pre-wrap break-words " + SUGAR_HIGH} innerHTML={highlightCode(cell().source, cell().type === "code" ? book().language : "text")} /></>}>
                   <div class="px-4 py-3"><ChatMarkdown text={cell().source} /></div>
                 </Show>
                 <For each={cell().outputs} keyed={false}>
                   {(output) => {
                     const out = untrack(output)
-                    if (out.kind === "image") return <img class="box-content max-h-96 max-w-full border-t border-border/60 object-contain p-4" src={out.src} alt="Cell output" />
-                    if (out.kind === "html") return <iframe class="box-content block h-40 w-full border-0 border-t border-border/60 bg-white" sandbox="" title="Cell output" srcdoc={withPolicy(out.html, "default-src 'none'; style-src 'unsafe-inline'; img-src data:")} />
-                    return <pre class="box-content overflow-x-auto border-t border-border/60 p-4 text-xs whitespace-pre-wrap break-words">{out.text}</pre>
+                    if (out.kind === "image") return <img class="box-content max-h-96 max-w-full border-t border-bgBorder/60 object-contain p-4" src={out.src} alt="Cell output" />
+                    if (out.kind === "html") return <iframe class="box-content block h-40 w-full border-0 border-t border-bgBorder/60 bg-white" sandbox="" title="Cell output" srcdoc={withPolicy(out.html, "default-src 'none'; style-src 'unsafe-inline'; img-src data:")} />
+                    return <pre class="box-content overflow-x-auto border-t border-bgBorder/60 p-4 text-mini whitespace-pre-wrap break-words">{out.text}</pre>
                   }}
                 </For>
               </section>
@@ -262,7 +262,7 @@ function Audio(props: { url: string; name: string; onFail: (message: string) => 
         <Icon class="size-4" name={playing() ? "pause" : "play"} />
       </IconButton>
       <Slider label="Seek" min={0} max={duration() || 0} step={0.1} value={elapsed()} onValueChange={(at) => (audio.currentTime = at)} />
-      <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{clock(elapsed()) + " / " + clock(duration())}</span>
+      <span class="shrink-0 text-mini text-labelMuted tabular-nums">{clock(elapsed()) + " / " + clock(duration())}</span>
       <audio
         ref={audio}
         src={untrack(() => props.url)}
@@ -287,13 +287,13 @@ function Pdf(props: { url: string; name: string; onFail: (message: string) => vo
   const { url, onFail, onPages } = untrack(() => ({ url: props.url, onFail: props.onFail, onPages: props.onPages }))
   if (nativePdf()) return <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-white" title={untrack(() => props.name)} src={url.split("#", 1)[0] + "#navpanes=0&view=FitH"} />
   const doc = document.createElement("div")
-  doc.className = "[scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain bg-muted/30 p-4"
+  doc.className = "[scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain bg-bgShade/30 p-4"
   void openPdf(url)
     .then(async (pdf) => {
       onPages(pdf.numPages)
       for (let n = 1; n <= Math.min(pdf.numPages, 40) && doc.isConnected !== false; n++) {
         const page = await renderPage(pdf, n, 760)
-        page.className = "block h-auto! max-w-full flex-none bg-white shadow-sm"
+        page.className = "block h-auto! max-w-full flex-none bg-white shadow-low"
         page.dataset.page = String(n)
         doc.append(page)
       }
@@ -324,7 +324,7 @@ export function FileBody(props: BodyProps): JSX.Element {
       {(read) => (
         <>
           <Show when={read().truncated}>
-            <p class="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground" role="status">{"Preview limited to the first 1 MB of a " + p.blob.size.toLocaleString() + " byte file. Save the file to read it in full."}</p>
+            <p class="border-b border-bgBorder/60 bg-bgShade/30 px-3 py-1.5 text-mini text-labelMuted" role="status">{"Preview limited to the first 1 MB of a " + p.blob.size.toLocaleString() + " byte file. Save the file to read it in full."}</p>
           </Show>
           <Show when={!(p.mode || p.kind === "ipynb") || props.view() === "source"} fallback={<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-mode={p.mode ?? "notebook"}>{
             p.kind === "ipynb" ? <Notebook text={read().text} onFail={(m) => p.onFail(m)} />

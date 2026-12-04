@@ -59,7 +59,7 @@ export function ComposerCommandMenu(props: {
         when={props.items.length > 0}
         fallback={
           <div class="px-5 pt-3.5 pb-7">
-            <p class="text-secondary-label text-xs">
+            <p class="text-labelMuted text-mini">
               {props.triggerKind === "skill" || props.triggerKind === "slash-command"
                 ? "No matching command."
                 : props.triggerKind === "path"
@@ -83,7 +83,7 @@ export function ComposerCommandMenu(props: {
             {(item, index) => (
               <>
                 <Show when={item.group !== undefined && item.group !== props.items[index() - 1]?.group}>
-                  <div role="group" aria-label={item.group} data-slot="command-group-label" class="px-2 py-1.5 font-medium text-muted-foreground text-xs">
+                  <div role="group" aria-label={item.group} data-slot="command-group-label" class="px-2 py-1.5 font-medium text-labelMuted text-mini">
                     {item.group}
                   </div>
                 </Show>
@@ -147,29 +147,29 @@ function ComposerCommandMenuItem(props: {
       }}
       onPick={() => props.onSelect(props.item)}
       class={cn(
-        "flex min-h-8 cursor-default select-none items-center gap-2 rounded-lg px-2 py-1.5 text-base outline-none sm:min-h-7 sm:text-sm [&_svg:not([class*='text-'])]:text-muted-foreground",
-        "data-highlighted:bg-foreground/[0.09] data-highlighted:text-foreground",
+        "flex min-h-8 cursor-default select-none items-center gap-2 rounded-8 px-2 py-1.5 text-regular outline-none sm:min-h-7 sm:text-small [&_svg:not([class*='text-'])]:text-labelMuted",
+        "data-highlighted:bg-labelBase/[0.09] data-highlighted:text-labelBase",
       )}
     >
       <Show when={!props.item.view && props.item.path}>{(path) => <PierreEntryIcon pathValue={path()} kind="file" />}</Show>
       <Show when={props.item.view}>
         {(view) => (
-          <span class="flex size-4 shrink-0 items-center justify-center text-secondary-label">
+          <span class="flex size-4 shrink-0 items-center justify-center text-labelMuted">
             <LeadOnly view={view()} />
           </span>
         )}
       </Show>
       <Show when={!props.item.view && props.item.kind === "thread"}>
-        <Icon aria-hidden="true" class="size-4 shrink-0 text-secondary-label" name="hash" />
+        <Icon aria-hidden="true" class="size-4 shrink-0 text-labelMuted" name="hash" />
       </Show>
       <Show when={!props.item.view && props.item.kind === "slash-command"}>
-        <Icon aria-hidden="true" class="size-4 shrink-0 text-secondary-label" name="command" />
+        <Icon aria-hidden="true" class="size-4 shrink-0 text-labelMuted" name="command" />
       </Show>
       <span class="flex min-w-0 flex-1 items-center gap-2">
-        <span class="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">{props.item.label}</span>
+        <span class="min-w-0 max-w-[45%] shrink-0 truncate font-regular text-mini font-medium">{props.item.label}</span>
         <Tooltip open={props.isActive && truncated() && !props.descriptionDismissed}>
           <TooltipTrigger
-            render={(trigger) => <span {...trigger} tabindex="-1" ref={(el) => (descriptionEl = el)} class="min-w-0 flex-1 truncate text-left text-secondary-label text-xs" />}
+            render={(trigger) => <span {...trigger} tabindex="-1" ref={(el) => (descriptionEl = el)} class="min-w-0 flex-1 truncate text-left text-labelMuted text-mini" />}
           >
             {props.item.description}
           </TooltipTrigger>

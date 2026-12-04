@@ -124,7 +124,7 @@ function ResizeHandle() {
   }
   return (
     <div
-      class="absolute inset-y-0 right-0 z-[3] w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-sidebar-border after:opacity-0 after:transition-opacity hover:after:opacity-100 hover:after:delay-100 focus-visible:after:opacity-100 data-dragging:after:opacity-100 data-dragging:after:delay-0"
+      class="absolute inset-y-0 right-0 z-[3] w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-bgBorder after:opacity-0 after:transition-opacity hover:after:opacity-100 hover:after:delay-(--speed-quickTransition) focus-visible:after:opacity-100 data-dragging:after:opacity-100 data-dragging:after:delay-(--speed-highlightFadeIn)"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
@@ -188,7 +188,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
   const dragStart = (e: PointerEvent) => {
     const box = row.getBoundingClientRect()
     ghost = row.cloneNode(true) as HTMLElement
-    ghost.classList.add("fixed", "z-50", "pointer-events-none", "list-none", "bg-sidebar-row-active", "shadow-lg")
+    ghost.classList.add("fixed", "z-50", "pointer-events-none", "list-none", "bg-sidebarLinkBgActive", "shadow-medium")
     Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px` })
     ghost.dataset.y = String(box.top - e.clientY)
     document.body.append(ghost)
@@ -222,7 +222,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         if (takeEntering(props.session.id)) el.setAttribute("data-entering", "")
       }}
       data-row-wrap=""
-      class="group/row relative touch-pan-y scroll-my-6 rounded-md [contain-intrinsic-size:auto_--spacing(9)] [content-visibility:auto] data-entering:transition-[opacity,clip-path] data-entering:duration-200 data-entering:starting:opacity-0 data-entering:starting:[clip-path:inset(0_0_100%_0)]"
+      class="group/row relative touch-pan-y scroll-my-6 rounded-6 [contain-intrinsic-size:auto_--spacing(9)] [content-visibility:auto] data-entering:transition-[opacity,clip-path] data-entering:duration-(--speed-regularTransition) data-entering:starting:opacity-0 data-entering:starting:[clip-path:inset(0_0_100%_0)]"
       data-id={props.session.id}
       data-archived={props.session.meta.archived ? "" : undefined}
       onContextMenu={(e) => {
@@ -236,7 +236,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         role="button"
         tabindex="0"
         data-row=""
-        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left font-medium text-sm text-sidebar-foreground no-underline data-recede:font-normal data-recede:text-sidebar-muted-foreground/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebar-row-hover hover:text-sidebar-foreground group-hover/row:pe-24 group-data-archived/row:group-hover/row:pe-9 group-has-[[data-row-more][aria-expanded=true]]/row:pe-24 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-selected:bg-sidebar-row-active data-selected:text-sidebar-foreground light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-sidebar-border/70 data-multi:bg-sidebar-row-selected data-multi:text-sidebar-foreground light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-sidebar-border/70 group-data-archived/row:text-sidebar-muted-foreground/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-sidebar-foreground transition-opacity"
+        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-8 px-2.5 text-left font-medium text-small text-labelBase no-underline data-recede:font-normal data-recede:text-labelMuted/75 outline-hidden [-webkit-user-drag:none] hover:bg-sidebarLinkBg hover:text-labelBase group-hover/row:pe-24 group-data-archived/row:group-hover/row:pe-9 group-has-[[data-row-more][aria-expanded=true]]/row:pe-24 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor data-selected:bg-sidebarLinkBgActive data-selected:text-labelBase light:data-selected:ring-1 light:data-selected:ring-inset light:data-selected:ring-bgBorder/70 data-multi:bg-sidebarLinkBgActive data-multi:text-labelBase light:data-multi:ring-1 light:data-multi:ring-inset light:data-multi:ring-bgBorder/70 group-data-archived/row:text-labelMuted/60 group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebarLinkBg group-has-[[data-row-more][aria-expanded=true]]/row:text-labelBase transition-opacity"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
@@ -323,13 +323,13 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         </span>
         <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))}>
           <Show when={renaming() === props.session.id} fallback={titleOf(props.session)}>
-            <RenameField session={props.session} label="Channel name" class="-mx-1 w-full rounded-sm bg-card px-1 text-foreground caret-primary outline-none" onClose={() => setRenaming(undefined)} />
+            <RenameField session={props.session} label="Channel name" class="-mx-1 w-full rounded-4 bg-conversationCardBg px-1 text-labelBase caret-labelLink outline-none" onClose={() => setRenaming(undefined)} />
           </Show>
         </span>
         <span class="me-0.5 grid min-w-1.5 flex-none place-items-center transition-opacity empty:hidden group-hover/row:opacity-0 group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0" skullet-ignore="">
           <Show when={orbOf(props.session)}>
             {(status) => (
-              <span class={"inline-flex items-center gap-1 text-xs font-medium " + ORB[status()].class}>
+              <span class={"inline-flex items-center gap-1 text-mini font-medium " + ORB[status()].class}>
                 <Orb status={status()} />
                 {ORB[status()].label}
               </span>
@@ -341,14 +341,14 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         <Pressable
           data-row-settle=""
           aria-label={"Settle " + titleOf(props.session)}
-          class="absolute top-1/2 right-8 inline-flex h-6 -translate-y-1/2 items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-accent/80 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100"
+          class="absolute top-1/2 right-8 inline-flex h-6 -translate-y-1/2 items-center gap-1 rounded-6 px-1.5 text-labelMuted text-mini opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-bgFocus/80 hover:text-labelBase focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor group-hover/row:opacity-100"
           onClick={() => archive([untrack(() => props.session)], props.current, props.navigate)}
         >
           <Icon class="size-3" name="check" />
           Settle
         </Pressable>
       </Show>
-      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-accent/80 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/row:opacity-100 aria-expanded:bg-accent aria-expanded:text-foreground aria-expanded:opacity-100" aria-label={`Actions for ${titleOf(props.session)}`}>
+      <MenuTrigger controller={threadMenu} payload={props.session} onPointerDown={() => hidePeek()} data-row-more="" class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-6 text-labelMuted opacity-0 outline-none transition-[opacity,background-color,color] hover:bg-bgFocus/80 hover:text-labelBase focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor group-hover/row:opacity-100 aria-expanded:bg-bgFocus aria-expanded:text-labelBase aria-expanded:opacity-100" aria-label={`Actions for ${titleOf(props.session)}`}>
         <Icon class="size-4" name="dots-three" />
       </MenuTrigger>
     </div>
@@ -452,7 +452,7 @@ export function Sidebar() {
   createHotkey(appHotkeys["sidebar.toggle"], () => toggleSidebar())
 
   return (
-    <aside data-app-sidebar="" class="relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none data-collapsed:w-0 data-collapsed:opacity-0 in-data-resizing:transition-none in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sidebar-width": `${renderedWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
+    <aside data-app-sidebar="" class="relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-r border-bgBorder bg-bgSub text-labelBase transition-[width,opacity] duration-(--speed-regularTransition) ease-out-quad motion-reduce:transition-none data-collapsed:w-0 data-collapsed:opacity-0 in-data-resizing:transition-none in-data-narrow:has-[~[data-pane=thread]]:hidden in-data-narrow:has-[~[data-pane=home]]:w-auto! in-data-narrow:has-[~[data-pane=home]]:min-w-0 in-data-narrow:has-[~[data-pane=home]]:flex-1" style={{ "--sidebar-width": `${renderedWidth()}px` }} data-backdrop-layer data-collapsed={sidebarOpen() || narrow() ? undefined : ""} aria-label="Channels" inert={!sidebarOpen() && !narrow()}>
       <div class="relative flex h-full flex-col [contain:layout_paint] in-data-narrow:w-full!" style={{ width: "var(--sidebar-width)" }}>
         <div class="flex h-(--workspace-topbar-height) flex-none items-center justify-between px-(--sidebar-content-inset)">
           <IconButton data-sidebar-close="" class="in-data-narrow:invisible" label="Close sidebar" side="right" onClick={() => toggleSidebar(false)}>
@@ -469,7 +469,7 @@ export function Sidebar() {
         <ToastRow show />
         <Pins show />
 
-        <div class="mt-2 flex h-8 flex-none items-center gap-1 px-(--sidebar-content-inset) font-medium text-sidebar-muted-foreground text-xs">
+        <div class="mt-2 flex h-8 flex-none items-center gap-1 px-(--sidebar-content-inset) font-medium text-labelMuted text-mini">
           <span class="mx-0.5 min-w-0 flex-1 truncate px-2">Channels</span>
           <IconButton label="New channel" side="bottom" onClick={startChat}>
             <Icon class="size-4" name="plus" />
@@ -493,9 +493,9 @@ export function Sidebar() {
                     {(entry) => {
                       if (entry.kind === "group")
                         return (
-                          <div class="mx-0.5 flex h-8 items-center gap-2 px-2 font-medium text-sidebar-muted-foreground text-xs">
+                          <div class="mx-0.5 flex h-8 items-center gap-2 px-2 font-medium text-labelMuted text-mini">
                             <span class="min-w-0 truncate">{entry.label}</span>
-                            <span class="h-px min-w-2 flex-1 bg-sidebar-border/50" aria-hidden="true" />
+                            <span class="h-px min-w-2 flex-1 bg-bgBorder/50" aria-hidden="true" />
                           </div>
                         )
                       if (entry.kind === "archive-empty")
@@ -508,9 +508,9 @@ export function Sidebar() {
                         const settledShelf = entry.shelf === "settled"
                         const open = () => (settledShelf ? settledOpen() : snoozedOpen())
                         return (
-                          <Pressable class="mx-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-left font-medium text-sidebar-muted-foreground text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70" aria-expanded={open() ? "true" : "false"} onClick={() => (settledShelf ? toggleSettled() : toggleSnoozed())}>
+                          <Pressable class="mx-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-6 px-2 text-left font-medium text-labelMuted text-mini focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor/70" aria-expanded={open() ? "true" : "false"} onClick={() => (settledShelf ? toggleSettled() : toggleSnoozed())}>
                             <span class="min-w-0 truncate">{settledShelf ? "Settled" : "Snoozed"}</span>
-                            <span class="invisible h-px min-w-2 flex-1 bg-sidebar-border/50" aria-hidden="true" />
+                            <span class="invisible h-px min-w-2 flex-1 bg-bgBorder/50" aria-hidden="true" />
                             <span class="font-normal tabular-nums">{settledShelf ? settledCount() : sections().snoozed.length}</span>
                             <Icon name="caret-down" class={"size-3 shrink-0 transition-transform" + (open() ? "" : " -rotate-90")} />
                           </Pressable>
@@ -518,7 +518,7 @@ export function Sidebar() {
                       }
                       if (entry.kind === "more")
                         return (
-                          <Button variant="ghost-muted" size="sm" class="w-full justify-start gap-2.5 ps-2.5 font-normal text-sidebar-muted-foreground text-sm aria-disabled:cursor-default" aria-disabled={olderSettledPages().status === "pending" ? "true" : undefined} onClick={showMoreSettled}>
+                          <Button variant="ghost-muted" size="sm" class="w-full justify-start gap-2.5 ps-2.5 font-normal text-labelMuted text-small aria-disabled:cursor-default" aria-disabled={olderSettledPages().status === "pending" ? "true" : undefined} onClick={showMoreSettled}>
                             <Icon name="caret-down" class="size-3 flex-none" />
                             <span>{olderSettledPages().status === "pending" ? "Loading" : olderSettledPages().status === "failed" ? "Could not load older threads. Retry" : `Show ${Math.min(entry.count, SETTLED_TAIL_PAGE_COUNT)} more`}</span>
                           </Button>
@@ -536,7 +536,7 @@ export function Sidebar() {
           </Show>
         </div>
 
-        <div class="pointer-events-none absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-16 items-center gap-1 rounded-full dropdown-glass ps-4 pe-1.5 text-sm opacity-0 transition-[translate,opacity] duration-200 ease-drawer data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100" data-open={selected().length > 1 ? "" : undefined} role="toolbar" aria-label="Selected channels" inert={selected().length > 1 ? undefined : true}>
+        <div class="pointer-events-none absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-16 items-center gap-1 rounded-rounded bg-conversationCardBg border border-bgBorder ps-4 pe-1.5 text-small opacity-0 transition-[translate,opacity] duration-(--speed-regularTransition) ease-out-quint data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100" data-open={selected().length > 1 ? "" : undefined} role="toolbar" aria-label="Selected channels" inert={selected().length > 1 ? undefined : true}>
           <b class="min-w-0 flex-1 whitespace-nowrap font-semibold tabular-nums">
             {`${selected().length} selected`}
           </b>
@@ -554,16 +554,16 @@ export function Sidebar() {
           </Button>
         </div>
 
-        <footer class="flex flex-none items-center gap-1 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset) text-sm">
-          <div class="flex h-8 min-w-0 flex-1 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) font-medium text-sidebar-muted-foreground/80">
-          <span class="grid size-6 flex-none place-items-center rounded-full bg-muted font-medium text-foreground text-xs" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
+        <footer class="flex flex-none items-center gap-1 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset) text-small">
+          <div class="flex h-8 min-w-0 flex-1 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) font-medium text-labelMuted/80">
+          <span class="grid size-6 flex-none place-items-center rounded-rounded bg-bgShade font-medium text-labelBase text-mini" aria-hidden="true">{app.owner?.name.charAt(0) ?? ""}</span>
           <b class="font-medium" title={app.owner?.email}>{app.owner?.name ?? ""}</b>
           {/* t3code's SidebarThreadUndoNotice: fills the footer's free space, never covers the list. */}
-          <span data-motion="" class="flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap justify-start gap-x-1 overflow-hidden whitespace-nowrap text-2xs text-sidebar-muted-foreground leading-6" aria-live="polite">
+          <span data-motion="" class="flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap justify-start gap-x-1 overflow-hidden whitespace-nowrap text-micro text-labelMuted leading-6" aria-live="polite">
             <Show when={undoNotice()}>
               {(notice) => (
-                <span class="contents transition-opacity duration-200 ease-out starting:opacity-0">
-                  <Pressable class="inline-flex min-w-0 shrink cursor-pointer items-center gap-0.5 font-medium text-sidebar-foreground underline-offset-2 hover:underline" onClick={() => undoNewestRow()}>
+                <span class="contents transition-opacity duration-(--speed-regularTransition) ease-out-quad starting:opacity-0">
+                  <Pressable class="inline-flex min-w-0 shrink cursor-pointer items-center gap-0.5 font-medium text-labelBase underline-offset-2 hover:underline" onClick={() => undoNewestRow()}>
                     Undo ⌘Z
                   </Pressable>
                   <span>{notice().action + (notice().count > 1 ? " " + notice().count : "") + ","}</span>
@@ -603,7 +603,7 @@ function BellButton() {
     >
       <Icon class="size-4" name="bell" />
       <Show when={unreadNotes() > 0}>
-        <i class="absolute top-1 right-1 size-1.5 rounded-full bg-primary" aria-hidden="true" />
+        <i class="absolute top-1 right-1 size-1.5 rounded-rounded bg-controlPrimary" aria-hidden="true" />
       </Show>
     </IconButton>
   )

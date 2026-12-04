@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { MOTION, prefersReducedMotion } from "~/lib/motion"
+import { prefersReducedMotion, speed } from "~/lib/motion"
 
 /** Per-channel remembered scroll position across switches (in-memory, bounded). */
 const savedPositions = new Map<string, { readonly atEnd: boolean; readonly scrollTop: number }>()
@@ -124,11 +124,11 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     }
     const startTop = el.scrollTop
     const startedAt = performance.now()
-    const duration = MOTION.glide
+    const duration = speed("regularTransition")
     const step = (now: number) => {
       if (!el) return
       const t = Math.min(1, (now - startedAt) / duration)
-      const eased = 1 - (1 - t) ** 3
+      const eased = 1 - (1 - t) ** 4
       const endTop = maxTop()
       el.scrollTop = startTop + (endTop - startTop) * eased
       if (t < 1) {

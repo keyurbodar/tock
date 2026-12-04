@@ -119,9 +119,9 @@ function authoredImageSizeStyle(width: unknown, height: unknown, maxHeightRem = 
 
 /** t3code's ChatMarkdownMedia class names. */
 const CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME = "inline-block!"
-const CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME = "rounded-lg border border-border/40"
+const CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME = "rounded-8 border border-bgBorder/40"
 const CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME = "h-auto w-auto object-contain max-h-[30rem] max-w-[min(100%,30rem)]"
-const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = "aspect-video w-full overflow-hidden bg-muted/60 max-w-[min(100%,30rem)] rounded-lg border border-border/40"
+const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = "aspect-video w-full overflow-hidden bg-bgShade/60 max-w-[min(100%,30rem)] rounded-8 border border-bgBorder/40"
 
 const heading = (level: number): HastComponent =>
   function MarkdownHeading(props) {
@@ -258,10 +258,10 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
       <Show
         when={settled()}
         fallback={
-          <Show when={standalone()} fallback={<span role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"} class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME + " text-xs text-muted-foreground"}>{failed() === src() ? alt() || "Image unavailable" : ""}</span>}>
+          <Show when={standalone()} fallback={<span role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"} class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME + " text-mini text-labelMuted"}>{failed() === src() ? alt() || "Image unavailable" : ""}</span>}>
             <span class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME + " " + CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME + " relative"} style={style()} role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"}>
               <Show when={failed() === src()} fallback={<img ref={markLoadedIfComplete} src={src()} alt={alt()} decoding="async" loading="lazy" draggable={false} class="invisible absolute inset-0 size-full" {...events} />}>
-                <span class="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">{alt() || "Image unavailable"}</span>
+                <span class="flex size-full items-center justify-center p-2 text-center text-mini text-labelMuted">{alt() || "Image unavailable"}</span>
               </Show>
             </span>
           </Show>
@@ -294,7 +294,7 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     const open = () => renderer.isStreaming && !isClosedCodeFence(props.node, text(), code())
     if (!untrack(codeNode)) return <pre {...hastAttributes(props.node)}>{props.children}</pre>
     // A json-render "spec" fence is the retired card format (older replies, or a model copying them): never dump its JSON.
-    if (untrack(language) === "spec") return <p class="text-xs text-muted-foreground">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
+    if (untrack(language) === "spec") return <p class="text-mini text-labelMuted">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
     if (untrack(language) === "mermaid") return <MermaidBlock code={code()} open={open()} />
     return <MarkdownCodeBlock code={code()} language={language()} fenceTitle={extractFenceTitle(extractPreCodeMeta(props.node))} isStreaming={open()} />
   },

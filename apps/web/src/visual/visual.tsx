@@ -6,11 +6,12 @@ import { writeBlobToClipboard } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 
 /** Visuals are Tock's own (t3code has none): their frame's timings, bleed and height bounds. */
-const V = { hoverMs: 150, ease: "cubic-bezier(.77,0,.175,1)", bleed: 10, dimDelayMs: 75, tweenMs: 240, drawMs: 760, fadeMs: 200, flashMs: 1500, gap: 12, streamMs: 150, settleMs: 2000, maxHeight: 4000, minHeight: 48 } as const
+const V = { bleed: 10, flashMs: 1500, gap: 12, streamMs: 150, settleMs: 2000, maxHeight: 4000, minHeight: 48 } as const
 import { VISUAL_CSS, visualRuntime, type VisualConfig } from "./runtime"
 import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
+import { ease, speed } from "~/lib/motion"
 import { readVisualHeight, rememberVisualHeight } from "../chat/visual-heights"
 import { buttonClass } from "~/components/ui/button"
 
@@ -21,31 +22,32 @@ import { buttonClass } from "~/components/ui/button"
  * redraws) is in @tock/protocol/visual/contract and the runtime in ./runtime.
  */
 
-/** t3code's theme variables as the frame's theme variables: the only colours a visual may use. */
+/** Linear's tokens as the frame's theme variables: the only colours a visual may use. */
 const THEME: Record<string, string> = {
-  "--text": "--foreground",
-  "--muted": "--muted-foreground",
-  "--faint": "--muted-foreground",
-  "--border": "--border",
-  "--grid": "--secondary",
-  "--accent": "--foreground",
-  "--positive": "--success",
-  "--negative": "--destructive",
-  "--warning": "--warning",
-  "--surface": "--card",
-  "--surface-hi": "--surface-raised",
-  "--bg": "--background",
+  "--text": "--color-labelBase",
+  "--muted": "--color-labelMuted",
+  "--faint": "--color-labelFaint",
+  "--border": "--color-bgBorder",
+  "--grid": "--color-bgBorderFaint",
+  "--accent": "--color-focusColor",
+  "--positive": "--color-greenText",
+  "--negative": "--color-redText",
+  "--warning": "--color-yellowText",
+  "--surface": "--color-bgShade",
+  "--surface-hi": "--color-controlSecondary",
+  "--bg": "--color-bgBase",
+  "--shadow": "--shadow-high",
 }
-/** Tock's chart series colours (t3code has no chart palette): warm neutrals, then muted hues, in slot order. */
-const CHART = ["#E6E4DF", "#8F8C86", "#86A6C4", "#C7AA7A", "#B394AE", "#8FB0A3", "#C78F84", "#9EA3C6"] as const
+/** Chart series colours in slot order: Linear's neutral label, then its hue bases. */
+const CHART = ["--color-labelMuted", "--color-blueBase", "--color-yellowBase", "--color-purpleBase", "--color-tealBase", "--color-redBase", "--color-greenBase", "--color-orangeBase"] as const
 const themeOf = (host: Element) => {
   const css = getComputedStyle(host)
   const vars: string[] = Object.entries(THEME).map(([name, token]) => name + ":" + css.getPropertyValue(token).trim())
-  CHART.forEach((color, i) => vars.push("--chart-" + (i + 1) + ":" + color))
-  vars.push("--font:" + css.getPropertyValue("--font-sans").trim(), "--mono:" + css.getPropertyValue("--font-mono").trim())
-  vars.push("--dur:" + V.hoverMs + "ms", "--ease:" + V.ease)
+  CHART.forEach((token, i) => vars.push("--chart-" + (i + 1) + ":" + css.getPropertyValue(token).trim()))
+  vars.push("--font:" + css.getPropertyValue("--font-regular").trim(), "--mono:" + css.getPropertyValue("--font-monospace").trim())
+  vars.push("--dur:" + speed("highlightFadeOut") + "ms", "--ease:" + ease("in-out-quart"))
   vars.push("--bleed:" + V.bleed + "px")
-  vars.push("--dim-delay:" + V.dimDelayMs + "ms")
+  vars.push("--dim-delay:" + speed("quickTransition") + "ms")
   return ":root{" + vars.join(";") + "}"
 }
 
@@ -78,7 +80,7 @@ const fontFaces = () =>
     .then((sans) => '@font-face{font-family:"Inter Variable";font-weight:100 900;src:url(' + sans + ') format("woff2-variations")}')
     .catch(() => ""))
 
-const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: V.tweenMs, draw: V.drawMs, fade: V.fadeMs })
+const config = (title: string, expandable: boolean, saved?: Record<string, unknown>): VisualConfig => ({ title, expandable, saved, tween: speed("regularTransition"), draw: speed("slowTransition"), fade: speed("regularTransition"), ease: ease("in-out-quart") })
 
 /** What a visual still being written can show: its markup with every script held back and the half-written tail cut. */
 const previewOf = (html: string) => {
@@ -150,7 +152,7 @@ function Readout(props: { tip: Tip }) {
     },
   )
   return (
-    <div ref={el} class="pointer-events-none fixed top-0 left-0 z-50 min-w-24 max-w-65 rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md/5 not-dark:bg-clip-padding [&_b]:mb-0.5 [&_b]:block [&_b]:font-medium [&_b]:text-foreground [&_div]:flex [&_div]:items-center [&_div]:gap-1.5 [&_div]:text-muted-foreground [&_i]:size-2 [&_i]:flex-none [&_i]:rounded-xs [&_span]:flex-1 [&_em]:text-foreground [&_em]:not-italic [&_em]:tabular-nums" style={{ transform: "translate(" + at().x + "px, " + at().y + "px)" }}>
+    <div ref={el} class="pointer-events-none fixed top-0 left-0 z-50 min-w-24 max-w-65 rounded-6 border bg-conversationCardBg px-2 py-1 text-mini text-labelBase shadow-medium/5 not-dark:bg-clip-padding [&_b]:mb-0.5 [&_b]:block [&_b]:font-medium [&_b]:text-labelBase [&_div]:flex [&_div]:items-center [&_div]:gap-1.5 [&_div]:text-labelMuted [&_i]:size-2 [&_i]:flex-none [&_i]:rounded-2 [&_span]:flex-1 [&_em]:text-labelBase [&_em]:not-italic [&_em]:tabular-nums" style={{ transform: "translate(" + at().x + "px, " + at().y + "px)" }}>
       <b>{props.tip.title}</b>
       <For each={props.tip.rows}>
         {(row) => (
@@ -296,7 +298,7 @@ function Frame(props: { title: string; html: string; live?: boolean; store?: str
           ref={(el) => (frame = el)}
           loading="lazy"
           onLoad={() => ((loaded = true), props.live && pushStream())}
-          class="-ml-2.5 block w-[calc(100%+20px)] border-0 bg-transparent [color-scheme:dark] opacity-0 transition-[opacity,height] duration-200 ease-out data-drawn:opacity-100"
+          class="-ml-2.5 block w-[calc(100%+20px)] border-0 bg-transparent [color-scheme:dark] opacity-0 transition-[opacity,height] duration-(--speed-regularTransition) ease-out-quad data-drawn:opacity-100"
           title={props.title || "Visual"}
           // t3code's policy: an opaque origin (no cookies, no access to the app) that may load libraries, fetch and download.
           sandbox="allow-scripts allow-forms allow-popups allow-downloads"
@@ -331,7 +333,7 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
       <Show
         when={props.html}
         fallback={
-          <div class="flex flex-col gap-3 text-sm text-muted-foreground" aria-busy="true">
+          <div class="flex flex-col gap-3 text-small text-labelMuted" aria-busy="true">
             <span class="flex min-h-7 items-center">{props.title}</span>
             <LoadingShine />
           </div>
@@ -346,10 +348,10 @@ export function VisualCard(props: { title: string; html: string; live: boolean; 
             <DialogClose aria-label="Close" class={buttonClass("media-close", "icon-xs", "absolute right-0 -top-10 z-20")}>
               <Icon name="x" />
             </DialogClose>
-            <div class="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
+            <div class="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-8 bg-bgBase p-4 shadow-high ring-1 ring-bgBorder/70">
               <Frame title={props.title} html={props.html} store={props.store} host={() => box} onSend={(text) => (setFull(false), props.onSend(text))} full />
             </div>
-            <div class="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80">
+            <div class="mt-2 flex min-w-0 items-center justify-center gap-3 text-mini text-white/80">
               <span class="truncate">{props.title || "Visual"}</span>
             </div>
           </div>

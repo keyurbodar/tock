@@ -1,13 +1,13 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "~/lib/utils"
 
-/** t3code's Skeleton (t3code:components/ui/skeleton.tsx): one stepped opacity breath (animate-skeleton) per bar. */
-const skeletonVariants = cva("bg-muted-foreground/15 motion-safe:animate-skeleton", {
+/** t3code's Skeleton (t3code:components/ui/skeleton.tsx): Linear's loading pulse (animate-pulse) per bar. */
+const skeletonVariants = cva("bg-labelMuted/15 motion-safe:animate-pulse", {
   variants: {
     shape: {
-      block: "rounded-sm",
-      card: "rounded-lg",
-      pill: "rounded-full",
+      block: "rounded-4",
+      card: "rounded-8",
+      pill: "rounded-rounded",
     },
   },
   defaultVariants: { shape: "block" },
