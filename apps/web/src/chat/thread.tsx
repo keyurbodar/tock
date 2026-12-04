@@ -9,6 +9,8 @@ import { app, clearError, isWorking, newThreadId, send, setSelectedChat, subscri
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer } from "./composer"
+import { QuestionDock } from "./cards/question-dock"
+import { answerWithText, pendingQuestion, registerTextAnswer } from "./cards/pending"
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
@@ -146,7 +148,18 @@ export function Thread() {
         <div class="absolute inset-0 isolate grid overflow-y-auto overscroll-contain bg-bgBase"><Empty art="hi" /></div>
       </Show>
       <Boundary surface="composer">
-        <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments()} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} />
+        <Composer
+          draftKey={params.id}
+          channel={session()?.title ? titleOf(session()) : undefined}
+          attachments={attachments()}
+          working={isWorking(state())}
+          onSend={(text) => untrack(() => answerWithText(params.id, text) || sendReply(params.id, text))}
+          dock={
+            <Show when={app.threads[params.id]?.fresh === true && pendingQuestion(params.id)} keyed>
+              {(ask) => <QuestionDock sessionId={params.id} ask={ask} answerWithText={(answer) => registerTextAnswer(params.id, answer)} />}
+            </Show>
+          }
+        />
       </Boundary>
       <Show when={dragging()}>
         <div class="bg-bgModalOverlay pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-24 text-center shadow-[inset_0_0_0_1px_var(--color-controlPrimary)] [&_b]:text-small [&_b]:font-medium [&_b]:text-labelLink [&>span:last-child]:text-mini [&>span:last-child]:text-labelMuted data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--color-redText)_60%,transparent)] data-bad:[&_b]:text-redText" aria-hidden="true">

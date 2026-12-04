@@ -14,7 +14,7 @@ import { CHAT_TIMELINE_ANCHOR_OFFSET, resolveDisclosureRevealScrollDelta } from 
 import { createChatScroller } from "./chatScroller"
 import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
-import { PlainAsk } from "./ask"
+import { setPendingQuestion } from "./cards/pending"
 import { VisualBlock } from "./visual-block"
 import { AssistantMessageMeta, Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
@@ -393,7 +393,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     scheduleMinimapRefresh()
   }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
+  createEffect(
+    () => (props.kept ? undefined : timelineInput()?.pendingQuestions[0]),
+    (ask) => {
+      if (!props.kept) setPendingQuestion(props.sessionId, ask)
+    },
+  )
   const rowCtx: TimelineRowContextValue = {
+    sessionId: props.sessionId,
     workspaceRoot: undefined,
     get isWorking() {
       return timelineInput()?.isWorking ?? false
@@ -637,9 +644,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             enter={item().kind === "user" && (item() as Extract<Item, { kind: "user" }>).ref === undefined}
           />
         </Message>
-      </Match>
-      <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
-        {(ask) => <PlainAsk sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
       </Match>
       <Match when={item().kind === "note" && (item() as Extract<Item, { kind: "note" }>)}>
         {(note) => <ChatMarkdown text={note().text} headingLevelOffset={MESSAGE_HEADING_LEVEL} />}

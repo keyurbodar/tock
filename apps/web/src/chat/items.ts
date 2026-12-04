@@ -21,7 +21,6 @@ export type Item =
   | { readonly kind: "text"; readonly key: string; readonly ref?: string; readonly text: string; readonly streaming: boolean; readonly at: number | null }
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
-  | { readonly kind: "ask"; readonly key: string; readonly callId: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
   /** A visual a tool draws in the chat (show_visual). */
   | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
   /** What a tool hands the owner as plain markdown: a proposed plan, suggested follow-ups. */
@@ -29,58 +28,10 @@ export type Item =
 
 export type Card = { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
 
-export interface Ask {
-  readonly kind: "approval" | "question" | "secret" | "feedback"
-  readonly question: string
-  readonly summary: string | undefined
-  readonly options: readonly string[]
-  readonly questions: readonly { readonly question: string; readonly options: readonly string[]; readonly multiple: boolean }[]
-}
-
-const askOf = (call: ToolCallBlock): Ask => {
-  const args = (call.arguments ?? {}) as Record<string, unknown>
-  const s = (value: unknown) => (typeof value === "string" ? value : "")
-  if (call.name === "request_secret") return { kind: "secret", question: s(args.purpose), summary: s(args.origin) || undefined, options: [s(args.name) || "SECRET"], questions: [] }
-  if (call.name === "request_feedback") return { kind: "feedback", question: s(args.question), summary: undefined, options: ["Good", "Needs work"], questions: [] }
-  const strings = (value: unknown) => (Array.isArray(value) ? value.filter((option): option is string => typeof option === "string").slice(0, 4) : [])
-  const asked = Array.isArray(args.questions)
-    ? args.questions.flatMap((entry: unknown) =>
-        typeof entry === "object" && entry !== null && "question" in entry && typeof entry.question === "string" && "options" in entry && strings(entry.options).length
-          ? [{ question: entry.question, options: strings(entry.options), multiple: "multiple" in entry && entry.multiple === true }]
-          : [],
-      )
-    : []
-  const question = typeof args.question === "string" ? args.question : ""
-  const options = strings(args.options).length ? strings(args.options) : (asked[0]?.options ?? [])
-  const kind = args.kind === "question" || (args.kind !== "approval" && options.length) ? "question" : "approval"
-  return {
-    kind,
-    question,
-    summary: typeof args.summary === "string" ? args.summary : undefined,
-    options: kind === "approval" ? ["Approve", "Deny"] : options,
-    questions: kind === "approval" ? [] : asked.length ? asked : [{ question, options, multiple: args.multiple === true }],
-  }
-}
-
 export const hasPendingAsk = (entries: readonly EntryRecord[]) => {
   const messages = entries.flatMap((entry) => entry.model ?? [])
   const answered = new Set(messages.flatMap((message) => (message.role === "toolResult" ? [message.toolCallId] : [])))
   return messages.some((message) => message.role === "assistant" && message.stopReason !== "aborted" && message.content.some((block) => block.type === "toolCall" && ASK_TOOLS.has(block.name) && !answered.has(block.id)))
-}
-
-const answerOf = (result: ToolResultMessage | undefined): string | undefined => {
-  const text = (result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
-  try {
-    const parsed: unknown = JSON.parse(text)
-    if (typeof parsed !== "object" || parsed === null) return undefined
-    if ("answer" in parsed && typeof parsed.answer === "string") return parsed.answer
-    // request_feedback and request_secret answer in their own words.
-    if ("feedback" in parsed && typeof parsed.feedback === "string") return parsed.feedback
-    if ("stored" in parsed) return parsed.stored === true ? "stored" : "declined"
-    return undefined
-  } catch {
-    return undefined
-  }
 }
 
 /** The visual a show_visual call draws: shown while it is written and once it passed the contract; a rejected one draws nothing, because the model fixes it and calls again. */
@@ -178,7 +129,6 @@ export function buildItems(
       const slot = slots.get(block.id)
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"))
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : aborted.has(block.id)
-      if (ASK_TOOLS.has(block.name) && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, callId: block.id, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
       // A visual holds its place (a titled placeholder) while the model is still writing it.
       if (!streaming || block.name === "show_visual") {
         const card = cardOf(block, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done")

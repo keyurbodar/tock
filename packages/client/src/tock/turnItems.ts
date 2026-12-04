@@ -52,7 +52,20 @@ export interface TockTimelineInput {
   readonly activeTurnStartedAt: string | null;
   /** t3code's pendingApprovals: the approvals waiting on the owner, which pause the live work row. */
   readonly pendingApprovals: ReadonlyArray<ThreadPendingApproval>;
+  /**
+   * The asks waiting on the owner that t3code docks above the composer (ComposerPendingUserInputPanel): a question, a
+   * feedback request, or an approval asked as a two-option question. Oldest first; the composer shows the first.
+   */
+  readonly pendingQuestions: ReadonlyArray<PendingQuestion>;
 }
+
+export interface PendingQuestion {
+  readonly requestId: string;
+  readonly questions: ReadonlyArray<{ readonly id: string; readonly question: string; readonly options: ReadonlyArray<string>; readonly multiSelect: boolean }>;
+}
+
+/** What an approval answers with: Tock's ask_owner reads "Approve" or "Deny". */
+export const APPROVAL_ANSWERS = ["Approve", "Deny"] as const;
 
 /** The tools that pause for the owner; t3code records them as approval, user input and secret requests. */
 export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"]);
@@ -170,6 +183,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   let steeredFromRunId: RunId | null = null;
   const attempts: OrchestrationV2RunAttempt[] = [];
   const pendingApprovals: ThreadPendingApproval[] = [];
+  const pendingQuestions: PendingQuestion[] = [];
   /**
    * t3code keeps one error item per provider turn and updates it while the provider retries (ClaudeAdapterV2 api_retry):
    * "Retrying provider (n)", then "Provider recovered (n retries)" or "Provider error after n retries". Tock saves each
@@ -273,7 +287,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const result = resultFor(block.id);
       if (ASK_TOOLS.has(block.name)) {
         const answered = result !== undefined;
-        const stopped = !answered && (message.stopReason === "aborted" || (!running && !streaming));
+        // An ask waits until it is answered or its run is aborted, live run or not: the run parks on it (hasPendingAsk).
+        const stopped = !answered && message.stopReason === "aborted";
         const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
         const record = stepFor(block.id, at);
         const args = block.arguments;
@@ -316,14 +331,14 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               options: ASK_APPROVAL_OPTIONS,
               responseCapability: "live",
             });
+          if (askStatus === "waiting" && !streaming)
+            pendingQuestions.push({ requestId: block.id, questions: [{ id: "q0", question: [text(args.question), text(args.summary)].filter(Boolean).join("\n\n"), options: APPROVAL_ANSWERS, multiSelect: false }] });
           return;
         }
-        push(block.id, startedAt, endedAt, askStatus, {
-          type: "user_input_request",
-          title,
-          requestId,
-          questions: block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question)) : askQuestions(args, text(args.question)),
-        });
+        const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question)) : askQuestions(args, text(args.question));
+        push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
+        if (askStatus === "waiting" && !streaming)
+          pendingQuestions.push({ requestId: block.id, questions: questions.map((q) => ({ id: q.id, question: q.question, options: q.options.map((option) => option.label), multiSelect: q.multiSelect })) });
         return;
       }
       const slot = slots.get(block.id);
@@ -469,6 +484,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     isWorking: running,
     activeTurnStartedAt: running ? startedAt : null,
     pendingApprovals,
+    pendingQuestions,
   };
 }
 
