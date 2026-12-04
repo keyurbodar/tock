@@ -288,15 +288,32 @@ html[data-theme-token-probe] *::after {
   outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
-/* Live indicators run only while visible (lib/visibleAnimation.ts sets --visible-animation-state). They use Linear's
-   loading shimmer, which sweeps a highlight across muted text. */
+/* Live indicators run only while visible (lib/visibleAnimation.ts sets --visible-animation-state). The tool shine steps a
+   narrow highlight across muted text; the activity focus uses Linear's loading shimmer. */
+@keyframes live-tool-shine {
+  from {
+    background-position:
+      -4.5rem 0,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(100% + 4.5rem) 0,
+      0 0;
+  }
+}
 @utility live-tool-shine {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     color: transparent;
-    background-image: linear-gradient(90deg, var(--color-fg-muted) 0 40%, var(--color-fg-strong) 50%, var(--color-fg-muted) 60% 100%);
-    background-size: 200% 100%;
+    background-image:
+      linear-gradient(to right, transparent, var(--color-fg-strong), transparent),
+      linear-gradient(var(--color-fg-muted), var(--color-fg-muted));
+    background-size:
+      4.5rem 100%,
+      100% 100%;
+    background-repeat: no-repeat;
     background-clip: text;
-    animation: var(--animate-shimmer);
+    animation: live-tool-shine calc(var(--speed-stream) * 8.8) steps(30) infinite;
     animation-play-state: var(--visible-animation-state, paused);
   }
 }
@@ -750,7 +767,7 @@ html[data-theme-token-probe] *::after {
   .chat-markdown[data-streaming] > *,
   .chat-markdown[data-streaming] .chat-markdown-shiki,
   .chat-markdown[data-streaming] .chat-markdown-mermaid {
-    transition: opacity var(--speed-stream) var(--ease-out-quad);
+    transition: opacity calc(var(--speed-stream) * 2.4) var(--ease-out-quad);
 
     @starting-style {
       opacity: 0;
@@ -899,13 +916,34 @@ html[data-theme-token-probe] *::after {
   line-height: inherit;
   color: inherit;
 }
-.tk-bubble-agent .chat-markdown code:not(pre code) {
-  font-size: 12.5px;
-  border-radius: var(--radius-4);
+/* Streaming motion, as it was before the Linear swap: a streaming bubble settles from 72% opacity, and only newly arrived
+   words blur softly into focus. Timings are multiples of Linear's speeds so they stay on the token scale. */
+.tk-bubble-agent[data-streaming-enter="true"] {
+  animation: tk-agent-reveal var(--speed-stream) var(--ease-out-quad) both;
 }
-.tk-bubble-agent[data-streaming-enter="true"],
-.tk-wd {
-  animation: var(--animate-stream-in);
+@keyframes tk-agent-reveal {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tk-wd {
+    display: inline;
+    animation: tk-word-in calc(var(--speed-stream) * 1.68) var(--ease-out-quint) both;
+  }
+  @keyframes tk-word-in {
+    from {
+      opacity: 0;
+      filter: blur(6px);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+    }
+  }
 }
 
 /* Status chips in the timeline: a borderless control pill, as before the swap. */
@@ -972,19 +1010,126 @@ html[data-theme-token-probe] *::after {
   height: 5px;
   border-radius: var(--radius-circle);
   background: var(--color-fg-muted);
-  animation: var(--animate-pulse);
+  animation: tk-dot calc(var(--speed-stream) * 4.8) var(--ease-in-out-quad) infinite;
 }
 .tk-chip-typing i:nth-child(2) {
-  animation-delay: calc(var(--speed-feedback) * 2);
+  animation-delay: calc(var(--speed-stream) * 0.6);
 }
 .tk-chip-typing i:nth-child(3) {
-  animation-delay: calc(var(--speed-feedback) * 4);
+  animation-delay: calc(var(--speed-stream) * 1.2);
 }
-.tk-chip-slide-in,
+@keyframes tk-dot {
+  0%,
+  60%,
+  100% {
+    transform: none;
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+/* A live chip breathes, with fog drifting behind it and a sheen passing over it. */
+.tk-chip-live {
+  --tk-chip-fog: color-mix(in srgb, var(--color-fg-strong) 6%, transparent);
+  --tk-chip-sheen: color-mix(in srgb, var(--color-paper) 70%, transparent);
+  isolation: isolate;
+  animation: tk-breathe calc(var(--speed-stream) * 13.6) var(--ease-in-out-quad) infinite;
+}
+.dark .tk-chip-live {
+  --tk-chip-fog: color-mix(in srgb, var(--color-fg-strong) 12%, transparent);
+  --tk-chip-sheen: color-mix(in srgb, var(--color-fg-strong) 12%, transparent);
+}
+.tk-chip-live::before {
+  content: "";
+  position: absolute;
+  inset: -60% -25%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 55% at 18% 55%, var(--tk-chip-fog), transparent 70%),
+    radial-gradient(32% 60% at 62% 35%, var(--tk-chip-fog), transparent 72%),
+    radial-gradient(30% 50% at 92% 70%, var(--tk-chip-fog), transparent 70%);
+  filter: blur(7px);
+  animation: tk-fog calc(var(--speed-stream) * 24) var(--ease-in-out-quad) infinite alternate;
+}
+.tk-chip-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 35%,
+    color-mix(in srgb, var(--color-fg-strong) 7%, transparent) 48%,
+    var(--tk-chip-sheen) 50%,
+    color-mix(in srgb, var(--color-fg-strong) 7%, transparent) 52%,
+    transparent 65%
+  );
+  background-size: 260% 100%;
+  animation: tk-sheen calc(var(--speed-stream) * 11.2) var(--ease-in-out-quad) infinite;
+}
+@keyframes tk-fog {
+  0% {
+    transform: translateX(-14%) scale(1);
+  }
+  50% {
+    transform: translateX(4%) scale(1.18);
+  }
+  100% {
+    transform: translateX(16%) scale(0.94);
+  }
+}
+@keyframes tk-sheen {
+  0% {
+    background-position: 130% 0;
+  }
+  100% {
+    background-position: -30% 0;
+  }
+}
+@keyframes tk-breathe {
+  0%,
+  100% {
+    background-color: var(--color-control);
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--color-control) 84%, var(--color-control-hover));
+  }
+}
+
+/* A new step slides in from the left; a label that changes rolls up into place. */
+.tk-chip-slide-in {
+  animation: tk-chip-slide calc(var(--speed-stream) * 1.12) var(--ease-out-quint) both;
+}
+@keyframes tk-chip-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 .tk-roll-in {
-  animation: var(--animate-stream-in);
+  animation: tk-roll-in calc(var(--speed-stream) * 0.96) var(--ease-out-quint) both;
+}
+@keyframes tk-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 .tk-chip-done {
+  animation: none;
   padding: 0 10px;
   background: transparent;
   font-weight: var(--font-weight-body);
@@ -1005,10 +1150,18 @@ html[data-theme-token-probe] *::after {
 }
 .tk-shim {
   background-image: linear-gradient(90deg, var(--color-fg-muted) 0 40%, var(--color-fg-strong) 50%, var(--color-fg-muted) 60% 100%);
-  background-size: 200% 100%;
+  background-size: 260% 100%;
   background-clip: text;
   color: transparent;
-  animation: var(--animate-shimmer);
+  animation: tk-shim calc(var(--speed-stream) * 5.6) linear infinite;
+}
+@keyframes tk-shim {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
 }
 
 /* Reactions: the borderless badge on the bubble's outer corner, which pops in within the feedback speed, and the

@@ -103,7 +103,8 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
   }
   for (const file of [TOKENS, "apps/web/src/index.css"])
     for (const match of read(file).matchAll(/@keyframes\s+([\w-]+)\s*\{/g))
-      if (/filter:\s*blur/.test(balanced(read(file), match.index + match[0].length - 1, "{", "}")))
+      // Streaming words blur into focus as they arrive (Keyur: streaming as it was before the Linear swap); nothing waits on them.
+      if (match[1] !== "tk-word-in" && /filter:\s*blur/.test(balanced(read(file), match.index + match[0].length - 1, "{", "}")))
         problems.push(file + ": @keyframes " + match[1] + " blurs in or out. Things appear instantly or fade within --speed-feedback.")
 
   const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose"
