@@ -57,7 +57,7 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
         // A fresh row lands just after the reply's last words and takes no clicks until it has.
         const [waiting, setWaiting] = createSignal(fresh)
         if (fresh) {
-          const timer = setTimeout(() => setWaiting(false), speed("feedback"))
+          const timer = setTimeout(() => setWaiting(false), speed("stream"))
           onCleanup(() => clearTimeout(timer))
         }
         let row!: HTMLDivElement
@@ -73,7 +73,7 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
             style={{ "--composer-reserve": composerReserve() }}
             class={cn(
               "pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve)+--spacing(2))] z-4 mx-auto flex w-[calc(100%-2.5rem)] max-w-(--chat-content-max-width) flex-wrap items-center gap-1 transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint *:pointer-events-auto in-data-narrow:px-3 data-fresh:starting:translate-y-1 data-fresh:starting:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:pointer-events-none [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:*:pointer-events-none",
-              waiting() && "[transition-delay:var(--speed-feedback)] *:pointer-events-none",
+              waiting() && "[transition-delay:var(--speed-stream)] *:pointer-events-none",
             )}
           >
             <FollowupRow label="Suggested next steps">

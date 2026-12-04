@@ -26,29 +26,6 @@
   line-gap-override: 0%;
 }
 
-/* The stash badge flashes when a prompt is stashed: Linear's highlight, in at once and out over its slow speed. Two
-   identical keyframes so each stash restarts the row without a remount. */
-@theme {
-  --animate-stash-pulse-row: stash-pulse var(--speed-feedback) var(--ease-out-quint);
-  --animate-stash-pulse-row-alt: stash-pulse-alt var(--speed-feedback) var(--ease-out-quint);
-  --animate-stash-pulse-count: stash-pulse-count var(--speed-feedback) var(--ease-out-quint);
-  @keyframes stash-pulse {
-    from {
-      color: var(--color-fg-strong);
-    }
-  }
-  @keyframes stash-pulse-alt {
-    from {
-      color: var(--color-fg-strong);
-    }
-  }
-  @keyframes stash-pulse-count {
-    from {
-      color: var(--color-accent);
-    }
-  }
-}
-
 :root {
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
@@ -199,17 +176,13 @@ html[data-still],
 html[data-still] *,
 html[data-still] *::before,
 html[data-still] *::after,
-html[data-resizing],
-html[data-resizing] *,
-html[data-resizing] *::before,
-html[data-resizing] *::after,
 html[data-theme-token-probe],
 html[data-theme-token-probe] *,
 html[data-theme-token-probe] *::before,
 html[data-theme-token-probe] *::after {
   transition: none !important;
 }
-html:is([data-still], [data-resizing]) :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
+html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
   animation: none !important;
 }
 

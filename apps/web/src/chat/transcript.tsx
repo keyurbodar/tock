@@ -23,7 +23,7 @@ import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
-import { LinkMenu, openLinkMenu } from "./link"
+import { openLinkMenu } from "./link"
 import { authorOf, parseQuote } from "./quote"
 import { ReplyActions } from "./reply"
 import { app, isWorking, send, type ThreadState } from "../state/app"
@@ -758,9 +758,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </Show>
     <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !findActive() && !chatScroll.gliding()} count={belowCount()} onClick={fastScrollToBottom} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
-    <Show when={!props.kept}>
-      <LinkMenu />
-    </Show>
     </>
   )
 }

@@ -486,7 +486,7 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
               </>
             }
           >
-            <span class="contents *:transition-opacity *:duration-(--speed-feedback) *:ease-out-quint *:starting:opacity-0">
+            <span class="contents *:animate-stream-in">
               <ThinkingOrb state="working" size={20} />
               <Shim live class="tk-roll-in">
                 {m(msg("Thinking"))}

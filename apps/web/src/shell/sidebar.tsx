@@ -11,8 +11,7 @@ import { behavior } from "~/lib/behavior"
 import { lockAxis } from "~/lib/gesture"
 import { ease, speed } from "~/lib/motion"
 import { cn } from "~/lib/utils"
-// oxlint-disable-next-line tock/no-ui-sdk -- gesture physics until components/ui re-exports them (Core-B request, reports/emil-shell.md)
-import { rubberBand } from "@ui-sdk/solid/gesture"
+import { rubberBand } from "~/components/ui/gesture"
 import { limits } from "~/lib/limits"
 
 /** The pending intent preload for the row under the pointer. */

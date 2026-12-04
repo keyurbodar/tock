@@ -187,8 +187,6 @@
   /* Hover is one faint step; the open channel is three, so the two never read alike. */
   --color-sidebar-row-hover: var(--color-surface-hover);
   --color-sidebar-row-active: var(--color-surface-selected);
-  /* One plane: the sidebar is the thread's colour with no line between them; rows, pins and the open channel carry the depth. */
-  --color-sidebar-border: transparent;
 
   /* The human bubble is a rose wash: light rose-894 with rose-167 ink, dark rose-167 with white. Never rose-470, blue or grey. */
   --color-bubble-human: var(--rose-894);
@@ -329,7 +327,6 @@
   --default-transition-timing-function: var(--ease-out-quint);
 
   --ease-*: initial;
-  --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out-quad: cubic-bezier(0.455, 0.03, 0.515, 0.955);
   --ease-in-out-quart: cubic-bezier(0.77, 0, 0.175, 1);
@@ -487,6 +484,11 @@
 }
 
 /* @layer component */
+/* Inline so the mix resolves on the chip, against the --context-chip-accent each chip kind sets. */
+@theme inline {
+  --color-context-chip-accent-wash: color-mix(in oklab, var(--context-chip-accent, var(--color-fg)) 17%, transparent);
+}
+
 @theme {
   --color-composer: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-composer));
   --shadow-composer: 0 1px 2px color-mix(in srgb, var(--color-scrim) 5%, transparent);
@@ -508,11 +510,11 @@
   --dot-delay-3: 300ms;
 }
 
-/* The composer's measured height, written by the composer on the elements that pad for it. The initial value is the
-   resting one-line composer, so nothing needs a fallback. */
+/* The composer's measured height, written by the composer on each element that pads for it (chat/reserve.ts), so a
+   composer resize restyles only those. Not inherited; the initial value is the resting one-line composer. */
 @property --composer-reserve {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 95px;
 }
 

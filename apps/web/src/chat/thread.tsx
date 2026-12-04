@@ -22,6 +22,7 @@ import { Transcript } from "./transcript"
 import { Boundary } from "../shell/boundary"
 import { followupsIn, hasPendingAsk } from "./items"
 import { Followups } from "./followups"
+import { LinkMenu } from "./link"
 import { quoteFor, setQuote, withQuote } from "./quote"
 
 /** A send while a reply is docked leads with its quote, and the dock clears. */
@@ -150,6 +151,8 @@ export function Thread() {
           </Show>
         )}
       </For>
+      {/* One link menu for every kept transcript: it drives a single controller, so it mounts once, not per switch. */}
+      <LinkMenu />
       <Show when={state()?.phase === "ready" && state()!.entries.length === 0 && state()!.pending.length === 0}>
         <div class="absolute inset-0 isolate grid overflow-y-auto overscroll-contain bg-surface"><Empty art="hi" /></div>
       </Show>

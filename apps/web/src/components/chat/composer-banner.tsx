@@ -131,7 +131,7 @@ export function ComposerBannerRoot(props: {
       slot="composer-banner"
       width={width()}
       class={cn(
-        "min-w-0 px-1 py-(--composer-banner-padding-block) transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint starting:translate-y-1 starting:opacity-0 after:block after:h-(--chat-composer-attachment-overlap) text-xs/4 [--composer-banner-corner-top:var(--radius-12)] [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
+        "min-w-0 px-1 py-(--composer-banner-padding-block) transition-[opacity,translate] duration-(--speed-stream) ease-out-quint starting:translate-y-1 starting:opacity-0 after:block after:h-(--chat-composer-attachment-overlap) text-xs/4 [--composer-banner-corner-top:var(--radius-12)] [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
         density() === "comfortable" && "[--composer-banner-padding-block:--spacing(1.25)]",
         density() === "spacious" && "px-3 [--composer-banner-padding-block:--spacing(3)]",
         width() === "content" ? "w-fit max-w-full flex-none" : "@container",

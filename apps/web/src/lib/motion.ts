@@ -3,7 +3,7 @@
  * the scroll glide and width morphs move like the stylesheet does. An interaction is instant or answers within "feedback";
  * "stream" is for motion nobody waits on while a reply arrives (scroll glide, width morphs, chart tweens). tokens.css stops
  * every CSS animation and transition under prefers-reduced-motion; script animations check prefersReducedMotion()
- * themselves. Also the 4-edge viewport clamp for floating popovers.
+ * themselves.
  */
 export type Speed = "instant" | "feedback" | "stream"
 export type Ease = "out-quad" | "out-quint" | "in-out-quad" | "in-out-quart"
@@ -64,26 +64,4 @@ export function morphWidth(el: HTMLElement | null | undefined, fromWidth: number
   if (prefersReducedMotion() || from <= 0 || !Number.isFinite(toWidth) || Math.abs(toWidth - from) < 2 || el.checkVisibility?.() === false) return toWidth
   el.animate([{ width: `${from}px` }, { width: `${toWidth}px` }], { duration: speed("stream"), easing: ease("out-quint") })
   return toWidth
-}
-
-/**
- * Shared 4-direction viewport clamp for floating popovers (emoji bar, emoji grid, menus).
- * Guarantees no floating panel can ever clip past the top, bottom, left, or right edges.
- */
-export function clampPopover(
-  rect: DOMRect,
-  width: number,
-  height: number,
-  preferEnd: boolean,
-  margin = 12,
-): { readonly below: boolean; readonly alignEnd: boolean } {
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1280
-  const vh = typeof window !== "undefined" ? window.innerHeight : 800
-  const fitsAbove = rect.top - height - margin >= 0
-  const fitsBelow = rect.bottom + height + margin <= vh
-  const below = !fitsAbove && fitsBelow
-  const alignEnd = preferEnd
-    ? rect.right - width >= margin
-    : rect.left + width > vw - margin
-  return { below, alignEnd }
 }

@@ -92,7 +92,10 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
     if (!/\binfinite\b/.test(match[2]!) && !/var\(--speed-[\w-]+\)/.test(match[2]!))
       problems.push(TOKENS + ": --animate-" + match[1] + " runs once on a literal duration. Use a --speed-* token, or make it an infinite loop.")
   const SLOW: [RegExp, string, string[]][] = [
-    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/visual/visual.tsx"]],
+    // Streaming text, scroll glide and width morphs, plus the entrances the system starts on its own and nobody waits on:
+    // the follow-up row landing after a reply, the question and connection banners, the working chip's morphed children
+    // and the chat error banner.
+    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/visual/visual.tsx", "apps/web/src/chat/followups.tsx", "apps/web/src/components/chat/composer-banner.tsx", "apps/web/src/components/chat/timeline.tsx", "apps/web/src/components/chat/thread-error-banner.tsx"]],
     [/--speed-flourish|animate-burst/, "the flourish speed", ["apps/web/src/index.css"]],
   ]
   for (const file of walk("apps/web/src")) {
