@@ -54,6 +54,9 @@ export const setPendingAction = (sessionId: string, action: PendingAction | unde
  */
 type TextAnswer = (text: string) => boolean | Promise<unknown>
 const textAnswerers = new Map<string, TextAnswer>()
-export const registerTextAnswer = (sessionId: string, answer: TextAnswer | undefined) =>
-  answer ? textAnswerers.set(sessionId, answer) : textAnswerers.delete(sessionId)
+/** Registers a dock's answerer and returns its release, which leaves alone an answerer a newer dock registered since. */
+export const registerTextAnswer = (sessionId: string, answer: TextAnswer) => {
+  textAnswerers.set(sessionId, answer)
+  return () => void (textAnswerers.get(sessionId) === answer && textAnswerers.delete(sessionId))
+}
 export const answerWithText = (sessionId: string, text: string) => textAnswerers.get(sessionId)?.(text) ?? false

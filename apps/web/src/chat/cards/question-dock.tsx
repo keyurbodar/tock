@@ -28,7 +28,7 @@ import { Kbd } from "~/components/ui/kbd"
 import { Pressable } from "~/components/ui/button"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "../../state/app"
-import { setPendingAction } from "./pending"
+import { pendingAction, setPendingAction, type PendingAction } from "./pending"
 
 const isEditableFocused = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable=true]") !== null)
@@ -52,8 +52,8 @@ export function ComposerPendingUserInputPanel(props: {
   sessionId: string
   ask: PendingQuestion
   disabled?: boolean
-  /** The composer hands its text here while a question waits: the typed custom answer. */
-  answerWithText: (register: ((text: string) => boolean | Promise<unknown>) | undefined) => void
+  /** The composer hands its text here while a question waits: the typed custom answer. Returns the registration's release. */
+  answerWithText: (answer: (text: string) => boolean | Promise<unknown>) => () => void
 }) {
   const [answers, setAnswers] = createSignal<Record<string, PendingUserInputDraftAnswer>>({})
   const [questionIndex, setQuestionIndex] = createSignal(0)
@@ -87,7 +87,7 @@ export function ComposerPendingUserInputPanel(props: {
 
   // Keyur: a typed message is a message, never folded into the question. With picks made, the picks are answered and the
   // message follows in the same moment; with none, sending the message declines the question (the server does that).
-  props.answerWithText((text) => {
+  const releaseAnswer = props.answerWithText((text) => {
     const active = derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex()).activeQuestion
     if (!active || isResponding()) return false
     // t3code's composer submit while a question waits: an empty send is Next or Submit for the picks made so far.
@@ -108,17 +108,22 @@ export function ComposerPendingUserInputPanel(props: {
     setResponding(true)
     return answerAsk(props.sessionId, askAnswerText(props.ask, partial)).finally(() => setResponding(false))
   })
-  onCleanup(() => props.answerWithText(undefined))
+  onCleanup(releaseAnswer)
 
   // t3code's pendingAction: the composer's primary action reads where the question stands.
+  let action: PendingAction | undefined
   createEffect(
     () => {
       const progress = derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex())
       return { questionIndex: progress.questionIndex, isLastQuestion: progress.isLastQuestion, canAdvance: progress.canAdvance, isComplete: progress.isComplete, isResponding: isResponding() }
     },
-    (state) => void setPendingAction(props.sessionId, { ...state, onPrevious: () => setQuestionIndex((index) => Math.max(0, index - 1)) }),
+    (state) => {
+      action = { ...state, onPrevious: () => setQuestionIndex((index) => Math.max(0, index - 1)) }
+      setPendingAction(props.sessionId, action)
+    },
   )
-  onCleanup(() => setPendingAction(props.sessionId, undefined))
+  // A dock that replaced this one has already set its own action: only this dock's is cleared.
+  onCleanup(() => void (pendingAction(props.sessionId) === action && setPendingAction(props.sessionId, undefined)))
 
   const onDismiss = () => {
     if (isResponding()) return
