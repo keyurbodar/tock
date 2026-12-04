@@ -40,7 +40,7 @@ export function WorkLogList(props: { children: JSX.Element }) {
 
 type RowContent = { icon?: JSX.Element; label: JSX.Element; trailing?: JSX.Element; wrapLabel?: boolean }
 
-const focusRingClassName = "rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus/70"
+const focusRingClassName = "rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
 
 export type LineProps = { role?: "button"; tabIndex?: 0; "aria-label"?: string; "aria-expanded"?: boolean; "aria-controls"?: string; onKeyDown?: (event: KeyboardEvent) => void }
 
@@ -158,7 +158,7 @@ export function TimelineRowTimestamp(props: { createdAt: string; class?: string;
 
 // ---- TimelineToolActivityIcon.tsx ----
 
-export const failedToolIconClassName = "text-danger/40"
+export const failedToolIconClassName = "text-danger"
 
 export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boolean {
   return toolIcon === undefined

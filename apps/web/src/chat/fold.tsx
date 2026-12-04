@@ -12,8 +12,23 @@ const row = behavior.fold.more
 const measures = new WeakMap<Element, () => void>()
 const openers = new WeakMap<Element, () => void>()
 
+/** Bubbles that resized while the page was held still (html[data-still]: a resize drag, a chat switch): measured once it lets go. */
+const held = new Set<Element>()
+const still = () => document.documentElement.hasAttribute("data-still")
+const release = new MutationObserver(() => {
+  if (still()) return
+  release.disconnect()
+  for (const target of held) measures.get(target)?.()
+  held.clear()
+})
+
 /** One observer for every bubble. It reads scrollHeight only when a bubble's box changes, after layout, never per render. */
 const observer = new ResizeObserver((entries) => {
+  if (still()) {
+    if (held.size === 0) release.observe(document.documentElement, { attributes: true, attributeFilter: ["data-still"] })
+    for (const { target } of entries) held.add(target)
+    return
+  }
   for (const { target } of entries) measures.get(target)?.()
 })
 

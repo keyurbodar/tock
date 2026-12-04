@@ -682,6 +682,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         "data-timeline-viewport": "",
         "data-kept": props.kept ? "" : undefined,
         "data-away": away() ? "" : undefined,
+        "data-following": following() && !props.kept ? "" : undefined,
         "data-ready": positioned() ? "" : undefined,
         inert: props.kept,
         "aria-hidden": props.kept ? "true" : undefined,
@@ -755,7 +756,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         </div>
       )}
     </Show>
-    <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !findActive()} count={belowCount()} onClick={fastScrollToBottom} />
+    <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !findActive() && !chatScroll.gliding()} count={belowCount()} onClick={fastScrollToBottom} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     <Show when={!props.kept}>
       <LinkMenu />
