@@ -332,6 +332,8 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
           clearTimeout(intent)
           peekLeave()
         }}
+        onFocus={(e) => e.currentTarget.matches(":focus-visible") && peekEnter(untrack(() => props.session), e.currentTarget)}
+        onBlur={() => peekLeave()}
         onPointerDown={(e) => {
           hidePeek()
           const id = untrack(() => props.session.id)

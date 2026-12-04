@@ -11,6 +11,8 @@ import { Input } from "~/components/ui/field"
 import { ackOn } from "../lib/ack"
 import { DoneItem } from "../chat/done-item"
 import { announce } from "./announce"
+import { sidebarOpen } from "./sidebar"
+import { narrow } from "./narrow"
 
 export const threadMenu = createMenuController<Session>()
 
@@ -70,20 +72,25 @@ function notify(notice: UndoNotice, ms: number, expire?: () => void) {
   noticeExpire?.()
   noticeExpire = expire
   setUndoNotice(notice)
-  announce(notice.action + (notice.count > 1 ? " " + notice.count : "") + ". Press Command Z to undo.")
+  const said = notice.action + (notice.count > 1 ? " " + notice.count : "")
+  announce(said + ". Press Command Z to undo.")
+  // With the sidebar hidden its footer can't say it, so a toast does, with the same Undo.
+  if (!sidebarOpen() && !narrow()) toast({ id: "undo", type: "info", title: said, duration: ms, action: { label: "Undo", onAction: () => void undoNewestRow() } })
   noticeTimer = setTimeout(() => {
     setUndoNotice(undefined)
+    toast.dismiss("undo")
     noticeExpire?.()
     noticeExpire = undefined
   }, ms)
 }
-/** Undo the latest thread action (the footer's Undo and ⌘Z). */
+/** Undo the latest thread action (the footer's Undo, its toast and ⌘Z). */
 export function undoNewestRow(): boolean {
   const notice = undoNotice()
   if (!notice) return false
   clearTimeout(noticeTimer)
   noticeExpire = undefined
   setUndoNotice(undefined)
+  toast.dismiss("undo")
   notice.undo()
   return true
 }
@@ -130,13 +137,23 @@ export async function askForever(session: Session, current: string | undefined, 
   const confirmed = await requestConfirmDialog([`Delete thread "${titleOf(session)}"?`, "This permanently clears conversation history for this thread."].join("\n"), { variant: "destructive" })
   if (!confirmed) return
   leave([session.id], current, navigate)
-  leaveList([session.id], () =>
-    void deleteThread(session.id).then((error) => {
-      // t3code Sidebar.tsx: a failed delete keeps the thread and says why in a stacked error toast.
-      if (!error) return refreshSessions()
-      toast(stackedThreadToast({ type: "error", title: "Failed to delete thread", description: error.message || "An error occurred." }))
-    }),
-  )
+  leaveList([session.id], () => deleteForever(session))
+}
+
+/** t3code Sidebar.tsx: a failed delete keeps the thread and says why in a stacked error toast, with Retry. */
+function deleteForever(session: Session) {
+  void deleteThread(session.id).then((error) => {
+    if (!error) return refreshSessions()
+    toast(
+      stackedThreadToast({
+        type: "error",
+        title: "Couldn’t delete channel",
+        description: `${titleOf(session)} is still here. Check your connection and try again.`,
+        data: { detail: error.message },
+        action: { label: "Retry", onAction: () => deleteForever(session) },
+      }),
+    )
+  })
 }
 
 /** The inline rename of a row or a pin: Enter or leaving the field renames, Escape cancels; an unchanged or empty title is kept. */
@@ -153,6 +170,7 @@ export function RenameField(props: { session: Session; label: string; class: str
     <Input
       bare
       data-rename=""
+      maxlength={200}
       class={props.class}
       ref={(el: HTMLInputElement) => queueMicrotask(() => (el.focus(), el.select()))}
       defaultValue={titleOf(props.session)}
@@ -208,7 +226,7 @@ export function snooze(session: Session, which: string, current: string | undefi
   notify({ action: "Snoozed", count: 1, undo: () => void updateThread(session.id, { snoozedUntil: null }) }, behavior.linger.undo)
 }
 
-/** Rename, pin, unread, archive and copy link: shared by the row menu, swipes and the keyboard shortcuts. */
+/** Rename, pin, unread, archive and copy link: shared by the row menu, the pins and the keyboard shortcuts. */
 export function threadAction(action: string, session: Session, current: string | undefined, navigate: Go) {
   if (action === "rename") setRenaming(session.id)
   if (action === "pin") session.meta.pinned ? unpin(session) : pin(session)
@@ -222,7 +240,7 @@ export function threadAction(action: string, session: Session, current: string |
     // The row whose link it is says so (a ring and a squash); a failure is t3code's copyThreadReference toast.
     void navigator.clipboard.writeText(url).then(
       () => ackOn(wrapOf(session.id), "Link copied"),
-      (error: unknown) => toast(stackedThreadToast({ type: "error", title: "Failed to copy thread", description: error instanceof Error ? error.message : "An error occurred." })),
+      (error: unknown) => toast(stackedThreadToast({ type: "error", title: "Couldn’t copy link", description: "Your browser didn’t allow copying. Try again.", data: error instanceof Error ? { detail: error.message } : {} })),
     )
   }
 }

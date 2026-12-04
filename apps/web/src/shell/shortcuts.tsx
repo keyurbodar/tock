@@ -87,7 +87,7 @@ export function Shortcuts() {
               {(entry) => (
                 <div class={cn("flex h-7 items-center justify-between text-sm", status(entry().ids) === "active" ? "text-fg" : "text-fg-muted")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
                   <span>{entry().label}</span>
-                  <Keys keys={keysFor(entry().ids)} />
+                  <Keys keys={entry().keys ?? keysFor(entry().ids)} />
                 </div>
               )}
             </For>

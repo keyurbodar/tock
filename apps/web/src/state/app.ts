@@ -404,10 +404,10 @@ export async function refreshSessions() {
 
 /** A run that ends while you look elsewhere leaves a note in the centre, as TDS px2 Centre. */
 function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
-  threadRunEnded(sessionId, failure)
+  const toasted = threadRunEnded(sessionId, failure)
   if (failure?.reason === "aborted") return
   const named = titleOf(app.sessions.find((item) => item.id === sessionId))
-  announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
+  if (!toasted) announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
   if (!document.hidden && openChat() === sessionId) return
   const session = app.sessions.find((item) => item.id === sessionId)
   const title = titleOf(session)
@@ -741,9 +741,16 @@ export async function updateThread(threadId: string, patch: Partial<ThreadMeta>)
   try {
     const result = await rpc.call("thread.update", { threadId, ...patch })
     apply(result.meta ?? {})
-  } catch {
+  } catch (error) {
     apply(prior, true)
-    toast.error("Couldn’t save change. Please try again.")
+    toast({
+      id: "thread-update-failed",
+      type: "error",
+      title: "Couldn’t save change",
+      description: titleOf(before),
+      data: { detail: error instanceof Error ? error.message : undefined },
+      action: { label: "Retry", onAction: () => void updateThread(threadId, patch) },
+    })
   }
   void idb.put("sessions", "list", snapshot(app.sessions))
 }
