@@ -8,13 +8,13 @@ import { extendTailwindMerge } from "tailwind-merge"
 const twMerge = extendTailwindMerge({
   override: {
     theme: {
-      text: ["3xs", "2xs", "xs", "sm", "base", "lg", "xl", "2xl", "3xl", "chat"],
+      text: ["3xs", "2xs", "xs", "ui", "sm", "base", "lg", "xl", "2xl", "3xl"],
       radius: ["2", "4", "6", "8", "12", "16", "24", "32", "rounded", "circle"],
       shadow: ["xs", "focus", "low", "medium", "high", "inset", "composer", "composer-dark"],
-      ease: ["in-quad", "out-quad", "out-cubic", "out-quint", "in-out-quad", "in-out-quart"],
+      ease: ["out-quad", "out-quint", "in-out-quad", "in-out-quart"],
       font: ["sans", "mono", "emoji"],
       "font-weight": ["normal", "body", "medium", "semibold", "bold"],
-      tracking: ["body"],
+      tracking: [],
     },
   },
 })
