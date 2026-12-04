@@ -15,7 +15,7 @@ export { open as centreOpen, setOpen as setCentreOpen }
 
 function Card(props: { note: Note; tone: Tone; index: number; onOpen: () => void }) {
   return (
-    <Pressable class="relative z-[2] flex w-full items-start gap-2.5 rounded-12 bg-surface-raised p-3 text-left transition-[background-color,opacity] delay-[calc(var(--i)*var(--speed-feedback)/3)] hover:bg-surface-pressed starting:-translate-y-1.5 starting:opacity-0 data-read:opacity-55" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
+    <Pressable class="relative z-[2] flex w-full items-start gap-2.5 rounded-12 bg-surface-raised p-3 text-left transition-[background-color,opacity] delay-[calc(var(--i)*var(--speed-feedback)/3)] hover:bg-surface-pressed starting:-translate-y-1.5 starting:opacity-0 data-read:opacity-55" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && preload(props.note.chat)} onClick={() => props.onOpen()}>
       <span class="grid size-7 flex-none place-items-center rounded-rounded data-[tone=done]:bg-success-solid/15 data-[tone=done]:text-success data-[tone=failed]:bg-danger-emphasis/15 data-[tone=failed]:text-danger data-[tone=needs]:bg-warning-solid/15 data-[tone=needs]:text-warning" data-tone={props.tone}>
         <Orb status={props.tone} />
       </span>
