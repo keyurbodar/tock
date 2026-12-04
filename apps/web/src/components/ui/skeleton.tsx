@@ -1,12 +1,9 @@
 import type { JSX } from "@solidjs/web"
 import { createEffect, onCleanup, onSettled } from "solid-js"
-import type { Reveal as SkulletReveal, RevealSpec } from "skullet"
+import type { Reveal as SkulletReveal } from "skullet"
 
 /** skullet loads beside the first frame, not in it, so the shell paints without waiting on it. */
 const skullet = import("skullet")
-
-/** skullet's smart reveal, with each piece arriving out of Linear's reveal blur. */
-const airy = skullet.then(({ smart }): RevealSpec => ({ ...smart, choose: (context) => ({ ...smart.choose!(context), enter: { filter: "blur(var(--blur-reveal))" } }) }))
 
 /**
  * A loading region drawn by skullet (skullet.dev). The children render once, from sample data while `loading` and from
@@ -22,9 +19,9 @@ export function Skeleton(props: { loading: boolean; id: string; label: string; c
     else reveal?.show(content)
   }
   onSettled(() => {
-    void Promise.all([skullet, airy]).then(([{ Reveal }, spec]) => {
+    void skullet.then(({ Reveal, smart }) => {
       if (!host.isConnected) return
-      reveal = new Reveal(host, { id: props.id, label: props.label, reveal: spec })
+      reveal = new Reveal(host, { id: props.id, label: props.label, reveal: smart })
       sync(props.loading)
     })
   })

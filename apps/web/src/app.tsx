@@ -30,8 +30,8 @@ function Shell(props: { children?: JSX.Element }) {
   const location = useLocation()
   createEffect(() => location.pathname, closeOpenedThreadToasts)
   return (
-    <div class="relative flex h-full overflow-hidden bg-bgBase" data-narrow={narrow() ? "" : undefined}>
-      <a class="fixed start-3 top-3 z-[150] -translate-x-[200vw] rounded-6 bg-conversationCardBg px-3 py-1.5 text-labelBase text-small no-underline focus-visible:translate-x-0" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
+    <div class="relative flex h-full overflow-hidden bg-surface" data-narrow={narrow() ? "" : undefined}>
+      <a class="fixed start-3 top-3 z-[150] -translate-x-[200vw] rounded-6 bg-surface-raised px-3 py-1.5 text-fg text-sm no-underline focus-visible:translate-x-0" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
         Skip to chat
       </a>
       <Centre />

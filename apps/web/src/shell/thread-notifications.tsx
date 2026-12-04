@@ -58,13 +58,13 @@ function present(threadId: string, state: NotificationState, kind: ThreadNotific
       hideCopyButton: true,
       leadingIcon: () =>
         kind === "completion" ? (
-          <Icon name="check-circle" class="size-4 text-greenText" />
+          <Icon name="check-circle" class="size-4 text-success" />
         ) : state.status === "approval" ? (
-          <Icon name="hand" class="size-4 text-yellowText" />
+          <Icon name="hand" class="size-4 text-warning" />
         ) : state.status === "failed" ? (
-          <Icon name="warning-circle" class="size-4 text-redText" />
+          <Icon name="warning-circle" class="size-4 text-danger" />
         ) : (
-          <Icon name="question" class="size-4 text-blueText" />
+          <Icon name="question" class="size-4 text-info" />
         ),
     },
     action: { label: "Open thread", href: `/t/${threadId}` },

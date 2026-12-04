@@ -28,7 +28,7 @@ export function PierreEntryIcon(props: { pathValue: string; kind?: "file" | "dir
   const icon = () => pierre()?.resolvePierreIconForEntry(props.pathValue, props.kind ?? "file", props.mimeType)
   return (
     <Show when={pierre()} fallback={<span aria-hidden="true" class={cn("size-4 shrink-0", props.class)} />}>
-      <Show when={icon()} fallback={<Icon name={props.kind === "directory" ? "folder-simple" : "file"} class={cn("size-4 text-labelMuted", props.class)} />}>
+      <Show when={icon()} fallback={<Icon name={props.kind === "directory" ? "folder-simple" : "file"} class={cn("size-4 text-fg-muted", props.class)} />}>
         {(resolved) => {
           const color = () => pierre()!.ICON_COLORS[resolved().token ?? "default"] ?? pierre()!.ICON_COLORS.default!
           return (

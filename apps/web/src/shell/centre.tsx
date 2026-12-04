@@ -15,15 +15,15 @@ export { open as centreOpen, setOpen as setCentreOpen }
 
 function Card(props: { note: Note; tone: Tone; index: number; onOpen: () => void }) {
   return (
-    <Pressable class="relative z-[2] flex w-full items-start gap-2.5 rounded-12 bg-conversationCardBg p-3 text-left transition-[background-color,opacity] delay-[calc(var(--i)*var(--speed-quickTransition)/3)] hover:bg-bgFocus starting:-translate-y-1.5 starting:opacity-0 data-read:opacity-55" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
-      <span class="grid size-7 flex-none place-items-center rounded-rounded data-[tone=done]:bg-greenBase/15 data-[tone=done]:text-greenText data-[tone=failed]:bg-redBg/15 data-[tone=failed]:text-redText data-[tone=needs]:bg-yellowBase/15 data-[tone=needs]:text-yellowText" data-tone={props.tone}>
+    <Pressable class="relative z-[2] flex w-full items-start gap-2.5 rounded-12 bg-surface-raised p-3 text-left transition-[background-color,opacity] delay-[calc(var(--i)*var(--speed-feedback)/3)] hover:bg-surface-pressed starting:-translate-y-1.5 starting:opacity-0 data-read:opacity-55" data-read={props.note.read ? "" : undefined} style={{ "--i": props.index }} onPointerEnter={() => props.note.chat && void preload(props.note.chat)} onClick={() => props.onOpen()}>
+      <span class="grid size-7 flex-none place-items-center rounded-rounded data-[tone=done]:bg-success-solid/15 data-[tone=done]:text-success data-[tone=failed]:bg-danger-emphasis/15 data-[tone=failed]:text-danger data-[tone=needs]:bg-warning-solid/15 data-[tone=needs]:text-warning" data-tone={props.tone}>
         <Orb status={props.tone} />
       </span>
-      <span class="flex min-w-0 flex-1 flex-col gap-0.5 [&>b]:truncate [&>b]:font-medium [&>b]:text-labelBase [&>b]:text-small [&>span]:text-labelMuted [&>span]:text-small">
+      <span class="flex min-w-0 flex-1 flex-col gap-0.5 [&>b]:truncate [&>b]:font-medium [&>b]:text-fg [&>b]:text-sm [&>span]:text-fg-muted [&>span]:text-sm">
         <b dir="auto">{props.note.title}</b>
         <span dir="auto">{props.note.body}</span>
       </span>
-      <i class="whitespace-nowrap text-labelMuted text-mini not-italic tabular-nums">{shortTime(props.note.at, minute())}</i>
+      <i class="whitespace-nowrap text-fg-muted text-xs not-italic tabular-nums">{shortTime(props.note.at, minute())}</i>
     </Pressable>
   )
 }
@@ -37,15 +37,15 @@ function Stack(props: { group: Group; start: number; onOpen: (note: Note) => voi
     <div class="group/stack relative cursor-pointer data-stacked:pb-3" data-chat={props.group.notes[0]?.chat} data-stacked={more() ? "" : undefined} data-open={expanded() ? "" : undefined}>
       <Card note={props.group.notes[0]!} tone={props.group.tone} index={props.start} onOpen={() => pick(props.group.notes[0]!)} />
       <Show when={more()}>
-        <div class="grid grid-rows-[0fr] transition-[grid-template-rows] duration-(--speed-regularTransition) ease-out-quint group-data-open/stack:grid-rows-[1fr] [&>div]:min-h-0 [&>div]:overflow-hidden [&_[data-read],&_button]:mt-1.5">
+        <div class="grid grid-rows-[0fr] transition-[grid-template-rows] duration-(--speed-feedback) ease-out-quint group-data-open/stack:grid-rows-[1fr] [&>div]:min-h-0 [&>div]:overflow-hidden [&_[data-read],&_button]:mt-1.5">
           <div>
             <For each={props.group.notes.slice(1)} keyed={(note) => note.id}>
               {(note, index) => <Card note={note()} tone={note().tone} index={props.start + index() + 1} onOpen={() => props.onOpen(note())} />}
             </For>
           </div>
         </div>
-        <span class="absolute inset-x-2 bottom-1.5 z-[1] h-5 rounded-8 bg-bgShade transition-[opacity,translate] duration-(--speed-regularTransition) ease-out-quint group-data-open/stack:-translate-y-3 group-data-open/stack:opacity-0" />
-        <span class="absolute inset-x-4 bottom-0 z-0 h-5 rounded-8 bg-bgShade/60 transition-[opacity,translate] duration-(--speed-regularTransition) ease-out-quint group-data-open/stack:-translate-y-3 group-data-open/stack:opacity-0" />
+        <span class="absolute inset-x-2 bottom-1.5 z-[1] h-5 rounded-8 bg-surface-sunken transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint group-data-open/stack:-translate-y-3 group-data-open/stack:opacity-0" />
+        <span class="absolute inset-x-4 bottom-0 z-0 h-5 rounded-8 bg-surface-sunken/60 transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint group-data-open/stack:-translate-y-3 group-data-open/stack:opacity-0" />
       </Show>
     </div>
   )
@@ -78,8 +78,8 @@ export function Centre() {
   const sections = () => groups()
   const offset = (list: readonly Group[], at: number) => list.slice(0, at).reduce((sum, group) => sum + group.notes.length, 0)
   return (
-    <aside ref={bind} data-centre="" data-motion="" class="invisible absolute inset-y-0 left-0 z-50 flex w-95 touch-pan-y flex-col gap-2.5 rounded-r-24 border-r bg-conversationCardBg px-3.5 py-4.5 shadow-medium -translate-x-[calc(100%+--spacing(6))] opacity-0 transition-[opacity,translate,visibility] duration-(--speed-regularTransition) ease-in-out-quad data-open:visible data-open:translate-x-0 data-open:opacity-100" data-open={open() ? "" : undefined} aria-label="Notifications" aria-hidden={open() ? undefined : "true"} inert={!open()}>
-      <div class="flex items-center justify-between ps-2 pe-1 pb-1 [&>b]:font-semibold [&>b]:text-labelBase [&>b]:text-large">
+    <aside ref={bind} data-centre="" data-motion="" class="invisible absolute inset-y-0 left-0 z-50 flex w-95 touch-pan-y flex-col gap-2.5 rounded-r-24 border-r bg-surface-raised px-3.5 py-4.5 shadow-medium -translate-x-[calc(100%+--spacing(6))] opacity-0 transition-[opacity,translate,visibility] duration-(--speed-feedback) ease-in-out-quad data-open:visible data-open:translate-x-0 data-open:opacity-100" data-open={open() ? "" : undefined} aria-label="Notifications" aria-hidden={open() ? undefined : "true"} inert={!open()}>
+      <div class="flex items-center justify-between ps-2 pe-1 pb-1 [&>b]:font-semibold [&>b]:text-fg [&>b]:text-lg">
         <b>Notifications</b>
         <Show when={canOfferPush()}>
           <Button
@@ -116,7 +116,7 @@ export function Centre() {
             </div>
           </Show>
           <Show when={sections().needs.length > 0}>
-            <div class="px-2 pt-1.5 text-labelMuted text-mini">Needs you</div>
+            <div class="px-2 pt-1.5 text-fg-muted text-xs">Needs you</div>
             <For each={sections().needs} keyed={(group) => group.key}>
               {(group, index) => <Stack group={group()} start={offset(sections().needs, index())} onOpen={go} />}
             </For>
@@ -124,7 +124,7 @@ export function Centre() {
           <For each={sections().days} keyed={(day) => day.label}>
             {(day) => (
               <>
-                <div class="px-2 pt-1.5 text-labelMuted text-mini">{day().label}</div>
+                <div class="px-2 pt-1.5 text-fg-muted text-xs">{day().label}</div>
                 <For each={day().groups} keyed={(group) => group.key}>
                   {(group, index) => <Stack group={group()} start={offset(day().groups, index())} onOpen={go} />}
                 </For>

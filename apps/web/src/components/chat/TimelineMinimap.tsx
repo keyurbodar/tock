@@ -113,7 +113,7 @@ export function TimelineMinimap(props: {
       <div
         class={cn(
           "group/minimap pointer-events-none absolute bottom-0 left-0 top-[calc(-1*var(--chat-header-height,0px))] z-40 w-18",
-          props.hasPersistentGutter ? "opacity-100" : "hidden opacity-0 transition-opacity duration-(--speed-highlightFadeOut) hover:opacity-100 focus-within:opacity-100 [@media(pointer:fine)]:block",
+          props.hasPersistentGutter ? "opacity-100" : "hidden opacity-0 transition-opacity duration-(--speed-feedback) hover:opacity-100 focus-within:opacity-100 [@media(pointer:fine)]:block",
         )}
         data-testid="timeline-minimap"
         data-persistent-gutter={props.hasPersistentGutter ? "true" : "false"}
@@ -138,7 +138,7 @@ export function TimelineMinimap(props: {
             <TimelineMinimapNavigationButton direction="previous" disabled={previousItem() === null} interactive={navigationInteractive()} onClick={() => previousItem() && props.onSelect(previousItem()!)} />
             <button
               aria-label={`Jump to message: ${activeItem()?.userText ?? "User message"}`}
-              class="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor/70"
+              class="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus/70"
               onBlur={() => setActiveIndex(null)}
               onClick={(event) => {
                 const index = indexFromPointer(event)
@@ -200,8 +200,8 @@ export function TimelineMinimap(props: {
                     <span
                       aria-hidden="true"
                       class={cn(
-                        "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-rounded transition-transform duration-(--speed-highlightFadeOut) after:absolute after:inset-0 after:rounded-rounded after:bg-labelBase/55 after:opacity-0 after:transition-opacity after:duration-(--speed-highlightFadeOut) data-[in-view=true]:after:opacity-100",
-                        distance() === 0 ? "bg-labelMuted/60" : "bg-labelMuted/25",
+                        "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-rounded transition-transform duration-(--speed-feedback) after:absolute after:inset-0 after:rounded-rounded after:bg-fg/55 after:opacity-0 after:transition-opacity after:duration-(--speed-feedback) data-[in-view=true]:after:opacity-100",
+                        distance() === 0 ? "bg-fg-muted/60" : "bg-fg-muted/25",
                         distance() === 0 ? "scale-x-100" : distance() === 1 ? "scale-x-[0.667]" : distance() === 2 ? "scale-x-[0.417]" : "scale-x-[0.333]",
                       )}
                       data-in-view="false"
@@ -219,11 +219,11 @@ export function TimelineMinimap(props: {
                 {(active) => (
                   // Display-only: it overlaps the message column, and the strip keeps tracking beneath it.
                   <span class="pointer-events-none absolute left-8 w-80 -translate-y-1/2" style={{ top: `${activeTopPercent()}%` }}>
-                    <span class="bg-conversationCardBg border border-bgBorder block rounded-12 p-3 text-left text-labelBase shadow-high ">
-                      <span class="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-small font-medium leading-5">{active().userText ?? "User message"}</span>
+                    <span class="bg-surface-raised border border-border block rounded-12 p-3 text-left text-fg shadow-high ">
+                      <span class="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium leading-5">{active().userText ?? "User message"}</span>
                       <Show when={active().assistantText}>
                         {(text) => (
-                          <span class="mt-1 max-h-[3.75rem] overflow-hidden text-labelMuted text-small leading-5" style={{ display: "-webkit-box", "-webkit-box-orient": "vertical", "-webkit-line-clamp": "3" }}>
+                          <span class="mt-1 max-h-[3.75rem] overflow-hidden text-fg-muted text-sm leading-5" style={{ display: "-webkit-box", "-webkit-box-orient": "vertical", "-webkit-line-clamp": "3" }}>
                             {text()}
                           </span>
                         )}
@@ -246,13 +246,13 @@ function TimelineMinimapNavigationButton(props: { direction: "previous" | "next"
   return (
     <span
       class={cn(
-        "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-(--speed-highlightFadeOut) hover:opacity-100 focus-within:opacity-100",
+        "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-(--speed-feedback) hover:opacity-100 focus-within:opacity-100",
         props.interactive ? "pointer-events-auto" : "pointer-events-none",
         previous() ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
       )}
     >
       <IconButton label={previous() ? "Previous turn" : "Next turn"} side={previous() ? "top" : "bottom"} disabled={props.disabled} onClick={() => props.onClick()} size="icon-micro" variant="ghost-muted">
-        <Icon name={previous() ? "caret-up" : "caret-down"} class="size-4 text-labelBase/90" />
+        <Icon name={previous() ? "caret-up" : "caret-down"} class="size-4 text-fg/90" />
       </IconButton>
     </span>
   )

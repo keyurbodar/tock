@@ -40,8 +40,8 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
       {...omit(props, "class", "children", "padding", "width")}
       class={cn(
         "z-[130] max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] transition-transform data-instant:transition-none",
-        "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-8 text-labelBase outline-none transition-[width,height,scale,opacity,filter] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] has-data-[slot=calendar]:rounded-12 has-data-[slot=calendar]:before:rounded-[calc(var(--radius-12)-1px)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 data-ending-style:blur-reveal data-starting-style:blur-reveal duration-(--speed-spring) ease-spring data-ending-style:duration-(--menu-duration) data-ending-style:ease-in-out-quad dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-        "bg-conversationCardBg border border-bgBorder",
+        "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-8 text-fg outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] before:shadow-[0_1px_--theme(--color-scrim/4%)] has-data-[slot=calendar]:rounded-12 has-data-[slot=calendar]:before:rounded-[calc(var(--radius-12)-1px)] dark:before:shadow-[0_-1px_--theme(--color-on-scrim/6%)]",
+        "glass-menu",
         "will-change-[scale]",
         "[-webkit-app-region:no-drag]",
         "shadow-medium ",
@@ -65,7 +65,7 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
 export { PopoverContent as PopoverPopup }
 
 export function PopoverTitle(props: ComponentProps<typeof P.PopoverTitle>) {
-  return <P.PopoverTitle {...omit(props, "class")} class={cn("font-semibold text-small leading-none", props.class as string)} />
+  return <P.PopoverTitle {...omit(props, "class")} class={cn("font-semibold text-sm leading-none", props.class as string)} />
 }
 
 export const { HoverCard, HoverCardTrigger, createHoverCardController } = H
@@ -81,7 +81,7 @@ export function HoverCardContent<Payload = unknown>(props: ComponentProps<typeof
       {...omit(props, "class")}
       class={cn(
         "z-[140] max-w-(--available-width)",
-        "origin-(--transform-origin) rounded-8 border bg-conversationCardBg text-labelBase shadow-medium outline-none transition-[scale,opacity,filter] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 data-ending-style:blur-reveal data-starting-style:blur-reveal duration-(--speed-spring) ease-spring data-ending-style:duration-(--menu-duration) data-ending-style:ease-in-out-quad",
+        "origin-(--transform-origin) rounded-8 border bg-surface-raised text-fg shadow-medium outline-none",
         props.class as string,
       )}
     />

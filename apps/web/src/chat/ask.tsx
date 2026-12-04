@@ -26,7 +26,7 @@ export function PlainAsk(props: { sessionId: string; ask: Ask; answer: string | 
     void answerAsk(props.sessionId, value.trim())
   }
   return (
-    <div class="flex flex-col gap-2 text-small" role="group" aria-label={props.ask.question || "Needs your answer"}>
+    <div class="flex flex-col gap-2 text-sm" role="group" aria-label={props.ask.question || "Needs your answer"}>
       <Show
         when={answer()}
         fallback={
@@ -40,7 +40,7 @@ export function PlainAsk(props: { sessionId: string; ask: Ask; answer: string | 
         {(value) => (
           <>
             <p dir="auto">{props.ask.question}</p>
-            <p class="whitespace-pre-line text-labelMuted" dir="auto">
+            <p class="whitespace-pre-line text-fg-muted" dir="auto">
               {answeredText(props.ask, value())}
             </p>
           </>
@@ -67,7 +67,7 @@ function AnswerControl(props: { ask: Ask; onSend: (value: string) => void }) {
   }
   return (
     <>
-      <Show when={props.ask.summary}>{(summary) => <pre class="whitespace-pre-wrap font-monospace text-mini">{summary()}</pre>}</Show>
+      <Show when={props.ask.summary}>{(summary) => <pre class="whitespace-pre-wrap font-mono text-xs">{summary()}</pre>}</Show>
       <For each={questions()}>
         {(question, index) => (
           <div class="flex flex-col gap-1">
@@ -118,10 +118,10 @@ function SecretControl(props: { ask: Ask; onDone: (value: string) => void }) {
   return (
     <form class="flex flex-col gap-1" onSubmit={(event) => (event.preventDefault(), void save())}>
       <p dir="auto">{props.ask.question || "Provide " + name()}</p>
-      <Show when={props.ask.summary}>{(origin) => <p class="text-labelMuted">Only ever sent to {origin()}.</p>}</Show>
+      <Show when={props.ask.summary}>{(origin) => <p class="text-fg-muted">Only ever sent to {origin()}.</p>}</Show>
       <Input type="password" autocomplete="off" spellcheck={false} value={value()} onValueChange={(next) => (setValue(next), setFailed(false))} placeholder={name()} aria-label={"Value for " + name()} aria-invalid={failed() ? "true" : undefined} />
       <Show when={failed()}>
-        <p class="text-redText">Couldn’t save it. Paste the value and try again.</p>
+        <p class="text-danger">Couldn’t save it. Paste the value and try again.</p>
       </Show>
       <div class="flex gap-1">
         <Button size="xs" type="submit">
