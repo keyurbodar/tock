@@ -11,8 +11,8 @@ import { behavior } from "~/lib/behavior"
 import { lockAxis } from "~/lib/gesture"
 import { ease, speed } from "~/lib/motion"
 import { cn } from "~/lib/utils"
+// oxlint-disable-next-line tock/no-ui-sdk -- gesture physics until components/ui re-exports them (Core-B request, reports/emil-shell.md)
 import { rubberBand } from "@ui-sdk/solid/gesture"
-import { Toolbar, ToolbarButton } from "@ui-sdk/solid/toolbar"
 import { limits } from "~/lib/limits"
 
 /** The pending intent preload for the row under the pointer. */
@@ -623,7 +623,9 @@ export function Sidebar() {
           </Skeleton>
         </div>
 
-        <Toolbar
+        <div
+          role="toolbar"
+          onKeyDown={roveToolbar}
           class="pointer-events-none @container absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-2 items-center gap-1 rounded-rounded bg-surface-raised ps-4 pe-1.5 text-sm opacity-0 shadow-medium transition-[translate,opacity] duration-(--speed-instant) data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100 data-open:duration-(--speed-feedback)"
           data-open={selected().length > 1 ? "" : undefined}
           aria-label="Selected channels"
@@ -631,19 +633,14 @@ export function Sidebar() {
         >
           <b class="min-w-0 flex-1 truncate font-semibold tabular-nums">{`${selected().length} selected`}</b>
           <For each={bulkActions}>
-            {(action) => (
-              <ToolbarButton
-                onClick={() => (action.run(chosen(), params.id, navigate), setSelected([]))}
-                render={(item) => (
-                  <Button {...(item as object)} size="xs" variant={action.danger ? "destructive-outline" : "ghost-muted"} aria-label={action.label} title={action.label}>
-                    <Icon class="size-4" name={action.icon} />
-                    <span class="@max-[15rem]:sr-only">{action.label}</span>
-                  </Button>
-                )}
-              />
+            {(action, index) => (
+              <Button size="xs" variant={action.danger ? "destructive-outline" : "ghost-muted"} tabindex={index() === 0 ? 0 : -1} aria-label={action.label} title={action.label} onClick={() => (action.run(chosen(), params.id, navigate), setSelected([]))}>
+                <Icon class="size-4" name={action.icon} />
+                <span class="@max-[15rem]:sr-only">{action.label}</span>
+              </Button>
             )}
           </For>
-        </Toolbar>
+        </div>
 
         <footer class="flex flex-none items-center gap-1 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset) text-sm">
           <div class="flex h-8 min-w-0 flex-1 items-center gap-(--sidebar-control-gap) px-(--sidebar-row-content-inset) font-medium text-fg-subtle">
@@ -690,6 +687,18 @@ export function Sidebar() {
       <Peek />
     </aside>
   )
+}
+
+/** A toolbar is one tab stop: the arrows, Home and End move between its buttons, and the one you leave on keeps the stop. */
+function roveToolbar(event: KeyboardEvent) {
+  const buttons = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button")]
+  const at = buttons.indexOf(document.activeElement as HTMLElement)
+  const to = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : NaN
+  if (at < 0 || Number.isNaN(to)) return
+  event.preventDefault()
+  const next = buttons[(to + buttons.length) % buttons.length]!
+  for (const button of buttons) button.tabIndex = button === next ? 0 : -1
+  next.focus()
 }
 
 /** The bulk bar's actions, in t3code's order. */

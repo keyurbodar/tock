@@ -16,6 +16,7 @@ import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox
 import { MiddleTruncate } from "~/components/ui/middle-truncate"
 import { ease, speed } from "~/lib/motion"
 import { lockAxis } from "~/lib/gesture"
+// oxlint-disable-next-line tock/no-ui-sdk -- gesture physics until components/ui re-exports them (Core-B request, reports/emil-shell.md)
 import { createVelocityTracker, projectDistance, rubberBand } from "@ui-sdk/solid/gesture"
 
 /** Work that waits for the viewer to be on screen (neighbour preloads), two frames on. */
