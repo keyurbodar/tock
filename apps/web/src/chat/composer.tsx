@@ -1197,7 +1197,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </Show>
         </ComposerBannerDock>
       </Show>
-      <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-0 [grid-template-areas:'field_field_field'_'plus_attach_.']" onSubmit={(e) => (e.preventDefault(), submit())}>
+      <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-0 [grid-template-areas:'field_field_field_field'_'plus_attach_._send']" onSubmit={(e) => (e.preventDefault(), submit())}>
         <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
         <span class="mt-2 ml-1 [grid-area:attach]">
           <ComposerAttachButton onOpenPicker={() => picker.click()} />
@@ -1284,8 +1284,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               />
             </div>
           </Show>
-          <div class="flex min-w-0 flex-1 items-end ps-3.25 pe-13 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
-            <div ref={mount} class="[scrollbar-width:thin] min-w-0 flex-1 cursor-text overflow-y-auto max-h-[min(14rem,40dvh)] group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
+          <div class="flex min-w-0 flex-1 items-end ps-3.5 pe-1.5 pt-1 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
+            <div ref={mount} class="[scrollbar-width:thin] min-w-0 flex-1 cursor-text overflow-y-auto pe-2 max-h-[min(14rem,40dvh)] group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
               <div
                 ref={(el) => (shell = el)}
                 class={"relative wrap-break-word whitespace-break-spaces [font-feature-settings:'liga'_0] [font-variant-ligatures:none] " + inputRich}
@@ -1318,8 +1318,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <TooltipLabel
           label={held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type="submit" class="grid flex-none place-items-center z-1 size-10.25 self-end justify-self-end rounded-[10px] bg-transparent text-foreground/90 shadow-none [grid-area:field] active:scale-[0.97] data-empty:text-muted-foreground data-held:text-info pointer-fine:[&:not([data-empty])]:hover:text-foreground" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
-              <Icon class="size-5" name="arrow-elbow-down-left" />
+            <Pressable {...trigger} type="submit" class="mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-full bg-[var(--tk-bubble-me)] text-white shadow-xs [grid-area:send] transition-[transform,background-color,opacity] duration-150 active:scale-[0.95] data-empty:bg-accent data-empty:text-muted-foreground data-empty:shadow-none data-held:bg-info pointer-fine:[&:not([data-empty])]:hover:bg-[var(--tk-accent-hover)]" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
+              <Icon class="size-4" name="arrow-up" />
             </Pressable>
           )}
         />

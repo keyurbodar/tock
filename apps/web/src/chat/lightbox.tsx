@@ -72,7 +72,7 @@ function Viewer(props: { opening: Opening }) {
   const load = (item: LightboxItem, fresh = false) => {
     const known = blobs.get(item.id)
     if (known && !fresh) return known
-    const made = fetch(sourceOf(item), fresh ? { cache: "reload" } : undefined).then((response) => {
+    const made = fetch(sourceOf(item), { ...(fresh ? { cache: "reload" } : {}), signal: AbortSignal.timeout(15_000) }).then((response) => {
       setFound((all) => ({ ...all, [item.id]: response.ok }))
       if (!response.ok) throw new Error("missing")
       return response.blob()
@@ -279,12 +279,12 @@ function Viewer(props: { opening: Opening }) {
     setClosing(true)
     const img = current()
     const done = () => {
-      from.style.visibility = ""
+      if (from) from.style.visibility = ""
       setOpening(undefined)
-      if (from.isConnected) from.focus({ preventScroll: true, focusVisible: returnFocusVisible } as FocusOptions)
+      if (from?.isConnected) from.focus({ preventScroll: true, focusVisible: returnFocusVisible } as FocusOptions)
     }
     // t3code's expanded preview closes at once; so does this one.
-    veil.style.opacity = "0"
+    if (veil) veil.style.opacity = "0"
     img?.remove()
     done()
   }
@@ -401,23 +401,25 @@ function Viewer(props: { opening: Opening }) {
         return true
       }
       // Anything with no size yet (a picture not cached, a document still loading) grows the moment it has one; one that
-      // fails opens on its failure message instead of never opening.
+      // fails or loads slowly still reveals the veil & close bar within 220ms instead of ever appearing blank/stuck.
       if (!grow()) {
-        const watch = new ResizeObserver(() => grow() && watch.disconnect())
+        const reveal = () => {
+          if (grown) return
+          grown = true
+          watch.disconnect()
+          clearTimeout(revealTimer)
+          root.focus({ preventScroll: true })
+          veil.style.opacity = "1"
+          setReady(true)
+        }
+        const watch = new ResizeObserver(() => grow() && (watch.disconnect(), clearTimeout(revealTimer)))
         watch.observe(img)
-        mounted.push(() => watch.disconnect())
-        img.addEventListener(
-          "error",
-          () => {
-            if (grown) return
-            grown = true
-            watch.disconnect()
-            root.focus({ preventScroll: true })
-            veil.style.opacity = "1"
-            setReady(true)
-          },
-          { once: true },
-        )
+        const revealTimer = setTimeout(reveal, 220)
+        mounted.push(() => {
+          watch.disconnect()
+          clearTimeout(revealTimer)
+        })
+        img.addEventListener("error", reveal, { once: true })
       }
       whenIdleOpen(() => (preload(items[start + 1]), preload(items[start - 1])))
     })
@@ -472,7 +474,7 @@ function Viewer(props: { opening: Opening }) {
       data-zoomed={zoom() > 1 ? "" : undefined}
       data-failed={failed()[item().id] ? "" : undefined}
       onClick={(event) => {
-        if (!(event.target as HTMLElement).closest("button, [data-stage]")) close()
+        if (!(event.target as HTMLElement).closest("button, [data-picture], [data-previewable], [role=group]")) close()
       }}
     >
       <div ref={veil} class="absolute inset-0 -z-10 bg-black/75 opacity-0 will-change-[opacity] [contain:strict]" aria-hidden="true" />
@@ -508,7 +510,7 @@ function Viewer(props: { opening: Opening }) {
           el.addEventListener("wheel", onWheel, { passive: false })
         }}
         data-stage=""
-        class="group/stage relative grid max-h-[700px] max-w-[1080px] place-items-center group-data-failed/lightbox:[&>:last-child]:invisible [&>img]:block [&>img]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>img]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>img]:rounded-lg [&>img]:shadow-2xl [&>img]:select-none"
+        class="group/stage relative grid max-h-[calc(100dvh-160px)] max-w-[calc(100vw-64px)] place-items-center group-data-failed/lightbox:[&>:last-child]:invisible [&>img]:block [&>img]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>img]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>img]:rounded-lg [&>img]:shadow-2xl [&>img]:select-none [&>video]:block [&>video]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>video]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>video]:rounded-lg [&>video]:shadow-2xl"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

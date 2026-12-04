@@ -8,7 +8,7 @@ type Surface = "transcript" | "sidebar" | "composer"
 
 /** Where each surface's error state sits: the transcript's and the sidebar's place, or over the composer. */
 const PLACE: Record<Surface, string> = {
-  transcript: "min-h-0",
+  transcript: "absolute inset-0 z-20 min-h-0 bg-background",
   sidebar: "w-65 flex-none bg-sidebar",
   composer: "absolute inset-x-0 bottom-0 flex-none py-4",
 }
@@ -29,12 +29,12 @@ function Fault(props: { surface: Surface }) {
 }
 
 /** One surface failing never takes the app with it: it shows a TDS error state with Try again, and the rest keeps working. */
-export function Boundary(props: { surface: Surface; children: JSX.Element }) {
+export function Boundary(props: { surface: Surface; hidden?: boolean; children: JSX.Element }) {
   return (
     <Errored
       fallback={(error, reset) => (
         console.error("[boundary:" + props.surface + "]", typeof error === "function" ? (error as () => unknown)() : error),
-        <Empty size="compact" class={PLACE[props.surface]}>
+        <Empty size="compact" class={PLACE[props.surface] + (props.hidden ? " hidden" : "")}>
           <div role="alert" data-surface={props.surface} class="contents">
             <EmptyHeader>
               <EmptyMedia>

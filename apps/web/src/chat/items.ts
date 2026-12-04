@@ -41,7 +41,7 @@ export interface Ask {
 export { ASK_TOOLS } from "@tock/client/tock/turnItems"
 
 export const askOf = (call: ToolCallBlock): Ask => {
-  const args = call.arguments
+  const args = (call.arguments ?? {}) as Record<string, unknown>
   const s = (value: unknown) => (typeof value === "string" ? value : "")
   if (call.name === "request_secret") return { kind: "secret", question: s(args.purpose), summary: s(args.origin) || undefined, options: [s(args.name) || "SECRET"], questions: [] }
   if (call.name === "request_feedback") return { kind: "feedback", question: s(args.question), summary: undefined, options: ["Good", "Needs work"], questions: [] }

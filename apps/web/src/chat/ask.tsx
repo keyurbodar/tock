@@ -49,14 +49,14 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
   const [shown, setShown] = createSignal(false)
   const [state, setState] = createSignal<"idle" | "saving" | "failed">("idle")
   const [done, setDone] = createSignal<string>()
-  const name = () => props.ask.options[0] ?? "SECRET"
+  const name = () => props.ask?.options?.[0] || "SECRET"
   const answer = () => props.answer ?? done()
   const save = async () => {
     if (state() === "saving") return
     if (!value().trim()) return void setState("failed")
     setState("saving")
     try {
-      await rpc.call("vault.set", { name: name(), value: value(), description: props.ask.question, scopes: "", origin: props.ask.summary ?? "" })
+      await rpc.call("vault.set", { name: name(), value: value(), description: props.ask.question ?? "", scopes: "", origin: props.ask.summary ?? "" })
       setValue("")
       setDone("stored")
       announce(name() + " saved to your vault")
@@ -81,20 +81,35 @@ function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefi
       }
     >
       <AskShell label="Needs a secret" icon="key">
-        <AskQuestion>{props.ask.question}</AskQuestion>
+        <AskQuestion>{props.ask.question || `Provide ${name()}`}</AskQuestion>
         <form class="flex flex-col gap-2" onSubmit={(event) => (event.preventDefault(), void save())}>
-          <div class="flex items-center gap-1">
-            <Input type={shown() ? "text" : "password"} autocomplete="off" spellcheck={false} value={value()} onValueChange={(next) => (setValue(next), setState("idle"))} placeholder={"Paste the value of " + name()} aria-label={"Value for " + name()} aria-invalid={state() === "failed" ? "true" : undefined} />
-            <IconButton size="icon-sm" label={shown() ? "Hide value" : "Show value"} onClick={() => setShown((now) => !now)}>
-              <Icon class="size-3" name={shown() ? "eye" : "lock-simple"} />
+          <div class="flex items-center gap-1.5">
+            <div class="flex h-8 w-full min-w-0 items-center rounded-lg border border-border bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
+              <Input
+                bare
+                type={shown() ? "text" : "password"}
+                autocomplete="off"
+                spellcheck={false}
+                value={value()}
+                onValueChange={(next) => {
+                  setValue(next)
+                  setState("idle")
+                }}
+                placeholder={"Paste the value of " + name()}
+                aria-label={"Value for " + name()}
+                aria-invalid={state() === "failed" ? "true" : undefined}
+              />
+            </div>
+            <IconButton type="button" size="icon-sm" label={shown() ? "Hide value" : "Show value"} onClick={() => setShown((now) => !now)}>
+              <Icon class="size-3.5" name={shown() ? "eye" : "lock-simple"} />
             </IconButton>
           </div>
-          <p class={"text-xs " + (state() === "failed" ? "text-destructive" : "text-muted-foreground/72")}>
+          <p class={"text-xs " + (state() === "failed" ? "text-destructive-foreground" : "text-muted-foreground/72")}>
             {state() === "failed" ? (value().trim() ? "Couldn’t save it. Try again." : "Paste the value first.") : props.ask.summary ? "Encrypted in your vault and only ever sent to " + props.ask.summary.replace(/^https:\/\//, "") + ". toast never sees it." : "Encrypted in your vault. toast never sees it."}
           </p>
           <AskFoot
             start={
-              <Button size="xs" variant="ghost-muted" onClick={() => (setDone("declined"), void answerAsk(props.sessionId, "declined"))}>
+              <Button type="button" size="xs" variant="ghost-muted" onClick={() => (setDone("declined"), void answerAsk(props.sessionId, "declined"))}>
                 Don’t share
               </Button>
             }

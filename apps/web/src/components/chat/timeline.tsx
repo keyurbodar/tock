@@ -216,13 +216,13 @@ function AttemptFoldTimelineRow(props: { row: Row<"attempt-fold"> }) {
 
 function V2EventTimelineRow(props: { row: Row<"event"> }) {
   const ctx = useRowCtx()
-  const item = () => props.row.projectedItem.item
+  const item = () => props.row?.projectedItem?.item
   return (
     <Switch>
-      <Match when={item().type === "run_interrupt_result" && (item() as Extract<OrchestrationV2TurnItem, { type: "run_interrupt_result" }>)}>
+      <Match when={item()?.type === "run_interrupt_result" && (item() as Extract<OrchestrationV2TurnItem, { type: "run_interrupt_result" }>)}>
         {(result) => <TimelineSystemDivider label={m(msg("Run interrupted"))} detail={result().message} icon={<Icon name="stop" class="size-3 shrink-0 self-center" />} wrapDetail />}
       </Match>
-      <Match when={item().type === "secret_request"}>{ctx.renderAsk(item().id)}</Match>
+      <Match when={item()?.type === "secret_request"}>{ctx.renderAsk(item()!.id)}</Match>
     </Switch>
   )
 }

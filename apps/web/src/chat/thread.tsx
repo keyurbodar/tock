@@ -137,7 +137,7 @@ export function Thread() {
       <For each={kept()} keyed={(id) => id}>
         {(id) => (
           <Show when={id() === params.id || (app.threads[id()]?.entries.length ?? 0) > 0}>
-            <Boundary surface="transcript">
+            <Boundary surface="transcript" hidden={id() !== params.id}>
               <Transcript state={app.threads[id()]} sessionId={id()} kept={id() !== params.id} />
             </Boundary>
           </Show>

@@ -433,7 +433,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         }),
       )
     },
-    renderAsk: (callId) => <Show when={askItems().get(callId)}>{(ask) => view(ask as () => Item)}</Show>,
+    renderAsk: (callId) => {
+      const baseId = callId.split("#", 1)[0]!
+      return <Show when={askItems().get(callId) ?? askItems().get(baseId)}>{(ask) => view(ask as () => Item)}</Show>
+    },
     get workGroupViewState() {
       return workGroupViewState
     },
@@ -454,7 +457,18 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       if (rowId) preserveDisclosure(rowId, collapsed ? undefined : { entryId })
     },
     Markdown: (markdown) => <ChatMarkdown text={markdown.text} inline={markdown.inline} isStreaming={markdown.streaming} streamingId={markdown.streamingId} lineBreaks={markdown.lineBreaks} class={markdown.class} extensions={markdown.extensions} />,
-    renderMessage: (row) => <Show when={messageItems().get(row().message.id)}>{(item) => view(item as () => Item, () => row())}</Show>,
+    renderMessage: (row) => {
+      const resolved = () => {
+        const current = row()
+        const existing = messageItems().get(current.message.id)
+        if (existing) return existing
+        if (current.message.role === "user") {
+          return { kind: "user", key: "opt:" + current.message.id, text: current.message.text, images: [], at: null } as Item
+        }
+        return undefined
+      }
+      return <Show when={resolved()}>{(item) => view(item as () => Item, () => row())}</Show>
+    },
     renderAssistantMeta: (row) => (
       <div class="px-1">
         <AssistantMessageMeta sessionId={props.sessionId} target={itemRef(messageItems().get(row().message.id))} text={row().message.text} at={row().message.updatedAt ? Date.parse(row().message.updatedAt) : null} status={statusOf(row())} streaming={row().assistantCopyStreaming} copy={row().showAssistantCopyButton} always class="mt-0.5" />
