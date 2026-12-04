@@ -26,7 +26,7 @@ export type SettingsPatch = typeof SettingsPatch.Type
 
 export const AuthMode = Schema.Literals(["headers", "oauth", "sse"])
 export const MemoryTopic = Schema.Literals(["role", "people", "preferences", "projects", "channel_rules", "other"])
-export const TaskStatus = Schema.Literals(["proposed", "working", "needs_input", "awaiting_approval", "suggested_done", "to_do", "completed", "dismissed"])
+export const TaskStatus = Schema.Literals(["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed"])
 export const RoutineInput = Schema.Struct({
   id: optional(NonEmpty),
   name: NonEmpty,
@@ -126,11 +126,9 @@ export const Requests = {
   "surface.get": { surfaceId: NonEmpty },
   "surface.close": { surfaceId: NonEmpty },
   "surface.delete": { surfaceId: NonEmpty },
-  "task.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["proposed", "working", "needs_input", "awaiting_approval", "suggested_done", "to_do", "completed", "dismissed", "active", "all"])), limit: optional(IntIn(1, 100)) },
+  "task.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed", "active", "all"])), limit: optional(IntIn(1, 100)) },
   "task.decide": { taskId: NonEmpty, status: TaskStatus },
   "task.delete": { taskId: NonEmpty },
-  "action.list": { status: optional(Schema.Literals(["pending", "approved", "rejected", "executed", "failed", "all"])), channelId: optional(NonEmpty), taskId: optional(NonEmpty) },
-  "action.decide": { actionId: NonEmpty, decision: Schema.Literals(["approve", "reject"]), args: optional(Schema.Record(Schema.String, Schema.Unknown)) },
   "deliverable.list": { channelId: optional(NonEmpty), taskId: optional(NonEmpty), limit: optional(IntIn(1, 100)) },
   "deliverable.delete": { deliverableId: NonEmpty },
   "proactive.sync": {},
