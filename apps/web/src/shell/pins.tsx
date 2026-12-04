@@ -16,6 +16,8 @@ const pinStatus = (session: Session) => {
   return status === "working" || status === "needs" ? status : undefined
 }
 import { createSignal } from "solid-js"
+import { cn } from "~/lib/utils"
+import { limits } from "~/lib/limits"
 
 const pinMenu = createMenuController<Session>()
 const [renamingPin, setRenamingPin] = createSignal<string>()
@@ -45,6 +47,9 @@ function PinLabel(props: { session: Session }) {
   )
 }
 
+/** limits pin-cols equal tiles that can shrink, so a long title never widens its column. */
+const PIN_COLUMNS = "repeat(" + limits["pin-cols"] + ", minmax(0, 1fr))"
+
 /** Pinned channels as Duet tiles: a four-column grid of 18 icons over 12/16 labels, tinted by the icon colour when open. */
 export function Pins(props: { show: boolean }) {
   const navigate = useNavigate()
@@ -53,7 +58,7 @@ export function Pins(props: { show: boolean }) {
   return (
     <>
     <Show when={props.show && !app.sessionsLoaded && pinnedSessions().length === 0 && reserved() > 0}>
-      <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-12" aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px" }} />
+      <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none gap-2 rounded-12" aria-busy="true" aria-label="Loading pinned channels" style={{ height: reserved() + "px", "grid-template-columns": PIN_COLUMNS }} />
     </Show>
     <Show when={props.show && (pinnedSessions().length > 0 || dropping() !== "")}>
       <Menu
@@ -68,11 +73,11 @@ export function Pins(props: { show: boolean }) {
           if (value === "rename") setRenamingPin(session.id)
         }}
       >
-        <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 rounded-12 transition-[background-color,box-shadow] data-drop:bg-accent/6 data-drop:ring-1 data-drop:ring-inset data-drop:ring-accent/30" ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
+        <div data-pins="" class="mx-(--sidebar-content-inset) mt-2 grid flex-none gap-2 rounded-12 transition-[background-color] data-drop:bg-accent-tint" style={{ "grid-template-columns": PIN_COLUMNS }} ref={flow} data-drop={dropping() === "over" ? "" : undefined} aria-label="Pinned channels">
           <For each={pinnedSessions()} keyed={(session) => session.id}>
             {(session) => (
               <MenuContextTrigger payload={session()} class="contents">
-                <Pressable data-pin="" class={"group/pin flex h-16 min-w-0 flex-col items-center gap-1.5 rounded-12 bg-surface-raised px-1 pt-3 pb-2 transition-colors hover:bg-surface-pressed data-active:bg-[color-mix(in_srgb,currentColor_17%,var(--color-surface))] data-active:hover:bg-[color-mix(in_srgb,currentColor_22%,var(--color-surface))] " + glyphOf(session()).hue} onPointerEnter={(e) => { const s = untrack(session); peekEnter(s, e.currentTarget, "side"); if (!warmSync(s.id)) preload(s.id) }} onPointerLeave={() => peekLeave()} onPointerDown={() => { hidePeek(); const id = untrack(session).id; if (!warmSync(id)) preload(id) }} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => { const id = untrack(session).id; warmSync(id); navigate(`/t/${id}`) }}>
+                <Pressable data-pin="" class={cn("group/pin flex h-16 min-w-0 flex-col items-center gap-1.5 rounded-12 bg-surface-raised px-1 pt-3 pb-2 transition-[background-color,color,scale] hover:bg-surface-pressed active:scale-(--scale-press) data-active:bg-[color-mix(in_srgb,currentColor_17%,var(--color-surface))] data-active:hover:bg-[color-mix(in_srgb,currentColor_22%,var(--color-surface))]", glyphOf(session()).hue)} onPointerEnter={(e) => { const s = untrack(session); peekEnter(s, e.currentTarget, "side"); if (!warmSync(s.id)) preload(s.id) }} onPointerLeave={() => peekLeave()} onPointerDown={() => { hidePeek(); const id = untrack(session).id; if (!warmSync(id)) preload(id) }} data-id={session().id} data-active={params.id === session().id ? "" : undefined} data-unread={session().meta.unread ? "" : undefined} aria-current={params.id === session().id ? "page" : undefined} aria-label={titleOf(session())} onClick={() => { const id = untrack(session).id; warmSync(id); navigate(`/t/${id}`) }}>
                   <i class="relative grid size-5 place-items-center">
                     <Icon name={glyphOf(session()).icon} variant="duet" class="size-4.5" selected={params.id === session().id} />
                     <Show when={pinStatus(session())}>{(status) => <Orb status={status()} size="corner" class="absolute -right-1 -bottom-1" />}</Show>

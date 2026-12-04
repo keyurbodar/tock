@@ -14,6 +14,9 @@ interface Choice {
 }
 
 /** Move to…: a folder picker on t3code's CommandDialogPopup and Command, with a New Folder row for a name that does not exist yet. */
+const plurals = new Intl.PluralRules()
+const chats = (count: number) => (plurals.select(count) === "one" ? "# chat" : "# chats").replace("#", count.toLocaleString())
+
 export function MoveDialog() {
   const [query, setQuery] = createSignal("")
   const choices = createMemo<Choice[]>(() => {
@@ -43,7 +46,7 @@ export function MoveDialog() {
           <CommandList>
             <CommandGroup>
               <CommandGroupLabel>Folders</CommandGroupLabel>
-              <Show when={choices().length > 0} fallback={<div class="px-2.5 py-3 text-sm text-fg-muted/72">Type a name to make a folder</div>}>
+              <Show when={choices().length > 0} fallback={<div class="px-2.5 py-3 text-sm text-fg-subtle">Type a name to make a folder</div>}>
                 <For each={choices()} keyed={(choice) => choice.key}>
                   {(choice) => (
                     <CommandItem value={choice().key}>
@@ -52,7 +55,7 @@ export function MoveDialog() {
                       </span>
                       <span class="min-w-0 flex-1 truncate">{choice().fresh ? "New Folder “" + choice().name + "”" : choice().name}</span>
                       <Show when={!choice().fresh}>
-                        <span class="flex-none text-xs text-fg-muted/72 tabular-nums">{moving()?.meta.folder === choice().name ? "Here now" : choice().count + " chats"}</span>
+                        <span class="flex-none text-xs text-fg-subtle tabular-nums">{moving()?.meta.folder === choice().name ? "Here now" : chats(choice().count)}</span>
                       </Show>
                     </CommandItem>
                   )}

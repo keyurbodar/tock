@@ -89,7 +89,7 @@ export function ChannelFilterButton() {
             aria-label="Filter and sort channels"
           >
             <Icon class="size-4" name="funnel-simple" />
-            <span class="absolute top-1 right-1 size-1.5 scale-75 rounded-rounded bg-accent opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
+            <span class="absolute top-1 right-1 size-1.5 scale-90 rounded-rounded bg-accent opacity-0 ring-2 ring-sidebar transition-[scale,opacity] group-data-filter-active/filter:scale-100 group-data-filter-active/filter:opacity-100" aria-hidden="true" />
           </MenuTrigger>
         )}
       />
