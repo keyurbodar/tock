@@ -6,7 +6,6 @@ import { createSignal, createStore, reconcile, snapshot } from "solid-js"
 import { decodeEach, EntryRecord as EntrySchema, OlderSettled as OlderSettledSchema, ThreadRow } from "@tock/protocol"
 import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, SessionStream, SessionSummary, StepsById, ThreadMeta } from "@tock/protocol"
 import type { ChatStatus } from "../lib/status"
-import { hasPendingAsk } from "../chat/items"
 import { idb } from "../lib/idb"
 import { RequestError, rpc, type ConnectionState } from "../lib/rpc"
 import { addNote, needsNote } from "./notes"
@@ -76,11 +75,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /**
  * One chat's status, written beside the chat instead of derived on every read: a sidebar of N chats read it N times per
- * store write, and each read walked the whole transcript (`hasPendingAsk`) to answer it (t3code keeps thread status on
- * the thread's own atom, never a list-level scan).
+ * store write (t3code keeps thread status on the thread's own atom, never a list-level scan). Whether it waits on you is
+ * the server's pending ask on the row, so it never depends on the transcript having been opened.
  */
 const statusNow = (session: Session, state: ThreadState | undefined): ChatStatus =>
-  chatStatus({ needs: session.needs, asks: state?.fresh === true && hasPendingAsk(state.entries), working: isWorking(state), error: state?.error })
+  chatStatus({ needs: session.needs, working: isWorking(state), error: state?.error })
 
 /** The status and the busy flag a chat's row reads: written in the same store write as the thread change that caused it. */
 function markSession(s: AppState, sessionId: string) {

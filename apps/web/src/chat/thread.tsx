@@ -20,7 +20,7 @@ import { Empty } from "./empty"
 import type { OrbStatus } from "~/components/ui/orb"
 import { Transcript } from "./transcript"
 import { Boundary } from "../shell/boundary"
-import { followupsIn, hasPendingAsk } from "./items"
+import { followupsIn } from "./items"
 import { Followups } from "./followups"
 import { LinkMenu } from "./link"
 import { quoteFor, setQuote, withQuote } from "./quote"
@@ -77,7 +77,7 @@ export function Thread() {
   )
   const status = (): OrbStatus | undefined => {
     const s = state()
-    if (s?.fresh && hasPendingAsk(s.entries)) return "needs"
+    if (session()?.needs) return "needs"
     if (isWorking(s)) return "working"
     if (s?.live?.runFailure && s.live.runFailure.reason !== "aborted") return "failed"
     return undefined

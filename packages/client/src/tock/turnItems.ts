@@ -300,7 +300,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         // The run waited on the owner, not on the model: once it resumes, its timer counts from the answer.
         const answeredAt = answered ? result.message.timestamp : undefined;
         if (answeredAt !== undefined && answeredAt > (attemptStartedAt ?? 0)) attemptStartedAt = answeredAt;
-        // An ask waits until it is answered or its run is aborted, live run or not: the run parks on it (hasPendingAsk).
+        // An ask waits until it is answered or its run is aborted, live run or not: the run parks on it.
         const stopped = !answered && message.stopReason === "aborted";
         const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
         const record = stepFor(block.id, at);

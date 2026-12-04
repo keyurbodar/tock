@@ -10,7 +10,6 @@ import type {
   ToolSlot,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
-import { ASK_TOOLS } from "@tock/client/tock/turnItems"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 
@@ -36,12 +35,6 @@ export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: st
   if (!call || call.type !== "toolCall") return undefined
   const items = followupsOf(call.arguments)
   return items.length ? { key: call.id, items } : undefined
-}
-
-export const hasPendingAsk = (entries: readonly EntryRecord[]) => {
-  const messages = entries.flatMap((entry) => entry.model ?? [])
-  const answered = new Set(messages.flatMap((message) => (message.role === "toolResult" ? [message.toolCallId] : [])))
-  return messages.some((message) => message.role === "assistant" && message.stopReason !== "aborted" && message.content.some((block) => block.type === "toolCall" && ASK_TOOLS.has(block.name) && !answered.has(block.id)))
 }
 
 /** The visual a show_visual call draws: shown while it is written and once it passed the contract; a rejected one draws nothing, because the model fixes it and calls again. */
