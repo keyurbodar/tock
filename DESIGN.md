@@ -18,6 +18,8 @@ Every rule traces to Keyur. Values are tokens in `apps/web/src/tokens.css`; `pac
   Why: Keyur, "one plane… no line beside it" (f39ad45).
 - **Modal dialogs are glass** (`glass-dialog`, `shadow-high`), with the tinted `bg-surface-tint` footer.
   Why: Keyur's call, 2026-12-04.
+- **Overlays are frosted glass: a translucent fill plus `backdrop-filter` blur.** Menus and popovers use `glass-menu`, dialogs and the palette `glass-dialog` over a blurred `dialog-backdrop`, and the composer's @, #, / menus and question and approval docks `before:glass` with `--glass-fill`. Never trade the glass for an opaque fill to satisfy another rule; tune `--glass-*` in tokens.css. The lint fails if a utility or surface loses its blur.
+  Why: Keyur, "the blur is gone… we were using some cheap CSS trick before. we can keep that" (2026-12-04).
 
 ## Color
 

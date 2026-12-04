@@ -499,6 +499,7 @@
   --glass-blur: 12px;
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
+  --glass-backdrop-blur: 4px;
   --glass-edge: color-mix(in srgb, var(--color-fg) 10%, transparent);
   --composer-outline: color-mix(in srgb, var(--color-fg) 8%, transparent);
   --composer-highlight: transparent;
@@ -534,6 +535,7 @@
   .dark {
     --glass-opacity: 100%;
     --glass-blur: 0px;
+    --glass-backdrop-blur: 0px;
   }
 }
 
