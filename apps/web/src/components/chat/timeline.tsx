@@ -24,6 +24,7 @@ import { cn } from "~/lib/utils"
 import type { OrbState } from "thinking-orbs/engine"
 import { morphWidth } from "~/lib/motion"
 import { ThinkingOrb } from "./ThinkingOrb"
+import { SecretRequestCard } from "~/chat/cards/secret-card"
 import {
   ariaBool,
   ChevronRightIcon,
@@ -53,6 +54,8 @@ type Row<K extends TimelineRow["kind"]> = Extract<TimelineRow, { kind: K }>
 
 /** What a row reads from the timeline around it: t3code's TimelineRowCtx and TimelineRowActivityCtx, the parts Tock uses. */
 export interface TimelineRowContextValue {
+  /** The chat a card answers into (the secret request card). */
+  readonly sessionId: string
   readonly workspaceRoot: string | undefined
   readonly isWorking: boolean
   readonly hasLiveWork: boolean
@@ -210,9 +213,13 @@ function AttemptFoldTimelineRow(props: { row: Row<"attempt-fold"> }) {
 // ---- TimelineV2EventRow.tsx / V2LifecycleRow.tsx / TimelineSystemDivider.tsx ----
 
 function V2EventTimelineRow(props: { row: Row<"event"> }) {
+  const ctx = useRowCtx()
   const item = () => props.row?.projectedItem?.item
   return (
     <Switch>
+      <Match when={item()?.type === "secret_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "secret_request" }>)}>
+        {(secret) => <SecretRequestCard sessionId={ctx.sessionId} item={secret()} />}
+      </Match>
       <Match when={item()?.type === "run_interrupt_result" && (item() as Extract<OrchestrationV2TurnItem, { type: "run_interrupt_result" }>)}>
         {(result) => <TimelineSystemDivider label={m(msg("Run interrupted"))} detail={result().message} icon={<Icon name="stop" class="size-3 shrink-0 self-center" />} wrapDetail />}
       </Match>

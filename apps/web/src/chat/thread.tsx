@@ -9,6 +9,8 @@ import { app, clearError, isWorking, newThreadId, send, setSelectedChat, subscri
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
 import { attach, Composer, fillComposer } from "./composer"
+import { ComposerPendingUserInputPanel } from "./cards/question-dock"
+import { answerWithText, pendingQuestion, registerTextAnswer } from "./cards/pending"
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
@@ -148,7 +150,18 @@ export function Thread() {
       </Show>
       <Boundary surface="composer">
         <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
-        <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments()} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} />
+        <Composer
+          draftKey={params.id}
+          channel={session()?.title ? titleOf(session()) : undefined}
+          attachments={attachments()}
+          working={isWorking(state())}
+          onSend={(text) => untrack(() => answerWithText(params.id, text) || sendReply(params.id, text))}
+          dock={
+            <Show when={app.threads[params.id]?.fresh === true && pendingQuestion(params.id)} keyed>
+              {(ask) => <ComposerPendingUserInputPanel sessionId={params.id} ask={ask} answerWithText={(answer) => registerTextAnswer(params.id, answer)} />}
+            </Show>
+          }
+        />
       </Boundary>
       <Show when={dragging()}>
         <div class="bg-overlay pointer-events-none fixed inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-24 text-center shadow-[inset_0_0_0_1px_var(--color-accent)] [&_b]:text-sm [&_b]:font-medium [&_b]:text-link [&>span:last-child]:text-xs [&>span:last-child]:text-fg-muted data-bad:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--color-danger)_60%,transparent)] data-bad:[&_b]:text-danger" aria-hidden="true">
