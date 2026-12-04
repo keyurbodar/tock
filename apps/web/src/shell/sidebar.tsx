@@ -478,6 +478,7 @@ export function Sidebar() {
         </div>
 
         <div class="relative min-h-0 flex-1" onPointerLeave={() => peekLeave()}>
+          <Skeleton loading={!(app.sessionsLoaded || entries().length > 0)} id="sidebar-channels" label="Loading channels" class="h-full" contentClass="h-full">
           <Show when={app.sessionsLoaded || entries().length > 0} fallback={<SampleRows />}>
             <div class="h-full">
               <Show
@@ -534,6 +535,7 @@ export function Sidebar() {
               </Show>
             </div>
           </Show>
+          </Skeleton>
         </div>
 
         <div class="pointer-events-none absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-16 items-center gap-1 rounded-rounded bg-conversationCardBg border border-bgBorder ps-4 pe-1.5 text-small opacity-0 transition-[translate,opacity] duration-(--speed-regularTransition) ease-out-quint data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100" data-open={selected().length > 1 ? "" : undefined} role="toolbar" aria-label="Selected channels" inert={selected().length > 1 ? undefined : true}>
@@ -609,14 +611,16 @@ function BellButton() {
   )
 }
 
+/** Channel rows as they look, for skullet to measure while the list loads; nobody ever sees this text. */
+const SAMPLE_TITLES = ["Propose a plan", "Fix the login loop", "Weekly digest", "Draw a diagram", "Review the deploy", "Rate my work", "Two questions please", "New chat"]
 function SampleRows() {
   return (
-    <div role="status" aria-label="Loading channels" class="flex h-full flex-col gap-px p-(--sidebar-content-inset)">
-      <For each={Array.from({ length: behavior.skeletonRows })} keyed={false}>
-        {(_, index) => (
-          <div class="flex h-9 items-center gap-2.5 px-2.5">
-            <Skeleton class="size-4 shrink-0" />
-            <Skeleton shape="pill" class={index % 3 === 0 ? "h-2.5 w-2/5" : index % 3 === 1 ? "h-2.5 w-3/5" : "h-2.5 w-1/3"} />
+    <div class="flex h-full flex-col gap-px p-(--sidebar-content-inset)">
+      <For each={SAMPLE_TITLES.slice(0, behavior.skeletonRows)} keyed={false}>
+        {(title) => (
+          <div class="flex h-8 items-center gap-2.5 px-2.5 text-small">
+            <span class="size-4 shrink-0 rounded-4" skullet-block="" />
+            <span>{title()}</span>
           </div>
         )}
       </For>

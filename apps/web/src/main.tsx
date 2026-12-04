@@ -11,12 +11,7 @@ import { installServiceWorker } from "./lib/update"
 trackModality()
 applyContextChipPalette()
 const root = document.getElementById("app")!
-try {
-  render(() => <App />, root)
-} finally {
-  // t3code hands the splash over to the app on the first committed frame; a thrown render drops it too, so the error is visible.
-  requestAnimationFrame(() => document.getElementById("boot-shell")?.remove())
-}
+render(() => <App />, root)
 installLiveResize()
 reportVitals()
 if (import.meta.env.PROD) installServiceWorker()

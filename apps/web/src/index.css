@@ -2,6 +2,7 @@
 @layer ui-sdk, theme, base, components, utilities;
 @import "tailwindcss";
 @import "./linear.css";
+@import "skullet/styles.css";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
@@ -65,6 +66,16 @@
   @variant sm {
     --workspace-gutter: 1.25rem;
   }
+}
+
+/* skullet's skeletons on Linear's surfaces: a shade bar under the app's loading shimmer, text drawn x-height to baseline
+   so dense 13px rows read as lines rather than slabs. */
+:root {
+  --skullet-base: var(--color-bgShade);
+  --skullet-highlight: var(--color-bgBaseHover);
+  --skullet-radius: var(--radius-4);
+  --skullet-text-top: x-height;
+  --skullet-text-bottom: baseline;
 }
 
 :root[data-chat-width="wide"] {

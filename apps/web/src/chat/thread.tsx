@@ -182,7 +182,7 @@ export function Home() {
           </div>
         </div>
       </Show>
-      <Show when={app.sessionsLoaded} fallback={<Empty art="loading" />}>
+      <Show when={app.sessionsLoaded}>
         <Empty art="hi" action={{ label: "New Chat", run: () => navigate(`/t/${newThreadId()}`) }} />
       </Show>
     </main>

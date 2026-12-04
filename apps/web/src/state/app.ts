@@ -694,24 +694,21 @@ export async function answerAsk(sessionId: string, answer: string) {
   }
 }
 
+/** Stop is instant: the live run leaves the screen on the press, and the server's answer only reconciles. */
 export async function abort(sessionId: string) {
+  const current = chatOf(sessionId)
+  if (current.live?.run !== undefined) {
+    chats.set(sessionId, { ...current, live: null })
+    markChatDirty(sessionId)
+  }
   try {
     const res = await rpc.call("chat.abort", { sessionId })
     if (!res.aborted) {
-      const current = chatOf(sessionId)
-      if (current.live?.run !== undefined) {
-        chats.set(sessionId, { ...current, live: null })
-        markChatDirty(sessionId)
-      }
       streamChat(sessionId, true)
       void refreshSessions()
     }
   } catch {
-    const current = chatOf(sessionId)
-    if (current.live?.run !== undefined) {
-      chats.set(sessionId, { ...current, live: null })
-      markChatDirty(sessionId)
-    }
+    void refreshSessions()
   }
 }
 
