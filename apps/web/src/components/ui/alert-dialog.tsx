@@ -45,7 +45,7 @@ export function AlertDialogHeader(props: JSX.HTMLAttributes<HTMLDivElement> & { 
 }
 
 export function AlertDialogFooter(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
-  return <div data-slot="alert-dialog-footer" {...props} class={cn("flex flex-col-reverse gap-2 border-t bg-surface-sunken/72 px-6 py-4 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-16)-1px)]", props.class)} />
+  return <div data-slot="alert-dialog-footer" {...props} class={cn("flex flex-col-reverse gap-2 bg-surface-tint px-6 py-4 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-16)-1px)]", props.class)} />
 }
 
 export function AlertDialogTitle(props: ComponentProps<typeof A.AlertDialogTitle>) {

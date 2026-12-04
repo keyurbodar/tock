@@ -1,11 +1,18 @@
 import type { JSX } from "@solidjs/web"
 import { children, Show } from "solid-js"
+import { cva, type VariantProps } from "class-variance-authority"
+import { cn } from "~/lib/utils"
 
-const alertSurface = { default: "", glass: "alert-glass" } as const
-const alertVariant = {
-  default: "bg-transparent dark:bg-border-strong/32 [&_svg]:text-fg-muted",
-  error: "border-danger-solid/32 bg-danger-tint text-danger [&_[data-slot=alert-description]]:text-danger/80 [&_svg]:text-danger",
-} as const
+const alertVariants = cva("relative rounded-12 px-3.5 py-3 text-fg text-sm", {
+  defaultVariants: { surface: "default", variant: "default" },
+  variants: {
+    surface: { default: "", glass: "glass" },
+    variant: {
+      default: "bg-transparent dark:bg-wash [&_svg]:text-fg-muted",
+      error: "bg-danger-tint text-danger [&_[data-slot=alert-description]]:text-danger [&_svg]:text-danger",
+    },
+  },
+})
 
 const slotOf = (node: unknown) => (node instanceof HTMLElement ? node.dataset.slot : undefined)
 
@@ -13,7 +20,7 @@ const slotOf = (node: unknown) => (node instanceof HTMLElement ? node.dataset.sl
  * t3code:apps/web/src/components/ui/alert.tsx, with the variants Tock uses (default, error). Children sort into icon, content (title, description) and action by
  * their data-slot, as t3code's Alert does by component type.
  */
-export function Alert(props: { variant?: keyof typeof alertVariant; surface?: keyof typeof alertSurface; controlAlignment?: "center" | "first-line"; class?: string; children: JSX.Element }) {
+export function Alert(props: VariantProps<typeof alertVariants> & { controlAlignment?: "center" | "first-line"; class?: string; children: JSX.Element }) {
   const resolved = children(() => props.children)
   const nodes = () => resolved.toArray()
   const icon = () => nodes().filter((node) => slotOf(node) !== "alert-action" && slotOf(node) !== "alert-title" && slotOf(node) !== "alert-description" && node instanceof Element)
@@ -22,20 +29,20 @@ export function Alert(props: { variant?: keyof typeof alertVariant; surface?: ke
   const firstLine = () => (props.controlAlignment ?? "center") === "first-line"
   return (
     <div
-      class={"relative rounded-12 border px-3.5 py-3 text-fg text-sm " + alertSurface[props.surface ?? "default"] + " " + alertVariant[props.variant ?? "default"] + (props.class ? " " + props.class : "")}
+      class={cn(alertVariants({ surface: props.surface, variant: props.variant }), props.class)}
       data-slot="alert"
       data-variant={props.variant ?? "default"}
       role="alert"
     >
-      <div class={"flex gap-2 " + (firstLine() ? "items-start" : "items-center") + (firstLine() && action().length > 0 ? " min-h-7 pt-1 sm:min-h-6 sm:pt-0.5" : "")}>
+      <div class={cn("flex gap-2", firstLine() ? "items-start" : "items-center", firstLine() && action().length > 0 && "min-h-7 pt-1 sm:min-h-6 sm:pt-0.5")}>
         <Show when={icon().length > 0}>
-          <div class={"flex shrink-0 items-center justify-center " + (firstLine() ? "h-lh w-4 [&>svg]:size-4" : "size-4 [&>svg]:size-full")}>{icon()}</div>
+          <div class={cn("flex shrink-0 items-center justify-center", firstLine() ? "h-lh w-4 [&>svg]:size-4" : "size-4 [&>svg]:size-full")}>{icon()}</div>
         </Show>
         <Show when={content().length > 0}>
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">{content()}</div>
         </Show>
         <Show when={action().length > 0}>
-          <div class={"flex shrink-0 items-center " + (firstLine() ? "h-lh self-start" : "self-center")}>{action()}</div>
+          <div class={cn("flex shrink-0 items-center", firstLine() ? "h-lh self-start" : "self-center")}>{action()}</div>
         </Show>
       </div>
     </div>
@@ -43,13 +50,13 @@ export function Alert(props: { variant?: keyof typeof alertVariant; surface?: ke
 }
 
 export function AlertTitle(props: { class?: string; children: JSX.Element }) {
-  return <div class={"font-medium" + (props.class ? " " + props.class : "")} data-slot="alert-title">{props.children}</div>
+  return <div class={cn("font-medium", props.class)} data-slot="alert-title">{props.children}</div>
 }
 
 export function AlertDescription(props: { class?: string; children: JSX.Element }) {
-  return <div class={"flex flex-col gap-2.5 text-fg-muted" + (props.class ? " " + props.class : "")} data-slot="alert-description">{props.children}</div>
+  return <div class={cn("flex flex-col gap-2.5 text-fg-muted", props.class)} data-slot="alert-description">{props.children}</div>
 }
 
 export function AlertAction(props: { class?: string; children: JSX.Element }) {
-  return <div class={"flex gap-1" + (props.class ? " " + props.class : "")} data-slot="alert-action">{props.children}</div>
+  return <div class={cn("flex gap-1", props.class)} data-slot="alert-action">{props.children}</div>
 }

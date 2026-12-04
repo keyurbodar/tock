@@ -77,7 +77,7 @@ export function ScrollBar(props: { orientation: "vertical" | "horizontal"; class
     <S.ScrollAreaScrollbar
       orientation={props.orientation}
       data-slot="scroll-area-scrollbar"
-      class={cn("flex opacity-0 transition-opacity delay-(--speed-feedback) data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-(--speed-instant) data-scrolling:delay-(--speed-instant) data-hovering:duration-(--speed-feedback) data-scrolling:duration-(--speed-feedback)", props.class)}
+      class={cn("flex opacity-0 transition-opacity delay-(--speed-feedback) data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-(--speed-instant) data-scrolling:delay-(--speed-instant) data-hovering:duration-(--speed-feedback) data-scrolling:duration-(--speed-feedback) in-data-following:opacity-0 in-data-following:transition-none", props.class)}
     >
       <S.ScrollAreaThumb data-slot="scroll-area-thumb" class="relative flex-1 rounded-rounded bg-[var(--app-scrollbar-thumb,var(--color-scrollbarBg))] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover,var(--color-scrollbarBgHover))]" />
     </S.ScrollAreaScrollbar>

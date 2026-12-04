@@ -1,12 +1,12 @@
 import { cn } from "~/lib/utils"
 import { Icon } from "~/components/ui/icon"
-export type OrbStatus = "working" | "thinking" | "needs" | "failed" | "done"
+export type OrbStatus = "working" | "thinking" | "needs" | "approval" | "failed" | "done"
 export type OrbSize = "row" | "corner"
 
 /**
  * A chat's status mark, t3code's sidebar TopStatusIcon (t3code:apps/web/src/components/sidebar/SidebarThreadRow.tsx
  * TOP_STATUS_ICONS and topStatus): working is a dashed circle in info, waiting on you (t3code's "input") a question
- * bubble in indigo, failed an alert circle in error, done a check circle in success. Thinking is a working run, so it
+ * bubble in indigo, waiting on your approval a shield in warning, failed an alert circle in error, done a check circle in success. Thinking is a working run, so it
  * takes working's mark. Phosphor glyphs stand in for t3code's lucide ones (CircleDashed, MessageCircleQuestion,
  * CircleAlert, CircleCheck). `corner` sits the mark on a small tile.
  */
@@ -14,6 +14,7 @@ export const ORB: Record<OrbStatus, { label: string; class: string }> = {
   working: { label: "Working", class: "text-info" },
   thinking: { label: "Working", class: "text-info" },
   needs: { label: "Input", class: "text-hue-purple dark:text-hue-purple" },
+  approval: { label: "Approval", class: "text-warning" },
   failed: { label: "Failed", class: "text-danger" },
   done: { label: "Done", class: "text-success" },
 }
@@ -28,7 +29,7 @@ export function Orb(props: { status: OrbStatus; size?: OrbSize; label?: string; 
       aria-label={props.label}
       aria-hidden={props.label ? undefined : "true"}
     >
-      <Icon class="size-full" name={props.status === "working" || props.status === "thinking" ? "circle-dashed" : props.status === "needs" ? "chat-circle" : props.status === "failed" ? "warning-circle" : "check-circle"} />
+      <Icon class="size-full" name={props.status === "working" || props.status === "thinking" ? "circle-dashed" : props.status === "needs" ? "chat-circle" : props.status === "approval" ? "shield" : props.status === "failed" ? "warning-circle" : "check-circle"} />
     </span>
   )
 }

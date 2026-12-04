@@ -8,7 +8,7 @@ export function Kbd(props: { variant?: "default" | "outline"; class?: string; ch
       data-slot="kbd"
       class={cn(
         "pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded-4 px-1 font-medium font-sans text-fg-muted text-xs [&_svg:not([class*='size-'])]:size-3",
-        (props.variant ?? "default") === "outline" ? "border border-b-2 border-fg/15 px-1.5" : "bg-fg/[0.07]",
+        (props.variant ?? "default") === "outline" ? "bg-wash-strong px-1.5" : "bg-wash",
         props.class,
       )}
     >

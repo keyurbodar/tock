@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils"
  * Tooltips, t3code's (t3code:apps/web/src/components/ui/tooltip.tsx @f0a25747) on ui-sdk Tooltip. ui-sdk opens after
  * Base UI's 600 ms rest, groups like t3code's shared tooltip (once one is open, or just was, the next opens at once and
  * gets data-instant) and draws positioner and popup as one element, so t3code's two class lists sit on it together.
- * Its scale-and-fade is t3code's, so it opts into motion.
+ * It opens and closes instantly (tokens.css).
  *
  * The scroll tracker is t3code's too (tooltip.tsx:23-88): a tooltip whose trigger scrolls out from under the pointer
  * closes, unless keyboard focus is on it, and a TooltipScrollDismissArea is the scroller that does it.
@@ -118,9 +118,9 @@ const positioner = "pointer-events-none z-[140] max-w-(--available-width)"
 const popup =
   "relative flex origin-(--transform-origin) rounded-6 text-fg text-xs before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-6)-1px)] before:shadow-[0_1px_--theme(--color-scrim/4%)] data-instant:duration-(--speed-instant) dark:before:shadow-[0_-1px_--theme(--color-on-scrim/6%)]"
 const variants = {
-  default: "border bg-surface-raised not-dark:bg-clip-padding shadow-medium/5",
+  default: "bg-surface-raised shadow-medium",
   glass: "glass-menu shadow-high before:hidden",
-  code: "border bg-surface-raised not-dark:bg-clip-padding shadow-medium/5",
+  code: "bg-surface-raised shadow-medium",
 } as const
 
 export function TooltipPopup(props: {
@@ -136,8 +136,6 @@ export function TooltipPopup(props: {
   onMouseLeave?: () => void
 }) {
   const variant = () => props.variant ?? "default"
-  // t3code's TooltipPositioner defers repositioning until the popup's fade finishes when its trigger scrolls away.
-  const holdPositionOnExit = () => useContext(TooltipScrollContext)?.holdPositionOnExit ?? false
   return (
     <T.TooltipContent
       side={props.side ?? "top"}
@@ -146,12 +144,10 @@ export function TooltipPopup(props: {
       anchor={props.anchor}
       id={props.id}
       data-slot="tooltip-popup"
-      data-motion=""
       class={cn(
         positioner,
         popup,
-        "transition-[top,left,right,bottom,transform] data-instant:transition-none",
-        holdPositionOnExit() && "data-closed:delay-(--default-transition-duration)",
+        "transition-none",
         variants[variant()],
         variant() === "code" ? "max-w-120 wrap-anywhere text-left font-mono text-2xs leading-relaxed" : "max-w-80 wrap-anywhere whitespace-normal leading-snug",
         props.class,
