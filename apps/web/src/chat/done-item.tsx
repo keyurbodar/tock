@@ -6,9 +6,9 @@ import { announce } from "../shell/announce"
 import { Morph } from "~/components/ui/morph"
 
 /**
- * A menu item that answers on itself (torph's Copy → Copied): the label morphs to the done word the moment it is picked,
- * without waiting on the work, holds a beat so you read it, then the menu closes. A failure morphs it on to the failure
- * word instead. Nothing appears anywhere else.
+ * A menu item that answers on itself (torph's Copy → Copied): once the work lands, the label morphs to the done word,
+ * holds a beat so you read it, then the menu closes. A failure morphs it to the failure word instead, so it never claims
+ * a success it didn't have. Nothing appears anywhere else.
  */
 export function DoneItem(props: {
   value: string
@@ -29,10 +29,10 @@ export function DoneItem(props: {
       closeOnSelect={false}
       onSelect={async () => {
         if (state() !== "idle") return
-        setState("done")
-        announce(props.done)
         try {
           await props.run()
+          setState("done")
+          announce(props.done)
         } catch {
           setState("failed")
           announce(props.failed ?? "Couldn’t do that")
