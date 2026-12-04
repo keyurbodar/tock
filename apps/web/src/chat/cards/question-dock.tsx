@@ -24,7 +24,7 @@ import {
 import { CheckboxMark } from "~/components/ui/checkbox"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
 import { Kbd } from "~/components/ui/kbd"
-import { Pressable } from "~/components/ui/button"
+import { Button, Pressable } from "~/components/ui/button"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "../../state/app"
 
@@ -86,7 +86,13 @@ export function ComposerPendingUserInputPanel(props: {
   // t3code: what the owner types in the composer is the active question's custom answer, sent with the composer's send.
   props.answerWithText((text) => {
     const active = derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex()).activeQuestion
-    if (!active || isResponding() || !text.trim()) return false
+    if (!active || isResponding()) return false
+    // t3code's composer submit while a question waits: an empty send is Next or Submit for the picks made so far.
+    if (!text.trim()) {
+      if (!derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex()).canAdvance) return false
+      onAdvance()
+      return true
+    }
     setAnswers((all) => ({ ...all, [active.id]: setPendingUserInputCustomAnswer(active, all[active.id], text) }))
     onAdvance()
     return true
@@ -105,8 +111,39 @@ export function ComposerPendingUserInputPanel(props: {
           onToggleOption={onToggleOption}
           onAdvance={onAdvance}
         />
+        <PendingQuestionActions
+          progress={derivePendingUserInputProgress(props.ask.questions, answers(), questionIndex())}
+          isResponding={isResponding()}
+          disabled={props.disabled ?? false}
+          onPrevious={() => setQuestionIndex((index) => Math.max(0, index - 1))}
+          onAdvance={onAdvance}
+        />
       </ComposerBannerRoot>
     </ComposerBannerAttachment>
+  )
+}
+
+/** t3code's pending primary action (ComposerPrimaryActions pendingAction): Previous, then Next question or Submit. */
+function PendingQuestionActions(props: {
+  progress: ReturnType<typeof derivePendingUserInputProgress>
+  isResponding: boolean
+  disabled: boolean
+  onPrevious: () => void
+  onAdvance: () => void
+}) {
+  const label = () =>
+    props.isResponding ? "Submitting..." : !props.progress.isLastQuestion ? "Next question" : props.progress.questionIndex > 0 ? "Submit answers" : "Submit answer"
+  return (
+    <div class="flex items-center justify-end gap-2 px-4 pb-3 pt-1">
+      <Show when={props.progress.questionIndex > 0}>
+        <Button size="sm" variant="outline" disabled={props.isResponding} onClick={() => props.onPrevious()}>
+          Previous
+        </Button>
+      </Show>
+      <Button size="sm" disabled={props.disabled || props.isResponding || !props.progress.canAdvance} onClick={() => props.onAdvance()}>
+        {label()}
+      </Button>
+    </div>
   )
 }
 

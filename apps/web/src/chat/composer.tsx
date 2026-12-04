@@ -236,7 +236,7 @@ async function screenshot(): Promise<File | null> {
   }
 }
 
-export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void; dock?: JSX.Element }) {
+export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void; onEmptySend?: () => void; dock?: JSX.Element }) {
   const navigate = useNavigate()
   const [empty, setEmpty] = createSignal(true)
   const [plusOpen, setPlusOpen] = createSignal(false)
@@ -569,6 +569,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const submit = () => {
     if (!editor) return
     if ((!text() && props.attachments.items().length === 0) || tooLong()) {
+      // An empty send while a question is docked answers it with the picks made (t3code's Submit).
+      if (!text() && props.attachments.items().length === 0) props.onEmptySend?.()
       return
     }
     const broken = untrack(failed)

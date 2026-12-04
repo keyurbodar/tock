@@ -156,6 +156,7 @@ export function Thread() {
           attachments={attachments()}
           working={isWorking(state())}
           onSend={(text) => untrack(() => answerWithText(params.id, text) || sendReply(params.id, text))}
+          onEmptySend={() => void answerWithText(params.id, "")}
           dock={
             <Show when={app.threads[params.id]?.fresh === true && pendingQuestion(params.id)} keyed>
               {(ask) => <ComposerPendingUserInputPanel sessionId={params.id} ask={ask} answerWithText={(answer) => registerTextAnswer(params.id, answer)} />}

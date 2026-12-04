@@ -270,6 +270,11 @@ export class TockDO extends DurableObject<Env> {
     this.emails = new EmailStore(ctx.storage.sql);
     this.tasks = new TaskStore(ctx.storage.sql);
     this.deliverables = new DeliverableStore(ctx.storage.sql);
+    // A run parked on an owner ask outlives the object (a deploy, an idle eviction): the ask is kept in storage so the
+    // answer still finds its task, and the chat still shows that it waits.
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending_asks (session_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, ask TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    for (const row of ctx.storage.sql.exec<{ session_id: string; task_id: string; ask: string; created_at: number }>("SELECT session_id, task_id, ask, created_at FROM pending_asks"))
+      this.pendingAsks.set(row.session_id, { taskId: JSON.parse(row.task_id) as TaskId, ask: JSON.parse(row.ask) as OwnerAsk, createdAt: row.created_at });
     this.notes = new NoteStore(ctx.storage.sql);
     this.chatLog = new ChatLog(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.vault, this.guards, {
@@ -1564,7 +1569,7 @@ export class TockDO extends DurableObject<Env> {
       const age = now - pending.createdAt;
       if (age >= TWENTY_FOUR_HOURS) {
         await this.answerAsk(sessionId, "expired_no_response").catch(() => {});
-        this.pendingAsks.delete(sessionId);
+        this.trackAsk(sessionId, pending.taskId, null);
       } else if (age >= FOUR_HOURS && !pending.reminded) {
         pending.reminded = true;
         await this.notifyOwner(
@@ -1869,8 +1874,14 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private trackAsk(sessionId: string, taskId: TaskId, ask: OwnerAsk | null): void {
-    if (ask) this.pendingAsks.set(sessionId, { taskId, ask, createdAt: Date.now() });
-    else this.pendingAsks.delete(sessionId);
+    if (ask) {
+      const createdAt = Date.now();
+      this.pendingAsks.set(sessionId, { taskId, ask, createdAt });
+      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pending_asks (session_id, task_id, ask, created_at) VALUES (?, ?, ?, ?)", sessionId, JSON.stringify(taskId), JSON.stringify(ask), createdAt);
+    } else {
+      this.pendingAsks.delete(sessionId);
+      this.ctx.storage.sql.exec("DELETE FROM pending_asks WHERE session_id = ?", sessionId);
+    }
     this.announce("session.needs", { sessionId, needs: ask?.question ?? null, needsKind: ask?.kind ?? null });
   }
 
