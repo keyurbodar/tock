@@ -1,4 +1,4 @@
-import { createRenderEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js"
+import { createRenderEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { IconButton } from "~/components/ui/button"
 import { FollowupChip, FollowupRow } from "~/components/chat/followups"
@@ -22,6 +22,8 @@ const dismissed = (): ReadonlySet<string> => {
 const ONE_ROW = "calc(var(--spacing) * 7 + var(--spacing) * 3)"
 /** Sets whose row has already entered: a chat switch or a cleared draft shows them again without replaying the entrance. */
 const entered = new Set<string>()
+/** Chats seen working while open: only a reply that finishes in front of you brings its row in; one you arrive at is just there. */
+const watched = new Set<string>()
 
 /**
  * Follow-up suggestions: once a reply has finished revealing, up to three chips sit above the composer. A pick puts the
@@ -49,10 +51,14 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
     (rowHeight) => void setFollowupReserve(rowHeight < 0 ? "0px" : rowHeight === 0 ? ONE_ROW : `calc(${rowHeight}px + var(--spacing) * 3)`),
   )
   onCleanup(() => setFollowupReserve("0px"))
+  createRenderEffect(
+    () => (props.working ? props.chat : undefined),
+    (chat) => void (chat && watched.add(chat)),
+  )
   return (
     <Show when={shown()} keyed>
       {(set) => {
-        const fresh = !entered.has(set.key)
+        const fresh = !entered.has(set.key) && untrack(() => watched.has(props.chat))
         entered.add(set.key)
         // A fresh row lands just after the reply's last words and takes no clicks until it has.
         const [waiting, setWaiting] = createSignal(fresh)
