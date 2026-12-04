@@ -1177,6 +1177,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     sections.push(
       "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
     );
+    sections.push(
+      "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat, and use request_feedback at a natural checkpoint when their reaction would change what you do next. Open-ended questions with no sensible options may stay in prose."
+    );
     sections.push(visualPrompt());
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
     const quietStr = cfg.quietHoursStart && cfg.quietHoursEnd ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}` : "off";
