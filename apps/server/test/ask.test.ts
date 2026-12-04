@@ -79,9 +79,16 @@ describe("ask_owner", () => {
     );
     expect(needs.payload).toMatchObject({ sessionId, needs: "Two choices", needsKind: "question" });
 
+    // A reload lists the ask on the chat's row before the chat is opened, and drops it once the ask is answered.
+    const reload = await connect("ask-owner-many@test");
+    const row = async () => (await reload.call("session.list")).threads.find((thread) => thread.id === sessionId);
+    expect(await row()).toMatchObject({ needs: "Two choices", needsKind: "question" });
+
     const answer = "Which branch?: main\nOpen a pull request?: Yes";
     expect(await tock.call("ask.answer", { sessionId, answer })).toEqual({ answered: true });
     await until(() => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs === null), "session.needs cleared");
+    expect(await row()).toMatchObject({ needs: null, needsKind: null });
+    reload.close();
     tock.close();
   }, 20_000);
 });

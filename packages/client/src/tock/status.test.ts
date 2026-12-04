@@ -22,13 +22,12 @@ describe("isWorking", () => {
 
 describe("chatStatus", () => {
   it("answers idle the moment the run ends, without any list refresh", () => {
-    expect(chatStatus({ needs: null, asks: false, working: false, error: null })).toBe("idle");
+    expect(chatStatus({ needs: null, working: false, error: null })).toBe("idle");
   });
 
   it("puts a question first, then work, then a failure", () => {
-    expect(chatStatus({ needs: "Which branch?", asks: false, working: true, error: "boom" })).toBe("needs");
-    expect(chatStatus({ needs: null, asks: true, working: true, error: null })).toBe("needs");
-    expect(chatStatus({ needs: null, asks: false, working: true, error: "boom" })).toBe("working");
-    expect(chatStatus({ needs: null, asks: false, working: false, error: "boom" })).toBe("failed");
+    expect(chatStatus({ needs: "Which branch?", working: true, error: "boom" })).toBe("needs");
+    expect(chatStatus({ needs: null, working: true, error: "boom" })).toBe("working");
+    expect(chatStatus({ needs: null, working: false, error: "boom" })).toBe("failed");
   });
 });

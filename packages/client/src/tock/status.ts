@@ -19,16 +19,15 @@ export function isWorking(state: ShellState | undefined, online: boolean): boole
 
 /**
  * t3code's thread status, in its order: a chat asking something needs you, one that is running or sending is working, one
- * whose last turn failed is failed, and everything else is idle. Derived from the chat's own state, so a status event or a
- * frame answers it without waiting for the list.
+ * whose last turn failed is failed, and everything else is idle. "Needs you" is the server's pending ask (session.list's
+ * needs, kept by session.needs), never a transcript scan, so a chat nobody has opened shows it and an ended run clears it.
  */
 export function chatStatus(input: {
   readonly needs: string | null | undefined;
-  readonly asks: boolean;
   readonly working: boolean;
   readonly error: string | null | undefined;
 }): ChatStatus {
-  if (input.needs || input.asks) return "needs";
+  if (input.needs) return "needs";
   if (input.working) return "working";
   if (input.error) return "failed";
   return "idle";
