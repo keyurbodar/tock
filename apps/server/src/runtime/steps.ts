@@ -64,6 +64,12 @@ export class StepLog {
       steps.set(id, { id, kind, startedAt: at, slotted: false });
       changed.push({ id, kind, startedAt: at, status: "running" });
     };
+    // Each assistant message is a step too: pi stamps a message when it starts, so its end is only known here, and the
+    // turn's "Worked for" needs it (a one-message reply would otherwise read as a few milliseconds).
+    if (stamp !== undefined) {
+      start(`${stamp}:message`, "message");
+      streaming.add(`${stamp}:message`);
+    }
     blocks.forEach((block, index) => {
       if (block.type === "thinking" && index === blocks.length - 1) {
         start(`${stamp}:${index}`, "thinking");
@@ -76,7 +82,7 @@ export class StepLog {
     const over = live?.run === undefined && live?.generation === undefined;
     for (const step of steps.values()) {
       let end = false;
-      if (step.kind === "thinking") end = !streaming.has(step.id);
+      if (step.kind === "thinking" || step.kind === "message") end = !streaming.has(step.id);
       else {
         const slot = slots.get(step.id);
         if (slot !== undefined) step.slotted = true;

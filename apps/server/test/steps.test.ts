@@ -19,15 +19,16 @@ describe("step log", () => {
       const log = new StepLog(sql, () => clock);
       const seen = new Map<string, StepRecord>();
       const feed = (live: Parameters<StepLog["observe"]>[1]) => {
-        const changed = log.observe("s", live);
+        const changed = log.observe("s", live).filter((step) => step.kind !== "message");
         for (const step of changed) seen.set(step.id, step);
         return changed;
       };
+      const listed = () => Object.fromEntries(Object.entries(log.list("s")).filter(([, step]) => step.kind !== "message"));
 
       expect(feed(generating(42, { type: "thinking" }))).toEqual([{ id: "42:0", kind: "thinking", startedAt: 1_000, status: "running" }]);
       clock = 1_800;
       expect(feed(generating(42, { type: "thinking" }))).toEqual([]);
-      expect(log.list("s")).toEqual({ "42:0": { id: "42:0", kind: "thinking", startedAt: 1_000, status: "running" } });
+      expect(listed()).toEqual({ "42:0": { id: "42:0", kind: "thinking", startedAt: 1_000, status: "running" } });
 
       clock = 2_400;
       expect(feed(generating(42, { type: "thinking" }, { type: "toolCall", id: "call-1" }))).toEqual([
@@ -44,8 +45,18 @@ describe("step log", () => {
       expect(feed(undefined)).toEqual([]);
 
       const live = Object.fromEntries(seen);
-      expect(log.list("s")).toEqual(live);
-      expect(new StepLog(sql, () => clock).list("s")).toEqual(live);
+      expect(listed()).toEqual(live);
+      expect(Object.fromEntries(Object.entries(new StepLog(sql, () => clock).list("s")).filter(([, step]) => step.kind !== "message"))).toEqual(live);
+    });
+  });
+
+  it("records when each assistant message ended, since pi stamps a message only when it starts", async () => {
+    await inDO("steps-message@test", (sql) => {
+      let clock = 1_000;
+      const log = new StepLog(sql, () => clock);
+      expect(log.observe("s", generating(42))).toEqual([{ id: "42:message", kind: "message", startedAt: 1_000, status: "running" }]);
+      clock = 3_500;
+      expect(log.observe("s", { run: {} })).toEqual([{ id: "42:message", kind: "message", startedAt: 1_000, endedAt: 3_500, status: "done" }]);
     });
   });
 

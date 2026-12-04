@@ -69,7 +69,7 @@ export type ToolSlot = typeof ToolSlot.Type
  */
 export const StepRecord = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals(["thinking", "tool"]),
+  kind: Schema.Literals(["thinking", "tool", "message"]),
   startedAt: Schema.Number,
   endedAt: Schema.optional(Schema.Number),
   status: Schema.Literals(["running", "done", "cancelled"]),

@@ -178,6 +178,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
 
   let runId: RunId | null = null;
   let runStartedAt: number | null = null;
+  /** When the latest send (a turn start or a steer) went out: the live timer counts from here, not from the run's first message. */
+  let attemptStartedAt: number | null = null;
   let lastAt = 0;
   let lastStop: AssistantMessage["stopReason"];
   let attemptOrdinal = 1;
@@ -243,6 +245,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       attemptOrdinal = 1;
     }
     attemptStartIndex = items.length + 1;
+    attemptStartedAt = message.timestamp ?? lastAt;
     lastStop = undefined;
     const blocks = typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
     const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
@@ -388,6 +391,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       });
     });
     if (streaming) return;
+    // pi stamps a message when it starts; its message step says when it ended, which is when the turn's work did.
+    const ended = message.timestamp === undefined ? undefined : source.steps[`${message.timestamp}:message`]?.endedAt;
+    if (ended !== undefined && ended > lastAt) lastAt = ended;
     lastStop = message.stopReason;
     if (message.stopReason === "aborted") {
       if (followedByUser && runId !== null) {
@@ -486,7 +492,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     // A run parked on the owner's answer is waiting, not working: no Thinking row and no ticking timer (t3code's
     // waiting-for-input thread state).
     isWorking: running && pendingQuestions.length === 0,
-    activeTurnStartedAt: running && pendingQuestions.length === 0 ? startedAt : null,
+    // The live timer counts from the latest send: a steer onto a run that began days ago is a new wait, not a 52h one.
+    activeTurnStartedAt: running && pendingQuestions.length === 0 && attemptStartedAt !== null ? new Date(attemptStartedAt).toISOString() : null,
     pendingApprovals,
     pendingQuestions,
   };
