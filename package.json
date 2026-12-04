@@ -22,6 +22,7 @@
     "fmt:check": "oxfmt --check apps packages scripts",
     "test": "bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
+    "scroll-check": "bun scripts/scroll-drift.ts",
     "check": "bun test apps/web/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
   },
