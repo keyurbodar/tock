@@ -62,6 +62,7 @@
         "@ui-sdk/web": "0.1.0-beta.20",
         "class-variance-authority": "0.7",
         "effect": "4.1.5",
+        "emoji-picker-element": "1.30.0",
         "pdfjs-dist": "6.5.438",
         "property-information": "7.2.0",
         "solid-js": "2.0.4",
@@ -990,6 +991,8 @@
     "effect": ["effect@4.1.5", "", {}, "sha512-xyR20KhQI0vg2gD8ILUSQRTTESEYJ0JKdP+QD8J37xbwPTqXRxFM/l0+vUVD9fuSvoYruoTqyt33C4FZv1s4TQ=="],
 
     "electron-to-chromium": ["electron-to-chromium@1.5.495", "", {}, "sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA=="],
+
+    "emoji-picker-element": ["emoji-picker-element@1.30.0", "", {}, "sha512-np3TpZdaUds3k+mb+uPssnqifDjOSo9ZMzFl/xqLif4qPEZXCgtzuz2AmgP1KBmptOAmxUURJnzK/l14qHuF4A=="],
 
     "empathic": ["empathic@2.1.0", "", {}, "sha512-AnfC1ATldl49/cvZdLPDjBfrRNwbDO05aibiOtzQu3qtlbJtomNLhF30HEtn/7iBz50dlMECqATo3fG0LrdEgw=="],
 

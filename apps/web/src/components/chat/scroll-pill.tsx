@@ -30,7 +30,7 @@ export function ScrollPill(props: {
           data-scroll-to-end="true"
           onPointerDown={(event: PointerEvent) => event.preventDefault()}
           onClick={() => props.onClick()}
-          class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--tk-rose-900)]/70 bg-[var(--tk-bubble-me)] px-3.5 text-[13px] font-medium text-[var(--tk-bubble-me-tx)] shadow-[var(--tk-elevation-floating)] transition-[transform,background-color] duration-150 hover:bg-[var(--tk-rose-1000)] active:scale-97"
+          class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--tk-bubble-me)] px-3.5 text-[13px] font-medium text-[var(--tk-bubble-me-tx)] shadow-[0_8px_22px_rgb(0_0_0/0.42),0_0_0_0.5px_rgb(255_255_255/0.1)] transition-[transform,background-color] duration-150 hover:bg-[var(--tk-accent-hover)] active:scale-97"
         >
           <span>{label()}</span>
           <Icon class="size-3.5" name="caret-down" />

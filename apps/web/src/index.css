@@ -2081,19 +2081,21 @@ code {
     --tk-grey-1100: #161616;
     --tk-grey-1200: #080808;
 
-    /* Tock rose ramp (1100 is deep bubble rose) */
-    --tk-rose-100: #fceef4;
-    --tk-rose-200: #f7d9e6;
-    --tk-rose-300: #f1c0d5;
-    --tk-rose-400: #e58fb4;
-    --tk-rose-500: #d978a2;
-    --tk-rose-600: #c95e8d;
-    --tk-rose-700: #ba4578;
-    --tk-rose-800: #9a3c65;
-    --tk-rose-900: #7f2f51;
-    --tk-rose-1000: #65203e;
-    --tk-rose-1100: #4e122c;
-    --tk-rose-1200: #2d101d;
+    /* Muse.ai Blue Ramp (extracted from muse.ai production CSS) */
+    --tk-blue-50: #ebf5ff;
+    --tk-blue-100: #d8ecff;
+    --tk-blue-200: #abd8ff;
+    --tk-blue-300: #70beff;
+    --tk-blue-400: #3eaaff;
+    --tk-blue-500: #0097ff;
+    --tk-blue-600: #0074e4;
+    --tk-blue-700: #0059d4;
+    --tk-blue-800: #0845b1;
+    --tk-blue-900: #0e3684;
+    --tk-blue-950: #14316c;
+    --tk-blue-1000: #142850;
+    --tk-blue-1050: #111e3c;
+    --tk-blue-1100: #081125;
 
     /* Alpha ladders */
     --tk-alpha-light-0: #ffffff00;
@@ -2194,12 +2196,12 @@ code {
     --tk-icon-muted: rgb(var(--text-secondary));
     --tk-border-muted: rgb(var(--border-secondary));
     --tk-border-base: rgb(var(--border-primary));
-    --tk-border-focus: var(--tk-rose-600);
+    --tk-border-focus: var(--tk-blue-500);
     --tk-overlay-selected: rgb(var(--tint-tertiary));
     --tk-overlay-hover: rgb(var(--tint-primary));
     --tk-overlay-pressed: rgb(var(--tint-strong));
-    --tk-accent: var(--tk-rose-1100);
-    --tk-accent-hover: var(--tk-rose-1000);
+    --tk-accent: var(--tk-blue-600);
+    --tk-accent-hover: var(--tk-blue-700);
     --tk-accent-fg: var(--tk-grey-50);
     --surface-grain: none;
     --tk-success-fg: rgb(var(--text-green));
@@ -2208,8 +2210,8 @@ code {
     --tk-danger-fg: rgb(var(--text-destructive));
     --tk-danger-bg: rgb(var(--bg-red));
     --tk-info-fg: rgb(var(--text-blue));
-    --tk-bubble-me: var(--tk-rose-200);
-    --tk-bubble-me-tx: var(--tk-rose-1200);
+    --tk-bubble-me: var(--tk-blue-600);
+    --tk-bubble-me-tx: var(--tk-grey-50);
     --tk-bubble-agent: rgb(var(--bg-wash));
     --tk-bubble-agent-tx: rgb(var(--text-primary));
     --tk-chip: rgb(var(--bg-wash));
@@ -2264,13 +2266,13 @@ code {
     --tk-icon-muted: rgb(var(--text-secondary));
     --tk-border-muted: rgb(var(--border-secondary));
     --tk-border-base: rgb(var(--border-primary));
-    --tk-border-focus: var(--tk-rose-400);
+    --tk-border-focus: var(--tk-blue-400);
     --tk-overlay-selected: rgb(var(--tint-tertiary));
     --tk-overlay-hover: rgb(var(--tint-primary));
     --tk-overlay-pressed: rgb(var(--tint-strong));
-    --tk-accent: var(--tk-rose-1100);
-    --tk-accent-hover: var(--tk-rose-1000);
-    --tk-accent-fg: var(--tk-grey-100);
+    --tk-accent: var(--tk-blue-950);
+    --tk-accent-hover: var(--tk-blue-900);
+    --tk-accent-fg: var(--tk-blue-50);
     --surface-grain: none;
     --tk-success-fg: rgb(var(--text-green));
     --tk-warning-fg: rgb(var(--text-orange));
@@ -2278,8 +2280,8 @@ code {
     --tk-danger-fg: rgb(var(--text-destructive));
     --tk-danger-bg: rgb(var(--bg-red));
     --tk-info-fg: rgb(var(--text-blue));
-    --tk-bubble-me: var(--tk-rose-1100);
-    --tk-bubble-me-tx: var(--tk-rose-100);
+    --tk-bubble-me: var(--tk-blue-950);
+    --tk-bubble-me-tx: var(--tk-blue-50);
     --tk-bubble-agent: rgb(var(--bg-elevated));
     --tk-bubble-agent-tx: rgb(var(--text-primary));
     --tk-chip: rgb(var(--bg-elevated));
@@ -2485,7 +2487,7 @@ html.light [data-app-sidebar] * {
 }
 
 /* Morphing status chips */
-.tk-chips { display: flex; align-items: center; gap: 6px; min-height: 28px; flex-wrap: nowrap; }
+.tk-chips { display: flex; align-items: center; gap: 6px; min-height: 28px; max-width: 100%; flex-wrap: wrap; }
 .tk-chip {
   position: relative;
   display: inline-flex;
@@ -2501,15 +2503,15 @@ html.light [data-app-sidebar] * {
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
-  flex: none;
-  max-width: 360px;
-  transition: max-width 420ms var(--tk-ease-out), background-color 220ms ease, padding 320ms var(--tk-ease-out);
+  max-width: min(360px, 100%);
+  transition: background-color 180ms ease;
 }
-.tk-chip > * { position: relative; flex: none; }
+.tk-chip > * { position: relative; }
+.tk-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tk-chip:hover { background: var(--tk-chip-hover); }
-.tk-chip .tk-clk { color: var(--tk-text-muted); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: var(--tk-weight-regular); }
+.tk-chip .tk-clk { flex: none; color: var(--tk-text-muted); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: var(--tk-weight-regular); }
 .tk-chip .tk-orb { width: 20px; height: 20px; flex: none; display: block; }
-.tk-chip-typing { max-width: 52px; min-width: 52px; padding: 0; justify-content: center; gap: 4px; cursor: default; }
+.tk-chip-typing { width: 52px; min-width: 52px; padding: 0; justify-content: center; gap: 4px; cursor: default; }
 .tk-chip-typing i { width: 5px; height: 5px; border-radius: 3px; background: var(--tk-text-muted); animation: tk-dot 1.2s ease-in-out infinite; }
 .tk-chip-typing i:nth-child(2) { animation-delay: 0.15s; }
 .tk-chip-typing i:nth-child(3) { animation-delay: 0.3s; }
@@ -2546,10 +2548,11 @@ html.light [data-app-sidebar] * {
   50% { background-color: color-mix(in srgb, var(--tk-chip) 84%, var(--tk-chip-hover)); }
 }
 
-.tk-chip-slide-in { animation: tk-chip-slide 360ms var(--tk-ease-out) both; }
-@keyframes tk-chip-slide { from { opacity: 0; transform: translateX(-20px) scale(0.95); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
+.tk-chip-slide-in { animation: tk-chip-slide 280ms var(--tk-ease-out) both; }
+@keyframes tk-chip-slide { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 
-.tk-chip-done { animation: none; background: transparent; padding: 0 10px; margin-inline-start: -10px; font-weight: var(--tk-weight-regular); }
+.tk-chip-done { animation: none; background: transparent; padding: 0 10px; font-weight: var(--tk-weight-regular); }
+.tk-chip-done:first-child { margin-inline-start: -10px; }
 .tk-chip-done:hover { background: var(--tk-overlay-hover); }
 .tk-chip-done .tk-wl { color: var(--tk-worked-for); }
 .tk-chip-done .tk-clk { color: var(--tk-text-base); font-size: var(--tk-text-md); font-weight: var(--tk-weight-medium); }
@@ -2563,32 +2566,54 @@ html.light [data-app-sidebar] * {
   animation: tk-shim 1.4s linear infinite;
 }
 @keyframes tk-shim { from { background-position: 100% 0; } to { background-position: 0 0; } }
-.tk-roll-in { animation: tk-roll-in 320ms var(--tk-ease-out) both; }
-@keyframes tk-roll-in { from { opacity: 0; filter: blur(4px); transform: translateY(5px); } to { opacity: 1; filter: blur(0); transform: none; } }
+.tk-roll-in { animation: tk-roll-in 240ms var(--tk-ease-out) both; }
+@keyframes tk-roll-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
-/* Muse-style emoji reaction badge + radial burst */
+/* Muse-style borderless emoji reaction badge + custom emoji-picker-element theme */
 .tk-react-badge {
   position: absolute;
   bottom: -13px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
-  height: 26px;
-  padding: 0 7px;
+  min-width: 32px;
+  height: 27px;
+  padding: 0 8px;
   border-radius: var(--tk-radius-full);
-  border: 1px solid rgb(var(--border-primary));
+  border: none;
   background: rgb(var(--bg-elevated));
-  box-shadow: 0 3px 10px rgb(var(--shadow-shadow-lg)), 0 0 0 2px rgb(var(--bg-page));
-  font-size: 16px;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgb(var(--shadow-shadow-lg)), 0 0 0 2px rgb(var(--bg-page));
+  font-size: 17px;
   line-height: 1;
   cursor: pointer;
   z-index: 4;
   transition: transform 160ms var(--tk-ease-out), background-color 140ms ease;
-  animation: tk-react-pop 420ms cubic-bezier(0.22, 1.38, 0.36, 1) both;
+  animation: tk-react-pop 400ms var(--tk-ease-spring) both;
 }
-.tk-react-badge:hover { transform: scale(1.12); }
+.tk-react-badge:hover { transform: scale(1.14); }
 .tk-react-badge:active { transform: scale(0.94); }
+
+emoji-picker.tk-emoji-picker {
+  width: 100%;
+  height: 360px;
+  --background: rgb(var(--bg-elevated));
+  --border-color: transparent;
+  --border-size: 0px;
+  --border-radius: 16px;
+  --button-hover-background: rgb(var(--tint-primary));
+  --button-active-background: rgb(var(--tint-strong));
+  --indicator-color: var(--tk-blue-500);
+  --input-border-color: rgb(var(--border-primary));
+  --input-border-radius: 10px;
+  --input-font-color: rgb(var(--text-primary));
+  --input-placeholder-color: rgb(var(--text-secondary));
+  --category-font-color: rgb(var(--text-secondary));
+  --outline-color: var(--tk-blue-400);
+  --num-columns: 8;
+  --emoji-size: 1.35rem;
+  --emoji-padding: 0.35rem;
+}
 @keyframes tk-react-pop {
   0% { opacity: 0; transform: scale(0.3) translateY(4px); }
   60% { opacity: 1; transform: scale(1.16) translateY(-1px); }

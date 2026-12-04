@@ -225,7 +225,7 @@ export function MuseActionBar(props: {
             }
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <div class="flex items-center gap-0.5 rounded-full border border-border bg-popover px-1.5 py-1 shadow-[var(--tk-elevation-floating)]">
+            <div class="flex items-center gap-0.5 rounded-full bg-[rgb(var(--bg-elevated))]/96 px-1.5 py-1 text-black backdrop-blur-md shadow-[0_10px_28px_rgb(0_0_0/0.45),0_0_0_0.5px_rgb(255_255_255/0.06)] dark:text-white">
               <For each={QUICK_EMOJIS}>
                 {(emoji) => (
                   <button
@@ -233,7 +233,7 @@ export function MuseActionBar(props: {
                     aria-label={`React with ${emoji}`}
                     onClick={() => pickEmoji(emoji)}
                     class={
-                      "flex size-7 items-center justify-center rounded-full text-[17px] transition-transform duration-120 hover:scale-125 hover:bg-[var(--tk-overlay-hover)] active:scale-95" +
+                      "flex size-8 items-center justify-center rounded-full text-[19px] leading-none text-black transition-transform duration-120 hover:scale-125 hover:bg-[var(--tk-overlay-hover)] active:scale-95 dark:text-white" +
                       (props.selectedEmoji === emoji ? " bg-[var(--tk-overlay-pressed)]" : "")
                     }
                   >
@@ -248,16 +248,16 @@ export function MuseActionBar(props: {
                   void loadPicker()
                   const nextGrid = !gridOpen()
                   if (nextGrid && wrapRef) {
-                    const clamped = clampPopover(wrapRef.getBoundingClientRect(), 284, 310, props.side === "me")
+                    const clamped = clampPopover(wrapRef.getBoundingClientRect(), 332, 390, props.side === "me")
                     setReactBelow(clamped.below)
                     setReactAlignEnd(clamped.alignEnd)
                   }
                   setGridOpen(nextGrid)
                   notifyOpen()
                 }}
-                class="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--tk-overlay-hover)] hover:text-foreground"
+                class="flex size-8 items-center justify-center rounded-full text-[rgb(var(--text-secondary))] transition-colors hover:bg-[var(--tk-overlay-hover)] hover:text-[rgb(var(--text-primary))]"
               >
-                <Icon name="plus" class="size-3.5" />
+                <Icon name="plus" class="size-4" />
               </button>
             </div>
             <Show when={gridOpen() && pickerMod()}>

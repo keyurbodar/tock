@@ -1,87 +1,41 @@
-import { createSignal, For } from "solid-js"
-import { cn } from "~/lib/utils"
+import { onCleanup, onSettled } from "solid-js"
+import "emoji-picker-element"
 
-const CATEGORIES = [
-  {
-    id: "smileys",
-    icon: "😀",
-    label: "Smileys & People",
-    emojis: ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😋", "😛", "😜", "🤪", "🤗", "🤭", "🤫", "🤔", "🫡", "😐", "😏", "😌", "😔", "😴", "🤯", "🥳", "😎", "🤓", "😕", "😮", "😲", "😳", "🥺", "😢", "😭", "😤", "😡", "🥶", "🥵", "😱", "🫠", "😈"],
-  },
-  {
-    id: "hands",
-    icon: "👋",
-    label: "Hands",
-    emojis: ["👋", "🤚", "✋", "👌", "🤌", "✌️", "🤞", "🤟", "🤘", "🤙", "👍", "👎", "✊", "👊", "👏", "🙌", "🫶", "🤝", "🙏", "💪", "👀", "🧠", "🫡", "💯"],
-  },
-  {
-    id: "hearts",
-    icon: "❤️",
-    label: "Hearts",
-    emojis: ["❤️", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜", "🖤", "🤍", "💔", "❤️‍🔥", "💕", "💖", "💗", "💘", "💝", "✨", "🔥", "⚡", "💫", "🌟", "🎉", "🎊"],
-  },
-  {
-    id: "animals",
-    icon: "🐱",
-    label: "Animals & Nature",
-    emojis: ["🐶", "🐱", "🐭", "🦊", "🐻", "🐼", "🐨", "🦁", "🐸", "🐵", "🦄", "🐝", "🦋", "🐙", "🐳", "🦖", "🌸", "🌺", "🌻", "🌿", "🍀", "🌈", "☀️", "🌙"],
-  },
-  {
-    id: "food",
-    icon: "🍕",
-    label: "Food & Drink",
-    emojis: ["☕", "🍵", "🧋", "🍺", "🥂", "🍕", "🍔", "🍟", "🌮", "🍣", "🍜", "🍩", "🍪", "🍰", "🧁", "🍫", "🍿", "🥑", "🍓", "🍑", "🍒", "🍋", "🍉", "🍎"],
-  },
-  {
-    id: "objects",
-    icon: "🚀",
-    label: "Objects & Symbols",
-    emojis: ["🚀", "🛸", "💻", "⌨️", "📱", "🔧", "⚙️", "🧪", "🔬", "📦", "📌", "📎", "📝", "📚", "🎯", "🏆", "🥇", "🎵", "🎮", "🧩", "✅", "❌", "⚠️", "💡"],
-  },
-] as const
+interface EmojiClickEvent extends Event {
+  detail?: { unicode?: string }
+}
 
+/**
+ * Lazy-loaded native Web Component emoji picker (`emoji-picker-element@1.30.0`),
+ * styled cleanly with Tock + Muse blue semantic CSS tokens.
+ */
 export function EmojiPickerGrid(props: { selected?: string; onSelect: (emoji: string) => void }) {
-  const [cat, setCat] = createSignal(0)
-  const current = () => CATEGORIES[cat()] ?? CATEGORIES[0]
+  let host: HTMLDivElement | undefined
+
+  onSettled(() => {
+    if (!host) return
+    const picker = document.createElement("emoji-picker")
+    const isDark = document.documentElement.classList.contains("dark")
+    picker.className = `tk-emoji-picker ${isDark ? "dark" : "light"}`
+    const onPick = (event: Event) => {
+      const unicode = (event as EmojiClickEvent).detail?.unicode
+      if (unicode) props.onSelect(unicode)
+    }
+    picker.addEventListener("emoji-click", onPick)
+    host.replaceChildren(picker)
+    onCleanup(() => {
+      picker.removeEventListener("emoji-click", onPick)
+      picker.remove()
+    })
+  })
+
   return (
     <div
-      class="flex w-[min(276px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-[var(--tk-elevation-floating)]"
+      ref={(el) => {
+        host = el
+      }}
+      class="w-[min(324px,calc(100vw-24px))] overflow-hidden rounded-2xl bg-[rgb(var(--bg-elevated))] shadow-[0_14px_36px_rgb(0_0_0/0.48)]"
       onPointerDown={(e) => e.stopPropagation()}
-    >
-      <div class="flex items-center gap-0.5 border-b border-border px-2 py-1.5">
-        <For each={CATEGORIES}>
-          {(item, index) => (
-            <button
-              type="button"
-              aria-label={item.label}
-              onClick={() => setCat(index())}
-              class={cn(
-                "flex size-7 items-center justify-center rounded-md text-[15px] transition-colors hover:bg-[var(--tk-overlay-hover)]",
-                cat() === index() && "bg-[var(--tk-overlay-pressed)]",
-              )}
-            >
-              {item.icon}
-            </button>
-          )}
-        </For>
-      </div>
-      <div class="px-2.5 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">{current().label}</div>
-      <div class="grid max-h-[210px] grid-cols-8 gap-0.5 overflow-y-auto px-2 pb-2">
-        <For each={current().emojis}>
-          {(emoji) => (
-            <button
-              type="button"
-              onClick={() => props.onSelect(emoji)}
-              class={cn(
-                "flex size-8 items-center justify-center rounded-lg text-[18px] transition-transform duration-100 hover:scale-115 hover:bg-[var(--tk-overlay-hover)] active:scale-95",
-                props.selected === emoji && "bg-[var(--tk-overlay-pressed)] ring-1 ring-[var(--tk-accent)]",
-              )}
-            >
-              {emoji}
-            </button>
-          )}
-        </For>
-      </div>
-    </div>
+    />
   )
 }
