@@ -60,7 +60,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
 // component token instead (bg-surface, text-fg-muted, duration-(--speed-feedback), ease-out-quad, var(--color-*), or
 // speed() and ease() from ~/lib/motion).
 {
-  const PRIMITIVE = /--(?:gray|black|white|rose|red|orange|yellow|green|teal|blue|purple)-a?\d+(?![\w-])/
+  const PRIMITIVE = /--(?:gray|stone|black|white|rose|red|orange|yellow|green|teal|blue|purple)-a?\d+(?![\w-])/
   const HEX = /(?<![\w&/-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\w-])/
   const COLOR_FN = /(?<![a-zA-Z-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|light-dark)\(|(?<![a-zA-Z-])color\(display-p3/
   const tokens = read(TOKENS)

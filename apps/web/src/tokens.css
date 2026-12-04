@@ -5,12 +5,12 @@
  *
  *   1. Primitives   Raw palette ramps on :root, named <hue>-<CIELAB lightness x 10>, so a higher number is lighter and
  *                   ramps line up across hues. They carry no meaning and no utilities: nothing outside this file may name
- *                   one. The greys and status hues are Linear's (linear.app, extracted 2026-12-04); the rose ramp is
- *                   Tock's own from before 8d7cce0.
+ *                   one. Surfaces, ink and lines use the warm "stone" ramp (Tock's own, 2026-12-04); the cool greys and the
+ *                   status hues are Linear's (linear.app, extracted 2026-12-04); the rose ramp is Tock's own from before 8d7cce0.
  *   2. Semantic     What a colour is for: surface, fg, border, accent, focus, bubble-human, bubble-agent, sidebar,
- *                   overlay, the status roles and the categorical hues, set for light here and for .dark below. The sidebar, the
- *                   composer and dark raised surfaces are not colours of their own: each is the base surface lifted toward
- *                   fg-strong by a --lift-* step, so they stay layered over whatever the base is (never black). These
+ *                   overlay, the status roles and the categorical hues, set for light here and for .dark below. One plane:
+ *                   the sidebar is the base surface (--lift-sidebar 0%) with no line beside it; depth comes from what sits
+ *                   on it (row hover, the open channel, bubbles, chips, the composer), each a stone step up (never black). These
  *                   are Tailwind theme colours (bg-surface, text-fg-muted, border-border, bg-accent). The type scale,
  *                   weights, radii, shadows and motion live in this layer too.
  *   3. Component    A token only where one component needs a value no role names (the composer's glass, the reaction
@@ -59,6 +59,36 @@
   --gray-54: #111212;
   --gray-25: #09090a;
   --gray-0: #000000;
+
+  --stone-993: #fdfdfb;
+  --stone-969: #f7f6f3;
+  --stone-962: #f5f4f0;
+  --stone-951: #f2f1ed;
+  --stone-948: #f1f0ec;
+  --stone-940: #efeee9;
+  --stone-924: #ebe9e4;
+  --stone-913: #e8e6e1;
+  --stone-892: #e2e0da;
+  --stone-877: #dedcd5;
+  --stone-832: #d2cfc8;
+  --stone-685: #a9a7a1;
+  --stone-640: #9e9b94;
+  --stone-464: #706e68;
+  --stone-383: #5c5a55;
+  --stone-263: #403e3a;
+  --stone-221: #363531;
+  --stone-194: #302f2b;
+  --stone-189: #2f2e2b;
+  --stone-171: #2b2a27;
+  --stone-152: #272623;
+  --stone-147: #262522;
+  --stone-137: #242320;
+  --stone-118: #201f1d;
+  --stone-108: #1e1d1b;
+  --stone-93: #1b1a18;
+  --stone-88: #1a1917;
+  --stone-64: #151412;
+  --stone-44: #100f0e;
 
   --black-a2: #00000005;
   --black-a3: #00000007;
@@ -123,44 +153,46 @@
 /* @layer semantic */
 @theme {
   --color-*: initial;
-  --color-surface: var(--gray-976);
-  --color-surface-hover: var(--gray-941);
-  --color-surface-sunken: var(--gray-924);
-  --color-surface-raised: var(--gray-997);
-  --color-surface-pressed: var(--gray-927);
-  --color-surface-selected: var(--gray-906);
+  --color-surface: var(--stone-969);
+  --color-surface-hover: var(--stone-940);
+  --color-surface-sunken: var(--stone-924);
+  --color-surface-raised: var(--stone-993);
+  --color-surface-pressed: var(--stone-913);
+  --color-surface-selected: var(--stone-892);
   --color-overlay: var(--black-a25);
   --color-scrim: var(--gray-0);
   --color-on-scrim: var(--gray-1000);
   --color-paper: var(--gray-1000);
 
-  --color-fg-strong: var(--gray-98);
-  --color-fg: var(--gray-195);
-  --color-fg-muted: var(--gray-390);
-  --color-fg-faint: var(--gray-644);
+  --color-fg-strong: var(--stone-93);
+  --color-fg: var(--stone-189);
+  --color-fg-muted: var(--stone-383);
+  --color-fg-faint: var(--stone-640);
   --color-link: var(--rose-470);
 
-  --color-border: var(--gray-885);
-  --color-border-strong: var(--gray-842);
-  --color-border-faint: var(--gray-951);
+  --color-border: var(--stone-877);
+  --color-border-strong: var(--stone-832);
+  --color-border-faint: var(--stone-948);
 
   --color-accent: var(--rose-470);
   --color-accent-hover: var(--rose-396);
   --color-accent-fg: var(--gray-1000);
   --color-focus: var(--rose-544);
 
-  --color-control: var(--gray-997);
-  --color-control-hover: var(--gray-958);
-  --color-control-fg: var(--gray-195);
+  --color-control: var(--stone-993);
+  --color-control-hover: var(--stone-951);
+  --color-control-fg: var(--stone-189);
 
   --color-sidebar: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-sidebar));
   --color-sidebar-row-hover: color-mix(in oklab, var(--color-sidebar), var(--color-fg-strong) 5%);
   --color-sidebar-row-active: color-mix(in oklab, var(--color-sidebar), var(--color-fg-strong) 9%);
+  /* One plane: the sidebar is the thread's colour with no line between them; rows, pins and the open channel carry the depth. */
+  --color-sidebar-border: transparent;
 
   --color-bubble-human: var(--rose-470);
   --color-bubble-human-fg: var(--gray-1000);
-  --color-bubble-agent: var(--gray-997);
-  --color-bubble-agent-fg: var(--gray-195);
+  --color-bubble-agent: var(--stone-993);
+  --color-bubble-agent-fg: var(--stone-189);
 
   --color-danger: var(--red-490);
   --color-danger-solid: var(--red-572);
@@ -329,7 +361,7 @@
 
 :root {
   color-scheme: light;
-  --lift-sidebar: 3.5%;
+  --lift-sidebar: 0%;
   --lift-composer: 3%;
   --lift-raised: 7%;
   --speed-instant: 0ms;
@@ -349,38 +381,41 @@
 
 .dark {
   color-scheme: dark;
-  --color-surface: var(--gray-54);
-  --color-surface-hover: var(--gray-92);
-  --color-surface-sunken: var(--gray-72);
-  --color-surface-raised: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-raised));
-  --color-surface-pressed: var(--gray-133);
-  --color-surface-selected: var(--gray-166);
+  --color-surface: var(--stone-88);
+  --color-surface-hover: var(--stone-118);
+  --color-surface-sunken: var(--stone-64);
+  --color-surface-raised: var(--stone-171);
+  --color-surface-pressed: var(--stone-194);
+  --color-surface-selected: var(--stone-221);
   --color-overlay: var(--black-a40);
 
   --color-fg-strong: var(--gray-1000);
-  --color-fg: var(--gray-902);
-  --color-fg-muted: var(--gray-617);
-  --color-fg-faint: var(--gray-366);
+  --color-fg: var(--stone-962);
+  --color-fg-muted: var(--stone-685);
+  --color-fg-faint: var(--stone-464);
   --color-link: var(--rose-692);
 
-  --color-border: var(--gray-138);
-  --color-border-strong: var(--gray-161);
-  --color-border-faint: var(--gray-97);
+  --color-border: var(--stone-147);
+  --color-border-strong: var(--stone-194);
+  --color-border-faint: var(--stone-108);
 
   --color-accent: var(--rose-470);
   --color-accent-hover: var(--rose-544);
   --color-accent-fg: var(--gray-1000);
   --color-focus: var(--rose-692);
 
-  --color-control: var(--gray-98);
-  --color-control-hover: var(--gray-146);
-  --color-control-fg: var(--gray-902);
+  --color-control: var(--stone-171);
+  --color-control-hover: var(--stone-194);
+  --color-control-fg: var(--stone-962);
+
+  --color-sidebar-row-hover: var(--stone-118);
+  --color-sidebar-row-active: var(--stone-221);
 
 
   --color-bubble-human: var(--rose-470);
   --color-bubble-human-fg: var(--gray-1000);
-  --color-bubble-agent: var(--gray-72);
-  --color-bubble-agent-fg: var(--gray-902);
+  --color-bubble-agent: var(--stone-152);
+  --color-bubble-agent-fg: var(--stone-962);
 
   --color-danger: var(--red-692);
   --color-danger-solid: var(--red-572);
@@ -403,9 +438,9 @@
   --color-hue-blue: var(--blue-769);
   --color-hue-purple: var(--purple-768);
 
-  --color-scrollbar-thumb: var(--gray-370);
-  --color-scrollbar-thumb-hover: var(--gray-370);
-  --color-scrollbar-thumb-active: var(--gray-366);
+  --color-scrollbar-thumb: var(--stone-383);
+  --color-scrollbar-thumb-hover: var(--stone-464);
+  --color-scrollbar-thumb-active: var(--stone-383);
   --color-find-match: var(--yellow-482);
   --color-find-match-active: var(--orange-441);
 
@@ -439,12 +474,12 @@
 }
 
 .dark {
-  --lift-composer: 5%;
+  --lift-composer: 16%;
   --glass-opacity: 72%;
   --glass-blur: 16px;
   --glass-saturation: 1.08;
   --glass-edge: color-mix(in srgb, var(--color-fg-strong) 8%, transparent);
-  --composer-outline: color-mix(in srgb, var(--color-fg-strong) 5%, transparent);
+  --composer-outline: color-mix(in srgb, var(--color-fg-strong) 8%, transparent);
   --composer-highlight: color-mix(in srgb, var(--color-fg-strong) 3%, transparent);
 }
 
