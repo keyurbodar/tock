@@ -24,7 +24,7 @@ export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: st
   return (
     <div
       dir="ltr"
-      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-8 border border-border/70 bg-control leading-snug dark:border-transparent dark:bg-border-strong/32"
+      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-8 bg-code-block leading-snug"
       data-language={props.language}
       data-wrap={props.wrapped === false ? "false" : "true"}
     >

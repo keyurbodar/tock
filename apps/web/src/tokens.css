@@ -158,7 +158,7 @@
   --color-surface-sunken: var(--stone-924);
   --color-surface-raised: var(--stone-993);
   --color-surface-pressed: var(--stone-913);
-  --color-surface-selected: var(--stone-892);
+  --color-surface-selected: var(--stone-877);
   --color-overlay: var(--black-a25);
   --color-scrim: var(--gray-0);
   --color-on-scrim: var(--gray-1000);
@@ -184,15 +184,18 @@
   --color-control-fg: var(--stone-189);
 
   --color-sidebar: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-sidebar));
-  --color-sidebar-row-hover: color-mix(in oklab, var(--color-sidebar), var(--color-fg-strong) 5%);
-  --color-sidebar-row-active: color-mix(in oklab, var(--color-sidebar), var(--color-fg-strong) 9%);
+  /* Hover is one faint step; the open channel is three, so the two never read alike. */
+  --color-sidebar-row-hover: var(--color-surface-hover);
+  --color-sidebar-row-active: var(--color-surface-selected);
   /* One plane: the sidebar is the thread's colour with no line between them; rows, pins and the open channel carry the depth. */
   --color-sidebar-border: transparent;
 
-  --color-bubble-human: var(--rose-470);
-  --color-bubble-human-fg: var(--gray-1000);
+  --color-bubble-human: var(--rose-894);
+  --color-bubble-human-fg: var(--rose-167);
   --color-bubble-agent: var(--stone-993);
   --color-bubble-agent-fg: var(--stone-189);
+  /* A code block is its own layer inside the agent bubble: a clear step away from the bubble in both themes. */
+  --color-code-block: var(--stone-948);
 
   --color-danger: var(--red-490);
   --color-danger-solid: var(--red-572);
@@ -386,7 +389,7 @@
   --color-surface-sunken: var(--stone-64);
   --color-surface-raised: var(--stone-171);
   --color-surface-pressed: var(--stone-194);
-  --color-surface-selected: var(--stone-221);
+  --color-surface-selected: var(--stone-263);
   --color-overlay: var(--black-a40);
 
   --color-fg-strong: var(--gray-1000);
@@ -408,14 +411,15 @@
   --color-control-hover: var(--stone-194);
   --color-control-fg: var(--stone-962);
 
-  --color-sidebar-row-hover: var(--stone-118);
-  --color-sidebar-row-active: var(--stone-221);
+  --color-sidebar-row-hover: var(--color-surface-hover);
+  --color-sidebar-row-active: var(--color-surface-selected);
 
 
-  --color-bubble-human: var(--rose-470);
+  --color-bubble-human: var(--rose-167);
   --color-bubble-human-fg: var(--gray-1000);
   --color-bubble-agent: var(--stone-152);
   --color-bubble-agent-fg: var(--stone-962);
+  --color-code-block: var(--stone-221);
 
   --color-danger: var(--red-692);
   --color-danger-solid: var(--red-572);

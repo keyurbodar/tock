@@ -674,9 +674,8 @@ html[data-theme-token-probe] *::after {
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--color-border);
   border-radius: 0.5rem;
-  background: var(--color-surface-sunken);
+  background: var(--color-code-block);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-border) 78%, transparent) transparent;
