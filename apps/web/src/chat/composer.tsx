@@ -1,3 +1,4 @@
+import type { JSX } from "@solidjs/web"
 import { limits } from "~/lib/limits"
 import { keysFor } from "../shell/hotkeys"
 import { ComposerCommandMenu, type ComposerCommandItem, type ComposerCommandKind, type ComposerTriggerKind } from "~/components/chat/ComposerCommandMenu"
@@ -9,6 +10,7 @@ import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
 import { ComposerStashBadge, ComposerStashMenu } from "~/components/chat/ComposerStash"
+import { pendingQuestion } from "./cards/pending"
 import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
 import { rpc, visibleTimeout } from "../lib/rpc"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
@@ -234,7 +236,7 @@ async function screenshot(): Promise<File | null> {
   }
 }
 
-export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void }) {
+export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void; dock?: JSX.Element }) {
   const navigate = useNavigate()
   const [empty, setEmpty] = createSignal(true)
   const [plusOpen, setPlusOpen] = createSignal(false)
@@ -278,6 +280,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
    */
   const typeToFocus = (event: KeyboardEvent) => {
     if (!shouldTypeToFocusComposer(event) || !wrap.isConnected) return
+    // A docked question takes 1-9 as picks (QuestionDock), so they are not typed.
+    if (pendingQuestion(props.draftKey) && /^[1-9]$/.test(event.key)) return
     event.preventDefault()
     if (editor) {
       editor.chain().focus("end").insertContent(event.key).run()
@@ -1069,6 +1073,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
+      {props.dock}
       <Show when={stashed().length > 0}>
         <ComposerBannerDock class="justify-end">
           <Show

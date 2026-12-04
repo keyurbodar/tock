@@ -14,7 +14,7 @@ export function FollowupRow(props: { label: string; children: JSX.Element; ref?:
 }
 
 const chip =
-  "inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-rounded border-0 bg-control px-3 text-small font-medium text-control-fg transition-[background-color,color,opacity,translate] duration-(--speed-feedback) ease-out-quint [transition-delay:calc(var(--i,0)*var(--speed-feedback))] starting:translate-y-1 starting:opacity-0 hover:bg-control-hover active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-focus outline-none"
+  "inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-rounded border-0 bg-control px-3 text-sm font-medium text-control-fg transition-[background-color,color,opacity,translate] duration-(--speed-feedback) ease-out-quint [transition-delay:calc(var(--i,0)*var(--speed-feedback))] starting:translate-y-1 starting:opacity-0 hover:bg-control-hover active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-focus outline-none"
 
 export function FollowupChip(props: { index: number; icon: JSX.Element; label: string; description?: string; onClick: () => void }) {
   return (

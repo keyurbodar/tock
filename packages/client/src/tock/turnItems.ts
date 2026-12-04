@@ -25,6 +25,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2TurnItem,
   type OrchestrationV2TurnItemStatus,
+  type OrchestrationV2UserInputQuestion,
   type ProviderApprovalOption,
 } from "../contracts";
 import type { ThreadPendingApproval } from "../state/threadRequests";
@@ -52,7 +53,21 @@ export interface TockTimelineInput {
   readonly activeTurnStartedAt: string | null;
   /** t3code's pendingApprovals: the approvals waiting on the owner, which pause the live work row. */
   readonly pendingApprovals: ReadonlyArray<ThreadPendingApproval>;
+  /**
+   * The asks waiting on the owner that t3code docks above the composer (ComposerPendingUserInputPanel): a question, a
+   * feedback request, or an approval asked as a two-option question. Oldest first; the composer shows the first.
+   */
+  readonly pendingQuestions: ReadonlyArray<PendingQuestion>;
 }
+
+export interface PendingQuestion {
+  readonly requestId: string;
+  /** t3code's UserInputQuestion, as its ComposerPendingUserInputPanel reads it. */
+  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+}
+
+/** What an approval answers with: Tock's ask_owner reads "Approve" or "Deny". */
+export const APPROVAL_ANSWERS = ["Approve", "Deny"] as const;
 
 /** The tools that pause for the owner; t3code records them as approval, user input and secret requests. */
 export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"]);
@@ -70,7 +85,7 @@ const askIsApproval = (args: Record<string, unknown>) => {
   return !listed(args.options) && !(Array.isArray(args.questions) && args.questions.length > 0);
 };
 
-const askQuestions = (args: Record<string, unknown>, fallback: string) => {
+const askQuestions = (args: Record<string, unknown>, fallback: string, header = "Question") => {
   const strings = (value: unknown) => (Array.isArray(value) ? value.filter((option): option is string => typeof option === "string") : []);
   const asked = Array.isArray(args.questions)
     ? args.questions.flatMap((entry: unknown) =>
@@ -82,7 +97,7 @@ const askQuestions = (args: Record<string, unknown>, fallback: string) => {
   const list = asked.length > 0 ? asked : [{ question: fallback, options: strings(args.options), multiSelect: args.multiple === true }];
   return list.map((question, index) => ({
     id: `q${index}`,
-    header: "",
+    header,
     question: question.question,
     options: question.options.map((label) => ({ label, description: "" })),
     multiSelect: question.multiSelect,
@@ -170,6 +185,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   let steeredFromRunId: RunId | null = null;
   const attempts: OrchestrationV2RunAttempt[] = [];
   const pendingApprovals: ThreadPendingApproval[] = [];
+  const pendingQuestions: PendingQuestion[] = [];
   /**
    * t3code keeps one error item per provider turn and updates it while the provider retries (ClaudeAdapterV2 api_retry):
    * "Retrying provider (n)", then "Provider recovered (n retries)" or "Provider error after n retries". Tock saves each
@@ -273,7 +289,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const result = resultFor(block.id);
       if (ASK_TOOLS.has(block.name)) {
         const answered = result !== undefined;
-        const stopped = !answered && (message.stopReason === "aborted" || (!running && !streaming));
+        // An ask waits until it is answered or its run is aborted, live run or not: the run parks on it (hasPendingAsk).
+        const stopped = !answered && message.stopReason === "aborted";
         const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
         const record = stepFor(block.id, at);
         const args = block.arguments;
@@ -316,14 +333,14 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               options: ASK_APPROVAL_OPTIONS,
               responseCapability: "live",
             });
+          if (askStatus === "waiting" && !streaming)
+            pendingQuestions.push({ requestId: block.id, questions: askQuestions({ options: [...APPROVAL_ANSWERS] }, [text(args.question), text(args.summary)].filter(Boolean).join("\n\n"), "Approval") });
           return;
         }
-        push(block.id, startedAt, endedAt, askStatus, {
-          type: "user_input_request",
-          title,
-          requestId,
-          questions: block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question)) : askQuestions(args, text(args.question)),
-        });
+        const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question), "Feedback") : askQuestions(args, text(args.question));
+        push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
+        if (askStatus === "waiting" && !streaming)
+          pendingQuestions.push({ requestId: block.id, questions });
         return;
       }
       const slot = slots.get(block.id);
@@ -469,6 +486,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     isWorking: running,
     activeTurnStartedAt: running ? startedAt : null,
     pendingApprovals,
+    pendingQuestions,
   };
 }
 
