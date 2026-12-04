@@ -10,7 +10,6 @@ let reducedMotion: MediaQueryList | null = null
 function updateAnimation(animation: ObservedAnimation) {
   const running = animation.intersecting && document.visibilityState === "visible" && !reducedMotion?.matches
   animation.element.style.setProperty("--visible-animation-state", running ? "running" : "paused")
-  animation.element.style.setProperty("--visible-animation-will-change", running ? "transform" : "auto")
 }
 
 function updateAnimations() {
@@ -18,15 +17,13 @@ function updateAnimations() {
 }
 
 /**
- * Port of t3code's `lib/visibleAnimation.ts`: drives `--visible-animation-state` and
- * `--visible-animation-will-change` via a single shared `IntersectionObserver` so
- * `.live-activity-focus`, `.live-tool-shine`, and `.visible-animate-spin` animate only
- * while visible on screen and respect `prefers-reduced-motion` and tab visibility.
+ * Port of t3code's `lib/visibleAnimation.ts`: drives `--visible-animation-state` via a single shared
+ * `IntersectionObserver` so `.live-tool-shine` (and the timeline's shimmer and typing dots) animate only while visible
+ * on screen and respect `prefers-reduced-motion` and tab visibility.
  */
 export function observeVisibleAnimation(element: HTMLElement | SVGElement | null) {
   if (element === null) return
   element.style.setProperty("--visible-animation-state", "paused")
-  element.style.setProperty("--visible-animation-will-change", "auto")
   if (typeof IntersectionObserver === "undefined") return
 
   if (observer === null) {
@@ -53,7 +50,6 @@ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null
     animations.delete(element)
     observer?.unobserve(element)
     element.style.setProperty("--visible-animation-state", "paused")
-    element.style.setProperty("--visible-animation-will-change", "auto")
     if (animations.size === 0) {
       observer?.disconnect()
       observer = null
