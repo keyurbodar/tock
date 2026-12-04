@@ -386,7 +386,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     removeEventListener("blur", onPageRelease, true)
   })
   onCleanup(() => reserve.disconnect())
-  createEffect(empty, (isEmpty) => queueMicrotask(() => dispatchEvent(new CustomEvent("tock:composer-empty", { detail: isEmpty }))))
   const fill = (event: Event) => untrack(() => editor?.chain().setContent((event as CustomEvent<string>).detail, { emitUpdate: true }).focus("end").run())
   addEventListener("tock:composer-fill", fill)
   onCleanup(() => removeEventListener("tock:composer-fill", fill))

@@ -1,352 +1,136 @@
-import { createSignal, For, onCleanup, Show, untrack } from "solid-js"
-import { behavior } from "~/lib/behavior"
-import { announce } from "../shell/announce"
-import { Icon } from "~/components/ui/icon"
-import { Button, IconButton } from "~/components/ui/button"
+import { createSignal, For, Show } from "solid-js"
+import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
-import { AskAnswered, AskFoot, AskOption, AskQuestion, AskShell } from "~/components/chat/ask"
 import { rpc } from "../lib/rpc"
 import type { Ask } from "./items"
 import { answerAsk, app } from "../state/app"
 
-/** A cached transcript can show an ask that was answered since; its actions wait for the server before they appear. */
+/** A cached transcript can show an ask that was answered since; its controls wait for the server before they appear. */
 const live = (sessionId: string) => app.threads[sessionId]?.fresh === true
 
-/**
- * A multi-question answer is one "question: answer" line per question (what the model reads). The answered view reads it
- * back into pairs, so it can show each question with its answer instead of the raw lines.
- */
-export const pairsOf = (ask: Ask, answer: string): { question: string; answer: string }[] => {
-  if (ask.kind !== "question") return [{ question: ask.question, answer }]
-  if (ask.questions.length <= 1) return [{ question: ask.questions[0]?.question ?? ask.question, answer }]
-  const lines = answer.split("\n")
-  return ask.questions.map((q, i) => {
-    const line = lines[i] ?? ""
-    return { question: q.question, answer: line.startsWith(q.question + ": ") ? line.slice(q.question.length + 2) : line }
-  })
-}
-
-const typing = (target: EventTarget | null) => {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return (target.textContent ?? "").trim().length > 0
-  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+const answeredText = (ask: Ask, answer: string) => {
+  if (ask.kind === "secret") return answer === "stored" ? "Saved " + ask.options[0] + " to your vault." : "You didn’t share " + ask.options[0] + "."
+  return "You answered: " + answer
 }
 
 /**
- * The ask (Capy's Clarify card, t3code's pending-input behaviour): numbered options (1 to 9, Enter), toggles and Next for a
- * question that takes several, a typed answer, several questions stepping through one card with Back (and the left
- * arrow); answered, it folds to one line with Undo until the answer is sent.
+ * The plain control an ask needs so the run can go on: the question as text, one button per option, a typed answer, and
+ * for a secret a masked field that saves to the vault. Several questions answer as one "question: answer" line each.
  */
-export function AskCard(props: { sessionId: string; ask: Ask; answer: string | undefined; pending: boolean }) {
-  if (untrack(() => props.ask.kind) === "secret") return <SecretAsk sessionId={props.sessionId} ask={props.ask} answer={props.answer} pending={props.pending} />
-  if (untrack(() => props.ask.kind) === "feedback") return <FeedbackAsk sessionId={props.sessionId} ask={props.ask} answer={props.answer} pending={props.pending} />
-  return <QuestionAsk sessionId={props.sessionId} ask={props.ask} answer={props.answer} pending={props.pending} />
+export function PlainAsk(props: { sessionId: string; ask: Ask; answer: string | undefined; pending: boolean }) {
+  const [sent, setSent] = createSignal<string>()
+  const answer = () => props.answer ?? sent()
+  const send = (value: string) => {
+    if (!value.trim() || sent()) return
+    setSent(value.trim())
+    void answerAsk(props.sessionId, value.trim())
+  }
+  return (
+    <div class="flex flex-col gap-2 text-sm" role="group" aria-label={props.ask.question || "Needs your answer"}>
+      <Show
+        when={answer()}
+        fallback={
+          <Show when={props.pending && live(props.sessionId)} fallback={<p dir="auto">{props.ask.question}</p>}>
+            <Show when={props.ask.kind === "secret"} fallback={<AnswerControl ask={props.ask} onSend={send} />}>
+              <SecretControl ask={props.ask} onDone={send} />
+            </Show>
+          </Show>
+        }
+      >
+        {(value) => (
+          <>
+            <p dir="auto">{props.ask.question}</p>
+            <p class="text-muted-foreground" dir="auto">
+              {answeredText(props.ask, value())}
+            </p>
+          </>
+        )}
+      </Show>
+    </div>
+  )
 }
 
-/** t3code's SecretRequestCard: the value goes from a masked field into the encrypted vault, and only "stored" reaches the run. */
-function SecretAsk(props: { sessionId: string; ask: Ask; answer: string | undefined; pending: boolean }) {
+function AnswerControl(props: { ask: Ask; onSend: (value: string) => void }) {
+  const questions = () => (props.ask.kind === "question" ? props.ask.questions : [{ question: props.ask.question, options: props.ask.options, multiple: false }])
+  const [answers, setAnswers] = createSignal<readonly string[]>([])
+  const set = (index: number, value: string) => setAnswers((all) => all.with(index, value))
+  const toggle = (index: number, option: string) => {
+    const now = (answers()[index] ?? "").split(", ").filter(Boolean)
+    set(index, (now.includes(option) ? now.filter((o) => o !== option) : [...now, option]).join(", "))
+  }
+  const single = () => questions().length === 1 && !questions()[0]!.multiple
+  const submit = () => {
+    const all = questions()
+    const typed = all.map((_, index) => (answers()[index] ?? "").trim())
+    if (typed.some((value) => !value)) return
+    props.onSend(all.length === 1 ? typed[0]! : all.map((q, index) => q.question + ": " + typed[index]).join("\n"))
+  }
+  return (
+    <>
+      <Show when={props.ask.summary}>{(summary) => <pre class="whitespace-pre-wrap font-mono text-xs">{summary()}</pre>}</Show>
+      <For each={questions()}>
+        {(question, index) => (
+          <div class="flex flex-col gap-1">
+            <p dir="auto">{question.question}</p>
+            <div class="flex flex-wrap gap-1">
+              <For each={question.options}>
+                {(option) => (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-pressed={question.multiple ? String((answers()[index()] ?? "").split(", ").includes(option)) as "true" | "false" : undefined}
+                    onClick={() => (single() ? props.onSend(option) : question.multiple ? toggle(index(), option) : set(index(), option))}
+                  >
+                    {option}
+                  </Button>
+                )}
+              </For>
+            </div>
+            <Show when={props.ask.kind !== "approval"}>
+              <Input value={answers()[index()] ?? ""} onValueChange={(value) => set(index(), value)} placeholder="Type an answer" aria-label={"Answer to " + question.question} />
+            </Show>
+          </div>
+        )}
+      </For>
+      <Show when={props.ask.kind !== "approval"}>
+        <Button size="xs" class="self-start" onClick={submit}>
+          Send
+        </Button>
+      </Show>
+    </>
+  )
+}
+
+function SecretControl(props: { ask: Ask; onDone: (value: string) => void }) {
   const [value, setValue] = createSignal("")
-  const [shown, setShown] = createSignal(false)
-  const [state, setState] = createSignal<"idle" | "saving" | "failed">("idle")
-  const [done, setDone] = createSignal<string>()
-  const name = () => props.ask?.options?.[0] || "SECRET"
-  const answer = () => props.answer ?? done()
+  const [failed, setFailed] = createSignal(false)
+  const name = () => props.ask.options[0]!
   const save = async () => {
-    if (state() === "saving") return
-    if (!value().trim()) return void setState("failed")
-    setState("saving")
+    if (!value().trim()) return void setFailed(true)
     try {
-      await rpc.call("vault.set", { name: name(), value: value(), description: props.ask.question ?? "", scopes: "", origin: props.ask.summary ?? "" })
+      await rpc.call("vault.set", { name: name(), value: value(), description: props.ask.question, scopes: "", origin: props.ask.summary ?? "" })
       setValue("")
-      setDone("stored")
-      announce(name() + " saved to your vault")
-      await answerAsk(props.sessionId, "stored")
+      props.onDone("stored")
     } catch {
-      setState("failed")
+      setFailed(true)
     }
   }
   return (
-    <Show
-      when={!answer() && props.pending && live(props.sessionId)}
-      fallback={
-        <Show when={answer()}>
-          {(result) => (
-            <AskAnswered tone={result() === "stored" ? "yes" : "no"} icon={result() === "stored" ? "lock-simple" : "x"}>
-              {result() === "stored" ? "Saved " : "You didn’t share "}
-              <b class="tabular-nums">{name()}</b>
-              {result() === "stored" ? " to your vault" : ""}
-            </AskAnswered>
-          )}
-        </Show>
-      }
-    >
-      <AskShell label="Needs a secret" icon="key">
-        <AskQuestion>{props.ask.question || `Provide ${name()}`}</AskQuestion>
-        <form class="flex flex-col gap-2" onSubmit={(event) => (event.preventDefault(), void save())}>
-          <div class="flex items-center gap-1.5">
-            <div class="flex h-8 w-full min-w-0 items-center rounded-lg border border-border bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
-              <Input
-                bare
-                type={shown() ? "text" : "password"}
-                autocomplete="off"
-                spellcheck={false}
-                value={value()}
-                onValueChange={(next) => {
-                  setValue(next)
-                  setState("idle")
-                }}
-                placeholder={"Paste the value of " + name()}
-                aria-label={"Value for " + name()}
-                aria-invalid={state() === "failed" ? "true" : undefined}
-              />
-            </div>
-            <IconButton type="button" size="icon-sm" label={shown() ? "Hide value" : "Show value"} onClick={() => setShown((now) => !now)}>
-              <Icon class="size-3.5" name={shown() ? "eye" : "lock-simple"} />
-            </IconButton>
-          </div>
-          <p class={"text-xs " + (state() === "failed" ? "text-destructive-foreground" : "text-muted-foreground/72")}>
-            {state() === "failed" ? (value().trim() ? "Couldn’t save it. Try again." : "Paste the value first.") : props.ask.summary ? "Encrypted in your vault and only ever sent to " + props.ask.summary.replace(/^https:\/\//, "") + ". toast never sees it." : "Encrypted in your vault. toast never sees it."}
-          </p>
-          <AskFoot
-            start={
-              <Button type="button" size="xs" variant="ghost-muted" onClick={() => (setDone("declined"), void answerAsk(props.sessionId, "declined"))}>
-                Don’t share
-              </Button>
-            }
-            end={
-              <Button size="xs" variant="default" type="submit" aria-busy={state() === "saving" ? "true" : undefined}>
-                {state() === "saving" ? "Saving…" : "Save to vault"}
-              </Button>
-            }
-          />
-        </form>
-      </AskShell>
-    </Show>
-  )
-}
-
-/** t3code's FeedbackRequestCard: Good or Needs work, an optional line, answered in the card. */
-function FeedbackAsk(props: { sessionId: string; ask: Ask; answer: string | undefined; pending: boolean }) {
-  const [verdict, setVerdict] = createSignal<"Good" | "Needs work">()
-  const [note, setNote] = createSignal("")
-  const [done, setDone] = createSignal<string>()
-  const answer = () => props.answer ?? done()
-  const submit = () => {
-    const v = verdict()
-    if (!v) return
-    const value = note().trim() ? v + ": " + note().trim() : v
-    setDone(value)
-    void answerAsk(props.sessionId, value)
-  }
-  return (
-    <Show
-      when={!answer() && props.pending && live(props.sessionId)}
-      fallback={
-        <Show when={answer()}>
-          {(value) => (
-            <AskAnswered tone={value().startsWith("Good") ? "yes" : "no"} icon={value().startsWith("Good") ? "check" : "arrow-counter-clockwise"}>
-              You said <b>{value()}</b>
-            </AskAnswered>
-          )}
-        </Show>
-      }
-    >
-      <AskShell label="How did this go?" icon="chat-circle">
-        <AskQuestion>{props.ask.question}</AskQuestion>
-        <div class="flex flex-col">
-          <For each={["Good", "Needs work"] as const} keyed={false}>
-            {(option, index) => <AskOption index={index} label={option()} on={verdict() === option()} onClick={() => setVerdict(option())} />}
-          </For>
-        </div>
-        <form onSubmit={(event) => (event.preventDefault(), submit())}>
-          <Input value={note()} onValueChange={setNote} placeholder="Anything to add? (optional)" aria-label="Anything to add" />
-        </form>
-        <AskFoot
-          end={
-            <Button size="xs" variant="default" disabled={!verdict()} onClick={submit}>
-              Send
-            </Button>
-          }
-        />
-      </AskShell>
-    </Show>
-  )
-}
-
-function QuestionAsk(props: { sessionId: string; ask: Ask; answer: string | undefined; pending: boolean }) {
-  const [chosen, setChosen] = createSignal<string>()
-  const [step, setStep] = createSignal(0)
-  const [picked, setPicked] = createSignal<number>()
-  const [ticks, setTicks] = createSignal<readonly string[]>([])
-  const [other, setOther] = createSignal("")
-  const [held, setHeld] = createSignal(false)
-  const [answers, setAnswers] = createSignal<readonly string[]>([])
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const answer = () => props.answer ?? chosen()
-  const many = () => props.ask.kind === "question" && props.ask.questions.length > 1
-  const current = () => props.ask.questions[step()] ?? props.ask.questions[0] ?? { question: props.ask.question, options: props.ask.options, multiple: false }
-  const options = () => (props.ask.kind === "approval" ? props.ask.options : current().options)
-  const flush = () => {
-    if (timer === undefined) return
-    clearTimeout(timer)
-    timer = undefined
-    setHeld(false)
-    const value = chosen()
-    if (value !== undefined) void answerAsk(props.sessionId, value)
-  }
-  const fold = (value: string) => {
-    setChosen(value)
-    setHeld(true)
-    timer = setTimeout(flush, behavior.askUndoMs)
-  }
-  /** One question answered (an option, several, or typed): the next question, or the fold. */
-  const settle = (value: string) => {
-    if (chosen() || !props.pending || !value.trim()) return
-    const index = step()
-    const next = [...answers()]
-    next[index] = many() ? current().question + ": " + value.trim() : value.trim()
-    setAnswers(next)
-    setPicked(undefined)
-    setTicks([])
-    setOther("")
-    if (many() && index < props.ask.questions.length - 1) return void setStep(index + 1)
-    fold(many() ? next.join("\n") : next[0]!)
-  }
-  const choose = (option: string) => {
-    if (current().multiple && props.ask.kind === "question") return void setTicks((all) => (all.includes(option) ? all.filter((o) => o !== option) : [...all, option]))
-    settle(option)
-  }
-  const back = () => {
-    if (step() === 0) return
-    setStep(step() - 1)
-    setPicked(undefined)
-    setTicks([])
-    setOther("")
-  }
-  const undo = () => {
-    clearTimeout(timer)
-    timer = undefined
-    setAnswers([])
-    setHeld(false)
-    setStep(0)
-    setPicked(undefined)
-    setTicks([])
-    setOther("")
-    setChosen(undefined)
-  }
-  const onKey = (event: KeyboardEvent) =>
-    untrack(() => {
-      if (answer() || !props.pending || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return
-      const digit = Number(event.key)
-      if (Number.isInteger(digit) && digit >= 1 && digit <= options().length) {
-        event.preventDefault()
-        if (current().multiple) return choose(options()[digit - 1]!)
-        return void setPicked(digit - 1)
-      }
-      if (event.key === "ArrowLeft" && step() > 0) return void (event.preventDefault(), back())
-      const index = picked()
-      if (event.key === "Enter" && (index !== undefined || ticks().length)) {
-        event.preventDefault()
-        event.stopPropagation()
-        if (current().multiple) settle(ticks().join(", "))
-        else choose(options()[index!]!)
-      }
-    })
-  window.addEventListener("keydown", onKey, true)
-  onCleanup(() => window.removeEventListener("keydown", onKey, true))
-  onCleanup(flush)
-  const approval = () => props.ask.kind === "approval"
-  return (
-    <Show when={!answer() && props.pending && live(props.sessionId)} fallback={<Show when={answer()}>{(value) => <Answered ask={props.ask} value={value()} held={held()} onUndo={undo} />}</Show>}>
-      <div class="contents" ref={() => announce("Needs you: " + untrack(() => props.ask.question))}>
-        <AskShell label={approval() ? "Needs your approval" : "Needs your answer"} icon="hand" step={many() ? { at: step(), of: props.ask.questions.length } : undefined}>
-          <AskQuestion>{approval() ? props.ask.question : current().question}</AskQuestion>
-          <Show when={props.ask.summary}>{(summary) => <pre class="max-h-40 overflow-auto rounded-md bg-card px-2.5 py-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">{summary()}</pre>}</Show>
-          <Show
-            when={!approval()}
-            fallback={
-              <AskFoot
-                end={
-                  <For each={props.ask.options.toReversed()} keyed={false}>
-                    {(option) => (
-                      <Button size="xs" variant={option() === "Approve" ? "default" : "ghost-muted"} data-option={option()} onClick={() => choose(option())}>
-                        {option()}
-                      </Button>
-                    )}
-                  </For>
-                }
-              />
-            }
-          >
-            <div class="flex flex-col" role={current().multiple ? "group" : undefined}>
-              <For each={options()} keyed={false}>
-                {(option, index) => <AskOption index={index} label={option()} multiple={current().multiple} on={picked() === index} checked={ticks().includes(option())} onClick={() => choose(option())} />}
-              </For>
-            </div>
-            <form onSubmit={(event) => (event.preventDefault(), settle(other()))}>
-              <Input value={other()} onValueChange={setOther} placeholder="Or type an answer" aria-label="Type your own answer" />
-            </form>
-            <Show when={step() > 0 || current().multiple || other().trim()}>
-              <AskFoot
-                start={
-                  <Show when={step() > 0}>
-                    <Button size="xs" variant="ghost-muted" onClick={back}>
-                      Back
-                    </Button>
-                  </Show>
-                }
-                end={
-                  <Button size="xs" variant="default" disabled={!(current().multiple ? ticks().length : other().trim())} onClick={() => settle(current().multiple ? ticks().join(", ") : other())}>
-                    {many() && step() < props.ask.questions.length - 1 ? "Next" : "Send"}
-                  </Button>
-                }
-              />
-            </Show>
-          </Show>
-        </AskShell>
+    <form class="flex flex-col gap-1" onSubmit={(event) => (event.preventDefault(), void save())}>
+      <p dir="auto">{props.ask.question || "Provide " + name()}</p>
+      <Show when={props.ask.summary}>{(origin) => <p class="text-muted-foreground">Only ever sent to {origin()}.</p>}</Show>
+      <Input type="password" autocomplete="off" spellcheck={false} value={value()} onValueChange={(next) => (setValue(next), setFailed(false))} placeholder={name()} aria-label={"Value for " + name()} aria-invalid={failed() ? "true" : undefined} />
+      <Show when={failed()}>
+        <p class="text-destructive-foreground">Couldn’t save it. Paste the value and try again.</p>
+      </Show>
+      <div class="flex gap-1">
+        <Button size="xs" type="submit">
+          Save to vault
+        </Button>
+        <Button size="xs" type="button" variant="ghost-muted" onClick={() => props.onDone("declined")}>
+          Don’t share
+        </Button>
       </div>
-    </Show>
-  )
-}
-
-/** The answered ask: "You chose X" (or "You approved …"); several questions list each with its answer. */
-function Answered(props: { ask: Ask; value: string; held: boolean; onUndo: () => void }) {
-  const pairs = () => pairsOf(props.ask, props.value)
-  const denied = () => props.ask.kind === "approval" && props.value === "Deny"
-  const undo = () => (
-    <Show when={props.held}>
-      <Button size="xs" variant="ghost-muted" onClick={() => props.onUndo()}>
-        Undo
-      </Button>
-    </Show>
-  )
-  return (
-    <Show
-      when={pairs().length > 1}
-      fallback={
-        <AskAnswered tone={denied() ? "no" : "yes"} icon={denied() ? "x" : "check"} undo={undo()}>
-          <Show when={props.ask.kind === "approval"} fallback={<>You chose <b>{props.value}</b></>}>
-            {denied() ? "You declined " : "You approved "}
-            <b>{props.ask.question.replace(/\?$/, "")}</b>
-          </Show>
-        </AskAnswered>
-      }
-    >
-      <div class="flex flex-col gap-1 self-start">
-        <AskAnswered tone="yes" icon="check" undo={undo()}>
-          Answered <b>{pairs().length} questions</b>
-        </AskAnswered>
-        <dl class="flex flex-col gap-1 pl-6 text-sm">
-          <For each={pairs()} keyed={false}>
-            {(pair) => (
-              <div>
-                <dt class="text-muted-foreground/72" dir="auto">{pair().question}</dt>
-                <dd class="text-foreground" dir="auto">{pair().answer}</dd>
-              </div>
-            )}
-          </For>
-        </dl>
-      </div>
-    </Show>
+    </form>
   )
 }

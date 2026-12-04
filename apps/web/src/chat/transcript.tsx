@@ -14,8 +14,8 @@ import { CHAT_TIMELINE_ANCHOR_OFFSET, resolveDisclosureRevealScrollDelta } from 
 import { createChatScroller } from "./chatScroller"
 import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
-import { AskCard } from "./ask"
-import { ToolCard } from "./cards"
+import { PlainAsk } from "./ask"
+import { VisualBlock } from "./visual-block"
 import { AssistantMessageMeta, Message, messageRef } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
@@ -25,7 +25,7 @@ import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
 import { parseQuote } from "./quote"
 import { QuoteChip, ReplyActions } from "./reply"
-import { answerAsk, app, isWorking, type ThreadState } from "../state/app"
+import { app, isWorking, send, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
@@ -395,10 +395,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     scheduleMinimapRefresh()
   }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
-  const [responding, setResponding] = createSignal<ReadonlySet<string>>(new Set())
-  /** Asks t3code draws in its own rows (approvals, secret requests) by their call; the rest stay Tock's ask cards. */
-  const askItems = createMemo(() => new Map(built().flatMap((item): [string, Item][] => (item.kind === "ask" ? [[item.callId, item]] : []))))
-  const askInRow = (item: Item) => item.kind === "ask" && (item.ask.kind === "approval" || item.ask.kind === "secret")
   const rowCtx: TimelineRowContextValue = {
     workspaceRoot: undefined,
     get isWorking() {
@@ -419,23 +415,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
     get pendingApprovals() {
       return pendingApprovals()
-    },
-    get respondingRequestIds() {
-      return responding()
-    },
-    onRespondToApproval: (requestId, decision) => {
-      setResponding((set) => new Set(set).add(requestId))
-      void answerAsk(props.sessionId, decision === "accept" ? "Approve" : "Deny").finally(() =>
-        setResponding((set) => {
-          const next = new Set(set)
-          next.delete(requestId)
-          return next
-        }),
-      )
-    },
-    renderAsk: (callId) => {
-      const baseId = callId.split("#", 1)[0]!
-      return <Show when={askItems().get(callId) ?? askItems().get(baseId)}>{(ask) => view(ask as () => Item)}</Show>
     },
     get workGroupViewState() {
       return workGroupViewState
@@ -529,7 +508,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const tail: Item[] = []
     let waiting: Item[] = []
     for (const item of all) {
-      if (askInRow(item)) continue
       const id = idOf(item)
       const at = id === undefined ? undefined : rowIndex.get(id)
       if (at !== undefined) {
@@ -692,13 +670,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         </Message>
       </Match>
       <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
-        {(ask) => <AskCard sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
+        {(ask) => <PlainAsk sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
+      </Match>
+      <Match when={item().kind === "note" && (item() as Extract<Item, { kind: "note" }>)}>
+        {(note) => <ChatMarkdown text={note().text} headingLevelOffset={MESSAGE_HEADING_LEVEL} />}
       </Match>
       <Match when={item().kind === "card" && (item() as Extract<Item, { kind: "card" }>)}>
         {(card) => (
-          // Visuals and plan cards stay full-width outside bubbles, while keeping message actions.
-          <Message sessionId={props.sessionId} side="agent" bubble={false} target={card().ref} at={card().at} text={"title" in card().card ? String((card().card as { title: string }).title) : ""}>
-            <ToolCard sessionId={props.sessionId} card={card().card} />
+          // Visuals stay full-width outside bubbles, while keeping message actions.
+          <Message sessionId={props.sessionId} side="agent" bubble={false} target={card().ref} at={card().at} text={card().card.title}>
+            <VisualBlock title={card().card.title} html={card().card.html} live={card().card.live} store={card().card.store} cacheKey={card().card.store ?? card().card.title} onSend={(text) => void send(props.sessionId, text)} />
           </Message>
         )}
       </Match>
@@ -731,7 +712,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+16px))] in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
