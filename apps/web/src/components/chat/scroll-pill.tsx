@@ -2,7 +2,7 @@ import { Show } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 
 /**
- * Muse-style scroll-to-bottom pill: accent-tinted floating pill centred above the composer
+ * Muse-style scroll-to-bottom pill: a floating pill in the human bubble's colour, centred above the composer
  * showing how many messages sit below the viewport ("21 messages ↓") or "Scroll to end ↓".
  */
 export function ScrollPill(props: {
@@ -30,7 +30,7 @@ export function ScrollPill(props: {
           data-scroll-to-end="true"
           onPointerDown={(event: PointerEvent) => event.preventDefault()}
           onClick={() => props.onClick()}
-          class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-rounded border border-border bg-control px-3.5 text-sm font-medium text-control-fg shadow-medium transition-colors duration-(--speed-feedback) hover:bg-control-hover hover:duration-(--speed-instant)"
+          class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-rounded bg-bubble-human px-3.5 text-sm font-medium text-bubble-human-fg shadow-medium transition-[filter] duration-(--speed-feedback) hover:brightness-110 hover:duration-(--speed-instant)"
         >
           <span>{label()}</span>
           <Icon class="size-3.5" name="caret-down" />

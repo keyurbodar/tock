@@ -124,11 +124,18 @@
 @theme {
   --color-*: initial;
   --color-surface: var(--gray-976);
-  --color-surface-hover: var(--gray-941);
-  --color-surface-sunken: var(--gray-924);
-  --color-surface-raised: var(--gray-997);
-  --color-surface-pressed: var(--gray-927);
-  --color-surface-selected: var(--gray-906);
+  /* One plane, layered: every surface above the base is the base stepped toward fg-strong by an equal --plane-step, so
+     hover, cards, bubbles, chips, inputs and selection climb one even ladder in both themes. */
+  --color-plane-1: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) calc(var(--plane-step) * 1));
+  --color-plane-2: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) calc(var(--plane-step) * 2));
+  --color-plane-3: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) calc(var(--plane-step) * 3));
+  --color-plane-4: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) calc(var(--plane-step) * 4));
+  --color-plane-5: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) calc(var(--plane-step) * 5));
+  --color-surface-hover: var(--color-plane-1);
+  --color-surface-sunken: var(--color-plane-1);
+  --color-surface-raised: var(--color-plane-2);
+  --color-surface-pressed: var(--color-plane-4);
+  --color-surface-selected: var(--color-plane-4);
   --color-overlay: var(--black-a25);
   --color-scrim: var(--gray-0);
   --color-on-scrim: var(--gray-1000);
@@ -140,26 +147,27 @@
   --color-fg-faint: var(--gray-644);
   --color-link: var(--rose-470);
 
-  --color-border: var(--gray-885);
-  --color-border-strong: var(--gray-842);
-  --color-border-faint: var(--gray-951);
+  --color-border: var(--color-plane-3);
+  --color-border-strong: var(--color-plane-5);
+  --color-border-faint: var(--color-plane-1);
 
   --color-accent: var(--rose-470);
   --color-accent-hover: var(--rose-396);
   --color-accent-fg: var(--gray-1000);
   --color-focus: var(--rose-544);
 
-  --color-control: var(--gray-997);
-  --color-control-hover: var(--gray-958);
+  --color-control: var(--color-plane-2);
+  --color-control-hover: var(--color-plane-3);
   --color-control-fg: var(--gray-195);
 
-  --color-sidebar: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-sidebar));
-  --color-sidebar-row-hover: color-mix(in oklab, var(--color-sidebar), var(--color-fg-strong) 5%);
-  --color-sidebar-row-active: color-mix(in oklab, var(--color-sidebar), var(--color-fg-strong) 9%);
+  /* The sidebar is the chat's own plane: no lift, no dividing line. */
+  --color-sidebar: var(--color-surface);
+  --color-sidebar-row-hover: var(--color-plane-1);
+  --color-sidebar-row-active: var(--color-plane-4);
 
-  --color-bubble-human: var(--rose-470);
-  --color-bubble-human-fg: var(--gray-1000);
-  --color-bubble-agent: var(--gray-997);
+  --color-bubble-human: var(--rose-894);
+  --color-bubble-human-fg: var(--rose-167);
+  --color-bubble-agent: var(--color-plane-2);
   --color-bubble-agent-fg: var(--gray-195);
 
   --color-danger: var(--red-490);
@@ -329,9 +337,7 @@
 
 :root {
   color-scheme: light;
-  --lift-sidebar: 3.5%;
-  --lift-composer: 3%;
-  --lift-raised: 7%;
+  --plane-step: 3%;
   --speed-instant: 0ms;
   --speed-feedback: 75ms;
   --speed-max-interaction: 75ms;
@@ -349,12 +355,8 @@
 
 .dark {
   color-scheme: dark;
+  --plane-step: 3.5%;
   --color-surface: var(--gray-54);
-  --color-surface-hover: var(--gray-92);
-  --color-surface-sunken: var(--gray-72);
-  --color-surface-raised: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-raised));
-  --color-surface-pressed: var(--gray-133);
-  --color-surface-selected: var(--gray-166);
   --color-overlay: var(--black-a40);
 
   --color-fg-strong: var(--gray-1000);
@@ -363,23 +365,16 @@
   --color-fg-faint: var(--gray-366);
   --color-link: var(--rose-692);
 
-  --color-border: var(--gray-138);
-  --color-border-strong: var(--gray-161);
-  --color-border-faint: var(--gray-97);
 
   --color-accent: var(--rose-470);
   --color-accent-hover: var(--rose-544);
   --color-accent-fg: var(--gray-1000);
   --color-focus: var(--rose-692);
 
-  --color-control: var(--gray-98);
-  --color-control-hover: var(--gray-146);
   --color-control-fg: var(--gray-902);
 
-
-  --color-bubble-human: var(--rose-470);
+  --color-bubble-human: var(--rose-167);
   --color-bubble-human-fg: var(--gray-1000);
-  --color-bubble-agent: var(--gray-72);
   --color-bubble-agent-fg: var(--gray-902);
 
   --color-danger: var(--red-692);
@@ -419,7 +414,7 @@
 
 /* @layer component */
 @theme {
-  --color-composer: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-composer));
+  --color-composer: var(--color-plane-3);
   --shadow-composer: 0 1px 2px color-mix(in srgb, var(--color-scrim) 5%, transparent);
   --shadow-composer-dark: 0 14px 32px -18px color-mix(in srgb, var(--color-scrim) 75%, transparent);
 }
@@ -439,7 +434,6 @@
 }
 
 .dark {
-  --lift-composer: 5%;
   --glass-opacity: 72%;
   --glass-blur: 16px;
   --glass-saturation: 1.08;
