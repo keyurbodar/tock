@@ -166,6 +166,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     chatScroll.onContentResize()
   })
 
+  /**
+   * virtua measures rows in its own ResizeObserver and grows the list in the microtask after it, too late for the column's
+   * observer in the same frame (an observer only re-delivers deeper elements), so a streamed line would paint one frame
+   * below the fold before the pin caught up. Pinning after that microtask keeps the end in place in the frame it grows.
+   */
+  const onRowsResize = () => {
+    scheduleMinimapRefresh()
+    if (untrack(positioned)) queueMicrotask(chatScroll.onContentResize)
+  }
+
   const hold = () => {
     if (!isWorking(untrack(() => props.state))) chatScroll.releaseFollow()
   }
@@ -706,7 +716,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     keepMounted={keepMounted()}
                     bufferSize={600}
                     cache={remembered.get(props.sessionId)?.count === keys().length ? remembered.get(props.sessionId)?.cache : undefined}
-                    onResize={scheduleMinimapRefresh}
+                    onResize={onRowsResize}
                   >
                     {(key: string, index: () => number) => {
                       const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
