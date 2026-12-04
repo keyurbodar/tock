@@ -15,6 +15,8 @@ function remember(id: string, atEnd: boolean, scrollTop: number) {
   }
 }
 
+const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"])
+
 export interface ChatScroller {
   readonly following: () => boolean
   readonly scrolledUp: () => boolean
@@ -37,7 +39,9 @@ export interface ChatScroller {
  * Replaces 4 competing scroll adapters (useTimelineFollow, useTimelinePositionRestore,
  * maintainScrollAtEnd, anchoredEndSpace) with one deterministic state machine:
  * - Following pins synchronously on ResizeObserver ticks (zero restarting smooth-scroll jitter).
- * - Upward wheel / touchstart immediately releases follow so reading older messages never yanks back.
+ * - Only a person releases follow: an upward wheel, a touch, a navigation key or a scrollbar drag. A scroll nobody asked
+ *   for (virtua correcting its estimates, a row swapping for its settled fold as a run finishes) re-pins while following,
+ *   in the same frame, instead of reading as the reader leaving the end.
  * - fastScrollToBottom jumps near the end when far up (zero blank virtua frames), then glides the rest within the
  *   feedback speed. A pointer, wheel, touch or key on the transcript cancels the glide.
  * - scrolledUp is computed directly from distFromBottom() > 48 so ScrollPill can never hang at the bottom.
@@ -48,6 +52,13 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
   const [gliding, setGliding] = createSignal(false)
   let el: HTMLElement | null = null
   let glideFrame = 0
+  let dragging = false
+  /** The follow state the handlers read: a Solid 2 signal read right after its write still returns the old value until the batch flushes. */
+  let follow = true
+  const setFollow = (value: boolean) => {
+    follow = value
+    setFollowing(value)
+  }
 
   const maxTop = () => (el ? Math.max(0, el.scrollHeight - el.clientHeight) : 0)
   const distFromBottom = () => (el ? Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight) : 0)
@@ -64,26 +75,26 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     if (!el) return
     const dist = distFromBottom()
     setScrolledUp(dist > 48)
-    if (dist <= 48) setFollowing(true)
-    else if (dist > 64) setFollowing(false)
+    if (dist <= 48) setFollow(true)
+    else if (dist > 64 && dragging) setFollow(false)
   }
 
   const releaseFollow = () => {
     cancelGlide()
-    setFollowing(false)
-    sync()
+    setFollow(false)
+    setScrolledUp(distFromBottom() > 48)
   }
 
   const pinToEnd = () => {
     cancelGlide()
-    setFollowing(true)
+    setFollow(true)
     if (el) el.scrollTop = maxTop()
     setScrolledUp(false)
   }
 
   const save = () => {
     if (!el) return
-    remember(sessionId(), following() || distFromBottom() <= 48, el.scrollTop)
+    remember(sessionId(), follow || distFromBottom() <= 48, el.scrollTop)
   }
 
   const restore = () => {
@@ -93,20 +104,21 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
       pinToEnd()
     } else {
       cancelGlide()
-      setFollowing(false)
+      setFollow(false)
       el.scrollTop = Math.min(saved.scrollTop, maxTop())
       sync()
     }
   }
 
   const onScroll = () => {
+    if (el && follow && !dragging && !glideFrame && distFromBottom() > 0) el.scrollTop = maxTop()
     sync()
     save()
   }
 
   const onContentResize = () => {
     if (!el) return
-    if (following() && !glideFrame) {
+    if (follow && !glideFrame) {
       el.scrollTop = maxTop()
       setScrolledUp(false)
     } else {
@@ -158,20 +170,33 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     }
     node.addEventListener("wheel", onIntent, { passive: true })
     node.addEventListener("touchstart", onIntent, { passive: true })
-    node.addEventListener("pointerdown", cancelGlide)
-    node.addEventListener("keydown", cancelGlide)
+    const onPointerDown = () => {
+      cancelGlide()
+      dragging = true
+    }
+    const onPointerUp = () => (dragging = false)
+    const onKey = (event: KeyboardEvent) => {
+      if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) releaseFollow()
+      else cancelGlide()
+    }
+    node.addEventListener("pointerdown", onPointerDown)
+    addEventListener("pointerup", onPointerUp)
+    addEventListener("pointercancel", onPointerUp)
+    node.addEventListener("keydown", onKey)
     return () => {
       cancelGlide()
       node.removeEventListener("wheel", onIntent)
       node.removeEventListener("touchstart", onIntent)
-      node.removeEventListener("pointerdown", cancelGlide)
-      node.removeEventListener("keydown", cancelGlide)
+      node.removeEventListener("pointerdown", onPointerDown)
+      removeEventListener("pointerup", onPointerUp)
+      removeEventListener("pointercancel", onPointerUp)
+      node.removeEventListener("keydown", onKey)
       if (el === node) el = null
     }
   }
 
   return {
-    following,
+    following: () => (following(), follow),
     scrolledUp,
     gliding,
     distFromBottom,

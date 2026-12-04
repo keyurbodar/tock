@@ -95,7 +95,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
     // Streaming text, scroll glide and width morphs, plus the entrances the system starts on its own and nobody waits on:
     // the follow-up row landing after a reply, the question and connection banners, the working chip's morphed children
     // and the chat error banner.
-    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/visual/visual.tsx", "apps/web/src/chat/followups.tsx", "apps/web/src/components/chat/composer-banner.tsx", "apps/web/src/components/chat/timeline.tsx", "apps/web/src/components/chat/thread-error-banner.tsx"]],
+    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/chat/reveal.ts", "apps/web/src/visual/visual.tsx", "apps/web/src/chat/followups.tsx", "apps/web/src/components/chat/composer-banner.tsx", "apps/web/src/components/chat/timeline.tsx", "apps/web/src/components/chat/thread-error-banner.tsx"]],
     [/--speed-flourish|animate-burst/, "the flourish speed", ["apps/web/src/index.css"]],
   ]
   for (const file of walk("apps/web/src")) {
@@ -106,8 +106,9 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
   }
   for (const file of [TOKENS, "apps/web/src/index.css"])
     for (const match of read(file).matchAll(/@keyframes\s+([\w-]+)\s*\{/g))
-      // Streaming words blur into focus as they arrive (Keyur: streaming as it was before the Linear swap); nothing waits on them.
-      if (match[1] !== "tk-word-in" && /filter:\s*blur/.test(balanced(read(file), match.index + match[0].length - 1, "{", "}")))
+      // The reveal: streamed words, step chips and new bubbles blur into focus as they arrive (Keyur: "airy + blurry"
+      // streaming, as it was before the Linear swap); nothing waits on them. It is the one keyframe allowed to blur.
+      if (match[1] !== "tk-reveal" && /filter:\s*blur/.test(balanced(read(file), match.index + match[0].length - 1, "{", "}")))
         problems.push(file + ": @keyframes " + match[1] + " blurs in or out. Things appear instantly or fade within --speed-feedback.")
 
   const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose"

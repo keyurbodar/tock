@@ -383,6 +383,8 @@
   --speed-feedback: 75ms;
   --speed-max-interaction: 75ms;
   --speed-stream: 250ms;
+  /* How soft streamed text starts before it settles (index.css tk-reveal); the airy blur from before the Linear swap. */
+  --reveal-blur: 6px;
   --speed-flourish: 520ms;
   --scale-press: 0.97;
 
