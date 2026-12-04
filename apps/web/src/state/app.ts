@@ -257,7 +257,7 @@ document.addEventListener("visibilitychange", () => {
   if (open) markRead(open)
 })
 
-rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
+rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
   if (event === "thread.meta" && isRecord(payload) && typeof payload.threadId === "string" && isRecord(payload.meta)) {
     const threadId = payload.threadId
     setMeta(threadId, payload.meta as Partial<ThreadMeta>)

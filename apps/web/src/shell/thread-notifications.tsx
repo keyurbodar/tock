@@ -1,4 +1,5 @@
 import { createThreadNotificationGate, type ThreadNotificationKind, type ThreadNotificationObservation } from "@tock/client/ThreadNotificationCoordinator.logic"
+import { flush } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { toast } from "~/components/ui/toast"
 import { app, selectedChat, titleOf } from "../state/app"
@@ -82,6 +83,8 @@ const gate = createThreadNotificationGate<string>((threadId, kind) => {
 
 /** Observes one chat as it stands in app.sessions; the first sighting only records it. */
 export function observeThread(threadId: string) {
+  // The event that called this has just written the store; Solid applies writes on flush, so read what it wrote.
+  flush()
   const session = app.sessions.find((item) => item.id === threadId)
   if (!session) return
   const run = runs.get(threadId)
@@ -120,6 +123,7 @@ export function threadRunEnded(threadId: string, failure: { readonly reason: str
 
 /** Observes every chat in the list and forgets the ones that left it. */
 export function observeThreads() {
+  flush()
   const ids = new Set(app.sessions.map((session) => session.id))
   for (const id of previous.keys()) if (!ids.has(id)) previous.delete(id)
   for (const id of runs.keys()) if (!ids.has(id)) runs.delete(id)

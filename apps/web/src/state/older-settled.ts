@@ -43,7 +43,7 @@ export const retryOlderSettled = () => {
 }
 
 /** The sweep settled idle chats (t3code's auto-settle): every tab moves them to the Settled shelf in one write. */
-rpc.subscribe("events", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
+rpc.subscribe("events:older-settled", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
   if (event !== "threads.settled" || !isRecord(payload) || !Array.isArray(payload.settled)) return
   const settled = new Map<string, number | null>()
   for (const item of payload.settled) if (isRecord(item) && typeof item.threadId === "string") settled.set(item.threadId, typeof item.settledAt === "number" ? item.settledAt : null)
