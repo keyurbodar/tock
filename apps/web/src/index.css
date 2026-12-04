@@ -911,6 +911,11 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-reveal]) {
 .tk-bubble-agent[data-group-next="true"] {
   border-bottom-left-radius: var(--bubble-radius-joined);
 }
+/* A streamed reply whose first whole word has not arrived yet draws no bubble: an empty grey shell read as a glitch. */
+.tk-bubble-agent:has(> [data-thread-find-text] > .chat-markdown[data-empty]:only-child) {
+  display: none;
+}
+
 .tk-bubble-agent .chat-markdown {
   font-size: inherit;
   line-height: inherit;

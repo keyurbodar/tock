@@ -1430,7 +1430,9 @@ function deriveTurnFolds(input: {
               lastEntryEnd,
           );
     const { resolve } = input;
-    const duration = elapsedMs !== null ? formatDuration(elapsedMs, resolve) : null;
+    // Owner call (Keyur): a turn has no honest duration under a second. That figure only comes from a turn whose start
+    // the transcript lost (a send drained from a queue, a reply with no boundary), and "Worked for 1ms" reads as broken.
+    const duration = elapsedMs !== null && elapsedMs >= 1000 ? formatDuration(elapsedMs, resolve) : null;
     const label = isLatestInterruptedTurn
       ? duration
         ? resolve(msg("You stopped after {duration}", { duration }))

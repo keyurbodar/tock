@@ -108,6 +108,7 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
       )}
       data-streaming={reveal.revealing() && (!remounted || props.text !== textAtMount) ? "" : undefined}
       data-ref={props.address}
+      data-empty={reveal.shown().trim() === "" ? "" : undefined}
       onCopy={(event: ClipboardEvent) => {
         const selection = getSelection()
         const words = markdownModule()

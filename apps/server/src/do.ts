@@ -73,6 +73,11 @@ const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly E
     .filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]))
     .map((entry) => ({ ...entry, id: String(entry.id) } as EntryRecord));
 
+/** How close a send must follow an ask answer to count as the same gesture (picks plus a message), in ms. */
+const ANSWER_SEND_WINDOW_MS = 10_000;
+/** How long an answered ask may sit with its run not resuming before the sweep treats the run as wedged and ends it. */
+const ANSWER_WEDGE_MS = 60_000;
+
 /**
  * t3code's live stream window (orchestration-v2/ThreadLiveEventCoalescer.ts `COALESCE_WINDOW`): the answer being
  * generated reaches subscribers at most once a window, and the window's last text wins, so a burst of provider deltas
@@ -154,7 +159,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly lastUserQuery = new Map<string, string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
-  private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded?: boolean; answered?: boolean }>();
+  private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded?: boolean; answered?: boolean; answeredAt?: number }>();
   private readonly threads: ThreadIds;
   private readonly modelsReadyNow = (): Promise<void> => (this.demoModels ??= installDemoModels(this.models, this.env));
   private readonly steps: StepLog;
@@ -177,6 +182,9 @@ export class TockDO extends DurableObject<Env> {
         await this.pollMcpEvents();
       },
       sweepStuck: async () => {
+        await this.sweepStuck();
+      },
+      sweepAnswered: async () => {
         await this.sweepStuck();
       },
       runFollowup: async (payload: { sessionId: string; note: string }) => {
@@ -641,19 +649,25 @@ export class TockDO extends DurableObject<Env> {
         } else {
           await this.syncSessionModel(sessionId);
         }
+        // Keyur: sending ends the run. A run that is working or parked on an unanswered ask is aborted and its ask cleared
+        // before the message starts the next turn, so nothing from the old run keeps going. An ask the owner just answered
+        // (picks plus a message) keeps its run: the answer lands first and the message follows it.
+        // Whether a run is going is read from pi's own durable live document, never only from this object's memory: after a
+        // restart `runningSessions` and `pendingAsks` start empty while pi still holds the run, and a send that trusted them
+        // queued behind a run nobody could end (the chat that sat on "Thinking 11h" and swallowed every message).
+        const ask = this.pendingAsks.get(sessionId);
+        // "Just answered" is the same moment as the send (the client answers the picks, then sends). An ask answered
+        // earlier whose run never resumed is a wedge like any other, so it does not shield the run.
+        const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
+        const text = await this.takeOver(sessionId, frame.text, justAnswered);
         // The placement is recorded before the watch can see pi's user entry: a turn's first view can land before
         // `submit` returns, and an entry nobody claimed is a bubble that never settles.
         if (frame.operationId !== undefined) {
           const threadId = this.threads.thread(sessionId);
-          this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text: frame.text }]);
+          this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text }]);
         }
         await this.ensureSessionWatch(sessionId);
-        // Keyur: sending ends the run. A run that is working or parked on an unanswered ask is aborted and its ask cleared
-        // before the message starts the next turn, so nothing from the old run keeps going. An ask the owner just answered
-        // (picks plus a message) keeps its run: the answer lands first and the message follows it.
-        const ask = this.pendingAsks.get(sessionId);
-        if (ask ? !ask.answered : this.runningSessions.has(sessionId)) await this.endRun(sessionId);
-        const receipt = await this.harness.submit(frame.text, {
+        const receipt = await this.harness.submit(text, {
           session: sessionId,
           operationId: frame.operationId,
           onAbort: "keep",
@@ -1567,6 +1581,14 @@ export class TockDO extends DurableObject<Env> {
     const FOUR_HOURS = 4 * 3_600_000;
     const TWENTY_FOUR_HOURS = 24 * 3_600_000;
     for (const [sessionId, pending] of this.pendingAsks.entries()) {
+      // An answer the run never took (it was delivered, then the run sat parked: the chat on "Thinking 11h"). End that
+      // run so the chat reads idle again and anything queued behind it goes out.
+      if (pending.answered && now - (pending.answeredAt ?? 0) >= ANSWER_WEDGE_MS) {
+        await this.endRun(sessionId).catch(() => {});
+        if ((await this.queuedSends(sessionId).catch(() => [])).length > 0) await this.harness.session(sessionId).continue().catch(() => {});
+        void this.announceQueue(sessionId).catch(() => {});
+        continue;
+      }
       const age = now - pending.createdAt;
       if (age >= TWENTY_FOUR_HOURS) {
         await this.answerAsk(sessionId, "expired_no_response").catch(() => {});
@@ -1581,6 +1603,7 @@ export class TockDO extends DurableObject<Env> {
         ).catch(() => {});
       }
     }
+    if (this.pendingAsks.size > 0) await this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch(() => {});
   }
 
   private async executePipeline(pipelineId: string, inputText: string): Promise<PipelineRunRecord> {
@@ -1879,6 +1902,8 @@ export class TockDO extends DurableObject<Env> {
       const createdAt = Date.now();
       this.pendingAsks.set(sessionId, { taskId, ask, createdAt });
       this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pending_asks (session_id, task_id, ask, created_at) VALUES (?, ?, ?, ?)", sessionId, JSON.stringify(taskId), JSON.stringify(ask), createdAt);
+      // The hourly sweep (4h reminder, 24h expiry, wedged answers) was registered but never scheduled, so it never ran.
+      void this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch(() => {});
     } else {
       this.pendingAsks.delete(sessionId);
       this.ctx.storage.sql.exec("DELETE FROM pending_asks WHERE session_id = ?", sessionId);
@@ -1892,8 +1917,31 @@ export class TockDO extends DurableObject<Env> {
     const pi = await this.harness.pi();
     const result = await pi.signal(pending.taskId, OwnerAnswer, "answer", { answer }, BACKGROUND_CONTEXT);
     const answered = result === "delivered" || result === "duplicate";
-    if (answered) pending.answered = true;
+    if (answered) {
+      pending.answered = true;
+      pending.answeredAt = Date.now();
+      // The run should take the answer within moments; if it has not by then, the sweep ends it.
+      await this.scheduler.set(ANSWER_WEDGE_MS / 1000 + 5, "sweepAnswered", {}, { idempotent: true }).catch(() => {});
+    }
     return { answered };
+  }
+
+  /**
+   * Clears the way for a new send and returns the text to submit. Unless the owner just answered an ask (whose run must
+   * take the answer first), any run pi still holds is ended, whatever this object remembers. Sends an earlier stuck run
+   * left in pi's inbox are pulled out and folded into this one, oldest first, so a backlog becomes one turn that answers
+   * all of it instead of replaying as a turn per message with each reply drawn above the sends still waiting.
+   */
+  private async takeOver(sessionId: string, text: string, answered: boolean): Promise<string> {
+    const live = (await this.conversationDoc(sessionId, "pi.live").catch(() => undefined)) as { run?: unknown } | undefined;
+    if (!answered && (live?.run !== undefined || this.pendingAsks.has(sessionId) || this.runningSessions.has(sessionId))) await this.endRun(sessionId);
+    const backlog = await this.queuedSends(sessionId);
+    if (backlog.length === 0) return text;
+    for (const send of backlog) await this.harness.abort({ session: sessionId, operationId: send.operationId });
+    const threadId = this.threads.thread(sessionId);
+    const dropped = new Set(backlog.map((send) => send.operationId));
+    this.placements.set(threadId, (this.placements.get(threadId) ?? []).filter((placed) => !dropped.has(placed.operationId)));
+    return [...backlog.map((send) => send.text), text].join("\n\n");
   }
 
   /**
