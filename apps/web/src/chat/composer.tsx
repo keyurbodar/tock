@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { limits } from "~/lib/limits"
 import { keysFor } from "../shell/hotkeys"
-import { ComposerCommandMenu, type ComposerCommandItem, type ComposerCommandKind, type ComposerTriggerKind } from "~/components/chat/ComposerCommandMenu"
+import { ComposerCommandMenu, composerSuggestionOptionId, type ComposerCommandItem, type ComposerCommandKind, type ComposerTriggerKind } from "~/components/chat/ComposerCommandMenu"
 import { ComposerCommandMenuLayer } from "~/components/chat/ComposerCommandMenuLayer"
 import { Button, Pressable } from "~/components/ui/button"
 import { Keys } from "~/components/ui/command"
@@ -1114,6 +1114,21 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       key = next
       restore(next)
       if (matchMedia("(pointer: fine)").matches) focusField()
+    },
+  )
+
+  // The editor owns the @ / # / slash menu as its popup: it says whether the menu is open and which option is active.
+  createEffect(
+    () => (trigger() && commandItems().length > 0 ? (activeId() ?? "") : null),
+    (active) => {
+      const dom = editor?.view.dom
+      if (!dom) return
+      dom.setAttribute("aria-haspopup", "listbox")
+      dom.setAttribute("aria-expanded", active === null ? "false" : "true")
+      if (active === null) dom.removeAttribute("aria-controls")
+      else dom.setAttribute("aria-controls", "composer-suggestions")
+      if (active) dom.setAttribute("aria-activedescendant", composerSuggestionOptionId("composer-suggestions", active))
+      else dom.removeAttribute("aria-activedescendant")
     },
   )
 

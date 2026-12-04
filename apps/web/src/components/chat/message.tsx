@@ -179,7 +179,7 @@ export function MuseActionBar(props: {
   const reactButton = (
     <Show when={props.onReact}>
       <Popover open={reactOpen()} onOpenChange={(open: boolean) => setReact(open)}>
-        <TooltipLabel label="React" render={(trigger) => <PopoverTrigger {...trigger} aria-label="React" class={buttonClass("ghost-muted", "xs", ACTION_BUTTON)}><SmileIcon class="size-4" /></PopoverTrigger>} />
+        <TooltipLabel label="React" side="bottom" render={(trigger) => <PopoverTrigger {...trigger} aria-label="React" class={buttonClass("ghost-muted", "xs", ACTION_BUTTON)}><SmileIcon class="size-4" /></PopoverTrigger>} />
         <PopoverContent side="top" align={props.side === "me" ? "end" : "start"} sideOffset={6} padding="none">
           <div class="flex flex-col gap-1.5 p-1">
             <Toolbar aria-label="Quick reactions" class="flex items-center gap-0.5 px-0.5">

@@ -1,5 +1,6 @@
-import type { JSX } from "@solidjs/web"
-import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
+import { Dynamic, type JSX } from "@solidjs/web"
+import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
+import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext, type Component } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { m } from "@tock/client/i18n"
 import type { RunId, OrchestrationV2TurnItem } from "@tock/client/contracts/index"
@@ -285,28 +286,22 @@ const COMPACT_WORK_ENTRY_HEIGHT = 24
  * t3code's expanded work group (t3code:apps/web/src/components/chat/TimelineWorkGroupRows.tsx:190-345 @f0a25747): its rows
  * scroll inside a box capped at calc(min(18rem, 50dvh) + the opened rows' extra height), a row appended while the reader is
  * at the bottom keeps them there, and the entry the reader left at is restored when the group remounts. t3code virtualizes
- * the rows with LegendList; Tock's list is the plain scroller those measurements describe, and the row offsets come from the
- * rows it lays out instead of the virtualizer's sizes.
+ * the rows with LegendList; Tock uses virtua's Virtualizer (shipped with the Words chunk the rows already wait for) on the
+ * group's own scroller, and row offsets come from its measured sizes.
  */
 function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEntry[] }) {
   const ctx = useRowCtx()
   const viewState = ctx.workGroupViewState
   let region: HTMLDivElement | undefined
   let scroller: HTMLDivElement | undefined
+  let list: VirtualizerHandle | undefined
   /** t3code's initialScrollIndex: the entry the reader was left at, when this group is remounting. */
   const initialScrollIndex = untrack(() => resolveWorkGroupScrollIndex(props.entries, viewState.scrollPositions.get(props.anchorKey)))
   /** t3code's expandedContentHeight: what opened entries add beyond one row each, so opening one grows the box instead of scrolling it. */
   const [expandedContentHeight, setExpandedContentHeight] = createSignal(0)
   const [fades, setFades] = createSignal({ top: false, bottom: false, viewportHeight: 0 })
 
-  const rows = () => [...(region?.querySelectorAll<HTMLElement>(":scope > [data-work-entry-id]") ?? [])]
-  const positionAtIndex = (index: number) => {
-    const all = rows()
-    if (index >= all.length) return undefined
-    let top = 0
-    for (let i = 0; i < index; i++) top += all[i]!.offsetHeight
-    return top
-  }
+  const positionAtIndex = (index: number) => (list && index < props.entries.length ? list.getItemOffset(index) : undefined)
 
   const updateScrollFades = () => {
     if (!scroller) return
@@ -327,7 +322,7 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
   const updateExpandedContentHeight = () => {
     let height = 0
     for (const entryId of viewState.expandedEntries) {
-      const row = region?.querySelector<HTMLElement>(`:scope > [data-work-entry-id="${CSS.escape(entryId)}"]`)
+      const row = region?.querySelector<HTMLElement>(`[data-work-entry-id="${CSS.escape(entryId)}"]`)
       if (!row) continue
       height += Math.max(0, row.offsetHeight - COMPACT_WORK_ENTRY_HEIGHT)
     }
@@ -401,9 +396,13 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
         style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
       >
         <div ref={(el: HTMLDivElement) => (region = el)}>
-          <For each={props.entries} keyed={(entry) => entry.id}>
-            {(entry) => <WorkEntryLogRow workEntry={entry()} />}
-          </For>
+          <Show when={markdownModule()}>
+            {(words) => (
+              <Dynamic component={words().Virtualizer as Component<VirtualizerProps<WorkLogEntry>>} ref={list} data={props.entries} scrollRef={scroller} itemSize={COMPACT_WORK_ENTRY_HEIGHT}>
+                {(entry: WorkLogEntry) => <WorkEntryLogRow workEntry={entry} />}
+              </Dynamic>
+            )}
+          </Show>
         </div>
       </div>
     </WorkLogList>

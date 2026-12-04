@@ -23,7 +23,8 @@ const [approvals, setApprovals] = createSignal<Readonly<Record<string, ThreadPen
 export const pendingApproval = (sessionId: string) => approvals()[sessionId]
 
 export const setPendingApproval = (sessionId: string, approval: ThreadPendingApproval | undefined) => {
-  if (approvals()[sessionId]?.requestId === approval?.requestId) return
+  // An approval can arrive twice (live, then saved with its arguments whole): only an unchanged one is skipped.
+  if (JSON.stringify(approvals()[sessionId]) === JSON.stringify(approval)) return
   setApprovals((all) => ({ ...all, [sessionId]: approval }))
 }
 
