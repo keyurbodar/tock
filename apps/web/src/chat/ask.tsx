@@ -40,7 +40,7 @@ export function PlainAsk(props: { sessionId: string; ask: Ask; answer: string | 
         {(value) => (
           <>
             <p dir="auto">{props.ask.question}</p>
-            <p class="text-muted-foreground" dir="auto">
+            <p class="whitespace-pre-line text-muted-foreground" dir="auto">
               {answeredText(props.ask, value())}
             </p>
           </>
@@ -53,7 +53,7 @@ export function PlainAsk(props: { sessionId: string; ask: Ask; answer: string | 
 function AnswerControl(props: { ask: Ask; onSend: (value: string) => void }) {
   const questions = () => (props.ask.kind === "question" ? props.ask.questions : [{ question: props.ask.question, options: props.ask.options, multiple: false }])
   const [answers, setAnswers] = createSignal<readonly string[]>([])
-  const set = (index: number, value: string) => setAnswers((all) => all.with(index, value))
+  const set = (index: number, value: string) => setAnswers((all) => Object.assign([...all], { [index]: value }))
   const toggle = (index: number, option: string) => {
     const now = (answers()[index] ?? "").split(", ").filter(Boolean)
     set(index, (now.includes(option) ? now.filter((o) => o !== option) : [...now, option]).join(", "))

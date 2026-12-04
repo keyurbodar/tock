@@ -16,15 +16,15 @@ import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
 import { PlainAsk } from "./ask"
 import { VisualBlock } from "./visual-block"
-import { AssistantMessageMeta, Message, messageRef } from "./message"
+import { AssistantMessageMeta, Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
-import { parseQuote } from "./quote"
-import { QuoteChip, ReplyActions } from "./reply"
+import { authorOf, parseQuote } from "./quote"
+import { ReplyActions } from "./reply"
 import { app, isWorking, send, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 
@@ -79,7 +79,6 @@ const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWh
 
 function Bubble(props: {
   item: Extract<Item, { kind: "user" | "routine" }>
-  has: (ref: string) => boolean
   groupedWithPrev?: boolean
   groupedWithNext?: boolean
   enter?: boolean
@@ -95,7 +94,6 @@ function Bubble(props: {
           <Attachments files={parts().files} side={mine() ? "me" : "agent"} />
         </div>
       </Show>
-      <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
         <UserBubble
           groupedWithPrev={props.groupedWithPrev}
@@ -105,7 +103,7 @@ function Bubble(props: {
           data-side={mine() ? "me" : "agent"}
           data-ref={props.item.kind === "user" ? props.item.ref : undefined}
         >
-          <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
+          <Show when={quoted() ? "> " + authorOf(quoted()!.ref) + ": " + quoted()!.excerpt + "\n\n" + quoted()!.body.trim() : parts().text}>
             {(body) => <ChatMarkdown text={body()} class="text-message-foreground user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
           {fold.more()}
@@ -534,35 +532,20 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   })
   /** Each key's index among t3code's rows, for the minimap's visible range. */
   const rowIndexByKey = createMemo(() => new Map(rows().map((row, index) => ["row:" + row.id, index])))
-  /** A key's message ref: what reply jumps and citations name. */
-  const refOf = (entry: Shown | undefined) => {
-    if (!entry) return undefined
-    const item = "row" in entry ? (entry.row.kind === "message" ? messageItems().get(entry.row.message.id) : undefined) : entry.item
-    return item && (item.kind === "user" || item.kind === "text" || item.kind === "card" || item.kind === "routine") ? item.ref : undefined
-  }
   /**
-   * Rows the list keeps mounted off screen (t3code's alwaysRender): a native selection's rows, the row a reveal scrolls to,
-   * and every row while find in chat walks the transcript's text.
+   * Rows the list keeps mounted off screen (t3code's alwaysRender): a native selection's rows, and every row while find
+   * in chat walks the transcript's text.
    */
   const [selectedKeys, setSelectedKeys] = createSignal<readonly string[]>([])
-  const [revealed, setRevealed] = createSignal<string>()
   const [findActive, setFindActive] = createSignal(false)
   const keepMounted = createMemo(() => {
     const shown = keys()
     if (findActive()) return shown.map((_, index) => index)
-    const pinned = [...selectedKeys(), revealed()].flatMap((key) => (key === undefined ? [] : [shown.indexOf(key)])).filter((index) => index >= 0)
+    const pinned = selectedKeys().map((key) => shown.indexOf(key)).filter((index) => index >= 0)
     if (pinned.length === 0) return undefined
     const first = Math.min(...pinned)
     return Array.from({ length: Math.max(...pinned) - first + 1 }, (_, index) => first + index)
   })
-  /** Scrolls the list to a key that may not be mounted, and keeps it mounted until the next reveal. */
-  const reveal = (key: string, align: "start" | "center" = "center") => {
-    const index = untrack(keys).indexOf(key)
-    if (index < 0 || !list) return false
-    setRevealed(key)
-    list.scrollToIndex(index, { align })
-    return true
-  }
   /** t3code's useSelectedTimelineRowIds: a selection's rows (and those between them) stay mounted while it lasts, so its ends never move onto other rows. */
   const onSelectionChange = () => {
     if (props.kept) return
@@ -574,25 +557,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   document.addEventListener("selectionchange", onSelectionChange)
   onCleanup(() => document.removeEventListener("selectionchange", onSelectionChange))
-  /** Reply jumps and citations name a message by its ref; the list scrolls it into view so the caller finds it mounted. */
-  const onReveal = (event: Event) => {
-    const ref = (event as CustomEvent<{ ref: string }>).detail?.ref
-    if (props.kept || !ref) return
-    const map = untrack(byKey)
-    const key = untrack(keys).find((key) => {
-      const own = refOf(map.get(key))
-      return own !== undefined && (own === ref || messageRef(own) === ref)
-    })
-    if (key) reveal(key)
-  }
   const onFind = (event: Event) => {
     if (!props.kept) setFindActive(event.type === "tock:transcript-all")
   }
-  addEventListener("tock:transcript-reveal", onReveal)
   addEventListener("tock:transcript-all", onFind)
   addEventListener("tock:transcript-windowed", onFind)
   onCleanup(() => {
-    removeEventListener("tock:transcript-reveal", onReveal)
     removeEventListener("tock:transcript-all", onFind)
     removeEventListener("tock:transcript-windowed", onFind)
   })
@@ -662,7 +632,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         <Message sessionId={props.sessionId} side={item().kind === "user" ? "me" : "agent"} target={(item() as { ref?: string }).ref} at={(item() as Extract<Item, { kind: "user" | "routine" }>).at} text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}>
           <Bubble
             item={item() as Extract<Item, { kind: "user" | "routine" }>}
-            has={(ref) => refs().has(ref)}
             groupedWithPrev={groupedPrev(row?.())}
             groupedWithNext={row?.()?.groupedWithNext}
             enter={item().kind === "user" && (item() as Extract<Item, { kind: "user" }>).ref === undefined}
