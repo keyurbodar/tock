@@ -59,6 +59,8 @@ export interface TimelineRowContextValue {
   readonly workspaceRoot: string | undefined
   readonly isWorking: boolean
   readonly hasLiveWork: boolean
+  /** A step chip is live: the Thinking chip beside it holds still, so one chip shimmers. */
+  readonly hasLiveStep: boolean
   readonly activeTurnStartedAt: string | null
   readonly latestRunId: RunId | null
   readonly liveAnswerPreview: string | null

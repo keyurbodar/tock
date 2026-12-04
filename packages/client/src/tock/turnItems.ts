@@ -54,8 +54,8 @@ export interface TockTimelineInput {
   /** t3code's pendingApprovals: the approvals waiting on the owner, which pause the live work row. */
   readonly pendingApprovals: ReadonlyArray<ThreadPendingApproval>;
   /**
-   * The asks waiting on the owner that t3code docks above the composer (ComposerPendingUserInputPanel): a question, a
-   * feedback request, or an approval asked as a two-option question. Oldest first; the composer shows the first.
+   * The asks waiting on the owner that t3code docks above the composer (ComposerPendingUserInputPanel): a question or a
+   * feedback request. Approvals dock as pendingApprovals. Oldest first; the composer shows the first.
    */
   readonly pendingQuestions: ReadonlyArray<PendingQuestion>;
 }
@@ -64,10 +64,9 @@ export interface PendingQuestion {
   readonly requestId: string;
   /** t3code's UserInputQuestion, as its ComposerPendingUserInputPanel reads it. */
   readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  /** t3code's ThreadPendingUserInput.dismissible: the owner may decline it without answering. */
+  readonly dismissible: boolean;
 }
-
-/** What an approval answers with: Tock's ask_owner reads "Approve" or "Deny". */
-export const APPROVAL_ANSWERS = ["Approve", "Deny"] as const;
 
 /** The tools that pause for the owner; t3code records them as approval, user input and secret requests. */
 export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"]);
@@ -188,6 +187,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const attempts: OrchestrationV2RunAttempt[] = [];
   const pendingApprovals: ThreadPendingApproval[] = [];
   const pendingQuestions: PendingQuestion[] = [];
+  /** A request_secret waiting on the owner parks the run as an ask does, though it docks as its own card. */
+  let secretWaiting = false;
   /**
    * t3code keeps one error item per provider turn and updates it while the provider retries (ClaudeAdapterV2 api_retry):
    * "Retrying provider (n)", then "Provider recovered (n retries)" or "Provider error after n retries". Tock saves each
@@ -314,6 +315,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             ...(text(args.origin) ? { url: text(args.origin) } : {}),
             ...(text(args.name) ? { placeholder: text(args.name) } : {}),
           });
+          if (askStatus === "waiting") secretWaiting = true;
           return;
         }
         if (block.name === "ask_owner" && askIsApproval(args)) {
@@ -336,14 +338,12 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               options: ASK_APPROVAL_OPTIONS,
               responseCapability: "live",
             });
-          if (askStatus === "waiting" && (!streaming || (message.stopReason !== undefined && Object.keys(args).length > 0)))
-            pendingQuestions.push({ requestId: block.id, questions: askQuestions({ options: [...APPROVAL_ANSWERS] }, [text(args.question), text(args.summary)].filter(Boolean).join("\n\n"), "Approval") });
           return;
         }
         const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question), "Feedback") : askQuestions(args, text(args.question));
         push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
         if (askStatus === "waiting" && (!streaming || (message.stopReason !== undefined && Object.keys(args).length > 0)))
-          pendingQuestions.push({ requestId: block.id, questions });
+          pendingQuestions.push({ requestId: block.id, questions, dismissible: true });
         return;
       }
       const slot = slots.get(block.id);
@@ -483,6 +483,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           startedAt,
           completedAt: running ? null : new Date(lastAt).toISOString(),
         };
+  const waitingOnOwner = pendingQuestions.length > 0 || pendingApprovals.length > 0 || secretWaiting;
   return {
     visibleTurnItems,
     attempts,
@@ -491,9 +492,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     runningRunId: running ? runId : null,
     // A run parked on the owner's answer is waiting, not working: no Thinking row and no ticking timer (t3code's
     // waiting-for-input thread state).
-    isWorking: running && pendingQuestions.length === 0,
+    isWorking: running && !waitingOnOwner,
     // The live timer counts from the latest send: a steer onto a run that began days ago is a new wait, not a 52h one.
-    activeTurnStartedAt: running && pendingQuestions.length === 0 && attemptStartedAt !== null ? new Date(attemptStartedAt).toISOString() : null,
+    activeTurnStartedAt: running && !waitingOnOwner && attemptStartedAt !== null ? new Date(attemptStartedAt).toISOString() : null,
     pendingApprovals,
     pendingQuestions,
   };

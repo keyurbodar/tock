@@ -10,15 +10,17 @@ import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
 import { ComposerStashBadge, ComposerStashMenu } from "~/components/chat/ComposerStash"
-import { pendingQuestion } from "./cards/pending"
+import { pendingAction, pendingApproval, pendingQuestion, type PendingAction } from "./cards/pending"
+import { ApprovalDock } from "./cards/approval-dock"
+import { setComposerReserve } from "./reserve"
 import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
 import { rpc, visibleTimeout } from "../lib/rpc"
 import { stackedThreadToast, toast } from "~/components/ui/toast"
 import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
 import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
-import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, flush, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { useNavigate } from "@solidjs/router"
-import { Menu, MenuContent, MenuItem, MenuItemDetail, MenuItemLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu"
+import { Menu, MenuContent, MenuItem, MenuItemLabel, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { APPS, GROUP_NAMES, HELPERS, rememberFileSize, skillList, viewOf, type View } from "./mention"
@@ -95,12 +97,14 @@ export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("toc
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-sm leading-relaxed text-fg caret-link whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-fg-faint [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-[5px] [&_code]:bg-fg/10 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-fg/90 [&_blockquote]:shadow-[inset_2px_0_0_color-mix(in_srgb,var(--color-fg)_16%,transparent)] [&_a]:text-fg [&_a]:underline [&_a]:decoration-link/75 [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-[calc(20/15)] [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-regular [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fg/16 [&_hr.ProseMirror-selectednode]:bg-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-accent [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-fg-muted [&_li[data-checked=true]>div]:line-through"
+  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-base pointer-fine:text-sm leading-relaxed text-fg caret-link whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-fg-faint [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-4 [&_code]:bg-wash-strong [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-fg-soft [&_blockquote]:shadow-[inset_2px_0_0_var(--color-wash-strong)] [&_a]:text-fg [&_a]:underline [&_a]:decoration-link [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-sm--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-wash-strong [&_hr.ProseMirror-selectednode]:bg-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-accent [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-fg-muted [&_li[data-checked=true]>div]:line-through"
 
 /** The composer on screen: which chat it drafts for, whether its draft is empty, and how to put text in it. */
 let mounted: { key: () => string; isEmpty: () => boolean; fill: (text: string) => void } | undefined
 /** Failed sends waiting for their chat's composer to open. */
 const refills = new Map<string, string>()
+/** Each chat's failed sends that a draft kept out of its composer, oldest first, held by that chat's one toast. */
+const failedSends = new Map<string, string[]>()
 
 /**
  * t3code's failed send (useComposerSend): the message goes back into its chat's composer. A draft typed meanwhile keeps
@@ -117,17 +121,25 @@ function restoreFailedSend(sessionId: string, text: string) {
     else refills.set(sessionId, text)
     return
   }
-  const hasText = text.trim().length > 0
-  toast(
+  const texts = [...(failedSends.get(sessionId) ?? []), ...(text.trim() ? [text] : [])]
+  failedSends.set(sessionId, texts)
+  const id = `send-failed:${sessionId}`
+  const options = (description: string) =>
     stackedThreadToast({
       type: "error",
       title: "Message not sent",
-      description: hasText ? "Your new draft was kept. Copy the failed message to send it again." : "Your new draft was kept.",
+      description,
       timeout: Infinity,
       data: { hideCopyButton: true },
-      ...(hasText ? { action: { label: "Copy message", dismiss: false, onAction: () => void writeTextToClipboard(text, { target: "the message", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the message." }).catch(() => undefined) } } : {}),
-    }),
-  )
+      ...(texts.length > 0 ? { action: { label: texts.length > 1 ? "Copy messages" : "Copy message", dismiss: false, onAction: copy } } : {}),
+    })
+  const copy = () =>
+    void writeTextToClipboard(texts.join("\n\n"), { target: "the message", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the message." }).then(
+      () => toast.update(id, options(texts.length > 1 ? "Copied. Paste them to send them again." : "Copied. Paste it to send it again.")),
+      (error: unknown) => toast.update(id, options(error instanceof Error ? error.message : "Couldn’t copy the message.")),
+    )
+  const description = texts.length > 1 ? `${messageCount(texts.length)} weren’t sent. Your new draft was kept.` : texts.length === 1 ? "Your new draft was kept. Copy the failed message to send it again." : "Your new draft was kept."
+  toast({ id, ...options(description), onDismiss: () => void failedSends.delete(sessionId) })
 }
 
 /**
@@ -180,6 +192,43 @@ function ConnectionNotice() {
   )
 }
 
+/** t3code's pending labels (formatPendingPrimaryActionLabel), stacked in one cell so the pill keeps the widest one's width. */
+const PENDING_LABELS = ["Submitting...", "Next question", "Submit answers", "Submit answer"] as const
+const pendingLabel = (action: PendingAction) => (action.isResponding ? PENDING_LABELS[0] : !action.isLastQuestion ? PENDING_LABELS[1] : action.questionIndex > 0 ? PENDING_LABELS[2] : PENDING_LABELS[3])
+const keepFocus = (event: PointerEvent) => event.preventDefault()
+
+/**
+ * t3code's ComposerPrimaryActions pending branch (ComposerPrimaryActions.tsx @66526def) in place of Send: Previous
+ * (outline, an icon when narrow) and the submit pill, which reads Next question or Submit and waits for the picks. A
+ * typed message can always go.
+ */
+function PendingPrimaryActions(props: { action: PendingAction; blank: boolean }) {
+  return (
+    <div class="mt-2 mr-1 flex items-center justify-end gap-2 self-center justify-self-end [grid-area:send] in-data-narrow:gap-1.5">
+      <Show when={props.action.questionIndex > 0}>
+        <Button size="sm" variant="outline" class="in-data-narrow:hidden" disabled={props.action.isResponding} onPointerDown={keepFocus} onClick={() => props.action.onPrevious()}>
+          Previous
+        </Button>
+        <Button size="icon-sm" variant="outline" class="hidden in-data-narrow:inline-flex" aria-label="Previous question" disabled={props.action.isResponding} onPointerDown={keepFocus} onClick={() => props.action.onPrevious()}>
+          <Icon name="caret-left" class="size-3.5" />
+        </Button>
+      </Show>
+      <Pressable
+        type="submit"
+        onPointerDown={keepFocus}
+        disabled={props.action.isResponding || (props.blank && (props.action.isLastQuestion ? !props.action.isComplete : !props.action.canAdvance))}
+        class="inline-grid h-8 shrink-0 cursor-pointer place-items-center whitespace-nowrap rounded-rounded bg-accent px-4 text-base font-medium text-accent-fg shadow-xs outline-none transition-[scale,background-color] duration-(--speed-feedback) ease-out-quint hover:bg-accent-hover active:scale-(--scale-press) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:h-7 sm:text-sm"
+      >
+        {PENDING_LABELS.map((label) => (
+          <span class="[grid-area:1/1] data-hidden:invisible" data-hidden={label === pendingLabel(props.action) ? undefined : ""} aria-hidden={label === pendingLabel(props.action) ? undefined : "true"}>
+            {label}
+          </span>
+        ))}
+      </Pressable>
+    </div>
+  )
+}
+
 interface Suggestion {
   readonly key: string
   readonly group?: string
@@ -196,12 +245,6 @@ const commands = [
   { key: "files", label: "files", hint: "Add photos and files", icon: "paperclip" },
   { key: "paste", label: "paste", hint: "Paste from clipboard", icon: "clipboard-text" },
   { key: "shortcuts", label: "shortcuts", hint: "Keyboard shortcuts", icon: "keyboard" },
-] as const
-
-const apps = [
-  { key: "drive", label: "Google Drive", icon: "google-drive-logo" },
-  { key: "github", label: "GitHub", icon: "github-logo" },
-  { key: "notion", label: "Notion", icon: "notion-logo" },
 ] as const
 
 const drafts = new Map<string, JSONContent>()
@@ -272,10 +315,15 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const section = wrap.parentElement
     const scroller = section?.querySelector<HTMLElement>("[data-timeline-viewport]:not([data-kept])")
     const pinned = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= behavior.columnBottomPx
-    section?.style.setProperty("--composer-reserve", `${Math.ceil(entry!.borderBoxSize[0]!.blockSize)}px`)
+    setComposerReserve(`${Math.ceil(entry!.borderBoxSize[0]!.blockSize)}px`)
+    // The readers restyle in this flush, so the pinned transcript follows in the same frame.
+    flush()
     if (pinned) scroller.scrollTop = scroller.scrollHeight
   })
-  onSettled(() => reserve.observe(wrap))
+  onSettled(() => {
+    setComposerReserve(`${wrap.offsetHeight}px`)
+    reserve.observe(wrap)
+  })
   /**
    * t3code's type-to-focus (composerFocusRedirect.ts shouldTypeToFocusComposer, useChatShortcuts'
    * insertTextAtEnd): a printable key typed anywhere in the chat lands at the end of the composer.
@@ -378,6 +426,22 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
   /** t3code's composerSubmission: the prompt against the server's limit. */
   const [tooLong, setTooLong] = createSignal<string | null>(null)
+  /** The draft's length, for the counter that shows as it nears the limit. */
+  const [chars, setChars] = createSignal(0)
+  /** t3code's composer placeholder: what a send does while an approval or a question waits, else the chat it goes to. */
+  const placeholder = () => {
+    if (app.threads[props.draftKey]?.fresh === true) {
+      if (pendingApproval(props.draftKey)) return "Send a message to decline and redirect the agent"
+      const ask = pendingQuestion(props.draftKey)
+      if (ask) {
+        const active = ask.questions[pendingAction(props.draftKey)?.questionIndex ?? 0]
+        if (active?.allowCustomAnswer === false) return "Choose an option above"
+        if (active?.options.length === 0) return "Type your answer"
+        return "Type your own answer, or leave this blank to use the selected option"
+      }
+    }
+    return props.channel ? `Message #${props.channel}` : "Message toast"
+  }
   const [height, setHeight] = createSignal<number>(C.height)
   /** The strip wraps (t3code's media row does), so its height is measured rather than the old fixed tray constant. */
   const [trayHeight, setTrayHeight] = createSignal(0)
@@ -541,8 +605,16 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const sync = () => {
     if (!editor) return
     setEmpty(editor.isEmpty)
-    setTooLong(getComposerPromptLengthValidationMessage(editor.getText(), limits["prompt-chars"]))
+    const value = editor.getText()
+    setChars(value.length)
+    setTooLong(getComposerPromptLengthValidationMessage(value, limits["prompt-chars"]))
   }
+  // Tiptap's placeholder decoration redraws only on a transaction: an empty one (kept out of undo) shows the new text.
+  createEffect(placeholder, (text) => {
+    if (!editor) return
+    editor.view.dom.setAttribute("aria-label", text)
+    editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false))
+  })
 
   const load = (content: JSONContent | undefined) => {
     if (!editor) return
@@ -692,7 +764,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   const [stashed, setStashed] = createSignal<readonly PromptStashEntry[]>(loadStash())
   const [stashOpen, setStashOpen] = createSignal(false)
-  const [stashPulse, setStashPulse] = createSignal(0)
 
   const stashDraft = () => {
     const body = text()
@@ -704,7 +775,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     const res = pushStash(body)
     if (!res.ok) return noteComposer("Could not save stash", "failed")
     setStashed(res.entries)
-    setStashPulse((n) => n + 1)
     load(undefined)
     save(key)
     editor?.view.focus()
@@ -836,7 +906,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         MentionSource,
         CodeHighlight,
         CodeExit,
-        Placeholder.configure({ placeholder: () => (props.channel ? `Message #${props.channel}` : "Message toast") }),
+        Placeholder.configure({ placeholder: () => untrack(placeholder) }),
       ],
       editorProps: {
         handlePaste: (_view, event) => {
@@ -865,7 +935,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           )
           return true
         },
-        attributes: { class: inputRich, role: "textbox", "aria-multiline": "true", "aria-label": "Message toast", enterkeyhint: "send" },
+        attributes: { class: inputRich, role: "textbox", "aria-multiline": "true", "aria-label": untrack(placeholder), enterkeyhint: "send" },
         handleKeyDown: (view, event) => {
           // t3code's prompt history: Up in an empty composer (or while stepping through history) brings back what you
           // sent in this chat, newest first; Down steps forward and past the newest back to the draft you had.
@@ -1078,14 +1148,17 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <Show when={tooLong()}>
         {(message) => (
-          <p class="mb-2 text-xs text-danger" role="alert">
+          <p class="mb-2 text-xs text-danger transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0" role="alert">
             {message()}
           </p>
         )}
       </Show>
+      <Show when={!tooLong() && chars() > limits["prompt-chars"] * 0.9}>
+        <p class="mb-2 text-xs text-fg-muted tabular-nums transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0">{`${chars().toLocaleString()} / ${limits["prompt-chars"].toLocaleString()}`}</p>
+      </Show>
       <Show when={note()}>
         {(current) => (
-          <p class="mb-2 text-xs text-danger data-[tone=mono]:text-fg-muted" data-tone={current().tone} role="status">
+          <p class="mb-2 text-xs text-danger transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0 data-[tone=mono]:text-fg-muted" data-tone={current().tone} role="status">
             {current().text}
           </p>
         )}
@@ -1093,17 +1166,15 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
       {props.dock}
+      <Show when={app.threads[props.draftKey]?.fresh === true && pendingApproval(props.draftKey)} keyed>
+        {(approval) => <ApprovalDock sessionId={props.draftKey} approval={approval} />}
+      </Show>
       <Show when={stashed().length > 0}>
         <ComposerBannerDock class="justify-end">
           <Show
             when={stashOpen()}
             fallback={
-              <ComposerStashBadge
-                count={stashed().length}
-                menuOpen={false}
-                pulseKey={stashPulse()}
-                onToggleMenu={() => setStashOpen(true)}
-              />
+              <ComposerStashBadge count={stashed().length} menuOpen={false} onToggleMenu={() => setStashOpen(true)} />
             }
           >
             <ComposerStashMenu
@@ -1124,7 +1195,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           <TooltipLabel
             label="Add"
             render={(trigger) => (
-              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-8 bg-transparent text-fg-muted shadow-none [grid-area:plus] aria-expanded:text-fg pointer-fine:hover:bg-surface-pressed pointer-fine:hover:text-fg active:scale-[0.97]" aria-label="Add">
+              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-8 bg-transparent text-fg-muted shadow-none [grid-area:plus] aria-expanded:text-fg transition-[scale,background-color,color] duration-(--speed-feedback) ease-out-quint pointer-fine:hover:bg-surface-pressed pointer-fine:hover:text-fg active:scale-(--scale-press)" aria-label="Add">
                 <Icon name="plus" class="size-4.5 group-aria-expanded/plus:rotate-45" />
               </MenuTrigger>
             )}
@@ -1145,28 +1216,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               <Icon name="clipboard-text" />
               <MenuItemLabel>Paste from Clipboard</MenuItemLabel>
             </MenuItem>
-            <MenuSeparator />
-            <MenuSub>
-              <MenuSubTrigger>
-                <Icon name="plug" />
-                <MenuItemLabel>From an App</MenuItemLabel>
-              </MenuSubTrigger>
-              <MenuSubContent>
-                <For each={apps} keyed={(entry) => entry.key}>
-                  {(entry) => (
-                    <MenuItem value={entry().key} disabled>
-                      <Icon name={entry().icon} />
-                      <MenuItemLabel>{entry().label}</MenuItemLabel>
-                      <MenuItemDetail class="text-xs">Soon</MenuItemDetail>
-                    </MenuItem>
-                  )}
-                </For>
-              </MenuSubContent>
-            </MenuSub>
           </MenuContent>
         </Menu>
-        <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize touch-none place-items-center opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quad group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-rounded before:bg-fg/16 before:content-[''] hover:before:bg-fg/20 active:before:scale-[0.97]" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-16 shadow-composer [grid-area:field] transition-[background-color,box-shadow] duration-(--speed-feedback) ease-out-quad before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface) after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-(--chat-composer-outline) data-invalid:after:border-danger-solid/70 data-sheet:h-(--sheet-to)! data-settling:transition-none! dark:shadow-none dark:after:shadow-[inset_0_1px_var(--chat-composer-highlight)]" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
+        <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-pointer hit-coarse place-items-center opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-rounded before:bg-wash before:content-[''] hover:before:bg-wash-strong" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
+        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-16 shadow-composer [grid-area:field] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface) data-invalid:before:bg-danger-tint after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] data-sheet:h-(--sheet-to)! dark:shadow-none dark:after:shadow-[inset_0_1px_var(--chat-composer-highlight)]" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
           <Show when={mediaAttachments(props.attachments.items()).length > 0 || videoAttachments(props.attachments.items()).length > 0 || fileAttachments(props.attachments.items()).some((f) => f.status === "failed" || (!inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId))))}>
             <div ref={(el) => (stripEl = el)} class="flex-none px-3.25 pt-3" data-composer-attachments="">
               <ComposerAttachmentMediaRow
@@ -1203,7 +1256,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </div>
           </Show>
           <div class="flex min-w-0 flex-1 items-end ps-3.5 pe-1.5 pt-1 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
-            <div ref={mount} class="[scrollbar-width:thin] min-w-0 flex-1 cursor-text overflow-y-auto pe-2 max-h-[min(14rem,40dvh)] group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
+            <div ref={mount} class="[scrollbar-width:thin] [scrollbar-gutter:stable] min-w-0 flex-1 cursor-text overflow-y-auto pe-2 max-h-[min(14rem,40dvh)] group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
               <div
                 ref={(el) => (shell = el)}
                 class={"relative wrap-break-word whitespace-break-spaces [font-feature-settings:'liga'_0] [font-variant-ligatures:none] " + inputRich}
@@ -1211,7 +1264,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                 contenteditable="plaintext-only"
                 role="textbox"
                 aria-multiline="true"
-                aria-label="Message toast"
+                aria-label={placeholder()}
                 enterkeyhint="send"
                 onFocus={() => boot()}
                 onInput={(event) => {
@@ -1226,21 +1279,28 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                   boot()
                 }}
               >
-                <p class="is-empty is-editor-empty" data-placeholder="Message toast">
+                <p class="is-empty is-editor-empty" data-placeholder={placeholder()}>
                   <br />
                 </p>
               </div>
             </div>
           </div>
         </div>
+        <Show
+          when={pendingAction(props.draftKey)}
+          fallback={
         <TooltipLabel
           label={held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type="submit" class="mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-rounded bg-accent text-accent-fg shadow-xs hover:bg-accent-hover [grid-area:send] transition-[transform,background-color,opacity] duration-(--speed-feedback) active:scale-[0.95] data-empty:bg-surface-pressed data-empty:text-fg-muted data-empty:shadow-none data-held:bg-info-solid pointer-fine:[&:not([data-empty])]:hover:bg-accent-hover" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
+            <Pressable {...trigger} type="submit" class="mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-rounded bg-accent text-accent-fg shadow-xs [grid-area:send] transition-[scale,background-color,opacity] duration-(--speed-feedback) ease-out-quint active:scale-(--scale-press) data-empty:bg-surface-pressed data-empty:text-fg-muted data-empty:shadow-none data-held:bg-info-solid pointer-fine:[&:not([data-empty])]:hover:bg-accent-hover" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
               <Icon class="size-4" name="arrow-up" />
             </Pressable>
           )}
         />
+          }
+        >
+          {(action) => <PendingPrimaryActions action={action()} blank={blank()} />}
+        </Show>
       </form>
     </div>
   )

@@ -14,7 +14,8 @@ import { CHAT_TIMELINE_ANCHOR_OFFSET, resolveDisclosureRevealScrollDelta } from 
 import { createChatScroller } from "./chatScroller"
 import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
-import { setPendingQuestion } from "./cards/pending"
+import { setPendingApproval, setPendingQuestion } from "./cards/pending"
+import { composerReserve, followupReserve } from "./reserve"
 import { VisualBlock } from "./visual-block"
 import { AssistantMessageMeta, Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
@@ -27,6 +28,7 @@ import { authorOf, parseQuote } from "./quote"
 import { ReplyActions } from "./reply"
 import { app, isWorking, send, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
+import { cn } from "~/lib/utils"
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
 
@@ -81,7 +83,6 @@ function Bubble(props: {
   item: Extract<Item, { kind: "user" | "routine" }>
   groupedWithPrev?: boolean
   groupedWithNext?: boolean
-  enter?: boolean
 }) {
   const mine = () => props.item.kind === "user"
   const parts = createMemo(() => splitFiles(props.item.text))
@@ -98,7 +99,6 @@ function Bubble(props: {
         <UserBubble
           groupedWithPrev={props.groupedWithPrev}
           groupedWithNext={props.groupedWithNext}
-          enter={props.enter}
           ref={(el: HTMLDivElement) => fold.attach(el)}
           data-side={mine() ? "me" : "agent"}
           data-ref={props.item.kind === "user" ? props.item.ref : undefined}
@@ -145,9 +145,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const delta = Math.round(scroller.clientHeight * 0.85)
     if (detail.key === "PageUp") {
       chatScroll.releaseFollow()
-      scroller.scrollBy({ top: -delta, behavior: "smooth" })
+      scroller.scrollBy({ top: -delta, behavior: "instant" })
     } else if (detail.key === "PageDown") {
-      scroller.scrollBy({ top: delta, behavior: "smooth" })
+      scroller.scrollBy({ top: delta, behavior: "instant" })
     }
   }
   addEventListener("tock:composer-page-scroll", onComposerPageScroll)
@@ -190,7 +190,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           composerOverlayHeight: parseFloat(getComputedStyle(column).paddingBottom) || 0,
           anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
         })
-        if (delta > 0) scroller.scrollBy({ top: delta, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+        if (delta > 0) scroller.scrollBy({ top: delta, behavior: "instant" })
       }),
     )
   }
@@ -395,10 +395,13 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     scheduleMinimapRefresh()
   }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
+  // The docks read what waits once the transcript has laid out, so they land in the frame the chat does.
   createEffect(
-    () => (props.kept ? undefined : timelineInput()?.pendingQuestions[0]),
-    (ask) => {
-      if (!props.kept) setPendingQuestion(props.sessionId, ask)
+    () => (props.kept || !positioned() ? undefined : ([timelineInput()?.pendingQuestions[0], timelineInput()?.pendingApprovals[0]] as const)),
+    (waiting) => {
+      if (!waiting) return
+      setPendingQuestion(props.sessionId, waiting[0])
+      setPendingApproval(props.sessionId, waiting[1])
     },
   )
   const rowCtx: TimelineRowContextValue = {
@@ -409,6 +412,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
     get hasLiveWork() {
       return rows().some((row) => row.kind === "work-live" || row.kind === "thinking")
+    },
+    get hasLiveStep() {
+      return rows().some((row) => row.kind === "work-live" && row.active)
     },
     get activeTurnStartedAt() {
       return timelineInput()?.activeTurnStartedAt ?? null
@@ -643,7 +649,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             item={item() as Extract<Item, { kind: "user" | "routine" }>}
             groupedWithPrev={groupedPrev(row?.())}
             groupedWithNext={row?.()?.groupedWithNext}
-            enter={item().kind === "user" && (item() as Extract<Item, { kind: "user" }>).ref === undefined}
           />
         </Message>
       </Match>
@@ -684,7 +689,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
@@ -705,7 +710,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     {(key: string, index: () => number) => {
                       const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
                       return (
-                        <div class={"flex flex-col" + (index() > 0 && entry() !== undefined && "item" in entry()! ? " py-1.5" : "")} data-transcript-key={key}>
+                        <div class={cn("flex flex-col", index() > 0 && entry() !== undefined && "item" in entry()! && "py-1.5")} data-transcript-key={key}>
                           <Show when={entry()}>
                             {(shown) => (
                               <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>
@@ -725,10 +730,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </ScrollArea>
     </div>
     {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. The tail above the composer shows only while there is more chat below. */}
-    <div class={"pointer-events-none absolute inset-0 [contain:strict]" + (props.kept ? " hidden" : "")} aria-hidden="true">
+    <div class={cn("pointer-events-none absolute inset-0 [contain:strict]", props.kept && "hidden")} aria-hidden="true">
       <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--color-surface)_52px,transparent)]" />
-      <div class="absolute inset-x-0 bottom-0 h-[var(--composer-reserve,48px)] bg-surface" />
-      <div class={"absolute inset-x-0 bottom-[var(--composer-reserve,48px)] h-[28px] bg-[linear-gradient(to_top,var(--color-surface),transparent)] transition-opacity duration-(--speed-feedback) ease-out-quad " + (away() ? "opacity-100" : "opacity-0")} />
+      <div style={{ "--composer-reserve": composerReserve() }} class="absolute inset-x-0 bottom-0 h-(--composer-reserve) bg-surface" />
+      <div style={{ "--composer-reserve": composerReserve() }} class={cn("absolute inset-x-0 bottom-(--composer-reserve) h-7 bg-[linear-gradient(to_top,var(--color-surface),transparent)] transition-opacity duration-(--speed-feedback) ease-out-quint", away() ? "opacity-100" : "opacity-0")} />
     </div>
     <Show when={positioned() && markdownModule()}>
       {(words) => (
