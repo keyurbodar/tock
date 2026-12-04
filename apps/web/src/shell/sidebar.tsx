@@ -310,7 +310,7 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         role="button"
         tabindex="0"
         data-row=""
-        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-8 px-2.5 pe-24 text-left font-medium text-sm text-fg no-underline outline-hidden transition-[opacity,background-color] duration-(--speed-feedback) [-webkit-touch-callout:none] [-webkit-user-drag:none] data-recede:font-normal data-recede:text-fg-subtle hover:bg-sidebar-row-hover hover:text-fg active:bg-surface-pressed group-data-archived/row:pe-9 group-data-archived/row:text-fg-subtle focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus data-selected:bg-sidebar-row-active data-selected:text-fg data-multi:bg-sidebar-row-active data-multi:text-fg group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-fg group-data-acked/row:bg-surface-selected group-data-acked/row:duration-(--speed-instant) data-dragging:opacity-30"
+        class="flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 overflow-hidden rounded-8 px-2.5 text-left font-medium text-sm text-fg no-underline outline-hidden transition-[opacity,background-color] duration-(--speed-feedback) [-webkit-touch-callout:none] [-webkit-user-drag:none] data-recede:font-normal data-recede:text-fg-subtle hover:bg-sidebar-row-hover hover:text-fg active:bg-surface-pressed group-data-archived/row:text-fg-subtle focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus data-selected:bg-sidebar-row-active data-selected:text-fg data-multi:bg-sidebar-row-active data-multi:text-fg group-has-[[data-row-more][aria-expanded=true]]/row:bg-sidebar-row-hover group-has-[[data-row-more][aria-expanded=true]]/row:text-fg group-data-acked/row:bg-surface-selected group-data-acked/row:duration-(--speed-instant) data-dragging:opacity-30"
         draggable={false}
         data-selected={props.selected ? "" : undefined}
         data-multi={props.multi ? "" : undefined}
@@ -398,31 +398,33 @@ function Row(props: { session: Session; selected: boolean; multi: boolean; curre
         <span data-row-icon="" class={cn("grid size-4 flex-none place-items-center", glyph().hue)}>
           <Icon name={glyph().icon} variant="duet" class="size-4" selected={props.selected} />
         </span>
-        <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))} title={titleOf(props.session)}>
-          <Show when={renaming() === props.session.id} fallback={titleOf(props.session)}>
-            <RenameField session={props.session} label="Channel name" class="-mx-1 w-full rounded-4 bg-surface-raised px-1 text-fg caret-link outline-none" onClose={() => setRenaming(undefined)} />
-          </Show>
+        {/* The title takes the whole row and a status sits after it; the hover actions overlay the row end and fade the lane under them instead of reserving room. */}
+        <span class={cn("flex min-w-0 flex-1 items-center gap-2.5 [--row-actions:--spacing(22)] group-data-archived/row:[--row-actions:--spacing(5)] [--row-fade:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))]", renaming() !== props.session.id && "group-hover/row:[mask-image:var(--row-fade)] group-has-[[data-row-more][aria-expanded=true]]/row:[mask-image:var(--row-fade)] pointer-coarse:[mask-image:var(--row-fade)]")}>
+          <span data-row-title="" class="min-w-0 flex-1 truncate *:block *:truncate" dir={dirOf(titleOf(props.session))} title={titleOf(props.session)}>
+            <Show when={renaming() === props.session.id} fallback={titleOf(props.session)}>
+              <RenameField session={props.session} label="Channel name" class="-mx-1 w-full rounded-4 bg-surface-raised px-1 text-fg caret-link outline-none" onClose={() => setRenaming(undefined)} />
+            </Show>
+          </span>
+          <span class="pointer-events-none flex-none opacity-100 empty:hidden transition-opacity duration-(--speed-feedback) group-hover/row:opacity-0 group-hover/row:duration-(--speed-instant) group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0 pointer-coarse:opacity-0" skullet-ignore="">
+            <Show when={orbOf(props.session)}>
+              {(status) => (
+                <span class={cn("inline-grid text-xs font-medium *:col-start-1 *:row-start-1 *:inline-flex *:items-center *:justify-end *:gap-1", ORB[status()].class)}>
+                  <For each={ORB_STATUSES}>
+                    {(each) => (
+                      <span class={each === status() ? undefined : "invisible"} aria-hidden={each === status() ? undefined : "true"}>
+                        <Show when={each === status()}>
+                          <Orb status={status()} />
+                        </Show>
+                        {ORB[each].label}
+                      </span>
+                    )}
+                  </For>
+                </span>
+              )}
+            </Show>
+          </span>
         </span>
       </div>
-      {/* The status sits in the row's action reserve, so the title never reflows; it gives way to the actions on hover and touch. */}
-      <span class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 opacity-100 transition-opacity duration-(--speed-feedback) group-hover/row:opacity-0 group-hover/row:duration-(--speed-instant) group-has-[[data-row-more][aria-expanded=true]]/row:opacity-0 pointer-coarse:opacity-0" skullet-ignore="">
-        <Show when={orbOf(props.session)}>
-          {(status) => (
-            <span class={cn("inline-grid text-xs font-medium *:col-start-1 *:row-start-1 *:inline-flex *:items-center *:justify-end *:gap-1", ORB[status()].class)}>
-              <For each={ORB_STATUSES}>
-                {(each) => (
-                  <span class={each === status() ? undefined : "invisible"} aria-hidden={each === status() ? undefined : "true"}>
-                    <Show when={each === status()}>
-                      <Orb status={status()} />
-                    </Show>
-                    {ORB[each].label}
-                  </span>
-                )}
-              </For>
-            </span>
-          )}
-        </Show>
-      </span>
       <Show when={!props.session.meta.archived}>
         <Pressable
           data-row-settle=""
