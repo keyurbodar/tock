@@ -23,7 +23,6 @@ import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
 import type { OrbState } from "thinking-orbs/engine"
 import { morphWidth } from "~/lib/motion"
-import { Morph } from "~/components/ui/morph"
 import { ThinkingOrb } from "./ThinkingOrb"
 import {
   ariaBool,
@@ -181,7 +180,7 @@ function TurnFoldTimelineRow(props: { row: Row<"turn-fold"> }) {
       >
         <span class="tk-wl">{parts().lead}</span>
         <Show when={parts().time}>
-          <Morph class="tk-clk" text={parts().time} numbers />
+          <span class="tk-clk">{parts().time}</span>
         </Show>
         <ChevronRightIcon class={cn("size-3 text-fg-faint transition-transform duration-(--speed-feedback)", props.row.expanded && "rotate-90")} />
       </button>
@@ -410,7 +409,7 @@ function WorkingTimer(props: { createdAt: string }) {
     if (elapsedMs < 60_000) return `${(elapsedMs / 1000).toFixed(1)}s`
     return formatDuration(Math.floor(elapsedMs / 1000) * 1_000, m)
   }
-  return <Morph class="tk-clk" text={text()} numbers />
+  return <span class="tk-clk">{text()}</span>
 }
 
 export function WorkingTimelineRow(props: { row: Row<"working"> }) {
