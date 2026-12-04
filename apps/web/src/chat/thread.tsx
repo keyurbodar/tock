@@ -8,7 +8,7 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { app, clearError, isWorking, newThreadId, send, setSelectedChat, subscribe, titleOf } from "../state/app"
 import { ThreadErrorBanner } from "~/components/chat/thread-error-banner"
 import { dismissThreadErrorBannerForSession, getThreadErrorBannerKey, isThreadErrorBannerDismissedForSession, shouldShowThreadErrorBanner } from "@tock/client/chat/ThreadErrorBanner"
-import { attach, Composer } from "./composer"
+import { attach, Composer, fillComposer } from "./composer"
 import { Header } from "./header"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
 import { narrow } from "../shell/narrow"
@@ -17,7 +17,8 @@ import { Empty } from "./empty"
 import type { OrbStatus } from "~/components/ui/orb"
 import { Transcript } from "./transcript"
 import { Boundary } from "../shell/boundary"
-import { hasPendingAsk } from "./items"
+import { followupsIn, hasPendingAsk } from "./items"
+import { Followups } from "./followups"
 import { quoteFor, setQuote, withQuote } from "./quote"
 
 /** A send while a reply is docked leads with its quote, and the dock clears. */
@@ -146,6 +147,7 @@ export function Thread() {
         <div class="absolute inset-0 isolate grid overflow-y-auto overscroll-contain bg-bgBase"><Empty art="hi" /></div>
       </Show>
       <Boundary surface="composer">
+        <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
         <Composer draftKey={params.id} channel={session()?.title ? titleOf(session()) : undefined} attachments={attachments()} working={isWorking(state())} onSend={(text) => untrack(() => sendReply(params.id, text))} />
       </Boundary>
       <Show when={dragging()}>

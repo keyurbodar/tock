@@ -9,7 +9,7 @@ import type {
   ToolResultMessage,
   ToolSlot,
 } from "@tock/protocol"
-import { FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol"
+import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
 import { ASK_TOOLS } from "@tock/client/tock/turnItems"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
@@ -24,7 +24,7 @@ export type Item =
   | { readonly kind: "ask"; readonly key: string; readonly callId: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
   /** A visual a tool draws in the chat (show_visual). */
   | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
-  /** What a tool hands the owner as plain markdown: a proposed plan, suggested follow-ups. */
+  /** What a tool hands the owner as plain markdown: a proposed plan. */
   | { readonly kind: "note"; readonly key: string; readonly text: string }
 
 export type Card = { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
@@ -62,6 +62,18 @@ const askOf = (call: ToolCallBlock): Ask => {
   }
 }
 
+/** The follow-ups the agent proposed in the latest turn, keyed by their call; none once that turn errored or was stopped. */
+export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: string; readonly items: readonly Followup[] } | undefined => {
+  const messages = entries.flatMap((entry) => entry.model ?? [])
+  const turn = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1)
+  const last = turn.findLast((message) => message.role === "assistant")
+  if (!last || last.role !== "assistant" || last.stopReason === "error" || last.stopReason === "aborted") return undefined
+  const call = turn.flatMap((message) => (message.role === "assistant" ? message.content : [])).findLast((block) => block.type === "toolCall" && block.name === FOLLOWUPS_TOOL)
+  if (!call || call.type !== "toolCall") return undefined
+  const items = followupsOf(call.arguments)
+  return items.length ? { key: call.id, items } : undefined
+}
+
 export const hasPendingAsk = (entries: readonly EntryRecord[]) => {
   const messages = entries.flatMap((entry) => entry.model ?? [])
   const answered = new Set(messages.flatMap((message) => (message.role === "toolResult" ? [message.toolCallId] : [])))
@@ -90,13 +102,9 @@ function cardOf(call: ToolCallBlock, status: "running" | "done" | "failed" | "ca
   return { type: "visual", title: s(call.arguments.title), html: s(call.arguments.html), live: status === "running", id: s(call.arguments.id) || undefined, store: undefined }
 }
 
-/** A tool call whose arguments the owner reads as plain markdown: a proposed plan, or suggested follow-ups. */
+/** A tool call whose arguments the owner reads as plain markdown: a proposed plan. */
 function noteOf(call: ToolCallBlock): string | undefined {
   const args = call.arguments
-  if (call.name === FOLLOWUPS_TOOL) {
-    const items = followupsOf(args)
-    return items.length ? "Suggested next steps:\n\n" + items.map((item) => "- " + (item.emoji ? item.emoji + " " : "") + "**" + item.label + "**: " + item.prompt).join("\n") : undefined
-  }
   if (call.name !== "propose_plan") return undefined
   const steps = Array.isArray(args.steps) ? args.steps.filter((step): step is string => typeof step === "string") : []
   if (!steps.length) return undefined
@@ -171,7 +179,8 @@ export function buildItems(
         if (block.text.trim() !== "") items.push({ kind: "text", key: message.timestamp ? `text:${message.timestamp}:${index}` : blockKey, ref: streaming ? undefined : blockKey, text: block.text, streaming, at: message.timestamp ?? null })
         return
       }
-      if (block.type === "thinking") return
+      // Follow-ups are chips above the composer (./followups), never a transcript row.
+      if (block.type === "thinking" || block.name === FOLLOWUPS_TOOL) return
       const note = streaming ? undefined : noteOf(block)
       if (note !== undefined) return void items.push({ kind: "note", key: `${blockKey}:note`, text: note })
       const result = results.get(block.id)
