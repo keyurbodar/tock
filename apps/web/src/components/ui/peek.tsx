@@ -14,7 +14,7 @@ export interface PeekLineData {
 }
 
 /** The card moves between rows at once, as every hover card does. */
-export const peekCard = "w-[min(330px,calc(100vw-var(--spacing(4))))] rounded-12 p-3.5"
+export const peekCard = "w-[min(330px,calc(100vw---spacing(4)))] rounded-12 p-3.5"
 
 export function PeekBody(props: { icon: JSX.Element; title: string; meta: JSX.Element; lines: readonly PeekLineData[]; empty?: string; foot: JSX.Element; onOpen: () => void }) {
   return (

@@ -165,6 +165,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
       if (/\bsetTimeout\(.*,\s*\d{2,}\s*\)/.test(line) && !line.includes("lint-tokens-ignore"))
         problems.push(at + "a literal wait. Read it from speed() or ~/lib/behavior.")
       if (/calc\(\s*var\(--speed-[\w-]+\)[\s_]*[*/]/.test(line)) problems.push(at + "a multiplied speed. Use the --speed-* token as it is.")
+      if (/var\(--spacing\(/.test(line)) problems.push(at + "var(--spacing(N)) is not a value; write --spacing(N) on its own.")
       if (/behavior:\s*["']smooth["']/.test(line)) problems.push(at + 'behavior: "smooth". Scrolls that answer input are instant; the chat glide is chatScroller.ts.')
       if (/\btoast\.success\(|type:\s*"success"/.test(line) && file !== "apps/web/src/shell/thread-notifications.tsx")
         problems.push(at + "a success toast. Success shows on the control that did it; toasts are for errors and background events.")

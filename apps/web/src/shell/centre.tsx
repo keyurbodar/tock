@@ -74,7 +74,7 @@ export function Centre() {
       <DialogBareContent
         inline
         data-centre=""
-        class="absolute inset-y-0 left-0 z-50 flex w-[min(--spacing(95),calc(100vw-var(--spacing(4))))] touch-pan-y flex-col gap-2.5 rounded-r-24 bg-surface-raised px-3.5 py-4.5 shadow-medium outline-none transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint starting:-translate-x-(--spacing(6)) starting:opacity-0"
+        class="absolute inset-y-0 left-0 z-50 flex w-[min(--spacing(95),calc(100vw---spacing(4)))] touch-pan-y flex-col gap-2.5 rounded-r-24 bg-surface-raised px-3.5 py-4.5 shadow-medium outline-none transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint starting:-translate-x-(--spacing(6)) starting:opacity-0"
       >
         <div class="flex items-center justify-between ps-2 pe-1 pb-1">
           <DialogTitle class="font-semibold text-fg text-lg">Notifications</DialogTitle>
