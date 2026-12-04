@@ -3,7 +3,7 @@
  * - apps/web carries two stylesheets: linear.css (Linear's tokens, the only place a colour, duration or easing is
  *   written) and index.css (rules on those tokens); components are Tailwind classes on the same tokens.
  * - one ui-sdk version across every workspace that depends on it.
- * - no onCleanup inside a ref callback (Solid throws, and the surface's boundary takes the whole chat down).
+ * - no onCleanup inside a ref callback or an onSettled callback (Solid throws, and the surface's boundary takes the whole chat down).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -18,22 +18,27 @@ const walk = (dir: string): string[] =>
 const TOKENS = "apps/web/src/linear.css"
 for (const file of walk("apps/web/src")) if (file.endsWith(".css") && file !== "apps/web/src/index.css" && file !== TOKENS) problems.push(file + ": no extra stylesheets. Style the component with Tailwind classes on Linear's tokens.")
 
-// Solid throws CLEANUP_IN_FORBIDDEN_SCOPE for onCleanup inside a ref callback, and the transcript boundary then shows
-// "That one got burnt" for the whole chat (the minimap's strip refs did this). Register cleanups in the component body.
-const refBody = (text: string, at: number) => {
+// Solid throws CLEANUP_IN_FORBIDDEN_SCOPE for onCleanup inside a ref callback or an onSettled callback, and the
+// transcript boundary then shows "That one got burnt" for the whole chat (the minimap's strip refs did this, and the
+// thinking orb's onSettled did it on every chat waiting on an ask). Register cleanups in the component body, or return
+// the cleanup from onSettled.
+const balanced = (text: string, at: number, open: string, close: string) => {
   let depth = 0
   for (let index = at; index < text.length; index += 1) {
-    if (text[index] === "{") depth += 1
-    else if (text[index] === "}" && --depth === 0) return text.slice(at, index)
+    if (text[index] === open) depth += 1
+    else if (text[index] === close && --depth === 0) return text.slice(at, index)
   }
   return text.slice(at)
 }
 for (const file of walk("apps/web/src")) {
-  if (!file.endsWith(".tsx")) continue
+  if (!/[.]tsx?$/.test(file)) continue
   const text = read(file)
   for (const match of text.matchAll(/\bref=\{/g))
-    if (/\bonCleanup\(/.test(refBody(text, match.index + 4)))
+    if (/\bonCleanup\(/.test(balanced(text, match.index + 4, "{", "}")))
       problems.push(file + ": onCleanup inside a ref callback throws in Solid (CLEANUP_IN_FORBIDDEN_SCOPE). Keep the node in a variable and clean up from the component body (onSettled or createEffect).")
+  for (const match of text.matchAll(/\bonSettled\(/g))
+    if (/\bonCleanup\(/.test(balanced(text, match.index + 9, "(", ")")))
+      problems.push(file + ": onCleanup inside onSettled throws in Solid (CLEANUP_IN_FORBIDDEN_SCOPE). Return the cleanup function from the onSettled callback instead.")
 }
 
 const manifests = (JSON.parse(read("package.json")) as { workspaces: string[] }).workspaces.flatMap((pattern) => {

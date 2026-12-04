@@ -14,18 +14,18 @@ import { CHAT_TIMELINE_ANCHOR_OFFSET, resolveDisclosureRevealScrollDelta } from 
 import { createChatScroller } from "./chatScroller"
 import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
-import { AskCard } from "./ask"
-import { ToolCard } from "./cards"
-import { AssistantMessageMeta, Message, messageRef } from "./message"
+import { PlainAsk } from "./ask"
+import { VisualBlock } from "./visual-block"
+import { AssistantMessageMeta, Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { splitFiles } from "./attachments"
 import { Attachments } from "./files"
 import { LinkMenu, openLinkMenu } from "./link"
-import { parseQuote } from "./quote"
-import { QuoteChip, ReplyActions } from "./reply"
-import { answerAsk, app, isWorking, type ThreadState } from "../state/app"
+import { authorOf, parseQuote } from "./quote"
+import { ReplyActions } from "./reply"
+import { app, isWorking, send, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
@@ -79,7 +79,6 @@ const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWh
 
 function Bubble(props: {
   item: Extract<Item, { kind: "user" | "routine" }>
-  has: (ref: string) => boolean
   groupedWithPrev?: boolean
   groupedWithNext?: boolean
   enter?: boolean
@@ -95,7 +94,6 @@ function Bubble(props: {
           <Attachments files={parts().files} side={mine() ? "me" : "agent"} />
         </div>
       </Show>
-      <Show when={quoted()}>{(quote) => <QuoteChip source={quote().ref} excerpt={quote().excerpt} kind={quote().kind} partial={quote().partial} exists={props.has(quote().ref)} />}</Show>
       <Show when={parts().text}>
         <UserBubble
           groupedWithPrev={props.groupedWithPrev}
@@ -105,7 +103,7 @@ function Bubble(props: {
           data-side={mine() ? "me" : "agent"}
           data-ref={props.item.kind === "user" ? props.item.ref : undefined}
         >
-          <Show when={quoted() ? quoted()!.body.trim() : parts().text}>
+          <Show when={quoted() ? "> " + authorOf(quoted()!.ref) + ": " + quoted()!.excerpt + "\n\n" + quoted()!.body.trim() : parts().text}>
             {(body) => <ChatMarkdown text={body()} class="text-labelBase user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
           {fold.more()}
@@ -395,10 +393,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     scheduleMinimapRefresh()
   }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
-  const [responding, setResponding] = createSignal<ReadonlySet<string>>(new Set())
-  /** Asks t3code draws in its own rows (approvals, secret requests) by their call; the rest stay Tock's ask cards. */
-  const askItems = createMemo(() => new Map(built().flatMap((item): [string, Item][] => (item.kind === "ask" ? [[item.callId, item]] : []))))
-  const askInRow = (item: Item) => item.kind === "ask" && (item.ask.kind === "approval" || item.ask.kind === "secret")
   const rowCtx: TimelineRowContextValue = {
     workspaceRoot: undefined,
     get isWorking() {
@@ -419,23 +413,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     },
     get pendingApprovals() {
       return pendingApprovals()
-    },
-    get respondingRequestIds() {
-      return responding()
-    },
-    onRespondToApproval: (requestId, decision) => {
-      setResponding((set) => new Set(set).add(requestId))
-      void answerAsk(props.sessionId, decision === "accept" ? "Approve" : "Deny").finally(() =>
-        setResponding((set) => {
-          const next = new Set(set)
-          next.delete(requestId)
-          return next
-        }),
-      )
-    },
-    renderAsk: (callId) => {
-      const baseId = callId.split("#", 1)[0]!
-      return <Show when={askItems().get(callId) ?? askItems().get(baseId)}>{(ask) => view(ask as () => Item)}</Show>
     },
     get workGroupViewState() {
       return workGroupViewState
@@ -529,7 +506,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const tail: Item[] = []
     let waiting: Item[] = []
     for (const item of all) {
-      if (askInRow(item)) continue
       const id = idOf(item)
       const at = id === undefined ? undefined : rowIndex.get(id)
       if (at !== undefined) {
@@ -556,35 +532,20 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   })
   /** Each key's index among t3code's rows, for the minimap's visible range. */
   const rowIndexByKey = createMemo(() => new Map(rows().map((row, index) => ["row:" + row.id, index])))
-  /** A key's message ref: what reply jumps and citations name. */
-  const refOf = (entry: Shown | undefined) => {
-    if (!entry) return undefined
-    const item = "row" in entry ? (entry.row.kind === "message" ? messageItems().get(entry.row.message.id) : undefined) : entry.item
-    return item && (item.kind === "user" || item.kind === "text" || item.kind === "card" || item.kind === "routine") ? item.ref : undefined
-  }
   /**
-   * Rows the list keeps mounted off screen (t3code's alwaysRender): a native selection's rows, the row a reveal scrolls to,
-   * and every row while find in chat walks the transcript's text.
+   * Rows the list keeps mounted off screen (t3code's alwaysRender): a native selection's rows, and every row while find
+   * in chat walks the transcript's text.
    */
   const [selectedKeys, setSelectedKeys] = createSignal<readonly string[]>([])
-  const [revealed, setRevealed] = createSignal<string>()
   const [findActive, setFindActive] = createSignal(false)
   const keepMounted = createMemo(() => {
     const shown = keys()
     if (findActive()) return shown.map((_, index) => index)
-    const pinned = [...selectedKeys(), revealed()].flatMap((key) => (key === undefined ? [] : [shown.indexOf(key)])).filter((index) => index >= 0)
+    const pinned = selectedKeys().map((key) => shown.indexOf(key)).filter((index) => index >= 0)
     if (pinned.length === 0) return undefined
     const first = Math.min(...pinned)
     return Array.from({ length: Math.max(...pinned) - first + 1 }, (_, index) => first + index)
   })
-  /** Scrolls the list to a key that may not be mounted, and keeps it mounted until the next reveal. */
-  const reveal = (key: string, align: "start" | "center" = "center") => {
-    const index = untrack(keys).indexOf(key)
-    if (index < 0 || !list) return false
-    setRevealed(key)
-    list.scrollToIndex(index, { align })
-    return true
-  }
   /** t3code's useSelectedTimelineRowIds: a selection's rows (and those between them) stay mounted while it lasts, so its ends never move onto other rows. */
   const onSelectionChange = () => {
     if (props.kept) return
@@ -596,25 +557,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   document.addEventListener("selectionchange", onSelectionChange)
   onCleanup(() => document.removeEventListener("selectionchange", onSelectionChange))
-  /** Reply jumps and citations name a message by its ref; the list scrolls it into view so the caller finds it mounted. */
-  const onReveal = (event: Event) => {
-    const ref = (event as CustomEvent<{ ref: string }>).detail?.ref
-    if (props.kept || !ref) return
-    const map = untrack(byKey)
-    const key = untrack(keys).find((key) => {
-      const own = refOf(map.get(key))
-      return own !== undefined && (own === ref || messageRef(own) === ref)
-    })
-    if (key) reveal(key)
-  }
   const onFind = (event: Event) => {
     if (!props.kept) setFindActive(event.type === "tock:transcript-all")
   }
-  addEventListener("tock:transcript-reveal", onReveal)
   addEventListener("tock:transcript-all", onFind)
   addEventListener("tock:transcript-windowed", onFind)
   onCleanup(() => {
-    removeEventListener("tock:transcript-reveal", onReveal)
     removeEventListener("tock:transcript-all", onFind)
     removeEventListener("tock:transcript-windowed", onFind)
   })
@@ -684,7 +632,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         <Message sessionId={props.sessionId} side={item().kind === "user" ? "me" : "agent"} target={(item() as { ref?: string }).ref} at={(item() as Extract<Item, { kind: "user" | "routine" }>).at} text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}>
           <Bubble
             item={item() as Extract<Item, { kind: "user" | "routine" }>}
-            has={(ref) => refs().has(ref)}
             groupedWithPrev={groupedPrev(row?.())}
             groupedWithNext={row?.()?.groupedWithNext}
             enter={item().kind === "user" && (item() as Extract<Item, { kind: "user" }>).ref === undefined}
@@ -692,13 +639,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         </Message>
       </Match>
       <Match when={item().kind === "ask" && (item() as Extract<Item, { kind: "ask" }>)}>
-        {(ask) => <AskCard sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
+        {(ask) => <PlainAsk sessionId={props.sessionId} ask={ask().ask} answer={ask().answer} pending={ask().pending} />}
+      </Match>
+      <Match when={item().kind === "note" && (item() as Extract<Item, { kind: "note" }>)}>
+        {(note) => <ChatMarkdown text={note().text} headingLevelOffset={MESSAGE_HEADING_LEVEL} />}
       </Match>
       <Match when={item().kind === "card" && (item() as Extract<Item, { kind: "card" }>)}>
         {(card) => (
-          // Visuals and plan cards stay full-width outside bubbles, while keeping message actions.
-          <Message sessionId={props.sessionId} side="agent" bubble={false} target={card().ref} at={card().at} text={"title" in card().card ? String((card().card as { title: string }).title) : ""}>
-            <ToolCard sessionId={props.sessionId} card={card().card} />
+          // Visuals stay full-width outside bubbles, while keeping message actions.
+          <Message sessionId={props.sessionId} side="agent" bubble={false} target={card().ref} at={card().at} text={card().card.title}>
+            <VisualBlock title={card().card.title} html={card().card.html} live={card().card.live} store={card().card.store} cacheKey={card().card.store ?? card().card.title} onSend={(text) => void send(props.sessionId, text)} />
           </Message>
         )}
       </Match>
@@ -731,7 +681,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+var(--followup-reserve,0px)+16px))] in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve,112px)+16px))] in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}

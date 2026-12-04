@@ -120,8 +120,6 @@ export const RpcProtocol = RpcGroup.make(
   unary("task.list"),
   unary("task.decide"),
   unary("task.delete"),
-  unary("action.list"),
-  unary("action.decide"),
   unary("deliverable.list"),
   unary("deliverable.delete"),
   unary("proactive.sync"),

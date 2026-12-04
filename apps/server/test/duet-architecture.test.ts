@@ -1,8 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { isOutgoingTool, scanTier1Sensitive } from "../src/duet/safety.js";
 import type { TaskStore } from "../src/duet/tasks.js";
-import type { ApprovalQueue } from "../src/duet/approvals.js";
 import type { DeliverableStore } from "../src/duet/deliverables.js";
 import type { UnifiedMemory } from "../src/memory/memory.js";
 import type { SettingsStore } from "../src/persistence/settings.js";
@@ -10,26 +8,12 @@ import type { Env } from "../src/types.js";
 
 const testEnv = env as unknown as Env;
 
-describe("Claude Duet architecture: tasks, non-blocking approvals, safety, deliverables, topics", () => {
-  it("detects Tier-1 sensitive data deterministically and gates outgoing tools", () => {
-    expect(isOutgoingTool("send_email", {})).toBe(true);
-    expect(isOutgoingTool("http_request", { method: "GET" })).toBe(false);
-    expect(isOutgoingTool("http_request", { method: "POST" })).toBe(true);
-    expect(isOutgoingTool("memory_search", {})).toBe(false);
-
-    expect(scanTier1Sensitive("Card 4532 0151 1283 0366").map((f) => f.kind)).toContain("credit_card");
-    expect(scanTier1Sensitive("SSN 123-45-6789").map((f) => f.kind)).toContain("ssn");
-    expect(scanTier1Sensitive("-----BEGIN PRIVATE KEY-----\nabc").map((f) => f.kind)).toContain("private_key");
-    expect(scanTier1Sensitive("token ghp_1234567890abcdefghij1234").map((f) => f.kind)).toContain("api_token");
-    expect(scanTier1Sensitive("Quarterly revenue grew 18% YoY.")).toEqual([]);
-  });
-
-  it("enforces owner-only task completion, non-blocking approvals, deliverables, and memory topics", async () => {
+describe("Claude Duet architecture: tasks, deliverables, topics", () => {
+  it("enforces owner-only task completion, deliverables, and memory topics", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("duet-arch@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { tasks, approvals, deliverables, memory, settingsStore } = instance as unknown as {
+      const { tasks, deliverables, memory, settingsStore } = instance as unknown as {
         tasks: TaskStore;
-        approvals: ApprovalQueue;
         deliverables: DeliverableStore;
         memory: UnifiedMemory;
         settingsStore: SettingsStore;
@@ -53,20 +37,6 @@ describe("Claude Duet architecture: tasks, non-blocking approvals, safety, deliv
       expect(closed.status).toBe("completed");
       expect(closed.completedAt).toBeTypeOf("number");
       expect(() => tasks.updateByAgent(t1.id, { status: "working" })).toThrow("task_already_completed_by_owner");
-
-      const action = approvals.propose({
-        taskId: t1.id,
-        channelId: "ch-finance",
-        tool: "send_email",
-        destination: "vendor@acme.example",
-        recipients: ["vendor@acme.example"],
-        summary: "Send Q4 reminder",
-        args: { to: "vendor@acme.example", subject: "Reminder", body: "Please pay invoice #42" },
-      });
-      expect(approvals.list({ status: "pending" })).toHaveLength(1);
-      const rejected = await instance.decidePendingAction(action.id, "reject");
-      expect(rejected.status).toBe("rejected");
-      expect(approvals.list({ status: "pending" })).toHaveLength(0);
 
       const del = deliverables.publish({
         taskId: t1.id,

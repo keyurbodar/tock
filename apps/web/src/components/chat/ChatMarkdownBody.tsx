@@ -6,12 +6,10 @@ import { parseAssistantCitationHref } from "@tock/client/shared/assistantCitatio
 import { handleMarkdownFragmentClick } from "@tock/client/timeline/markdownFragments"
 import { hastHasText, hastPlainTextDeep, plainHastText } from "@tock/client/timeline/markdownHast.logic"
 import type { WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
-import { CitationEmbed } from "~/components/chat/citation"
 import { MarkdownCodeBlock } from "~/components/chat/MarkdownCodeBlock"
 import { extractFenceLanguage, extractFenceTitle, extractPreCodeMeta, isClosedCodeFence } from "~/components/chat/MarkdownCodeBlock.logic"
 import { MarkdownExternalLinkContent } from "~/components/chat/MarkdownExternalLink"
 import { createMarkdownRenderer, HastChildren, hastAttributes, markdownModule, type HastComponent, type HastComponents } from "~/components/chat/markdownRenderer"
-import { openCitation } from "~/chat/citation"
 import { MermaidBlock } from "~/chat/diagram"
 import { Attachments, type SentFile } from "~/chat/files"
 import { webHost } from "~/chat/link"
@@ -38,9 +36,6 @@ function orderedListGutterStyle(itemValues: ReadonlyArray<unknown>, start: unkno
   return { "--list-gutter": `${markerWidth + 2}ch` }
 }
 
-const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`
-const CITATION_LEADS_BLOCK = new RegExp(String.raw`(?:(?:^|\n[ \t]*\n)[ \t>]*(?:${LIST_MARKER})?|\n[ \t>]*${LIST_MARKER})$`)
-const CITATION_ENDS_BLOCK = new RegExp(String.raw`^[ \t]*(?:$|\n[ \t]*(?:\n|$)|\n[ \t>]*${LIST_MARKER})`)
 
 interface RendererState {
   readonly isStreaming: boolean
@@ -179,20 +174,19 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     )
   },
   a: function MarkdownAnchor(props) {
-    const text = useContext(ChatMarkdownTextContext)
     const href = () => (typeof props.node.properties.href === "string" ? props.node.properties.href : undefined)
     const citation = () => (href() ? parseAssistantCitationHref(href()!) : null)
     const tock = () => TOCK_PATH.exec(href() ?? "")
     const faviconHost = () => webHost(href())
     const isSameDocumentLink = () => href()?.startsWith("#") ?? false
-    const before = () => props.node.position?.start.offset
-    const after = () => props.node.position?.end.offset
-    const leading = () => before() !== undefined && CITATION_LEADS_BLOCK.test(text().slice(0, before()))
-    const trailing = () => after() !== undefined && CITATION_ENDS_BLOCK.test(text().slice(after()))
     const tockMention = (kind: string, id: string): JSX.Element =>
       kind === "file" ? <MarkdownFileLink id={id} name={hastPlainTextDeep(props.node)} /> : <Mention kind={({ thread: "channel", skill: "skill", plugin: "app" } as const)[kind as "thread" | "skill" | "plugin"]} value={id} />
     if (untrack(citation)) {
-      return <CitationEmbed citation={citation()!} href={`/t/${citation()!.threadId}`} leading={leading()} trailing={trailing()} onOpen={() => void openCitation(citation()!)} />
+      return (
+        <a href={`/t/${citation()!.threadId}`}>
+          “{citation()!.text}”{citation()!.comment ? " (" + citation()!.comment + ")" : ""}
+        </a>
+      )
     }
     if (untrack(tock)) return tockMention(tock()![1]!, tock()![2]!)
     return (

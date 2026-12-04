@@ -1,7 +1,5 @@
 import type { JSX } from "@solidjs/web"
 import { cn } from "~/lib/utils"
-import { Button } from "~/components/ui/button"
-import { Icon } from "~/components/ui/icon"
 
 /**
  * Ported from t3code:apps/web/src/components/chat/ComposerBanner.tsx (Surface, Attachment, Column, Root, Row, Icon,
@@ -232,15 +230,6 @@ export function ComposerBannerCount(props: { class?: string; children: JSX.Eleme
   )
 }
 
-/** t3code:ComposerBanner.tsx:301-307 (Dismiss): a ghost icon-xs button with an X at size-3.5. */
-export function ComposerBannerDismiss(props: { label: string; onClick: () => void }) {
-  return (
-    <Button size="icon-xs" variant="ghost" aria-label={props.label} onPointerDown={(event: PointerEvent) => event.preventDefault()} onClick={() => props.onClick()}>
-      <Icon class="size-3.5" name="x" />
-    </Button>
-  )
-}
-
 /**
  * t3code's NoticeCard (ComposerBannerStack.tsx:168-227) on ComposerBanner.Root (density comfortable), Row
  * (wrap-actions), Icon, Content and Actions. Tock's banners carry a short title and an optional description.
@@ -260,6 +249,3 @@ export function ComposerNotice(props: { variant?: ComposerBannerVariant; icon: J
     </ComposerBannerRoot>
   )
 }
-
-/** t3code:ComposerBannerStack.tsx FADE_IN: how a stacked banner appears. */
-export const COMPOSER_BANNER_FADE_IN = "transition-opacity duration-(--speed-highlightFadeOut) ease-out-quad starting:opacity-0 motion-reduce:transition-none"

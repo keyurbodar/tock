@@ -9,7 +9,7 @@ import type {
   ToolResultMessage,
   ToolSlot,
 } from "@tock/protocol"
-import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
+import { FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol"
 import { ASK_TOOLS } from "@tock/client/tock/turnItems"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
@@ -22,12 +22,12 @@ export type Item =
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
   | { readonly kind: "ask"; readonly key: string; readonly callId: string; readonly ask: Ask; readonly answer: string | undefined; readonly pending: boolean }
-  /** A card a tool leaves in the chat (ported from t3code and Synara): a plan, a routine, a reminder, a helper's run. */
+  /** A visual a tool draws in the chat (show_visual). */
   | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
+  /** What a tool hands the owner as plain markdown: a proposed plan, suggested follow-ups. */
+  | { readonly kind: "note"; readonly key: string; readonly text: string }
 
-export type Card =
-  | { readonly type: "plan"; readonly title: string; readonly steps: readonly string[]; readonly notes: string | undefined }
-  | { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
+export type Card = { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
 
 export interface Ask {
   readonly kind: "approval" | "question" | "secret" | "feedback"
@@ -37,10 +37,7 @@ export interface Ask {
   readonly questions: readonly { readonly question: string; readonly options: readonly string[]; readonly multiple: boolean }[]
 }
 
-/** The tools that pause for the owner and show a card for it: the port's set, so both timelines agree on which they are. */
-export { ASK_TOOLS } from "@tock/client/tock/turnItems"
-
-export const askOf = (call: ToolCallBlock): Ask => {
+const askOf = (call: ToolCallBlock): Ask => {
   const args = (call.arguments ?? {}) as Record<string, unknown>
   const s = (value: unknown) => (typeof value === "string" ? value : "")
   if (call.name === "request_secret") return { kind: "secret", question: s(args.purpose), summary: s(args.origin) || undefined, options: [s(args.name) || "SECRET"], questions: [] }
@@ -65,25 +62,13 @@ export const askOf = (call: ToolCallBlock): Ask => {
   }
 }
 
-/** The follow-ups the agent proposed in the latest turn, keyed by their call; none once that turn errored or was stopped. */
-export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: string; readonly items: readonly Followup[] } | undefined => {
-  const messages = entries.flatMap((entry) => entry.model ?? [])
-  const turn = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1)
-  const last = turn.findLast((message) => message.role === "assistant")
-  if (!last || last.role !== "assistant" || last.stopReason === "error" || last.stopReason === "aborted") return undefined
-  const call = turn.flatMap((message) => (message.role === "assistant" ? message.content : [])).findLast((block) => block.type === "toolCall" && block.name === FOLLOWUPS_TOOL)
-  if (!call || call.type !== "toolCall") return undefined
-  const items = followupsOf(call.arguments)
-  return items.length ? { key: call.id, items } : undefined
-}
-
 export const hasPendingAsk = (entries: readonly EntryRecord[]) => {
   const messages = entries.flatMap((entry) => entry.model ?? [])
   const answered = new Set(messages.flatMap((message) => (message.role === "toolResult" ? [message.toolCallId] : [])))
   return messages.some((message) => message.role === "assistant" && message.stopReason !== "aborted" && message.content.some((block) => block.type === "toolCall" && ASK_TOOLS.has(block.name) && !answered.has(block.id)))
 }
 
-export const answerOf = (result: ToolResultMessage | undefined): string | undefined => {
+const answerOf = (result: ToolResultMessage | undefined): string | undefined => {
   const text = (result?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
   try {
     const parsed: unknown = JSON.parse(text)
@@ -98,18 +83,24 @@ export const answerOf = (result: ToolResultMessage | undefined): string | undefi
   }
 }
 
-/** The card a tool call leaves in the chat, if it is one that does. */
-export function cardOf(call: ToolCallBlock, result: ToolResultMessage | undefined, status: "running" | "done" | "failed" | "cancelled"): Card | undefined {
-  const args = call.arguments
+/** The visual a show_visual call draws: shown while it is written and once it passed the contract; a rejected one draws nothing, because the model fixes it and calls again. */
+function cardOf(call: ToolCallBlock, status: "running" | "done" | "failed" | "cancelled"): Card | undefined {
+  if (call.name !== "show_visual" || (status !== "running" && status !== "done")) return undefined
   const s = (value: unknown) => (typeof value === "string" ? value : "")
-  if (call.name === "propose_plan") {
-    const steps = Array.isArray(args.steps) ? args.steps.filter((step): step is string => typeof step === "string") : []
-    return steps.length ? { type: "plan", title: s(args.title) || "Plan", steps, notes: s(args.notes) || undefined } : undefined
+  return { type: "visual", title: s(call.arguments.title), html: s(call.arguments.html), live: status === "running", id: s(call.arguments.id) || undefined, store: undefined }
+}
+
+/** A tool call whose arguments the owner reads as plain markdown: a proposed plan, or suggested follow-ups. */
+function noteOf(call: ToolCallBlock): string | undefined {
+  const args = call.arguments
+  if (call.name === FOLLOWUPS_TOOL) {
+    const items = followupsOf(args)
+    return items.length ? "Suggested next steps:\n\n" + items.map((item) => "- " + (item.emoji ? item.emoji + " " : "") + "**" + item.label + "**: " + item.prompt).join("\n") : undefined
   }
-  // A visual shows while it is written (a placeholder) and once it passed the contract; a rejected one leaves no card,
-  // because the model fixes it and calls again.
-  if (call.name === "show_visual") return status === "running" || status === "done" ? { type: "visual", title: s(args.title), html: s(args.html), live: status === "running", id: s(args.id) || undefined, store: undefined } : undefined
-  return undefined
+  if (call.name !== "propose_plan") return undefined
+  const steps = Array.isArray(args.steps) ? args.steps.filter((step): step is string => typeof step === "string") : []
+  if (!steps.length) return undefined
+  return "**" + (typeof args.title === "string" && args.title ? args.title : "Plan") + "**\n\n" + steps.map((step, i) => i + 1 + ". " + step).join("\n") + (typeof args.notes === "string" && args.notes ? "\n\n" + args.notes : "")
 }
 
 const MINUTE = 60_000
@@ -180,7 +171,9 @@ export function buildItems(
         if (block.text.trim() !== "") items.push({ kind: "text", key: message.timestamp ? `text:${message.timestamp}:${index}` : blockKey, ref: streaming ? undefined : blockKey, text: block.text, streaming, at: message.timestamp ?? null })
         return
       }
-      if (block.type === "thinking" || block.name === FOLLOWUPS_TOOL) return
+      if (block.type === "thinking") return
+      const note = streaming ? undefined : noteOf(block)
+      if (note !== undefined) return void items.push({ kind: "note", key: `${blockKey}:note`, text: note })
       const result = results.get(block.id)
       const slot = slots.get(block.id)
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"))
@@ -188,7 +181,7 @@ export function buildItems(
       if (ASK_TOOLS.has(block.name) && !streaming) items.push({ kind: "ask", key: `${blockKey}:ask`, callId: block.id, ask: askOf(block), answer: answerOf(result), pending: result === undefined && !cancelled })
       // A visual holds its place (a titled placeholder) while the model is still writing it.
       if (!streaming || block.name === "show_visual") {
-        const card = cardOf(block, result, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done")
+        const card = cardOf(block, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done")
         if (card?.type === "visual" && !streaming) {
           const store = card.id ?? blockKey
           const at = card.id === undefined ? undefined : visualAt.get(card.id)

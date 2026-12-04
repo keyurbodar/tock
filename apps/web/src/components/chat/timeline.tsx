@@ -1,10 +1,9 @@
 import type { JSX } from "@solidjs/web"
 import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
 import { Icon } from "~/components/ui/icon"
-import { lazyModule } from "~/lib/lazy"
 import { m } from "@tock/client/i18n"
-import type { ProviderApprovalDecision, RunId, OrchestrationV2TurnItem, RuntimeRequestId } from "@tock/client/contracts/index"
-import type { ApprovalTextPart, ThreadPendingApproval } from "@tock/client/state/threadRequests"
+import type { RunId, OrchestrationV2TurnItem } from "@tock/client/contracts/index"
+import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
 import { workEntryDisplayIndicatesToolFailure, workEntrySignalsSevereFailure, workLogEntryIsToolLike, type WorkLogEntry } from "@tock/client/timeline/session-logic"
 import { liveWorkEntryLabel, resolveWorkGroupScrollIndex, shouldFollowWorkGroupAppend, workEntryDisplayLabel, workEntryIsVisibleInGroup, workEntryReadOutput, type MessagesTimelineRow, type WorkGroupScrollAnchor } from "@tock/client/timeline/MessagesTimeline.logic"
 import { resolveWorkGroupScrollAnchor } from "@tock/client/timeline/scrollAnchor"
@@ -18,7 +17,7 @@ import { toolOutputImages } from "@tock/client/shared/toolOutput"
 import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared/toolActivity"
 import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
 import { msg } from "@tock/client/i18n"
-import { InlineButton, Pressable } from "~/components/ui/button"
+import { Pressable } from "~/components/ui/button"
 import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { markdownModule } from "./markdownRenderer"
 import { cn } from "~/lib/utils"
@@ -60,12 +59,8 @@ export interface TimelineRowContextValue {
   readonly activeTurnStartedAt: string | null
   readonly latestRunId: RunId | null
   readonly liveAnswerPreview: string | null
-  /** t3code's pendingApprovals: an approval waiting on the owner pauses the live rows and shows as its own row. */
+  /** t3code's pendingApprovals: an approval waiting on the owner pauses the live rows; the chat answers it in its own ask. */
   readonly pendingApprovals: ReadonlyMap<string, ThreadPendingApproval>
-  readonly respondingRequestIds: ReadonlySet<string>
-  readonly onRespondToApproval: (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => void
-  /** The card a Tock ask (a secret request) answers in, at its t3code row. */
-  readonly renderAsk: (callId: string) => JSX.Element
   /** t3code's WorkGroupViewState: the entry each expanded group was left at, and the work entries the reader opened. */
   readonly workGroupViewState: WorkGroupViewState
   readonly onToggleWorkGroup: (groupId: string, rowId: string) => void
@@ -215,14 +210,12 @@ function AttemptFoldTimelineRow(props: { row: Row<"attempt-fold"> }) {
 // ---- TimelineV2EventRow.tsx / V2LifecycleRow.tsx / TimelineSystemDivider.tsx ----
 
 function V2EventTimelineRow(props: { row: Row<"event"> }) {
-  const ctx = useRowCtx()
   const item = () => props.row?.projectedItem?.item
   return (
     <Switch>
       <Match when={item()?.type === "run_interrupt_result" && (item() as Extract<OrchestrationV2TurnItem, { type: "run_interrupt_result" }>)}>
         {(result) => <TimelineSystemDivider label={m(msg("Run interrupted"))} detail={result().message} icon={<Icon name="stop" class="size-3 shrink-0 self-center" />} wrapDetail />}
       </Match>
-      <Match when={item()?.type === "secret_request"}>{ctx.renderAsk(item()!.id)}</Match>
     </Switch>
   )
 }
@@ -251,13 +244,7 @@ export function TimelineSystemDivider(props: { label: string; detail?: string | 
 // ---- TimelineWorkGroupRows.tsx ----
 
 export function WorkGroupSection(props: { anchorKey: string; groupedEntries: WorkLogEntry[]; isExpandedToolGroup: boolean; displayLabel?: string | undefined }) {
-  const ctx = useRowCtx()
-  const nonEmptyEntries = createMemo(() =>
-    props.groupedEntries.filter((entry) => {
-      const item = entry.projectedItem?.item
-      return (item?.type === "approval_request" && ctx.pendingApprovals.has(item.requestId)) || workEntryIsVisibleInGroup(entry, props.isExpandedToolGroup)
-    }),
-  )
+  const nonEmptyEntries = createMemo(() => props.groupedEntries.filter((entry) => workEntryIsVisibleInGroup(entry, props.isExpandedToolGroup)))
   return (
     <Show when={nonEmptyEntries().length > 0}>
       <Switch>
@@ -507,10 +494,6 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   const failed = () => workEntryDisplayIndicatesToolFailure(props.row.entry)
   const thoughtLine = () => (props.row.thought && !props.row.expanded ? liveThoughtLine(sliceThoughtPreviewSource(props.row.thought.detail ?? "")) : "")
   const thoughtIsStatus = () => thoughtLine() !== "" && props.row.entry === props.row.thought
-  const pendingApproval = () => {
-    const item = props.row.entry.projectedItem?.item
-    return item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined
-  }
   const orbState = () => toolOrbState(workEntryIconName(props.row.entry))
   const stepText = () => (thoughtIsStatus() ? (props.row.active ? m(msg("Thinking")) : m(msg("Thought"))) : label())
   let stepChipRef: HTMLButtonElement | undefined
@@ -525,48 +508,41 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   })
 
   return (
-    <Show
-      when={pendingApproval()}
-      fallback={
-        <div class="tk-chips pb-1 pt-0.5">
-          <button
-            type="button"
-            aria-expanded={ariaBool(props.row.expanded)}
-            onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
-            class={cn("tk-chip", props.row.active ? "tk-chip-live" : "tk-chip-done")}
-          >
-            <Show when={props.row.active}>
-              <ThinkingOrb state="working" size={20} />
-            </Show>
-            <span class={cn("truncate max-w-[180px]", props.row.active && "tk-shim")}>
-              {thoughtLine() || m(msg("Thinking"))}
-            </span>
-            <Show when={props.row.active && ctx.activeTurnStartedAt}>{(startedAt) => <WorkingTimer createdAt={startedAt()} />}</Show>
-          </button>
-          <Show when={!thoughtIsStatus()}>
-            <button
-              ref={(el) => {
-                stepChipRef = el
-                lastStepWidth = el.getBoundingClientRect().width
-              }}
-              type="button"
-              aria-label={failed() ? m(msg("{label}, tool call failed", { label: stepText() })) : stepText()}
-              aria-expanded={ariaBool(props.row.expanded)}
-              onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
-              class={cn("tk-chip tk-chip-slide-in max-w-[360px]", props.row.active && !failed() ? "tk-chip-live" : "tk-chip-done")}
-            >
-              <Show when={props.row.active && !failed()} fallback={<Show when={failed()}><XIcon class={cn("size-3.5 shrink-0", failedToolIconClassName)} /></Show>}>
-                <ThinkingOrb state={orbState()} size={20} />
-              </Show>
-              <span class="tk-roll-in truncate">{stepText()}</span>
-              <ExpandChipIcon />
-            </button>
+    <div class="tk-chips pb-1 pt-0.5">
+      <button
+        type="button"
+        aria-expanded={ariaBool(props.row.expanded)}
+        onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
+        class={cn("tk-chip", props.row.active ? "tk-chip-live" : "tk-chip-done")}
+      >
+        <Show when={props.row.active}>
+          <ThinkingOrb state="working" size={20} />
+        </Show>
+        <span class={cn("truncate max-w-[180px]", props.row.active && "tk-shim")}>
+          {thoughtLine() || m(msg("Thinking"))}
+        </span>
+        <Show when={props.row.active && ctx.activeTurnStartedAt}>{(startedAt) => <WorkingTimer createdAt={startedAt()} />}</Show>
+      </button>
+      <Show when={!thoughtIsStatus()}>
+        <button
+          ref={(el) => {
+            stepChipRef = el
+            lastStepWidth = el.getBoundingClientRect().width
+          }}
+          type="button"
+          aria-label={failed() ? m(msg("{label}, tool call failed", { label: stepText() })) : stepText()}
+          aria-expanded={ariaBool(props.row.expanded)}
+          onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
+          class={cn("tk-chip tk-chip-slide-in max-w-[360px]", props.row.active && !failed() ? "tk-chip-live" : "tk-chip-done")}
+        >
+          <Show when={props.row.active && !failed()} fallback={<Show when={failed()}><XIcon class={cn("size-3.5 shrink-0", failedToolIconClassName)} /></Show>}>
+            <ThinkingOrb state={orbState()} size={20} />
           </Show>
-        </div>
-      }
-    >
-      {(approval) => <TimelinePendingApprovalRow approval={approval()} />}
-    </Show>
+          <span class="tk-roll-in truncate">{stepText()}</span>
+          <ExpandChipIcon />
+        </button>
+      </Show>
+    </div>
   )
 }
 
@@ -615,12 +591,7 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
     const item = entry().projectedItem?.item
     return item?.type === "error" && item.status === "failed" ? item : undefined
   }
-  const pendingApproval = () => {
-    const item = entry().projectedItem?.item
-    return item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined
-  }
   return (
-    <Show when={!pendingApproval()} fallback={<TimelinePendingApprovalRow approval={pendingApproval()!} />}>
     <Show when={failureItem()} fallback={<WorkEntryDetailRow workEntry={entry()} displayLabel={props.displayLabel} expanded={expanded()} toggle={toggleExpanded} />}>
       {(failure) => {
         const warning = () => failure().failure.class === "usage_limit"
@@ -640,93 +611,6 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
         )
       }}
     </Show>
-    </Show>
-  )
-}
-
-// ---- TimelinePendingApprovalRow.tsx / ApprovalText.tsx / ComposerPendingApprovalActions.tsx (inline) ----
-
-/** t3code's APPROVAL_PRESENTATION, for the request kind Tock's asks carry (permission). */
-const APPROVAL_PRESENTATION = {
-  permission: { icon: "wrench", label: "App permission approval", detailLabel: "Permission request" },
-} satisfies Partial<Record<ThreadPendingApproval["requestKind"], { icon: WorkEntryIconName; label: string; detailLabel: string }>>
-
-export function TimelinePendingApprovalRow(props: { approval: ThreadPendingApproval }) {
-  const ctx = useRowCtx()
-  const presentation = () => APPROVAL_PRESENTATION.permission
-  const canRespond = () => props.approval.responseCapability === "live"
-  return (
-    <WorkLogRow
-      role="group"
-      aria-label={presentation().label}
-      itemType="approval_request"
-      wrapLabel
-      icon={<ToolActivityIconView icon={undefined} fallbackName={presentation().icon} class="block size-4 shrink-0 stroke-2 text-labelMuted" muted />}
-      label={<ApprovalText text={props.approval.detail || presentation().label} label={presentation().detailLabel} />}
-    >
-      <div class="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-mini">
-        <Show when={props.approval.appName}>{(appName) => <span class="text-labelMuted wrap-anywhere">{appName()}</span>}</Show>
-        <Show when={props.approval.reason}>{(reason) => <span class="text-labelMuted select-text wrap-anywhere">{reason()}</span>}</Show>
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Show when={canRespond()} fallback={<span class="text-yellowText">Provider process is gone. Interrupt or restart the run to respond.</span>}>
-            <span class="inline-flex items-center gap-1 text-yellowText">
-              <Icon name="shield" aria-hidden="true" class="size-3 shrink-0" />
-              Waiting for approval
-            </span>
-            <span aria-hidden="true" class="text-labelMuted">
-              ·
-            </span>
-            <For each={(props.approval.options ?? []).filter((option) => option.decision === "decline" || option.decision === "accept")}>
-              {(option) => (
-                <InlineButton
-                  tone={option.decision === "accept" ? "default" : "muted"}
-                  disabled={ctx.respondingRequestIds.has(props.approval.requestId)}
-                  onClick={() => {
-                    if (!ctx.respondingRequestIds.has(props.approval.requestId)) ctx.onRespondToApproval(props.approval.requestId, option.decision)
-                  }}
-                >
-                  <span class="whitespace-normal">{option.label}</span>
-                </InlineButton>
-              )}
-            </For>
-          </Show>
-        </div>
-      </div>
-    </WorkLogRow>
-  )
-}
-
-/** approvalTextParts loads with the first approval; until then the text shows as it is. */
-const [approvalText, setApprovalText] = createSignal<typeof import("@tock/client/state/threadRequests")>()
-const loadApprovalText = lazyModule(() => import("@tock/client/state/threadRequests").then((module) => void setApprovalText(() => module)))
-
-/** What an approval asks, as it will run: undrawn characters named, a long text shown as its beginning and its end. */
-function ApprovalText(props: { text: string; label?: string; class?: string }) {
-  void loadApprovalText()
-  const scan = createMemo(() => approvalText()?.approvalTextParts(props.text) ?? { parts: [{ text: props.text }], tail: [], hiddenLength: 0 })
-  const box = (parts: ReadonlyArray<ApprovalTextPart>, detail: "complete" | "cut" | "end") => (
-    <code
-      aria-label={detail === "end" ? undefined : props.label}
-      class={cn(
-        "block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-monospace text-mini leading-5 text-labelBase select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focusColor/70",
-        props.class,
-      )}
-      data-approval-detail={detail}
-      tabindex={0}
-    >
-      <For each={parts}>{(part) => (part.named ? <span class="rounded-2 bg-yellowTint text-yellowText">{part.text}</span> : part.text)}</For>
-    </code>
-  )
-  return (
-    <>
-      {box(scan().parts, scan().hiddenLength > 0 ? "cut" : "complete")}
-      <Show when={scan().hiddenLength > 0}>
-        <span class="block font-regular text-mini text-yellowText">
-          {`… ${scan().hiddenLength.toLocaleString()} ${scan().hiddenLength === 1 ? "character" : "characters"} hidden in the middle:`}
-        </span>
-        {box(scan().tail, "end")}
-      </Show>
-    </>
   )
 }
 

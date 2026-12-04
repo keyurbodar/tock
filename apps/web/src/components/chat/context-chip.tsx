@@ -57,20 +57,3 @@ export const contextChipClass = (kind: ContextChipKind = "neutral", extra?: stri
 
 export const contextChipLabelClass =
   "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors motion-reduce:transition-none [:is(button:enabled,a,[data-mention]):hover>&]:decoration-current"
-
-export const contextChipActionClass =
-  "ml-[0.17em] inline-flex size-[1em] shrink-0 cursor-pointer items-center justify-center rounded-4 text-current transition-colors hover:bg-(--context-chip-accent,var(--color-labelBase))/17 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focusColor motion-reduce:transition-none [&_svg]:size-[0.85em]"
-
-const svgIcon = (name: string, cls: string) => ["http://www.w3.org/2000/svg svg", { class: `pointer-events-none block shrink-0 overflow-visible fill-current ${cls}`, "aria-hidden": "true" }, ["http://www.w3.org/2000/svg use", { href: `#i-${name}` }]] as const
-
-/**
- * t3code's AssistantCitationChip in the composer as an editor DOM spec: the quote mark and the label as its source link,
- * then the pencil that opens the comment editor.
- */
-export const citationChipSpec = (href: string, label: string, commented: boolean) =>
-  [
-    "span",
-    { class: contextChipClass("citation"), "data-slot": "context-chip", "data-assistant-citation-chip": "true", "data-href": href, contenteditable: "false" },
-    ["span", { class: "inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline rounded-4", "aria-label": `View cited assistant text: ${label}`, "data-citation-source-link": "true" }, svgIcon("quotes", "!size-[1em]"), ["span", { class: contextChipLabelClass + " max-w-[16em]", "data-slot": "context-chip-label", dir: "auto" }, label]],
-    ["button", { type: "button", class: contextChipActionClass, "data-slot": "context-chip-action", "data-citation-comment-trigger": "true", "aria-label": commented ? "Edit citation comment" : "Add comment to citation" }, svgIcon("pencil-simple", "!size-[0.85em]")],
-  ] as const
