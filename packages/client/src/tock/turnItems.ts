@@ -292,7 +292,14 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       if (block.name === FOLLOWUPS_TOOL) return;
       const result = resultFor(block.id);
       if (ASK_TOOLS.has(block.name)) {
+        // t3code receives an ask whole (user-input.requested): one whose arguments are still streaming is the model
+        // still writing, so it shows nothing yet. The harness runs a call only once its arguments are final, so a slot
+        // for it means they are.
+        if (streaming && !slots.has(block.id)) return;
         const answered = result !== undefined;
+        // The run waited on the owner, not on the model: once it resumes, its timer counts from the answer.
+        const answeredAt = answered ? result.message.timestamp : undefined;
+        if (answeredAt !== undefined && answeredAt > (attemptStartedAt ?? 0)) attemptStartedAt = answeredAt;
         // An ask waits until it is answered or its run is aborted, live run or not: the run parks on it (hasPendingAsk).
         const stopped = !answered && message.stopReason === "aborted";
         const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
@@ -328,7 +335,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             ...(text(args.summary) ? { reason: text(args.summary) } : {}),
             options: ASK_APPROVAL_OPTIONS,
           });
-          if (askStatus === "waiting" && (!streaming || (message.stopReason !== undefined && Object.keys(args).length > 0)))
+          if (askStatus === "waiting")
             pendingApprovals.push({
               requestId,
               requestKind: "permission",
@@ -342,7 +349,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         }
         const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question), "Feedback") : askQuestions(args, text(args.question));
         push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
-        if (askStatus === "waiting" && (!streaming || (message.stopReason !== undefined && Object.keys(args).length > 0)))
+        if (askStatus === "waiting")
           pendingQuestions.push({ requestId: block.id, questions, dismissible: true });
         return;
       }

@@ -229,6 +229,26 @@ describe("tockTimelineInput", () => {
       expect(approvalRow?.kind === "work" && approvalRow.groupedEntries).toHaveLength(1);
     });
 
+    it("shows nothing for an ask whose arguments are still streaming, then docks it whole once the harness holds the call", () => {
+      const user: EntryRecord = { id: "u1", kind: "message", model: [{ role: "user", content: "two questions", timestamp: at(0) }] };
+      const partial = (args: Record<string, unknown>): AssistantMessage =>
+        ({ role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-ask", name: "ask_owner", arguments: args }] }) as AssistantMessage;
+      const streaming = (args: Record<string, unknown>, tools: LiveState["tools"] = []): LiveState => ({ run: { taskId: "task-1", turns: 1 }, generation: { attempt: 1, message: partial(args) }, tools });
+      const writing = tockTimelineInput(source({ entries: [user], live: streaming({ kind: "question", question: "Which bra" }) }));
+      expect(writing.pendingQuestions).toEqual([]);
+      expect(writing.visibleTurnItems.some(({ item }) => item.type === "user_input_request")).toBe(false);
+      const held = tockTimelineInput(source({ entries: [user], live: streaming({ kind: "question", question: "Which branch?", options: ["main", "dev"] }, [{ callId: "call-ask", name: "ask_owner", status: "sleeping" }]) }));
+      expect(held.pendingQuestions.map((ask) => ask.questions[0]?.options.length)).toEqual([2]);
+      expect(held.isWorking).toBe(false);
+      expect(held.activeTurnStartedAt).toBeNull();
+    });
+
+    it("times a run that resumed after an answer from the answer, not from the send that asked", () => {
+      const resumed = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting, now: at(8 * 3600) }));
+      expect(resumed.isWorking).toBe(true);
+      expect(resumed.activeTurnStartedAt).toBe(new Date(at(5)).toISOString());
+    });
+
     it("drops the approval from pending once answered", () => {
       const input = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));
       expect(input.pendingApprovals).toEqual([]);
