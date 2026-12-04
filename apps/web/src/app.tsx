@@ -25,7 +25,7 @@ const [Viewer, setViewer] = createSignal<() => JSX.Element>()
 const loadViewer = lazyModule(() => import("./chat/lightbox").then((module) => void setViewer(() => module.Lightbox)))
 
 // The first chat's markdown renderer and editor load while the app is idle, not on the first click.
-const idle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 300))
+const idle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 300)) // lint-tokens-ignore: an idle-callback fallback for background work, not a wait anyone sees
 idle(() => {
   void loadMarkdownWords()
   void import("./chat/editor-kit")

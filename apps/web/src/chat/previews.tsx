@@ -107,7 +107,7 @@ function Table(props: { text: string; delimiter: "," | "\t"; name: string }) {
   const { rows, truncated } = untrack(() => parseDelimited(props.text, props.delimiter))
   const [head, ...body] = rows
   return (
-    <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-tint [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur-(--glass-blur) [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
+    <div /* lint-border-ok: row rules between table cells in a file preview */ class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-tint [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur-(--glass-blur) [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
       <Show when={truncated}>
         <p class="bg-surface-tint px-3 py-1.5 text-xs text-fg-muted" role="status">Showing the first {body.length} rows. Save the file to read it in full.</p>
       </Show>
@@ -163,7 +163,7 @@ function Archive(props: { blob: Blob; name: string; onFail: (message: string) =>
   return (
     <Show when={entries()} fallback={<Loading />}>
       {(list) => (
-        <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-tint [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur-(--glass-blur) [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
+        <div /* lint-border-ok: row rules between table cells in a file preview */ class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-border [&_th]:bg-surface-tint [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:backdrop-blur-(--glass-blur) [&_td]:max-w-80 [&_td]:border-b [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
           <p class="bg-surface-tint px-3 py-1.5 text-xs text-fg-muted" role="status">{list().filter((e) => !e.directory).length} files · listed without extracting</p>
           <table aria-label={name}>
             <thead><tr><th>Name</th><th class="text-right">Size</th></tr></thead>

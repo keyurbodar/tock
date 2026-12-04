@@ -81,7 +81,7 @@ export const GITHUB_ALERT_PRESENTATIONS: Record<string, { label: string; icon: I
 export function MarkdownAlert(props: { kind: string; dir?: string; children: JSX.Element }) {
   const alert = () => GITHUB_ALERT_PRESENTATIONS[props.kind]!
   return (
-    <div role="note" data-markdown-alert={props.kind} dir={props.dir as "ltr" | "rtl" | "auto" | undefined} class={cn("my-1 border-s-2 ps-3", alert().borderClassName)}>
+    <div /* lint-border-ok: the alert's leading rule is part of the markdown content */ role="note" data-markdown-alert={props.kind} dir={props.dir as "ltr" | "rtl" | "auto" | undefined} class={cn("my-1 border-s-2 ps-3", alert().borderClassName)}>
       <p data-thread-find-ignore="true" data-markdown-alert-label="" class={cn("flex items-center gap-1.5 font-medium", alert().titleClassName)}>
         <Icon class="size-3.5 shrink-0" name={alert().icon} />
         {alert().label}

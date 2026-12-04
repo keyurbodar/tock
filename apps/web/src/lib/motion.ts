@@ -6,7 +6,7 @@
  * themselves.
  */
 export type Speed = "instant" | "feedback" | "stream"
-export type Ease = "out-quad" | "out-quint" | "in-out-quad" | "in-out-quart"
+export type Ease = "out-quint" | "in-out-quad" | "in-out-quart"
 
 const tokens = new Map<string, string>()
 let watching = false

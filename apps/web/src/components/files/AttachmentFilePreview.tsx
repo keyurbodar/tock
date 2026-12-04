@@ -2,6 +2,7 @@ import { createSignal, Show } from "solid-js"
 import { Button } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
 import { formatSize } from "~/chat/attachments"
+import { behavior } from "~/lib/behavior"
 import { FileBody } from "~/chat/previews"
 import { previewDelimiter, previewKind, renderedMode } from "~/chat/preview-kind"
 import { writeTextToClipboard } from "~/components/ui/copy"
@@ -48,7 +49,7 @@ export function AttachmentFilePreview(props: {
     if (text === null) return
     void writeTextToClipboard(text, { target: props.name, unavailable: "Copying needs a secure page (https) or a newer browser.", failure: `Couldn’t copy ${props.name}` }).then(() => {
       setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      setTimeout(() => setCopied(false), behavior.ackMs)
     }, () => undefined)
   }
 
@@ -69,7 +70,7 @@ export function AttachmentFilePreview(props: {
       <div class={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
         <div class="flex min-w-0 flex-1 items-center text-xs">
           <span class="shrink-0 px-0.5 text-fg-muted">{props.origin ?? "Attachment"}</span>
-          <Icon class="mx-1 size-3.5 shrink-0 text-fg-muted/60" name="caret-right" />
+          <Icon class="mx-1 size-3.5 shrink-0 text-fg-subtle" name="caret-right" />
           <span aria-current="page" class="min-w-0 truncate px-0.5 font-medium text-fg">
             {props.name}
           </span>
