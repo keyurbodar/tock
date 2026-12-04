@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { env, runInDurableObject } from "cloudflare:test";
+import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/scheduling/routines.js";
+import type { Env } from "../src/types.js";
 import { connect, toolResult } from "./support/rpc.js";
+
+const testEnv = env as unknown as Env;
 
 const resultText = (message: { content: unknown } | undefined) =>
   JSON.stringify(message?.content ?? null);
@@ -66,3 +71,25 @@ describe("outgoing actions", () => {
     tock.close();
   }, 20_000);
 });
+
+describe("built-in routine prompts", () => {
+  it("rewrites a stored built-in prompt that still names propose_action", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("stale-routines@test"));
+    await stub.updateSettings({ timezone: "UTC", proactiveHeartbeat: true, morningBriefTime: "08:00" });
+    await stub.syncProactiveRoutines();
+    await runInDurableObject(stub, async (instance) => {
+      const { routines } = instance as unknown as { routines: RoutineStore };
+      for (const id of [HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID]) {
+        const current = routines.get(id)!;
+        await routines.upsert({ ...current, prompt: "Prepare drafts and queue them via propose_action for owner approval." });
+        expect(routines.get(id)!.prompt).toContain("propose_action");
+      }
+    });
+    const synced = await stub.syncProactiveRoutines();
+    for (const routine of [synced.heartbeat, synced.morningBrief]) {
+      expect(routine.prompt).not.toContain("propose_action");
+      expect(routine.prompt).toContain("task_propose");
+    }
+  });
+});
+
