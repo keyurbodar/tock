@@ -769,6 +769,10 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 /* Words own their arrival (.tk-wd). Blocks that carry no word spans (code, tables, rules, images, diagrams) fade in
    once as they arrive. @starting-style only applies when an element is first inserted, and ChatMarkdown leaves
    data-streaming off a reply it already showed, so remounting it never replays the fade. */
+.chat-markdown[data-streaming] :is(p, li, blockquote) {
+  text-wrap: auto;
+}
+
 .chat-markdown[data-streaming] > :is(pre, table, hr, img, .chat-markdown-table-container),
 .chat-markdown[data-streaming] :is(.chat-markdown-shiki, .chat-markdown-mermaid) {
   transition: opacity var(--speed-stream) var(--ease-out-quint);
@@ -926,7 +930,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   line-height: inherit;
   color: inherit;
 }
-/* Streaming motion: each newly arrived word fades softly from a 3px airy blur into crisp focus once. */
+/* Calm airy streaming motion: each newly arrived phrase breathes softly from a subtle fog into crisp focus once. */
 .tk-wd {
   display: inline;
   animation: tk-word-in var(--speed-stream) var(--ease-out-quint) both;
@@ -934,7 +938,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 @keyframes tk-word-in {
   from {
     opacity: 0;
-    filter: blur(3px);
+    filter: blur(2.5px);
   }
   to {
     opacity: 1;
@@ -942,7 +946,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   }
 }
 
-/* Airy foggy arrival for newly streamed generative surface blocks (whole blocks, never word-split, never replayed on reload). */
+/* Calm airy arrival for newly streamed generative card sections (monotonic, never replayed on reload). */
 .tk-viz-in {
   animation:
     tk-word-in var(--speed-stream) var(--ease-out-quint) both,
@@ -950,7 +954,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 }
 @keyframes tk-viz-rise {
   from {
-    translate: 0 6px;
+    translate: 0 4px;
   }
   to {
     translate: 0 0;

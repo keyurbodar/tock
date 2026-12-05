@@ -10,6 +10,7 @@ import type { WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
 import { MarkdownCodeBlock } from "~/components/chat/MarkdownCodeBlock"
 import { extractFenceLanguage, extractFenceTitle, extractPreCodeMeta, isClosedCodeFence } from "~/components/chat/MarkdownCodeBlock.logic"
 import { MarkdownExternalLinkContent } from "~/components/chat/MarkdownExternalLink"
+import { splitPendingMarker } from "~/components/chat/splitOpenUISegments"
 import { createMarkdownRenderer, HastChildren, hastAttributes, markdownModule, type HastComponent, type HastComponents, type HastTextComponent } from "~/components/chat/markdownRenderer"
 import { MermaidBlock } from "~/chat/diagram"
 import { OpenUIBlock } from "~/openui/OpenUIBlock"
@@ -60,8 +61,6 @@ const NO_STREAMING_BLOCK: StreamingBlockTracker = { airy: () => false, fresh: ()
 const ChatMarkdownStreamingBlockContext = createContext<StreamingBlockTracker>(NO_STREAMING_BLOCK)
 const useRenderer = () => useContext(ChatMarkdownRendererContext)!
 
-const splitWordTokens = (value: string): string[] => (value ? (value.match(/(\s+|\S+)/g) ?? []) : [])
-
 /** Static text run for settled messages: zero .tk-wd spans, zero animation overhead. */
 const StaticMentionText: HastTextComponent = function StaticMentionText(props) {
   const parts = createMemo(() => splitMentions(props.value))
@@ -90,22 +89,47 @@ const StaticMentionText: HastTextComponent = function StaticMentionText(props) {
 }
 
 /**
- * Append-only word stream: mounted ONCE per text slot (never rebuilt on token deltas).
- * Existing word spans keep their DOM identity as new words append at the tail, so each new word
- * softly blurs into focus once and completed words never re-animate.
+ * Splits prose into calm, natural reading phrases (clause punctuation or 3-word breaths)
+ * instead of popping individual BPE half-words. Keeps streaming airy, blurry, and tranquil.
+ */
+function splitBreathPhrases(value: string): string[] {
+  if (!value) return []
+  const raw = value.match(/(\s+|\S+)/g) ?? []
+  const out: string[] = []
+  let buf = ""
+  let wordsInBuf = 0
+  for (const tok of raw) {
+    buf += tok
+    if (tok.trim().length > 0) {
+      wordsInBuf += 1
+      if (/[.!?;:—–,\n]$/.test(tok) || wordsInBuf >= 3) {
+        out.push(buf)
+        buf = ""
+        wordsInBuf = 0
+      }
+    }
+  }
+  if (buf) out.push(buf)
+  return out
+}
+
+/**
+ * Append-only airy phrase stream: mounted ONCE per text slot (never rebuilt on token deltas).
+ * Existing phrase spans keep their DOM identity as new clauses arrive, so each new phrase
+ * gently breathes out of soft blur into crisp focus once with zero half-word popcorn jitter.
  */
 function AiryWordRun(props: { text: string; fresh: boolean }) {
-  const initialPlainCount = untrack(() => (props.fresh ? 0 : splitWordTokens(props.text).length))
-  const tokens = createMemo(() => splitWordTokens(props.text))
+  const initialPlainCount = untrack(() => (props.fresh ? 0 : splitBreathPhrases(props.text).length))
+  const phrases = createMemo(() => splitBreathPhrases(props.text))
   return (
-    <For each={tokens()} keyed={false}>
-      {(token, idx) =>
+    <For each={phrases()} keyed={false}>
+      {(phrase, idx) =>
         idx >= initialPlainCount ? (
-          <Show when={token().trim().length > 0} fallback={<>{token()}</>}>
-            <span class="tk-wd">{token()}</span>
+          <Show when={phrase().trim().length > 0} fallback={<>{phrase()}</>}>
+            <span class="tk-wd">{phrase()}</span>
           </Show>
         ) : (
-          <>{token()}</>
+          <>{phrase()}</>
         )
       }
     </For>
@@ -435,7 +459,8 @@ function MarkdownSource(props: { text: string; markdown: WordsHastOptions; cache
     if (props.activeStream) latchedAiry = true
     return latchedAiry
   }
-  const tree = createMemo(() => markdownRenderer(props.markdown).parse(props.text))
+  const visibleText = createMemo(() => (props.activeStream ? splitPendingMarker(props.text).visible : props.text))
+  const tree = createMemo(() => markdownRenderer(props.markdown).parse(visibleText()))
   createEffect(
     () => [props.cache, props.text, tree()] as const,
     ([cache, text, entry]) => void (cache && entry && markdownRenderer(untrack(() => props.markdown)).remember(text, entry)),

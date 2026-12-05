@@ -27,7 +27,7 @@ import { renderDisplayNode } from "./components-display"
 import { renderInteractiveNode } from "./components-interactive"
 import { asString, safeHref, type OpenUIRenderContext } from "./context"
 import { loadPersistedOpenUIState, openuiStateStorageKey, savePersistedOpenUIState } from "./persistence"
-import { OpenUICardSkeleton, OpenUIForwardSkeleton } from "./skeletons"
+import { OpenUICardSkeleton } from "./skeletons"
 import { createTockOpenUIToolProvider } from "./tool-provider"
 
 interface SourceRef {
@@ -54,12 +54,88 @@ function parseSources(raw: unknown): readonly SourceRef[] {
 }
 
 /**
+ * Ported from official OpenUI (`packages/react-lang/src/Renderer.tsx`):
+ * Deep structural equality ignoring `partial`, so already-settled child blocks stay completely
+ * frozen with zero re-renders or flicker while subsequent lines stream in below.
+ */
+function rendersSame(a: unknown, b: unknown, depth = 0): boolean {
+  if (Object.is(a, b)) return true
+  if (depth > 16 || a === null || b === null || typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i += 1) {
+      if (!rendersSame(a[i], b[i], depth + 1)) return false
+    }
+    return true
+  }
+  if (isElementNode(a) || isElementNode(b)) {
+    if (!isElementNode(a) || !isElementNode(b)) return false
+    if (a.typeName !== b.typeName || a.componentId !== b.componentId) return false
+    return rendersSame(a.props, b.props, depth + 1)
+  }
+  const aRec = a as Record<string, unknown>
+  const bRec = b as Record<string, unknown>
+  const aKeys = Object.keys(aRec)
+  const bKeys = Object.keys(bRec)
+  if (aKeys.length !== bKeys.length) return false
+  for (const k of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(bRec, k)) return false
+    if (!rendersSame(aRec[k], bRec[k], depth + 1)) return false
+  }
+  return true
+}
+
+function findRootPalette(node: ElementNode | null): SurfacePalette | undefined {
+  if (!node) return undefined
+  if (node.typeName === "Card") {
+    const p = normalizePalette(node.props.palette)
+    if (p) return p
+  }
+  const children = node.props.children
+  if (Array.isArray(children)) {
+    for (const child of children) {
+      if (isElementNode(child) && child.typeName === "Card") {
+        const p = normalizePalette(child.props.palette)
+        if (p) return p
+      }
+    }
+  }
+  return undefined
+}
+
+const WIDE_COMPONENT_TYPES = new Set([
+  "Chart",
+  "Diagram",
+  "Sketch",
+  "Grid",
+  "Carousel",
+  "CompositeCardBlock",
+  "EditableTable",
+  "VisualCardBlock",
+  "OverviewCardBlock",
+])
+
+/** Compact Duet width (544px) for focused snapshot/picker cards; editorial wide (688px) for charts, grids, and 4+ column tables. */
+function needsWideCanvas(node: unknown, depth = 0): boolean {
+  if (depth > 8 || node === null || node === undefined) return false
+  if (Array.isArray(node)) return node.some((item) => needsWideCanvas(item, depth + 1))
+  if (!isElementNode(node)) return false
+  if (WIDE_COMPONENT_TYPES.has(node.typeName)) return true
+  if (node.typeName === "Table" && Array.isArray(node.props.columns) && node.props.columns.length >= 4) return true
+  for (const val of Object.values(node.props)) {
+    if (needsWideCanvas(val, depth + 1)) return true
+  }
+  return false
+}
+
+/**
  * Native Solid 2.0 OpenUI Lang streaming renderer.
  *
  * - Incrementally parses `code` via `@openuidev/lang-core`'s streaming parser.
- * - Renders unresolved forward references as exact-shape shimmering skullet blueprints.
- * - Evaluates reactive `$state` + derived expressions + built-in functions in < 0.5 ms locally.
- * - Preserves the last valid frame during mid-token parse transients so nothing ever flashes blank.
+ * - Matches official OpenUI streaming: monotonic top-down append with `rendersSame` structural
+ *   memoization and zero bouncing forward-reference skeleton piles.
+ * - Supports dynamic single-card (`root = Card(...)`) and multi-card (`root = Stack([Card(...), Card(...)])`)
+ *   composition with flush, box-free-inside-box visual craft.
  */
 export function OpenUIRenderer(props: {
   code: string
@@ -84,6 +160,9 @@ export function OpenUIRenderer(props: {
   let activeStorageKey: string | null = null
   let hydratedStorageKey: string | null = null
   let declaredStateKeys: string[] = []
+  let lastStateDeclJson = ""
+  let lastKnownSnapshot: Record<string, unknown> = {}
+  const userEditedKeys = new Set<string>()
   let hydrating = false
   let lastRootPrefix = ""
 
@@ -108,6 +187,12 @@ export function OpenUIRenderer(props: {
 
   queryManager.activate()
   const unsubscribeStore = store.subscribe(() => {
+    if (hydrating) return
+    const snap = store.getSnapshot()
+    for (const [k, v] of Object.entries(snap)) {
+      if (!Object.is(lastKnownSnapshot[k], v)) userEditedKeys.add(k)
+    }
+    lastKnownSnapshot = { ...snap }
     setStateTick((t) => t + 1)
     schedulePersist()
   })
@@ -126,7 +211,6 @@ export function OpenUIRenderer(props: {
     if (copyTimer !== undefined) clearTimeout(copyTimer)
   })
 
-  // Track which blocks arrived while streaming so each new block dissolves cleanly ONCE via .tk-viz-in (zero replay on reload).
   const arrivedWhileStreaming = new Set<string>()
   const wasStreamingAtMount = untrack(() => Boolean(props.streaming))
   let lastValidRoot: ElementNode | null = null
@@ -137,31 +221,52 @@ export function OpenUIRenderer(props: {
     if (!src.trim()) {
       lastValidRoot = null
       lastRootPrefix = ""
+      lastStateDeclJson = ""
+      lastKnownSnapshot = {}
+      userEditedKeys.clear()
       return null
     }
     if (lastRootPrefix && !src.startsWith(lastRootPrefix)) {
       lastValidRoot = null
       hydratedStorageKey = null
+      lastStateDeclJson = ""
+      lastKnownSnapshot = {}
+      userEditedKeys.clear()
     }
     try {
       const res = parser.set(src, !props.streaming)
       lastDefaults = { ...res.stateDeclarations }
       declaredStateKeys = Object.keys(res.stateDeclarations)
+      const nextDeclJson = JSON.stringify(res.stateDeclarations)
       const rootTitle = res.root?.typeName === "Card" ? asString(res.root.props.title) : ""
       const nextKey = !props.streaming
         ? openuiStateStorageKey(res.stateDeclarations, rootTitle, src, props.cacheId)
         : null
       activeStorageKey = nextKey
-      const persisted =
-        nextKey && hydratedStorageKey !== nextKey
-          ? loadPersistedOpenUIState(nextKey, declaredStateKeys)
-          : {}
-      if (nextKey) hydratedStorageKey = nextKey
-      hydrating = true
-      try {
-        store.initialize(res.stateDeclarations, persisted)
-      } finally {
-        hydrating = false
+
+      const needsHydrate = Boolean(nextKey && hydratedStorageKey !== nextKey)
+      const declsChanged = nextDeclJson !== lastStateDeclJson
+
+      if (needsHydrate || declsChanged) {
+        const persistedRaw = needsHydrate && nextKey ? loadPersistedOpenUIState(nextKey, declaredStateKeys) : {}
+        if (nextKey) hydratedStorageKey = nextKey
+        // Filter out keys the user already edited mid-stream so local live edits win over stale storage,
+        // while relying on lang-core's pristine tracking to update partial streamed defaults in place.
+        const persistedOverrides: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(persistedRaw)) {
+          if (!userEditedKeys.has(k)) persistedOverrides[k] = v
+        }
+        lastStateDeclJson = nextDeclJson
+        hydrating = true
+        try {
+          store.initialize(res.stateDeclarations, persistedOverrides)
+          lastKnownSnapshot = { ...store.getSnapshot() }
+        } finally {
+          hydrating = false
+        }
+        if (needsHydrate && userEditedKeys.size > 0) {
+          schedulePersist()
+        }
       }
       return res
     } catch {
@@ -198,36 +303,29 @@ export function OpenUIRenderer(props: {
     return queryManager.isAnyLoading()
   })
 
-  const evaluatedRoot = createMemo<ElementNode | null>(() => {
-    void stateTick()
-    void queryTick()
-    const res = parseResult()
-    if (!res) return lastValidRoot
-    try {
-      const next = evaluateTockOpenUIRoot(res, evalCtx)
-      if (next) {
-        lastValidRoot = next
-        lastRootPrefix = props.code.slice(0, 40)
-        return next
+  const evaluatedRoot = createMemo<ElementNode | null>(
+    () => {
+      void stateTick()
+      void queryTick()
+      const res = parseResult()
+      if (!res) return lastValidRoot
+      try {
+        const next = evaluateTockOpenUIRoot(res, evalCtx)
+        if (next) {
+          lastValidRoot = next
+          lastRootPrefix = props.code.slice(0, 40)
+          return next
+        }
+        return lastValidRoot
+      } catch {
+        return lastValidRoot
       }
-      return lastValidRoot
-    } catch {
-      return lastValidRoot
-    }
-  })
-
-  const unresolvedRefs = createMemo<readonly string[]>(() => {
-    if (!props.streaming) return []
-    const res = parseResult()
-    return [...new Set(res?.meta.unresolved ?? [])]
-  })
+    },
+    { equals: rendersSame },
+  )
 
   const rootPalette = createMemo<SurfacePalette | undefined>(
-    () => {
-      const root = evaluatedRoot()
-      if (!root || root.typeName !== "Card") return undefined
-      return normalizePalette(root.props.palette)
-    },
+    () => findRootPalette(evaluatedRoot()),
     {
       equals: (a, b) =>
         a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((c, i) => c === b[i])),
@@ -236,18 +334,21 @@ export function OpenUIRenderer(props: {
 
   const paletteSwatches = createMemo(() => {
     void themeTick()
-    return readSurfaceThemeTokens(rootPalette()).palette
+    const p = rootPalette()
+    return p ? readSurfaceThemeTokens(p).palette : undefined
   })
+
+  const isWide = createMemo(() => needsWideCanvas(evaluatedRoot()))
 
   const heightKey = () => props.cacheId ?? `openui:${cacheHash(props.code.slice(0, 120))}`
 
   createEffect(
-    () => sectionEl(),
-    (el) => {
-      if (!el) return
+    () => [sectionEl(), heightKey(), Boolean(props.streaming), props.code.trim().length > 0] as const,
+    ([el, key, streaming, hasCode]) => {
+      if (!el || streaming || !hasCode) return
       const record = () => {
         const h = el.getBoundingClientRect().height
-        if (h > 40) writeCachedHeight(heightKey(), h)
+        if (h > 40) writeCachedHeight(key, h)
       }
       record()
       const ro = new ResizeObserver(record)
@@ -328,112 +429,6 @@ export function OpenUIRenderer(props: {
     return field
   }
 
-  const renderByType = (typeName: string, getNode: () => ElementNode): JSX.Element => {
-    if (typeName === "Card") {
-      return renderValue(() => getNode().props.children)
-    }
-    const display = renderDisplayNode(typeName, getNode, ctx)
-    if (display !== undefined) return display
-    const interactive = renderInteractiveNode(typeName, getNode, ctx)
-    if (interactive !== undefined) return interactive
-    return null
-  }
-
-  const OpenUINodeView = (viewProps: { node: ElementNode }): JSX.Element => {
-    const typeName = createMemo(() => viewProps.node.typeName)
-    return (
-      <Show when={typeName()} keyed>
-        {(name) => renderByType(name, () => viewProps.node)}
-      </Show>
-    )
-  }
-
-  // Index-keyed recursive renderer: keeps nested interactive controls (TextField, Slider, EditableTable, Chart, Tabs)
-  // mounted in place across `$state` updates instead of recreating DOM on every freshly-evaluated ElementNode reference!
-  const renderValue = (valueOrGetter: unknown): JSX.Element => {
-    const resolve = () => (typeof valueOrGetter === "function" ? (valueOrGetter as () => unknown)() : valueOrGetter)
-    const kind = createMemo(() => {
-      const v = resolve()
-      if (v === null || v === undefined || typeof v === "boolean") return "empty"
-      if (typeof v === "string" || typeof v === "number") return "text"
-      if (Array.isArray(v)) return "array"
-      if (isElementNode(v)) return `el:${v.typeName}`
-      return "empty"
-    })
-    return (
-      <Show when={kind()} keyed>
-        {(k) => {
-          if (k === "empty") return null
-          if (k === "text") return <span class="wrap-anywhere text-sm text-fg">{String(resolve())}</span>
-          if (k === "array") {
-            const list = createMemo(() => {
-              const v = resolve()
-              return Array.isArray(v) ? v : []
-            })
-            return (
-              <For each={list()} keyed={false}>
-                {(item) => renderValue(item)}
-              </For>
-            )
-          }
-          return (
-            <OpenUINodeView
-              node={resolve() as ElementNode}
-            />
-          )
-        }}
-      </Show>
-    )
-  }
-
-  const ctx: OpenUIRenderContext = {
-    palette: rootPalette,
-    streaming: () => Boolean(props.streaming),
-    resolveField,
-    runAction,
-    onSend: (text) => props.onSend?.(text),
-    copiedTarget,
-    renderValue,
-  }
-
-  // Extract top-level Card slots with stable IDs so streaming lines never remount earlier completed blocks!
-  const rootChildren = createMemo<readonly ElementNode[]>(() => {
-    const root = evaluatedRoot()
-    if (!root) return []
-    if (root.typeName === "Card") {
-      const raw = root.props.children
-      return Array.isArray(raw) ? raw.filter(isElementNode) : []
-    }
-    return [root]
-  })
-
-  const rootChildIds = createMemo<readonly string[]>(
-    () => rootChildren().map((child, idx) => child.statementId ?? child.componentId ?? `slot-${idx}`),
-    {
-      equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
-    },
-  )
-
-  const rootChildrenById = createMemo(() => {
-    const map = new Map<string, ElementNode>()
-    rootChildren().forEach((child, idx) => {
-      map.set(child.statementId ?? child.componentId ?? `slot-${idx}`, child)
-    })
-    return map
-  })
-
-  const cardTitle = createMemo(() => {
-    const root = evaluatedRoot()
-    if (!root || root.typeName !== "Card") return ""
-    return asString(root.props.title)
-  })
-
-  const cardSources = createMemo(() => {
-    const root = evaluatedRoot()
-    if (!root || root.typeName !== "Card") return []
-    return parseSources(root.props.sources)
-  })
-
   const shouldAnimateSlot = (slotId: string) => {
     if (props.streaming) {
       arrivedWhileStreaming.add(slotId)
@@ -442,67 +437,101 @@ export function OpenUIRenderer(props: {
     return arrivedWhileStreaming.has(slotId)
   }
 
-  return (
-    <Show
-      when={evaluatedRoot() || unresolvedRefs().length > 0}
-      fallback={<OpenUICardSkeleton id={heightKey()} height={readCachedHeight(heightKey())} />}
-    >
-      <section
-        ref={(el) => setSectionEl(el)}
-        data-openui-card=""
-        data-openui-streaming={props.streaming ? "true" : undefined}
-        class={cn(
-          "flex w-full max-w-190 min-w-0 flex-col gap-3.5 overflow-x-clip [contain:layout_style]",
-          wasStreamingAtMount && "tk-viz-in",
-        )}
-        style={{
-          "--surface-accent": paletteSwatches()[0],
-          "--surface-accent-2": paletteSwatches()[1] ?? paletteSwatches()[0],
-          "--surface-accent-3": paletteSwatches()[2] ?? paletteSwatches()[0],
-        }}
+  const makeCtx = (
+    inCardFlag: boolean,
+    paletteFn: () => SurfacePalette | undefined = rootPalette,
+  ): OpenUIRenderContext => {
+    const localCtx: OpenUIRenderContext = {
+      palette: paletteFn,
+      streaming: () => Boolean(props.streaming),
+      inCard: () => inCardFlag,
+      resolveField,
+      runAction,
+      onSend: (text) => props.onSend?.(text),
+      copiedTarget,
+      renderValue: (valueOrGetter) => renderValueWith(valueOrGetter, localCtx),
+    }
+    return localCtx
+  }
+
+  const renderCardSurface = (getNode: () => ElementNode, isRootCard: boolean): JSX.Element => {
+    const title = createMemo(() => asString(getNode().props.title))
+    const sources = createMemo(() => parseSources(getNode().props.sources))
+    const cardPalette = createMemo(() => normalizePalette(getNode().props.palette))
+    const cardSwatches = createMemo(() => {
+      void themeTick()
+      const p = cardPalette()
+      return p ? readSurfaceThemeTokens(p).palette : undefined
+    })
+    const cardChildren = createMemo<readonly ElementNode[]>(() => {
+      const raw = getNode().props.children
+      return Array.isArray(raw) ? raw.filter(isElementNode) : []
+    })
+    const cardChildIds = createMemo<readonly string[]>(
+      () => cardChildren().map((child, idx) => child.statementId ?? child.componentId ?? `slot-${idx}`),
+      { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) },
+    )
+    const cardChildrenById = createMemo(() => {
+      const map = new Map<string, ElementNode>()
+      cardChildren().forEach((child, idx) => {
+        map.set(child.statementId ?? child.componentId ?? `slot-${idx}`, child)
+      })
+      return map
+    })
+    const cardCtx = makeCtx(true, () => cardPalette() ?? rootPalette())
+    const showStatus = () => isRootCard && (props.streaming || hasLiveQueries())
+
+    return (
+      <div
+        data-openui-surface=""
+        class="flex min-w-0 max-w-full flex-col gap-3.5 rounded-16 bg-surface-raised p-4 shadow-xs"
+        style={
+          cardSwatches()
+            ? {
+                "--surface-accent": cardSwatches()![0],
+                "--surface-accent-2": cardSwatches()![1] ?? cardSwatches()![0],
+                "--surface-accent-3": cardSwatches()![2] ?? cardSwatches()![0],
+              }
+            : undefined
+        }
       >
-        <Show when={cardTitle() || props.streaming || hasLiveQueries()}>
-          <div class="flex items-center justify-between gap-2 px-0.5">
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="flex shrink-0 items-center gap-0.5" aria-hidden="true">
-                <span class="size-2 rounded-rounded bg-(--surface-accent)" />
-                <span class="size-2 rounded-rounded bg-(--surface-accent-2) opacity-80" />
-                <span class="size-2 rounded-rounded bg-(--surface-accent-3) opacity-60" />
-              </span>
-              <Show when={cardTitle()}>
-                <h3 class="truncate text-sm font-semibold tracking-tight text-fg-strong">{cardTitle()}</h3>
-              </Show>
-            </div>
-            <div class="flex shrink-0 items-center gap-1.5">
-              <Show when={props.streaming}>
-                <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-xs font-medium">Streaming</span>
-              </Show>
-              <Show when={!props.streaming && hasLiveQueries()}>
-                <span class="inline-flex items-center gap-1.5 rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
-                  <span class={cn("size-1.5 rounded-rounded", isQueryLoading() ? "bg-warning" : "bg-success")} />
-                  <span>{isQueryLoading() ? "Updating" : "Live"}</span>
-                </span>
-                <IconButton
-                  label="Refresh live data"
-                  size="icon-xs"
-                  onClick={() => queryManager.invalidate()}
-                >
-                  <Icon name="arrow-clockwise" class="size-3.5" />
-                </IconButton>
-              </Show>
-            </div>
+        <Show when={title() || showStatus()}>
+          <div class="flex items-center justify-between gap-2">
+            <Show when={title()} fallback={<span />}>
+              <h3 class="min-w-0 truncate text-sm font-semibold tracking-tight text-fg-strong">{title()}</h3>
+            </Show>
+            <Show when={showStatus()}>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <Show when={props.streaming}>
+                  <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
+                </Show>
+                <Show when={!props.streaming && hasLiveQueries()}>
+                  <span class="inline-flex items-center gap-1.5 rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
+                    <span class={cn("size-1.5 rounded-rounded", isQueryLoading() ? "bg-warning" : "bg-success")} />
+                    <span>{isQueryLoading() ? "Updating" : "Live"}</span>
+                  </span>
+                  <IconButton
+                    label="Refresh live data"
+                    size="icon-xs"
+                    onClick={() => queryManager.invalidate()}
+                  >
+                    <Icon name="arrow-clockwise" class="size-3.5" />
+                  </IconButton>
+                </Show>
+              </div>
+            </Show>
           </div>
         </Show>
 
-        <For each={rootChildIds()}>
+        <For each={cardChildIds()}>
           {(slotId) => {
             const animate = shouldAnimateSlot(slotId)
-            const child = () => rootChildrenById().get(slotId)
+            const child = createMemo(() => cardChildrenById().get(slotId), { equals: rendersSame })
             return (
               <Show when={child()}>
                 {(resolved) => (
                   <div class={cn("min-w-0 max-w-full", animate && "tk-viz-in")}>
-                    <OpenUINodeView node={resolved()} />
+                    <OpenUINodeView node={resolved()} ctx={cardCtx} />
                   </div>
                 )}
               </Show>
@@ -510,18 +539,10 @@ export function OpenUIRenderer(props: {
           }}
         </For>
 
-        <For each={unresolvedRefs()}>
-          {(refName) => (
-            <div class="tk-viz-in">
-              <OpenUIForwardSkeleton id={heightKey()} refName={refName} />
-            </div>
-          )}
-        </For>
-
-        <Show when={cardSources().length > 0}>
-          <footer class="flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 pt-0.5 text-xs text-fg-muted">
+        <Show when={sources().length > 0}>
+          <footer class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-fg-muted">
             <span class="font-medium text-fg-subtle">Sources</span>
-            <For each={cardSources()}>
+            <For each={sources()}>
               {(src, idx) => (
                 <Show
                   when={src.url}
@@ -549,7 +570,123 @@ export function OpenUIRenderer(props: {
             </For>
           </footer>
         </Show>
-      </section>
+      </div>
+    )
+  }
+
+  const renderByType = (typeName: string, getNode: () => ElementNode, activeCtx: OpenUIRenderContext): JSX.Element => {
+    if (typeName === "Card") {
+      return renderCardSurface(getNode, false)
+    }
+    const display = renderDisplayNode(typeName, getNode, activeCtx)
+    if (display !== undefined) return display
+    const interactive = renderInteractiveNode(typeName, getNode, activeCtx)
+    if (interactive !== undefined) return interactive
+    return null
+  }
+
+  const OpenUINodeView = (viewProps: { node: ElementNode; ctx: OpenUIRenderContext }): JSX.Element => {
+    const memoNode = createMemo(() => viewProps.node, { equals: rendersSame })
+    const typeName = createMemo(() => memoNode().typeName)
+    return (
+      <Show when={typeName()} keyed>
+        {(name) => renderByType(name, memoNode, viewProps.ctx)}
+      </Show>
+    )
+  }
+
+  const renderValueWith = (valueOrGetter: unknown, activeCtx: OpenUIRenderContext): JSX.Element => {
+    const resolve = () => (typeof valueOrGetter === "function" ? (valueOrGetter as () => unknown)() : valueOrGetter)
+    const kind = createMemo(() => {
+      const v = resolve()
+      if (v === null || v === undefined || typeof v === "boolean") return "empty"
+      if (typeof v === "string" || typeof v === "number") return "text"
+      if (Array.isArray(v)) return "array"
+      if (isElementNode(v)) return `el:${v.typeName}`
+      return "empty"
+    })
+    return (
+      <Show when={kind()} keyed>
+        {(k) => {
+          if (k === "empty") return null
+          if (k === "text") return <span class="wrap-anywhere text-sm text-fg">{String(resolve())}</span>
+          if (k === "array") {
+            const list = createMemo(() => {
+              const v = resolve()
+              return Array.isArray(v) ? v : []
+            })
+            return (
+              <For each={list()} keyed={false}>
+                {(item) => renderValueWith(item, activeCtx)}
+              </For>
+            )
+          }
+          return <OpenUINodeView node={resolve() as ElementNode} ctx={activeCtx} />
+        }}
+      </Show>
+    )
+  }
+
+  const rootCtx = makeCtx(false)
+  const rootIsCard = createMemo(() => evaluatedRoot()?.typeName === "Card")
+
+  return (
+    <Show
+      when={evaluatedRoot()}
+      fallback={<OpenUICardSkeleton id={heightKey()} height={readCachedHeight(heightKey())} />}
+    >
+      {(root) => (
+        <section
+          ref={(el) => setSectionEl(el)}
+          data-openui-card=""
+          data-openui-streaming={props.streaming ? "true" : undefined}
+          class={cn(
+            "flex w-full min-w-0 flex-col gap-3 overflow-x-clip [contain:layout_style]",
+            isWide() ? "max-w-172" : "max-w-136",
+            wasStreamingAtMount && "tk-viz-in",
+          )}
+          style={
+            paletteSwatches()
+              ? {
+                  "--surface-accent": paletteSwatches()![0],
+                  "--surface-accent-2": paletteSwatches()![1] ?? paletteSwatches()![0],
+                  "--surface-accent-3": paletteSwatches()![2] ?? paletteSwatches()![0],
+                }
+              : undefined
+          }
+        >
+          <Show
+            when={rootIsCard()}
+            fallback={
+              <>
+                <Show when={props.streaming || hasLiveQueries()}>
+                  <div class="flex items-center justify-end gap-1.5 px-0.5">
+                    <Show when={props.streaming}>
+                      <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
+                    </Show>
+                    <Show when={!props.streaming && hasLiveQueries()}>
+                      <span class="inline-flex items-center gap-1.5 rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
+                        <span class={cn("size-1.5 rounded-rounded", isQueryLoading() ? "bg-warning" : "bg-success")} />
+                        <span>{isQueryLoading() ? "Updating" : "Live"}</span>
+                      </span>
+                      <IconButton
+                        label="Refresh live data"
+                        size="icon-xs"
+                        onClick={() => queryManager.invalidate()}
+                      >
+                        <Icon name="arrow-clockwise" class="size-3.5" />
+                      </IconButton>
+                    </Show>
+                  </div>
+                </Show>
+                <OpenUINodeView node={root()} ctx={rootCtx} />
+              </>
+            }
+          >
+            {renderCardSurface(root, true)}
+          </Show>
+        </section>
+      )}
     </Show>
   )
 }

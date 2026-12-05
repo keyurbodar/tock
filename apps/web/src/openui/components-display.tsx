@@ -3,7 +3,7 @@
  * tokens.css through semantic Tailwind classes; structure follows the Surface and t3code patterns. Unknown component
  * names return undefined so the surrounding renderer can hand interactive controls to its own dispatcher.
  */
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { ElementNode } from "@tock/protocol/openui"
 import { Button, Pressable } from "~/components/ui/button"
@@ -24,6 +24,7 @@ import { toast } from "~/components/ui/toast"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { openLightbox } from "~/chat/lightbox-state"
 import { behavior } from "~/lib/behavior"
+import { prefersReducedMotion, speed } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import {
   asElements,
@@ -134,20 +135,104 @@ function TagPill(props: { node: ElementNode }) {
 
 // ── Hero, KPIs and cards ──
 
-function HeroMetricView(props: { node: ElementNode }) {
+interface ParsedFigure {
+  readonly prefix: string
+  readonly num: number
+  readonly decimals: number
+  readonly grouped: boolean
+  readonly suffix: string
+}
+
+function parseGlideFigure(raw: string): ParsedFigure | null {
+  const m = /^([^0-9\-+]*?)([-+]?\d[\d,]*(?:\.\d+)?)(.*)$/.exec(raw)
+  if (!m) return null
+  const numStr = m[2]!
+  const num = Number(numStr.replaceAll(",", ""))
+  if (!Number.isFinite(num)) return null
+  const dot = numStr.indexOf(".")
+  return {
+    prefix: m[1]!,
+    num,
+    decimals: dot >= 0 ? numStr.length - dot - 1 : 0,
+    grouped: numStr.includes(","),
+    suffix: m[3]!,
+  }
+}
+
+function formatGlideFigure(parsed: ParsedFigure, value: number): string {
+  const formatted = parsed.grouped
+    ? value.toLocaleString("en-US", {
+        minimumFractionDigits: parsed.decimals,
+        maximumFractionDigits: parsed.decimals,
+      })
+    : value.toFixed(parsed.decimals)
+  return `${parsed.prefix}${formatted}${parsed.suffix}`
+}
+
+/** Smoothly glides HeroMetric numbers on live `$state` updates; instant on first paint and reduced motion. */
+function useGlidingFigure(getValue: () => string): () => string {
+  const [shown, setShown] = createSignal(untrack(getValue))
+  let lastTarget = untrack(getValue)
+  let rafId = 0
+
+  onCleanup(() => {
+    if (rafId) cancelAnimationFrame(rafId)
+  })
+
+  createEffect(
+    () => getValue(),
+    (next) => {
+      if (next === lastTarget) return
+      lastTarget = next
+      if (rafId) {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      const duration = speed("feedback")
+      if (prefersReducedMotion() || duration <= 0) {
+        setShown(next)
+        return
+      }
+      const from = parseGlideFigure(untrack(shown))
+      const to = parseGlideFigure(next)
+      if (!from || !to || from.prefix !== to.prefix || from.suffix !== to.suffix || from.num === to.num) {
+        setShown(next)
+        return
+      }
+      let start = -1
+      const step = (now: number) => {
+        if (start < 0) start = now
+        const t = Math.max(0, Math.min(1, (now - start) / duration))
+        const eased = 1 - Math.pow(1 - t, 3)
+        if (t >= 1) {
+          rafId = 0
+          setShown(next)
+          return
+        }
+        setShown(formatGlideFigure(to, from.num + (to.num - from.num) * eased))
+        rafId = requestAnimationFrame(step)
+      }
+      rafId = requestAnimationFrame(step)
+    },
+  )
+  return shown
+}
+
+function HeroMetricView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const tone = () => normalizeTone(props.node.props.tone)
   const delta = () => text(props.node.props.delta)
   const comparison = () => text(props.node.props.comparison)
   const subtitle = () => text(props.node.props.subtitle)
+  const displayFigure = useGlidingFigure(() => figure(props.node.props.value))
   return (
-    <div class="flex flex-col gap-2 rounded-12 bg-surface-raised px-4 py-4 shadow-xs">
+    <div class={cn("flex flex-col gap-1", !props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
       <div class="flex items-center justify-between gap-2">
         <span class="truncate text-xs font-medium text-fg-muted">{text(props.node.props.label)}</span>
         <HintIcon hint={text(props.node.props.hint)} />
       </div>
       <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <span class={cn("text-3xl font-semibold tabular-nums", toneText(tone()))}>
-          {figure(props.node.props.value)}
+        <span class={cn("text-3xl font-semibold tracking-tight tabular-nums", toneText(tone()))}>
+          {displayFigure()}
         </span>
         <Show when={comparison()}>
           {(value) => <span class="text-sm text-fg-subtle line-through tabular-nums">{value()}</span>}
@@ -172,17 +257,23 @@ function HeroMetricView(props: { node: ElementNode }) {
   )
 }
 
-function StatTile(props: { node: ElementNode }) {
+function StatTile(props: { node: ElementNode; inCard: boolean }) {
   const detail = () => text(props.node.props.detail)
   return (
-    <div class="flex min-w-0 flex-col gap-1 rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs">
-      <div class="flex items-center justify-between gap-2">
+    <div
+      class={cn(
+        "flex min-w-0 flex-col gap-0.5",
+        !props.inCard && "rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs",
+      )}
+    >
+      <div class="flex items-center justify-between gap-1.5">
         <span class="truncate text-xs font-medium text-fg-muted">{text(props.node.props.label)}</span>
         <HintIcon hint={text(props.node.props.hint)} />
       </div>
       <span
         class={cn(
-          "truncate text-xl font-semibold tabular-nums",
+          "truncate font-semibold tracking-tight tabular-nums",
+          props.inCard ? "text-2xl" : "text-xl",
           toneText(normalizeTone(props.node.props.tone)),
         )}
       >
@@ -193,19 +284,30 @@ function StatTile(props: { node: ElementNode }) {
   )
 }
 
-function StatsView(props: { node: ElementNode }) {
+function StatsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const items = () => asElements(props.node.props.items)
   return (
-    <div class={statGrid(items().length)}>
-      <For each={items()}>{(item) => <StatTile node={item} />}</For>
+    <div
+      class={
+        props.ctx.inCard()
+          ? "flex flex-wrap items-start gap-x-8 gap-y-3"
+          : statGrid(items().length)
+      }
+    >
+      <For each={items()}>{(item) => <StatTile node={item} inCard={props.ctx.inCard()} />}</For>
     </div>
   )
 }
 
-function SnippetCard(props: { node: ElementNode }) {
+function SnippetCard(props: { node: ElementNode; inCard: boolean }) {
   const subtitle = () => text(props.node.props.subtitle)
   return (
-    <div class="flex items-center justify-between gap-3 rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs">
+    <div
+      class={cn(
+        "flex items-center justify-between gap-3 rounded-10 px-3 py-2.5",
+        props.inCard ? "bg-wash-faint" : "rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs",
+      )}
+    >
       <div class="flex min-w-0 flex-col gap-0.5">
         <span class="truncate text-sm font-medium text-fg-strong">{text(props.node.props.label)}</span>
         <Show when={subtitle()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
@@ -222,21 +324,26 @@ function SnippetCard(props: { node: ElementNode }) {
   )
 }
 
-function SnippetCardBlockView(props: { node: ElementNode }) {
+function SnippetCardBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const items = () => asElements(props.node.props.items)
   return (
     <div class={factsGrid(items().length)}>
-      <For each={items()}>{(item) => <SnippetCard node={item} />}</For>
+      <For each={items()}>{(item) => <SnippetCard node={item} inCard={props.ctx.inCard()} />}</For>
     </div>
   )
 }
 
-function OverviewCard(props: { node: ElementNode }) {
+function OverviewCard(props: { node: ElementNode; inCard: boolean }) {
   const tone = () => normalizeTone(props.node.props.tone)
   const delta = () => text(props.node.props.delta)
   const detail = () => text(props.node.props.detail)
   return (
-    <div class="flex flex-col gap-2 rounded-12 bg-surface-raised px-4 py-3.5 shadow-xs">
+    <div
+      class={cn(
+        "flex flex-col gap-1.5 rounded-10 px-3.5 py-3",
+        props.inCard ? "bg-wash-faint" : "rounded-12 bg-surface-raised px-4 py-3.5 shadow-xs",
+      )}
+    >
       <div class="flex items-start justify-between gap-2">
         <span class="min-w-0 truncate text-xs font-medium text-fg-muted">{text(props.node.props.label)}</span>
         <Show when={delta()}>
@@ -252,7 +359,7 @@ function OverviewCard(props: { node: ElementNode }) {
           )}
         </Show>
       </div>
-      <span class={cn("text-2xl font-semibold tabular-nums", toneText(tone()))}>
+      <span class={cn("text-2xl font-semibold tracking-tight tabular-nums", toneText(tone()))}>
         {figure(props.node.props.value)}
       </span>
       <Show when={detail()}>{(value) => <span class="text-xs text-fg-muted">{value()}</span>}</Show>
@@ -260,11 +367,11 @@ function OverviewCard(props: { node: ElementNode }) {
   )
 }
 
-function OverviewCardBlockView(props: { node: ElementNode }) {
+function OverviewCardBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const items = () => asElements(props.node.props.items)
   return (
     <div class={overviewGrid(items().length)}>
-      <For each={items()}>{(item) => <OverviewCard node={item} />}</For>
+      <For each={items()}>{(item) => <OverviewCard node={item} inCard={props.ctx.inCard()} />}</For>
     </div>
   )
 }
@@ -276,7 +383,12 @@ function CompositeCard(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const actionLabel = () => text(props.node.props.actionLabel)
   const action = () => props.node.props.action
   return (
-    <div class="flex flex-col gap-3 rounded-12 bg-surface-raised p-4 shadow-xs">
+    <div
+      class={cn(
+        "flex flex-col gap-3 rounded-12 p-3.5",
+        props.ctx.inCard() ? "bg-wash-faint" : "bg-surface-raised p-4 shadow-xs",
+      )}
+    >
       <div class="flex items-start justify-between gap-2">
         <div class="flex min-w-0 flex-col gap-0.5">
           <span class="text-sm font-semibold text-fg-strong">{text(props.node.props.title)}</span>
@@ -400,7 +512,7 @@ function VisualCardBlockView(props: { node: ElementNode }) {
 
 // ── Lists and editorial rows ──
 
-function EntityRowView(props: { node: ElementNode }) {
+function EntityRowView(props: { node: ElementNode; inCard: boolean }) {
   const rank = () => text(props.node.props.rank)
   const detail = () => text(props.node.props.detail)
   const highlight = () => props.node.props.highlight === true
@@ -408,8 +520,9 @@ function EntityRowView(props: { node: ElementNode }) {
   return (
     <div
       class={cn(
-        "flex items-center gap-3 rounded-8 px-3 py-2 text-sm",
-        highlight() ? "bg-wash font-medium text-fg-strong" : "text-fg",
+        "flex items-center gap-3 py-2 text-sm",
+        props.inCard ? "border-b border-border-faint last:border-b-0" /* lint-border-ok: row separators inside an entity list */ : "rounded-8 px-3",
+        highlight() ? (props.inCard ? "-mx-2 rounded-8 bg-wash px-2 font-medium text-fg-strong" : "bg-wash font-medium text-fg-strong") : "text-fg",
       )}
     >
       <Show when={rank()}>
@@ -426,20 +539,20 @@ function EntityRowView(props: { node: ElementNode }) {
   )
 }
 
-function EntityListView(props: { node: ElementNode }) {
+function EntityListView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const items = () => asElements(props.node.props.items)
   const title = () => text(props.node.props.title)
   const footer = () => text(props.node.props.footer)
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-1.5">
       <Show when={title()}>
-        {(value) => <span class="px-1 text-xs font-medium text-fg-muted">{value()}</span>}
+        {(value) => <span class="text-xs font-medium text-fg-muted">{value()}</span>}
       </Show>
-      <div class="flex flex-col gap-0.5 rounded-12 bg-surface-raised p-1.5 shadow-xs">
-        <For each={items()}>{(item) => <EntityRowView node={item} />}</For>
+      <div class={cn("flex flex-col", !props.ctx.inCard() && "gap-0.5 rounded-12 bg-surface-raised p-1.5 shadow-xs")}>
+        <For each={items()}>{(item) => <EntityRowView node={item} inCard={props.ctx.inCard()} />}</For>
       </div>
       <Show when={footer()}>
-        {(value) => <span class="px-1 text-xs text-fg-muted">{value()}</span>}
+        {(value) => <span class="text-xs text-fg-muted">{value()}</span>}
       </Show>
     </div>
   )
@@ -488,17 +601,18 @@ function TextContentView(props: { node: ElementNode }) {
   return <p class={className()}>{text(props.node.props.text)}</p>
 }
 
-function CalloutView(props: { node: ElementNode }) {
+function CalloutView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const title = () => text(props.node.props.title)
+  const tone = () => normalizeTone(props.node.props.tone)
   return (
     <div
       class={cn(
-        "flex flex-col gap-0.5 rounded-12 px-4 py-3.5 text-sm",
-        toneSurface(normalizeTone(props.node.props.tone)),
+        "flex flex-col gap-0.5 rounded-10 px-3 py-2.5 text-sm",
+        tone() === "neutral" && props.ctx.inCard() ? "bg-wash-faint text-fg" : toneSurface(tone()),
       )}
     >
-      <Show when={title()}>{(value) => <span class="font-medium">{value()}</span>}</Show>
-      <span>{text(props.node.props.text)}</span>
+      <Show when={title()}>{(value) => <span class="font-medium text-fg-strong">{value()}</span>}</Show>
+      <span class="leading-relaxed">{text(props.node.props.text)}</span>
     </div>
   )
 }
@@ -622,7 +736,7 @@ function SeparatorView() {
 
 // ── Status ──
 
-function ProgressView(props: { node: ElementNode }) {
+function ProgressView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const value = () => {
     const raw = props.node.props.value
     const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN
@@ -635,9 +749,9 @@ function ProgressView(props: { node: ElementNode }) {
   const state = () => text(props.node.props.state) || "active"
   const detail = () => text(props.node.props.detail)
   return (
-    <div class="flex flex-col gap-2 rounded-12 bg-surface-raised px-4 py-3 shadow-xs">
+    <div class={cn("flex flex-col gap-2", !props.ctx.inCard() && "rounded-12 bg-surface-raised px-4 py-3 shadow-xs")}>
       <div class="flex items-center justify-between gap-2 text-xs">
-        <span class="font-medium text-fg-strong">{text(props.node.props.label)}</span>
+        <span class="font-medium text-fg">{text(props.node.props.label)}</span>
         <span class="font-mono text-fg-muted tabular-nums">
           <Show when={pct() !== undefined} fallback={detail()}>
             {`${pct()}%`}
@@ -780,11 +894,12 @@ function TabsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
 function SectionView(props: { node: ElementNode; ctx: OpenUIRenderContext; foldable: boolean }) {
   const title = () => text(props.node.props.title)
   const subtitle = () => text(props.node.props.subtitle)
+  const surfaceClass = () => (props.ctx.inCard() ? "rounded-10 bg-wash-faint" : "rounded-12 bg-surface-raised shadow-xs")
   return (
     <Show
       when={props.foldable}
       fallback={
-        <div class="flex flex-col gap-2.5 rounded-12 bg-surface-raised px-4 py-3.5 shadow-xs">
+        <div class={cn("flex flex-col gap-2.5 px-3.5 py-3", surfaceClass())}>
           <div class="flex flex-col gap-0.5">
             <span class="text-sm font-semibold text-fg-strong">{title()}</span>
             <Show when={subtitle()}>{(value) => <span class="text-xs text-fg-muted">{value()}</span>}</Show>
@@ -793,8 +908,8 @@ function SectionView(props: { node: ElementNode; ctx: OpenUIRenderContext; folda
         </div>
       }
     >
-      <Collapsible defaultOpen class="rounded-12 bg-surface-raised shadow-xs">
-        <CollapsibleTrigger class="group/section flex w-full items-center justify-between gap-3 rounded-12 px-4 py-3 text-left transition-colors duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover">
+      <Collapsible defaultOpen class={surfaceClass()}>
+        <CollapsibleTrigger class="group/section flex w-full items-center justify-between gap-3 rounded-10 px-3.5 py-2.5 text-left transition-colors duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover">
           <div class="flex min-w-0 flex-col gap-0.5">
             <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>
             <Show when={subtitle()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
@@ -805,7 +920,7 @@ function SectionView(props: { node: ElementNode; ctx: OpenUIRenderContext; folda
           />
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div class="flex flex-col gap-2.5 px-4 pt-0.5 pb-4">
+          <div class="flex flex-col gap-2.5 px-3.5 pt-0.5 pb-3.5">
             {props.ctx.renderValue(() => props.node.props.content)}
           </div>
         </CollapsiblePanel>
@@ -817,7 +932,7 @@ function SectionView(props: { node: ElementNode; ctx: OpenUIRenderContext; folda
 function SectionBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const foldable = () => props.node.props.foldable !== false
   return (
-    <div class="flex flex-col gap-2.5">
+    <div class="flex flex-col gap-2">
       <For each={asElements(props.node.props.sections, "SectionItem")} keyed={false}>
         {(section) => <SectionView node={section()} ctx={props.ctx} foldable={foldable()} />}
       </For>
@@ -829,8 +944,11 @@ function DisclosureView(props: { node: ElementNode; ctx: OpenUIRenderContext }) 
   const title = () => text(props.node.props.title)
   const subtitle = () => text(props.node.props.subtitle)
   return (
-    <Collapsible defaultOpen={props.node.props.defaultOpen === true} class="rounded-12 bg-surface-raised shadow-xs">
-      <CollapsibleTrigger class="group/disclosure flex w-full items-center justify-between gap-3 rounded-12 px-4 py-3 text-left transition-colors duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover">
+    <Collapsible
+      defaultOpen={props.node.props.defaultOpen === true}
+      class={props.ctx.inCard() ? "rounded-10 bg-wash-faint" : "rounded-12 bg-surface-raised shadow-xs"}
+    >
+      <CollapsibleTrigger class="group/disclosure flex w-full items-center justify-between gap-3 rounded-10 px-3.5 py-2.5 text-left transition-colors duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover">
         <div class="flex min-w-0 flex-col gap-0.5">
           <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>
           <Show when={subtitle()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
@@ -841,7 +959,7 @@ function DisclosureView(props: { node: ElementNode; ctx: OpenUIRenderContext }) 
         />
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <div class="flex flex-col gap-2.5 px-4 pt-0.5 pb-4">
+        <div class="flex flex-col gap-2.5 px-3.5 pt-0.5 pb-3.5">
           {props.ctx.renderValue(() => props.node.props.content)}
         </div>
       </CollapsiblePanel>
@@ -969,19 +1087,19 @@ export function renderDisplayNode(
   if (!DISPLAY_COMPONENTS.has(typeName)) return undefined
   switch (typeName) {
     case "HeroMetric":
-      return <HeroMetricView node={getNode()} />
+      return <HeroMetricView node={getNode()} ctx={ctx} />
     case "Stats":
-      return <StatsView node={getNode()} />
+      return <StatsView node={getNode()} ctx={ctx} />
     case "StatItem":
-      return <StatTile node={getNode()} />
+      return <StatTile node={getNode()} inCard={ctx.inCard()} />
     case "SnippetCardBlock":
-      return <SnippetCardBlockView node={getNode()} />
+      return <SnippetCardBlockView node={getNode()} ctx={ctx} />
     case "SnippetCardItem":
-      return <SnippetCard node={getNode()} />
+      return <SnippetCard node={getNode()} inCard={ctx.inCard()} />
     case "OverviewCardBlock":
-      return <OverviewCardBlockView node={getNode()} />
+      return <OverviewCardBlockView node={getNode()} ctx={ctx} />
     case "OverviewCardItem":
-      return <OverviewCard node={getNode()} />
+      return <OverviewCard node={getNode()} inCard={ctx.inCard()} />
     case "CompositeCardBlock":
       return <CompositeCardBlockView node={getNode()} ctx={ctx} />
     case "CompositeCardItem":
@@ -991,11 +1109,11 @@ export function renderDisplayNode(
     case "VisualCardItem":
       return <VisualCard node={getNode()} />
     case "EntityList":
-      return <EntityListView node={getNode()} />
+      return <EntityListView node={getNode()} ctx={ctx} />
     case "EntityRow":
       return (
-        <div class="rounded-12 bg-surface-raised p-1.5 shadow-xs">
-          <EntityRowView node={getNode()} />
+        <div class={cn(!ctx.inCard() && "rounded-12 bg-surface-raised p-1.5 shadow-xs")}>
+          <EntityRowView node={getNode()} inCard={ctx.inCard()} />
         </div>
       )
     case "CardHeader":
@@ -1005,7 +1123,7 @@ export function renderDisplayNode(
     case "TextContent":
       return <TextContentView node={getNode()} />
     case "Callout":
-      return <CalloutView node={getNode()} />
+      return <CalloutView node={getNode()} ctx={ctx} />
     case "TagBlock":
       return <TagBlockView node={getNode()} />
     case "Tag":
@@ -1019,7 +1137,7 @@ export function renderDisplayNode(
     case "Separator":
       return <SeparatorView />
     case "Progress":
-      return <ProgressView node={getNode()} />
+      return <ProgressView node={getNode()} ctx={ctx} />
     case "Stack":
       return <StackView node={getNode()} ctx={ctx} />
     case "Grid":

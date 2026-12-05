@@ -221,17 +221,15 @@ describe("tock openui protocol library", () => {
     qm.dispose();
   });
 
-  it("parses Map with MapMarker, MapRoute, MapHighlight, and interactive marker @Set actions", () => {
+  it("parses dynamic multi-card Stack([Card(...), Card(...)]) with reactive @Set actions", () => {
     const parser = createTockOpenUIParser();
     const program = [
       '$city = "Lisbon"',
-      'root = Card([hero, map], "European Edge PoPs", "tokyo-night")',
+      "root = Stack([c1, c2])",
+      'c1 = Card([hero, btns], "European Edge PoPs", "tokyo-night")',
       'hero = HeroMetric("Selected PoP", $city)',
-      'map = Map([m1, m2], [r1], [h1], "europe", "Active Edge Nodes")',
-      'm1 = MapMarker(38.72, -9.14, "Lisbon", "11 ms", "Primary EU-West", "good", true, @Set($city, "Lisbon"))',
-      'm2 = MapMarker(52.52, 13.40, "Berlin", "14 ms", "Central EU", "accent", false, @Set($city, "Berlin"))',
-      'r1 = MapRoute(38.72, -9.14, 52.52, 13.40, "14 ms backbone", "accent", true)',
-      'h1 = MapHighlight("PT", "Portugal", "IFICI", "good")',
+      'btns = Buttons([Button("Switch to Berlin", @Set($city, "Berlin"), "primary")])',
+      'c2 = Card([Progress("Rollout", 0.72)], "Deployment Progress")',
     ].join("\n");
 
     const parsed = parser.set(program, true);
@@ -241,11 +239,14 @@ describe("tock openui protocol library", () => {
     const evalCtx = createTockEvalContext(store);
 
     const root = evaluateTockOpenUIRoot(parsed, evalCtx);
-    const children = (root?.props.children ?? []) as Array<{ props: Record<string, unknown> }>;
-    const mapNode = children[1];
-    const markers = (mapNode?.props.markers ?? []) as Array<{ props: Record<string, unknown> }>;
-    expect(markers).toHaveLength(2);
-    executeOpenUIAction(markers[1]?.props.action, store, parsed.stateDeclarations, evalCtx, {
+    expect(root?.typeName).toBe("Stack");
+    const cards = (root?.props.children ?? []) as Array<{ typeName: string; props: Record<string, unknown> }>;
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.typeName).toBe("Card");
+    expect(cards[1]?.typeName).toBe("Card");
+    const c1Children = (cards[0]?.props.children ?? []) as Array<{ props: Record<string, unknown> }>;
+    const buttons = (c1Children[1]?.props.items ?? []) as Array<{ props: Record<string, unknown> }>;
+    executeOpenUIAction(buttons[0]?.props.action, store, parsed.stateDeclarations, evalCtx, {
       onCopy: () => undefined,
       onOpenUrl: () => undefined,
       onSend: () => undefined,
@@ -298,7 +299,7 @@ describe("tock openui protocol library", () => {
     expect(prompt).toContain("OptionCards");
     expect(prompt).toContain("EditableTable");
     expect(prompt).toContain("FormatCurrency");
-    expect(prompt).toContain("MapMarker");
+    expect(prompt).toContain("Stack");
     expect(prompt).toContain("system_status");
     expect(prompt).toContain("```openui");
   });

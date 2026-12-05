@@ -18,18 +18,14 @@ import {
 } from "@tock/protocol/surface"
 import { PeleDiagram } from "~/chat/diagram"
 import { Button } from "~/components/ui/button"
-import { CheckboxMark } from "~/components/ui/checkbox"
 import { Input, Textarea } from "~/components/ui/field"
 import { Icon } from "~/components/ui/icon"
 import { Select } from "~/components/ui/select"
-import { Skeleton } from "~/components/ui/skeleton"
 import { Slider } from "~/components/ui/slider"
 import { Switch as UiSwitch } from "~/components/ui/switch"
-import { lazyModule } from "~/lib/lazy"
 import { cn } from "~/lib/utils"
 import { SurfaceBreakdown, SurfaceChart } from "~/surface/chart"
 import { SurfaceSketch } from "~/surface/sketch"
-import type * as MapViewMod from "./map-view"
 import {
   asElements,
   asNumber,
@@ -113,11 +109,13 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
     }
   }
 
+  const listStyle = () => columns() === 1 && props.ctx.inCard()
+
   const gridClass = () => {
     const cols = columns()
-    if (cols === 1) return "grid grid-cols-1 gap-2"
-    if (cols >= 3) return "grid grid-cols-1 gap-2.5 sm:grid-cols-3"
-    return "grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+    if (cols === 1) return listStyle() ? "flex flex-col" : "flex flex-col gap-2"
+    if (cols >= 3) return "grid grid-cols-1 gap-2 sm:grid-cols-3"
+    return "grid grid-cols-1 gap-2 sm:grid-cols-2"
   }
 
   return (
@@ -130,48 +128,95 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
           const badge = () => asString(item().badge)
           const active = () => selectedSet().has(val())
           return (
-            <Button
-              type="button"
-              size="block"
-              variant="ghost"
-              aria-pressed={active() ? "true" : "false"}
-              onClick={() => toggle(val())}
-              class={cn(
-                "flex-col items-stretch gap-1.5 rounded-12 p-3.5 font-normal shadow-xs transition-colors duration-(--speed-feedback) ease-out-quint",
-                active()
-                  ? "bg-surface-hover ring-1 ring-inset ring-(--surface-accent,var(--color-accent))"
-                  : "bg-surface-raised hover:bg-surface-hover",
-              )}
-            >
-              <div class="flex w-full min-w-0 items-center justify-between gap-2">
-                <div class="flex min-w-0 items-center gap-2">
-                  <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>
-                  <Show when={badge()}>
-                    {(b) => (
-                      <span class="shrink-0 rounded-rounded bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
-                        {b()}
-                      </span>
-                    )}
-                  </Show>
-                </div>
-                <span
+            <Show
+              when={listStyle()}
+              fallback={
+                <Button
+                  type="button"
+                  size="block"
+                  variant="ghost"
+                  aria-pressed={active() ? "true" : "false"}
+                  onClick={() => toggle(val())}
                   class={cn(
-                    "grid size-4 shrink-0 place-items-center rounded-rounded transition-colors duration-(--speed-feedback)",
+                    "flex-col items-stretch gap-1 rounded-10 p-3 font-normal transition-colors duration-(--speed-feedback) ease-out-quint",
                     active()
-                      ? "bg-(--surface-accent,var(--color-accent)) text-accent-fg"
-                      : "bg-wash",
+                      ? "bg-surface-hover ring-1 ring-inset ring-(--surface-accent,var(--color-accent))"
+                      : props.ctx.inCard()
+                        ? "bg-wash-faint hover:bg-wash"
+                        : "bg-surface-raised shadow-xs hover:bg-surface-hover",
                   )}
-                  aria-hidden="true"
                 >
-                  <Show when={active()}>
-                    <Icon name="check" class="size-2.5 text-accent-fg" />
+                  <div class="flex w-full min-w-0 items-center justify-between gap-2">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>
+                      <Show when={badge()}>
+                        {(b) => (
+                          <span class="shrink-0 rounded-rounded bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
+                            {b()}
+                          </span>
+                        )}
+                      </Show>
+                    </div>
+                    <span
+                      class={cn(
+                        "grid size-4 shrink-0 place-items-center rounded-rounded transition-colors duration-(--speed-feedback)",
+                        active()
+                          ? "bg-(--surface-accent,var(--color-accent)) text-accent-fg"
+                          : "bg-wash",
+                      )}
+                      aria-hidden="true"
+                    >
+                      <Show when={active()}>
+                        <Icon name="check" class="size-2.5 text-accent-fg" />
+                      </Show>
+                    </span>
+                  </div>
+                  <Show when={subtitle()}>
+                    {(sub) => <span class="wrap-anywhere text-xs leading-snug text-fg-muted">{sub()}</span>}
                   </Show>
-                </span>
-              </div>
-              <Show when={subtitle()}>
-                {(sub) => <span class="wrap-anywhere text-xs leading-relaxed text-fg-muted">{sub()}</span>}
-              </Show>
-            </Button>
+                </Button>
+              }
+            >
+              <Button
+                type="button"
+                size="block"
+                variant="ghost"
+                aria-pressed={active() ? "true" : "false"}
+                onClick={() => toggle(val())}
+                class={cn(
+                  "items-center justify-between gap-3 rounded-none border-b border-border-faint px-0 py-2.5 font-normal last:border-b-0 hover:bg-wash-faint" /* lint-border-ok: row separators inside an option list */,
+                )}
+              >
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <span
+                    class={cn(
+                      "grid size-4 shrink-0 place-items-center rounded-rounded transition-colors duration-(--speed-feedback)",
+                      active()
+                        ? "bg-(--surface-accent,var(--color-accent)) text-accent-fg"
+                        : "ring-1 ring-inset ring-fg-faint",
+                    )}
+                    aria-hidden="true"
+                  >
+                    <Show when={active()}>
+                      <Icon name="check" class="size-2.5 text-accent-fg" />
+                    </Show>
+                  </span>
+                  <div class="flex min-w-0 flex-col">
+                    <span class={cn("truncate text-sm", active() ? "font-medium text-fg-strong" : "text-fg")}>{title()}</span>
+                    <Show when={subtitle()}>
+                      {(sub) => <span class="wrap-anywhere text-xs text-fg-muted">{sub()}</span>}
+                    </Show>
+                  </div>
+                </div>
+                <Show when={badge()}>
+                  {(b) => (
+                    <span class="shrink-0 rounded-rounded bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
+                      {b()}
+                    </span>
+                  )}
+                </Show>
+              </Button>
+            </Show>
           )
         }}
       </For>
@@ -230,7 +275,9 @@ function ChipsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                 "min-h-6 rounded-rounded px-2.5 py-0.5 text-xs font-medium transition-colors duration-(--speed-feedback) ease-out-quint",
                 active()
                   ? "bg-accent text-accent-fg hover:bg-accent-hover"
-                  : "bg-surface-raised text-fg-muted shadow-xs hover:bg-surface-hover hover:text-fg",
+                  : props.ctx.inCard()
+                    ? "bg-wash-faint text-fg-muted hover:bg-wash hover:text-fg"
+                    : "bg-surface-raised text-fg-muted shadow-xs hover:bg-surface-hover hover:text-fg",
               )}
             >
               {label()}
@@ -248,13 +295,13 @@ function ActionButtonView(props: { node: ElementNode; ctx: OpenUIRenderContext }
   const targetKey = () => `btn:${nodeKey(props.node)}`
   const copied = () => props.ctx.copiedTarget() === targetKey()
   const emphasis = () => asString(props.node.props.emphasis)
-  const variant = () =>
-    emphasis() === "primary" ? "default" : emphasis() === "quiet" ? "ghost-muted" : "secondary"
+  const variant = () => (emphasis() === "primary" ? "default" : "secondary")
   return (
     <Button
       type="button"
       size="sm-multiline"
       variant={variant()}
+      class={cn(emphasis() === "quiet" && "bg-wash-faint text-fg-muted hover:bg-wash hover:text-fg")}
       onClick={() => props.ctx.runAction(props.node.props.action, targetKey())}
     >
       <Show when={copied()} fallback={asString(props.node.props.label) || "Run"}>
@@ -267,8 +314,9 @@ function ActionButtonView(props: { node: ElementNode; ctx: OpenUIRenderContext }
 
 function ButtonsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const items = createMemo(() => asElements(props.node.props.items))
+  const hasPrimary = createMemo(() => items().some((item) => asString(item.props.emphasis) === "primary"))
   return (
-    <div class="flex flex-wrap items-center gap-2">
+    <div class={cn("flex flex-wrap items-center gap-2", props.ctx.inCard() && hasPrimary() && "justify-end")}>
       <For each={items()}>{(item) => <ActionButtonView node={item} ctx={props.ctx} />}</For>
     </div>
   )
@@ -389,7 +437,12 @@ function ToggleView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     return Boolean(raw)
   }
   return (
-    <div class="flex items-center justify-between gap-3 rounded-12 bg-surface-raised px-3.5 py-2.5 shadow-xs">
+    <div
+      class={cn(
+        "flex items-center justify-between gap-3",
+        props.ctx.inCard() ? "py-1" : "rounded-12 bg-surface-raised px-3.5 py-2.5 shadow-xs",
+      )}
+    >
       <div class="flex min-w-0 flex-col">
         <span class="text-sm font-medium text-fg-strong">{label()}</span>
         <Show when={detail()}>
@@ -414,7 +467,12 @@ function SliderView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const field = () => props.ctx.resolveField<number>(nodeKey(props.node), "value", props.node.props.value, min())
   const val = () => Math.max(min(), Math.min(max(), asNumber(field().value, min())))
   return (
-    <div class="flex flex-col gap-2 rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs">
+    <div
+      class={cn(
+        "flex flex-col gap-2",
+        props.ctx.inCard() ? "py-0.5" : "rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs",
+      )}
+    >
       <div class="flex items-baseline justify-between gap-2 text-xs">
         <span class="font-medium text-fg-muted">{label()}</span>
         <span class="font-mono font-semibold text-fg-strong tabular-nums">
@@ -552,18 +610,20 @@ function EditableTableView(props: { node: ElementNode; ctx: OpenUIRenderContext 
     field().setValue(nextRows)
   }
 
+  const inCard = () => props.ctx.inCard()
+
   return (
-    <div class="flex flex-col gap-2">
+    <div class={cn("flex flex-col gap-2", !inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
       <Show when={title()}>
-        <span class="px-0.5 text-xs font-medium text-fg-muted">{title()}</span>
+        <span class="text-xs font-medium text-fg-muted">{title()}</span>
       </Show>
-      <div class="overflow-x-auto rounded-12 bg-surface-raised shadow-xs">
+      <div class="overflow-x-auto">
         <table class="w-full border-collapse text-left text-xs">
           <thead>
-            <tr class="bg-wash-faint text-fg-muted">
+            <tr /* lint-border-ok: header rule inside an editable data table */ class="border-b border-border-faint text-fg-muted">
               <For each={columns()} keyed={false}>
                 {(col) => (
-                  <th class={cn("px-3 py-2 font-medium", col().type === "number" && "text-right")}>
+                  <th class={cn("px-2.5 py-2 font-medium first:pl-0 last:pr-0", col().type === "number" && "text-right")}>
                     {col().header}
                   </th>
                 )}
@@ -573,10 +633,10 @@ function EditableTableView(props: { node: ElementNode; ctx: OpenUIRenderContext 
           <tbody>
             <For each={rows()} keyed={false}>
               {(row, ri) => (
-                <tr class={cn(ri % 2 === 1 && "bg-wash-faint")}>
+                <tr /* lint-border-ok: row separators inside an editable data table */ class="border-b border-border-faint last:border-b-0">
                   <For each={columns()} keyed={false}>
                     {(col) => (
-                      <td class="px-1.5 py-1">
+                      <td class="px-1 py-1 first:pl-0 last:pr-0">
                         <Show
                           when={col().type === "select" && col().options.length > 0}
                           fallback={
@@ -622,7 +682,7 @@ function EditableTableView(props: { node: ElementNode; ctx: OpenUIRenderContext 
 
 // ── Sortable + Searchable Table ──
 
-function TableView(props: { node: ElementNode }) {
+function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const title = () => asString(props.node.props.title)
   const columns = createMemo(() => {
     const raw = props.node.props.columns
@@ -704,10 +764,12 @@ function TableView(props: { node: ElementNode }) {
     }
   }
 
+  const inCard = () => props.ctx.inCard()
+
   return (
-    <div class="flex flex-col gap-2">
+    <div class={cn("flex flex-col gap-2", !inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
       <Show when={title() || showSearch()}>
-        <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <Show when={title()} fallback={<span />}>
             <span class="text-xs font-medium text-fg-muted">{title()}</span>
           </Show>
@@ -723,24 +785,24 @@ function TableView(props: { node: ElementNode }) {
           </Show>
         </div>
       </Show>
-      <div class="overflow-x-auto rounded-12 bg-surface-raised shadow-xs">
+      <div class="overflow-x-auto">
         <table class="w-full border-collapse text-left text-xs">
           <thead>
-            <tr class="bg-wash-faint text-fg-muted">
+            <tr /* lint-border-ok: header rule inside a data table */ class="border-b border-border-faint text-fg-muted">
               <For each={columns()}>
                 {(col, ci) => {
                   const sorted = () => sortCol() === ci()
                   return (
                     <th
                       aria-sort={sorted() ? (sortDir() === "asc" ? "ascending" : "descending") : "none"}
-                      class={cn("px-3 py-2 font-medium", col.align === "end" && "text-right")}
+                      class={cn("px-3 py-2 font-medium first:pl-0 last:pr-0", col.align === "end" && "text-right")}
                     >
                       <Button
                         type="button"
                         size="xs"
                         variant="ghost-muted"
                         onClick={() => toggleSort(ci())}
-                        class={cn("h-5 gap-1 px-1 text-xs font-medium", col.align === "end" && "ml-auto")}
+                        class={cn("h-5 gap-1 px-0 text-xs font-medium hover:bg-transparent hover:text-fg", col.align === "end" && "ml-auto")}
                       >
                         <span>{col.label}</span>
                         <Show when={sorted()}>
@@ -755,8 +817,8 @@ function TableView(props: { node: ElementNode }) {
           </thead>
           <tbody>
             <For each={rows()}>
-              {(row, ri) => (
-                <tr class={cn(ri() % 2 === 1 && "bg-wash-faint")}>
+              {(row) => (
+                <tr /* lint-border-ok: row separators inside a data table */ class="border-b border-border-faint transition-colors duration-(--speed-feedback) last:border-b-0 hover:bg-wash-faint">
                   <For each={row}>
                     {(cell, ci) => {
                       const col = () => columns()[ci()]
@@ -767,8 +829,8 @@ function TableView(props: { node: ElementNode }) {
                       return (
                         <td
                           class={cn(
-                            "px-3 py-2.5 tabular-nums",
-                            col()?.align === "end" && "text-right font-mono",
+                            "px-3 py-2.5 text-sm text-fg tabular-nums first:pl-0 last:pr-0",
+                            col()?.align === "end" && "text-right",
                             tone() && tone() !== "neutral" && toneText(tone()),
                           )}
                         >
@@ -820,9 +882,9 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   })
 
   return (
-    <div class="flex flex-col gap-1.5">
+    <div class={cn("flex flex-col gap-1.5", !props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
       <Show when={title() || showSearch()}>
-        <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <Show when={title()} fallback={<span />}>
             <span class="text-xs font-medium text-fg-muted">{title()}</span>
           </Show>
@@ -838,7 +900,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
           </Show>
         </div>
       </Show>
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col">
         <For each={items()} keyed={false}>
           {(item) => {
             const label = () => asString(item().label)
@@ -849,7 +911,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
             const href = () => safeHref(item().url)
             const action = () => item().action
             const rowClass =
-              "flex w-full items-center justify-between gap-3 rounded-12 bg-surface-raised px-3.5 py-2.5 text-left text-sm shadow-xs transition-colors duration-(--speed-feedback) ease-out-quint"
+              "flex w-full items-center justify-between gap-3 border-b border-border-faint py-2.5 text-left text-sm last:border-b-0 transition-colors duration-(--speed-feedback) ease-out-quint" /* lint-border-ok: row separators inside a unified list */
             const body = (
               <>
                 <div class="flex min-w-0 flex-col">
@@ -878,7 +940,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                 fallback={
                   <Show when={href()} fallback={<div class={rowClass}>{body}</div>}>
                     {(url) => (
-                      <a href={url()} target="_blank" rel="noopener noreferrer" class={cn(rowClass, "hover:bg-surface-hover")}>
+                      <a href={url()} target="_blank" rel="noopener noreferrer" class={cn(rowClass, "hover:bg-wash-faint")}>
                         {body}
                       </a>
                     )}
@@ -890,7 +952,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                   size="block"
                   variant="ghost"
                   onClick={() => props.ctx.runAction(action())}
-                  class={cn(rowClass, "overflow-hidden font-normal hover:bg-surface-hover")}
+                  class={cn(rowClass, "overflow-hidden rounded-none px-0 font-normal hover:bg-wash-faint")}
                 >
                   {body}
                 </Button>
@@ -905,8 +967,8 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
 
 // ── Steps (0 ms optimistic checklist) ──
 
-function StepsView(props: { node: ElementNode }) {
-  const title = () => asString(props.node.props.title) || "Checklist"
+function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const title = () => asString(props.node.props.title)
   const items = createMemo(() => {
     const seen = new Map<string, number>()
     return asItemRecords(props.node.props.items).map((item) => {
@@ -929,14 +991,14 @@ function StepsView(props: { node: ElementNode }) {
   )
 
   return (
-    <div class="flex flex-col gap-1.5">
-      <div class="flex items-center justify-between gap-2 px-0.5 text-xs text-fg-muted">
-        <span class="font-medium">{title()}</span>
-        <span class="rounded-rounded bg-wash px-2 py-0.5 font-mono tabular-nums">
-          {`${doneCount()}/${items().length} done`}
+    <div class={cn("flex flex-col gap-1", !props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
+      <div class="flex items-center justify-between gap-2 text-xs text-fg-muted">
+        <span class="font-medium">{title() || "Checklist"}</span>
+        <span class="font-mono text-2xs tabular-nums">
+          {`${doneCount()}/${items().length}`}
         </span>
       </div>
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col">
         <For each={items()} keyed={false}>
           {(row) => {
             const state = () => row().serverState
@@ -956,10 +1018,20 @@ function StepsView(props: { node: ElementNode }) {
                     [row().key]: { done: !done(), baseState: state() },
                   }))
                 }
-                class="hit-coarse relative items-start gap-2.5 rounded-12 bg-surface-raised px-3.5 py-2.5 text-sm font-normal shadow-xs transition-colors duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover"
+                class="hit-coarse relative items-start gap-2.5 rounded-none border-b border-border-faint px-0 py-2.5 text-sm font-normal transition-colors duration-(--speed-feedback) ease-out-quint last:border-b-0 hover:bg-wash-faint" /* lint-border-ok: row separators inside a unified checklist */
               >
-                <span class="mt-0.5 shrink-0">
-                  <CheckboxMark checked={done()} />
+                <span
+                  aria-hidden="true"
+                  class={cn(
+                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded-4 transition-colors duration-(--speed-feedback)",
+                    done()
+                      ? "bg-(--surface-accent,var(--color-accent)) text-accent-fg"
+                      : "bg-wash ring-1 ring-inset ring-border",
+                  )}
+                >
+                  <Show when={done()}>
+                    <Icon name="check" class="size-2.5 text-accent-fg" />
+                  </Show>
                 </span>
                 <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -974,7 +1046,7 @@ function StepsView(props: { node: ElementNode }) {
                     </Show>
                   </div>
                   <Show when={detail()}>
-                    <span class="wrap-anywhere text-xs leading-relaxed text-fg-muted">{detail()}</span>
+                    <span class="wrap-anywhere text-xs leading-snug text-fg-muted">{detail()}</span>
                   </Show>
                 </div>
               </Button>
@@ -1005,7 +1077,7 @@ function OpenUIChartView(props: { node: ElementNode; ctx: OpenUIRenderContext })
   )
   const palette = () => paletteOf(props.node.props.palette, props.ctx.palette())
   return (
-    <div class="rounded-12 bg-surface-raised p-4 shadow-xs">
+    <div class={cn(!props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
       <SurfaceChart
         title={asString(props.node.props.title) || undefined}
         variant={variant()}
@@ -1013,6 +1085,7 @@ function OpenUIChartView(props: { node: ElementNode; ctx: OpenUIRenderContext })
         series={series()}
         unit={asString(props.node.props.unit) || undefined}
         palette={palette()}
+        hidePalettePill
       />
     </div>
   )
@@ -1028,7 +1101,7 @@ function OpenUIBreakdownView(props: { node: ElementNode; ctx: OpenUIRenderContex
   )
   const palette = () => paletteOf(props.node.props.palette, props.ctx.palette())
   return (
-    <div class="rounded-12 bg-surface-raised p-4 shadow-xs">
+    <div class={cn(!props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
       <SurfaceBreakdown
         title={asString(props.node.props.title) || undefined}
         unit={asString(props.node.props.unit) || undefined}
@@ -1085,33 +1158,6 @@ function OpenUISketchView(props: { node: ElementNode; ctx: OpenUIRenderContext }
   )
 }
 
-const [mapViewMod, setMapViewMod] = createSignal<typeof MapViewMod>()
-const loadMapView = lazyModule(() =>
-  import("./map-view").then((m) => void setMapViewMod(() => m)),
-)
-
-function OpenUIMapBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
-  void loadMapView()
-  return (
-    <Show
-      when={mapViewMod()}
-      fallback={
-        <div class="rounded-16 bg-surface-raised p-3.5 shadow-xs">
-          <Skeleton loading id={`openui-map:${nodeKey(props.node)}`} label="Loading map" contentClass="flex flex-col gap-2">
-            <div class="h-3.5 w-36 rounded-4" skullet-block="" />
-            <div class="aspect-16/9 w-full rounded-12" skullet-block="" />
-          </Skeleton>
-        </div>
-      }
-    >
-      {(loaded) => {
-        const MapComp = loaded().OpenUIMapView
-        return <MapComp node={props.node} ctx={props.ctx} />
-      }}
-    </Show>
-  )
-}
-
 const INTERACTIVE_COMPONENTS = new Set([
   "OptionCards",
   "Chips",
@@ -1128,7 +1174,6 @@ const INTERACTIVE_COMPONENTS = new Set([
   "Steps",
   "Chart",
   "Breakdown",
-  "Map",
   "Diagram",
   "Sketch",
 ])
@@ -1161,17 +1206,15 @@ export function renderInteractiveNode(
     case "EditableTable":
       return <EditableTableView node={getNode()} ctx={ctx} />
     case "Table":
-      return <TableView node={getNode()} />
+      return <TableView node={getNode()} ctx={ctx} />
     case "ListBlock":
       return <ListBlockView node={getNode()} ctx={ctx} />
     case "Steps":
-      return <StepsView node={getNode()} />
+      return <StepsView node={getNode()} ctx={ctx} />
     case "Chart":
       return <OpenUIChartView node={getNode()} ctx={ctx} />
     case "Breakdown":
       return <OpenUIBreakdownView node={getNode()} ctx={ctx} />
-    case "Map":
-      return <OpenUIMapBlockView node={getNode()} ctx={ctx} />
     case "Diagram":
       return <OpenUIDiagramView node={getNode()} ctx={ctx} />
     case "Sketch":

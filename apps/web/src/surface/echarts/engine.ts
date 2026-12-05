@@ -257,6 +257,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
     animation: animate,
     animationDuration: animDuration,
     animationDurationUpdate: animDuration,
+    animationEasingUpdate: "cubicOut" as const,
     textStyle: { fontFamily: theme.fontSans, color: theme.fg },
     color: [...theme.colors],
   }
@@ -759,6 +760,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
   const stacked = variant === "stacked-bar" || variant === "stacked-area"
   const barLike = variant === "bar" || variant === "stacked-bar" || horizontal
   const areaLike = variant === "area" || variant === "stacked-area" || isSpark
+  const singleCategoryBars = barLike && !stacked && visible.length === 1 && labels.length <= 6
 
   const axisFormatter = (raw: unknown) => {
     const list = (Array.isArray(raw) ? raw : [raw]) as (AxisTooltipParam & { seriesIndex?: number })[]
@@ -768,8 +770,13 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
       const name = entry?.item.name ?? item.seriesName ?? ""
       if (!name) continue
       const val = item.value === null || item.value === undefined ? Number.NaN : Number(item.value)
+      const dotColor = singleCategoryBars
+        ? colorAt(typeof item.dataIndex === "number" ? item.dataIndex : 0)
+        : entry
+          ? colorAt(entry.index)
+          : colorAt(0)
       rows.push({
-        color: entry ? colorAt(entry.index) : colorAt(0),
+        color: dotColor,
         label: name,
         value: Number.isFinite(val) ? formatChartValue(val, unit) : "—",
       })
@@ -803,8 +810,8 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
     axisLabel: {
       show: !isSpark,
       color: theme.fgMuted,
-      fontFamily: theme.fontMono,
-      fontSize: 11,
+      fontFamily: theme.fontSans,
+      fontSize: 12,
       hideOverlap: true,
       margin: 10,
       ...(horizontal ? { width: Math.max(56, Math.min(120, Math.round(width * 0.34))), overflow: "truncate" } : {}),
@@ -830,7 +837,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
     ...common,
     grid: isSpark
       ? { top: 6, right: 4, bottom: 6, left: 4, containLabel: false }
-      : { top: 12, right: 12, bottom: 4, left: 8, containLabel: true },
+      : { top: singleCategoryBars && !horizontal ? 26 : 12, right: singleCategoryBars && horizontal ? 56 : 12, bottom: 4, left: 8, containLabel: true },
     tooltip: {
       ...baseTooltip,
       show: visible.length > 0,
@@ -855,18 +862,52 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
     series: visible.map(({ item, index }) => {
       const color = colorAt(index)
       if (barLike) {
+        const makeBarFill = (hex: string) =>
+          new echarts.graphic.LinearGradient(
+            0,
+            0,
+            horizontal ? 1 : 0,
+            horizontal ? 0 : 1,
+            [
+              { offset: 0, color: formatAlphaColor(hex, 0.96) },
+              { offset: 1, color: formatAlphaColor(hex, 0.72) },
+            ],
+          )
         return {
           name: item.name,
           type: "bar",
-          data: [...item.values],
+          data: singleCategoryBars
+            ? item.values.map((v, idx) => ({
+                value: v,
+                itemStyle: { color: makeBarFill(colorAt(idx)) },
+              }))
+            : [...item.values],
           ...(stacked ? { stack: "total" } : {}),
-          barMaxWidth: horizontal ? 26 : 34,
+          barMaxWidth: horizontal ? 28 : singleCategoryBars ? 48 : 34,
           barGap: "18%",
           itemStyle: {
-            color,
-            borderRadius: horizontal ? [0, 5, 5, 0] : [5, 5, 2, 2],
+            color: makeBarFill(color),
+            borderRadius: horizontal ? [0, 6, 6, 0] : [6, 6, 2, 2],
           },
-          emphasis: { focus: "series", itemStyle: { color } },
+          ...(singleCategoryBars
+            ? {
+                label: {
+                  show: true,
+                  position: horizontal ? "right" : "top",
+                  distance: 6,
+                  color: theme.fgMuted,
+                  fontFamily: theme.fontSans,
+                  fontSize: 11,
+                  fontWeight: 500,
+                  formatter: (p: { value?: unknown }) => {
+                    if (p.value === null || p.value === undefined || p.value === "") return ""
+                    const n = typeof p.value === "number" ? p.value : Number(p.value)
+                    return Number.isFinite(n) ? formatChartValue(n, unit) : ""
+                  },
+                },
+              }
+            : {}),
+          emphasis: { focus: "series" },
         }
       }
       return {

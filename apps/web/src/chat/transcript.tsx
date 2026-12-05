@@ -25,6 +25,8 @@ import { RoutineCard } from "./cards/routine-card"
 import { SkillInstallCard } from "./cards/skill-install-card"
 import { AssistantMessageMeta, Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
+import { splitOpenUISegments } from "~/components/chat/splitOpenUISegments"
+import { OpenUIBlock } from "~/openui/OpenUIBlock"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { isImage, isVideo, splitFiles } from "./attachments"
@@ -798,31 +800,81 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const view = (item: () => Item, row?: () => MessageRow | undefined) => (
     <Switch>
       <Match when={item().kind === "text"}>
-        <Message
-          sessionId={props.sessionId}
-          side="agent"
-          bubble={!/```openui(?:-lang)?\b/.test((item() as Extract<Item, { kind: "text" }>).text)}
-          meta={row?.()?.showAssistantMeta ?? true}
-          groupedWithPrev={groupedPrev(row?.())}
-          groupedWithNext={row?.()?.groupedWithNext}
-          status={statusOf(row?.())}
-          streaming={(item() as Extract<Item, { kind: "text" }>).streaming || row?.()?.assistantCopyStreaming}
-          copy={row?.()?.showAssistantCopyButton}
-          target={(item() as Extract<Item, { kind: "text" }>).ref}
-          at={(item() as Extract<Item, { kind: "text" }>).at}
-          text={(item() as Extract<Item, { kind: "text" }>).text}
-        >
-          <ChatMarkdown
-            text={(item() as Extract<Item, { kind: "text" }>).text}
-            isStreaming={(item() as Extract<Item, { kind: "text" }>).streaming}
-            streamingId={(item() as Extract<Item, { kind: "text" }>).key}
-            lineBreaks={shouldPreserveAssistantLineBreaks((item() as Extract<Item, { kind: "text" }>).text)}
-            headingLevelOffset={MESSAGE_HEADING_LEVEL}
-            renderInsights
-            address={(item() as Extract<Item, { kind: "text" }>).ref}
-            onSend={(text) => void send(props.sessionId, text)}
-          />
-        </Message>
+        {(() => {
+          const textItem = () => item() as Extract<Item, { kind: "text" }>
+          const segments = createMemo(() => {
+            const raw = textItem().text
+            const split = splitOpenUISegments(raw, Boolean(textItem().streaming))
+            return split.length > 0 ? split : ([{ kind: "prose", text: raw }] as const)
+          })
+          const hasOpenUI = createMemo(() => segments().some((seg) => seg.kind === "openui"))
+          const isStreaming = () => Boolean(textItem().streaming || row?.()?.assistantCopyStreaming)
+          return (
+            <Message
+              sessionId={props.sessionId}
+              side="agent"
+              bubble={!hasOpenUI()}
+              meta={row?.()?.showAssistantMeta ?? true}
+              groupedWithPrev={groupedPrev(row?.())}
+              groupedWithNext={row?.()?.groupedWithNext}
+              status={statusOf(row?.())}
+              streaming={isStreaming()}
+              copy={row?.()?.showAssistantCopyButton}
+              target={textItem().ref}
+              at={textItem().at}
+              text={textItem().text}
+            >
+              <div
+                data-ref={hasOpenUI() ? textItem().ref : undefined}
+                class={cn("flex min-w-0 max-w-full flex-col", hasOpenUI() && "gap-2.5")}
+              >
+                <For each={segments()} keyed={false}>
+                  {(seg, idx) => (
+                    <Show
+                      when={seg().kind === "openui"}
+                      fallback={(() => {
+                        const proseText = () =>
+                          seg().kind === "prose" ? (seg() as { readonly kind: "prose"; readonly text: string }).text : ""
+                        return (
+                          <div
+                            class={
+                              hasOpenUI()
+                                ? "flex w-fit min-w-0 max-w-[80%] flex-col items-start in-data-narrow:max-w-full"
+                                : "contents"
+                            }
+                          >
+                            <div
+                              dir={hasOpenUI() ? "auto" : undefined}
+                              data-agent-message-bubble={hasOpenUI() ? "" : undefined}
+                              class={hasOpenUI() ? "tk-bubble-agent min-w-0 max-w-full" : "contents"}
+                            >
+                              <ChatMarkdown
+                                text={proseText()}
+                                isStreaming={Boolean(textItem().streaming) && idx === segments().length - 1}
+                                streamingId={idx === 0 ? textItem().key : `${textItem().key}:seg:${idx}`}
+                                lineBreaks={shouldPreserveAssistantLineBreaks(proseText())}
+                                headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                                renderInsights
+                                address={!hasOpenUI() ? textItem().ref : undefined}
+                                onSend={(text) => void send(props.sessionId, text)}
+                              />
+                            </div>
+                          </div>
+                        )
+                      })()}
+                    >
+                      <OpenUIBlock
+                        code={seg().kind === "openui" ? (seg() as { readonly kind: "openui"; readonly code: string }).code : ""}
+                        streaming={seg().kind === "openui" ? (seg() as { readonly kind: "openui"; readonly open: boolean }).open : false}
+                        onSend={(text) => void send(props.sessionId, text)}
+                      />
+                    </Show>
+                  )}
+                </For>
+              </div>
+            </Message>
+          )
+        })()}
       </Match>
       <Match when={item().kind === "user" || item().kind === "routine"}>
         <Message sessionId={props.sessionId} side={item().kind === "user" ? "me" : "agent"} target={(item() as { ref?: string }).ref} at={(item() as Extract<Item, { kind: "user" | "routine" }>).at} text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}>

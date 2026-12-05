@@ -370,7 +370,7 @@ const Series = defineComponent({
 const Chart = defineComponent({
   name: "Chart",
   description:
-    "Native ECharts 6 SVG chart supporting all 15 variants: bar, stacked-bar, horizontal-bar, line, area, stacked-area, pie, donut, radial-bar, radar, scatter, funnel, gauge, treemap, sparkline. Supports live hover tooltips, clickable legends, and smooth in-place animation on $state updates.",
+    "Interactive ECharts SVG chart (bar|stacked-bar|horizontal-bar|line|area|stacked-area|pie|donut|radial-bar|radar|scatter|funnel|gauge|treemap|sparkline). Morphs smoothly on $state updates.",
   props: z.object({
     variant: ChartVariant,
     labels: z.array(z.string()),
@@ -420,75 +420,13 @@ const Diagram = defineComponent({
 const Sketch = defineComponent({
   name: "Sketch",
   description:
-    "Direct Rough.js hand-drawn SVG whiteboard. Each element object uses kind: rect(x,y,w,h,label?), circle(x,y,d,label?), ellipse(x,y,w,h,label?), line/arrow(x1,y1,x2,y2,label?), polygon/curve(points), path(d), or text(x,y,text).",
+    "Hand-drawn Rough.js SVG whiteboard. Elements use kind: rect, circle, ellipse, line, arrow, polygon, curve, path, or text.",
   props: z.object({
     elements: z.array(z.record(z.string(), z.unknown())),
     title: z.string().optional(),
     width: z.number().optional(),
     height: z.number().optional(),
     roughness: z.number().optional(),
-    palette: Palette.optional(),
-  }),
-  component: noop,
-})
-
-const MapRegion = z.enum(["auto", "world", "europe", "americas", "north-america", "south-america", "asia", "africa", "oceania"])
-const MapTone = z.enum(["neutral", "accent", "good", "warn", "bad"])
-
-const MapMarker = defineComponent({
-  name: "MapMarker",
-  description: "Interactive geographic pin on a Map with optional value, detail, tone, live pulse ring, and click action",
-  props: z.object({
-    lat: z.number(),
-    lon: z.number(),
-    label: z.string(),
-    value: z.union([z.string(), z.number()]).optional(),
-    detail: z.string().optional(),
-    tone: MapTone.optional(),
-    pulse: z.boolean().optional(),
-    action: action().optional(),
-  }),
-  component: noop,
-})
-
-const MapRoute = defineComponent({
-  name: "MapRoute",
-  description: "Curved great-circle route arc between two coordinates on a Map",
-  props: z.object({
-    fromLat: z.number(),
-    fromLon: z.number(),
-    toLat: z.number(),
-    toLon: z.number(),
-    label: z.string().optional(),
-    tone: MapTone.optional(),
-    dashed: z.boolean().optional(),
-  }),
-  component: noop,
-})
-
-const MapHighlight = defineComponent({
-  name: "MapHighlight",
-  description: "Country fill highlight on a Map by country name or ISO-2 code (e.g. 'Portugal', 'PT', 'US', 'Japan')",
-  props: z.object({
-    country: z.string(),
-    label: z.string().optional(),
-    value: z.union([z.string(), z.number()]).optional(),
-    tone: MapTone.optional(),
-  }),
-  component: noop,
-})
-
-const Map = defineComponent({
-  name: "Map",
-  description:
-    "Native interactive Natural Earth vector world/regional map with hover tooltips, clickable pins (MapMarker), curved geodesic routes (MapRoute), country choropleth highlights (MapHighlight), auto-fit framing, and zoom/pan controls.",
-  props: z.object({
-    markers: z.array(MapMarker.ref).optional(),
-    routes: z.array(MapRoute.ref).optional(),
-    highlights: z.array(MapHighlight.ref).optional(),
-    region: MapRegion.optional(),
-    title: z.string().optional(),
-    subtitle: z.string().optional(),
     palette: Palette.optional(),
   }),
   component: noop,
@@ -510,8 +448,7 @@ const Table = defineComponent({
 
 const EditableTable = defineComponent({
   name: "EditableTable",
-  description:
-    "Inline editable spreadsheet table bound to $state. Columns: [{ key, header, type?: 'text'|'number'|'select', options?: string[] }]. Rows: array of objects matching column keys. Editing cells updates $state immediately in 0ms.",
+  description: "Inline editable spreadsheet table bound to $state. Columns: [{ key, header, type?: 'text'|'number'|'select', options? }].",
   props: z.object({
     columns: z.array(
       z.object({
@@ -623,7 +560,7 @@ const OptionCard = defineComponent({
 
 const OptionCards = defineComponent({
   name: "OptionCards",
-  description: "Interactive selectable option cards bound to a $state variable (single or multi select). Tapping updates $state in 0ms to dynamically recompute HeroMetrics, Callouts, Charts, and views.",
+  description: "Selectable option rows/cards bound to $state (single or multi select); updates reactive views in 0ms.",
   props: z.object({
     items: z.array(OptionCard.ref),
     value: reactive(z.union([z.string(), z.array(z.string())])),
@@ -645,7 +582,7 @@ const ChipItem = defineComponent({
 
 const Chips = defineComponent({
   name: "Chips",
-  description: "Compact selectable filter pills bound to $state (great for driving @Filter/@Sort or switching categories in 0ms)",
+  description: "Compact filter pills bound to $state for 0ms category switching or @Filter/@Sort.",
   props: z.object({
     items: z.array(ChipItem.ref),
     value: reactive(z.union([z.string(), z.array(z.string())])),
@@ -866,7 +803,7 @@ const Modal = defineComponent({
 const Card = defineComponent({
   name: "Card",
   description:
-    "Root generative UI container. Pass children array, optional title, optional palette preset ('gruvbox'|'rose-pine'|'catppuccin'|'vivid'|'nord'|'tokyo-night'|'dracula'|'solarized'|'monochrome' or hex array), and optional sources ([{ title, sourceName?, url? }]).",
+    "Unified surface container (use alone as root, or compose multiple Cards inside Stack/Grid). Optional title, palette ('gruvbox'|'rose-pine'|'catppuccin'|'vivid'|'nord'|'tokyo-night'|'dracula'|'solarized'|'monochrome' or hex array), and sources.",
   props: z.object({
     children: z.array(AnyChild),
     title: z.string().optional(),
@@ -881,13 +818,12 @@ export const tockOpenUIComponentGroups: ComponentGroup[] = [
     name: "Root & Layout",
     components: ["Card", "Stack", "Grid", "Carousel", "Tabs", "TabItem", "SectionBlock", "SectionItem", "Disclosure", "Modal", "Separator"],
     notes: [
-      "- Always start with `root = Card([...], title?, palette?, sources?)` so forward references stream top-down with shaped skeletons.",
-      "- Use `Grid([a, b], 2)` for side-by-side visuals and `Carousel([[a, b], [c, d]])` for horizontal swipeable cards.",
-      "- Prefer `Tabs`, `Disclosure`, and `Modal` to keep rich dashboards crisp and scannable.",
+      "- Choose layout dynamically from the content: one unified `root = Card([...], title?)` for a cohesive snapshot/calculator, or `root = Stack([Card(...), Card(...)])` / `Grid([Card(...), Card(...)], 2)` when separate cards read cleaner.",
+      "- Inside a `Card`, children render flush with crisp hairline dividers — keep sections tight and scannable; use `Tabs`, `Disclosure`, or `Modal` for secondary depth.",
     ],
   },
   {
-    name: "Hero & Editorial Cards",
+    name: "Hero & Editorial",
     components: [
       "HeroMetric",
       "Stats",
@@ -913,22 +849,19 @@ export const tockOpenUIComponentGroups: ComponentGroup[] = [
       "ImageGallery",
     ],
     notes: [
-      "- Use `HeroMetric` for a big editorial headline figure with live delta and strikethrough comparison when state changes.",
-      "- Use `EntityList` with `EntityRow` (set highlight=true on the focus row) for scoreboards, rankings, and standings.",
+      "- Prefer `Stats` + `Progress` + `Table`/`EntityList` inside a `Card` for compact summaries; use `HeroMetric` for a single headline figure that responds to `$state`.",
     ],
   },
   {
-    name: "Charts, Maps, Diagrams & Sketch",
-    components: ["Chart", "Series", "Breakdown", "BreakdownItem", "Map", "MapMarker", "MapRoute", "MapHighlight", "Diagram", "Sketch"],
+    name: "Charts, Diagrams & Sketch",
+    components: ["Chart", "Series", "Breakdown", "BreakdownItem", "Diagram", "Sketch"],
     notes: [
-      "- `Chart` supports 15 native SVG variants: bar, stacked-bar, horizontal-bar, line, area, stacked-area, pie, donut, radial-bar, radar, scatter, funnel, gauge, treemap, sparkline.",
-      "- Bind chart `Series` values to `$state` expressions so toggling `OptionCards` or `Chips` animates charts in place in 0ms!",
-      "- Use `Map` with `MapMarker`, `MapRoute`, and `MapHighlight` for geographic data, cities, flight/network routes, and country comparisons; markers support `action` (e.g. `@Set($city, \"lisbon\")`) to drive the rest of the card!",
-      "- Use `Diagram` for Mermaid architecture/sequence/flowcharts (`handDrawn=true` for sketch style) and `Sketch` for freehand Rough.js diagrams.",
+      "- Drive ONE `Chart` reactively from `$state` expressions (e.g. `Chart($variant, ...)` or ternary series) rather than duplicating 10 separate chart definitions — charts morph smoothly in place!",
+      "- Use `Diagram` for Mermaid flows (`handDrawn=true` for sketch style) and `Sketch` for Rough.js illustrations.",
     ],
   },
   {
-    name: "Native 0ms Interactive Controls",
+    name: "Interactive Controls & Data",
     components: [
       "OptionCards",
       "OptionCard",
@@ -952,10 +885,8 @@ export const tockOpenUIComponentGroups: ComponentGroup[] = [
       "FollowUpItem",
     ],
     notes: [
-      "- Declare `$state` variables at the top (e.g. `$regime = \"standard\"`, `$tier = \"all\"`) and bind them to `OptionCards`, `Chips`, `Toggle`, `Slider`, `Select`, `TextField`, or `EditableTable` for instant 0ms recalculation with zero LLM round-trip!",
-      "- Use `OptionCards` for rich visual scenario/regime/plan pickers (much better than sliders for discrete choices).",
-      "- Use `Chips` + `@Filter` / `@Sort` / ternaries to filter tables, lists, and charts dynamically on the client.",
-      "- Use `FollowUpBlock` at the bottom of visual answers to offer 2-3 one-tap follow-up prompts.",
+      "- Declare 1–3 `$state` variables at the top, bind them to `OptionCards`, `Chips`, `Toggle`, `Slider`, `Select`, `TextField`, or `EditableTable`, and compute derived values with plain identifiers for 0ms local updates.",
+      "- Add `FollowUpBlock` only when 2–3 next prompts add genuine value.",
     ],
   },
 ]
@@ -1010,10 +941,6 @@ export function getTockOpenUILibrary(): Library {
         BreakdownItem,
         Diagram,
         Sketch,
-        Map,
-        MapMarker,
-        MapRoute,
-        MapHighlight,
         Table,
         EditableTable,
         ListBlock,
@@ -1040,35 +967,27 @@ export function getTockOpenUILibrary(): Library {
   return cachedLibrary
 }
 
-const EXAMPLE_REACTIVE_COMPARISON = [
+const EXAMPLE_REACTIVE_CARD = [
   "```openui",
   '$regime = "standard"',
   'tax = $regime == "ifici" ? 42600 : 101400',
-  "savings = 101400 - tax",
-  'root = Card([hero, opts, note, chart, nextSteps], "Lisbon Tax Comparison", "tokyo-night", [{ title: "Portugal IFICI Tax Guide", sourceName: "AT Portugal" }])',
-  'hero = HeroMetric("Estimated annual tax", @FormatCurrency(tax, "EUR"), $regime == "ifici" ? "-58%" : null, "per year", $regime == "ifici" ? "€101,400" : null, $regime == "ifici" ? "good" : "neutral", "Computed live from selected tax regime")',
-  "opts = OptionCards([o1, o2], $regime)",
-  'o1 = OptionCard("standard", "Standard rates", "Up to 48% progressive")',
-  'o2 = OptionCard("ifici", "IFICI regime", "20% flat, 10 yrs", "Recommended")',
-  'note = savings > 0 ? Callout(@Concat(["You keep ", @FormatCurrency(savings, "EUR"), " more each year under IFICI."]), "Annual savings", "good") : Callout("Tap IFICI regime to compare flat-rate savings.", "Interactive comparison", "neutral")',
+  'root = Card([hero, opts, chart], "Lisbon Tax Comparison", "tokyo-night")',
+  'hero = HeroMetric("Estimated annual tax", @FormatCurrency(tax, "EUR"), $regime == "ifici" ? "-58%" : null, "per year", $regime == "ifici" ? "€101,400" : null, $regime == "ifici" ? "good" : "neutral")',
+  "opts = OptionCards([OptionCard(\"standard\", \"Standard\", \"Up to 48% progressive\"), OptionCard(\"ifici\", \"IFICI\", \"20% flat, 10 yrs\", \"Best\")], $regime, false, 2)",
   'chart = Chart("bar", ["Standard", "IFICI"], [Series("Annual Tax", [101400, 42600])], "Tax by Regime", "EUR")',
-  'nextSteps = FollowUpBlock([FollowUpItem("Check IFICI eligibility rules"), FollowUpItem("Compare Dubai vs Lisbon living costs")])',
   "```",
 ].join("\n")
 
-const EXAMPLE_MULTI_TAB_OBSERVATORY = [
+const EXAMPLE_DYNAMIC_MULTI_CARD = [
   "```openui",
-  '$tier = "all"',
-  '$showTrace = false',
-  'root = Card([kpis, toolbar, traceNote, tabs], "Edge Runtime Observatory", "rose-pine")',
-  'kpis = Stats([StatItem("p50 Latency", "14 ms", "-2 ms vs 1h", "good", "Median across 312 PoPs"), StatItem("Cache Hit", "94.2%", "12.4k req/s", "good"), StatItem("Error Rate", "0.04%", "5xx only", "neutral")])',
-  'toolbar = Buttons([Button($showTrace ? "Hide Trace" : "Live Trace", @Set($showTrace, !$showTrace), "primary"), Button("Copy Deploy", @Copy("bun run deploy --env prod"), "quiet")])',
-  'traceNote = $showTrace ? Callout("Sampling 1,000 spans/s across iad · sfo · hnd.", "Live Trace Active", "good") : null',
-  "tabs = Tabs([tMetrics, tArch])",
-  'tMetrics = TabItem("metrics", "Metrics", [Grid([cArea, cGauge], 2)], "Live")',
-  'cArea = Chart("area", ["00:00", "02:00", "04:00", "06:00"], [Series("p50", [16, 15, 13, 14]), Series("p95", [112, 128, 104, 96])], "Latency", "ms")',
-  'cGauge = Chart("gauge", ["Cache Hit"], [Series("Hit Rate", [94.2])], "Cache Hit", "%")',
-  'tArch = TabItem("arch", "Architecture", [Diagram("flowchart LR\\n  Browser --> Worker --> DO --> SQLite", "Request Flow", "rose-pine", true)])',
+  '$view = "all"',
+  "root = Stack([snapshot, actions])",
+  'snapshot = Card([kpis, goal, tbl], "Weekly Snapshot")',
+  'kpis = Stats([StatItem("Followers", "2,150", null, "good"), StatItem("This week", "+13%"), StatItem("Posts", 74)])',
+  'goal = Progress("Goal of 3,000 followers", 0.72)',
+  'tbl = Table(["Account", { label: "Followers", align: "end" }, { label: "Change", align: "end" }], [["basehub", "2,150", "+250"], ["robinhub", "1,420", "+120"], ["AlonBase", "990", "+80"]])',
+  'actions = Card([steps], "Next Steps")',
+  'steps = Steps([StepItem("Publish recap thread", "done"), StepItem("Audit top referrers", "pending")])',
   "```",
 ].join("\n")
 
@@ -1083,20 +1002,17 @@ export function describeOpenUICatalog(): string {
     builtinFunctions: true,
     preamble: [
       "## Interactive Generative UI (`openui` fenced blocks)",
-      "When an answer benefits from interactive exploration, comparisons, calculators, dashboards, charts, scoreboards, diagrams, sketches, tables, or structured cards, emit a fenced ` ```openui ` block directly in your reply! It streams token-by-token with shaped skeletons and executes `$state` expressions locally in 0ms.",
-      "- NEVER dump raw JSON for UI. Always use concise ` ```openui ` lines with `root = Card([...])` declared near the top so blocks reveal top-down smoothly.",
-      "- Make UIs genuinely interactive with `$state`, `OptionCards`, `Chips`, `Tabs`, `Disclosure`, `Modal`, `EditableTable`, `Steps`, `@Filter`, `@Sort`, `@Set`, `@Copy`, and `@ToAssistant` — not just static summaries or only sliders.",
-      "- Use `html_preview` + `html_render` ONLY for bespoke freeform canvas/physics/WebGL/custom interactive simulations that cannot be expressed with OpenUI components.",
-      "- Never use OpenUI for approvals, secrets, or permissions; use `ask_owner` and `request_secret`.",
+      "Emit a fenced ` ```openui ` block whenever data, comparisons, calculators, dashboards, charts, tables, checklists, or interactive pickers read better visually than plain text.",
+      "- Put brief conversational prose outside the fence (it renders in a normal reply bubble); keep inside-card text ultra-crisp (1 short line per subtitle/detail).",
+      "- Choose structure dynamically: one clean `root = Card([...], title?)` when everything belongs together, or `root = Stack([Card(...), Card(...)])` / `Grid([Card(...), Card(...)], 2)` when multiple distinct cards fit better.",
+      "- Keep token count tight: declare `$state` first (1–3 lines), then `root = ...` on lines 2–4, and reuse ONE reactive `Chart`/`HeroMetric` driven by `$state` expressions instead of duplicating component branches.",
+      "- Use `html_preview` + `html_render` only for bespoke freeform canvas/physics/WebGL simulations. Never use OpenUI for approvals or secrets (use `ask_owner`/`request_secret`).",
     ].join("\n"),
-    examples: [EXAMPLE_REACTIVE_COMPARISON, EXAMPLE_MULTI_TAB_OBSERVATORY],
+    examples: [EXAMPLE_REACTIVE_CARD, EXAMPLE_DYNAMIC_MULTI_CARD],
     additionalRules: [
-      "Always wrap OpenUI Lang inside a ```openui ... ``` fenced code block. You may add 1-2 short sentences of prose before or after the fence.",
-      "Declare `$variables` first, then `root = Card(...)` referencing statement ids defined below — this enables exact-shape streaming skeletons.",
-      "Use `$var = default` ONLY for mutable user state (inputs, OptionCards, Chips, Tabs, @Set targets). Use plain identifiers (`tax = $regime == ...`) for derived reactive values so they recompute automatically whenever `$var` changes!",
-      "Keep layouts clean, airy, and editorial: prefer HeroMetric + OptionCards + 1-2 focused visuals over cluttered stacked boxes. Use Tabs or Modal when showing multiple views.",
-      "Inside `Card`, pass `palette` ('gruvbox', 'rose-pine', 'catppuccin', 'vivid', 'nord', 'tokyo-night', 'dracula', 'solarized', 'monochrome', or `#rrggbb` array) to harmonize all charts, maps, diagrams, sketches, and accents.",
-      "For live dashboards that poll or mutate Tock data without a new chat turn, use `data = Query(toolName, argsObj, defaultData, refreshSeconds?)` and `save = Mutation(toolName, argsObj)` triggered by `Button(..., @Run(save))` or `Action([@Run(save), @Run(data)])`. Built-in tools: `system_status`, `tasks_list`, `task_create`, `task_update`, `routines_list`, `routine_toggle`, `memory_search`, `sessions_list`, `files_list`, `deliverables_list`, `skills_list`, `mcp_servers_list`, and `mcp:<server>:<tool>` for connected MCP servers.",
+      "Wrap OpenUI Lang inside ```openui ... ```. Declare `$var = default` ONLY for mutable user state; use plain identifiers for derived values so they recompute automatically in 0ms.",
+      "Avoid visual clutter: no redundant Callout walls, no verbose paragraphs inside Steps/Table/OptionCards, no duplicated chart branches when one reactive Chart suffices.",
+      "For live Tock data polling/mutations, use `data = Query(toolName, argsObj, defaultData, refreshSeconds?)` and `save = Mutation(toolName, argsObj)` with `@Run(save)`. Built-ins: `system_status`, `tasks_list`, `task_create`, `task_update`, `routines_list`, `routine_toggle`, `memory_search`, `sessions_list`, `files_list`, `deliverables_list`, `skills_list`, `mcp_servers_list`, `mcp:<server>:<tool>`.",
     ],
   })
   cachedPrompt = base

@@ -9,6 +9,8 @@ export interface OpenUIRenderContext {
   readonly palette: () => SurfacePalette | undefined
   /** True while the enclosing ```openui fence is still streaming. */
   readonly streaming: () => boolean
+  /** True when rendering inside a unified Card container so children render flush without nested grey boxes. */
+  readonly inCard: () => boolean
   /** Reactive read/write helper for any reactive prop (`$var` or local fallback). */
   readonly resolveField: <T>(nodeId: string, propName: string, rawValue: unknown, fallback: T) => StateField<T>
   /** Executes @Set, @Reset, @Copy, @OpenUrl, @ToAssistant, or chained Action([...]) in 0ms. */

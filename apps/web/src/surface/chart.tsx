@@ -37,6 +37,7 @@ export function SurfaceChart(props: {
   series: readonly ChartSeries[]
   unit?: string
   palette?: SurfacePalette
+  hidePalettePill?: boolean
 }) {
   void loadECharts()
   let host!: HTMLDivElement
@@ -60,6 +61,7 @@ export function SurfaceChart(props: {
   let snapshotOff: (() => void) | undefined
   let renderedSignature = ""
   let renderedWidth = -1
+  let renderedVariant: ChartVariant | undefined
 
   const heightPx = () => {
     switch (props.variant) {
@@ -287,9 +289,16 @@ export function SurfaceChart(props: {
       instance.resize({ width: w, height: heightPx() })
       const theme = mod.readLiveVizTheme(palette)
       const option = mod.buildChartOption({ variant, labels, series, unit, palette, width: w, hiddenIndices: hidden }, theme)
-      instance.setOption(option, { notMerge: true })
+      const sameVariantUpdate = renderedVariant === variant
+      instance.setOption(
+        option,
+        sameVariantUpdate
+          ? { notMerge: false, replaceMerge: ["series", "xAxis", "yAxis", "polar", "angleAxis", "radiusAxis", "radar", "graphic"] }
+          : { notMerge: true },
+      )
       renderedSignature = signature
       renderedWidth = w
+      renderedVariant = variant
       if (!liveReady()) setLiveReady(true)
       captureSnapshot(signature)
     },
@@ -311,18 +320,20 @@ export function SurfaceChart(props: {
 
   const toolbar = () => (
     <div class="flex items-center gap-0.5 rounded-8 bg-control p-0.5 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/chart:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost-muted"
-        class="h-6 gap-1 rounded-6 px-1.5 text-xs"
-        aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
-        title="Cycle chart color palette"
-        onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(() => props.palette)))}
-      >
-        <Icon name="palette" class="size-3" />
-        <span>{formatPaletteLabel(activePalette())}</span>
-      </Button>
+      <Show when={!props.hidePalettePill}>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          class="h-6 gap-1 rounded-6 px-1.5 text-xs"
+          aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
+          title="Cycle chart color palette"
+          onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(() => props.palette)))}
+        >
+          <Icon name="palette" class="size-3" />
+          <span>{formatPaletteLabel(activePalette())}</span>
+        </Button>
+      </Show>
       <Button
         type="button"
         size="icon-xs"
