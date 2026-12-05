@@ -1,6 +1,6 @@
 import type { Element } from "hast"
 import { cn } from "~/lib/utils"
-import { createContext, createEffect, createMemo, createSignal, For, Show, untrack, useContext } from "solid-js"
+import { createContext, createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack, useContext } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { splitMentions, type MentionKind } from "@tock/protocol"
 import { parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
@@ -387,14 +387,32 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     const code = () => hastPlainTextDeep(codeNode())
     const language = () => extractFenceLanguage(className())
     const open = () => renderer.isStreaming && !isClosedCodeFence(props.node, text(), code())
-    if (!untrack(codeNode)) return <pre {...hastAttributes(props.node)}>{props.children}</pre>
-    // A json-render "spec" fence is the retired card format (older replies, or a model copying them): never dump its JSON.
-    if (untrack(language) === "spec") return <p class="text-xs text-fg-muted">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
-    if (untrack(language) === "openui" || untrack(language) === "openui-lang") {
-      return <OpenUIBlock code={code()} streaming={open()} onSend={renderer.onSend} />
-    }
-    if (untrack(language) === "mermaid") return <MermaidBlock code={code()} open={open()} />
-    return <MarkdownCodeBlock code={code()} language={language()} fenceTitle={extractFenceTitle(extractPreCodeMeta(props.node))} isStreaming={open()} />
+    // Reactive fence-language dispatch: during token-by-token streaming, ```openui or ```mermaid can mount
+    // on the opening ``` token before its language tag finishes arriving; untrack() would lock it into a raw code block forever.
+    const kind = createMemo(() => {
+      if (!codeNode()) return "raw" as const
+      const lang = (language() ?? "").toLowerCase()
+      if (lang === "spec") return "spec" as const
+      if (lang === "openui" || lang === "openui-lang") return "openui" as const
+      if (lang === "mermaid") return "mermaid" as const
+      return "code" as const
+    })
+    return (
+      <Switch fallback={<MarkdownCodeBlock code={code()} language={language()} fenceTitle={extractFenceTitle(extractPreCodeMeta(props.node))} isStreaming={open()} />}>
+        <Match when={kind() === "raw"}>
+          <pre {...hastAttributes(props.node)}>{props.children}</pre>
+        </Match>
+        <Match when={kind() === "spec"}>
+          <p class="text-xs text-fg-muted">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
+        </Match>
+        <Match when={kind() === "openui"}>
+          <OpenUIBlock code={code()} streaming={open()} onSend={renderer.onSend} />
+        </Match>
+        <Match when={kind() === "mermaid"}>
+          <MermaidBlock code={code()} open={open()} />
+        </Match>
+      </Switch>
+    )
   },
 }
 
