@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import {
   collectFieldPointers,
   resolveBindable,
+  toSketchElements,
   type ActionButton,
   type ChoiceOption,
   type StatItem,
@@ -19,7 +20,9 @@ import { Select } from "~/components/ui/select"
 import { Slider } from "~/components/ui/slider"
 import { Switch as UiSwitch } from "~/components/ui/switch"
 import { cn } from "~/lib/utils"
+import { PeleDiagram } from "~/chat/diagram"
 import { SurfaceBreakdown, SurfaceChart } from "./chart"
+import { SurfaceSketch } from "./sketch"
 import { mergedSurfaceData, readDraftValue, writeDraftValue } from "./store"
 
 export interface SurfaceRenderContext {
@@ -145,7 +148,7 @@ function ActionRow(props: {
 }
 
 export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderContext }) {
-  const data = () => mergedSurfaceData(props.ctx.surface())
+  const data = createMemo(() => mergedSurfaceData(props.ctx.surface()))
   const surfaceId = () => props.ctx.surface().id
   const disabled = () => props.ctx.disabled()
 
@@ -220,6 +223,45 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
         }}
       </Match>
 
+      <Match when={props.node.type === "Diagram" && props.node}>
+        {(node) => {
+          const palette = () => resolveBindable(node().palette, data()) ?? props.ctx.surface().palette
+          const handDrawn = () => resolveBindable(node().handDrawn, data()) === true
+          const source = () => resolveBindable(node().source, data()) ?? ""
+          return (
+            <PeleDiagram
+              embedded
+              title={node().title}
+              source={source()}
+              palette={palette()}
+              handDrawn={handDrawn()}
+            />
+          )
+        }}
+      </Match>
+
+      <Match when={props.node.type === "Sketch" && props.node}>
+        {(node) => {
+          const palette = () => resolveBindable(node().palette, data()) ?? props.ctx.surface().palette
+          const elements = () => toSketchElements(resolveBindable(node().elements, data()))
+          return (
+            <div class="rounded-8 bg-surface-raised p-3 shadow-xs">
+              <SurfaceSketch
+                id={`${surfaceId()}:${node().id}`}
+                title={node().title}
+                width={node().width}
+                height={node().height}
+                roughness={node().roughness}
+                bowing={node().bowing}
+                seed={node().seed}
+                palette={palette()}
+                elements={elements()}
+              />
+            </div>
+          )
+        }}
+      </Match>
+
       <Match when={props.node.type === "List" && props.node}>
         {(node) => {
           const items = () => resolveBindable(node().items, data()) ?? []
@@ -282,7 +324,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               <div class="overflow-x-auto rounded-8 bg-surface-raised shadow-xs">
                 <table class="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr class="bg-wash-faint text-xs text-fg-muted">
+                    <tr class="bg-wash text-xs text-fg-muted">
                       <For each={node().columns}>
                         {(col) => (
                           <th

@@ -8,6 +8,9 @@ import type {
   ChartVariant,
   ChoiceOption,
   ListItem,
+  SketchColor,
+  SketchElement,
+  SketchFillStyle,
   StatItem,
   StepItem,
   StepState,
@@ -31,6 +34,7 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 const TONES = new Set<SurfaceTone>(["neutral", "good", "warn", "bad"])
 const STEP_STATES = new Set<StepState>(["pending", "active", "done", "failed", "skipped"])
 const CHART_VARIANTS = new Set<ChartVariant>(["bar", "line", "area", "pie", "donut", "radar", "sparkline"])
+const SKETCH_FILL_STYLES = new Set<SketchFillStyle>(["hachure", "solid", "zigzag", "cross-hatch", "dots", "dashed", "zigzag-line"])
 const INPUT_KINDS = new Set(["text", "email", "number", "url"] as const)
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -90,6 +94,125 @@ function bindableStr(raw: unknown, max = 400): Bindable<string> | undefined {
     return ptr ? { $bind: ptr } : undefined
   }
   return str(raw, max)
+}
+
+function sketchColor(raw: unknown): SketchColor | undefined {
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 15) return raw
+  if (typeof raw === "string") {
+    const trimmed = raw.trim()
+    if (HEX_COLOR.test(trimmed)) return trimmed.toLowerCase()
+    if (trimmed === "fg" || trimmed === "muted" || trimmed === "accent") return trimmed
+  }
+  return undefined
+}
+
+function clampCoord(n: number | undefined): number | undefined {
+  if (n === undefined) return undefined
+  return Math.max(-10_000, Math.min(10_000, n))
+}
+
+function clampExtent(n: number | undefined): number | undefined {
+  if (n === undefined || n <= 0) return undefined
+  return Math.min(10_000, n)
+}
+
+function sketchPoints(raw: unknown): readonly (readonly [number, number])[] | undefined {
+  if (!Array.isArray(raw) || raw.length < 2) return undefined
+  const pts: [number, number][] = []
+  for (const entry of raw.slice(0, 64)) {
+    if (!Array.isArray(entry) || entry.length < 2) continue
+    const x = clampCoord(num(entry[0]))
+    const y = clampCoord(num(entry[1]))
+    if (x !== undefined && y !== undefined) pts.push([x, y])
+  }
+  return pts.length >= 2 ? pts : undefined
+}
+
+export function normalizeSketchElement(raw: unknown): SketchElement | undefined {
+  if (!isRecord(raw) || typeof raw.kind !== "string") return undefined
+  const stroke = sketchColor(raw.stroke)
+  const fill = sketchColor(raw.fill)
+  const fillStyle =
+    typeof raw.fillStyle === "string" && SKETCH_FILL_STYLES.has(raw.fillStyle as SketchFillStyle)
+      ? (raw.fillStyle as SketchFillStyle)
+      : undefined
+  const strokeWidth = num(raw.strokeWidth)
+  const roughness = num(raw.roughness)
+  const style = {
+    ...(stroke !== undefined ? { stroke } : {}),
+    ...(fill !== undefined ? { fill } : {}),
+    ...(fillStyle ? { fillStyle } : {}),
+    ...(strokeWidth !== undefined && strokeWidth > 0 && strokeWidth <= 12 ? { strokeWidth } : {}),
+    ...(roughness !== undefined && roughness >= 0 && roughness <= 5 ? { roughness } : {}),
+  }
+  const label = str(raw.label, 120)
+  switch (raw.kind) {
+    case "rect": {
+      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), w = clampExtent(num(raw.w)), h = clampExtent(num(raw.h))
+      if (x === undefined || y === undefined || w === undefined || h === undefined) return undefined
+      return { kind: "rect", x, y, w, h, ...style, ...(label ? { label } : {}) }
+    }
+    case "circle": {
+      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), d = clampExtent(num(raw.d))
+      if (x === undefined || y === undefined || d === undefined) return undefined
+      return { kind: "circle", x, y, d, ...style, ...(label ? { label } : {}) }
+    }
+    case "ellipse": {
+      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), w = clampExtent(num(raw.w)), h = clampExtent(num(raw.h))
+      if (x === undefined || y === undefined || w === undefined || h === undefined) return undefined
+      return { kind: "ellipse", x, y, w, h, ...style, ...(label ? { label } : {}) }
+    }
+    case "line": {
+      const x1 = clampCoord(num(raw.x1)), y1 = clampCoord(num(raw.y1)), x2 = clampCoord(num(raw.x2)), y2 = clampCoord(num(raw.y2))
+      if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return undefined
+      return { kind: "line", x1, y1, x2, y2, ...style, ...(bool(raw.dashed) ? { dashed: true } : {}) }
+    }
+    case "arrow": {
+      const x1 = clampCoord(num(raw.x1)), y1 = clampCoord(num(raw.y1)), x2 = clampCoord(num(raw.x2)), y2 = clampCoord(num(raw.y2))
+      if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return undefined
+      return { kind: "arrow", x1, y1, x2, y2, ...style, ...(bool(raw.dashed) ? { dashed: true } : {}), ...(label ? { label } : {}) }
+    }
+    case "polygon": {
+      const points = sketchPoints(raw.points)
+      if (!points || points.length < 3) return undefined
+      return { kind: "polygon", points, ...style, ...(label ? { label } : {}) }
+    }
+    case "curve": {
+      const points = sketchPoints(raw.points)
+      if (!points) return undefined
+      return { kind: "curve", points, ...style, ...(bool(raw.closed) ? { closed: true } : {}) }
+    }
+    case "path": {
+      const d = str(raw.d, 2000)
+      if (!d || !/^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+-]+$/.test(d)) return undefined
+      return { kind: "path", d, ...style }
+    }
+    case "text": {
+      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), text = str(raw.text, 200)
+      if (x === undefined || y === undefined || !text) return undefined
+      const size = num(raw.size)
+      const align = raw.align === "start" || raw.align === "middle" || raw.align === "end" ? raw.align : undefined
+      const weight = raw.weight === "normal" || raw.weight === "medium" || raw.weight === "bold" ? raw.weight : undefined
+      const color = sketchColor(raw.color)
+      return {
+        kind: "text",
+        x,
+        y,
+        text,
+        ...(size !== undefined && size >= 8 && size <= 64 ? { size } : {}),
+        ...(align ? { align } : {}),
+        ...(weight ? { weight } : {}),
+        ...(color !== undefined ? { color } : {}),
+      }
+    }
+    default:
+      return undefined
+  }
+}
+
+export function toSketchElements(raw: unknown): readonly SketchElement[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, 80).map(normalizeSketchElement).filter((el): el is SketchElement => el !== undefined)
 }
 
 function normalizeAction(
@@ -587,6 +710,73 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       return { id, type, label, field, ...(bool(raw.time) ? { time: true } : {}), ...(bool(raw.required) ? { required: true } : {}) }
     }
 
+    case "Diagram": {
+      const source = bindableStr(raw.source, 12_000)
+      if (!source) {
+        ctx.problems.push({ path: `${path}/source`, message: "Diagram needs Mermaid source string." })
+        return undefined
+      }
+      const palette = bindablePalette(raw.palette, `${path}/palette`, ctx.problems)
+      let handDrawn: Bindable<boolean> | undefined
+      if (isBinding(raw.handDrawn)) {
+        const ptr = normalizePointer(raw.handDrawn.$bind)
+        if (!ptr) {
+          ctx.problems.push({ path: `${path}/handDrawn`, message: "handDrawn binding needs a non-empty pointer." })
+        } else {
+          handDrawn = { $bind: ptr }
+        }
+      } else {
+        handDrawn = bool(raw.handDrawn)
+      }
+      return {
+        id,
+        type,
+        source,
+        ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}),
+        ...(palette !== undefined ? { palette } : {}),
+        ...(handDrawn !== undefined ? { handDrawn } : {}),
+      }
+    }
+
+    case "Sketch": {
+      let elements: Bindable<readonly SketchElement[]> | undefined
+      if (isBinding(raw.elements)) {
+        const ptr = normalizePointer(raw.elements.$bind)
+        if (!ptr) {
+          ctx.problems.push({ path: `${path}/elements`, message: "Sketch elements binding needs a non-empty pointer." })
+          return undefined
+        }
+        elements = { $bind: ptr }
+      } else if (Array.isArray(raw.elements)) {
+        if (raw.elements.length > 80) {
+          ctx.warnings.push(`${path}/elements had ${raw.elements.length} items; truncated to 80.`)
+        }
+        elements = toSketchElements(raw.elements)
+      }
+      if (!elements || (!isBinding(elements) && elements.length === 0)) {
+        ctx.problems.push({ path: `${path}/elements`, message: "Sketch needs 1-80 valid elements (rect, circle, ellipse, line, arrow, polygon, curve, path, text)." })
+        return undefined
+      }
+      const width = num(raw.width)
+      const height = num(raw.height)
+      const roughness = num(raw.roughness)
+      const bowing = num(raw.bowing)
+      const seed = num(raw.seed)
+      const palette = bindablePalette(raw.palette, `${path}/palette`, ctx.problems)
+      return {
+        id,
+        type,
+        elements,
+        ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}),
+        ...(width !== undefined ? { width: Math.max(200, Math.min(1200, Math.round(width))) } : {}),
+        ...(height !== undefined ? { height: Math.max(120, Math.min(900, Math.round(height))) } : {}),
+        ...(roughness !== undefined ? { roughness: Math.max(0, Math.min(4, roughness)) } : {}),
+        ...(bowing !== undefined ? { bowing: Math.max(0, Math.min(4, bowing)) } : {}),
+        ...(seed !== undefined && Number.isInteger(seed) ? { seed } : {}),
+        ...(palette !== undefined ? { palette } : {}),
+      }
+    }
+
     case "Actions": {
       if (!Array.isArray(raw.items) || raw.items.length === 0) {
         ctx.problems.push({ path: `${path}/items`, message: "Actions needs 1-4 buttons." })
@@ -746,6 +936,8 @@ export function describeSurfaceCatalog(): string {
     "- `Stats`: `{ items: [{ label, value, detail?, tone? }] }` (1-4 headline metrics; numbers roll on update)",
     "- `Chart`: `{ title?, variant: \"bar\"|\"line\"|\"area\"|\"pie\"|\"donut\"|\"radar\"|\"sparkline\", labels: string[], series: [{ name, values: number[] }], unit?, palette? }`",
     "- `Breakdown`: `{ title?, unit?, palette?, items: [{ label, value, note?, field? }] }` (stacked split bar; `field` makes rows editable and collects inside `Form`)",
+    "- `Diagram`: `{ title?, source: \"flowchart LR ...\", palette?, handDrawn?: boolean }` (rendered via Pele Mermaid engine with optional Rough.js sketch style)",
+    "- `Sketch`: `{ title?, width?, height?, roughness?, bowing?, seed?, palette?, elements: [{ kind: \"rect\"|\"circle\"|\"ellipse\"|\"line\"|\"arrow\"|\"polygon\"|\"curve\"|\"path\"|\"text\", ... }] }` (direct Rough.js hand-drawn SVG sketch; put `label` directly on shapes so it auto-centers, pass `align: \"middle\"` on centered `text` headings; `stroke`/`fill`/`color` accept palette index `0..7`, `\"fg\"`, `\"muted\"`, `\"accent\"`, or `#rrggbb` hex; `fillStyle`: `\"hachure\"|\"solid\"|\"zigzag\"|\"cross-hatch\"|\"dots\"|\"dashed\"`)",
     "- `List`: `{ title?, items: [{ label, value?, detail?, url?, tag?, tone?, image? }] }`",
     "- `Table`: `{ title?, columns: [{ label, align?: \"start\"|\"end\" }], rows: (string|{ text, url?, tone? })[][] }`",
     "- `Steps`: `{ tick?: \"event_name\", items: [{ label, state: \"pending\"|\"active\"|\"done\"|\"failed\"|\"skipped\", detail? }] }`",

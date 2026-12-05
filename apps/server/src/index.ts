@@ -248,7 +248,12 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/files/") && (request.method === "GET" || request.method === "HEAD")) {
-      const fileId = decodeURIComponent(url.pathname.slice("/api/files/".length));
+      let fileId: string;
+      try {
+        fileId = decodeURIComponent(url.pathname.slice("/api/files/".length));
+      } catch {
+        return Response.json({ ok: false, error: "invalid_id" }, { status: 400 });
+      }
       const found = await stub.getFile(fileId);
       if (!found) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
       // HEAD answers the viewer's size chip without the bytes. A file never changes under its id, so the browser keeps
@@ -267,14 +272,20 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/visuals/") && request.method === "GET") {
-      const visualId = decodeURIComponent(url.pathname.slice("/api/visuals/".length));
-      const rendered = await stub.renderHtmlVisual(visualId);
+      let visualId: string;
+      try {
+        visualId = decodeURIComponent(url.pathname.slice("/api/visuals/".length));
+      } catch {
+        return Response.json({ ok: false, error: "invalid_id" }, { status: 400 });
+      }
+      const rendered = await stub.renderHtmlVisual(visualId, url.origin);
       if (!rendered) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
       const versioned = url.searchParams.has("v");
       return new Response(rendered.document, {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": versioned ? "private, max-age=31536000, immutable" : "private, no-cache",
+          "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
           "x-content-type-options": "nosniff",
         },
       });
@@ -328,7 +339,12 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/sessions/") && request.method === "PATCH") {
-      const sessionId = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
+      let sessionId: string;
+      try {
+        sessionId = decodeURIComponent(url.pathname.slice("/api/sessions/".length));
+      } catch {
+        return Response.json({ ok: false, error: "invalid_id" }, { status: 400 });
+      }
       const parsed = await parseJsonBody(request, HttpBodies.sessionConfigure);
       if (!parsed.ok) return parsed.response;
       return Response.json(await stub.configureSession(sessionId, parsed.value));

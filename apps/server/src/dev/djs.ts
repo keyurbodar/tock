@@ -1,3 +1,4 @@
+import { auditHtmlRender } from "@tock/protocol/html-render";
 import { Sandbox } from "@earendil-works/djs";
 import djsWasm from "@earendil-works/djs/wasm/djs.wasm";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
@@ -21,6 +22,7 @@ export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function fsDelete(path: string): Promise<boolean>;
   function fsList(prefix?: string): Promise<Array<{ path: string; size: number; updatedAt: number }>>;
   function fsGlob(pattern: string): Promise<Array<{ path: string; size: number; updatedAt: number }>>;
+  function htmlPreview(htmlOrPath: { html?: string; path?: string }): Promise<{ ok: boolean; problems: string[]; warnings: string[]; stats: { bytes: number; scripts: number; svgs: number; canvases: number; externalLinks: number; fileRefs: string[] } }>;
   function scheduleFollowup(delaySeconds: number, note: string): Promise<{ scheduleId: string }>;
   function notify(title: string, body: string, urgency?: "low" | "normal" | "urgent"): Promise<{ delivered: boolean; queued: boolean; urgency: string }>;
 }`;
@@ -52,6 +54,72 @@ export class DjsRuntime {
 
   constructor(_sql: SqlStorage, bridge: DjsHostBridge) {
     this.bridge = bridge;
+  }
+
+  /**
+   * Parse an inline HTML <script> block inside the djs WASM engine without executing DOM code,
+   * catching syntax errors, unbalanced braces, and malformed literals inside the Cloudflare Worker at zero cost.
+   */
+  async checkScriptSyntax(
+    jsSource: string,
+    isModule = false,
+  ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+    const normalized = isModule
+      ? jsSource
+          .replace(/^\s*import\s+(?:[\s\S]*?\s+from\s+)?["'][^"']+["']\s*;?/gm, (m) => m.replace(/[^\n]/g, " "))
+          .replace(/^\s*export\s+(?:default\s+)?/gm, "")
+          .replace(/\bimport\.meta\b/g, "({url:location.href})")
+      : jsSource;
+    const sb = await Sandbox.create({
+      module: djsWasm,
+      memoryLimit: 8 << 20,
+      maxFuel: 400_000,
+      jsonBoundary: true,
+      typescript: false,
+    });
+    try {
+      const wrapper = isModule ? "async function" : "function";
+      await sb.runAsync(`${wrapper} __tock_syntax_check__() {\n${normalized}\n}\nreturn true;`, {});
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      sb.dispose();
+    }
+  }
+
+  async previewHtml(source: string): Promise<{
+    readonly ok: boolean;
+    readonly problems: readonly string[];
+    readonly warnings: readonly string[];
+    readonly stats: ReturnType<typeof auditHtmlRender>["stats"];
+  }> {
+    const audit = auditHtmlRender(source);
+    const problems = [...audit.problems];
+    const warnings = [...audit.warnings];
+
+    for (const script of audit.inlineScripts) {
+      const check = await this.checkScriptSyntax(script.code, script.isModule);
+      if (!check.ok) {
+        problems.push(`Script #${script.index} (line ${script.line}) syntax error: ${check.error}`);
+      }
+    }
+
+    if (audit.stats.fileRefs.length > 0) {
+      const knownFileIds = new Set(this.bridge.files.list().map((f) => f.id));
+      for (const fileId of audit.stats.fileRefs) {
+        if (!knownFileIds.has(fileId)) {
+          problems.push(`Referenced attachment /api/files/${fileId} does not exist.`);
+        }
+      }
+    }
+
+    return {
+      ok: problems.length === 0,
+      problems,
+      warnings,
+      stats: audit.stats,
+    };
   }
 
   async runWebhookFilter(
@@ -191,6 +259,19 @@ export class DjsRuntime {
         "tock.fsGlob": (pattern: unknown) => {
           if (!this.bridge.workspace) throw new Error("workspace_not_available");
           return this.bridge.workspace.glob(String(pattern));
+        },
+        "tock.htmlPreview": async (input: unknown) => {
+          const obj = input && typeof input === "object" ? (input as { html?: unknown; path?: unknown }) : {};
+          const rawHtml = typeof obj.html === "string" ? obj.html : undefined;
+          const rawPath = typeof obj.path === "string" ? obj.path : undefined;
+          if ((rawHtml !== undefined && rawPath !== undefined) || (rawHtml === undefined && rawPath === undefined)) {
+            return { ok: false, problems: ["Pass exactly one of html or path."], warnings: [], stats: { bytes: 0, scripts: 0, svgs: 0, canvases: 0, externalLinks: 0, fileRefs: [] } };
+          }
+          const source = rawPath !== undefined ? this.bridge.workspace?.read(rawPath) : rawHtml;
+          if (source === null || source === undefined) {
+            return { ok: false, problems: [`Workspace file not found: ${rawPath}`], warnings: [], stats: { bytes: 0, scripts: 0, svgs: 0, canvases: 0, externalLinks: 0, fileRefs: [] } };
+          }
+          return this.previewHtml(source);
         },
         "tock.notify": async (title: unknown, body: unknown, urgency?: unknown) => {
           const u = urgency === "low" || urgency === "urgent" ? urgency : "normal";

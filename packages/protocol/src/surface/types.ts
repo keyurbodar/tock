@@ -2,6 +2,39 @@ export type SurfaceTone = "neutral" | "good" | "warn" | "bad"
 
 export type ChartVariant = "bar" | "line" | "area" | "pie" | "donut" | "radar" | "sparkline"
 
+export type SketchFillStyle = "hachure" | "solid" | "zigzag" | "cross-hatch" | "dots" | "dashed" | "zigzag-line"
+
+/** Palette index (0..7) or #rrggbb hex color (auto-contrast-guarded against the live surface). */
+export type SketchColor = number | string
+
+interface SketchStyle {
+  readonly stroke?: SketchColor
+  readonly fill?: SketchColor
+  readonly fillStyle?: SketchFillStyle
+  readonly strokeWidth?: number
+  readonly roughness?: number
+}
+
+export type SketchElement =
+  | (SketchStyle & { readonly kind: "rect"; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly label?: string })
+  | (SketchStyle & { readonly kind: "circle"; readonly x: number; readonly y: number; readonly d: number; readonly label?: string })
+  | (SketchStyle & { readonly kind: "ellipse"; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly label?: string })
+  | (SketchStyle & { readonly kind: "line"; readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly dashed?: boolean })
+  | (SketchStyle & { readonly kind: "arrow"; readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly dashed?: boolean; readonly label?: string })
+  | (SketchStyle & { readonly kind: "polygon"; readonly points: readonly (readonly [number, number])[]; readonly label?: string })
+  | (SketchStyle & { readonly kind: "curve"; readonly points: readonly (readonly [number, number])[]; readonly closed?: boolean })
+  | (SketchStyle & { readonly kind: "path"; readonly d: string })
+  | {
+      readonly kind: "text"
+      readonly x: number
+      readonly y: number
+      readonly text: string
+      readonly size?: number
+      readonly align?: "start" | "middle" | "end"
+      readonly weight?: "normal" | "medium" | "bold"
+      readonly color?: SketchColor
+    }
+
 /** Either a named viz palette ("gruvbox", "rose-pine", "catppuccin", "vivid", "nord", "tokyo-night", "dracula") or an array of #rrggbb hex colors generated on demand by the agent. */
 export type SurfacePalette = string | readonly string[]
 
@@ -95,6 +128,24 @@ export type SurfaceNode =
       readonly unit?: string
       readonly items: Bindable<readonly BreakdownItem[]>
       readonly palette?: Bindable<SurfacePalette>
+    })
+  | (NodeBase & {
+      readonly type: "Diagram"
+      readonly title?: string
+      readonly source: Bindable<string>
+      readonly palette?: Bindable<SurfacePalette>
+      readonly handDrawn?: Bindable<boolean>
+    })
+  | (NodeBase & {
+      readonly type: "Sketch"
+      readonly title?: string
+      readonly width?: number
+      readonly height?: number
+      readonly roughness?: number
+      readonly bowing?: number
+      readonly seed?: number
+      readonly palette?: Bindable<SurfacePalette>
+      readonly elements: Bindable<readonly SketchElement[]>
     })
   | (NodeBase & { readonly type: "List"; readonly title?: string; readonly items: Bindable<readonly ListItem[]> })
   | (NodeBase & {

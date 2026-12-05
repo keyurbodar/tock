@@ -1227,10 +1227,14 @@ export class TockDO extends DurableObject<Env> {
     return this.files.put(name, mime, bytes, sessionId ?? null);
   }
 
-  async renderHtmlVisual(visualId: string): Promise<{ readonly document: string; readonly version: number } | null> {
+  async renderHtmlVisual(
+    visualId: string,
+    origin?: string,
+  ): Promise<{ readonly document: string; readonly version: number } | null> {
     const found = this.visuals.get(visualId);
     if (!found) return null;
-    return { document: wrapHtmlVisualDocument(found.title, found.html), version: found.version };
+    const roughUrl = origin ? `${origin.replace(/\/+$/, "")}/vendor/rough.js?v=4.6.6` : undefined;
+    return { document: wrapHtmlVisualDocument(found.title, found.html, { roughUrl }), version: found.version };
   }
 
   async getFile(id: string): Promise<{ meta: FileMeta; bytes: Uint8Array } | null> {

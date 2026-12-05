@@ -1,4 +1,5 @@
 import {
+  extractInlineScripts,
   HTML_RENDER_MAX_HEIGHT,
   HTML_RENDER_MIN_HEIGHT,
   validateHtmlRender,
@@ -27,6 +28,7 @@ const CONTAINED_SCROLL_INTO_VIEW = `Element.prototype.scrollIntoView=function(v)
  * - strips the theme hash cleanly via replaceState
  * - applies live theme updates via postMessage
  * - contains scrollIntoView when #tock-contain-scroll is present
+ * - opens external https links safely in a new tab (noopener)
  * - reports exact content height via ResizeObserver
  * - forwards Escape and Cmd/Ctrl chords to host
  */
@@ -53,6 +55,14 @@ try{
     try{history.replaceState(history.state,"",location.pathname+location.search);}catch(e){}
   }
 }catch(e){}
+document.addEventListener("click",function(e){
+  var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;
+  if(!l)return;
+  try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}
+  if(!/^https?:$/.test(u.protocol)||u.href.split("#")[0]===location.href.split("#")[0])return;
+  l.setAttribute("target","_blank");
+  l.setAttribute("rel","noopener noreferrer");
+},true);
 if(window.parent!==window&&containScroll){${CONTAINED_SCROLL_INTO_VIEW}}
 var lastH=0;
 function report(){
@@ -79,21 +89,93 @@ window.addEventListener("load",report);
 parent.postMessage({tockHtml:1,type:"ready"},"*");
 })();</script>`;
 
-export function wrapHtmlVisualDocument(title: string, html: string): string {
+// 1:1 port of t3code's blankNonMarkup (packages/shared/src/htmlRender.ts:497-521 @66526def):
+// Blanks comments, raw text elements, and <template> contents without shifting offsets so the
+// head injector never injects inside a script string, comment, or template.
+function blankNonMarkup(html: string): string {
+  const scan = html.replace(
+    /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi,
+    (match) => " ".repeat(match.length),
+  );
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let at = 0;
+  for (const match of scan.matchAll(/<(\/?)template(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?\/?>/gi)) {
+    if (!match[1]) {
+      if (depth++ === 0) start = match.index;
+    } else if (depth > 0 && --depth === 0) {
+      const end = match.index + match[0].length;
+      parts.push(scan.slice(at, start), " ".repeat(end - start));
+      at = end;
+    }
+  }
+  if (depth > 0) {
+    parts.push(scan.slice(at, start), " ".repeat(scan.length - start));
+    at = scan.length;
+  }
+  parts.push(scan.slice(at));
+  return parts.join("");
+}
+
+function hasViewportMeta(markup: string): boolean {
+  for (const [, attrs = ""] of markup.matchAll(/<meta(?=[\s/])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi)) {
+    for (const [, attrName, doubleQuoted, singleQuoted, unquoted] of attrs.matchAll(
+      /([^\s"'/<=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
+    )) {
+      if (attrName?.toLowerCase() === "name") {
+        const value = doubleQuoted ?? singleQuoted ?? unquoted;
+        if (value?.toLowerCase() === "viewport") return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
+}
+
+function bootstrapMarkup(scan: string, rawHtml: string, safeTitle: string, roughUrl?: string): string {
+  const safeRoughUrl =
+    roughUrl && /^https?:\/\/[^\s"'<>]+$/.test(roughUrl) ? escapeHtmlAttr(roughUrl) : undefined;
+  const scripts = safeRoughUrl ? extractInlineScripts(rawHtml) : [];
+  const needsRough =
+    Boolean(safeRoughUrl) &&
+    scripts.some((s) => /\brough\s*(?:\.|\[)|\bwindow\s*\.\s*rough\b/.test(s.code)) &&
+    !/<script[^>]+rough/i.test(scan);
+  return [
+    /<meta\s[^<>]*charset/i.test(scan.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
+    hasViewportMeta(scan) ? "" : '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    /<title[\s>]/i.test(scan) ? "" : `<title>${safeTitle}</title>`,
+    BRIDGE_SCRIPT,
+    needsRough && safeRoughUrl ? `<script src="${safeRoughUrl}"></script>` : "",
+  ].join("");
+}
+
+/** 1:1 port of t3code's injectHtmlRenderBootstrap (packages/shared/src/htmlRender.ts:523-542 @66526def). */
+export function wrapHtmlVisualDocument(title: string, html: string, opts?: { readonly roughUrl?: string }): string {
   const safeTitle = title.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c] ?? c);
   const trimmed = html.trim();
-  if (/^<!doctype\s+html|^<html\b/i.test(trimmed)) {
-    const headOpen = /<head(?:\s[^>]*)?>/i.exec(trimmed);
-    if (headOpen) {
-      const at = headOpen.index + headOpen[0].length;
-      return trimmed.slice(0, at) + BRIDGE_SCRIPT + trimmed.slice(at);
-    }
-    if (/<\/head>/i.test(trimmed)) {
-      return trimmed.replace(/<\/head>/i, `${BRIDGE_SCRIPT}</head>`);
-    }
-    return `${BRIDGE_SCRIPT}${trimmed}`;
+  const scan = blankNonMarkup(trimmed);
+  const markup = bootstrapMarkup(scan, trimmed, safeTitle, opts?.roughUrl);
+  const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
+  if (headOpen) {
+    const at = headOpen.index + headOpen[0].length;
+    return trimmed.slice(0, at) + markup + trimmed.slice(at);
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title>${BRIDGE_SCRIPT}</head><body>${trimmed}</body></html>`;
+  const htmlOpen = /<html(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
+  if (htmlOpen) {
+    const at = htmlOpen.index + htmlOpen[0].length;
+    return `${trimmed.slice(0, at)}<head>${markup}</head>${trimmed.slice(at)}`;
+  }
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(trimmed);
+  if (doctype) {
+    const at = doctype[0].length;
+    return `${trimmed.slice(0, at)}<head>${markup}</head>${trimmed.slice(at)}`;
+  }
+  return `<!doctype html><html><head>${markup}</head><body>${trimmed}</body></html>`;
 }
 
 export class HtmlVisualStore {
@@ -134,6 +216,9 @@ export class HtmlVisualStore {
 
     const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(0, 64);
     const existing = this.get(id);
+    if (existing && existing.channelId && input.channelId && existing.channelId !== input.channelId) {
+      return { ok: false, problems: [`Visual "${id}" belongs to another channel.`] };
+    }
     const title = input.title.trim().slice(0, 120);
     const height =
       typeof input.height === "number" && Number.isFinite(input.height)

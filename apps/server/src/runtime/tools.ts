@@ -1,7 +1,14 @@
 import { formatMention, parseMentions, type Mention } from "@tock/protocol";
 import { expandAssistantCitationsForProvider } from "@tock/client/shared/assistantCitations";
 import { describeSurfaceCatalog } from "@tock/protocol/surface";
-import { htmlRenderPrompt } from "@tock/protocol/html-render";
+import {
+  HTML_PREVIEW_TOOL_NAME,
+  HTML_RENDER_LAYOUT_GUIDE,
+  HTML_RENDER_MAX_FIT_HEIGHT,
+  HTML_RENDER_THEME_GUIDE,
+  HTML_RENDER_TOOL_NAME,
+  htmlRenderPrompt,
+} from "@tock/protocol/html-render";
 import {
   defineExtension,
   defineSignal,
@@ -123,7 +130,14 @@ const RoutineUpsertParams = obj({
 });
 const RoutineDeleteParams = obj({ id: str() });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
-const RenderHtmlParams = obj({ title: str(), html: str(), id: opt(str()), height: opt(num()) });
+const HtmlPreviewParams = obj({ html: opt(str()), path: opt(str()) });
+const HtmlRenderParams = obj({
+  title: str(),
+  html: opt(str()),
+  path: opt(str()),
+  id: opt(str()),
+  height: opt(num()),
+});
 const ShowSurfaceParams = obj({
   id: opt(str()),
   title: opt(str()),
@@ -658,28 +672,96 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const renderHtmlTool = defineTool({
-    name: "render_html",
+  const readHtmlSource = (args: { html?: string; path?: string }): { readonly ok: true; readonly html: string } | { readonly ok: false; readonly error: string } => {
+    const hasHtml = typeof args.html === "string" && args.html.length > 0;
+    const hasPath = typeof args.path === "string" && args.path.trim().length > 0;
+    if (hasHtml === hasPath) {
+      return { ok: false, error: "Pass exactly one of html or path (a /workspace/*.html file)." };
+    }
+    if (hasPath) {
+      try {
+        const content = deps.workspace.read(args.path!);
+        if (content === null) return { ok: false, error: `Workspace file not found: ${args.path}` };
+        return { ok: true, html: content };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    return { ok: true, html: args.html! };
+  };
+
+  const htmlPreviewTool = defineTool({
+    name: HTML_PREVIEW_TOOL_NAME,
     description:
-      "Render a bespoke interactive HTML/Canvas/SVG/3D visual inline in the chat (served from a cached sandboxed URL). Use show_surface first for forms, KPIs, tables, breakdowns, and standard charts; use render_html only for custom drawings or simulations.",
-    parameters: RenderHtmlParams,
+      "Check an HTML page privately in the Worker before html_render (never shown to the user). Pass inline html or a workspace path (/workspace/*.html). Validates layout rules (no vh / root height:100%), checks every inline <script> for JS syntax errors in the djs WASM sandbox, checks sandbox compatibility and attachments, and returns problems and warnings so you can iterate in code before publishing.",
+    parameters: HtmlPreviewParams,
+    replay: "safe",
+    async execute(args) {
+      const source = readHtmlSource(args);
+      if (!source.ok) {
+        return { output: [{ type: "text", text: JSON.stringify({ ok: false, problems: [source.error], warnings: [] }) }], isError: true };
+      }
+      const report = await deps.djs.previewHtml(source.html);
+      return { output: [{ type: "text", text: JSON.stringify(report) }] };
+    },
+  });
+
+  const htmlRenderTool = defineTool({
+    name: HTML_RENDER_TOOL_NAME,
+    description:
+      `Show a finished HTML page (bespoke illustration, timeline, map, Canvas/SVG/3D visual, simulation, or mockup) inline in this thread, above your final reply. Replaces legacy show_visual. Pass title, optional height (80-2000), optional id to update in place, and exactly one of html or workspace path (/workspace/*.html). Run html_preview first to iterate privately in the Worker. Do not announce or restate the page. Frame fits height to ${HTML_RENDER_MAX_FIT_HEIGHT}px. ${HTML_RENDER_LAYOUT_GUIDE} ${HTML_RENDER_THEME_GUIDE}`,
+    parameters: HtmlRenderParams,
     async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const source = readHtmlSource(args);
+      if (!source.ok) {
+        return {
+          output: [{ type: "text", text: `Not shown. ${source.error}` }],
+          isError: true,
+        };
+      }
+      const preview = await deps.djs.previewHtml(source.html);
+      if (!preview.ok) {
+        return {
+          output: [
+            {
+              type: "text",
+              text: "Not shown. Fix every problem (iterate via fs_edit + html_preview) and call html_render again:\n- " + preview.problems.join("\n- "),
+            },
+          ],
+          isError: true,
+        };
+      }
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId;
       const saved = deps.visuals.upsert({
         id: args.id,
-        channelId,
+        ...(channelId !== undefined ? { channelId } : {}),
         title: args.title,
-        html: args.html,
+        html: source.html,
         height: args.height,
       });
       if (!saved.ok) {
         return {
-          output: [{ type: "text", text: "Not shown. Fix every problem and call render_html again:\n- " + saved.problems.join("\n- ") }],
+          output: [{ type: "text", text: "Not shown. Fix every problem and call html_render again:\n- " + saved.problems.join("\n- ") }],
           isError: true,
         };
       }
       const { id, title, version, height, updatedAt } = saved.visual;
-      return { output: [{ type: "text", text: JSON.stringify({ id, title, version, height, updatedAt }) }] };
+      return {
+        output: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              id,
+              title,
+              version,
+              height,
+              updatedAt,
+              ...(preview.warnings.length ? { warnings: preview.warnings } : {}),
+              message: "Shown to the reader above your reply. Don't mention or describe the page; reply with only what it doesn't already say.",
+            }),
+          },
+        ],
+      };
     },
   });
 
@@ -1216,7 +1298,8 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     requestSecretTool,
     proposePlanTool,
     draftMessageTool,
-    renderHtmlTool,
+    htmlPreviewTool,
+    htmlRenderTool,
     notifyOwnerTool,
     mcpListTool,
     mcpCallTool,

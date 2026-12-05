@@ -366,3 +366,116 @@ describe("burst summaries, counted the way t3code counts them", () => {
   });
 });
 
+describe("surface probes and html_render timeline projection", () => {
+  const layout = [{ type: "Text", text: "Probe" }];
+
+  it("strips a surface opened and closed inside the same assistant turn while keeping ordinals contiguous", () => {
+    const entries: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "Show visual", timestamp: at(0) }] },
+      {
+        id: "t1",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(1),
+            stopReason: "toolUse",
+            content: [{ type: "toolCall", id: "s1", name: "show_surface", arguments: { id: "probe", title: "Probe", layout } }],
+          },
+          { role: "toolResult", toolCallId: "s1", toolName: "show_surface", content: [{ type: "text", text: JSON.stringify({ id: "probe", version: 1, status: "open" }) }], isError: false, timestamp: at(2) },
+          {
+            role: "assistant",
+            timestamp: at(3),
+            stopReason: "toolUse",
+            content: [{ type: "toolCall", id: "s2", name: "update_surface", arguments: { id: "probe", close: true } }],
+          },
+          { role: "toolResult", toolCallId: "s2", toolName: "update_surface", content: [{ type: "text", text: JSON.stringify({ id: "probe", version: 2, status: "closed" }) }], isError: false, timestamp: at(4) },
+          { role: "assistant", timestamp: at(5), stopReason: "stop", content: [{ type: "text", text: "Ready." }] },
+        ],
+      },
+    ];
+    const input = tockTimelineInput(source({ entries, steps: {} }));
+    expect(input.cardsById.size).toBe(0);
+    expect(input.visibleTurnItems.map(({ item }) => item.ordinal)).toEqual(input.visibleTurnItems.map((_, i) => i));
+  });
+
+  it("preserves a surface shown in an earlier turn when closed after a steer or without a user run", () => {
+    const steered: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "Start", timestamp: at(0) }] },
+      {
+        id: "t1",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(1),
+            stopReason: "aborted",
+            content: [{ type: "toolCall", id: "s1", name: "show_surface", arguments: { id: "card-1", title: "Card", layout } }],
+          },
+          { role: "toolResult", toolCallId: "s1", toolName: "show_surface", content: [{ type: "text", text: JSON.stringify({ id: "card-1", version: 1, status: "open" }) }], isError: false, timestamp: at(2) },
+        ],
+      },
+      { id: "u2", kind: "message", model: [{ role: "user", content: "Close it", timestamp: at(5) }] },
+      {
+        id: "t2",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(6),
+            stopReason: "stop",
+            content: [{ type: "toolCall", id: "s2", name: "update_surface", arguments: { id: "card-1", close: true } }],
+          },
+          { role: "toolResult", toolCallId: "s2", toolName: "update_surface", content: [{ type: "text", text: JSON.stringify({ id: "card-1", version: 2, status: "closed" }) }], isError: false, timestamp: at(7) },
+        ],
+      },
+    ];
+    const steeredOut = tockTimelineInput(source({ entries: steered, steps: {} }));
+    expect(steeredOut.cardsById.size).toBe(1);
+    const card = [...steeredOut.cardsById.values()][0];
+    expect(card?.type === "surface" && card.surface.status).toBe("closed");
+
+    const nullRun: EntryRecord[] = [
+      {
+        id: "a1",
+        kind: "message",
+        model: [
+          { role: "assistant", timestamp: at(1), stopReason: "stop", content: [{ type: "toolCall", id: "s1", name: "show_surface", arguments: { id: "orphan", title: "Orphan", layout } }] },
+          { role: "toolResult", toolCallId: "s1", toolName: "show_surface", content: [{ type: "text", text: JSON.stringify({ id: "orphan", version: 1, status: "open" }) }], isError: false, timestamp: at(2) },
+        ],
+      },
+      {
+        id: "a2",
+        kind: "message",
+        model: [
+          { role: "assistant", timestamp: at(50), stopReason: "stop", content: [{ type: "toolCall", id: "s2", name: "update_surface", arguments: { id: "orphan", close: true } }] },
+          { role: "toolResult", toolCallId: "s2", toolName: "update_surface", content: [{ type: "text", text: JSON.stringify({ id: "orphan", version: 2, status: "closed" }) }], isError: false, timestamp: at(51) },
+        ],
+      },
+    ];
+    expect(tockTimelineInput(source({ entries: nullRun, steps: {} })).cardsById.size).toBe(1);
+  });
+
+  it("updates html_render metadata in place across versions", () => {
+    const entries: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "Draw", timestamp: at(0) }] },
+      {
+        id: "t1",
+        kind: "message",
+        model: [
+          { role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "h1", name: "html_render", arguments: { title: "V1", html: "<div/>" } }] },
+          { role: "toolResult", toolCallId: "h1", toolName: "html_render", content: [{ type: "text", text: JSON.stringify({ id: "vis-1", title: "V1", version: 1, height: 240 }) }], isError: false, timestamp: at(2) },
+          { role: "assistant", timestamp: at(10), stopReason: "stop", content: [{ type: "toolCall", id: "h2", name: "html_render", arguments: { id: "vis-1", title: "V2", html: "<div/>" } }] },
+          { role: "toolResult", toolCallId: "h2", toolName: "html_render", content: [{ type: "text", text: JSON.stringify({ id: "vis-1", title: "V2", version: 2, height: 320 }) }], isError: false, timestamp: at(11) },
+        ],
+      },
+    ];
+    const out = tockTimelineInput(source({ entries, steps: {} }));
+    const htmlItems = out.visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "t3-code.html_render");
+    expect(htmlItems).toHaveLength(1);
+    expect(htmlItems[0]?.item.title).toBe("V2");
+    expect(htmlItems[0]?.item.updatedAt.epochMilliseconds).toBe(at(11));
+  });
+});
+
+

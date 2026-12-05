@@ -13,7 +13,7 @@ import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
 import { previewDelimiter, previewKind, renderedMode } from "./preview-kind"
 import { createAck } from "../lib/ack"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/components/ui/copy"
-import { opening, setOpening, type LightboxItem, type Opening } from "./lightbox-state"
+import { closeLightbox, opening, type LightboxItem, type Opening } from "./lightbox-state"
 import { MiddleTruncate } from "~/components/ui/middle-truncate"
 import { ease, speed } from "~/lib/motion"
 import { lockAxis } from "~/lib/gesture"
@@ -313,7 +313,7 @@ function Viewer(props: { opening: Opening }) {
     const img = current()
     const done = () => {
       if (from) from.style.visibility = ""
-      setOpening(undefined)
+      closeLightbox()
       if (from?.isConnected) from.focus({ preventScroll: true, focusVisible: returnFocusVisible } as FocusOptions)
     }
     // t3code's expanded preview closes at once; so does this one.

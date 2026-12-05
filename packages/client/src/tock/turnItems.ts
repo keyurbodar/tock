@@ -168,8 +168,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const items: OrchestrationV2TurnItem[] = [];
   const attachmentUrlById = new Map<string, string>();
   const cardsById = new Map<string, TockTimelineCard>();
-  const surfaceCardIdBySurfaceId = new Map<string, string>();
-  const htmlItemIndexById = new Map<string, number>();
+  const surfaceCardBySurfaceId = new Map<string, { readonly cardId: string; readonly createdInRunId: RunId | null; readonly createdInTurn: string }>();
+  const htmlItemIdByVisualId = new Map<string, TurnItemId>();
   /**
    * A provider can reuse a tool call id in a later turn, so results are kept in order and a call takes the first result
    * after its own message; the live and parting replies, not stored yet, take the newest.
@@ -229,12 +229,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const time = (at: number | undefined | null) => DateTime.makeUnsafe((lastAt = at ?? lastAt));
   /** Item ids are unique even when a provider reuses a call id: a repeat takes its occurrence as a suffix. */
   const usedIds = new Map<string, number>();
-  const push = (id: string, at: number | undefined | null, endedAt: number | null, status: OrchestrationV2TurnItemStatus, body: ItemBody) => {
+  const push = (id: string, at: number | undefined | null, endedAt: number | null, status: OrchestrationV2TurnItemStatus, body: ItemBody): TurnItemId => {
     const startedAt = time(at);
     const seen = usedIds.get(id) ?? 0;
     usedIds.set(id, seen + 1);
+    const itemId = TurnItemId.make(seen === 0 ? id : `${id}#${seen}`);
     items.push({
-      id: TurnItemId.make(seen === 0 ? id : `${id}#${seen}`),
+      id: itemId,
       threadId,
       runId,
       nodeId: null,
@@ -250,6 +251,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       updatedAt: endedAt === null ? startedAt : DateTime.makeUnsafe(endedAt),
       ...body,
     } as OrchestrationV2TurnItem);
+    return itemId;
   };
 
   const user = (entry: EntryRecord, message: Extract<Message, { role: "user" }>, key: string) => {
@@ -298,7 +300,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     });
   };
 
-  const assistant = (message: AssistantMessage, key: string, streaming: boolean, followedByUser = false) => {
+  const assistant = (message: AssistantMessage, key: string, streaming: boolean, followedByUser = false, turnKey = key) => {
     const at = message.timestamp;
     if (message.stopReason !== "error" && message.content.length > 0) flushErrors("recovered");
     message.content.forEach((block, index) => {
@@ -342,12 +344,27 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         const requestId = RuntimeRequestId.make(block.id);
         if (block.name === "request_secret") {
           const reply = result ? resultText(result.message) : "";
+          const secretStatus = askStatus === "waiting" ? "pending" : askStatus === "interrupted" ? "cancelled" : /"stored"\s*:\s*true/.test(reply) ? "saved" : "declined";
+          const secretTitle = known
+            ? fillSentence(
+                known.status[
+                  secretStatus === "pending"
+                    ? "inProgress"
+                    : secretStatus === "cancelled"
+                      ? "stopped"
+                      : secretStatus === "declined" && "declined" in known.status
+                        ? "declined"
+                        : "completed"
+                ],
+                known.object?.(args),
+              )
+            : title;
           push(block.id, startedAt, endedAt, askStatus, {
             type: "secret_request",
-            title,
+            title: secretTitle,
             label: text(args.name) || "SECRET",
             reason: text(args.purpose),
-            secretStatus: askStatus === "waiting" ? "pending" : askStatus === "interrupted" ? "cancelled" : /"stored"\s*:\s*true/.test(reply) ? "saved" : "declined",
+            secretStatus,
             ...(text(args.origin) ? { url: text(args.origin) } : {}),
             ...(text(args.name) ? { placeholder: text(args.name) } : {}),
           });
@@ -429,7 +446,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           }
         }
 
-        if (block.name === "render_html" && parsed && typeof parsed.id === "string") {
+        if ((block.name === "html_render" || block.name === "render_html") && parsed && typeof parsed.id === "string") {
           const visualId = parsed.id;
           const version = typeof parsed.version === "number" ? parsed.version : 1;
           const visualTitle = strArg(parsed.title) || strArg(args.title) || "Visual";
@@ -441,22 +458,30 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               height,
             },
           };
-          const prevIdx = htmlItemIndexById.get(visualId);
-          if (prevIdx !== undefined) {
-            const prev = items[prevIdx];
+          const prevId = htmlItemIdByVisualId.get(visualId);
+          if (prevId !== undefined) {
+            const prevIdx = items.findIndex((item) => item.id === prevId);
+            const prev = prevIdx >= 0 ? items[prevIdx] : undefined;
             if (prev && prev.type === "dynamic_tool") {
-              items[prevIdx] = { ...prev, output: htmlOutput };
+              const updatedTs = endAt ?? startAt;
+              items[prevIdx] = {
+                ...prev,
+                title: visualTitle,
+                output: htmlOutput,
+                ...(endAt !== null ? { completedAt: DateTime.makeUnsafe(endAt) } : {}),
+                ...(updatedTs !== undefined ? { updatedAt: DateTime.makeUnsafe(updatedTs) } : {}),
+              };
               return;
             }
           }
-          htmlItemIndexById.set(visualId, items.length);
-          push(block.id, startAt, endAt, "completed", {
+          const addedId = push(block.id, startAt, endAt, "completed", {
             type: "dynamic_tool",
             title: visualTitle,
             toolName: "t3-code.html_render",
             input: {},
             output: htmlOutput,
           });
+          htmlItemIdByVisualId.set(visualId, addedId);
           return;
         }
 
@@ -483,32 +508,68 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             }
           }
           if (surface) {
-            const existingCardId = surfaceCardIdBySurfaceId.get(surface.id);
-            if (existingCardId) {
-              cardsById.set(existingCardId, { type: "surface", surface });
+            const existing = surfaceCardBySurfaceId.get(surface.id);
+            if (existing) {
+              cardsById.set(existing.cardId, { type: "surface", surface });
               return;
             }
-            cardsById.set(block.id, { type: "surface", surface });
-            surfaceCardIdBySurfaceId.set(surface.id, block.id);
-            push(block.id, startAt, endAt, "completed", {
+            const itemId = push(block.id, startAt, endAt, "completed", {
               type: "dynamic_tool",
               title: surface.title ?? null,
               toolName: "t3-code.send_to_user",
               input: {},
-              output: { sentMessage: `tock-card:${block.id}` },
+              output: {},
             });
+            const cardId = String(itemId);
+            items[items.length - 1] = {
+              ...items[items.length - 1]!,
+              output: { sentMessage: `tock-card:${cardId}` },
+            } as OrchestrationV2TurnItem;
+            cardsById.set(cardId, { type: "surface", surface });
+            surfaceCardBySurfaceId.set(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
             return;
           }
         }
 
         if (block.name === "update_surface") {
           const legacySurface = parsed?.surface as SurfaceDocument | undefined;
-          const targetId = legacySurface?.id ?? strArg(parsed?.id) ?? strArg(args.id);
-          const existingCardId = targetId ? surfaceCardIdBySurfaceId.get(targetId) : undefined;
-          const existingCard = existingCardId ? cardsById.get(existingCardId) : undefined;
-          if (existingCardId && existingCard?.type === "surface") {
+          const targetId = legacySurface?.id || strArg(parsed?.id) || strArg(args.id);
+          const existing = targetId ? surfaceCardBySurfaceId.get(targetId) : undefined;
+          const existingCard = existing ? cardsById.get(existing.cardId) : undefined;
+          if (existing && existingCard?.type === "surface") {
+            const nextStatus =
+              legacySurface?.status === "closed" || args.close === true || parsed?.status === "closed"
+                ? "closed"
+                : existingCard.surface.status;
+            // A surface created and closed within the same assistant turn was a discarded draft/probe; drop it from the timeline.
+            if (
+              nextStatus === "closed" &&
+              existing.createdInRunId !== null &&
+              existing.createdInRunId === runId &&
+              existing.createdInTurn === turnKey
+            ) {
+              const marker = `tock-card:${existing.cardId}`;
+              const idx = items.findIndex(
+                (item) =>
+                  item.type === "dynamic_tool" &&
+                  item.toolName === "t3-code.send_to_user" &&
+                  typeof item.output === "object" &&
+                  item.output !== null &&
+                  (item.output as { sentMessage?: unknown }).sentMessage === marker,
+              );
+              if (idx >= 0) {
+                items.splice(idx, 1);
+                if (idx < attemptStartIndex) attemptStartIndex -= 1;
+                for (let i = idx; i < items.length; i += 1) {
+                  items[i] = { ...items[i]!, ordinal: i };
+                }
+              }
+              cardsById.delete(existing.cardId);
+              if (targetId) surfaceCardBySurfaceId.delete(targetId);
+              return;
+            }
             if (legacySurface && Array.isArray(legacySurface.layout)) {
-              cardsById.set(existingCardId, { type: "surface", surface: legacySurface });
+              cardsById.set(existing.cardId, { type: "surface", surface: legacySurface });
               return;
             }
             const cur = existingCard.surface;
@@ -526,7 +587,6 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             }
             const nextTitle = typeof args.title === "string" ? args.title.trim().slice(0, 120) : cur.title;
             const nextPalette = args.palette !== undefined ? normalizePalette(args.palette) : cur.palette;
-            const nextStatus = args.close === true || parsed?.status === "closed" ? "closed" : cur.status;
             const nextVersion = typeof parsed?.version === "number" ? parsed.version : cur.version + 1;
             const updatedSurface: SurfaceDocument = {
               id: cur.id,
@@ -538,7 +598,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               status: nextStatus,
               updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),
             };
-            cardsById.set(existingCardId, { type: "surface", surface: updatedSurface });
+            cardsById.set(existing.cardId, { type: "surface", surface: updatedSurface });
             return;
           }
           return;
@@ -687,7 +747,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     if (message.role === "user") user(entry, message, key);
     else if (message.role === "assistant") {
       const next = flat.slice(i + 1).find((item) => item.message.role === "user" || item.message.role === "assistant");
-      assistant(message, key, false, next?.message.role === "user");
+      assistant(message, key, false, next?.message.role === "user", entry.id);
     }
   }
   reading = Number.POSITIVE_INFINITY;
@@ -697,8 +757,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const unsaved = (message: AssistantMessage) => message.timestamp === undefined || !savedAt.has(message.timestamp);
   const generation = source.live?.generation;
   // The message that just finished keeps its place until its entry lands, also while the next one streams.
-  if (source.parting && unsaved(source.parting) && source.parting.timestamp !== generation?.message?.timestamp) assistant(source.parting, "parting", false);
-  if (generation?.message && unsaved(generation.message)) assistant(generation.message, "live", true);
+  if (source.parting && unsaved(source.parting) && source.parting.timestamp !== generation?.message?.timestamp) assistant(source.parting, "parting", false, false, "parting");
+  if (generation?.message && unsaved(generation.message)) assistant(generation.message, "live", true, false, "live");
   const retryDelayMs = generation?.retry ? Math.max(0, generation.retry.at - source.now) : null;
   if (errorChain !== null) flushErrors(running ? "retrying" : "settled", retryDelayMs);
   else if (generation?.retry)

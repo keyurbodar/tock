@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { SurfaceAction, SurfaceDocument, SurfaceEventAction } from "@tock/protocol/surface"
 import { Button } from "~/components/ui/button"
 import { toast } from "~/components/ui/toast"
@@ -29,6 +29,16 @@ export function SurfaceCard(props: {
   const pendingTarget = createMemo(() => surfacePendingTarget(current().id))
   const disabled = createMemo(() => current().status === "closed" || isSurfacePending(current().id))
   const [confirming, setConfirming] = createSignal<PendingConfirm | null>(null)
+  let confirmEl: HTMLDivElement | undefined
+
+  createEffect(
+    () => confirming(),
+    (pending) => {
+      if (!pending || !confirmEl) return
+      confirmEl.scrollIntoView({ block: "nearest" })
+      confirmEl.focus()
+    },
+  )
 
   const executeEvent = async (
     target: string,
@@ -109,7 +119,19 @@ export function SurfaceCard(props: {
       <For each={current().layout}>{(node) => <SurfaceNodeView node={node} ctx={ctx} />}</For>
       <Show when={confirming()}>
         {(pending) => (
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-8 bg-warning-tint px-3 py-2 text-sm text-warning">
+          <div
+            ref={(el) => (confirmEl = el)}
+            role="status"
+            aria-live="assertive"
+            tabindex="-1"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation()
+                setConfirming(null)
+              }
+            }}
+            class="flex flex-wrap items-center justify-between gap-2 rounded-8 bg-warning-tint px-3 py-2 text-sm text-warning outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
             <span class="min-w-0 flex-1 font-medium">{pending().action.confirm}</span>
             <div class="flex shrink-0 items-center gap-1.5">
               <Button size="xs" variant="ghost" onClick={() => setConfirming(null)}>

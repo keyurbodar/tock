@@ -64,7 +64,7 @@ const css = rows.filter((row) => row.initial && row.file.endsWith(".css")).reduc
 /** Decoders that carry their own wasm or worker are exempt from the lazy budget: HEIC and PDF load when a file needs them, Words (markdownWords) right after start. */
 // imageDecode.worker (Dec 2, W9): t3code's HEIC/TIFF decoder is a worker that carries heic-to and tiff, loaded only when
 // a picture the browser cannot paint is opened. Same class as heic-to: its bytes arrive on demand, never at boot.
-const ON_DEMAND = /^(heic-to|pdf|markdownWords|imageDecode\.worker|echarts|engine|mermaid|SurfaceCard|cytoscape|katex|dagre|elk|chunk-|treemap|sankey|flowDiagram|mindmap|timeline|sequenceDiagram|stateDiagram|classDiagram|erDiagram|gantt|pieDiagram|quadrant|xychart|blockDiagram|architecture|packet|kanban|radar|gitGraph)/i
+const ON_DEMAND = /^(heic-to|pdf|markdownWords|imageDecode\.worker|echarts|engine|pele|rough|SurfaceCard)/i
 const EDITOR = /^editor-kit/
 const fat = rows.filter((row) => !row.initial && row.file.endsWith(".js") && !ON_DEMAND.test(row.file) && row.gz > (EDITOR.test(row.file) ? BUDGET.editor : BUDGET.lazyChunk))
 const kb = (bytes: number) => (bytes / KB).toFixed(1).padStart(7) + " KB"

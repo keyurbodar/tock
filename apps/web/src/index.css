@@ -1195,3 +1195,35 @@ emoji-picker.tk-emoji-picker {
   --emoji-size: 1.35rem;
   --emoji-padding: 0.35rem;
 }
+
+/* Pele Mermaid diagrams read colors through CSS custom properties on the wrapper so inline palette overrides cascade cleanly into Pele's inner <svg class="pele">. */
+.tk-pele {
+  --pele-bg: var(--color-surface-raised);
+  --pele-fg: var(--color-fg-strong);
+  --pele-muted: var(--color-fg-muted);
+  --pele-accent: var(--color-viz-1);
+  --pele-critical: var(--color-danger);
+  --pele-error: var(--color-danger);
+  --pele-font: var(--font-sans);
+  --pele-font-mono: var(--font-mono);
+  --pele-radius: var(--radius-8);
+  --pele-series-1: var(--color-viz-1);
+  --pele-series-2: var(--color-viz-2);
+  --pele-series-3: var(--color-viz-3);
+  --pele-series-4: var(--color-viz-4);
+  --pele-series-5: var(--color-viz-5);
+  --pele-series-6: var(--color-viz-6);
+  --pele-series-7: var(--color-viz-7);
+  --pele-series-8: var(--color-viz-8);
+  --pele-surface: color-mix(in srgb, var(--pele-accent) 11%, var(--color-surface-raised));
+  --pele-surface-alt: color-mix(in srgb, var(--pele-series-2) 12%, var(--color-surface-raised));
+  --pele-border: color-mix(in srgb, var(--pele-accent) 56%, var(--color-border-strong));
+  --pele-line: color-mix(in srgb, var(--pele-series-2) 58%, var(--color-fg-muted));
+}
+
+.tk-pele[data-rough-active="true"] svg text {
+  paint-order: stroke;
+  stroke: var(--pele-bg);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}

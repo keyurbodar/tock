@@ -1,9 +1,12 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js"
-import { resolveVizPalette, type BreakdownItem, type ChartSeries, type ChartVariant, type SurfacePalette } from "@tock/protocol/surface"
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
+import type { BreakdownItem, ChartSeries, ChartVariant, SurfacePalette } from "@tock/protocol/surface"
+import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
+import { Icon } from "~/components/ui/icon"
 import { Morph } from "~/components/ui/morph"
 import { lazyModule } from "~/lib/lazy"
 import type * as EChartsEngine from "./echarts/engine"
+import { formatPaletteLabel, nextPaletteName, readSurfaceThemeTokens, useVizThemeTick } from "./rough-svg"
 
 const [engineMod, setEngineMod] = createSignal<typeof EChartsEngine>()
 const loadECharts = lazyModule(() => import("./echarts/engine").then((m) => void setEngineMod(() => m)))
@@ -13,28 +16,6 @@ const formatVal = (v: number, unit?: string) => {
     ? v.toLocaleString()
     : v.toLocaleString(undefined, { maximumFractionDigits: 2 })
   return unit ? `${formatted} ${unit}` : formatted
-}
-
-function useThemeTick() {
-  const [tick, setTick] = createSignal(0)
-  if (typeof MutationObserver !== "undefined") {
-    const mo = new MutationObserver(() => setTick((t) => t + 1))
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-viz-theme"] })
-    onCleanup(() => mo.disconnect())
-  }
-  return tick
-}
-
-function readDefaultVizColors(): { readonly scheme: "light" | "dark"; readonly colors: readonly string[] } {
-  const root = document.documentElement
-  const css = getComputedStyle(root)
-  const scheme: "light" | "dark" = root.classList.contains("dark") ? "dark" : "light"
-  const colors: string[] = []
-  for (let i = 1; i <= 8; i += 1) {
-    const val = css.getPropertyValue(`--color-viz-${i}`).trim()
-    if (val) colors.push(val)
-  }
-  return { scheme, colors }
 }
 
 export function SurfaceChart(props: {
@@ -47,8 +28,14 @@ export function SurfaceChart(props: {
 }) {
   void loadECharts()
   let host!: HTMLDivElement
-  const themeTick = useThemeTick()
+  const themeTick = useVizThemeTick()
   const [width, setWidth] = createSignal(480)
+  const [paletteOverride, setPaletteOverride] = createSignal<SurfacePalette | undefined>(undefined)
+  const activePalette = () => paletteOverride() ?? props.palette
+  createEffect(
+    () => props.palette,
+    () => void setPaletteOverride(undefined),
+  )
   let instance: EChartsEngine.EChartsInstance | undefined
 
   const heightPx = () => {
@@ -66,10 +53,10 @@ export function SurfaceChart(props: {
 
   const legendColors = createMemo(() => {
     void themeTick()
+    const pal = activePalette()
     const mod = engineMod()
-    if (mod) return mod.readLiveVizTheme(props.palette).colors
-    const { scheme, colors } = readDefaultVizColors()
-    return resolveVizPalette(props.palette, scheme, colors)
+    if (mod) return mod.readLiveVizTheme(pal).colors
+    return readSurfaceThemeTokens(pal).palette
   })
 
   const legendItems = createMemo(() => {
@@ -81,14 +68,29 @@ export function SurfaceChart(props: {
       : []
   })
 
+  const sparkLast = createMemo(() => {
+    if (props.variant !== "sparkline") return undefined
+    const vals = props.series[0]?.values
+    if (!vals || vals.length === 0) return undefined
+    return vals[vals.length - 1]
+  })
+
+  const ariaLabel = createMemo(() => {
+    const head = props.title ?? `${props.variant} chart`
+    const summary = props.series
+      .slice(0, 3)
+      .map((s) => `${s.name}: ${s.values.slice(0, 8).map((v) => formatVal(v, props.unit)).join(", ")}`)
+      .join("; ")
+    return summary ? `${head}. ${summary}` : head
+  })
+
+  const hasHeader = () => Boolean(props.title) || legendItems().length > 0 || sparkLast() !== undefined
+
   onSettled(() => {
     if (!host) return
     const measure = () => {
       const next = Math.round(host.clientWidth)
-      if (next > 0) {
-        setWidth(next)
-        instance?.resize()
-      }
+      if (next > 0) setWidth(next)
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -101,7 +103,7 @@ export function SurfaceChart(props: {
   })
 
   createEffect(
-    () => [engineMod(), themeTick(), props.variant, props.labels, props.series, props.unit, props.palette, width()] as const,
+    () => [engineMod(), themeTick(), props.variant, props.labels, props.series, props.unit, activePalette(), width()] as const,
     ([mod, , variant, labels, series, unit, palette, w]) => {
       if (!mod || !host) return
       instance ??= mod.initECharts(host)
@@ -111,31 +113,60 @@ export function SurfaceChart(props: {
     },
   )
 
+  const paletteButton = (corner: boolean) => (
+    <Button
+      type="button"
+      size="xs"
+      variant="ghost-muted"
+      class={
+        corner
+          ? "absolute top-1 right-1 z-10 h-6 gap-1 rounded-6 bg-control px-1.5 text-xs opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/chart:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          : "h-6 gap-1 rounded-6 px-1.5 text-xs opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/chart:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+      }
+      aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
+      title="Cycle chart color palette"
+      onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(() => props.palette)))}
+    >
+      <Icon name="palette" class="size-3" />
+      <span>{formatPaletteLabel(activePalette())}</span>
+    </Button>
+  )
+
   return (
-    <div class="flex flex-col gap-2">
-      <Show when={props.title || legendItems().length > 0}>
+    <div class="group/chart relative flex flex-col gap-2" data-surface-chart={props.variant}>
+      <Show when={hasHeader()} fallback={paletteButton(true)}>
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <Show when={props.title}>
-            <span class="font-medium text-fg-strong">{props.title}</span>
-          </Show>
-          <Show when={legendItems().length > 0}>
-            <div class="flex flex-wrap items-center gap-3 text-fg-muted">
-              <For each={legendItems()}>
-                {(item) => (
-                  <span class="inline-flex items-center gap-1.5">
-                    <span class="size-2 shrink-0 rounded-2" style={{ background: item.color }} />
-                    <span>{item.name}</span>
-                  </span>
-                )}
-              </For>
-            </div>
-          </Show>
+          <div class="flex items-baseline gap-2">
+            <Show when={props.title}>
+              <span class="text-sm font-medium text-fg-strong">{props.title}</span>
+            </Show>
+            <Show when={sparkLast() !== undefined}>
+              <span class="font-mono text-xs font-medium text-fg-muted tabular-nums">
+                {formatVal(sparkLast()!, props.unit)}
+              </span>
+            </Show>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 text-fg-muted">
+            <Show when={legendItems().length > 0}>
+              <div class="flex flex-wrap items-center gap-3">
+                <For each={legendItems()}>
+                  {(item) => (
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="size-2 shrink-0 rounded-2 bg-(--viz)" style={{ "--viz": item.color }} />
+                      <span>{item.name}</span>
+                    </span>
+                  )}
+                </For>
+              </div>
+            </Show>
+            {paletteButton(false)}
+          </div>
         </div>
       </Show>
       <div
         ref={host}
         role="img"
-        aria-label={props.title ?? "Chart"}
+        aria-label={ariaLabel()}
         class="w-full min-w-0 select-none"
         style={{ height: `${heightPx()}px` }}
       />
@@ -182,7 +213,7 @@ function BreakdownNumberInput(props: {
         const next = Number(raw)
         if (Number.isFinite(next) && next >= 0) props.onChange(next)
       }}
-      class="w-22 text-right font-mono tabular-nums"
+      class="min-w-24 w-28 text-right font-mono tabular-nums"
     />
   )
 }
@@ -196,31 +227,22 @@ export function SurfaceBreakdown(props: {
   readValue: (field: string, fallback: number) => number
   onChangeValue: (field: string, value: number) => void
 }) {
-  const themeTick = useThemeTick()
+  const themeTick = useVizThemeTick()
   const paletteColors = createMemo(() => {
     void themeTick()
     const mod = engineMod()
     if (mod) return mod.readLiveVizTheme(props.palette).colors
-    const { scheme, colors } = readDefaultVizColors()
-    return resolveVizPalette(props.palette, scheme, colors)
+    return readSurfaceThemeTokens(props.palette).palette
   })
 
-  const resolved = createMemo(() => {
-    const colors = paletteColors()
-    return props.items.map((item, i) => ({
-      ...item,
-      color: colors[i % colors.length]!,
-      current: item.field ? props.readValue(item.field, item.value) : item.value,
-    }))
-  })
-
-  const total = createMemo(() => resolved().reduce((sum, item) => sum + Math.max(0, item.current), 0))
+  const valueOf = (item: BreakdownItem) => (item.field ? props.readValue(item.field, item.value) : item.value)
+  const total = createMemo(() => props.items.reduce((sum, item) => sum + Math.max(0, valueOf(item)), 0))
 
   return (
     <div class="flex flex-col gap-2.5">
       <div class="flex items-baseline justify-between gap-2">
         <Show when={props.title}>
-          <span class="text-xs font-medium text-fg-strong">{props.title}</span>
+          <span class="text-sm font-medium text-fg-strong">{props.title}</span>
         </Show>
         <span class="font-mono text-sm font-medium text-fg-strong tabular-nums">
           <Morph text={formatVal(total(), props.unit)} numbers />
@@ -228,14 +250,16 @@ export function SurfaceBreakdown(props: {
       </div>
 
       <div class="flex h-2.5 w-full overflow-hidden rounded-rounded bg-surface-sunken">
-        <For each={resolved()}>
-          {(item) => {
-            const pct = () => (total() > 0 ? (Math.max(0, item.current) / total()) * 100 : 0)
+        <For each={props.items}>
+          {(item, i) => {
+            const current = () => valueOf(item)
+            const color = () => paletteColors()[i() % paletteColors().length]!
+            const pct = () => (total() > 0 ? (Math.max(0, current()) / total()) * 100 : 0)
             return (
               <div
-                class="h-full transition-[width] duration-(--speed-feedback) ease-out-quint"
-                style={{ width: `${pct()}%`, background: item.color }}
-                title={`${item.label}: ${formatVal(item.current, props.unit)}`}
+                class="h-full bg-(--viz) transition-[width] duration-(--speed-feedback) ease-out-quint"
+                style={{ width: `${pct()}%`, "--viz": color() }}
+                title={`${item.label}: ${formatVal(current(), props.unit)}`}
               />
             )
           }}
@@ -243,13 +267,15 @@ export function SurfaceBreakdown(props: {
       </div>
 
       <div class="flex flex-col gap-1.5">
-        <For each={resolved()}>
-          {(item) => {
-            const pct = () => (total() > 0 ? Math.round((Math.max(0, item.current) / total()) * 100) : 0)
+        <For each={props.items}>
+          {(item, i) => {
+            const current = () => valueOf(item)
+            const color = () => paletteColors()[i() % paletteColors().length]!
+            const pct = () => (total() > 0 ? Math.round((Math.max(0, current()) / total()) * 100) : 0)
             return (
               <div class="flex items-center justify-between gap-2 rounded-6 bg-wash-faint px-2.5 py-1.5 text-sm">
                 <div class="flex min-w-0 items-center gap-2">
-                  <span class="size-2 shrink-0 rounded-2" style={{ background: item.color }} />
+                  <span class="size-2 shrink-0 rounded-2 bg-(--viz)" style={{ "--viz": color() }} />
                   <span class="truncate text-fg">{item.label}</span>
                   <Show when={item.note}>
                     <span class="truncate text-xs text-fg-muted">{item.note}</span>
@@ -259,11 +285,11 @@ export function SurfaceBreakdown(props: {
                   <span class="font-mono text-xs text-fg-muted">{pct()}%</span>
                   <Show
                     when={item.field && !props.disabled}
-                    fallback={<span class="font-mono text-xs font-medium text-fg-strong">{formatVal(item.current, props.unit)}</span>}
+                    fallback={<span class="font-mono text-xs font-medium text-fg-strong">{formatVal(current(), props.unit)}</span>}
                   >
                     <BreakdownNumberInput
                       label={item.label}
-                      value={item.current}
+                      value={current()}
                       onChange={(next) => item.field && props.onChangeValue(item.field, next)}
                     />
                   </Show>

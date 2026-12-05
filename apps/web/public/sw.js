@@ -1,12 +1,9 @@
-/* App shell for offline reloads: the HTML shell and the hashed /assets/* it loads. /api, /ws and /mcp never touch a cache.
- * A navigation is answered from the cached shell straight away and revalidated in the background (cache-first, then
- * network: caching.md F1 measured 158 ms -> 3 ms of TTFB and 372 -> 216 ms of FCP at 150 ms RTT, and a local-first app
- * should never make its own shell wait for a round trip). The refreshed shell lands in this cache during that fetch and
- * is used on the next load; a deploy the user should not sit through is still picked up at once, because a new worker
- * takes over (skipWaiting + clients.claim) and the page reloads into it only when idle (lib/update.ts).
- * Hashed assets are immutable, so they are served from the cache, and old builds' files age out. */
-const SHELL = "tock-shell-v5"
-const ASSETS = "tock-assets-v5"
+/* App shell for offline reloads: the HTML shell, hashed /assets/*, and versioned /vendor/* bundles. /api, /ws and /mcp
+ * never touch a cache. Navigations fetch the shell network-first (updating the cached shell and its hashed assets in
+ * the background) and fall back to the cached shell when offline or on a non-HTML/5xx response. Hashed assets are
+ * immutable so they are served cache-first, and old builds' files age out after KEEP_DAYS. */
+const SHELL = "tock-shell-v6"
+const ASSETS = "tock-assets-v6"
 const KEEP_DAYS = 7
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
 
@@ -58,8 +55,9 @@ self.addEventListener("fetch", (event) => {
           const response = await fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
           if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) {
             event.waitUntil(keepShell(response.clone()))
+            return response
           }
-          return response
+          return (await caches.match("/", { cacheName: SHELL })) ?? response
         } catch {
           return (await caches.match("/", { cacheName: SHELL })) ?? Response.error()
         }
@@ -77,6 +75,25 @@ self.addEventListener("fetch", (event) => {
             return response
           }),
       ),
+    )
+    return
+  }
+  if (url.pathname.startsWith("/vendor/")) {
+    event.respondWith(
+      (async () => {
+        const cached = await caches.match(request, { cacheName: SHELL })
+        const network = fetch(request)
+          .then((response) => {
+            if (response.ok) event.waitUntil(caches.open(SHELL).then((cache) => cache.put(request, response.clone())))
+            return response
+          })
+          .catch(() => cached ?? Response.error())
+        if (cached) {
+          event.waitUntil(network)
+          return cached
+        }
+        return network
+      })(),
     )
     return
   }

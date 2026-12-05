@@ -172,7 +172,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
           itemStyle: { borderRadius: 6 },
           label: {
             show: width >= 360 && items.length <= 7,
-            color: theme.fgMuted,
+            color: theme.fg,
             fontFamily: theme.fontSans,
             fontSize: 11,
             formatter: "{b}",
