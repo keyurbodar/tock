@@ -25,11 +25,6 @@ export const behavior = {
   doubleTapMs: 300,
   /** The scroll-to-end glide: within snapPx (or spanRatio of the viewport) it glides; past farRatio viewports it jumps first. */
   glide: { snapPx: 260, spanRatio: 0.35, farRatio: 1.6 },
-  /**
-   * Streamed text reveals whole words at a steady rate: at least minCps characters a second, fast enough to stay within
-   * lagMs of what the model has sent, and eased toward that rate over smoothMs so a burst of tokens spreads out.
-   */
-  reveal: { minCps: 90, lagMs: 280, smoothMs: 160 },
   narrowPx: 720,
   centrePx: 380,
   fold: { clamp: 320, fade: 72, more: 22 },

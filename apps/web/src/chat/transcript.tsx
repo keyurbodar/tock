@@ -1,6 +1,5 @@
 import { Dynamic } from "@solidjs/web"
 import { createFold } from "./fold"
-import { entersOnce } from "./entering"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
 import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
 import { buildItems, type Item } from "./items"
@@ -110,8 +109,6 @@ function Bubble(props: {
   groupedWithNext?: boolean
 }) {
   const mine = () => props.item.kind === "user"
-  // The bubble you just sent reveals as it lands; its saved copy, which replaces it a moment later, shows in place.
-  const reveal = untrack(() => props.item.kind === "user" && props.item.ref === undefined && entersOnce(props.item.key))
   const parts = createMemo(() => splitFiles(props.item.text))
   const layout = createMemo(() => attachmentLayout(parts().text, parts().files))
   const quoted = createMemo(() => parseQuote(parts().text))
@@ -136,7 +133,6 @@ function Bubble(props: {
           ref={(el: HTMLDivElement) => fold.attach(el)}
           data-side={mine() ? "me" : "agent"}
           data-ref={ref()}
-          data-reveal={reveal ? "" : undefined}
         >
           <Show when={layout().unchippedFiles.length > 0}>
             <div class="mb-2 flex flex-col gap-1">
@@ -686,7 +682,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           groupedWithNext={row?.()?.groupedWithNext}
           status={statusOf(row?.())}
           streaming={(item() as Extract<Item, { kind: "text" }>).streaming || row?.()?.assistantCopyStreaming}
-          revealKey={(item() as Extract<Item, { kind: "text" }>).streaming ? (item() as Extract<Item, { kind: "text" }>).key : undefined}
           copy={row?.()?.showAssistantCopyButton}
           target={(item() as Extract<Item, { kind: "text" }>).ref}
           at={(item() as Extract<Item, { kind: "text" }>).at}
