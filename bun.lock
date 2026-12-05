@@ -60,7 +60,6 @@
         "@tock/protocol": "workspace:*",
         "@ui-sdk/core": "0.1.0-beta.20",
         "@ui-sdk/solid": "0.1.0-beta.20",
-        "@ui-sdk/web": "0.1.0-beta.20",
         "class-variance-authority": "0.7",
         "effect": "4.1.5",
         "emoji-picker-element": "1.30.0",
@@ -894,8 +893,6 @@
     "@ui-sdk/core": ["@ui-sdk/core@0.1.0-beta.20", "", {}, "sha512-LuC5Ks+chWV5vEpjZFPWsYVnngIkZQFUC3HHGNVdRQyLVKfSZv/Hd7zotzRa0pnoN2BWcNk33ipe2G7dZYzZxg=="],
 
     "@ui-sdk/solid": ["@ui-sdk/solid@0.1.0-beta.20", "", { "peerDependencies": { "@solidjs/web": "^2.0.0", "@ui-sdk/core": "^0.1.0-beta.20", "solid-js": "^2.0.0" } }, "sha512-HkABmRYA4VG9xx+8c4kE7mH+jyMXe7jFs8VwQAkQZ4AcwhXT1rIrJ6rNwwpcG5+oZGXLjpN4PnabTBF9o4vd7A=="],
-
-    "@ui-sdk/web": ["@ui-sdk/web@0.1.0-beta.20", "", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.20" } }, "sha512-1v5JyC6F2NIQw4epoBu9AvxcSCz1X0CEPtITKEAB8ItxO4UyEvLHmOX4LS659PfO0L1hu4JtObSjqlNNVWDiRg=="],
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 

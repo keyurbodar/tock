@@ -266,6 +266,20 @@ export default {
       });
     }
 
+    if (url.pathname.startsWith("/api/visuals/") && request.method === "GET") {
+      const visualId = decodeURIComponent(url.pathname.slice("/api/visuals/".length));
+      const rendered = await stub.renderHtmlVisual(visualId);
+      if (!rendered) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+      const versioned = url.searchParams.has("v");
+      return new Response(rendered.document, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": versioned ? "private, max-age=31536000, immutable" : "private, no-cache",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+
     if (url.pathname === "/api/skills" && request.method === "GET") {
       return Response.json({ skills: await stub.listSkills() });
     }

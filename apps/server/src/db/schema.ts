@@ -420,6 +420,18 @@ const MIGRATIONS: readonly Migration[] = [
     sql.exec(`DROP TABLE IF EXISTS tock_pending_actions`);
     sql.exec(`UPDATE tock_tasks SET status = 'working' WHERE status = 'awaiting_approval'`);
   },
+  (sql) => {
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_html_visuals (
+      id TEXT PRIMARY KEY,
+      channel_id TEXT,
+      title TEXT NOT NULL,
+      html TEXT NOT NULL,
+      height INTEGER,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_html_visuals_updated ON tock_html_visuals(updated_at DESC)`);
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

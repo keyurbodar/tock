@@ -37,6 +37,7 @@ import { WorkspaceStore } from "./persistence/workspace.js";
 import { PipelineStore, pipelineStepPrompt, type PipelineRunRecord } from "./scheduling/pipelines.js";
 import { ReportLedger } from "./memory/reports.js";
 import { SurfaceStore, type SurfaceRecord } from "./persistence/surfaces.js";
+import { HtmlVisualStore, wrapHtmlVisualDocument } from "./persistence/visuals.js";
 import { buildRawMime, EmailStore } from "./channels/email.js";
 import { TaskStore, type TaskRecord } from "./duet/tasks.js";
 import { DeliverableStore, type DeliverableRecord } from "./duet/deliverables.js";
@@ -118,6 +119,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly pipelines: PipelineStore;
   private readonly reports: ReportLedger;
   private readonly surfaces: SurfaceStore;
+  private readonly visuals: HtmlVisualStore;
   private readonly emails: EmailStore;
   private readonly tasks: TaskStore;
   private readonly deliverables: DeliverableStore;
@@ -213,6 +215,7 @@ export class TockDO extends DurableObject<Env> {
         workspace: this.workspace,
         reports: this.reports,
         surfaces: this.surfaces,
+        visuals: this.visuals,
         tasks: this.tasks,
         deliverables: this.deliverables,
         djs: this.djs,
@@ -275,6 +278,7 @@ export class TockDO extends DurableObject<Env> {
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
     this.reports = new ReportLedger(ctx.storage.sql);
     this.surfaces = new SurfaceStore(ctx.storage.sql);
+    this.visuals = new HtmlVisualStore(ctx.storage.sql);
     this.emails = new EmailStore(ctx.storage.sql);
     this.tasks = new TaskStore(ctx.storage.sql);
     this.deliverables = new DeliverableStore(ctx.storage.sql);
@@ -839,6 +843,24 @@ export class TockDO extends DurableObject<Env> {
         return { surfaces: this.surfaces.list({ channelId: frame.channelId, status: frame.status }) };
       case "surface.get":
         return { surface: this.surfaces.get(frame.surfaceId) ?? null };
+      case "surface.action": {
+        const sessionId = frame.sessionId ?? ROOT_SESSION;
+        const checked = this.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values);
+        if (!checked.ok) return { ok: false, error: checked.error };
+        const payload = JSON.stringify({
+          surfaceId: checked.surface.id,
+          title: checked.surface.title ?? checked.surface.id,
+          event: checked.event,
+          values: checked.values,
+        });
+        const message = `[surface-action] ${payload}`;
+        this.backgroundSessions.delete(sessionId);
+        this.lastUserQuery.set(sessionId, message);
+        await this.syncSessionModel(sessionId);
+        await this.ensureSessionWatch(sessionId);
+        await this.harness.submit(message, { session: sessionId, onAbort: "keep" });
+        return { ok: true, event: checked.event, surfaceId: checked.surface.id };
+      }
       case "surface.close": {
         const closed = this.surfaces.close(frame.surfaceId);
         if (closed) this.announce("surface.updated", closed);
@@ -1199,6 +1221,12 @@ export class TockDO extends DurableObject<Env> {
   ): Promise<FileMeta> {
     await this.lifecycle.start();
     return this.files.put(name, mime, bytes, sessionId ?? null);
+  }
+
+  async renderHtmlVisual(visualId: string): Promise<{ readonly document: string; readonly version: number } | null> {
+    const found = this.visuals.get(visualId);
+    if (!found) return null;
+    return { document: wrapHtmlVisualDocument(found.title, found.html), version: found.version };
   }
 
   async getFile(id: string): Promise<{ meta: FileMeta; bytes: Uint8Array } | null> {

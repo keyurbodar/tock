@@ -95,7 +95,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
     // Streaming text, scroll glide and width morphs, plus the entrances the system starts on its own and nobody waits on:
     // the follow-up row landing after a reply, the question and connection banners, the working chip's morphed children
     // and the chat error banner.
-    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/visual/visual.tsx", "apps/web/src/chat/followups.tsx", "apps/web/src/components/chat/composer-banner.tsx", "apps/web/src/components/chat/timeline.tsx", "apps/web/src/components/chat/thread-error-banner.tsx"]],
+    [/--speed-stream|speed\("stream"\)|animate-stream-in/, "the stream speed", ["apps/web/src/index.css", "apps/web/src/lib/motion.ts", "apps/web/src/chat/chatScroller.ts", "apps/web/src/surface/SurfaceCard.tsx", "apps/web/src/chat/followups.tsx", "apps/web/src/components/chat/composer-banner.tsx", "apps/web/src/components/chat/timeline.tsx", "apps/web/src/components/chat/thread-error-banner.tsx"]],
     [/--speed-flourish|animate-burst/, "the flourish speed", ["apps/web/src/index.css"]],
   ]
   for (const file of walk("apps/web/src")) {
@@ -136,7 +136,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
 // waits, timings come from tokens, ported cards cite the pinned t3code, and opacity never forks a role. Each escape
 // marker needs a reason.
 {
-  const UI_DIRS = ["apps/web/src/components/ui/", "apps/web/src/components/chat/", "apps/web/src/chat/", "apps/web/src/shell/", "apps/web/src/visual/"]
+  const UI_DIRS = ["apps/web/src/components/ui/", "apps/web/src/components/chat/", "apps/web/src/chat/", "apps/web/src/shell/", "apps/web/src/surface/"]
   const OVERLAYS = ["menu", "popover", "tooltip", "dialog", "dialog-styles", "alert-dialog", "command", "peek", "suggest"].map((name) => "apps/web/src/components/ui/" + name)
   const BORDER = /(?:^|[\s"'`:])(border(?:-[trblxyse])?(?:-(?:[1-9]\d*|\[[^\]\s]+\]))?|divide-[xy](?:-\d+)?)(?=[\s"'`]|$)/
   const OVERLAY_MOTION = /(?:^|[\s"'`:])(transition(?!-none\b|-colors\b)(?:-[\w[\],-]+)?|(?:starting|data-starting-style|data-ending-style):(?:[\w-]+:)*-?(?:opacity|scale|translate|rotate|transform|blur|h|w|clip)\b)/
@@ -149,8 +149,8 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
     const text = read(file)
     const ui = UI_DIRS.some((dir) => file.startsWith(dir))
     const overlay = OVERLAYS.some((path) => file.startsWith(path + "."))
-    if (file.startsWith("apps/web/src/chat/cards/") && file.endsWith(".tsx") && !/t3code[^\n]*@66526def/.test(text))
-      problems.push(file + ": a ported card cites its t3code source pinned at @66526def in its top comment (t3code's X (apps/web/… @66526def)).")
+    if (file.startsWith("apps/web/src/chat/cards/") && file.endsWith(".tsx") && !/(?:t3code[^\n]*@66526def|coworkers[^\n]*@[0-9a-f]{7,40})/.test(text))
+      problems.push(file + ": a ported card cites its t3code (@66526def) or coworkers (@sha) source in its top comment.")
     text.split("\n").forEach((line, index) => {
       const at = file + ":" + (index + 1) + ": "
       for (const marker of line.matchAll(/lint-[\w-]+-(?:ignore|ok)\b(.*)/g))

@@ -1,6 +1,5 @@
 import { formatMention, parseMentions } from "@tock/protocol";
 import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations";
-import { BRUSH, CITIES, DITHER, FLOW, FUNNEL, LATENCY, MEALS } from "./demo-visuals.js";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -105,16 +104,77 @@ const scripted: FauxResponseFactory = (context) => {
     return fauxAssistantMessage([], { stopReason: "error", errorMessage: "The request was rejected (invalid_request_error)." })
   if (/fail once/i.test(asked)) return fauxAssistantMessage(fauxText("Back on track: this time the model answered."))
   const done = new Set(context.messages.slice(lastUser + 1).flatMap((m) => (m.role === "toolResult" ? [m.toolName] : [])))
-  // Visuals (show_visual), for the visual journeys: the same four the reference recording shows, an action card and a dither.
-  const visuals: [RegExp, [string, string, string?][], string][] = [
-    [/make it vegetarian/i, [["Two days of high-protein meals, vegetarian", MEALS.replace("Chicken rice bowl with greens", "Tofu rice bowl with greens").replace("Salmon, potatoes and broccoli", "Tempeh, potatoes and broccoli").replace("Turkey and hummus wrap", "Halloumi and hummus wrap").replace("Beef stir fry with noodles", "Seitan stir fry with noodles"), "meals"]], "Swapped the meat for tofu, tempeh, halloumi and seitan, same macros."],
-    [/meal plan|show me a card/i, [["Two days of high-protein meals", MEALS, "meals"]], "A two-day start at about 2,400 calories; Add sends the shopping list to me."],
-    [/show me a dashboard/i, [["Latency · five controls, two series, live table", LATENCY], ["Flow field · particles through a drifting field", FLOW], ["Brush-linked views · drag the strip, the chart re-zooms", BRUSH], ["Funnel · Sankey and treemap behind one tab", FUNNEL]], "Four live visuals: the sliders move, the tabs switch and the strip answers a drag."],
-    [/dither it/i, [["Reads and writes by month, dithered", DITHER]], "Dithered, as asked."],
-    [/use a library/i, [["Largest cities, drawn with d3", CITIES]], "Drawn with d3 from a CDN."],
-  ]
-  for (const [cue, shown, closing] of visuals)
-    if (cue.test(asked)) return done.has("show_visual") ? fauxAssistantMessage(fauxText(closing)) : fauxAssistantMessage(shown.map(([title, html, id]) => fauxToolCall("show_visual", id ? { title, html, id } : { title, html })), { stopReason: "toolUse" })
+  // Generative surfaces (show_surface) for the interactive card and chart journeys.
+  if (/show me a card|meal plan/i.test(asked)) {
+    return done.has("show_surface")
+      ? fauxAssistantMessage(fauxText("A two-day start at about 2,400 calories; Add sends the shopping list to me."))
+      : fauxAssistantMessage(
+          [
+            fauxToolCall("show_surface", {
+              id: "meals",
+              title: "Two days of high-protein meals",
+              layout: [
+                {
+                  type: "Stats",
+                  items: [
+                    { label: "Daily target", value: "2,400 kcal" },
+                    { label: "Protein", value: "165 g", tone: "good" },
+                    { label: "Prep time", value: "25 min" },
+                  ],
+                },
+                {
+                  type: "List",
+                  title: "Meals",
+                  items: [
+                    { label: "Chicken rice bowl with greens", value: "620 kcal", detail: "52g protein", tag: "Day 1", tone: "good" },
+                    { label: "Salmon, potatoes and broccoli", value: "740 kcal", detail: "48g protein", tag: "Day 1" },
+                    { label: "Turkey and hummus wrap", value: "540 kcal", detail: "42g protein", tag: "Day 2" },
+                  ],
+                },
+                {
+                  type: "Actions",
+                  items: [{ label: "Add to grocery list", emphasis: "primary", action: { say: "Add these ingredients to my grocery list" } }],
+                },
+              ],
+            }),
+          ],
+          { stopReason: "toolUse" },
+        )
+  }
+  if (/show me a dashboard/i.test(asked)) {
+    return done.has("show_surface")
+      ? fauxAssistantMessage(fauxText("Latency overview rendered natively."))
+      : fauxAssistantMessage(
+          [
+            fauxToolCall("show_surface", {
+              id: "latency-dashboard",
+              title: "Latency overview",
+              layout: [
+                {
+                  type: "Stats",
+                  items: [
+                    { label: "p50", value: "42 ms", tone: "good" },
+                    { label: "p95", value: "118 ms", tone: "warn" },
+                    { label: "Error rate", value: "0.12%", tone: "good" },
+                  ],
+                },
+                {
+                  type: "Chart",
+                  title: "Request latency (ms)",
+                  variant: "line",
+                  unit: "ms",
+                  labels: ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"],
+                  series: [
+                    { name: "p50", values: [38, 41, 45, 44, 40, 42] },
+                    { name: "p95", values: [98, 112, 134, 128, 115, 118] },
+                  ],
+                },
+              ],
+            }),
+          ],
+          { stopReason: "toolUse" },
+        )
+  }
   if (/draw a diagram/i.test(asked)) return fauxAssistantMessage(fauxText("Here's the login flow.\n\n```mermaid\nflowchart LR\n  A[Open app] --> B{Token fresh?}\n  B -- yes --> C[Load chats]\n  B -- no --> D[Refresh token] --> C\n```\n\nThe refresh now finishes before the read."))
   // Tool cards (plan, secret, feedback, routine, reminder) for the cards journeys.
   const cards: [RegExp, string, Parameters<typeof fauxToolCall>[1], string][] = [

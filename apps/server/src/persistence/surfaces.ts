@@ -1,15 +1,34 @@
-import { validateVisual } from "@tock/protocol/visual/contract";
+import {
+  applyDataPatches,
+  resolveActionTarget,
+  validateSurface,
+  type SurfaceDataPatch,
+  type SurfaceDocument,
+  type SurfaceNode,
+} from "@tock/protocol/surface";
 
-const MAX_OPEN_SURFACES = 25;
+const MAX_OPEN_SURFACES = 50;
 
-export interface SurfaceRecord {
-  readonly id: string;
+export interface SurfaceRecord extends SurfaceDocument {
   readonly channelId: string | null;
-  readonly title: string;
-  readonly html: string;
-  readonly status: "open" | "closed";
-  readonly version: number;
-  readonly updatedAt: number;
+}
+
+interface StoredSpec {
+  readonly layout: readonly SurfaceNode[];
+  readonly data: Readonly<Record<string, unknown>>;
+}
+
+function parseStoredSpec(raw: string): StoredSpec {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { layout?: unknown }).layout)) {
+      const checked = validateSurface((parsed as { layout: unknown }).layout, (parsed as { data?: unknown }).data);
+      if (checked.layout.length > 0) return { layout: checked.layout, data: checked.data };
+    }
+  } catch {
+    // Legacy HTML rows from the removed visual system return an empty layout instead of crashing reads.
+  }
+  return { layout: [], data: {} };
 }
 
 export class SurfaceStore {
@@ -52,19 +71,20 @@ export class SurfaceStore {
   upsert(input: {
     id?: string;
     channelId?: string | null;
-    title: string;
-    html: string;
-  }): SurfaceRecord {
-    const title = input.title.trim().slice(0, 140);
-    const problems = validateVisual(title, input.html);
-    if (problems.length > 0) {
-      throw new Error(`invalid_surface:\n- ${problems.join("\n- ")}`);
-    }
-    const id = (input.id?.trim() || crypto.randomUUID()).slice(0, 80);
+    title?: string;
+    layout: unknown;
+    data?: unknown;
+  }): { readonly ok: true; readonly surface: SurfaceRecord; readonly warnings: readonly string[] } | { readonly ok: false; readonly problems: readonly { readonly path: string; readonly message: string }[] } {
+    const checked = validateSurface(input.layout, input.data);
+    if (!checked.ok) return { ok: false, problems: checked.problems };
+
+    const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(0, 64);
     const existing = this.get(id);
+    const title = (input.title ?? existing?.title ?? "").trim().slice(0, 120);
     const now = Date.now();
     const version = (existing?.version ?? 0) + 1;
     const channelId = input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null);
+    const specJson = JSON.stringify({ layout: checked.layout, data: checked.data });
 
     this.sql.exec(
       `INSERT INTO tock_surfaces (id, channel_id, title, spec_json, status, version, updated_at)
@@ -79,7 +99,7 @@ export class SurfaceStore {
       id,
       channelId,
       title,
-      input.html,
+      specJson,
       version,
       now,
     );
@@ -87,8 +107,9 @@ export class SurfaceStore {
     const record: SurfaceRecord = {
       id,
       channelId,
-      title,
-      html: input.html,
+      ...(title ? { title } : {}),
+      layout: checked.layout,
+      data: checked.data,
       status: "open",
       version,
       updatedAt: now,
@@ -105,7 +126,80 @@ export class SurfaceStore {
         cache.set(stale.id, { ...stale, status: "closed" });
       }
     }
-    return record;
+    return { ok: true, surface: record, warnings: checked.warnings };
+  }
+
+  update(input: {
+    id: string;
+    title?: string;
+    layout?: unknown;
+    dataPatches?: readonly SurfaceDataPatch[];
+    close?: boolean;
+  }): { readonly ok: true; readonly surface: SurfaceRecord; readonly warnings: readonly string[] } | { readonly ok: false; readonly error: string; readonly problems?: readonly { readonly path: string; readonly message: string }[] } {
+    const existing = this.get(input.id);
+    if (!existing) return { ok: false, error: `Surface "${input.id}" not found.` };
+
+    const nextData = input.dataPatches?.length ? applyDataPatches(existing.data, input.dataPatches) : existing.data;
+    let nextLayout = existing.layout;
+    let warnings: readonly string[] = [];
+    if (input.layout !== undefined) {
+      const checked = validateSurface(input.layout, nextData);
+      if (!checked.ok) return { ok: false, error: "Invalid layout.", problems: checked.problems };
+      nextLayout = checked.layout;
+      warnings = checked.warnings;
+    }
+
+    const title = input.title !== undefined ? input.title.trim().slice(0, 120) : (existing.title ?? "");
+    const status: "open" | "closed" = input.close ? "closed" : existing.status;
+    const now = Date.now();
+    const version = existing.version + 1;
+    const specJson = JSON.stringify({ layout: nextLayout, data: nextData });
+
+    this.sql.exec(
+      `UPDATE tock_surfaces SET title = ?, spec_json = ?, status = ?, version = ?, updated_at = ? WHERE id = ?`,
+      title,
+      specJson,
+      status,
+      version,
+      now,
+      existing.id,
+    );
+
+    const record: SurfaceRecord = {
+      id: existing.id,
+      channelId: existing.channelId,
+      ...(title ? { title } : {}),
+      layout: nextLayout,
+      data: nextData,
+      status,
+      version,
+      updatedAt: now,
+    };
+    this.ensureCache().set(existing.id, record);
+    return { ok: true, surface: record, warnings };
+  }
+
+  validateAction(
+    surfaceId: string,
+    version: number,
+    target: string,
+    values?: Readonly<Record<string, unknown>>,
+  ): { readonly ok: true; readonly surface: SurfaceRecord; readonly event: string; readonly values: Record<string, unknown> } | { readonly ok: false; readonly error: string } {
+    const surface = this.get(surfaceId);
+    if (!surface) return { ok: false, error: "Surface not found." };
+    if (surface.status !== "open") return { ok: false, error: "This card is closed." };
+    if (surface.version !== version) return { ok: false, error: "This card changed while you were looking. Check it again." };
+
+    const resolved = resolveActionTarget(surface.layout, target);
+    if (!resolved) return { ok: false, error: "Unknown action target." };
+
+    const filtered: Record<string, unknown> = {};
+    if (values) {
+      for (const ptr of resolved.allowedFields) {
+        if (ptr in values) filtered[ptr] = values[ptr];
+      }
+    }
+    return { ok: true, surface, event: resolved.action.event, values: filtered };
   }
 
   close(id: string): SurfaceRecord | null {
@@ -119,21 +213,23 @@ export class SurfaceStore {
   }
 
   delete(id: string): boolean {
-    if (!this.get(id)) return false;
+    const existed = this.ensureCache().delete(id);
     this.sql.exec(`DELETE FROM tock_surfaces WHERE id = ?`, id);
-    this.ensureCache().delete(id);
-    return true;
+    return existed;
   }
 
-  private mapRow(r: Record<string, SqlStorageValue>): SurfaceRecord {
+  private mapRow(r: Record<string, unknown>): SurfaceRecord {
+    const spec = parseStoredSpec(String(r.spec_json ?? ""));
+    const title = String(r.title ?? "");
     return {
       id: String(r.id),
-      channelId: r.channel_id ? String(r.channel_id) : null,
-      title: String(r.title),
-      html: String(r.spec_json),
+      channelId: r.channel_id === null || r.channel_id === undefined ? null : String(r.channel_id),
+      ...(title ? { title } : {}),
+      layout: spec.layout,
+      data: spec.data,
       status: r.status === "closed" ? "closed" : "open",
       version: Number(r.version ?? 1),
-      updatedAt: Number(r.updated_at),
+      updatedAt: Number(r.updated_at ?? 0),
     };
   }
 }

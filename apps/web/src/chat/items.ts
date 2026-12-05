@@ -10,6 +10,7 @@ import type {
   ToolSlot,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
+import { parseStreamingSurface, type SurfaceDocument } from "@tock/protocol/surface"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 
@@ -20,10 +21,16 @@ export type Item =
   | { readonly kind: "text"; readonly key: string; readonly ref?: string; readonly text: string; readonly streaming: boolean; readonly at: number | null }
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
-  /** A visual a tool draws in the chat (show_visual). */
+  /** A generative surface, HTML render, or native domain card in the chat. */
   | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
 
-export type Card = { readonly type: "visual"; readonly title: string; readonly html: string; readonly live: boolean; readonly id: string | undefined; readonly store: string | undefined }
+export type Card =
+  | { readonly type: "surface"; readonly surface: SurfaceDocument; readonly streaming: boolean }
+  | { readonly type: "html"; readonly id: string; readonly title: string; readonly version: number; readonly height?: number; readonly pending: boolean }
+  | { readonly type: "plan"; readonly title: string; readonly markdown: string }
+  | { readonly type: "routine"; readonly name: string; readonly scheduleType: string; readonly schedule: string; readonly prompt: string; readonly enabled?: boolean }
+  | { readonly type: "skill"; readonly name: string; readonly description?: string; readonly channels?: readonly string[] }
+  | { readonly type: "draft"; readonly to?: string; readonly subject?: string; readonly body: string; readonly channel?: string }
 
 /** The follow-ups the agent proposed in the latest turn, keyed by their call; none once that turn errored or was stopped. */
 export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: string; readonly items: readonly Followup[] } | undefined => {
@@ -37,11 +44,128 @@ export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: st
   return items.length ? { key: call.id, items } : undefined
 }
 
-/** The visual a show_visual call draws: shown while it is written and once it passed the contract; a rejected one draws nothing, because the model fixes it and calls again. */
-function cardOf(call: ToolCallBlock, status: "running" | "done" | "failed" | "cancelled"): Card | undefined {
-  if (call.name !== "show_visual" || (status !== "running" && status !== "done")) return undefined
+function parseResultJson(result: ToolResultMessage | undefined): Record<string, unknown> | undefined {
+  if (!result || result.isError) return undefined
+  const text = result.content.find((b) => b.type === "text")?.text
+  if (!text) return undefined
+  try {
+    const parsed = JSON.parse(text) as unknown
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function cardOf(
+  call: ToolCallBlock,
+  status: "running" | "done" | "failed" | "cancelled",
+  result: ToolResultMessage | undefined,
+): Card | undefined {
+  if (status !== "running" && status !== "done") return undefined
   const s = (value: unknown) => (typeof value === "string" ? value : "")
-  return { type: "visual", title: s(call.arguments.title), html: s(call.arguments.html), live: status === "running", id: s(call.arguments.id) || undefined, store: undefined }
+
+  if (call.name === "show_surface") {
+    if (status === "done") {
+      const parsed = parseResultJson(result)
+      const surface = parsed?.surface as SurfaceDocument | undefined
+      if (surface && typeof surface.id === "string" && Array.isArray(surface.layout)) {
+        return { type: "surface", surface, streaming: false }
+      }
+      return undefined
+    }
+    const partial = parseStreamingSurface(call.arguments)
+    if (partial.layout.length === 0 && !partial.title) return undefined
+    return {
+      type: "surface",
+      streaming: true,
+      surface: {
+        id: partial.id ?? call.id,
+        version: 0,
+        ...(partial.title ? { title: partial.title } : {}),
+        layout: partial.layout,
+        data: partial.data,
+        status: "open",
+        updatedAt: Date.now(),
+      },
+    }
+  }
+
+  if (call.name === "render_html") {
+    if (status === "done") {
+      const parsed = parseResultJson(result)
+      if (!parsed || typeof parsed.id !== "string") return undefined
+      return {
+        type: "html",
+        id: parsed.id,
+        title: s(parsed.title) || s(call.arguments.title) || "Visual",
+        version: typeof parsed.version === "number" ? parsed.version : 1,
+        height: typeof parsed.height === "number" ? parsed.height : undefined,
+        pending: false,
+      }
+    }
+    return {
+      type: "html",
+      id: s(call.arguments.id) || call.id,
+      title: s(call.arguments.title) || "Visual",
+      version: 0,
+      height: typeof call.arguments.height === "number" ? call.arguments.height : undefined,
+      pending: true,
+    }
+  }
+
+  if (call.name === "propose_plan" && status === "done") {
+    const title = s(call.arguments.title) || "Proposed plan"
+    const markdown =
+      s(call.arguments.markdown) ||
+      [
+        Array.isArray(call.arguments.steps) ? call.arguments.steps.map((step, i) => `${i + 1}. ${String(step)}`).join("\n") : "",
+        s(call.arguments.notes),
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    if (!markdown) return undefined
+    return { type: "plan", title, markdown }
+  }
+
+  if (call.name === "routine_upsert" && status === "done") {
+    const name = s(call.arguments.name)
+    if (!name) return undefined
+    return {
+      type: "routine",
+      name,
+      scheduleType: s(call.arguments.scheduleType) || "interval",
+      schedule: s(call.arguments.schedule),
+      prompt: s(call.arguments.prompt),
+      enabled: typeof call.arguments.enabled === "boolean" ? call.arguments.enabled : true,
+    }
+  }
+
+  if (call.name === "save_skill" && status === "done") {
+    const parsed = parseResultJson(result)
+    const name = s(parsed?.name) || s(call.arguments.name)
+    if (!name) return undefined
+    const channels = Array.isArray(parsed?.channels) ? parsed.channels.map(String) : undefined
+    return {
+      type: "skill",
+      name,
+      description: s(call.arguments.description) || undefined,
+      channels,
+    }
+  }
+
+  if (call.name === "draft_message" && status === "done") {
+    const body = s(call.arguments.body)
+    if (!body) return undefined
+    return {
+      type: "draft",
+      to: typeof call.arguments.to === "string" ? call.arguments.to : undefined,
+      subject: typeof call.arguments.subject === "string" ? call.arguments.subject : undefined,
+      body,
+      channel: s(call.arguments.channel) || "Draft",
+    }
+  }
+
+  return undefined
 }
 
 const MINUTE = 60_000
@@ -84,8 +208,8 @@ export function buildItems(
   parting: AssistantMessage | null = null,
 ): Item[] {
   const items: Item[] = []
-  /** Where each visual id was first drawn: drawing the same id again replaces it there (t3code's revisions). */
-  const visualAt = new Map<string, number>()
+  /** Where each surface/html id was first drawn: updating the same id replaces it in place. */
+  const cardAt = new Map<string, number>()
   let lastAt: number | null = null
   const stamp = (key: string, at: number | null) => {
     if (at === null) return
@@ -114,26 +238,44 @@ export function buildItems(
       }
       // Follow-ups are chips above the composer (./followups), never a transcript row.
       if (block.type === "thinking" || block.name === FOLLOWUPS_TOOL) return
-      // No fallback cards (Keyur): a proposed plan draws nothing until its card is ported from t3code.
-      if (block.name === "propose_plan") return
       const result = results.get(block.id)
       const slot = slots.get(block.id)
       const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"))
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : aborted.has(block.id)
-      // A visual holds its place (a titled placeholder) while the model is still writing it.
-      if (!streaming || block.name === "show_visual") {
-        const card = cardOf(block, unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done")
-        if (card?.type === "visual" && !streaming) {
-          const store = card.id ?? blockKey
-          const at = card.id === undefined ? undefined : visualAt.get(card.id)
+      const status = unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done"
+
+      if (block.name === "update_surface" && status === "done") {
+        const parsed = parseResultJson(result)
+        const updated = parsed?.surface as SurfaceDocument | undefined
+        if (updated && typeof updated.id === "string") {
+          const at = cardAt.get(`surface:${updated.id}`)
+          const old = at === undefined ? undefined : items[at]
+          if (old && old.kind === "card" && old.card.type === "surface") {
+            items[at!] = { ...old, card: { type: "surface", surface: updated, streaming: false } }
+          }
+        }
+        return
+      }
+
+      if (!streaming || block.name === "show_surface" || block.name === "render_html") {
+        const card = cardOf(block, status, result)
+        if (!card) return
+        const stableId =
+          card.type === "surface"
+            ? `surface:${card.surface.id}`
+            : card.type === "html"
+              ? `html:${card.id}`
+              : undefined
+        if (stableId && !streaming) {
+          const at = cardAt.get(stableId)
           const old = at === undefined ? undefined : items[at]
           if (old && old.kind === "card") {
-            items[at!] = { ...old, card: { ...card, store } }
+            items[at!] = { ...old, card }
             return
           }
-          if (card.id !== undefined) visualAt.set(card.id, items.length)
-          items.push({ kind: "card", key: `${blockKey}:card`, card: { ...card, store }, ref: blockKey, at: message.timestamp ?? null })
-        } else if (card) items.push({ kind: "card", key: `${blockKey}:card`, card, ref: streaming ? undefined : blockKey, at: message.timestamp ?? null })
+          cardAt.set(stableId, items.length)
+        }
+        items.push({ kind: "card", key: `${blockKey}:card`, card, ref: streaming ? undefined : blockKey, at: message.timestamp ?? null })
       }
     })
   }
@@ -147,7 +289,16 @@ export function buildItems(
         const text = userText(message)
         const routine = routineName(entry)
         stamp(key, message.timestamp ?? null)
-        if (routine === undefined) items.push({ kind: "user", key: bubble, ref: key, text, images: userImages(message), at: message.timestamp ?? null })
+        if (text.startsWith("[surface-action] ")) {
+          let label = "Submitted card action"
+          try {
+            const payload = JSON.parse(text.slice("[surface-action] ".length)) as { title?: string; event?: string }
+            if (payload.event) label = `${payload.title ? `${payload.title} · ` : ""}${payload.event.replaceAll("_", " ")}`
+          } catch {
+            // Keep default caption
+          }
+          items.push({ kind: "caption", key: `surface-action:${bubble}`, text: label, side: "me" })
+        } else if (routine === undefined) items.push({ kind: "user", key: bubble, ref: key, text, images: userImages(message), at: message.timestamp ?? null })
         else {
           const tag = `[routine:${routine}] `
           items.push({ kind: "routine", key: bubble, ref: key, name: routine, text: text.startsWith(tag) ? text.slice(tag.length) : text, at: message.timestamp ?? null })

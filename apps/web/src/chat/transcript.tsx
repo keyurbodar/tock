@@ -16,7 +16,13 @@ import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts
 import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type WorkGroupViewState } from "~/components/chat/timeline"
 import { setPendingApproval, setPendingQuestion } from "./cards/pending"
 import { composerReserve, followupReserve } from "./reserve"
-import { VisualBlock } from "./visual-block"
+import { SurfaceBlock } from "../surface/SurfaceBlock"
+import { DraftCard } from "./cards/draft-card"
+import { HtmlRenderFrame } from "./cards/html-render-frame"
+import { HtmlRenderPoolLayer } from "./cards/html-render-pool"
+import { ProposedPlanCard } from "./cards/plan-card"
+import { RoutineCard } from "./cards/routine-card"
+import { SkillInstallCard } from "./cards/skill-install-card"
 import { AssistantMessageMeta, Message } from "./message"
 import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
 import { ScrollPill } from "~/components/chat/scroll-pill"
@@ -707,13 +713,97 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           />
         </Message>
       </Match>
-      <Match when={item().kind === "card" && (item() as Extract<Item, { kind: "card" }>)}>
-        {(card) => (
-          // Visuals stay full-width outside bubbles, while keeping message actions.
-          <Message sessionId={props.sessionId} side="agent" bubble={false} target={card().ref} at={card().at} text={card().card.title}>
-            <VisualBlock title={card().card.title} html={card().card.html} live={card().card.live} store={card().card.store} cacheKey={card().card.store ?? card().card.title} onSend={(text) => void send(props.sessionId, text)} />
-          </Message>
-        )}
+      <Match when={item().kind === "card" ? (item() as Extract<Item, { kind: "card" }>) : undefined}>
+        {(entry) => {
+          const card = () => entry().card
+          const cardText = () => {
+            const c = card()
+            switch (c.type) {
+              case "surface":
+                return c.surface.title ?? "Card"
+              case "html":
+              case "plan":
+                return c.title
+              case "routine":
+              case "skill":
+                return c.name
+              case "draft":
+                return c.subject || c.channel || "Draft"
+            }
+          }
+          const asCard = <T extends Extract<Item, { kind: "card" }>["card"]["type"]>(type: T) => {
+            const c = card()
+            return c.type === type ? (c as Extract<Extract<Item, { kind: "card" }>["card"], { type: T }>) : undefined
+          }
+          return (
+            <Message sessionId={props.sessionId} side="agent" bubble={false} target={entry().ref} at={entry().at} text={cardText()}>
+              <Switch>
+                <Match when={asCard("surface")}>
+                  {(c) => (
+                    <SurfaceBlock
+                      sessionId={props.sessionId}
+                      surface={c().surface}
+                      streaming={c().streaming}
+                      onSend={(text) => void send(props.sessionId, text)}
+                    />
+                  )}
+                </Match>
+                <Match when={asCard("html")}>
+                  {(c) => (
+                    <HtmlRenderFrame
+                      sessionId={props.sessionId}
+                      id={c().id}
+                      title={c().title}
+                      version={c().version}
+                      initialHeight={c().height}
+                      pending={c().pending}
+                    />
+                  )}
+                </Match>
+                <Match when={asCard("plan")}>
+                  {(c) => (
+                    <ProposedPlanCard
+                      title={c().title}
+                      markdown={c().markdown}
+                      onImplement={() => void send(props.sessionId, "Go ahead and implement the plan.")}
+                    />
+                  )}
+                </Match>
+                <Match when={asCard("routine")}>
+                  {(c) => (
+                    <RoutineCard
+                      name={c().name}
+                      scheduleType={c().scheduleType}
+                      schedule={c().schedule}
+                      prompt={c().prompt}
+                      enabled={c().enabled}
+                    />
+                  )}
+                </Match>
+                <Match when={asCard("skill")}>
+                  {(c) => (
+                    <SkillInstallCard
+                      name={c().name}
+                      description={c().description}
+                      channels={c().channels}
+                    />
+                  )}
+                </Match>
+                <Match when={asCard("draft")}>
+                  {(c) => (
+                    <DraftCard
+                      to={c().to}
+                      subject={c().subject}
+                      body={c().body}
+                      channel={c().channel}
+                      onSend={(instruction) => void send(props.sessionId, instruction)}
+                    />
+                  )}
+                </Match>
+              </Switch>
+            </Message>
+          )
+        }}
       </Match>
       <Match when={item().kind === "caption"}>
         <UpdateRow side={(item() as Extract<Item, { kind: "caption" }>).side}>{(item() as Extract<Item, { kind: "caption" }>).text}</UpdateRow>
@@ -745,7 +835,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="relative mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
+          <HtmlRenderPoolLayer sessionId={props.sessionId} />
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}

@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./work-log/*": "./src/work-log/*.ts",
-    "./visual/*": "./src/visual/*.ts"
+    "./surface": "./src/surface/index.ts",
+    "./html-render": "./src/html-render.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit"

@@ -124,6 +124,13 @@ export const Requests = {
   "workspace.delete": { path: NonEmpty },
   "surface.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["open", "closed", "all"])) },
   "surface.get": { surfaceId: NonEmpty },
+  "surface.action": {
+    sessionId: optional(NonEmpty),
+    surfaceId: NonEmpty,
+    version: NonNegative,
+    target: NonEmptyText(120),
+    values: optional(Schema.Record(Schema.String, Schema.Unknown)),
+  },
   "surface.close": { surfaceId: NonEmpty },
   "surface.delete": { surfaceId: NonEmpty },
   "task.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed", "active", "all"])), limit: optional(IntIn(1, 100)) },

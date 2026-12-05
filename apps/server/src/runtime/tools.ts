@@ -1,6 +1,7 @@
 import { formatMention, parseMentions, type Mention } from "@tock/protocol";
 import { expandAssistantCitationsForProvider } from "@tock/client/shared/assistantCitations";
-import { validateVisual, visualPrompt } from "@tock/protocol/visual/contract";
+import { describeSurfaceCatalog } from "@tock/protocol/surface";
+import { htmlRenderPrompt } from "@tock/protocol/html-render";
 import {
   defineExtension,
   defineSignal,
@@ -27,6 +28,7 @@ import type { SkillStore } from "../memory/skills.js";
 import type { WorkspaceStore } from "../persistence/workspace.js";
 import type { ReportLedger } from "../memory/reports.js";
 import type { SurfaceRecord, SurfaceStore } from "../persistence/surfaces.js";
+import type { HtmlVisualStore } from "../persistence/visuals.js";
 import type { PipelineRecord, PipelineRunRecord } from "../scheduling/pipelines.js";
 import type { TaskRecord, TaskStore } from "../duet/tasks.js";
 import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
@@ -56,6 +58,7 @@ export interface TockToolsDeps {
   workspace: WorkspaceStore;
   reports: ReportLedger;
   surfaces: SurfaceStore;
+  visuals: HtmlVisualStore;
   tasks: TaskStore;
   deliverables: DeliverableStore;
   djs: DjsRuntime;
@@ -120,7 +123,32 @@ const RoutineUpsertParams = obj({
 });
 const RoutineDeleteParams = obj({ id: str() });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
-const ShowVisualParams = obj({ title: str(), html: str(), id: opt(str()) });
+const RenderHtmlParams = obj({ title: str(), html: str(), id: opt(str()), height: opt(num()) });
+const ShowSurfaceParams = obj({
+  id: opt(str()),
+  title: opt(str()),
+  layout: arr(unknown()),
+  data: opt(map(unknown())),
+});
+const UpdateSurfaceParams = obj({
+  id: str({ minLength: 1 }),
+  title: opt(str()),
+  layout: opt(arr(unknown())),
+  data: opt(arr(obj({ path: str({ minLength: 1 }), value: unknown() }))),
+  close: opt(bool()),
+});
+const ProposePlanParams = obj({
+  title: str({ minLength: 1 }),
+  markdown: opt(str()),
+  steps: opt(arr(str())),
+  notes: opt(str()),
+});
+const DraftMessageParams = obj({
+  to: opt(str()),
+  subject: opt(str()),
+  body: str({ minLength: 1 }),
+  channel: opt(str()),
+});
 const EmptyParams = obj({});
 const NotifyOwnerParams = obj({
   title: str(),
@@ -583,19 +611,73 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  /**
-   * A visual inline in the chat (the contract in @tock/protocol/visual/contract). It is checked before it is shown: a
-   * loose colour, a gradient, a raw control or a network call comes back as a list of problems for the model to fix.
-   */
-  const showVisualTool = defineTool({
-    name: "show_visual",
+  /** Custom sandboxed HTML visual, stored and served from an immutable URL (/api/visuals/:id?v=:version). */
+  const proposePlanTool = defineTool({
+    name: "propose_plan",
     description:
-      "Show an interactive visual inline above your reply: a chart, diagram, simulation or small explorable model drawn with SVG or canvas, using only the app's theme variables and its nine components (see Visuals). The html is checked before it shows; when the call fails, fix every listed problem and call again.",
-    parameters: ShowVisualParams,
+      "Present a structured implementation plan card inline in the chat for the owner to review, copy, or approve.",
+    parameters: ProposePlanParams,
     async execute(args) {
-      const problems = validateVisual(args.title, args.html);
-      if (problems.length) return { output: [{ type: "text", text: "Not shown. Fix every problem and call show_visual again:\n- " + problems.join("\n- ") }], isError: true };
-      return { output: [{ type: "text", text: JSON.stringify({ shown: true }) }] };
+      const markdown =
+        args.markdown?.trim() ||
+        [
+          args.steps?.length ? args.steps.map((s, i) => `${i + 1}. ${s}`).join("\n") : "",
+          args.notes?.trim() ?? "",
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+      if (!markdown) {
+        return { output: [{ type: "text", text: "Provide markdown or steps for the plan." }], isError: true };
+      }
+      return { output: [{ type: "text", text: JSON.stringify({ ok: true, title: args.title, markdown }) }] };
+    },
+  });
+
+  const draftMessageTool = defineTool({
+    name: "draft_message",
+    description:
+      "Show an editable outgoing email or message draft card inline for the owner to review and edit before sending.",
+    parameters: DraftMessageParams,
+    async execute(args) {
+      return {
+        output: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ok: true,
+              to: args.to,
+              subject: args.subject,
+              body: args.body,
+              channel: args.channel ?? "Email draft",
+            }),
+          },
+        ],
+      };
+    },
+  });
+
+  const renderHtmlTool = defineTool({
+    name: "render_html",
+    description:
+      "Render a bespoke interactive HTML/Canvas/SVG/3D visual inline in the chat (served from a cached sandboxed URL). Use show_surface first for forms, KPIs, tables, breakdowns, and standard charts; use render_html only for custom drawings or simulations.",
+    parameters: RenderHtmlParams,
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const saved = deps.visuals.upsert({
+        id: args.id,
+        channelId,
+        title: args.title,
+        html: args.html,
+        height: args.height,
+      });
+      if (!saved.ok) {
+        return {
+          output: [{ type: "text", text: "Not shown. Fix every problem and call render_html again:\n- " + saved.problems.join("\n- ") }],
+          isError: true,
+        };
+      }
+      const { id, title, version, height, updatedAt } = saved.visual;
+      return { output: [{ type: "text", text: JSON.stringify({ id, title, version, height, updatedAt }) }] };
     },
   });
 
@@ -882,28 +964,79 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const surfaceUpsertTool = defineTool({
-    name: "surface_upsert",
-    description: "Create or update a persistent live visual surface in place by id using the visual HTML contract (validated like show_visual).",
-    parameters: obj({
-      id: opt(str({ minLength: 1 })),
-      title: str({ minLength: 1 }),
-      html: str({ minLength: 1 }),
-    }),
+  const showSurfaceTool = defineTool({
+    name: "show_surface",
+    description:
+      "Show a native interactive generative card (form, picker, KPI stats, table, breakdown, checklist, or standard chart) inline in the chat using the semantic Surface catalog.",
+    parameters: ShowSurfaceParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const surface = deps.surfaces.upsert({
+      const saved = deps.surfaces.upsert({
         id: args.id,
         channelId,
         title: args.title,
-        html: args.html,
+        layout: args.layout,
+        data: args.data,
       });
-      deps.onSurfaceUpdated(surface);
+      if (!saved.ok) {
+        return {
+          output: [
+            {
+              type: "text",
+              text:
+                "Surface not shown. Fix these and call show_surface again:\n" +
+                saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
+            },
+          ],
+          isError: true,
+        };
+      }
+      deps.onSurfaceUpdated(saved.surface);
       return {
         output: [
           {
             type: "text",
-            text: JSON.stringify({ id: surface.id, title: surface.title, version: surface.version, status: surface.status }),
+            text: JSON.stringify({
+              ok: true,
+              surface: saved.surface,
+              ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
+            }),
+          },
+        ],
+      };
+    },
+  });
+
+  const updateSurfaceTool = defineTool({
+    name: "update_surface",
+    description:
+      "Update an existing Surface in place by id: patch data values by JSON Pointer, replace its layout, or close it.",
+    parameters: UpdateSurfaceParams,
+    async execute(args) {
+      const updated = deps.surfaces.update({
+        id: args.id,
+        title: args.title,
+        layout: args.layout,
+        dataPatches: args.data,
+        close: args.close,
+      });
+      if (!updated.ok) {
+        const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
+        return {
+          output: [{ type: "text", text: detail ? `${updated.error}\n${detail}` : updated.error }],
+          isError: true,
+        };
+      }
+      deps.onSurfaceUpdated(updated.surface);
+      return {
+        output: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ok: true,
+              surface: updated.surface,
+              ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
+            }),
           },
         ],
       };
@@ -1071,7 +1204,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     suggestFollowupsTool,
     askOwnerTool,
     requestSecretTool,
-    showVisualTool,
+    proposePlanTool,
+    draftMessageTool,
+    renderHtmlTool,
     notifyOwnerTool,
     mcpListTool,
     mcpCallTool,
@@ -1090,7 +1225,8 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     wasReportedTool,
     markReportedTool,
     saveSkillTool,
-    surfaceUpsertTool,
+    showSurfaceTool,
+    updateSurfaceTool,
     surfaceListTool,
     sendEmailTool,
     replyEmailTool,
@@ -1147,7 +1283,8 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     sections.push(
       "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose."
     );
-    sections.push(visualPrompt());
+    sections.push(describeSurfaceCatalog());
+    sections.push(htmlRenderPrompt());
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
     const quietStr = cfg.quietHoursStart && cfg.quietHoursEnd ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}` : "off";
     sections.push(

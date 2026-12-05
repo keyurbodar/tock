@@ -54,5 +54,6 @@ Every rule traces to Keyur. Values are tokens in `apps/web/src/tokens.css`; `pac
 
 ## Cards
 
-- **Every chat card is a line-for-line Solid port of t3code @66526def, with its source path@sha in the file's top comment.** No fallback card or agent tool ships before the port; `request_feedback` and `propose_plan` stay out.
-  Why: Keyur, "cards must be 1:1 ports of t3code (not simplified)" (e723790 removed the fallbacks).
+- **Native trust and domain cards** are 1:1 Solid ports of t3code `@66526def` (or coworkers when t3code has no equivalent), citing their source `path@sha` in the file's top comment and styled strictly with Tock's semantic tokens. Generated surfaces may never spoof approvals, secrets, or permissions.
+- **Generative Surfaces (`show_surface` / `update_surface`)** render as native Solid components built on `@ui-sdk/solid` primitives and `tokens.css` from a fixed semantic catalog (`@tock/protocol/surface`). No raw HTML, CSS, style props, or component borders.
+- **Sandboxed HTML renders (`render_html`)** follow t3code's `HtmlRenderFrame` model: served from an immutable HTTP URL (never `srcdoc`), lazy-loaded with `skullet`, kept alive in an LRU iframe pool so scrolling and channel switches never reload them.

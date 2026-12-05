@@ -1,9 +1,7 @@
 import { fileURLToPath } from "node:url"
 import solid from "@solidjs/vite-plugin"
 import tailwind from "@tailwindcss/vite"
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { createRequire } from "node:module"
-import { dirname, extname, join, normalize, relative, sep } from "node:path"
+import { join } from "node:path"
 import { defineConfig, type Plugin } from "vite"
 import { sprite } from "./scripts/sprite"
 
@@ -43,42 +41,8 @@ function bootDocument(): Plugin {
   }
 }
 
-/**
- * Serves @ui-sdk/web's browser build (web.js, web.css and its per-component modules) at a versioned path, so visual
- * frames, which are opaque-origin sandboxes with no access to the app bundle, can load it by URL from our own origin.
- * Dev serves it straight from node_modules with CORS; the build copies it into the output. The path reaches the app as
- * __UI_SDK__, so a dependency bump moves it.
- */
-function uiSdk(): Plugin {
-  const pkg = dirname(createRequire(import.meta.url).resolve("@ui-sdk/web/package.json"))
-  const version = (JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as { version: string }).version
-  const root = join(pkg, "browser")
-  const base = "/vendor/ui-sdk/" + version + "/"
-  const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css" }
-  return {
-    name: "tock-ui-sdk",
-    config: () => ({ define: { __UI_SDK__: JSON.stringify(base) } }),
-    configureServer(server) {
-      server.middlewares.use(base, (req, res, next) => {
-        const file = normalize(join(root, decodeURIComponent((req.url ?? "/").split("?")[0]!)))
-        if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) return next()
-        res.setHeader("Access-Control-Allow-Origin", "*")
-        res.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream")
-        res.end(readFileSync(file))
-      })
-    },
-    generateBundle() {
-      for (const file of readdirSync(root, { recursive: true, withFileTypes: true }))
-        if (file.isFile()) {
-          const path = join(file.parentPath, file.name)
-          this.emitFile({ type: "asset", fileName: (base + relative(root, path)).slice(1), source: readFileSync(path) })
-        }
-    },
-  }
-}
-
 export default defineConfig({
-  plugins: [solid(), tailwind(), bootDocument(), uiSdk()],
+  plugins: [solid(), tailwind(), bootDocument()],
   // t3code's ~ alias: imports read "~/components/ui/button", "~/lib/utils". t3code reaches @pierre/words' core build
   // and its WASM module by path (t3code:apps/web/tsconfig.json paths).
   resolve: {

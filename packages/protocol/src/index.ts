@@ -7,6 +7,8 @@ export * from "./chat"
 export * from "./mentions"
 export * from "./work-log/codeRun"
 export * from "./work-log/sentences"
+export * from "./surface/index"
+export * from "./html-render"
 import type { EntryRecord, LiveState, QueuedSend, StepsById, ThreadRow } from "./schema"
 
 export interface FileMeta {

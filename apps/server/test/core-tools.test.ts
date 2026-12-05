@@ -56,18 +56,25 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       expect(reports.wasReported("alert:btc-100k")?.summary).toBe("BTC crossed 100k");
       expect(reports.wasReported("alert:btc-100k", Date.now() + 7200_000)).toBeNull();
 
-      const htmlV1 = `<svg viewBox="0 0 200 100"><rect x="10" y="10" width="80" height="40" fill="var(--accent)" /></svg>`;
-      const s1 = surfaces.upsert({ id: "portfolio-board", channelId: chId, title: "Portfolio", html: htmlV1 });
-      expect(s1.version).toBe(1);
-      expect(s1.status).toBe("open");
-
-      const s2 = surfaces.upsert({
+      const s1 = surfaces.upsert({
         id: "portfolio-board",
         channelId: chId,
         title: "Portfolio",
-        html: `<svg viewBox="0 0 200 100"><rect x="10" y="10" width="120" height="40" fill="var(--accent)" /></svg>`,
+        layout: [{ type: "Stats", items: [{ label: "Total", value: { $bind: "/total" } }] }],
+        data: { total: "$10,000" },
       });
-      expect(s2.version).toBe(2);
+      expect(s1.ok).toBe(true);
+      if (!s1.ok) throw new Error("expected s1 ok");
+      expect(s1.surface.version).toBe(1);
+      expect(s1.surface.status).toBe("open");
+
+      const s2 = surfaces.update({
+        id: "portfolio-board",
+        dataPatches: [{ path: "/total", value: "$12,500" }],
+      });
+      expect(s2.ok).toBe(true);
+      if (!s2.ok) throw new Error("expected s2 ok");
+      expect(s2.surface.version).toBe(2);
       expect(surfaces.list({ channelId: chId })).toHaveLength(1);
       expect(surfaces.close("portfolio-board")?.status).toBe("closed");
       expect(surfaces.list({ channelId: chId, status: "open" })).toHaveLength(0);

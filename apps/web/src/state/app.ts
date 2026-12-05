@@ -9,6 +9,8 @@ import type { ChatStatus } from "../lib/status"
 import { idb } from "../lib/idb"
 import { RequestError, rpc, type ConnectionState } from "../lib/rpc"
 import { addNote, needsNote } from "./notes"
+import { receiveSurfaceUpdate } from "../surface/store"
+import type { SurfaceDocument } from "@tock/protocol/surface"
 import { toast } from "~/components/ui/toast"
 import type { Pending } from "@tock/client/tock/pending"
 import { applyLocalEvent, applyServerEvent, initialChatState, liveView, partingAnswer, pendingSends, type ChatState } from "@tock/client/state/chat"
@@ -257,6 +259,10 @@ document.addEventListener("visibilitychange", () => {
 })
 
 rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
+  if (event === "surface.updated" && isRecord(payload) && typeof payload.id === "string" && Array.isArray(payload.layout)) {
+    receiveSurfaceUpdate(payload as unknown as SurfaceDocument)
+    return
+  }
   if (event === "thread.meta" && isRecord(payload) && typeof payload.threadId === "string" && isRecord(payload.meta)) {
     const threadId = payload.threadId
     setMeta(threadId, payload.meta as Partial<ThreadMeta>)
