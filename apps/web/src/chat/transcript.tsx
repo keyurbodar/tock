@@ -242,7 +242,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           rowBottom: content?.getBoundingClientRect().bottom ?? bounds.bottom,
           viewportTop: viewportRect.top,
           viewportBottom: viewportRect.bottom,
-          composerOverlayHeight: (parseFloat(getComputedStyle(column).paddingBottom) || 0) - chatScroll.endSpace(),
+          composerOverlayHeight: parseFloat(getComputedStyle(column).paddingBottom) || 0,
           anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
         })
         chatScroll.reveal(delta)
@@ -745,7 +745,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[calc(max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))+var(--end-space,0px))] in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
