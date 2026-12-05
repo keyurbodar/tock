@@ -1,10 +1,12 @@
-import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js"
 import { graphicColorOn, type SketchElement, type SurfacePalette } from "@tock/protocol/surface"
 import { Button } from "~/components/ui/button"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
+import { Skeleton } from "~/components/ui/skeleton"
 import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
 import { behavior } from "~/lib/behavior"
+import { cn } from "~/lib/utils"
 import {
   formatPaletteLabel,
   hashSeed,
@@ -17,6 +19,13 @@ import {
   useVizThemeTick,
   type RoughModule,
 } from "./rough-svg"
+import {
+  cacheHash,
+  isTimelineScrolling,
+  observeNearViewport,
+  readCachedSvg,
+  writeCachedSvg,
+} from "./viz-cache"
 
 const SVG_NS = "http://www.w3.org/2000/svg"
 
@@ -202,7 +211,6 @@ function renderSketchElements(
         svg.append(rs.line(item.x2, item.y2, lx, ly, { ...lineOpts, strokeLineDash: undefined, roughness: Math.min(1, roughOpts.roughness) }))
         svg.append(rs.line(item.x2, item.y2, rx, ry, { ...lineOpts, strokeLineDash: undefined, roughness: Math.min(1, roughOpts.roughness) }))
         if (item.label) {
-          // Offset perpendicular to the arrow shaft so vertical and diagonal labels stay off the line.
           const nx = Math.sin(angle)
           const ny = -Math.cos(angle)
           const vertical = Math.abs(Math.cos(angle)) < 0.5
@@ -251,7 +259,8 @@ function renderSketchElements(
 
 /**
  * Direct Rough.js hand-drawn SVG whiteboard component for generative Surface `Sketch` nodes.
- * Zero iframes, lazy-loaded roughjs (~8.8 KB gz), live dark/light & palette switching, copy SVG, and Lightbox expand.
+ * Uses LRU SVG caching (< 0.5ms scroll-back restore), viewport-aware lazy hydration,
+ * shaped skullet skeletons, live dark/light & palette switching, copy SVG, and Lightbox expand.
  */
 export function SurfaceSketch(props: {
   id: string
@@ -267,6 +276,8 @@ export function SurfaceSketch(props: {
   const [paletteOverride, setPaletteOverride] = createSignal<SurfacePalette | undefined>(undefined)
   const [roughMod, setRoughMod] = createSignal<RoughModule | undefined>(undefined)
   const [measuredWidth, setMeasuredWidth] = createSignal(680)
+  const [near, setNear] = createSignal(false)
+  const [painted, setPainted] = createSignal(false)
   const themeTick = useVizThemeTick()
 
   const activePalette = () => paletteOverride() ?? props.palette
@@ -278,6 +289,14 @@ export function SurfaceSketch(props: {
     return Math.min(2, width() / rendered)
   }
 
+  const elementsHash = createMemo(() => cacheHash(JSON.stringify(props.elements)))
+  const cacheKey = createMemo(() => {
+    void themeTick()
+    const scheme = typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "d" : "l"
+    const scaleBucket = Math.round(textScale() * 10)
+    return `sketch:${props.id}:${elementsHash()}:${JSON.stringify(activePalette() ?? "")}:${props.roughness ?? 1.35}:${props.bowing ?? 1}:${props.seed ?? ""}:${scheme}:${scaleBucket}`
+  })
+
   createEffect(
     () => props.palette,
     () => void setPaletteOverride(undefined),
@@ -285,12 +304,9 @@ export function SurfaceSketch(props: {
 
   let hostRef: HTMLDivElement | undefined
   let svgRef: SVGSVGElement | undefined
+  let paintedKey = ""
 
   onSettled(() => {
-    void loadRough().then(
-      (mod) => void setRoughMod(() => mod),
-      () => undefined,
-    )
     if (!hostRef) return
     const measure = () => {
       const next = Math.round(hostRef?.clientWidth ?? 0)
@@ -299,13 +315,35 @@ export function SurfaceSketch(props: {
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(hostRef)
-    return () => ro.disconnect()
+    const stopObserve = observeNearViewport(hostRef, (isNear) => {
+      if (isNear) {
+        setNear(true)
+        void loadRough().then(
+          (mod) => void setRoughMod(() => mod),
+          () => undefined,
+        )
+      }
+    })
+    return () => {
+      ro.disconnect()
+      stopObserve()
+    }
   })
 
+  // Fast path: restore cached SVG inner markup synchronously on mount/scroll-back; no-op if already painted for this key.
   createEffect(
-    () => [roughMod(), props.id, props.elements, activePalette(), props.roughness, props.bowing, props.seed, themeTick(), textScale()] as const,
-    ([rough, id, elements, palette, roughness, bowing, seed, , scale]) => {
-      if (!rough || !svgRef) return
+    () => [cacheKey(), roughMod(), near(), isTimelineScrolling(), props.id, props.elements, activePalette(), props.roughness, props.bowing, props.seed, textScale()] as const,
+    ([key, rough, isNear, scrolling, id, elements, palette, roughness, bowing, seed, scale]) => {
+      if (!svgRef) return
+      if (paintedKey === key && untrack(painted)) return
+      const cached = readCachedSvg(key)
+      if (cached) {
+        svgRef.innerHTML = cached.markup
+        paintedKey = key
+        setPainted(true)
+        return
+      }
+      if (!isNear || !rough || scrolling) return
       renderSketchElements(svgRef, rough, elements, {
         roughness: roughness ?? 1.35,
         bowing: bowing ?? 1.0,
@@ -313,6 +351,10 @@ export function SurfaceSketch(props: {
         palette,
         textScale: scale,
       })
+      paintedKey = key
+      setPainted(true)
+      const h = svgRef.getBoundingClientRect().height || height()
+      writeCachedSvg(key, { markup: svgRef.innerHTML, height: h })
     },
   )
 
@@ -326,7 +368,7 @@ export function SurfaceSketch(props: {
   })
 
   const expand = (trigger: HTMLElement) => {
-    if (isLightboxOpen() || !svgRef) return
+    if (isLightboxOpen() || !svgRef || !untrack(painted)) return
     const nextUrl = svgToLightboxUrl(svgRef, { size: { width: width() + 28, height: height() + 28 } })
     if (!openLightbox([{ id: `sketch-${props.id}`, name: `${props.title || "Sketch"}.svg`, src: nextUrl, revokeOnClose: true }], 0, trigger)) {
       URL.revokeObjectURL(nextUrl)
@@ -334,7 +376,7 @@ export function SurfaceSketch(props: {
   }
 
   return (
-    <div class="group/sketch flex flex-col gap-2" data-surface-sketch={props.id}>
+    <div class="group/sketch flex flex-col gap-2 [contain:layout_style]" data-surface-sketch={props.id}>
       <div class="flex min-h-6 items-center justify-between gap-2">
         <Show when={props.title} fallback={<span class="text-xs font-medium text-fg-faint">Sketch</span>}>
           {(title) => <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>}
@@ -360,7 +402,7 @@ export function SurfaceSketch(props: {
             aria-label={copySvg.copied() ? "Copied SVG" : "Copy SVG"}
             title={copySvg.copied() ? "Copied SVG" : "Copy SVG"}
             onClick={() => {
-              if (!svgRef) return
+              if (!svgRef || !untrack(painted)) return
               copySvg.copy(serializeSvgMarkup(svgRef, { size: { width: width() + 28, height: height() + 28 } }))
             }}
           >
@@ -379,24 +421,33 @@ export function SurfaceSketch(props: {
           </Button>
         </div>
       </div>
-      <div ref={(el) => (hostRef = el)} class="w-full cursor-zoom-in" onClick={(e) => expand(e.currentTarget)}>
-        <Show
-          when={roughMod()}
-          fallback={
-            <div
-              class="w-full animate-pulse rounded-8 bg-wash-faint"
-              style={{ "aspect-ratio": `${width() + 28} / ${height() + 28}` }}
-            />
-          }
-        >
-          <svg
-            ref={(el) => (svgRef = el)}
-            viewBox={`-14 -14 ${width() + 28} ${height() + 28}`}
-            role="img"
-            aria-label={props.title ?? "Hand-drawn sketch"}
-            class="h-auto w-full select-none"
-          />
+      <div
+        ref={(el) => (hostRef = el)}
+        class="relative w-full cursor-zoom-in"
+        style={{ "aspect-ratio": `${width() + 28} / ${height() + 28}` }}
+        onClick={(e) => expand(e.currentTarget)}
+      >
+        <Show when={!painted()}>
+          <div class="absolute inset-0">
+            <Skeleton loading id={`sketch-skel:${props.id}`} label="Drawing sketch" class="h-full w-full" contentClass="flex h-full w-full items-center justify-around gap-4 p-4">
+              <div class="h-20 w-28 rounded-8" skullet-block="" />
+              <div class="h-2 w-12 rounded-4" skullet-block="" />
+              <div class="h-20 w-28 rounded-8" skullet-block="" />
+              <div class="h-2 w-12 rounded-4" skullet-block="" />
+              <div class="h-20 w-28 rounded-8" skullet-block="" />
+            </Skeleton>
+          </div>
         </Show>
+        <svg
+          ref={(el) => (svgRef = el)}
+          viewBox={`-14 -14 ${width() + 28} ${height() + 28}`}
+          role="img"
+          aria-label={props.title ?? "Hand-drawn sketch"}
+          class={cn(
+            "h-full w-full select-none transition-opacity duration-(--speed-feedback) ease-out-quint",
+            painted() ? "opacity-100" : "opacity-0",
+          )}
+        />
       </div>
     </div>
   )

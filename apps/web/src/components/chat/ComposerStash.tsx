@@ -3,7 +3,6 @@ import type { PromptStashEntry } from "@tock/client/chat/promptStash"
 import { stashSnippet } from "@tock/client/chat/promptStash"
 import { Icon } from "~/components/ui/icon"
 import { IconButton, Pressable } from "~/components/ui/button"
-import { Morph } from "~/components/ui/morph"
 import { cn } from "~/lib/utils"
 import {
   ComposerBannerActions,
@@ -50,7 +49,7 @@ export function ComposerStashBadge(props: {
             <ComposerBannerContent>Stash</ComposerBannerContent>
             <ComposerBannerActions>
               <ComposerBannerCount class="text-fg-muted">
-                <Morph numbers text={String(props.count)} />
+                {props.count}
               </ComposerBannerCount>
             </ComposerBannerActions>
           </ComposerBannerRow>

@@ -476,6 +476,57 @@ describe("surface probes and html_render timeline projection", () => {
     expect(htmlItems[0]?.item.title).toBe("V2");
     expect(htmlItems[0]?.item.updatedAt.epochMilliseconds).toBe(at(11));
   });
+
+  it("streams show_surface progressively while running and formats [surface-action] user messages cleanly", () => {
+    const streamingEntries: EntryRecord[] = [
+      {
+        id: "u1",
+        kind: "message",
+        model: [
+          {
+            role: "user",
+            content: '[surface-action] {"surfaceId":"edge-observatory","title":"Edge Runtime Observatory","event":"edge_budget_saved","values":{"/budget/workers":42}}',
+            timestamp: at(0),
+          },
+        ],
+      },
+    ];
+    const live = {
+      run: { taskId: "r1", turns: 1 },
+      tools: [],
+      generation: {
+        message: {
+          role: "assistant" as const,
+          timestamp: at(1),
+          stopReason: "toolUse" as const,
+          content: [
+            {
+              type: "toolCall" as const,
+              id: "s-live",
+              name: "show_surface",
+              arguments: {
+                id: "edge-live",
+                title: "Edge Live",
+                palette: "rose-pine",
+                layout: [
+                  { type: "Stats", items: [{ label: "p50", value: "14ms" }] },
+                  { type: "Chart", variant: "area", labels: ["1m"], series: [{ name: "Req", values: [12] }] },
+                ],
+              },
+            },
+          ],
+        },
+        attempt: 1,
+      },
+    };
+    const out = tockTimelineInput(source({ entries: streamingEntries, live, steps: {} }));
+    const userItem = out.visibleTurnItems.find(({ item }) => item.type === "user_message")?.item;
+    expect(userItem?.type === "user_message" && userItem.text).toBe("Edge Runtime Observatory · Edge budget saved");
+    const liveCard = [...out.cardsById.values()].find((c) => c.type === "surface");
+    expect(liveCard?.type === "surface" && liveCard.surface.streaming).toBe(true);
+    expect(liveCard?.type === "surface" && liveCard.surface.layout).toHaveLength(1);
+    expect(liveCard?.type === "surface" && liveCard.surface.pendingTail).toBe("Chart");
+  });
 });
 
 

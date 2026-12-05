@@ -2,7 +2,6 @@ import { canOfferPush, enablePush } from "../lib/push"
 import { Button, Pressable } from "~/components/ui/button"
 import { createSignal, For, Show } from "solid-js"
 import { Orb } from "~/components/ui/orb"
-import { Morph } from "~/components/ui/morph"
 import { Dialog, DialogBareContent, DialogTitle } from "~/components/ui/dialog"
 import { useNavigate } from "@solidjs/router"
 import { groups, markAllRead, notes, readChat, unreadNotes, type Group, type Note, type Tone } from "../state/notes"
@@ -89,7 +88,7 @@ export function Centre() {
                 void Promise.resolve(enablePush()).then(answer, answer)
               }}
             >
-              <Morph text={pushed() === "yes" ? "Alerts On" : pushed() === "no" ? "Couldn’t Turn On" : "Turn On Alerts"} />
+              {pushed() === "yes" ? "Alerts On" : pushed() === "no" ? "Couldn’t Turn On" : "Turn On Alerts"}
             </Button>
           </Show>
           <Button
@@ -102,7 +101,7 @@ export function Centre() {
               ackRead(event.currentTarget, "yes", "All notifications read")
             }}
           >
-            <Morph text={cleared() ? "All Read" : "Mark All Read"} />
+            {cleared() ? "All Read" : "Mark All Read"}
           </Button>
         </div>
         <div class="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]" data-edge-fade="y">

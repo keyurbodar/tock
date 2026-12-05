@@ -2,7 +2,7 @@ import { createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
-import { AgentBubble, AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton } from "~/components/chat/message"
+import { AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton } from "~/components/chat/message"
 import { getReaction, toggleReaction } from "~/components/chat/reactions"
 import { cn } from "~/lib/utils"
 
@@ -87,22 +87,17 @@ export function Message(props: {
       rail={rail()}
     >
       {props.side === "agent" ? (
-        <Show
-          when={isBubble()}
-          fallback={
-            <div class="relative min-w-0 py-0.5">
-              <div data-thread-find-text="true">
-                {props.children}
-              </div>
-            </div>
-          }
+        <div
+          dir="auto"
+          data-agent-message-bubble={isBubble() ? "" : undefined}
+          data-group-prev={isBubble() && props.groupedWithPrev ? "true" : undefined}
+          data-group-next={isBubble() && props.groupedWithNext ? "true" : undefined}
+          class={cn(isBubble() ? "tk-bubble-agent min-w-0 max-w-full" : "relative min-w-0 max-w-full py-0.5")}
         >
-          <AgentBubble groupedWithPrev={props.groupedWithPrev} groupedWithNext={props.groupedWithNext}>
-            <div data-thread-find-text="true">
-              {props.children}
-            </div>
-          </AgentBubble>
-        </Show>
+          <div data-thread-find-text="true" class="min-w-0 max-w-full">
+            {props.children}
+          </div>
+        </div>
       ) : (
         props.children
       )}

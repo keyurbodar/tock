@@ -338,6 +338,32 @@ export default {
       return Response.json(await stub.runCodemode(parsed.value.code, parsed.value.params));
     }
 
+    if (url.pathname === "/api/openui/tool" && request.method === "POST") {
+      const MAX_OPENUI_TOOL_BYTES = 64 * 1024;
+      const declaredLen = Number(request.headers.get("content-length") ?? "0");
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_OPENUI_TOOL_BYTES) {
+        return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+      }
+      const rawBytes = await readCapped(request, MAX_OPENUI_TOOL_BYTES);
+      if (!rawBytes) {
+        return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+      }
+      const parsed = await parseJsonBody(
+        new Request(request.url, { method: "POST", body: rawBytes, headers: { "content-type": "application/json" } }),
+        HttpBodies.openuiTool,
+      );
+      if (!parsed.ok) return parsed.response;
+      const result = await stub.callOpenUITool(
+        parsed.value.tool,
+        parsed.value.args ?? {},
+        parsed.value.readOnly === true,
+      );
+      return new Response(result.bodyJson, {
+        status: result.status,
+        headers: { "content-type": "application/json", "cache-control": "no-store" },
+      });
+    }
+
     if (url.pathname.startsWith("/api/sessions/") && request.method === "PATCH") {
       let sessionId: string;
       try {

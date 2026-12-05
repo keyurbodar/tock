@@ -1,6 +1,21 @@
 export type SurfaceTone = "neutral" | "good" | "warn" | "bad"
 
-export type ChartVariant = "bar" | "line" | "area" | "pie" | "donut" | "radar" | "sparkline"
+export type ChartVariant =
+  | "bar"
+  | "stacked-bar"
+  | "horizontal-bar"
+  | "line"
+  | "area"
+  | "stacked-area"
+  | "pie"
+  | "donut"
+  | "radial-bar"
+  | "radar"
+  | "scatter"
+  | "funnel"
+  | "gauge"
+  | "treemap"
+  | "sparkline"
 
 export type SketchFillStyle = "hachure" | "solid" | "zigzag" | "cross-hatch" | "dots" | "dashed" | "zigzag-line"
 
@@ -44,10 +59,20 @@ export interface SurfaceBinding {
 
 export type Bindable<T> = T | SurfaceBinding
 
+export interface SurfaceCondition {
+  readonly path: string
+  readonly equals?: unknown
+  readonly notEquals?: unknown
+  readonly truthy?: boolean
+}
+
 export type SurfaceAction =
   | { readonly kind: "say"; readonly text: string }
   | { readonly kind: "event"; readonly event: string; readonly fields?: readonly string[]; readonly confirm?: string }
   | { readonly kind: "link"; readonly url: string }
+  | { readonly kind: "set"; readonly path: string; readonly value: unknown }
+  | { readonly kind: "toggle"; readonly path: string }
+  | { readonly kind: "copy"; readonly text: string }
 
 export type SurfaceEventAction = Extract<SurfaceAction, { readonly kind: "event" }>
 
@@ -55,6 +80,7 @@ export interface StatItem {
   readonly label: string
   readonly value: Bindable<string>
   readonly detail?: Bindable<string>
+  readonly hint?: string
   readonly tone?: SurfaceTone
 }
 
@@ -78,6 +104,14 @@ export interface ListItem {
   readonly tag?: string
   readonly tone?: SurfaceTone
   readonly image?: string
+  readonly action?: SurfaceAction
+}
+
+export interface TabItem {
+  readonly id: string
+  readonly label: string
+  readonly badge?: string
+  readonly children: readonly SurfaceNode[]
 }
 
 export interface TableColumn {
@@ -109,6 +143,7 @@ export interface ActionButton {
 
 interface NodeBase {
   readonly id: string
+  readonly visibleWhen?: SurfaceCondition
 }
 
 export type SurfaceNode =
@@ -147,10 +182,11 @@ export type SurfaceNode =
       readonly palette?: Bindable<SurfacePalette>
       readonly elements: Bindable<readonly SketchElement[]>
     })
-  | (NodeBase & { readonly type: "List"; readonly title?: string; readonly items: Bindable<readonly ListItem[]> })
+  | (NodeBase & { readonly type: "List"; readonly title?: string; readonly searchable?: boolean; readonly items: Bindable<readonly ListItem[]> })
   | (NodeBase & {
       readonly type: "Table"
       readonly title?: string
+      readonly searchable?: boolean
       readonly columns: readonly TableColumn[]
       readonly rows: Bindable<readonly (readonly TableCell[])[]>
     })
@@ -168,6 +204,22 @@ export type SurfaceNode =
   | (NodeBase & { readonly type: "Media"; readonly src: Bindable<string>; readonly alt: string; readonly caption?: string })
   | (NodeBase & { readonly type: "Section"; readonly title?: string; readonly children: readonly SurfaceNode[] })
   | (NodeBase & { readonly type: "Split"; readonly children: readonly [SurfaceNode, SurfaceNode] })
+  | (NodeBase & { readonly type: "Tabs"; readonly field?: string; readonly items: readonly TabItem[] })
+  | (NodeBase & {
+      readonly type: "Disclosure"
+      readonly title: string
+      readonly subtitle?: string
+      readonly defaultOpen?: boolean
+      readonly children: readonly SurfaceNode[]
+    })
+  | (NodeBase & {
+      readonly type: "Modal"
+      readonly triggerLabel: string
+      readonly title: string
+      readonly description?: string
+      readonly emphasis?: "primary" | "quiet"
+      readonly children: readonly SurfaceNode[]
+    })
   | (NodeBase & {
       readonly type: "Form"
       readonly title?: string
@@ -230,6 +282,10 @@ export interface SurfaceDocument {
   readonly data: Readonly<Record<string, unknown>>
   readonly status: "open" | "closed"
   readonly updatedAt: number
+  /** True while the assistant is still streaming this surface's tool arguments. */
+  readonly streaming?: boolean
+  /** Trailing node type still streaming mid-token, rendered as a shaped skullet blueprint. */
+  readonly pendingTail?: SurfaceNodeType
 }
 
 export interface SurfaceProblem {

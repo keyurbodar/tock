@@ -1,0 +1,1047 @@
+/**
+ * OpenUI display renderer: editorial KPI, card, list, media, typography and layout components. Values come only from
+ * tokens.css through semantic Tailwind classes; structure follows the Surface and t3code patterns. Unknown component
+ * names return undefined so the surrounding renderer can hand interactive controls to its own dispatcher.
+ */
+import { createMemo, createSignal, For, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import type { ElementNode } from "@tock/protocol/openui"
+import { Button, Pressable } from "~/components/ui/button"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
+import { createCopy } from "~/components/ui/copy"
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "~/components/ui/dialog"
+import { Icon } from "~/components/ui/icon"
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "~/components/ui/tabs"
+import { toast } from "~/components/ui/toast"
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
+import { openLightbox } from "~/chat/lightbox-state"
+import { behavior } from "~/lib/behavior"
+import { cn } from "~/lib/utils"
+import {
+  asElements,
+  asString,
+  normalizeTone,
+  safeHref,
+  toneChip,
+  toneSurface,
+  toneText,
+  type OpenUIRenderContext,
+} from "./context"
+
+function text(value: unknown): string {
+  return asString(value).trim()
+}
+
+function figure(value: unknown): string {
+  const raw = text(value)
+  return raw === "" ? "—" : raw
+}
+
+function nodeKey(node: ElementNode): string {
+  return node.componentId ?? node.statementId ?? node.typeName
+}
+
+/** Item props, whether the item is a component node (`{ type: "element", props }`) or an already-flat record. */
+function asItemProps(raw: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry) => {
+    if (typeof entry === "string" && entry.trim()) return [{ label: entry.trim() }]
+    if (typeof entry !== "object" || entry === null) return []
+    const record = entry as Record<string, unknown>
+    if (record.type === "element" && typeof record.props === "object" && record.props !== null) {
+      return [record.props as Record<string, unknown>]
+    }
+    return [record]
+  })
+}
+
+function asSlides(raw: unknown): unknown[][] {
+  return Array.isArray(raw) ? raw.filter((entry): entry is unknown[] => Array.isArray(entry)) : []
+}
+
+const statGrid = (count: number) =>
+  count >= 4
+    ? "grid grid-cols-2 gap-2 sm:grid-cols-4"
+    : count === 3
+      ? "grid grid-cols-1 gap-2 sm:grid-cols-3"
+      : count === 2
+        ? "grid grid-cols-2 gap-2"
+        : "grid grid-cols-1 gap-2"
+
+const factsGrid = (count: number) =>
+  count >= 3 ? "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3" : "grid grid-cols-1 gap-2 sm:grid-cols-2"
+
+const overviewGrid = (count: number) =>
+  count >= 4
+    ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
+    : count === 3
+      ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+      : "grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+
+const columnGrid = (count: number) =>
+  count === 2 ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+
+/** A quiet hint affordance: an info glyph that names its detail on hover and on focus. */
+function HintIcon(props: { hint: string }) {
+  return (
+    <Show when={props.hint}>
+      {(hint) => (
+        <Tooltip>
+          <TooltipTrigger
+            render={(trigger) => (
+              <span
+                {...trigger}
+                tabindex="0"
+                aria-label={hint()}
+                class="inline-flex shrink-0 cursor-help items-center rounded-2 text-fg-faint transition-colors duration-(--speed-feedback) ease-out-quint hover:text-fg-muted"
+              >
+                <Icon name="info" class="size-3.5" />
+              </span>
+            )}
+          />
+          <TooltipPopup variant="glass">{hint()}</TooltipPopup>
+        </Tooltip>
+      )}
+    </Show>
+  )
+}
+
+function TagPill(props: { node: ElementNode }) {
+  const label = () => text(props.node.props.label)
+  return (
+    <Show when={label()}>
+      {(value) => (
+        <span
+          class={cn(
+            "inline-flex items-center rounded-rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+            toneChip(normalizeTone(props.node.props.tone)),
+          )}
+        >
+          {value()}
+        </span>
+      )}
+    </Show>
+  )
+}
+
+// ── Hero, KPIs and cards ──
+
+function HeroMetricView(props: { node: ElementNode }) {
+  const tone = () => normalizeTone(props.node.props.tone)
+  const delta = () => text(props.node.props.delta)
+  const comparison = () => text(props.node.props.comparison)
+  const subtitle = () => text(props.node.props.subtitle)
+  return (
+    <div class="flex flex-col gap-2 rounded-12 bg-surface-raised px-4 py-4 shadow-xs">
+      <div class="flex items-center justify-between gap-2">
+        <span class="truncate text-xs font-medium text-fg-muted">{text(props.node.props.label)}</span>
+        <HintIcon hint={text(props.node.props.hint)} />
+      </div>
+      <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <span class={cn("text-3xl font-semibold tabular-nums", toneText(tone()))}>
+          {figure(props.node.props.value)}
+        </span>
+        <Show when={comparison()}>
+          {(value) => <span class="text-sm text-fg-subtle line-through tabular-nums">{value()}</span>}
+        </Show>
+        <Show when={delta()}>
+          {(value) => (
+            <span
+              class={cn(
+                "inline-flex items-baseline rounded-rounded px-2 py-0.5 text-xs font-semibold tabular-nums",
+                toneChip(tone()),
+              )}
+            >
+              {value()}
+            </span>
+          )}
+        </Show>
+      </div>
+      <Show when={subtitle()}>
+        {(value) => <span class="text-xs text-fg-muted">{value()}</span>}
+      </Show>
+    </div>
+  )
+}
+
+function StatTile(props: { node: ElementNode }) {
+  const detail = () => text(props.node.props.detail)
+  return (
+    <div class="flex min-w-0 flex-col gap-1 rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs">
+      <div class="flex items-center justify-between gap-2">
+        <span class="truncate text-xs font-medium text-fg-muted">{text(props.node.props.label)}</span>
+        <HintIcon hint={text(props.node.props.hint)} />
+      </div>
+      <span
+        class={cn(
+          "truncate text-xl font-semibold tabular-nums",
+          toneText(normalizeTone(props.node.props.tone)),
+        )}
+      >
+        {figure(props.node.props.value)}
+      </span>
+      <Show when={detail()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
+    </div>
+  )
+}
+
+function StatsView(props: { node: ElementNode }) {
+  const items = () => asElements(props.node.props.items)
+  return (
+    <div class={statGrid(items().length)}>
+      <For each={items()}>{(item) => <StatTile node={item} />}</For>
+    </div>
+  )
+}
+
+function SnippetCard(props: { node: ElementNode }) {
+  const subtitle = () => text(props.node.props.subtitle)
+  return (
+    <div class="flex items-center justify-between gap-3 rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs">
+      <div class="flex min-w-0 flex-col gap-0.5">
+        <span class="truncate text-sm font-medium text-fg-strong">{text(props.node.props.label)}</span>
+        <Show when={subtitle()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
+      </div>
+      <span
+        class={cn(
+          "shrink-0 font-semibold tabular-nums",
+          toneText(normalizeTone(props.node.props.tone)),
+        )}
+      >
+        {figure(props.node.props.value)}
+      </span>
+    </div>
+  )
+}
+
+function SnippetCardBlockView(props: { node: ElementNode }) {
+  const items = () => asElements(props.node.props.items)
+  return (
+    <div class={factsGrid(items().length)}>
+      <For each={items()}>{(item) => <SnippetCard node={item} />}</For>
+    </div>
+  )
+}
+
+function OverviewCard(props: { node: ElementNode }) {
+  const tone = () => normalizeTone(props.node.props.tone)
+  const delta = () => text(props.node.props.delta)
+  const detail = () => text(props.node.props.detail)
+  return (
+    <div class="flex flex-col gap-2 rounded-12 bg-surface-raised px-4 py-3.5 shadow-xs">
+      <div class="flex items-start justify-between gap-2">
+        <span class="min-w-0 truncate text-xs font-medium text-fg-muted">{text(props.node.props.label)}</span>
+        <Show when={delta()}>
+          {(value) => (
+            <span
+              class={cn(
+                "shrink-0 rounded-rounded px-1.5 py-0.5 text-xs font-medium tabular-nums",
+                toneChip(tone()),
+              )}
+            >
+              {value()}
+            </span>
+          )}
+        </Show>
+      </div>
+      <span class={cn("text-2xl font-semibold tabular-nums", toneText(tone()))}>
+        {figure(props.node.props.value)}
+      </span>
+      <Show when={detail()}>{(value) => <span class="text-xs text-fg-muted">{value()}</span>}</Show>
+    </div>
+  )
+}
+
+function OverviewCardBlockView(props: { node: ElementNode }) {
+  const items = () => asElements(props.node.props.items)
+  return (
+    <div class={overviewGrid(items().length)}>
+      <For each={items()}>{(item) => <OverviewCard node={item} />}</For>
+    </div>
+  )
+}
+
+function CompositeCard(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const subtitle = () => text(props.node.props.subtitle)
+  const badge = () => text(props.node.props.badge)
+  const footerMetric = () => text(props.node.props.footerMetric)
+  const actionLabel = () => text(props.node.props.actionLabel)
+  const action = () => props.node.props.action
+  return (
+    <div class="flex flex-col gap-3 rounded-12 bg-surface-raised p-4 shadow-xs">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <span class="text-sm font-semibold text-fg-strong">{text(props.node.props.title)}</span>
+          <Show when={subtitle()}>{(value) => <span class="text-xs text-fg-muted">{value()}</span>}</Show>
+        </div>
+        <Show when={badge()}>
+          {(value) => (
+            <span class="shrink-0 rounded-rounded bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
+              {value()}
+            </span>
+          )}
+        </Show>
+      </div>
+      <div class="flex flex-col gap-2.5">{props.ctx.renderValue(() => props.node.props.body)}</div>
+      <Show when={footerMetric() || (actionLabel() && action())}>
+        <div
+          class={cn(
+            "mt-auto flex items-center gap-3 rounded-8 bg-wash-faint px-3 py-2",
+            footerMetric() ? "justify-between" : "justify-end",
+          )}
+        >
+          <Show when={footerMetric()}>
+            {(value) => <span class="text-sm font-semibold text-fg-strong tabular-nums">{value()}</span>}
+          </Show>
+          <Show when={actionLabel() && action()}>
+            <Button
+              type="button"
+              size="sm-multiline"
+              variant="secondary"
+              onClick={() => props.ctx.runAction(action())}
+            >
+              {actionLabel()}
+            </Button>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+function CompositeCardBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const items = () => asElements(props.node.props.items)
+  return (
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <For each={items()}>{(item) => <CompositeCard node={item} ctx={props.ctx} />}</For>
+    </div>
+  )
+}
+
+function VisualCard(props: { node: ElementNode }) {
+  const image = () => safeHref(props.node.props.image)
+  const title = () => text(props.node.props.title)
+  const caption = () => text(props.node.props.caption)
+  const tag = () => text(props.node.props.tag)
+  const link = () => safeHref(props.node.props.url)
+  const open = (element: HTMLElement) => {
+    const src = image()
+    if (!src) return
+    openLightbox([{ id: nodeKey(props.node), name: title() || "Image", src }], 0, element)
+  }
+  return (
+    <div class="flex flex-col overflow-hidden rounded-12 bg-surface-raised shadow-xs">
+      <Show
+        when={image()}
+        fallback={<div class="aspect-video w-full bg-surface-sunken" />}
+      >
+        {(src) => (
+          <Pressable
+            type="button"
+            aria-label={`Expand ${title() || "image"}`}
+            class="group/visual block w-full cursor-zoom-in overflow-hidden bg-surface-sunken"
+            onClick={(event) => open(event.currentTarget)}
+          >
+            <img
+              src={src()}
+              alt={title()}
+              loading="lazy"
+              class="aspect-video w-full object-cover transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/visual:opacity-90"
+            />
+          </Pressable>
+        )}
+      </Show>
+      <div class="flex flex-col gap-1 p-3.5">
+        <div class="flex items-start justify-between gap-2">
+          <span class="min-w-0 text-sm font-medium text-fg-strong">{title()}</span>
+          <Show when={link()}>
+            {(href) => (
+              <a
+                href={href()}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open ${title() || "link"}`}
+                class="shrink-0 rounded-4 text-fg-faint transition-colors duration-(--speed-feedback) ease-out-quint hover:text-fg"
+              >
+                <Icon name="arrow-square-out" class="size-3.5" />
+              </a>
+            )}
+          </Show>
+        </div>
+        <Show when={caption()}>{(value) => <span class="text-xs text-fg-muted">{value()}</span>}</Show>
+        <Show when={tag()}>
+          {(value) => (
+            <span class="mt-0.5 w-fit rounded-rounded bg-wash px-2 py-0.5 text-2xs font-medium text-fg-muted">
+              {value()}
+            </span>
+          )}
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+function VisualCardBlockView(props: { node: ElementNode }) {
+  const items = () => asElements(props.node.props.items)
+  return (
+    <div class={columnGrid(items().length)}>
+      <For each={items()}>{(item) => <VisualCard node={item} />}</For>
+    </div>
+  )
+}
+
+// ── Lists and editorial rows ──
+
+function EntityRowView(props: { node: ElementNode }) {
+  const rank = () => text(props.node.props.rank)
+  const detail = () => text(props.node.props.detail)
+  const highlight = () => props.node.props.highlight === true
+  const tone = () => (highlight() ? "text-fg-strong" : toneText(normalizeTone(props.node.props.tone)))
+  return (
+    <div
+      class={cn(
+        "flex items-center gap-3 rounded-8 px-3 py-2 text-sm",
+        highlight() ? "bg-wash font-medium text-fg-strong" : "text-fg",
+      )}
+    >
+      <Show when={rank()}>
+        {(value) => (
+          <span class="w-5 shrink-0 text-right font-mono text-xs text-fg-muted tabular-nums">{value()}</span>
+        )}
+      </Show>
+      <div class="flex min-w-0 flex-1 flex-col">
+        <span class="truncate">{text(props.node.props.left)}</span>
+        <Show when={detail()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
+      </div>
+      <span class={cn("shrink-0 font-semibold tabular-nums", tone())}>{figure(props.node.props.right)}</span>
+    </div>
+  )
+}
+
+function EntityListView(props: { node: ElementNode }) {
+  const items = () => asElements(props.node.props.items)
+  const title = () => text(props.node.props.title)
+  const footer = () => text(props.node.props.footer)
+  return (
+    <div class="flex flex-col gap-2">
+      <Show when={title()}>
+        {(value) => <span class="px-1 text-xs font-medium text-fg-muted">{value()}</span>}
+      </Show>
+      <div class="flex flex-col gap-0.5 rounded-12 bg-surface-raised p-1.5 shadow-xs">
+        <For each={items()}>{(item) => <EntityRowView node={item} />}</For>
+      </div>
+      <Show when={footer()}>
+        {(value) => <span class="px-1 text-xs text-fg-muted">{value()}</span>}
+      </Show>
+    </div>
+  )
+}
+
+// ── Typography and media ──
+
+function CardHeaderView(props: { node: ElementNode }) {
+  const subtitle = () => text(props.node.props.subtitle)
+  const badge = () => text(props.node.props.badge)
+  return (
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 flex-col gap-0.5">
+        <span class="text-base font-semibold text-fg-strong">{text(props.node.props.title)}</span>
+        <Show when={subtitle()}>{(value) => <span class="text-sm text-fg-muted">{value()}</span>}</Show>
+      </div>
+      <Show when={badge()}>
+        {(value) => (
+          <span class="shrink-0 rounded-rounded bg-wash px-2 py-0.5 text-2xs font-medium text-fg-muted">
+            {value()}
+          </span>
+        )}
+      </Show>
+    </div>
+  )
+}
+
+function InlineHeaderView(props: { node: ElementNode }) {
+  const description = () => text(props.node.props.description)
+  return (
+    <div class="flex flex-col gap-0.5">
+      <span class="text-sm font-medium text-fg-strong">{text(props.node.props.title)}</span>
+      <Show when={description()}>{(value) => <span class="text-xs text-fg-muted">{value()}</span>}</Show>
+    </div>
+  )
+}
+
+function TextContentView(props: { node: ElementNode }) {
+  const role = () => text(props.node.props.role) || "body"
+  const className = () => {
+    if (role() === "subtle") return "text-xs text-fg-muted"
+    if (role() === "label") return "text-xs font-medium text-fg-muted"
+    if (role() === "lead") return "text-base text-fg"
+    return "text-sm text-fg"
+  }
+  return <p class={className()}>{text(props.node.props.text)}</p>
+}
+
+function CalloutView(props: { node: ElementNode }) {
+  const title = () => text(props.node.props.title)
+  return (
+    <div
+      class={cn(
+        "flex flex-col gap-0.5 rounded-12 px-4 py-3.5 text-sm",
+        toneSurface(normalizeTone(props.node.props.tone)),
+      )}
+    >
+      <Show when={title()}>{(value) => <span class="font-medium">{value()}</span>}</Show>
+      <span>{text(props.node.props.text)}</span>
+    </div>
+  )
+}
+
+function TagBlockView(props: { node: ElementNode }) {
+  return (
+    <div class="flex flex-wrap items-center gap-1.5">
+      <For each={asElements(props.node.props.tags)}>{(tag) => <TagPill node={tag} />}</For>
+    </div>
+  )
+}
+
+function CodeBlockView(props: { node: ElementNode }) {
+  const language = () => text(props.node.props.language) || "code"
+  const code = () => asString(props.node.props.code)
+  const copy = createCopy({
+    timeout: behavior.ackMs,
+    onError: (message) => toast.error(message),
+    target: {
+      target: "code",
+      unavailable: "Copying needs a secure page (https) or a newer browser.",
+      failure: "Couldn't copy code.",
+    },
+  })
+  return (
+    <div class="group/code relative rounded-8 bg-code-block shadow-xs">
+      <div class="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-fg-muted">
+        <span class="font-mono">{language()}</span>
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost-muted"
+          class="size-6 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          aria-label={copy.copied() ? "Copied code" : "Copy code"}
+          title={copy.copied() ? "Copied" : "Copy code"}
+          onClick={() => copy.copy(code())}
+        >
+          <Icon name={copy.copied() ? "check" : "copy"} class="size-3" />
+        </Button>
+      </div>
+      <pre class="overflow-x-auto px-3 pt-1.5 pb-3 font-mono text-xs text-fg">
+        <code>{code()}</code>
+      </pre>
+    </div>
+  )
+}
+
+function ImageView(props: { node: ElementNode }) {
+  const src = () => safeHref(props.node.props.src)
+  const alt = () => text(props.node.props.alt) || "Image"
+  const caption = () => text(props.node.props.caption)
+  const open = (element: HTMLElement) => {
+    const href = src()
+    if (!href) return
+    openLightbox([{ id: nodeKey(props.node), name: alt(), src: href }], 0, element)
+  }
+  return (
+    <Show when={src()}>
+      {(href) => (
+        <figure class="flex flex-col gap-1.5">
+          <Pressable
+            type="button"
+            aria-label={`Expand ${alt()}`}
+            class="group/image block w-full cursor-zoom-in overflow-hidden rounded-12 bg-surface-sunken"
+            onClick={(event) => open(event.currentTarget)}
+          >
+            <img
+              src={href()}
+              alt={alt()}
+              loading="lazy"
+              class="max-h-80 w-full object-contain transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/image:opacity-90"
+            />
+          </Pressable>
+          <Show when={caption()}>{(value) => <figcaption class="text-xs text-fg-muted">{value()}</figcaption>}</Show>
+        </figure>
+      )}
+    </Show>
+  )
+}
+
+function ImageGalleryView(props: { node: ElementNode }) {
+  const tiles = () =>
+    asElements(props.node.props.images).flatMap((entry, index) => {
+      const src = safeHref(entry.props.src)
+      return src ? [{ node: entry, src, index }] : []
+    })
+  const open = (index: number, element: HTMLElement) => {
+    const items = tiles().map((tile) => ({
+      id: `${nodeKey(props.node)}-${tile.index}`,
+      name: text(tile.node.props.alt) || `Image ${tile.index + 1}`,
+      src: tile.src,
+    }))
+    openLightbox(items, index, element)
+  }
+  return (
+    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+      <For each={tiles()}>
+        {(tile, index) => (
+          <Pressable
+            type="button"
+            aria-label={`Expand ${text(tile.node.props.alt) || "image"}`}
+            class="group/gallery block w-full cursor-zoom-in overflow-hidden rounded-8 bg-surface-sunken"
+            onClick={(event) => open(index(), event.currentTarget)}
+          >
+            <img
+              src={tile.src}
+              alt={text(tile.node.props.alt)}
+              loading="lazy"
+              class="aspect-square w-full object-cover transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/gallery:opacity-90"
+            />
+          </Pressable>
+        )}
+      </For>
+    </div>
+  )
+}
+
+function SeparatorView() {
+  return <div aria-hidden="true" class="h-px w-full bg-wash-faint" />
+}
+
+// ── Status ──
+
+function ProgressView(props: { node: ElementNode }) {
+  const value = () => {
+    const raw = props.node.props.value
+    const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : undefined
+  }
+  const pct = () => {
+    const raw = value()
+    return raw === undefined ? undefined : Math.round(raw * 100)
+  }
+  const state = () => text(props.node.props.state) || "active"
+  const detail = () => text(props.node.props.detail)
+  return (
+    <div class="flex flex-col gap-2 rounded-12 bg-surface-raised px-4 py-3 shadow-xs">
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="font-medium text-fg-strong">{text(props.node.props.label)}</span>
+        <span class="font-mono text-fg-muted tabular-nums">
+          <Show when={pct() !== undefined} fallback={detail()}>
+            {`${pct()}%`}
+          </Show>
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={text(props.node.props.label) || "Progress"}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct()}
+        class="h-1.5 w-full overflow-hidden rounded-rounded bg-wash"
+      >
+        <div
+          class={cn(
+            "h-full rounded-rounded transition-[width] duration-(--speed-feedback) ease-out-quint",
+            state() === "done"
+              ? "bg-success"
+              : state() === "failed"
+                ? "bg-danger"
+                : "bg-(--surface-accent,var(--color-accent))",
+            pct() === undefined && "w-full animate-pulse",
+          )}
+          style={pct() !== undefined ? { width: `${pct()}%` } : undefined}
+        />
+      </div>
+      <Show when={detail() && pct() !== undefined}>
+        {(value) => <span class="text-xs text-fg-muted">{value()}</span>}
+      </Show>
+    </div>
+  )
+}
+
+// ── Layout containers ──
+
+function StackView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const direction = () => text(props.node.props.direction) || "column"
+  const gap = () => {
+    const raw = text(props.node.props.gap)
+    if (raw === "sm") return "gap-1.5"
+    if (raw === "lg") return "gap-4"
+    return "gap-2.5"
+  }
+  return (
+    <div
+      class={cn(
+        "flex",
+        direction() === "row" ? "flex-row items-start" : "flex-col",
+        props.node.props.wrap === true && "flex-wrap",
+        gap(),
+      )}
+    >
+      {props.ctx.renderValue(() => props.node.props.children)}
+    </div>
+  )
+}
+
+function GridView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const columns = () => {
+    const raw = props.node.props.columns
+    const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : Number.NaN
+    return Number.isFinite(n) && n >= 2 && n <= 4 ? Math.round(n) : 2
+  }
+  const className = () => {
+    if (columns() === 4) return "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
+    if (columns() === 3) return "grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+    return "grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+  }
+  return <div class={className()}>{props.ctx.renderValue(() => props.node.props.children)}</div>
+}
+
+function CarouselView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  return (
+    <div
+      tabindex="0"
+      aria-label="Carousel"
+      class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 [scrollbar-width:thin]"
+    >
+      <For each={asSlides(props.node.props.slides)} keyed={false}>
+        {(slide) => (
+          <div class="min-w-64 flex-none snap-start rounded-12 bg-surface-raised p-3.5 shadow-xs flex flex-col gap-2.5">
+            {props.ctx.renderValue(slide)}
+          </div>
+        )}
+      </For>
+    </div>
+  )
+}
+
+function TabsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const tabs = createMemo(() => asElements(props.node.props.items, "TabItem"))
+  const first = () => text(tabs()[0]?.props.value) || "tab-0"
+  const field = createMemo(() =>
+    props.ctx.resolveField<string>(nodeKey(props.node), "active", props.node.props.active, first()),
+  )
+  const [local, setLocal] = createSignal<string | undefined>(undefined)
+  const hasTab = (val: string | undefined) =>
+    typeof val === "string" && tabs().some((tab) => text(tab.props.value) === val)
+  const active = () => {
+    const value = field().value
+    if (hasTab(value)) return value
+    const loc = local()
+    if (hasTab(loc)) return loc!
+    return first()
+  }
+  const change = (next: string | null) => {
+    if (!next) return
+    setLocal(next)
+    field().setValue(next)
+  }
+  return (
+    <Tabs value={active()} onValueChange={change} class="flex flex-col gap-2.5">
+      <TabsList aria-label="Sections">
+        <TabsIndicator />
+        <For each={tabs()} keyed={false}>
+          {(tab) => (
+            <TabsTab value={text(tab().props.value)}>
+              <span>{text(tab().props.label)}</span>
+              <Show when={text(tab().props.badge)}>
+                {(badge) => (
+                  <span class="rounded-4 bg-wash px-1 py-0.5 font-mono text-2xs text-fg-muted">{badge()}</span>
+                )}
+              </Show>
+            </TabsTab>
+          )}
+        </For>
+      </TabsList>
+      <For each={tabs()} keyed={false}>
+        {(tab) => (
+          <TabsPanel value={text(tab().props.value)} class="flex flex-col gap-2.5">
+            {props.ctx.renderValue(() => tab().props.content)}
+          </TabsPanel>
+        )}
+      </For>
+    </Tabs>
+  )
+}
+
+function SectionView(props: { node: ElementNode; ctx: OpenUIRenderContext; foldable: boolean }) {
+  const title = () => text(props.node.props.title)
+  const subtitle = () => text(props.node.props.subtitle)
+  return (
+    <Show
+      when={props.foldable}
+      fallback={
+        <div class="flex flex-col gap-2.5 rounded-12 bg-surface-raised px-4 py-3.5 shadow-xs">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-semibold text-fg-strong">{title()}</span>
+            <Show when={subtitle()}>{(value) => <span class="text-xs text-fg-muted">{value()}</span>}</Show>
+          </div>
+          <div class="flex flex-col gap-2.5">{props.ctx.renderValue(() => props.node.props.content)}</div>
+        </div>
+      }
+    >
+      <Collapsible defaultOpen class="rounded-12 bg-surface-raised shadow-xs">
+        <CollapsibleTrigger class="group/section flex w-full items-center justify-between gap-3 rounded-12 px-4 py-3 text-left transition-colors duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover">
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>
+            <Show when={subtitle()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
+          </div>
+          <Icon
+            name="caret-down"
+            class="size-3.5 shrink-0 text-fg-muted transition-transform duration-(--speed-feedback) ease-out-quint group-data-[open]/section:rotate-180"
+          />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div class="flex flex-col gap-2.5 px-4 pt-0.5 pb-4">
+            {props.ctx.renderValue(() => props.node.props.content)}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </Show>
+  )
+}
+
+function SectionBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const foldable = () => props.node.props.foldable !== false
+  return (
+    <div class="flex flex-col gap-2.5">
+      <For each={asElements(props.node.props.sections, "SectionItem")} keyed={false}>
+        {(section) => <SectionView node={section()} ctx={props.ctx} foldable={foldable()} />}
+      </For>
+    </div>
+  )
+}
+
+function DisclosureView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const title = () => text(props.node.props.title)
+  const subtitle = () => text(props.node.props.subtitle)
+  return (
+    <Collapsible defaultOpen={props.node.props.defaultOpen === true} class="rounded-12 bg-surface-raised shadow-xs">
+      <CollapsibleTrigger class="group/disclosure flex w-full items-center justify-between gap-3 rounded-12 px-4 py-3 text-left transition-colors duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover">
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>
+          <Show when={subtitle()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
+        </div>
+        <Icon
+          name="caret-down"
+          class="size-3.5 shrink-0 text-fg-muted transition-transform duration-(--speed-feedback) ease-out-quint group-data-[open]/disclosure:rotate-180"
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div class="flex flex-col gap-2.5 px-4 pt-0.5 pb-4">
+          {props.ctx.renderValue(() => props.node.props.content)}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
+function ModalView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  const emphasis = () => text(props.node.props.emphasis)
+  const description = () => text(props.node.props.description)
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={(trigger) => (
+          <Button
+            {...trigger}
+            type="button"
+            size="sm-multiline"
+            variant={emphasis() === "primary" ? "default" : emphasis() === "quiet" ? "ghost" : "secondary"}
+            class="w-fit gap-1.5"
+          >
+            <span>{text(props.node.props.triggerLabel)}</span>
+            <Icon name="arrow-square-out" class="size-3.5" />
+          </Button>
+        )}
+      />
+      <DialogPopup class="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{text(props.node.props.title)}</DialogTitle>
+          <Show when={description()}>{(value) => <DialogDescription>{value()}</DialogDescription>}</Show>
+        </DialogHeader>
+        <DialogPanel class="flex flex-col gap-3">
+          {props.ctx.renderValue(() => props.node.props.content)}
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+// ── Follow-ups ──
+
+function FollowUpButtons(props: { items: readonly Record<string, unknown>[]; ctx: OpenUIRenderContext }) {
+  return (
+    <div class="flex flex-wrap items-center gap-1.5">
+      <For each={props.items}>
+        {(item) => {
+          const label = () => text(item.label)
+          const prompt = () => text(item.prompt) || label()
+          return (
+            <Show when={label()}>
+              {(value) => (
+                <Button
+                  type="button"
+                  size="sm-multiline"
+                  variant="ghost"
+                  class="gap-1.5 rounded-rounded bg-wash-faint px-3 py-1.5 text-left text-fg-muted hover:bg-wash hover:text-fg"
+                  onClick={() => {
+                    const message = prompt()
+                    if (message) props.ctx.onSend(message)
+                  }}
+                >
+                  <span class="wrap-anywhere">{value()}</span>
+                  <Icon name="arrow-up" class="size-3 shrink-0 rotate-90 text-fg-faint" />
+                </Button>
+              )}
+            </Show>
+          )
+        }}
+      </For>
+    </div>
+  )
+}
+
+function FollowUpBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  return <FollowUpButtons items={asItemProps(props.node.props.items)} ctx={props.ctx} />
+}
+
+function FollowUpItemView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
+  return <FollowUpButtons items={[props.node.props]} ctx={props.ctx} />
+}
+
+const DISPLAY_COMPONENTS = new Set<string>([
+  "HeroMetric",
+  "Stats",
+  "StatItem",
+  "SnippetCardBlock",
+  "SnippetCardItem",
+  "OverviewCardBlock",
+  "OverviewCardItem",
+  "CompositeCardBlock",
+  "CompositeCardItem",
+  "VisualCardBlock",
+  "VisualCardItem",
+  "EntityList",
+  "EntityRow",
+  "CardHeader",
+  "InlineHeader",
+  "TextContent",
+  "Callout",
+  "TagBlock",
+  "Tag",
+  "CodeBlock",
+  "Image",
+  "ImageGallery",
+  "Separator",
+  "Progress",
+  "Stack",
+  "Grid",
+  "Carousel",
+  "Tabs",
+  "TabItem",
+  "SectionBlock",
+  "SectionItem",
+  "Disclosure",
+  "Modal",
+  "FollowUpBlock",
+  "FollowUpItem",
+])
+
+export function renderDisplayNode(
+  typeName: string,
+  getNode: () => ElementNode,
+  ctx: OpenUIRenderContext,
+): JSX.Element | undefined {
+  if (!DISPLAY_COMPONENTS.has(typeName)) return undefined
+  switch (typeName) {
+    case "HeroMetric":
+      return <HeroMetricView node={getNode()} />
+    case "Stats":
+      return <StatsView node={getNode()} />
+    case "StatItem":
+      return <StatTile node={getNode()} />
+    case "SnippetCardBlock":
+      return <SnippetCardBlockView node={getNode()} />
+    case "SnippetCardItem":
+      return <SnippetCard node={getNode()} />
+    case "OverviewCardBlock":
+      return <OverviewCardBlockView node={getNode()} />
+    case "OverviewCardItem":
+      return <OverviewCard node={getNode()} />
+    case "CompositeCardBlock":
+      return <CompositeCardBlockView node={getNode()} ctx={ctx} />
+    case "CompositeCardItem":
+      return <CompositeCard node={getNode()} ctx={ctx} />
+    case "VisualCardBlock":
+      return <VisualCardBlockView node={getNode()} />
+    case "VisualCardItem":
+      return <VisualCard node={getNode()} />
+    case "EntityList":
+      return <EntityListView node={getNode()} />
+    case "EntityRow":
+      return (
+        <div class="rounded-12 bg-surface-raised p-1.5 shadow-xs">
+          <EntityRowView node={getNode()} />
+        </div>
+      )
+    case "CardHeader":
+      return <CardHeaderView node={getNode()} />
+    case "InlineHeader":
+      return <InlineHeaderView node={getNode()} />
+    case "TextContent":
+      return <TextContentView node={getNode()} />
+    case "Callout":
+      return <CalloutView node={getNode()} />
+    case "TagBlock":
+      return <TagBlockView node={getNode()} />
+    case "Tag":
+      return <TagPill node={getNode()} />
+    case "CodeBlock":
+      return <CodeBlockView node={getNode()} />
+    case "Image":
+      return <ImageView node={getNode()} />
+    case "ImageGallery":
+      return <ImageGalleryView node={getNode()} />
+    case "Separator":
+      return <SeparatorView />
+    case "Progress":
+      return <ProgressView node={getNode()} />
+    case "Stack":
+      return <StackView node={getNode()} ctx={ctx} />
+    case "Grid":
+      return <GridView node={getNode()} ctx={ctx} />
+    case "Carousel":
+      return <CarouselView node={getNode()} ctx={ctx} />
+    case "Tabs":
+      return <TabsView node={getNode()} ctx={ctx} />
+    case "TabItem":
+      return <div class="flex flex-col gap-2.5">{ctx.renderValue(() => getNode().props.content)}</div>
+    case "SectionBlock":
+      return <SectionBlockView node={getNode()} ctx={ctx} />
+    case "SectionItem":
+      return <SectionView node={getNode()} ctx={ctx} foldable />
+    case "Disclosure":
+      return <DisclosureView node={getNode()} ctx={ctx} />
+    case "Modal":
+      return <ModalView node={getNode()} ctx={ctx} />
+    case "FollowUpBlock":
+      return <FollowUpBlockView node={getNode()} ctx={ctx} />
+    case "FollowUpItem":
+      return <FollowUpItemView node={getNode()} ctx={ctx} />
+  }
+  return undefined
+}

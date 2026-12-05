@@ -12,6 +12,7 @@ import { extractFenceLanguage, extractFenceTitle, extractPreCodeMeta, isClosedCo
 import { MarkdownExternalLinkContent } from "~/components/chat/MarkdownExternalLink"
 import { createMarkdownRenderer, HastChildren, hastAttributes, markdownModule, type HastComponent, type HastComponents, type HastTextComponent } from "~/components/chat/markdownRenderer"
 import { MermaidBlock } from "~/chat/diagram"
+import { OpenUIBlock } from "~/openui/OpenUIBlock"
 import { Attachments, type SentFile } from "~/chat/files"
 import { fileUrl } from "~/chat/attachments"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
@@ -45,6 +46,7 @@ interface RendererState {
   readonly isStreaming: boolean
   readonly headingLevelOffset: number
   readonly side: "me" | "agent"
+  readonly onSend?: (text: string) => void
 }
 const ChatMarkdownRendererContext = createContext<RendererState>()
 const ChatMarkdownTextContext = createContext<() => string>(() => "")
@@ -388,6 +390,9 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     if (!untrack(codeNode)) return <pre {...hastAttributes(props.node)}>{props.children}</pre>
     // A json-render "spec" fence is the retired card format (older replies, or a model copying them): never dump its JSON.
     if (untrack(language) === "spec") return <p class="text-xs text-fg-muted">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
+    if (untrack(language) === "openui" || untrack(language) === "openui-lang") {
+      return <OpenUIBlock code={code()} streaming={open()} onSend={renderer.onSend} />
+    }
     if (untrack(language) === "mermaid") return <MermaidBlock code={code()} open={open()} />
     return <MarkdownCodeBlock code={code()} language={language()} fenceTitle={extractFenceTitle(extractPreCodeMeta(props.node))} isStreaming={open()} />
   },
@@ -432,6 +437,7 @@ export interface RendererStateInput {
   readonly isStreaming: boolean
   readonly headingLevelOffset: number
   readonly side: "me" | "agent"
+  readonly onSend?: (text: string) => void
 }
 
 /** The blocks of one message under its renderer state: finished blocks keep their parse, the streaming last one reparses. */

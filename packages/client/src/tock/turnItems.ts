@@ -12,7 +12,9 @@ import {
 import { HTML_RENDER_DEFAULT_HEIGHT } from "@tock/protocol/html-render";
 import {
   applyDataPatches,
+  formatSurfaceActionMessage,
   normalizePalette,
+  parseStreamingSurface,
   validateSurface,
   type SurfaceDataPatch,
   type SurfaceDocument,
@@ -280,13 +282,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     const routine = routineName(entry);
     let displayText = routine !== undefined && text.startsWith(ROUTINE_TAG(routine)) ? text.slice(ROUTINE_TAG(routine).length) : text;
     if (displayText.startsWith("[surface-action] ")) {
-      try {
-        const parsed = JSON.parse(displayText.slice("[surface-action] ".length)) as { title?: string; event?: string; values?: Record<string, unknown> };
-        const label = typeof parsed.values?.label === "string" ? parsed.values.label : parsed.event?.replaceAll("_", " ");
-        displayText = parsed.title && label ? `${parsed.title} · ${label}` : label || "Submitted card action";
-      } catch {
-        displayText = "Submitted card action";
-      }
+      displayText = formatSurfaceActionMessage(displayText);
     }
     push(key, message.timestamp, message.timestamp ?? null, "completed", {
       type: "user_message",
@@ -416,6 +412,66 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const args = block.arguments;
       const startAt = record?.startedAt ?? at;
       const endAt = unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null);
+
+      // Progressive streaming previews for show_surface and html_render while tool arguments stream in:
+      // cards materialize live with airy foggy emergence and shaped skullet blueprints instead of waiting 20-40s.
+      if (status === "running" && block.name === "show_surface") {
+        const partial = parseStreamingSurface(args);
+        if (partial.layout.length > 0 || partial.title || partial.pendingTail) {
+          const surfaceId = partial.id || block.id;
+          const surface: SurfaceDocument = {
+            id: surfaceId,
+            version: 0,
+            ...(partial.title ? { title: partial.title } : {}),
+            ...(partial.palette !== undefined ? { palette: partial.palette } : {}),
+            layout: partial.layout,
+            data: partial.data,
+            status: "open",
+            updatedAt: startAt ?? Date.now(),
+            streaming: true,
+            ...(partial.pendingTail ? { pendingTail: partial.pendingTail } : {}),
+          };
+          const existing = surfaceCardBySurfaceId.get(surface.id);
+          if (existing) {
+            cardsById.set(existing.cardId, { type: "surface", surface });
+            return;
+          }
+          const itemId = push(block.id, startAt, null, "running", {
+            type: "dynamic_tool",
+            title: surface.title ?? null,
+            toolName: "t3-code.send_to_user",
+            input: {},
+            output: {},
+          });
+          const cardId = String(itemId);
+          items[items.length - 1] = {
+            ...items[items.length - 1]!,
+            output: { sentMessage: `tock-card:${cardId}` },
+          } as OrchestrationV2TurnItem;
+          cardsById.set(cardId, { type: "surface", surface });
+          surfaceCardBySurfaceId.set(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
+          return;
+        }
+      }
+
+      if (status === "running" && (block.name === "html_render" || block.name === "render_html")) {
+        const visualTitle = typeof args.title === "string" && args.title.trim() ? args.title.trim() : "Visual";
+        const height = typeof args.height === "number" && Number.isFinite(args.height) ? args.height : HTML_RENDER_DEFAULT_HEIGHT;
+        push(block.id, startAt, null, "running", {
+          type: "dynamic_tool",
+          title: visualTitle,
+          toolName: "t3-code.html_render",
+          input: {},
+          output: {
+            htmlRender: {
+              attachmentId: `streaming:${block.id}`,
+              title: visualTitle,
+              height,
+            },
+          },
+        });
+        return;
+      }
 
       // Completed card tools become first-class t3code timeline rows (proposed-plan, html-render, or sent-message),
       // suppressing their redundant completed work-log tool pill while keeping the live working chip while running.

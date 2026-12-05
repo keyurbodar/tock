@@ -84,6 +84,7 @@
   }
   html {
     height: 100%;
+    overflow-x: clip;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -182,7 +183,7 @@ html[data-theme-token-probe] *::before,
 html[data-theme-token-probe] *::after {
   transition: none !important;
 }
-html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
+html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-entering]) {
   animation: none !important;
 }
 
@@ -553,8 +554,15 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
 
 /* Markdown assumes inline images — GitHub comments lay button images out in a row — and the
    Tailwind preflight's block-level img would stack them one per line. */
+.chat-markdown {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .chat-markdown img {
   display: inline-block;
+  max-width: 100%;
 }
 
 .chat-markdown a {
@@ -934,6 +942,26 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
   }
 }
 
+/* Airy foggy arrival for newly streamed generative surface blocks (whole blocks, never word-split, never replayed on reload). */
+.tk-viz-in {
+  animation:
+    tk-word-in var(--speed-stream) var(--ease-out-quint) both,
+    tk-viz-rise var(--speed-stream) var(--ease-out-quint) both;
+}
+@keyframes tk-viz-rise {
+  from {
+    translate: 0 6px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+/* Keep wheel/trackpad momentum gliding cleanly over embedded HTML visuals during active transcript scrolling. */
+[data-timeline-viewport][data-scrolling="true"] iframe {
+  pointer-events: none;
+}
+
 /* Status chips in the timeline: a borderless control pill, as before the swap. */
 .tk-chips {
   display: flex;
@@ -1162,7 +1190,8 @@ button.tk-chip:active {
 /* Reduced motion keeps meaning (tokens.css stops the rest): words fade in, the live indicators pulse in place, and the
    burst does not fire. */
 @media (prefers-reduced-motion: reduce) {
-  .tk-wd {
+  .tk-wd,
+  .tk-viz-in {
     animation: stream-in var(--speed-stream) var(--ease-out-quint) both !important;
   }
   .tk-chip-typing i,

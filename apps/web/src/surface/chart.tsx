@@ -1,12 +1,22 @@
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import type { BreakdownItem, ChartSeries, ChartVariant, SurfacePalette } from "@tock/protocol/surface"
+import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
 import { Icon } from "~/components/ui/icon"
-import { Morph } from "~/components/ui/morph"
+import { Skeleton } from "~/components/ui/skeleton"
 import { lazyModule } from "~/lib/lazy"
+import { prefersReducedMotion, speed } from "~/lib/motion"
 import type * as EChartsEngine from "./echarts/engine"
-import { formatPaletteLabel, nextPaletteName, readSurfaceThemeTokens, useVizThemeTick } from "./rough-svg"
+import {
+  formatPaletteLabel,
+  nextPaletteName,
+  readSurfaceThemeTokens,
+  serializeSvgMarkup,
+  svgToLightboxUrl,
+  useVizThemeTick,
+} from "./rough-svg"
+import { cacheHash, isTimelineScrolling, observeNearViewport, readCachedSvg, writeCachedSvg } from "./viz-cache"
 
 const [engineMod, setEngineMod] = createSignal<typeof EChartsEngine>()
 const loadECharts = lazyModule(() => import("./echarts/engine").then((m) => void setEngineMod(() => m)))
@@ -18,6 +28,8 @@ const formatVal = (v: number, unit?: string) => {
   return unit ? `${formatted} ${unit}` : formatted
 }
 
+const SLICE_VARIANTS: ReadonlySet<ChartVariant> = new Set(["pie", "donut", "funnel", "treemap"])
+
 export function SurfaceChart(props: {
   title?: string
   variant: ChartVariant
@@ -28,15 +40,26 @@ export function SurfaceChart(props: {
 }) {
   void loadECharts()
   let host!: HTMLDivElement
+  let previewEl: HTMLDivElement | undefined
   const themeTick = useVizThemeTick()
-  const [width, setWidth] = createSignal(480)
+  const [width, setWidth] = createSignal(0)
+  const [nearViewport, setNearViewport] = createSignal(false)
+  const [liveReady, setLiveReady] = createSignal(false)
+  const [cachedSnapshot, setCachedSnapshot] = createSignal<{ readonly key: string; readonly markup: string }>()
+  const [hiddenIndices, setHiddenIndices] = createSignal<ReadonlySet<number>>(new Set())
   const [paletteOverride, setPaletteOverride] = createSignal<SurfacePalette | undefined>(undefined)
   const activePalette = () => paletteOverride() ?? props.palette
   createEffect(
     () => props.palette,
     () => void setPaletteOverride(undefined),
   )
+
   let instance: EChartsEngine.EChartsInstance | undefined
+  let snapshotFrame: number | undefined
+  let snapshotTimer: ReturnType<typeof setTimeout> | undefined
+  let snapshotOff: (() => void) | undefined
+  let renderedSignature = ""
+  let renderedWidth = -1
 
   const heightPx = () => {
     switch (props.variant) {
@@ -45,6 +68,10 @@ export function SurfaceChart(props: {
       case "pie":
       case "donut":
       case "radar":
+      case "radial-bar":
+      case "funnel":
+      case "gauge":
+      case "treemap":
         return 240
       default:
         return 220
@@ -60,19 +87,59 @@ export function SurfaceChart(props: {
   })
 
   const legendItems = createMemo(() => {
-    if (props.variant === "pie" || props.variant === "donut") {
-      return props.labels.map((label, i) => ({ name: label, color: legendColors()[i % legendColors().length]! }))
+    const colors = legendColors()
+    const paletteAt = (i: number) => colors[i % colors.length]!
+    if (SLICE_VARIANTS.has(props.variant) || (props.variant === "radial-bar" && props.series.length === 1)) {
+      const count = Math.max(props.labels.length, props.series[0]?.values.length ?? 0)
+      return Array.from({ length: count }, (_, i) => ({
+        index: i,
+        name: props.labels[i] || `Item ${i + 1}`,
+        color: paletteAt(i),
+      }))
     }
+    if (props.variant === "gauge") return []
     return props.series.length > 1
-      ? props.series.map((s, i) => ({ name: s.name, color: legendColors()[i % legendColors().length]! }))
+      ? props.series.map((s, i) => ({ index: i, name: String(s.name ?? `Series ${i + 1}`), color: paletteAt(i) }))
       : []
   })
+
+  // Reset legend selection only when the chart variant changes; prune out-of-range indices on streaming data updates.
+  createEffect(
+    () => props.variant,
+    () => {
+      if (untrack(hiddenIndices).size > 0) setHiddenIndices(new Set<number>())
+    },
+  )
+  createEffect(
+    () => legendItems().length,
+    (count) => {
+      const cur = untrack(hiddenIndices)
+      if (cur.size === 0) return
+      let changed = false
+      const next = new Set<number>()
+      for (const idx of cur) {
+        if (idx >= 0 && idx < count) next.add(idx)
+        else changed = true
+      }
+      if (changed) setHiddenIndices(next)
+    },
+  )
 
   const sparkLast = createMemo(() => {
     if (props.variant !== "sparkline") return undefined
     const vals = props.series[0]?.values
     if (!vals || vals.length === 0) return undefined
     return vals[vals.length - 1]
+  })
+
+  const sparkDelta = createMemo(() => {
+    if (props.variant !== "sparkline") return undefined
+    const vals = props.series[0]?.values
+    if (!vals || vals.length < 2) return undefined
+    const last = vals[vals.length - 1]!
+    const prev = vals[vals.length - 2]!
+    if (!Number.isFinite(last) || !Number.isFinite(prev) || prev === 0) return undefined
+    return ((last - prev) / Math.abs(prev)) * 100
   })
 
   const ariaLabel = createMemo(() => {
@@ -86,90 +153,281 @@ export function SurfaceChart(props: {
 
   const hasHeader = () => Boolean(props.title) || legendItems().length > 0 || sparkLast() !== undefined
 
+  const cacheKey = createMemo(() => {
+    const palette = activePalette()
+    const paletteKey = Array.isArray(palette) ? palette.join(",") : (palette ?? "")
+    const hidden = [...hiddenIndices()].sort((a, b) => a - b).join("\u0001")
+    return cacheHash(
+      [
+        "surface-chart",
+        props.variant,
+        props.labels.join("\u0001"),
+        props.series.map((s) => `${s.name}\u0002${s.values.join(",")}`).join("\u0003"),
+        props.unit ?? "",
+        paletteKey,
+        String(themeTick()),
+        hidden,
+        String(width()),
+      ].join("|"),
+    )
+  })
+
+  const activeCachedMarkup = createMemo(() => {
+    if (liveReady()) return undefined
+    const snap = cachedSnapshot()
+    return snap && snap.key === cacheKey() ? snap.markup : undefined
+  })
+
+  const toggleSeries = (index: number) => {
+    setHiddenIndices((prev) => {
+      const next = new Set(prev)
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
+      return next
+    })
+  }
+
+  const clearSnapshotTimers = () => {
+    snapshotOff?.()
+    snapshotOff = undefined
+    if (snapshotFrame !== undefined) {
+      cancelAnimationFrame(snapshotFrame)
+      snapshotFrame = undefined
+    }
+    if (snapshotTimer !== undefined) {
+      clearTimeout(snapshotTimer)
+      snapshotTimer = undefined
+    }
+  }
+
+  const captureSnapshot = (key: string) => {
+    if (!instance || !host) return
+    clearSnapshotTimers()
+    let captured = false
+    const capture = () => {
+      if (captured) return
+      captured = true
+      clearSnapshotTimers()
+      const svg = host.querySelector("svg")
+      if (!svg) return
+      const w = width()
+      const height = heightPx()
+      if (w <= 0) return
+      const markup = serializeSvgMarkup(svg as SVGSVGElement, { size: { width: w, height } })
+      writeCachedSvg(key, { markup, height })
+      setCachedSnapshot(undefined)
+    }
+    if (prefersReducedMotion()) {
+      snapshotFrame = requestAnimationFrame(capture)
+    } else {
+      instance.on("finished", capture)
+      snapshotOff = () => instance?.off("finished", capture)
+      snapshotTimer = setTimeout(capture, speed("feedback") * 3)
+    }
+  }
+
   onSettled(() => {
     if (!host) return
     const measure = () => {
       const next = Math.round(host.clientWidth)
-      if (next > 0) setWidth(next)
+      setWidth(next)
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(host)
+    const unobserve = observeNearViewport(host, setNearViewport)
     return () => {
       ro.disconnect()
+      unobserve()
+      clearSnapshotTimers()
+      instance?.dispatchAction({ type: "hideTip" })
       instance?.dispose()
       instance = undefined
     }
   })
 
   createEffect(
-    () => [engineMod(), themeTick(), props.variant, props.labels, props.series, props.unit, activePalette(), width()] as const,
-    ([mod, , variant, labels, series, unit, palette, w]) => {
-      if (!mod || !host) return
-      instance ??= mod.initECharts(host)
-      const theme = mod.readLiveVizTheme(palette)
-      const option = mod.buildChartOption({ variant, labels, series, unit, palette, width: w }, theme)
-      instance.setOption(option, { notMerge: true })
+    () => cacheKey(),
+    (key) => {
+      if (liveReady()) return
+      const cached = readCachedSvg(key)
+      setCachedSnapshot(cached ? { key, markup: cached.markup } : undefined)
     },
   )
 
-  const paletteButton = (corner: boolean) => (
-    <Button
-      type="button"
-      size="xs"
-      variant="ghost-muted"
-      class={
-        corner
-          ? "absolute top-1 right-1 z-10 h-6 gap-1 rounded-6 bg-control px-1.5 text-xs opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/chart:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          : "h-6 gap-1 rounded-6 px-1.5 text-xs opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/chart:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-      }
-      aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
-      title="Cycle chart color palette"
-      onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(() => props.palette)))}
-    >
-      <Icon name="palette" class="size-3" />
-      <span>{formatPaletteLabel(activePalette())}</span>
-    </Button>
+  createEffect(
+    () => isTimelineScrolling(),
+    (scrolling) => {
+      if (scrolling) instance?.dispatchAction({ type: "hideTip" })
+    },
+  )
+
+  createEffect(
+    () =>
+      [
+        engineMod(),
+        themeTick(),
+        props.variant,
+        props.labels,
+        props.series,
+        props.unit,
+        activePalette(),
+        width(),
+        hiddenIndices(),
+        nearViewport(),
+        isTimelineScrolling(),
+      ] as const,
+    ([mod, , variant, labels, series, unit, palette, w, hidden, near, scrolling]) => {
+      if (!mod || !host || w <= 0 || !near || scrolling) return
+      const signature = cacheKey()
+      if (instance && signature === renderedSignature && w === renderedWidth) return
+      instance ??= mod.initECharts(host)
+      instance.dispatchAction({ type: "hideTip" })
+      // Keep ZRender's SVG pointer coordinate space in lockstep with the laid-out container before every paint.
+      instance.resize({ width: w, height: heightPx() })
+      const theme = mod.readLiveVizTheme(palette)
+      const option = mod.buildChartOption({ variant, labels, series, unit, palette, width: w, hiddenIndices: hidden }, theme)
+      instance.setOption(option, { notMerge: true })
+      renderedSignature = signature
+      renderedWidth = w
+      if (!liveReady()) setLiveReady(true)
+      captureSnapshot(signature)
+    },
+  )
+
+  const expandChart = (trigger: HTMLElement) => {
+    if (isLightboxOpen()) return
+    const svg = host?.querySelector("svg") ?? previewEl?.querySelector("svg")
+    if (!svg) return
+    const w = width() || Math.round(svg.getBoundingClientRect().width) || 640
+    const nextUrl = svgToLightboxUrl(svg as SVGSVGElement, { size: { width: w, height: heightPx() } })
+    const opened = openLightbox(
+      [{ id: `chart-${cacheKey()}`, name: `${props.title || "Chart"}.svg`, src: nextUrl, revokeOnClose: true }],
+      0,
+      trigger,
+    )
+    if (!opened) URL.revokeObjectURL(nextUrl)
+  }
+
+  const toolbar = () => (
+    <div class="flex items-center gap-0.5 rounded-8 bg-control p-0.5 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/chart:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost-muted"
+        class="h-6 gap-1 rounded-6 px-1.5 text-xs"
+        aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
+        title="Cycle chart color palette"
+        onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(() => props.palette)))}
+      >
+        <Icon name="palette" class="size-3" />
+        <span>{formatPaletteLabel(activePalette())}</span>
+      </Button>
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="ghost-muted"
+        class="size-6 rounded-6"
+        aria-label="Expand chart"
+        title="Expand chart"
+        onClick={(e) => expandChart(e.currentTarget)}
+      >
+        <Icon name="arrow-square-out" class="size-3" />
+      </Button>
+    </div>
+  )
+
+  const legend = () => (
+    <div class="flex flex-wrap items-center gap-1 text-fg-muted">
+      <For each={legendItems()}>
+        {(item) => {
+          const hidden = () => hiddenIndices().has(item.index)
+          return (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              class="h-5 gap-1.5 rounded-6 px-1 text-xs font-normal"
+              aria-pressed={hidden() ? "false" : "true"}
+              aria-label={`${item.name}. ${hidden() ? "Show" : "Hide"}`}
+              onClick={() => toggleSeries(item.index)}
+            >
+              <span class="size-2 shrink-0 rounded-2 bg-(--viz)" style={{ "--viz": item.color }} />
+              <span class={hidden() ? "opacity-40" : undefined}>{item.name}</span>
+            </Button>
+          )
+        }}
+      </For>
+    </div>
   )
 
   return (
     <div class="group/chart relative flex flex-col gap-2" data-surface-chart={props.variant}>
-      <Show when={hasHeader()} fallback={paletteButton(true)}>
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="flex items-baseline gap-2">
+      <Show
+        when={hasHeader()}
+        fallback={<div class="absolute top-0 right-0 z-10">{toolbar()}</div>}
+      >
+        <div class="flex min-h-6 flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex min-w-0 items-baseline gap-2">
             <Show when={props.title}>
-              <span class="text-sm font-medium text-fg-strong">{props.title}</span>
+              <span class="truncate text-sm font-medium text-fg-strong">{props.title}</span>
             </Show>
             <Show when={sparkLast() !== undefined}>
               <span class="font-mono text-xs font-medium text-fg-muted tabular-nums">
                 {formatVal(sparkLast()!, props.unit)}
               </span>
             </Show>
-          </div>
-          <div class="flex flex-wrap items-center gap-2.5 text-fg-muted">
-            <Show when={legendItems().length > 0}>
-              <div class="flex flex-wrap items-center gap-3">
-                <For each={legendItems()}>
-                  {(item) => (
-                    <span class="inline-flex items-center gap-1.5">
-                      <span class="size-2 shrink-0 rounded-2 bg-(--viz)" style={{ "--viz": item.color }} />
-                      <span>{item.name}</span>
-                    </span>
-                  )}
-                </For>
-              </div>
+            <Show when={sparkDelta() !== undefined}>
+              <span
+                class={
+                  "rounded-4 bg-wash-faint px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums " +
+                  (sparkDelta()! >= 0 ? "text-success" : "text-danger")
+                }
+              >
+                {sparkDelta()! >= 0 ? "+" : ""}
+                {sparkDelta()!.toFixed(1)}%
+              </span>
             </Show>
-            {paletteButton(false)}
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <Show when={legendItems().length > 0}>{legend()}</Show>
+            {toolbar()}
           </div>
         </div>
       </Show>
-      <div
-        ref={host}
-        role="img"
-        aria-label={ariaLabel()}
-        class="w-full min-w-0 select-none"
-        style={{ height: `${heightPx()}px` }}
-      />
+      <div class="relative w-full min-w-0" style={{ height: `${heightPx()}px` }}>
+        <div
+          ref={host}
+          role="img"
+          aria-label={ariaLabel()}
+          class="h-full w-full select-none"
+        />
+        <Show when={!liveReady() && !activeCachedMarkup()}>
+          <div class="absolute inset-0">
+            <Skeleton
+              loading
+              id={`surface-chart-${props.variant}-${heightPx()}`}
+              label="Loading chart"
+              class="h-full"
+              contentClass="h-full"
+            >
+              <div class="h-full w-full rounded-8 bg-wash-faint" />
+            </Skeleton>
+          </div>
+        </Show>
+        <Show when={activeCachedMarkup()}>
+          {(markup) => (
+            <div
+              ref={(el) => {
+                previewEl = el
+              }}
+              class="pointer-events-none absolute inset-0 overflow-hidden rounded-8 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
+              aria-hidden="true"
+              innerHTML={markup()}
+            />
+          )}
+        </Show>
+      </div>
     </div>
   )
 }
@@ -245,7 +503,7 @@ export function SurfaceBreakdown(props: {
           <span class="text-sm font-medium text-fg-strong">{props.title}</span>
         </Show>
         <span class="font-mono text-sm font-medium text-fg-strong tabular-nums">
-          <Morph text={formatVal(total(), props.unit)} numbers />
+          {formatVal(total(), props.unit)}
         </span>
       </div>
 

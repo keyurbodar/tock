@@ -63,7 +63,7 @@ export function ProposedPlanCard(props: {
   }
 
   return (
-    <section class="flex w-full max-w-190 min-w-0 flex-col gap-3 rounded-12 bg-surface-raised p-4 shadow-low">
+    <section class="flex w-full max-w-190 min-w-0 flex-col gap-3 overflow-x-clip rounded-12 bg-surface-raised p-4 shadow-low">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex min-w-0 items-center gap-2">
           <span class="rounded-6 bg-accent-tint px-1.5 py-0.5 text-xs font-medium text-accent-ink">Plan</span>

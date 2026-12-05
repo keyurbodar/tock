@@ -15,12 +15,14 @@ import type {
   StepItem,
   StepState,
   SurfaceAction,
+  SurfaceCondition,
   SurfaceEventAction,
   SurfaceNode,
   SurfacePalette,
   SurfaceProblem,
   SurfaceTone,
   SurfaceValidationResult,
+  TabItem,
   TableCell,
   TableColumn,
 } from "./types"
@@ -33,7 +35,23 @@ const EVENT_NAME = /^[a-z][a-z0-9_-]{0,39}$/
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 const TONES = new Set<SurfaceTone>(["neutral", "good", "warn", "bad"])
 const STEP_STATES = new Set<StepState>(["pending", "active", "done", "failed", "skipped"])
-const CHART_VARIANTS = new Set<ChartVariant>(["bar", "line", "area", "pie", "donut", "radar", "sparkline"])
+const CHART_VARIANTS = new Set<ChartVariant>([
+  "bar",
+  "stacked-bar",
+  "horizontal-bar",
+  "line",
+  "area",
+  "stacked-area",
+  "pie",
+  "donut",
+  "radial-bar",
+  "radar",
+  "scatter",
+  "funnel",
+  "gauge",
+  "treemap",
+  "sparkline",
+])
 const SKETCH_FILL_STYLES = new Set<SketchFillStyle>(["hachure", "solid", "zigzag", "cross-hatch", "dots", "dashed", "zigzag-line"])
 const INPUT_KINDS = new Set(["text", "email", "number", "url"] as const)
 
@@ -60,7 +78,7 @@ const PRESET_LIST = Object.keys(VIZ_PALETTE_PRESETS).join(", ")
 export function normalizePalette(raw: unknown): SurfacePalette | undefined {
   if (typeof raw === "string") {
     const slug = raw.trim().toLowerCase().replace(/\s+/g, "-")
-    return slug in VIZ_PALETTE_PRESETS ? slug : undefined
+    return Object.hasOwn(VIZ_PALETTE_PRESETS, slug) ? slug : undefined
   }
   if (Array.isArray(raw)) {
     const hexes = raw
@@ -128,6 +146,20 @@ function sketchPoints(raw: unknown): readonly (readonly [number, number])[] | un
   return pts.length >= 2 ? pts : undefined
 }
 
+function pairCoords(raw: unknown): readonly [number, number] | undefined {
+  if (Array.isArray(raw) && raw.length >= 2) {
+    const x = clampCoord(num(raw[0]))
+    const y = clampCoord(num(raw[1]))
+    if (x !== undefined && y !== undefined) return [x, y]
+  }
+  if (isRecord(raw)) {
+    const x = clampCoord(num(raw.x))
+    const y = clampCoord(num(raw.y))
+    if (x !== undefined && y !== undefined) return [x, y]
+  }
+  return undefined
+}
+
 export function normalizeSketchElement(raw: unknown): SketchElement | undefined {
   if (!isRecord(raw) || typeof raw.kind !== "string") return undefined
   const stroke = sketchColor(raw.stroke)
@@ -145,30 +177,51 @@ export function normalizeSketchElement(raw: unknown): SketchElement | undefined 
     ...(strokeWidth !== undefined && strokeWidth > 0 && strokeWidth <= 12 ? { strokeWidth } : {}),
     ...(roughness !== undefined && roughness >= 0 && roughness <= 5 ? { roughness } : {}),
   }
-  const label = str(raw.label, 120)
+  const label = str(raw.label ?? raw.text, 120)
   switch (raw.kind) {
     case "rect": {
-      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), w = clampExtent(num(raw.w)), h = clampExtent(num(raw.h))
+      const x = clampCoord(num(raw.x))
+      const y = clampCoord(num(raw.y))
+      const w = clampExtent(num(raw.w ?? raw.width))
+      const h = clampExtent(num(raw.h ?? raw.height))
       if (x === undefined || y === undefined || w === undefined || h === undefined) return undefined
       return { kind: "rect", x, y, w, h, ...style, ...(label ? { label } : {}) }
     }
     case "circle": {
-      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), d = clampExtent(num(raw.d))
+      const x = clampCoord(num(raw.x ?? raw.cx))
+      const y = clampCoord(num(raw.y ?? raw.cy))
+      const r = num(raw.r ?? raw.radius)
+      const d = clampExtent(num(raw.d ?? raw.diameter) ?? (r !== undefined ? r * 2 : undefined))
       if (x === undefined || y === undefined || d === undefined) return undefined
       return { kind: "circle", x, y, d, ...style, ...(label ? { label } : {}) }
     }
     case "ellipse": {
-      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), w = clampExtent(num(raw.w)), h = clampExtent(num(raw.h))
+      const x = clampCoord(num(raw.x ?? raw.cx))
+      const y = clampCoord(num(raw.y ?? raw.cy))
+      const rx = num(raw.rx)
+      const ry = num(raw.ry)
+      const w = clampExtent(num(raw.w ?? raw.width) ?? (rx !== undefined ? rx * 2 : undefined))
+      const h = clampExtent(num(raw.h ?? raw.height) ?? (ry !== undefined ? ry * 2 : undefined))
       if (x === undefined || y === undefined || w === undefined || h === undefined) return undefined
       return { kind: "ellipse", x, y, w, h, ...style, ...(label ? { label } : {}) }
     }
     case "line": {
-      const x1 = clampCoord(num(raw.x1)), y1 = clampCoord(num(raw.y1)), x2 = clampCoord(num(raw.x2)), y2 = clampCoord(num(raw.y2))
+      const from = pairCoords(raw.from)
+      const to = pairCoords(raw.to)
+      const x1 = clampCoord(num(raw.x1) ?? from?.[0])
+      const y1 = clampCoord(num(raw.y1) ?? from?.[1])
+      const x2 = clampCoord(num(raw.x2) ?? to?.[0])
+      const y2 = clampCoord(num(raw.y2) ?? to?.[1])
       if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return undefined
       return { kind: "line", x1, y1, x2, y2, ...style, ...(bool(raw.dashed) ? { dashed: true } : {}) }
     }
     case "arrow": {
-      const x1 = clampCoord(num(raw.x1)), y1 = clampCoord(num(raw.y1)), x2 = clampCoord(num(raw.x2)), y2 = clampCoord(num(raw.y2))
+      const from = pairCoords(raw.from)
+      const to = pairCoords(raw.to)
+      const x1 = clampCoord(num(raw.x1) ?? from?.[0])
+      const y1 = clampCoord(num(raw.y1) ?? from?.[1])
+      const x2 = clampCoord(num(raw.x2) ?? to?.[0])
+      const y2 = clampCoord(num(raw.y2) ?? to?.[1])
       if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return undefined
       return { kind: "arrow", x1, y1, x2, y2, ...style, ...(bool(raw.dashed) ? { dashed: true } : {}), ...(label ? { label } : {}) }
     }
@@ -188,7 +241,7 @@ export function normalizeSketchElement(raw: unknown): SketchElement | undefined 
       return { kind: "path", d, ...style }
     }
     case "text": {
-      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), text = str(raw.text, 200)
+      const x = clampCoord(num(raw.x)), y = clampCoord(num(raw.y)), text = str(raw.text ?? raw.label, 200)
       if (x === undefined || y === undefined || !text) return undefined
       const size = num(raw.size)
       const align = raw.align === "start" || raw.align === "middle" || raw.align === "end" ? raw.align : undefined
@@ -215,22 +268,69 @@ export function toSketchElements(raw: unknown): readonly SketchElement[] {
   return raw.slice(0, 80).map(normalizeSketchElement).filter((el): el is SketchElement => el !== undefined)
 }
 
+function normalizeCondition(raw: unknown): SurfaceCondition | undefined {
+  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path.trim()) return undefined
+  const path = normalizePointer(raw.path)
+  if (!path) return undefined
+  const hasEquals = "equals" in raw && raw.equals !== undefined
+  const hasNotEquals = "notEquals" in raw && raw.notEquals !== undefined
+  const hasTruthy = typeof raw.truthy === "boolean"
+  if (!hasEquals && !hasNotEquals && !hasTruthy) return { path, truthy: true }
+  return {
+    path,
+    ...(hasEquals ? { equals: raw.equals } : {}),
+    ...(hasNotEquals ? { notEquals: raw.notEquals } : {}),
+    ...(hasTruthy ? { truthy: raw.truthy as boolean } : {}),
+  }
+}
+
 function normalizeAction(
   raw: unknown,
   path: string,
   problems: SurfaceProblem[],
 ): SurfaceAction | undefined {
   if (!isRecord(raw)) {
-    problems.push({ path, message: "Action must be an object: { say }, { event }, or { link }." })
+    problems.push({ path, message: "Action must be an object: { say }, { event }, { link }, { set, value }, { toggle }, or { copy }." })
     return undefined
   }
   const hasSay = typeof raw.say === "string" || (raw.kind === "say" && typeof raw.text === "string")
   const hasEvent = typeof raw.event === "string"
   const hasLink = typeof raw.link === "string" || (raw.kind === "link" && typeof raw.url === "string")
-  const count = Number(hasSay) + Number(hasEvent) + Number(hasLink)
+  const hasSet = typeof raw.set === "string" || (raw.kind === "set" && typeof raw.path === "string")
+  const hasToggle = typeof raw.toggle === "string" || (raw.kind === "toggle" && typeof raw.path === "string")
+  const hasCopy = typeof raw.copy === "string" || (raw.kind === "copy" && typeof raw.text === "string")
+  const count = Number(hasSay) + Number(hasEvent) + Number(hasLink) + Number(hasSet) + Number(hasToggle) + Number(hasCopy)
   if (count !== 1) {
-    problems.push({ path, message: "Action must have exactly one of say, event, or link." })
+    problems.push({ path, message: "Action must have exactly one of say, event, link, set, toggle, or copy." })
     return undefined
+  }
+  if (hasSet) {
+    const ptr = normalizePointer(String(raw.set ?? raw.path))
+    if (!ptr) {
+      problems.push({ path, message: "set action needs a non-empty JSON pointer path." })
+      return undefined
+    }
+    if (!("value" in raw) || raw.value === undefined) {
+      problems.push({ path, message: "set action needs a defined value." })
+      return undefined
+    }
+    return { kind: "set", path: ptr, value: raw.value }
+  }
+  if (hasToggle) {
+    const ptr = normalizePointer(String(raw.toggle ?? raw.path))
+    if (!ptr) {
+      problems.push({ path, message: "toggle action needs a non-empty JSON pointer path." })
+      return undefined
+    }
+    return { kind: "toggle", path: ptr }
+  }
+  if (hasCopy) {
+    const text = str(raw.copy ?? raw.text, 4000)
+    if (!text) {
+      problems.push({ path, message: "copy action text cannot be empty." })
+      return undefined
+    }
+    return { kind: "copy", text }
   }
   if (hasSay) {
     const text = str(raw.say ?? raw.text, 500)
@@ -290,11 +390,22 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
   const rawId = typeof raw.id === "string" && /^[a-zA-Z0-9._-]{1,40}$/.test(raw.id.trim()) ? raw.id.trim() : fallbackId
   const id = ctx.ids.has(rawId) ? `${rawId}_${ctx.nodes}` : rawId
   ctx.ids.add(id)
+  const visibleWhen = normalizeCondition(raw.visibleWhen)
+  const attachBase = <T extends SurfaceNode>(node: T | undefined): T | undefined =>
+    node && visibleWhen ? ({ ...node, visibleWhen } as T) : node
 
   const type = typeof raw.type === "string" ? raw.type : ""
+  const inner = ((): SurfaceNode | undefined => {
   switch (type) {
     case "Stats": {
-      if (isBinding(raw.items)) return { id, type, items: { $bind: normalizePointer(raw.items.$bind) } }
+      if (isBinding(raw.items)) {
+        const ptr = normalizePointer(raw.items.$bind)
+        if (!ptr) {
+          ctx.problems.push({ path: `${path}/items`, message: "Stats binding needs a non-empty pointer." })
+          return undefined
+        }
+        return { id, type, items: { $bind: ptr } }
+      }
       if (!Array.isArray(raw.items) || raw.items.length === 0) {
         ctx.problems.push({ path: `${path}/items`, message: "Stats needs 1-4 items." })
         return undefined
@@ -309,7 +420,8 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
           return
         }
         const detail = bindableStr(entry.detail, 120)
-        items.push({ label, value, ...(detail !== undefined ? { detail } : {}), ...(entry.tone ? { tone: toneOf(entry.tone) } : {}) })
+        const hint = str(entry.hint, 200)
+        items.push({ label, value, ...(detail !== undefined ? { detail } : {}), ...(hint ? { hint } : {}), ...(entry.tone ? { tone: toneOf(entry.tone) } : {}) })
       })
       return items.length ? { id, type, items } : undefined
     }
@@ -320,12 +432,18 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
           ? (raw.variant as ChartVariant)
           : "bar"
       const labels: Bindable<readonly string[]> | undefined = isBinding(raw.labels)
-        ? { $bind: normalizePointer(raw.labels.$bind) }
+        ? (() => {
+            const ptr = normalizePointer(raw.labels.$bind)
+            return ptr ? { $bind: ptr } : undefined
+          })()
         : Array.isArray(raw.labels)
           ? raw.labels.slice(0, 48).map((l) => String(l ?? "").slice(0, 40))
           : undefined
       const series: Bindable<readonly ChartSeries[]> | undefined = isBinding(raw.series)
-        ? { $bind: normalizePointer(raw.series.$bind) }
+        ? (() => {
+            const ptr = normalizePointer(raw.series.$bind)
+            return ptr ? { $bind: ptr } : undefined
+          })()
         : Array.isArray(raw.series)
           ? raw.series
               .slice(0, 8)
@@ -355,7 +473,10 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
 
     case "Breakdown": {
       const items: Bindable<readonly BreakdownItem[]> | undefined = isBinding(raw.items)
-        ? { $bind: normalizePointer(raw.items.$bind) }
+        ? (() => {
+            const ptr = normalizePointer(raw.items.$bind)
+            return ptr ? { $bind: ptr } : undefined
+          })()
         : Array.isArray(raw.items)
           ? raw.items
               .slice(0, 12)
@@ -385,7 +506,10 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
 
     case "List": {
       const items: Bindable<readonly ListItem[]> | undefined = isBinding(raw.items)
-        ? { $bind: normalizePointer(raw.items.$bind) }
+        ? (() => {
+            const ptr = normalizePointer(raw.items.$bind)
+            return ptr ? { $bind: ptr } : undefined
+          })()
         : Array.isArray(raw.items)
           ? raw.items
               .slice(0, 24)
@@ -398,6 +522,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
                 }
                 const url = safeUrl(entry.url)
                 const image = safeUrl(entry.image)
+                const action = entry.action ? normalizeAction(entry.action, `${path}/items/${i}/action`, ctx.problems) : undefined
                 return [
                   {
                     label,
@@ -407,6 +532,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
                     ...(str(entry.tag, 32) ? { tag: str(entry.tag, 32) } : {}),
                     ...(entry.tone ? { tone: toneOf(entry.tone) } : {}),
                     ...(image ? { image } : {}),
+                    ...(action ? { action } : {}),
                   },
                 ]
               })
@@ -415,7 +541,13 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         ctx.problems.push({ path: `${path}/items`, message: "List needs items (array or $bind)." })
         return undefined
       }
-      return { id, type, items, ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}) }
+      return {
+        id,
+        type,
+        items,
+        ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}),
+        ...(bool(raw.searchable) !== undefined ? { searchable: bool(raw.searchable) } : {}),
+      }
     }
 
     case "Table": {
@@ -431,7 +563,10 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
             : { label: `Col ${i + 1}` },
       )
       const rows: Bindable<readonly (readonly TableCell[])[]> | undefined = isBinding(raw.rows)
-        ? { $bind: normalizePointer(raw.rows.$bind) }
+        ? (() => {
+            const ptr = normalizePointer(raw.rows.$bind)
+            return ptr ? { $bind: ptr } : undefined
+          })()
         : Array.isArray(raw.rows)
           ? raw.rows
               .slice(0, 50)
@@ -451,12 +586,22 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         ctx.problems.push({ path: `${path}/rows`, message: "Table needs rows (array or $bind)." })
         return undefined
       }
-      return { id, type, columns, rows, ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}) }
+      return {
+        id,
+        type,
+        columns,
+        rows,
+        ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}),
+        ...(bool(raw.searchable) !== undefined ? { searchable: bool(raw.searchable) } : {}),
+      }
     }
 
     case "Steps": {
       const items: Bindable<readonly StepItem[]> | undefined = isBinding(raw.items)
-        ? { $bind: normalizePointer(raw.items.$bind) }
+        ? (() => {
+            const ptr = normalizePointer(raw.items.$bind)
+            return ptr ? { $bind: ptr } : undefined
+          })()
         : Array.isArray(raw.items)
           ? raw.items
               .slice(0, 16)
@@ -565,6 +710,80 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       return left && right ? { id, type, children: [left, right] } : undefined
     }
 
+    case "Tabs": {
+      if (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > 6) {
+        ctx.problems.push({ path: `${path}/items`, message: "Tabs needs 2-6 tab items." })
+        return undefined
+      }
+      const items: TabItem[] = []
+      raw.items.slice(0, 6).forEach((entry, i) => {
+        if (!isRecord(entry)) return
+        const label = str(entry.label, 48)
+        if (!label || !Array.isArray(entry.children) || entry.children.length === 0) {
+          ctx.problems.push({ path: `${path}/items/${i}`, message: "Each tab needs label and 1-8 children." })
+          return
+        }
+        const tabId = str(entry.id ?? entry.value, 40) ?? `tab-${i}`
+        const children = entry.children
+          .slice(0, 8)
+          .map((c, ci) => normalizeNode(c, `${path}/items/${i}/children/${ci}`, `${id}.${i}.${ci}`, depth + 1, ctx))
+          .filter((n): n is SurfaceNode => n !== undefined)
+        if (children.length > 0) {
+          items.push({ id: tabId, label, ...(str(entry.badge, 24) ? { badge: str(entry.badge, 24) } : {}), children })
+        }
+      })
+      if (items.length < 2) return undefined
+      const field = typeof raw.field === "string" && raw.field.trim() ? normalizePointer(raw.field) : undefined
+      return { id, type, items, ...(field ? { field } : {}) }
+    }
+
+    case "Disclosure": {
+      const title = str(raw.title ?? raw.label, 120)
+      if (!title || !Array.isArray(raw.children) || raw.children.length === 0) {
+        ctx.problems.push({ path, message: "Disclosure needs title and 1-8 children." })
+        return undefined
+      }
+      const children = raw.children
+        .slice(0, 8)
+        .map((c, i) => normalizeNode(c, `${path}/children/${i}`, `${id}.${i}`, depth + 1, ctx))
+        .filter((n): n is SurfaceNode => n !== undefined)
+      return children.length
+        ? {
+            id,
+            type,
+            title,
+            ...(str(raw.subtitle, 140) ? { subtitle: str(raw.subtitle, 140) } : {}),
+            ...(bool(raw.defaultOpen) ? { defaultOpen: true } : {}),
+            children,
+          }
+        : undefined
+    }
+
+    case "Modal": {
+      const triggerLabel = str(raw.triggerLabel ?? raw.label, 60)
+      const title = str(raw.title, 120) ?? triggerLabel
+      if (!triggerLabel || !title || !Array.isArray(raw.children) || raw.children.length === 0) {
+        ctx.problems.push({ path, message: "Modal needs triggerLabel, title, and 1-8 children." })
+        return undefined
+      }
+      const children = raw.children
+        .slice(0, 8)
+        .map((c, i) => normalizeNode(c, `${path}/children/${i}`, `${id}.${i}`, depth + 1, ctx))
+        .filter((n): n is SurfaceNode => n !== undefined)
+      const emphasis = raw.emphasis === "primary" || raw.emphasis === "quiet" ? raw.emphasis : undefined
+      return children.length
+        ? {
+            id,
+            type,
+            triggerLabel,
+            title,
+            ...(str(raw.description, 180) ? { description: str(raw.description, 180) } : {}),
+            ...(emphasis ? { emphasis } : {}),
+            children,
+          }
+        : undefined
+    }
+
     case "Form": {
       ctx.forms += 1
       if (ctx.forms > 2) {
@@ -631,7 +850,10 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       const label = str(raw.label, 100)
       const field = typeof raw.field === "string" && raw.field.trim() ? normalizePointer(raw.field) : ""
       const options: Bindable<readonly ChoiceOption[]> | undefined = isBinding(raw.options)
-        ? { $bind: normalizePointer(raw.options.$bind) }
+        ? (() => {
+            const ptr = normalizePointer(raw.options.$bind)
+            return ptr ? { $bind: ptr } : undefined
+          })()
         : Array.isArray(raw.options)
           ? raw.options.slice(0, 16).flatMap((opt): ChoiceOption[] => {
               if (typeof opt === "string" && opt.trim()) return [{ label: opt.trim().slice(0, 80), value: opt.trim().slice(0, 80) }]
@@ -751,7 +973,19 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         if (raw.elements.length > 80) {
           ctx.warnings.push(`${path}/elements had ${raw.elements.length} items; truncated to 80.`)
         }
-        elements = toSketchElements(raw.elements)
+        const valid: SketchElement[] = []
+        raw.elements.slice(0, 80).forEach((entry, idx) => {
+          const parsed = normalizeSketchElement(entry)
+          if (parsed) {
+            valid.push(parsed)
+          } else {
+            ctx.problems.push({
+              path: `${path}/elements/${idx}`,
+              message: "Invalid Sketch element; use rect(x,y,w,h), circle(x,y,d), ellipse(x,y,w,h), line/arrow(x1,y1,x2,y2), polygon/curve(points), path(d), or text(x,y,text).",
+            })
+          }
+        })
+        elements = valid
       }
       if (!elements || (!isBinding(elements) && elements.length === 0)) {
         ctx.problems.push({ path: `${path}/elements`, message: "Sketch needs 1-80 valid elements (rect, circle, ellipse, line, arrow, polygon, curve, path, text)." })
@@ -800,6 +1034,8 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       return undefined
     }
   }
+  })()
+  return attachBase(inner)
 }
 
 export function validateSurface(rawLayout: unknown, rawData?: unknown): SurfaceValidationResult {
@@ -832,24 +1068,78 @@ export function validateSurface(rawLayout: unknown, rawData?: unknown): SurfaceV
   }
 }
 
-/** Lenient normalization for partial/streaming tool arguments: renders whatever valid nodes have arrived so far. */
+const STREAM_HEAVY_TYPES = new Set<SurfaceNode["type"]>(["Chart", "Diagram", "Sketch", "Split"])
+
+/** Lenient normalization for partial/streaming tool arguments: renders settled nodes and flags an incomplete trailing heavy node for a shaped skullet blueprint. */
 export function parseStreamingSurface(args: Record<string, unknown>): {
   readonly id?: string
   readonly title?: string
+  readonly palette?: SurfacePalette
   readonly layout: readonly SurfaceNode[]
   readonly data: Readonly<Record<string, unknown>>
+  readonly pendingTail?: SurfaceNode["type"]
 } {
   const rawLayout = Array.isArray(args.layout) ? args.layout : []
   const data: Record<string, unknown> = isRecord(args.data) ? { ...args.data } : {}
   const ctx: Ctx = { nodes: 0, forms: 0, callouts: 0, ids: new Set(), problems: [], warnings: [] }
-  const layout = rawLayout
-    .map((node, i) => normalizeNode(node, `/layout/${i}`, `n${i}`, 0, ctx))
-    .filter((n): n is SurfaceNode => n !== undefined)
+  const layout: SurfaceNode[] = []
+  let pendingTail: SurfaceNode["type"] | undefined
+
+  rawLayout.forEach((rawNode, i) => {
+    const isLast = i === rawLayout.length - 1
+    const rawType = isRecord(rawNode) && typeof rawNode.type === "string" ? (rawNode.type as SurfaceNode["type"]) : undefined
+    // Hold the trailing heavy node (Diagram/Sketch/Chart/Split) behind a shaped skullet blueprint while its JSON tokens are still streaming.
+    if (isLast && rawType && STREAM_HEAVY_TYPES.has(rawType)) {
+      pendingTail = rawType
+      return
+    }
+    const normalized = normalizeNode(rawNode, `/layout/${i}`, `n${i}`, 0, ctx)
+    if (normalized) {
+      layout.push(normalized)
+    } else if (isLast && rawType) {
+      pendingTail = rawType
+    }
+  })
+
+  const palette = normalizePalette(args.palette)
   return {
     id: str(args.id, 64),
     title: str(args.title, 120),
+    ...(palette !== undefined ? { palette } : {}),
     layout,
     data,
+    ...(pendingTail ? { pendingTail } : {}),
+  }
+}
+
+/** Formats `[surface-action] {...}` internal prompts into a clean, human-readable summary for user bubbles and timeline rows. */
+export function formatSurfaceActionMessage(raw: string): string {
+  if (!raw.startsWith("[surface-action] ")) return raw
+  const cleanPlain = (s: string, max: number) =>
+    s
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`~#<>]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, max)
+  try {
+    const parsed = JSON.parse(raw.slice("[surface-action] ".length)) as {
+      title?: string
+      event?: string
+      values?: Record<string, unknown>
+    }
+    const title = typeof parsed.title === "string" ? cleanPlain(parsed.title, 80) : ""
+    const rawLabel =
+      typeof parsed.values?.label === "string"
+        ? cleanPlain(parsed.values.label, 80)
+        : typeof parsed.event === "string"
+          ? cleanPlain(parsed.event.replaceAll("_", " ").replaceAll("-", " "), 80)
+          : ""
+    const label = rawLabel ? rawLabel[0]!.toUpperCase() + rawLabel.slice(1) : ""
+    if (title && label) return `${title} · ${label}`
+    return label || title || "Submitted card action"
+  } catch {
+    return "Submitted card action"
   }
 }
 
@@ -873,7 +1163,13 @@ export function collectFieldPointers(nodes: readonly SurfaceNode[]): string[] {
       case "Section":
       case "Split":
       case "Form":
+      case "Disclosure":
+      case "Modal":
         for (const child of node.children) visit(child)
+        return
+      case "Tabs":
+        if (node.field) out.push(node.field)
+        for (const tab of node.items) for (const child of tab.children) visit(child)
         return
       default:
         return
@@ -910,13 +1206,27 @@ export function resolveActionTarget(
           }
           return undefined
         }
+        if (node.type === "List" && !isBinding(node.items)) {
+          const idx = Number(slot)
+          const item = Number.isInteger(idx) ? node.items[idx] : undefined
+          if (item?.action?.kind === "event") {
+            return { action: item.action, allowedFields: item.action.fields ?? [] }
+          }
+          return undefined
+        }
         if (node.type === "Steps" && node.tick) {
           return { action: { kind: "event", event: node.tick }, allowedFields: [] }
         }
       }
-      if (node.type === "Section" || node.type === "Split" || node.type === "Form") {
+      if (node.type === "Section" || node.type === "Split" || node.type === "Form" || node.type === "Disclosure" || node.type === "Modal") {
         const hit = find(node.children)
         if (hit) return hit
+      }
+      if (node.type === "Tabs") {
+        for (const tab of node.items) {
+          const hit = find(tab.children)
+          if (hit) return hit
+        }
       }
     }
     return undefined
@@ -926,27 +1236,30 @@ export function resolveActionTarget(
 
 export function describeSurfaceCatalog(): string {
   return [
-    "## Generative Surfaces (show_surface / update_surface)",
-    "Prefer `show_surface` for interactive user-input cards, forms, comparisons, KPI stats, tables, checklists, breakdowns, and data charts (`bar`, `line`, `area`, `pie`, `donut`, `radar`, `sparkline`). It renders native UI in ~1s with zero reload and sends structured values back on submit.",
+    "## Structured Server Forms (`show_surface` / `update_surface`)",
+    "Prefer ` ```openui ` fenced blocks for dashboards, charts, reactive calculators, comparisons, scoreboards, diagrams, sketches, tabs, modals, tables, and checklists. Use `show_surface` ONLY when you need a persistent server-side form whose typed values are posted back to you via `surface.action` and patched in place via `update_surface`.",
     "Write a nested `layout` array and optional `data` object. Any bindable prop accepts a literal or `{ \"$bind\": \"/pointer\" }`. Pass a readable slug `id` (e.g. \"deploy-config\") so `update_surface` can patch `data` or replace `layout` in place. Note: `show_surface` replaces the full layout and data; use `update_surface` to patch specific pointers or change `palette` in place.",
     "Never use `show_surface` for approvals, secrets, or permissions; use `ask_owner` and `request_secret`. When a `Steps` checklist with `tick` fires an event, call `update_surface` to reflect the ticked state.",
-    "Chart and Breakdown colors default to a rich Gruvbox palette. Pass `palette` on `Chart`, `Breakdown`, or the top-level surface to change theme on demand: either a preset name (`\"gruvbox\"`, `\"rose-pine\"`, `\"catppuccin\"`, `\"vivid\"`, `\"nord\"`, `\"tokyo-night\"`, `\"dracula\"`) or a custom array of 1-10 `#rrggbb` hex colors (e.g. when the user asks to regenerate in Rose Pine, Solarized, or any custom palette). Bind `palette` to `/palette` if you want instant palette swaps via `update_surface`.",
+    "Chart, Breakdown, Sketch, and Diagram colors default to a rich Gruvbox palette. Pass `palette` on any chart/sketch/diagram or top-level surface to harmonize the entire card: preset names (`\"gruvbox\"`, `\"rose-pine\"`, `\"catppuccin\"`, `\"vivid\"`, `\"nord\"`, `\"tokyo-night\"`, `\"dracula\"`, `\"solarized\"`, `\"monochrome\"`) or a custom array of 1-10 `#rrggbb` hex colors. Bind `palette` to `/palette` for instant palette swaps via `update_surface`.",
     "",
-    "Components (semantic layout only, no raw CSS/className props):",
-    "- `Stats`: `{ items: [{ label, value, detail?, tone? }] }` (1-4 headline metrics; numbers roll on update)",
-    "- `Chart`: `{ title?, variant: \"bar\"|\"line\"|\"area\"|\"pie\"|\"donut\"|\"radar\"|\"sparkline\", labels: string[], series: [{ name, values: number[] }], unit?, palette? }`",
+    "Components (semantic layout only, no raw CSS/className props; ANY node accepts `visibleWhen: { path, equals?, notEquals?, truthy? }` for instant 0ms client-side branching!):",
+    "- `Stats`: `{ items: [{ label, value, detail?, hint?, tone? }] }` (1-4 headline metrics; `hint` adds native hover Tooltip; numbers roll on update)",
+    "- `Chart`: `{ title?, variant: \"bar\"|\"stacked-bar\"|\"horizontal-bar\"|\"line\"|\"area\"|\"stacked-area\"|\"pie\"|\"donut\"|\"radial-bar\"|\"radar\"|\"scatter\"|\"funnel\"|\"gauge\"|\"treemap\"|\"sparkline\", labels: string[], series: [{ name, values: number[] }], unit?, palette? }` (use `horizontal-bar` for rankings, `radial-bar` for polar rings, `gauge` for single KPI progress, `funnel` for conversion stages, `treemap` for hierarchical shares, `scatter` for correlations)",
     "- `Breakdown`: `{ title?, unit?, palette?, items: [{ label, value, note?, field? }] }` (stacked split bar; `field` makes rows editable and collects inside `Form`)",
     "- `Diagram`: `{ title?, source: \"flowchart LR ...\", palette?, handDrawn?: boolean }` (rendered via Pele Mermaid engine with optional Rough.js sketch style)",
-    "- `Sketch`: `{ title?, width?, height?, roughness?, bowing?, seed?, palette?, elements: [{ kind: \"rect\"|\"circle\"|\"ellipse\"|\"line\"|\"arrow\"|\"polygon\"|\"curve\"|\"path\"|\"text\", ... }] }` (direct Rough.js hand-drawn SVG sketch; put `label` directly on shapes so it auto-centers, pass `align: \"middle\"` on centered `text` headings; `stroke`/`fill`/`color` accept palette index `0..7`, `\"fg\"`, `\"muted\"`, `\"accent\"`, or `#rrggbb` hex; `fillStyle`: `\"hachure\"|\"solid\"|\"zigzag\"|\"cross-hatch\"|\"dots\"|\"dashed\"`)",
-    "- `List`: `{ title?, items: [{ label, value?, detail?, url?, tag?, tone?, image? }] }`",
-    "- `Table`: `{ title?, columns: [{ label, align?: \"start\"|\"end\" }], rows: (string|{ text, url?, tone? })[][] }`",
-    "- `Steps`: `{ tick?: \"event_name\", items: [{ label, state: \"pending\"|\"active\"|\"done\"|\"failed\"|\"skipped\", detail? }] }`",
+    "- `Sketch`: `{ title?, width?, height?, roughness?, bowing?, seed?, palette?, elements: [...] }` (direct Rough.js SVG whiteboard; primitives: `rect { kind:\"rect\", x, y, w, h, label? }`, `circle { kind:\"circle\", x, y, d, label? }`, `ellipse { kind:\"ellipse\", x, y, w, h, label? }`, `line { kind:\"line\", x1, y1, x2, y2, dashed? }`, `arrow { kind:\"arrow\", x1, y1, x2, y2, dashed?, label? }`, `polygon { kind:\"polygon\", points:[[x,y],...], label? }`, `curve { kind:\"curve\", points:[[x,y],...], closed? }`, `path { kind:\"path\", d }`, `text { kind:\"text\", x, y, text, size?, align? }`; `stroke`/`fill`/`color` accept palette index `0..7`, `\"fg\"`, `\"muted\"`, `\"accent\"`, or `#rrggbb` hex; `fillStyle`: `\"hachure\"|\"solid\"|\"zigzag\"|\"cross-hatch\"|\"dots\"|\"dashed\"`)",
+    "- `Tabs`: `{ field?, items: [{ id, label, badge?, children }] }` (native `@ui-sdk/solid` segmented tabs for 0ms multi-view switching — prefer `Tabs` + `Disclosure` + `Modal` + `visibleWhen` over just sliders!)",
+    "- `Disclosure`: `{ title, subtitle?, defaultOpen?, children }` (native `@ui-sdk/solid` collapsible drill-down panel)",
+    "- `Modal`: `{ triggerLabel, title, description?, emphasis?, children }` (native `@ui-sdk/solid` modal dialog for deep details/inspectors)",
+    "- `List`: `{ title?, searchable?, items: [{ label, value?, detail?, url?, tag?, tone?, image?, action? }] }` (client-side searchable + clickable row actions)",
+    "- `Table`: `{ title?, searchable?, columns: [{ label, align?: \"start\"|\"end\" }], rows: (string|{ text, url?, tone? })[][] }` (0ms client-side column sort + search)",
+    "- `Steps`: `{ tick?: \"event_name\", items: [{ label, state: \"pending\"|\"active\"|\"done\"|\"failed\"|\"skipped\", detail? }] }` (always locally tickable in 0ms; optional `tick` also notifies you)",
     "- `Progress`: `{ label, value?: 0..1, detail?, state?: \"active\"|\"done\"|\"failed\" }`",
     "- `Callout`: `{ title?, text, tone: \"neutral\"|\"good\"|\"warn\"|\"bad\" }`",
-    "- `Code`: `{ language?, code }` | `Text`: `{ text, role?: \"body\"|\"subtle\"|\"label\" }` | `Media`: `{ src, alt, caption? }`",
+    "- `Code`: `{ language?, code }` (includes native Copy button) | `Text`: `{ text, role?: \"body\"|\"subtle\"|\"label\" }` | `Media`: `{ src, alt, caption? }`",
     "- `Section`: `{ title?, children }` | `Split`: `{ children: [left, right] }`",
     "- `Form`: `{ title?, children, submit: { label, action: { event, fields?, confirm? } }, secondary? }`",
-    "- Inputs (write to `field` pointer in `data`): `TextField` (`label`, `field`, `placeholder?`, `inputKind?`, `multiline?`, `required?`), `Choice` (`label`, `field`, `options: [{ label, value, detail? }]`, `multiple?`, `required?`), `Select` (`label`, `field`, `options`, `placeholder?`, `required?`), `Toggle` (`label`, `field`, `detail?`), `Slider` (`label`, `field`, `min`, `max`, `step?`, `unit?`), `DateField` (`label`, `field`, `time?`, `required?`)",
-    "- `Actions`: `{ items: [{ label, emphasis?: \"primary\"|\"quiet\", action: { say } | { event, fields?, confirm? } | { link } }] }`",
+    "- Inputs (write to `field` pointer in `data` at 0ms locally): `TextField` (`label`, `field`, `placeholder?`, `inputKind?`, `multiline?`, `required?`), `Choice` (`label`, `field`, `options: [{ label, value, detail? }]`, `multiple?`, `required?`), `Select` (`label`, `field`, `options`, `placeholder?`, `required?`), `Toggle` (`label`, `field`, `detail?`), `Slider` (`label`, `field`, `min`, `max`, `step?`, `unit?`), `DateField` (`label`, `field`, `time?`, `required?`)",
+    "- `Actions`: `{ items: [{ label, emphasis?: \"primary\"|\"quiet\", action: { set: \"/ptr\", value } | { toggle: \"/ptr\" } | { copy: \"...\" } | { say } | { event, fields?, confirm? } | { link } }] }` (`set`/`toggle`/`copy` execute locally in 0ms with zero server round-trip!)",
   ].join("\n")
 }

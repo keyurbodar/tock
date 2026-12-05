@@ -255,6 +255,7 @@ export function validateHtmlRender(title: string, html: string): string[] {
 export const HTML_RENDER_LAYOUT_GUIDE = [
   `Frame width is reply width (${HTML_RENDER_COLUMN_WIDTH}px desktop, about 360px phones), on the thread background.`,
   "Leave html, body, and the outer element with no background color, no outer card, border, banner title, or side padding.",
+  "Aim for bespoke editorial clarity (Linear/Stripe/t3code craft): generous whitespace, crisp typography hierarchy, interactive hover/click readouts, fluid responsive grids, and subtle tonal surfaces rather than heavy generic boxes.",
   "A box that needs its own background gets 16px padding and var(--radius) corners. Give charts and canvases fixed pixel heights.",
   "Let content set the height. Do not use vh units or height:100% on html or body; both are rejected.",
 ].join(" ")

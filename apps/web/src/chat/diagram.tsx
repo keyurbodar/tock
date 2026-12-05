@@ -1,11 +1,12 @@
 import DOMPurify from "dompurify"
 import type { DiagramType } from "pele/lazy"
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { serializeCodeBlockToMarkdown } from "@tock/client/timeline/markdown-clipboard"
 import type { SurfacePalette } from "@tock/protocol/surface"
 import { Button } from "~/components/ui/button"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
+import { Skeleton } from "~/components/ui/skeleton"
 import { behavior } from "~/lib/behavior"
 import { cn } from "~/lib/utils"
 import {
@@ -18,6 +19,15 @@ import {
   unroughifySvg,
   useVizThemeTick,
 } from "~/surface/rough-svg"
+import {
+  cacheHash,
+  isTimelineScrolling,
+  observeNearViewport,
+  readCachedHeight,
+  readCachedSvg,
+  writeCachedHeight,
+  writeCachedSvg,
+} from "~/surface/viz-cache"
 import { CodeBlock } from "./code"
 import { isLightboxOpen, openLightbox } from "./lightbox-state"
 
@@ -116,11 +126,19 @@ export function PeleDiagram(props: {
   const [renderError, setRenderError] = createSignal<string | null>(null)
   const [ready, setReady] = createSignal(false)
   const [attempt, setAttempt] = createSignal(0)
+  const [cachedHeight, setCachedHeight] = createSignal(180)
   const themeTick = useVizThemeTick()
 
   const basePalette = () => props.palette ?? directives().palette
   const activePalette = () => paletteOverride() ?? basePalette()
   const isSketch = () => sketchOverride() ?? props.handDrawn ?? directives().handDrawn ?? false
+  const cacheKey = createMemo(() => {
+    void themeTick()
+    const scheme = document.documentElement.classList.contains("dark") ? "dark" : "light"
+    return `pele:${cacheHash(
+      [props.source, props.title ?? "", JSON.stringify(activePalette() ?? ""), String(isSketch()), scheme].join("\u0001"),
+    )}`
+  })
 
   // Reset user override if agent updates props via update_surface.
   createEffect(
@@ -132,9 +150,12 @@ export function PeleDiagram(props: {
     () => void setSketchOverride(undefined),
   )
 
+  let figureEl: HTMLElement | undefined
   let mountEl: HTMLDivElement | undefined
   let activeMounted: { destroy: () => void } | undefined
   let renderSeq = 0
+  let syncSeq = 0
+  let currentRenderedKey: string | undefined
 
   const applyPaletteVars = (el: HTMLElement, palette: SurfacePalette | undefined) => {
     const tokens = readSurfaceThemeTokens(palette)
@@ -149,21 +170,129 @@ export function PeleDiagram(props: {
     }
   }
 
-  const syncRough = (seq: number) => {
+  const syncRough = (seq: number, liveSeq?: number): Promise<void> => {
+    const stale = () => seq !== renderSeq || (liveSeq !== undefined && liveSeq !== syncSeq)
     const svg = mountEl?.querySelector<SVGSVGElement>("svg")
-    if (!svg) return
+    if (!svg || stale()) return Promise.resolve()
     if (!untrack(isSketch)) {
       unroughifySvg(svg)
-      return
+      return Promise.resolve()
     }
     const key = `${untrack(() => props.source.slice(0, 120))}:${untrack(() => props.title ?? "")}`
-    void loadRough().then(
+    return loadRough().then(
       (rough) => {
-        if (seq !== renderSeq || !svg.isConnected) return
+        if (stale() || !svg.isConnected) return
         if (untrack(isSketch)) roughifySvg(svg, rough, key)
       },
       () => undefined,
     )
+  }
+
+  const injectCached = (key: string): boolean => {
+    const cached = readCachedSvg(key)
+    if (!cached || !mountEl) return false
+    applyPaletteVars(mountEl, untrack(activePalette))
+    mountEl.innerHTML = cached.markup
+    currentRenderedKey = key
+    setCachedHeight(readCachedHeight(key) ?? cached.height)
+    setRenderError(null)
+    setReady(true)
+    return true
+  }
+
+  const cacheRendered = (seq: number, key: string): boolean => {
+    if (seq !== renderSeq || !mountEl) return false
+    const svg = mountEl.querySelector<SVGSVGElement>("svg")
+    if (!svg) return false
+    const rect = svg.getBoundingClientRect()
+    const height = rect.height || Number.parseFloat(svg.getAttribute("height") ?? "0") || 0
+    if (!Number.isFinite(height) || height <= 0) return false
+    writeCachedSvg(key, { markup: svg.outerHTML, height })
+    writeCachedHeight(key, height)
+    setCachedHeight(height)
+    return true
+  }
+
+  const whenNearAndSettled = (target: Element, run: () => void): (() => void) => {
+    let cancelled = false
+    let started = false
+    let isNearNow = false
+    let settleTimer: ReturnType<typeof setTimeout> | undefined
+    let stopObserving: (() => void) | undefined
+    const clearTimer = () => {
+      if (settleTimer !== undefined) {
+        clearTimeout(settleTimer)
+        settleTimer = undefined
+      }
+    }
+    const attemptStart = () => {
+      if (cancelled || started || !isNearNow) return
+      if (untrack(isTimelineScrolling)) {
+        clearTimer()
+        settleTimer = setTimeout(attemptStart, behavior.ackMs / 10)
+        return
+      }
+      started = true
+      clearTimer()
+      stopObserving?.()
+      run()
+    }
+    stopObserving = observeNearViewport(target, (near) => {
+      isNearNow = near
+      if (near) attemptStart()
+      else clearTimer()
+    })
+    return () => {
+      cancelled = true
+      clearTimer()
+      stopObserving?.()
+    }
+  }
+
+  const renderPele = (seq: number, trimmed: string) => {
+    void loadCore().then(async (core) => {
+      if (seq !== renderSeq || !mountEl) return
+      if (core.status === "failed") {
+        setRenderError("The diagram renderer failed to load.")
+        setReady(false)
+        return
+      }
+      const type = detectDiagramType(core.pele, trimmed)
+      const loaded = type ? await loadDiagramType(core.pele, type) : core
+      if (seq !== renderSeq || !mountEl) return
+      if (loaded.status === "failed") {
+        setRenderError("Failed to load diagram module.")
+        setReady(false)
+        return
+      }
+      applyPaletteVars(mountEl, untrack(activePalette))
+      const fontSize = Number.parseFloat(getComputedStyle(mountEl).fontSize) || 14
+      activeMounted = loaded.pele.mount(mountEl, trimmed, {
+        links: false,
+        images: false,
+        zoom: false,
+        autoDirection: false,
+        fontSize,
+        sanitize: sanitizeDiagramSvg,
+        onRender: () => {
+          if (seq !== renderSeq) return
+          void syncRough(seq).then(() => {
+            if (seq !== renderSeq) return
+            const key = untrack(cacheKey)
+            if (cacheRendered(seq, key)) currentRenderedKey = key
+            setRenderError(null)
+            setReady(true)
+          })
+        },
+        onError: (error) => {
+          if (seq !== renderSeq) return
+          setRenderError(
+            error instanceof Error ? error.message : "The diagram could not be rendered.",
+          )
+          setReady(false)
+        },
+      })
+    })
   }
 
   createEffect(
@@ -171,69 +300,60 @@ export function PeleDiagram(props: {
     ([rawSource, open]) => {
       activeMounted?.destroy()
       activeMounted = undefined
+      currentRenderedKey = undefined
+      syncSeq += 1
       const seq = ++renderSeq
       if (open) {
         setReady(false)
         return
       }
       const trimmed = rawSource.trim()
-      if (!trimmed) return
-      void loadCore().then(async (core) => {
-        if (seq !== renderSeq || !mountEl) return
-        if (core.status === "failed") {
-          setRenderError("The diagram renderer failed to load.")
-          setReady(false)
-          return
-        }
-        const type = detectDiagramType(core.pele, trimmed)
-        const loaded = type ? await loadDiagramType(core.pele, type) : core
-        if (seq !== renderSeq || !mountEl) return
-        if (loaded.status === "failed") {
-          setRenderError("Failed to load diagram module.")
-          setReady(false)
-          return
-        }
-        applyPaletteVars(mountEl, untrack(activePalette))
-        const fontSize = Number.parseFloat(getComputedStyle(mountEl).fontSize) || 14
-        activeMounted = loaded.pele.mount(mountEl, trimmed, {
-          links: false,
-          images: false,
-          zoom: false,
-          autoDirection: false,
-          fontSize,
-          sanitize: sanitizeDiagramSvg,
-          onRender: () => {
-            if (seq !== renderSeq) return
-            setRenderError(null)
-            setReady(true)
-            syncRough(seq)
-          },
-          onError: (error) => {
-            if (seq !== renderSeq) return
-            setRenderError(error instanceof Error ? error.message : "The diagram could not be rendered.")
-            setReady(false)
-          },
-        })
-      })
+      if (!trimmed) {
+        setReady(false)
+        return
+      }
+      const mount = mountEl
+      if (!mount) return
+      const initialKey = untrack(cacheKey)
+      setCachedHeight(readCachedHeight(initialKey) ?? 180)
+      if (injectCached(initialKey)) return
+      setRenderError(null)
+      setReady(false)
+      mount.innerHTML = ""
+      return whenNearAndSettled(figureEl ?? mount, () => renderPele(seq, trimmed))
     },
   )
 
   // Live instant theme + palette + Sketch/Clean updates without remounting Pele.
   createEffect(
-    () => [activePalette(), isSketch(), themeTick(), ready()] as const,
-    ([palette, , , isReady]) => {
-      if (!mountEl) return
-      applyPaletteVars(mountEl, palette)
-      if (!isReady) return
-      syncRough(renderSeq)
+    () => [cacheKey(), activePalette(), ready()] as const,
+    ([key, palette, isReady]) => {
+      const mount = mountEl
+      if (!mount) return
+      applyPaletteVars(mount, palette)
+      if (!isReady || renderError()) return
+      if (currentRenderedKey === key) return
+      const rememberedHeight = readCachedHeight(key)
+      if (rememberedHeight !== undefined) setCachedHeight(rememberedHeight)
+      const seq = ++syncSeq
+      if (injectCached(key)) return
+      const mountedSeq = renderSeq
+      return whenNearAndSettled(figureEl ?? mount, () => {
+        void syncRough(mountedSeq, seq).then(() => {
+          if (seq !== syncSeq) return
+          if (cacheRendered(mountedSeq, key)) currentRenderedKey = key
+        })
+      })
     },
   )
 
   onCleanup(() => {
     renderSeq += 1
+    syncSeq += 1
     activeMounted?.destroy()
     activeMounted = undefined
     mountEl = undefined
+    figureEl = undefined
   })
 
   const copySource = createCopy({
@@ -253,7 +373,20 @@ export function PeleDiagram(props: {
       cssVarNames: PELE_COLOR_VARIABLES,
       roughHalo: untrack(isSketch),
     })
-    if (!openLightbox([{ id: `pele-${renderSeq}`, name: `${props.title || "Diagram"}.svg`, src: nextUrl, revokeOnClose: true }], 0, trigger)) {
+    if (
+      !openLightbox(
+        [
+          {
+            id: `pele-${renderSeq}`,
+            name: `${props.title || "Diagram"}.svg`,
+            src: nextUrl,
+            revokeOnClose: true,
+          },
+        ],
+        0,
+        trigger,
+      )
+    ) {
       URL.revokeObjectURL(nextUrl)
     }
   }
@@ -264,6 +397,7 @@ export function PeleDiagram(props: {
       fallback={<CodeBlock code={props.source} lang="mermaid" open={Boolean(props.open)} />}
     >
       <figure
+        ref={(el) => (figureEl = el)}
         class={cn(
           "group/diagram relative flex flex-col gap-2 rounded-8 bg-surface-raised shadow-xs",
           props.embedded ? "p-3" : "my-[0.65rem] p-4",
@@ -275,7 +409,10 @@ export function PeleDiagram(props: {
         data-language="mermaid"
       >
         <div class="flex min-h-6 items-center justify-between gap-2">
-          <Show when={props.title} fallback={<span class="text-xs font-medium text-fg-faint">Diagram</span>}>
+          <Show
+            when={props.title}
+            fallback={<span class="text-xs font-medium text-fg-faint">Diagram</span>}
+          >
             {(title) => <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>}
           </Show>
           <Show when={ready() && !renderError()}>
@@ -287,7 +424,9 @@ export function PeleDiagram(props: {
                 class="h-6 gap-1 px-2 text-xs"
                 aria-pressed={isSketch() ? "true" : "false"}
                 aria-label="Hand-drawn sketch style"
-                title={isSketch() ? "Switch to crisp vector" : "Switch to Rough.js hand-drawn sketch"}
+                title={
+                  isSketch() ? "Switch to crisp vector" : "Switch to Rough.js hand-drawn sketch"
+                }
                 onClick={() => setSketchOverride(!untrack(isSketch))}
               >
                 <Icon name="pencil-simple" class="size-3" />
@@ -300,7 +439,9 @@ export function PeleDiagram(props: {
                 class="h-6 gap-1 px-2 text-xs"
                 aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
                 title="Cycle color palette"
-                onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(basePalette)))}
+                onClick={() =>
+                  setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(basePalette)))
+                }
               >
                 <Icon name="palette" class="size-3" />
                 <span>{formatPaletteLabel(activePalette())}</span>
@@ -335,7 +476,9 @@ export function PeleDiagram(props: {
           {(err) => (
             <div class="flex flex-col gap-2">
               <div class="flex items-center justify-between gap-2">
-                <p class="m-0 text-xs text-danger" role="alert">Unable to render diagram: {err()}</p>
+                <p class="m-0 text-xs text-danger" role="alert">
+                  Unable to render diagram: {err()}
+                </p>
                 <Button
                   type="button"
                   size="xs"
@@ -355,20 +498,46 @@ export function PeleDiagram(props: {
           )}
         </Show>
 
-        <div
-          class={cn(
-            "chat-markdown-mermaid flex w-full justify-center overflow-x-auto [&_svg]:h-auto [&_svg]:max-w-full",
-            renderError() && "hidden",
-          )}
-        >
+        <div class="relative w-full">
+          <Show when={!ready() && !renderError()}>
+            <div style={{ height: `${cachedHeight()}px` }}>
+              <Skeleton
+                loading
+                id={`pele-diagram:${cacheHash(props.source)}`}
+                label="Rendering diagram"
+                class="h-full w-full"
+                contentClass="flex h-full w-full flex-col items-center justify-center gap-5 p-6"
+              >
+                <div class="h-9 w-36 rounded-8" skullet-block="" />
+                <div class="flex items-center gap-4">
+                  <div class="size-11 rounded-8" skullet-block="" />
+                  <div class="h-2 w-14 rounded-4" skullet-block="" />
+                  <div class="h-10 w-32 rounded-8" skullet-block="" />
+                </div>
+                <div class="flex items-center gap-4">
+                  <div class="h-10 w-28 rounded-8" skullet-block="" />
+                  <div class="h-2 w-14 rounded-4" skullet-block="" />
+                  <div class="size-11 rounded-8" skullet-block="" />
+                </div>
+              </Skeleton>
+            </div>
+          </Show>
           <div
-            ref={(el) => (mountEl = el)}
-            class="tk-pele flex w-full justify-center cursor-zoom-in"
-            data-rough-active={isSketch() ? "true" : undefined}
-            onClick={(e) => {
-              if (ready() && e.currentTarget.querySelector("svg")) expand(e.currentTarget)
-            }}
-          />
+            class={cn(
+              "chat-markdown-mermaid flex w-full justify-center overflow-x-auto [&_svg]:h-auto [&_svg]:max-w-full",
+              renderError() && "hidden",
+              !ready() && "absolute inset-0 opacity-0 pointer-events-none",
+            )}
+          >
+            <div
+              ref={(el) => (mountEl = el)}
+              class="tk-pele flex w-full justify-center cursor-zoom-in"
+              data-rough-active={isSketch() ? "true" : undefined}
+              onClick={(e) => {
+                if (ready() && e.currentTarget.querySelector("svg")) expand(e.currentTarget)
+              }}
+            />
+          </div>
         </div>
       </figure>
     </Show>

@@ -136,7 +136,7 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
 // waits, timings come from tokens, ported cards cite the pinned t3code, and opacity never forks a role. Each escape
 // marker needs a reason.
 {
-  const UI_DIRS = ["apps/web/src/components/ui/", "apps/web/src/components/chat/", "apps/web/src/chat/", "apps/web/src/shell/", "apps/web/src/surface/"]
+  const UI_DIRS = ["apps/web/src/components/ui/", "apps/web/src/components/chat/", "apps/web/src/chat/", "apps/web/src/shell/", "apps/web/src/surface/", "apps/web/src/openui/"]
   const OVERLAYS = ["menu", "popover", "tooltip", "dialog", "dialog-styles", "alert-dialog", "command", "peek", "suggest"].map((name) => "apps/web/src/components/ui/" + name)
   const BORDER = /(?:^|[\s"'`:])(border(?:-[trblxyse])?(?:-(?:[1-9]\d*|\[[^\]\s]+\]))?|divide-[xy](?:-\d+)?)(?=[\s"'`]|$)/
   const OVERLAY_MOTION = /(?:^|[\s"'`:])(transition(?!-none\b|-colors\b)(?:-[\w[\],-]+)?|(?:starting|data-starting-style|data-ending-style):(?:[\w-]+:)*-?(?:opacity|scale|translate|rotate|transform|blur|h|w|clip)\b)/
@@ -207,6 +207,37 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
       problems.push(file + ": the overlay lost its glass (" + utility + "). Menus, popovers, dialogs, the palette and the composer's @, # and / menus and docks are translucent and blurred.")
   for (const match of css.matchAll(/:hover[^{]*\{([^}]*)\}/g))
     if (/\b(?:scale|transform):\s*(?:scale)?/.test(match[1]!) && /scale/.test(match[1]!)) problems.push("apps/web/src/index.css: a :hover rule scales. Hover changes the background only.")
+
+  // Horizontal overflow guard: Button carries `whitespace-nowrap` by default, so any card/row/auto-height
+  // `<Button>` without `size="block"|"multiline"|"sm-multiline"` or `whitespace-normal` leaks text off-screen.
+  for (const file of walk("apps/web/src")) {
+    if (!file.endsWith(".tsx")) continue
+    const text = read(file)
+    for (const match of text.matchAll(/<Button\b/g)) {
+      const start = match.index
+      let depth = 0
+      let end = start
+      for (let i = start; i < text.length; i += 1) {
+        const ch = text[i]
+        if (ch === "{") depth += 1
+        else if (ch === "}") depth = Math.max(0, depth - 1)
+        else if (ch === ">" && depth === 0) {
+          end = i + 1
+          break
+        }
+      }
+      const tag = text.slice(start, end)
+      const isMultilineLayout = /(?:!|\b)h-auto\b|\bflex-col\b/.test(tag)
+      const allowsWrap =
+        /\bwhitespace-normal\b|\bsize=(?:"|'|`|\{[^}]*["'`])(?:block|multiline|sm-multiline)/.test(tag)
+      if (isMultilineLayout && !allowsWrap) {
+        const lineNum = text.slice(0, start).split("\n").length
+        problems.push(
+          `${file}:${lineNum}: multi-line <Button> (${isMultilineLayout ? "h-auto/flex-col" : ""}) inherits whitespace-nowrap from buttonBase and overflows off-screen. Use size="block" or size="multiline" or whitespace-normal.`,
+        )
+      }
+    }
+  }
 }
 
 if (problems.length) {

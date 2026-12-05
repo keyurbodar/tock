@@ -17,6 +17,7 @@ import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type 
 import { setPendingApproval, setPendingQuestion } from "./cards/pending"
 import { composerReserve, followupReserve } from "./reserve"
 import { SurfaceBlock } from "../surface/SurfaceBlock"
+import { clearTimelineScrolling, isTimelineScrolling, markTimelineScrolling } from "../surface/viz-cache"
 import { DraftCard } from "./cards/draft-card"
 import { HtmlRenderFrame } from "./cards/html-render-frame"
 import { ProposedPlanCard } from "./cards/plan-card"
@@ -201,11 +202,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     scheduleMinimapRefresh()
   }
 
+  let cachedSideGutter = 0
   const grow = new ResizeObserver(() => {
     const top = parseFloat(getComputedStyle(column).paddingTop) || 0
     if (top !== inset) {
       inset = top
       setListStart(top)
+    }
+    if (column && scroller) {
+      cachedSideGutter = column.getBoundingClientRect().left - scroller.getBoundingClientRect().left
+      setMinimapSideGutter(cachedSideGutter)
     }
     scheduleMinimapRefresh()
     if (!untrack(positioned)) return
@@ -408,7 +414,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const refreshMinimap = () => {
     const items = untrack(minimapItems)
     if (items.length === 0 || props.kept || !list) return
-    setMinimapSideGutter(column.getBoundingClientRect().left - scroller.getBoundingClientRect().left)
+    if (cachedSideGutter === 0 && column && scroller) {
+      cachedSideGutter = column.getBoundingClientRect().left - scroller.getBoundingClientRect().left
+      setMinimapSideGutter(cachedSideGutter)
+    }
     const shown = untrack(keys)
     const rowIndex = untrack(rowIndexByKey)
     const bottom = scroller.scrollTop + scroller.clientHeight
@@ -513,7 +522,18 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       const rowId = column.querySelector(`[data-work-entry-id="${CSS.escape(entryId)}"]`)?.closest("[data-timeline-row-id]")?.getAttribute("data-timeline-row-id")
       if (rowId) preserveDisclosure(rowId, collapsed ? undefined : { entryId })
     },
-    Markdown: (markdown) => <ChatMarkdown text={markdown.text} inline={markdown.inline} isStreaming={markdown.streaming} streamingId={markdown.streamingId} lineBreaks={markdown.lineBreaks} class={markdown.class} extensions={markdown.extensions} />,
+    Markdown: (markdown) => (
+      <ChatMarkdown
+        text={markdown.text}
+        inline={markdown.inline}
+        isStreaming={markdown.streaming}
+        streamingId={markdown.streamingId}
+        lineBreaks={markdown.lineBreaks}
+        class={markdown.class}
+        extensions={markdown.extensions}
+        onSend={(text) => void send(props.sessionId, text)}
+      />
+    ),
     renderMessage: (row) => {
       const resolved = () => {
         const current = row()
@@ -527,7 +547,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       return <Show when={resolved()}>{(item) => view(item as () => Item, () => row())}</Show>
     },
     renderAssistantMeta: (row) => (
-      <div class="px-1">
+      <div class="min-w-0 max-w-full px-1">
         <AssistantMessageMeta sessionId={props.sessionId} target={itemRef(messageItems().get(row().message.id))} text={row().message.text} at={row().message.updatedAt ? Date.parse(row().message.updatedAt) : null} status={statusOf(row())} streaming={row().assistantCopyStreaming} copy={row().showAssistantCopyButton} always class="mt-0.5" />
       </div>
     ),
@@ -550,10 +570,13 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     renderHtmlRender: (row) => {
       const ref = () => row().htmlRender
       const parsed = () => {
+        if (ref().attachmentId.startsWith("streaming:")) {
+          return { id: ref().attachmentId, version: 0, streaming: true }
+        }
         const match = /^(.+):v(\d+)$/.exec(ref().attachmentId)
         return match
-          ? { id: match[1]!, version: Number(match[2]) }
-          : { id: ref().attachmentId, version: 1 }
+          ? { id: match[1]!, version: Number(match[2]), streaming: false }
+          : { id: ref().attachmentId, version: 1, streaming: false }
       }
       return (
         <div class="min-w-0 px-1">
@@ -562,6 +585,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             title={ref().title}
             version={parsed().version}
             initialHeight={ref().height}
+            streaming={parsed().streaming}
           />
         </div>
       )
@@ -777,6 +801,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         <Message
           sessionId={props.sessionId}
           side="agent"
+          bubble={!/```openui(?:-lang)?\b/.test((item() as Extract<Item, { kind: "text" }>).text)}
           meta={row?.()?.showAssistantMeta ?? true}
           groupedWithPrev={groupedPrev(row?.())}
           groupedWithNext={row?.()?.groupedWithNext}
@@ -795,6 +820,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             headingLevelOffset={MESSAGE_HEADING_LEVEL}
             renderInsights
             address={(item() as Extract<Item, { kind: "text" }>).ref}
+            onSend={(text) => void send(props.sessionId, text)}
           />
         </Message>
       </Match>
@@ -824,20 +850,28 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <ScrollArea
       verticalScrollbarClass="mt-13"
       viewportRef={(el) => (scroller = el)}
-      viewportClass="[overflow-anchor:none] data-kept:invisible data-kept:pointer-events-none"
+      viewportClass="[overflow-anchor:none] overflow-x-hidden overflow-y-auto data-kept:invisible data-kept:pointer-events-none"
       viewportProps={{
         "data-timeline-viewport": "",
         "data-kept": props.kept ? "" : undefined,
         "data-away": away() ? "" : undefined,
         "data-following": following() && !props.kept ? "" : undefined,
+        "data-scrolling": isTimelineScrolling() && !props.kept ? "true" : undefined,
         "data-ready": positioned() ? "" : undefined,
         inert: props.kept,
         "aria-hidden": props.kept ? "true" : undefined,
         onContextMenu: openLinkMenu,
+        onWheel: () => {
+          if (!props.kept) markTimelineScrolling()
+        },
+        onTouchMove: () => {
+          if (!props.kept) markTimelineScrolling()
+        },
+        onScrollEnd: clearTimelineScrolling,
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class={cn("mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3", keys().length > 0 && !positioned() && "opacity-0")}>
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class={cn("mx-auto flex min-h-full w-[calc(100%-40px)] min-w-0 max-w-(--chat-content-max-width) flex-col overflow-x-clip pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3", keys().length > 0 && !positioned() && "opacity-0")}>
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
@@ -851,14 +885,14 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     scrollRef={viewport()}
                     startMargin={listStart()}
                     keepMounted={keepMounted()}
-                    bufferSize={600}
+                    bufferSize={1200}
                     cache={remembered.get(props.sessionId)?.count === keys().length ? remembered.get(props.sessionId)?.cache : undefined}
                     onResize={onRowsResize}
                   >
                     {(key: string) => {
                       const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
                       return (
-                        <div class={cn("flex flex-col", entry() !== undefined && "item" in entry()! && "pb-2")} data-transcript-key={key}>
+                        <div class={cn("flex min-w-0 max-w-full flex-col", entry() !== undefined && "item" in entry()! && "pb-2")} data-transcript-key={key}>
                           <Show when={entry()}>
                             {(shown) => (
                               <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>

@@ -132,7 +132,7 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
   return (
     <Show when={!suppressed()}>
       <div
-        class={cn(padding(), row().kind === "message" && (row() as Row<"message">).message.role === "assistant" ? "group/assistant" : null)}
+        class={cn("min-w-0 max-w-full", padding(), row().kind === "message" && (row() as Row<"message">).message.role === "assistant" ? "group/assistant" : null)}
         data-timeline-row-id={row().id}
         data-timeline-row-kind={row().kind}
         data-message-id={row().kind === "message" ? (row() as Row<"message">).message.id : undefined}

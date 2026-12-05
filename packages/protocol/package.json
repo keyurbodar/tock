@@ -7,12 +7,15 @@
     ".": "./src/index.ts",
     "./work-log/*": "./src/work-log/*.ts",
     "./surface": "./src/surface/index.ts",
+    "./openui": "./src/openui/index.ts",
     "./html-render": "./src/html-render.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "effect": "4.1.5"
+    "@openuidev/lang-core": "^1.2.1",
+    "effect": "4.1.5",
+    "zod": "^4.6.7"
   }
 }

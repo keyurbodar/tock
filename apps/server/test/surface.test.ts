@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyDataPatches,
   describeSurfaceCatalog,
+  formatSurfaceActionMessage,
   getPointer,
   graphicColorOn,
   parseStreamingSurface,
@@ -256,5 +257,106 @@ describe("html visual render", () => {
     if (truncated.ok) {
       expect(truncated.warnings.some((w) => w.includes("truncated to 80"))).toBe(true);
     }
+  });
+
+  it("normalizes Sketch SVG aliases, rejects malformed elements, validates all 15 chart variants, and formats surface actions", () => {
+    const aliased = validateSurface([
+      {
+        type: "Sketch",
+        title: "Aliased",
+        elements: [
+          { kind: "rect", x: 10, y: 20, width: 140, height: 60, label: "Client" },
+          { kind: "circle", cx: 220, cy: 50, r: 24, label: "Cache" },
+          { kind: "arrow", from: [150, 50], to: [196, 50], label: "RPC" },
+        ],
+      },
+      { type: "Chart", variant: "stacked-bar", labels: ["A", "B"], series: [{ name: "S1", values: [1, 2] }] },
+      { type: "Chart", variant: "horizontal-bar", labels: ["A"], series: [{ name: "S1", values: [10] }] },
+      { type: "Chart", variant: "stacked-area", labels: ["A", "B"], series: [{ name: "S1", values: [1, 2] }] },
+      { type: "Chart", variant: "radial-bar", labels: ["A"], series: [{ name: "S1", values: [80] }] },
+      { type: "Chart", variant: "scatter", labels: ["A", "B"], series: [{ name: "S1", values: [3, 9] }] },
+      { type: "Chart", variant: "funnel", labels: ["Visit", "Signup"], series: [{ name: "Users", values: [100, 42] }] },
+      { type: "Chart", variant: "gauge", labels: ["Cache Hit"], series: [{ name: "Hit", values: [94.2] }] },
+      { type: "Chart", variant: "treemap", labels: ["JS", "CSS"], series: [{ name: "KB", values: [435, 36] }] },
+    ]);
+    expect(aliased.ok).toBe(true);
+
+    const badSketch = validateSurface([
+      { type: "Sketch", elements: [{ kind: "rect", x: 0, y: 0 }, { kind: "text", x: 10, y: 10, text: "Only text" }] },
+    ]);
+    expect(badSketch.ok).toBe(false);
+    expect(formatSurfaceActionMessage('[surface-action] {"title":"Budget","event":"save_budget","values":{"/a":42}}')).toBe(
+      "Budget · Save budget",
+    );
+  });
+
+  it("validates dynamic interactive nodes (Tabs, Disclosure, Modal, visibleWhen, set/toggle/copy, hint, searchable)", () => {
+    const res = validateSurface(
+      [
+        {
+          id: "mode-bar",
+          type: "Actions",
+          items: [
+            { label: "Pro", action: { set: "/mode", value: "pro" } },
+            { label: "Toggle Advanced", action: { toggle: "/advanced" } },
+            { label: "Copy CLI", action: { copy: "bun run deploy" } },
+          ],
+        },
+        {
+          type: "Stats",
+          items: [{ label: "Latency", value: "14 ms", hint: "p50 across 312 PoPs" }],
+        },
+        {
+          id: "tabs",
+          type: "Tabs",
+          defaultValue: "overview",
+          items: [
+            {
+              value: "overview",
+              label: "Overview",
+              badge: "Live",
+              children: [
+                {
+                  type: "Disclosure",
+                  label: "Show raw trace",
+                  children: [{ type: "Text", text: "trace-id-01" }],
+                },
+              ],
+            },
+            {
+              value: "details",
+              label: "Details",
+              children: [
+                {
+                  type: "Modal",
+                  triggerLabel: "Inspect config",
+                  title: "Cluster Config",
+                  children: [
+                    {
+                      id: "cfg-list",
+                      type: "List",
+                      searchable: true,
+                      items: [{ label: "Deploy", action: { event: "deploy_cluster" } }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: "Table",
+          searchable: true,
+          columns: [{ label: "Service" }, { label: "Region" }],
+          rows: [["Edge", "Global"]],
+          visibleWhen: { path: "/mode", equals: "pro" },
+        },
+      ],
+      { mode: "pro", advanced: false },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.problems).toEqual([]);
+    const nestedAction = resolveActionTarget(res.layout, "cfg-list#0");
+    expect(nestedAction?.action.event).toBe("deploy_cluster");
   });
 });

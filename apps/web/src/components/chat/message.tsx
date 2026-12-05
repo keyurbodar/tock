@@ -94,48 +94,46 @@ export function MessageRow(props: {
   )
 
   return (
-    <Show
-      when={isBubble()}
-      fallback={
-        <div class={cn(props.side === "me" ? "group @container flex flex-col items-end gap-1" : "group/assistant flex min-w-0 flex-col items-stretch", props.class)} data-side={props.side}>
-          <div class="relative min-w-0">
-            {props.children}
-            {badge()}
-          </div>
-          <Show when={props.rail}>
-            <div data-motion="" class={cn("mt-1 flex items-center gap-1 px-1 text-xs tabular-nums transition-opacity ease-out-quint", hoverClass())}>
-              {props.rail}
-            </div>
-          </Show>
-        </div>
-      }
+    <div
+      class={cn(
+        isBubble()
+          ? props.side === "me"
+            ? "group @container flex w-full items-center justify-end gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-end"
+            : "group/assistant flex w-full min-w-0 items-center justify-start gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-start"
+          : props.side === "me"
+            ? "group @container flex min-w-0 max-w-full flex-col items-end gap-1"
+            : "group/assistant flex min-w-0 max-w-full flex-col items-stretch",
+        isBubble() && props.reaction && "pb-4",
+        props.class,
+      )}
+      data-side={props.side}
     >
+      <Show when={isBubble() && props.side === "me" && props.rail}>
+        <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out-quint in-data-narrow:order-last", hoverClass())}>
+          {props.rail}
+        </div>
+      </Show>
       <div
         class={cn(
-          props.side === "me"
-            ? "group @container flex w-full items-center justify-end gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-end"
-            : "group/assistant flex w-full min-w-0 items-center justify-start gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-start",
-          props.reaction && "pb-4",
-          props.class,
+          isBubble()
+            ? cn("relative flex w-fit min-w-0 flex-col in-data-narrow:max-w-full", props.side === "me" ? "max-w-[72%] items-end" : "max-w-[80%] items-start")
+            : "relative min-w-0 max-w-full",
         )}
-        data-side={props.side}
       >
-        <Show when={props.side === "me" && props.rail}>
-          <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out-quint in-data-narrow:order-last", hoverClass())}>
-            {props.rail}
-          </div>
-        </Show>
-        <div class={cn("relative flex w-fit min-w-0 flex-col in-data-narrow:max-w-full", props.side === "me" ? "max-w-[72%] items-end" : "max-w-[80%] items-start")}>
-          {props.children}
-          {badge()}
-        </div>
-        <Show when={props.side === "agent" && props.rail}>
-          <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out-quint", hoverClass())}>
-            {props.rail}
-          </div>
-        </Show>
+        {props.children}
+        {badge()}
       </div>
-    </Show>
+      <Show when={isBubble() && props.side === "agent" && props.rail}>
+        <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out-quint", hoverClass())}>
+          {props.rail}
+        </div>
+      </Show>
+      <Show when={!isBubble() && props.rail}>
+        <div data-motion="" class={cn("mt-1 flex items-center gap-1 px-1 text-xs tabular-nums transition-opacity ease-out-quint", hoverClass())}>
+          {props.rail}
+        </div>
+      </Show>
+    </div>
   )
 }
 

@@ -1,8 +1,10 @@
 import { createSignal, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import type { SurfaceDocument } from "@tock/protocol/surface"
+import { Skeleton } from "~/components/ui/skeleton"
 import { lazyModule } from "~/lib/lazy"
 import type { SurfaceCard } from "./SurfaceCard"
+import { readCachedHeight } from "./viz-cache"
 
 const [Card, setCard] = createSignal<typeof SurfaceCard>()
 export const loadSurface = lazyModule(() =>
@@ -15,8 +17,29 @@ export function SurfaceBlock(props: {
   onSend: (text: string) => void
 }) {
   void loadSurface()
+  const reserved = () => readCachedHeight(`surface:${props.surface.id}`) ?? 180
+
   return (
-    <Show when={Card()}>
+    <Show
+      when={Card()}
+      fallback={
+        <div
+          class="w-full max-w-190 rounded-8 bg-surface-raised p-4 shadow-xs [contain:layout_style]"
+          style={{ "min-height": `${reserved()}px` }}
+        >
+          <Skeleton loading id={`surface-shell:${props.surface.id}`} label="Loading card" contentClass="flex flex-col gap-3">
+            <div class="h-4 w-44 rounded-4" skullet-block="" />
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div class="h-16 rounded-8" skullet-block="" />
+              <div class="h-16 rounded-8" skullet-block="" />
+              <div class="h-16 rounded-8" skullet-block="" />
+              <div class="h-16 rounded-8" skullet-block="" />
+            </div>
+            <div class="h-28 w-full rounded-8" skullet-block="" />
+          </Skeleton>
+        </div>
+      }
+    >
       {(component) => (
         <Dynamic
           component={component()}

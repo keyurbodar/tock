@@ -8,7 +8,6 @@ import { MenuTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { glyphOf } from "../lib/glyph"
 import { Skeleton } from "~/components/ui/skeleton"
-import { Morph } from "~/components/ui/morph"
 import { app } from "../state/app"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
@@ -56,7 +55,7 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
       </span>
       <span data-slot="workspace-breadcrumb-text" class="block min-w-0 truncate [contain:layout_paint] [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1.5" dir={dirOf(props.title)} title={props.title}>
         <Skeleton loading={props.loading === true} id={props.shape ?? "chat-title"} label="Loading chat">
-          <Morph text={props.title || "Untitled chat"} key={params.id} />
+          <span>{props.title || "Untitled chat"}</span>
         </Skeleton>
       </span>
     </>

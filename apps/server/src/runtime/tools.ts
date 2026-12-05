@@ -1,5 +1,6 @@
 import { formatMention, parseMentions, type Mention } from "@tock/protocol";
 import { expandAssistantCitationsForProvider } from "@tock/client/shared/assistantCitations";
+import { describeOpenUICatalog } from "@tock/protocol/openui";
 import { describeSurfaceCatalog } from "@tock/protocol/surface";
 import {
   HTML_PREVIEW_TOOL_NAME,
@@ -1376,6 +1377,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     sections.push(
       "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose."
     );
+    sections.push(describeOpenUICatalog());
     sections.push(describeSurfaceCatalog());
     sections.push(htmlRenderPrompt());
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);

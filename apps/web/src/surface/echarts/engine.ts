@@ -5,18 +5,55 @@
  * Structure (surface ground, text ink, fonts, glass tooltips, zero borders) stays anchored
  * to Tock's tokens.css; data series colors default to Gruvbox (--color-viz-1..8) and accept
  * any named preset or agent-generated hex palette via resolveVizPalette().
+ *
+ * Every ChartVariant renders natively through the SVG renderer: cartesian bars/lines/areas,
+ * polar radial bars, pies, radar, scatter, funnel, gauge, treemap and sparklines. Hover
+ * metrics are uniform: one glass-menu tooltip shell, an explicit chart-wide axis pointer and
+ * totals for stacked series.
  */
 import * as echarts from "echarts/core"
-import { BarChart, LineChart, PieChart, RadarChart } from "echarts/charts"
-import { GridComponent, RadarComponent, TooltipComponent } from "echarts/components"
+import {
+  BarChart,
+  FunnelChart,
+  GaugeChart,
+  LineChart,
+  PieChart,
+  RadarChart,
+  ScatterChart,
+  TreemapChart,
+} from "echarts/charts"
+import {
+  AxisPointerComponent,
+  GridComponent,
+  PolarComponent,
+  RadarComponent,
+  TooltipComponent,
+} from "echarts/components"
 import { SVGRenderer } from "echarts/renderers"
 import type { ECBasicOption } from "echarts/types/dist/shared"
 import { resolveVizPalette, type ChartSeries, type ChartVariant, type SurfacePalette } from "@tock/protocol/surface"
 import { prefersReducedMotion, speed } from "~/lib/motion"
 
-echarts.use([BarChart, LineChart, PieChart, RadarChart, GridComponent, RadarComponent, TooltipComponent, SVGRenderer])
+echarts.use([
+  BarChart,
+  FunnelChart,
+  GaugeChart,
+  LineChart,
+  PieChart,
+  RadarChart,
+  ScatterChart,
+  TreemapChart,
+  AxisPointerComponent,
+  GridComponent,
+  PolarComponent,
+  RadarComponent,
+  TooltipComponent,
+  SVGRenderer,
+])
 
 export type EChartsInstance = ReturnType<typeof echarts.init>
+
+const EMPTY_HIDDEN: ReadonlySet<number> = new Set()
 
 let normalizerCtx: CanvasRenderingContext2D | null = null
 
@@ -49,8 +86,31 @@ function formatAlphaColor(raw: string, alpha: number): string {
   return ["rgba", "(", r, ",", g, ",", b, ",", nextAlpha, ")"].join("")
 }
 
-function escapeHtml(value: string): string {
-  return value
+function relativeLuminance(color: string): number {
+  const [r, g, b] = colorToRgbaParts(color)
+  const lin = (c: number) => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+function contrastRatio(a: number, b: number): number {
+  const hi = Math.max(a, b)
+  const lo = Math.min(a, b)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** Dark or light ink for a filled mark, picked from the live theme's own two inks by higher WCAG contrast. */
+function inkOn(fill: string, theme: LiveVizTheme): string {
+  const lFill = relativeLuminance(fill)
+  const lFg = relativeLuminance(theme.fg)
+  const lGround = relativeLuminance(theme.groundHex)
+  return contrastRatio(lFill, lFg) >= contrastRatio(lFill, lGround) ? theme.fg : theme.groundHex
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -58,7 +118,16 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;")
 }
 
+function safeCssColor(color: string | undefined): string | undefined {
+  if (!color) return undefined
+  const trimmed = color.trim()
+  if (/^#[0-9a-f]{3,8}$/i.test(trimmed)) return trimmed
+  if (/^rgba?\(\s*[\d.,\s%]+\)$/i.test(trimmed)) return trimmed
+  return undefined
+}
+
 export function formatChartValue(v: number, unit?: string): string {
+  if (!Number.isFinite(v)) return "—"
   const formatted = Number.isInteger(v)
     ? v.toLocaleString()
     : v.toLocaleString(undefined, { maximumFractionDigits: 2 })
@@ -96,23 +165,60 @@ export function readLiveVizTheme(palette?: SurfacePalette): LiveVizTheme {
   return { scheme, groundHex, fg, fgMuted, gridLine, fontSans, fontMono, colors }
 }
 
-function tooltipShellHtml(title: string, rows: readonly { color: string; label: string; value: string }[]): string {
+interface TooltipRow {
+  readonly color?: string
+  readonly label: string
+  readonly value: string
+  readonly total?: boolean
+}
+
+function tooltipShellHtml(title: string, rows: readonly TooltipRow[]): string {
   const body = rows
-    .map(
-      (row) =>
+    .map((row) => {
+      const safeColor = safeCssColor(row.color)
+      const dot = safeColor
+        ? `<span class="size-2 shrink-0 rounded-2" style="background:${safeColor}"></span>`
+        : `<span class="size-2 shrink-0"></span>`
+      const labelClass = row.total ? "font-medium text-fg-strong" : "text-fg-muted"
+      return (
         `<div class="flex w-full items-center gap-2">` +
-        `<span class="size-2 shrink-0 rounded-2" style="background:${escapeHtml(row.color)}"></span>` +
+        dot +
         `<div class="flex flex-1 items-center justify-between gap-4 leading-none">` +
-        `<span class="text-fg-muted">${escapeHtml(row.label)}</span>` +
+        `<span class="${labelClass}">${escapeHtml(row.label)}</span>` +
         `<span class="font-mono font-medium text-fg-strong tabular-nums">${escapeHtml(row.value)}</span>` +
-        `</div></div>`,
-    )
+        `</div></div>`
+      )
+    })
     .join("")
   return (
     `<div class="glass-menu grid min-w-32 gap-1.5 rounded-8 px-2.5 py-2 text-xs shadow-high">` +
     (title ? `<div class="font-medium text-fg-strong">${escapeHtml(title)}</div>` : "") +
     `<div class="grid gap-1.5">${body}</div></div>`
   )
+}
+
+function emptyGraphic(theme: LiveVizTheme, text: string) {
+  return [
+    {
+      type: "text",
+      left: "center",
+      top: "middle",
+      style: {
+        text,
+        fill: theme.fgMuted,
+        font: `400 12px ${theme.fontSans}`,
+        textAlign: "center",
+      },
+    },
+  ]
+}
+
+interface AxisTooltipParam {
+  readonly axisValueLabel?: string
+  readonly axisValue?: string | number
+  readonly seriesName?: string
+  readonly value?: unknown
+  readonly dataIndex?: number
 }
 
 export interface ChartBuildInput {
@@ -122,44 +228,78 @@ export interface ChartBuildInput {
   readonly unit?: string
   readonly palette?: SurfacePalette
   readonly width: number
+  /** Series (or slice) indices hidden by the legend pills. */
+  readonly hiddenIndices?: ReadonlySet<number>
 }
 
+const finiteOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null)
+const nonNegative = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0)
+const safeMax = (nums: readonly (number | null)[]): number =>
+  nums.reduce<number>((m, v) => (v !== null && v > m ? v : m), 1)
+
 export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): ECBasicOption {
-  const { variant, labels, series, unit, width } = input
+  const { variant, unit, width } = input
+  const labels = input.labels.map((l) => String(l ?? ""))
+  const series = input.series.map((s, i) => ({
+    name: String(s.name ?? `Series ${i + 1}`),
+    values: Array.isArray(s.values) ? s.values.map(finiteOrNull) : [],
+  }))
+  const hidden = input.hiddenIndices ?? EMPTY_HIDDEN
   const colorAt = (idx: number) => theme.colors[idx % theme.colors.length]!
   const animate = !prefersReducedMotion()
   const animDuration = animate ? speed("feedback") : 0
 
+  const visible = series
+    .map((item, index) => ({ item, index }))
+    .filter(({ index }) => !hidden.has(index))
+
+  const common = {
+    animation: animate,
+    animationDuration: animDuration,
+    animationDurationUpdate: animDuration,
+    textStyle: { fontFamily: theme.fontSans, color: theme.fg },
+    color: [...theme.colors],
+  }
+
   const baseTooltip = {
+    show: true,
+    triggerOn: "mousemove|click",
+    alwaysShowContent: false,
     confine: true,
-    displayTransition: false,
+    appendToBody: true,
+    transitionDuration: 0,
     backgroundColor: "transparent",
     borderWidth: 0,
     padding: 0,
-    extraCssText: "box-shadow:none;",
+    extraCssText: "box-shadow:none;z-index:9999;pointer-events:none;",
   }
 
   if (variant === "pie" || variant === "donut") {
     const primary = series[0]
-    const items = (primary?.values ?? []).map((value, idx) => ({
-      name: labels[idx] ?? `Item ${idx + 1}`,
-      value,
-      itemStyle: { color: colorAt(idx) },
+    const sliceCount = Math.max(labels.length, primary?.values.length ?? 0)
+    const allItems = Array.from({ length: sliceCount }, (_, idx) => ({
+      idx,
+      name: labels[idx] || `Item ${idx + 1}`,
+      value: nonNegative(primary?.values[idx]),
+      color: colorAt(idx),
     }))
-    const total = items.reduce((sum, item) => sum + Math.max(0, item.value), 0)
+    const items = allItems.filter((item) => !hidden.has(item.idx))
+    const total = items.reduce((sum, item) => sum + item.value, 0)
+    const colorByIdx = new Map(items.map((item, pos) => [pos, item.color]))
     return {
-      animation: animate,
-      animationDuration: animDuration,
-      color: [...theme.colors],
+      ...common,
       tooltip: {
         ...baseTooltip,
+        show: items.length > 0,
         trigger: "item",
         formatter: (raw: unknown) => {
-          const item = raw as { name?: string; value?: number; percent?: number; color?: string }
-          const val = typeof item.value === "number" ? formatChartValue(item.value, unit) : ""
-          const pct = typeof item.percent === "number" ? ` (${Math.round(item.percent)}%)` : ""
+          const item = raw as { name?: string; value?: number; percent?: number; color?: string; dataIndex?: number }
+          const name = String(item.name ?? "")
+          const val = typeof item.value === "number" ? formatChartValue(item.value, unit) : "—"
+          const pct = typeof item.percent === "number" && Number.isFinite(item.percent) ? ` (${Math.round(item.percent)}%)` : ""
+          const dot = typeof item.dataIndex === "number" ? colorByIdx.get(item.dataIndex) : undefined
           return tooltipShellHtml("", [
-            { color: typeof item.color === "string" ? item.color : colorAt(0), label: item.name ?? "", value: `${val}${pct}` },
+            { color: dot ?? item.color ?? colorAt(0), label: name, value: `${val}${pct}` },
           ])
         },
       },
@@ -181,10 +321,14 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
             lineStyle: { color: theme.gridLine },
           },
           emphasis: { scaleSize: 4 },
-          data: items,
+          data: items.map((item) => ({
+            name: item.name,
+            value: item.value,
+            itemStyle: { color: item.color },
+          })),
         },
       ],
-      ...(variant === "donut"
+      ...(variant === "donut" && items.length > 0
         ? {
             graphic: [
               {
@@ -200,35 +344,42 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
               },
             ],
           }
-        : {}),
+        : items.length === 0
+          ? { graphic: emptyGraphic(theme, "No series shown") }
+          : {}),
     }
   }
 
   if (variant === "radar") {
-    const allVals = series.flatMap((s) => s.values)
-    const maxVal = Math.max(1, ...allVals) * 1.15
+    const allVals = visible.flatMap(({ item }) => item.values)
+    const maxVal = safeMax(allVals) * 1.15
     return {
-      animation: animate,
-      animationDuration: animDuration,
-      color: [...theme.colors],
+      ...common,
       tooltip: {
         ...baseTooltip,
+        show: visible.length > 0,
         trigger: "item",
         formatter: (raw: unknown) => {
-          const item = raw as { name?: string; value?: readonly number[]; color?: string }
+          const item = raw as { name?: string; value?: readonly (number | null)[]; color?: string; dataIndex?: number }
           const vals = Array.isArray(item.value) ? item.value : []
-          const rows = labels.map((label, idx) => ({
-            color: typeof item.color === "string" ? item.color : colorAt(0),
-            label,
-            value: formatChartValue(vals[idx] ?? 0, unit),
-          }))
-          return tooltipShellHtml(item.name ?? "", rows)
+          const entry = typeof item.dataIndex === "number" ? visible[item.dataIndex] : undefined
+          const dot = entry ? colorAt(entry.index) : (item.color ?? colorAt(0))
+          const rows = labels.map((label, idx) => {
+            const v = vals[idx]
+            return {
+              color: dot,
+              label,
+              value: typeof v === "number" && Number.isFinite(v) ? formatChartValue(v, unit) : "—",
+            }
+          })
+          return tooltipShellHtml(String(item.name ?? ""), rows)
         },
       },
       radar: {
+        show: visible.length > 0,
         radius: "66%",
         indicator: labels.map((name) => ({ name, max: maxVal })),
-        axisName: { color: theme.fgMuted, fontFamily: theme.fontSans, fontSize: 11 },
+        axisName: { color: theme.fgMuted, fontFamily: theme.fontSans, fontSize: 11, width: 76, overflow: "truncate" },
         splitLine: { lineStyle: { color: theme.gridLine } },
         axisLine: { lineStyle: { color: theme.gridLine } },
         splitArea: { show: false },
@@ -237,112 +388,504 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
         {
           type: "radar",
           symbolSize: 5,
-          data: series.map((s, si) => ({
-            name: s.name,
-            value: [...s.values],
-            lineStyle: { width: 2, color: colorAt(si) },
-            itemStyle: { color: colorAt(si) },
-            areaStyle: { color: formatAlphaColor(colorAt(si), 0.18) },
+          data: visible.map(({ item, index }) => ({
+            name: item.name,
+            value: labels.map((_, i) => item.values[i] ?? 0),
+            lineStyle: { width: 2, color: colorAt(index) },
+            itemStyle: { color: colorAt(index) },
+            areaStyle: { color: formatAlphaColor(colorAt(index), 0.18) },
           })),
         },
       ],
+      ...(visible.length === 0
+        ? { graphic: emptyGraphic(theme, "No series shown") }
+        : { graphic: [] }),
     }
   }
 
+  if (variant === "radial-bar") {
+    const single = series.length === 1
+    const singlePrimary = series[0]
+    const singleSlices = single
+      ? Array.from({ length: Math.max(labels.length, singlePrimary?.values.length ?? 0) }, (_, idx) => ({
+          idx,
+          name: labels[idx] || `Item ${idx + 1}`,
+          value: nonNegative(singlePrimary?.values[idx]),
+          color: colorAt(idx),
+        })).filter((entry) => !hidden.has(entry.idx))
+      : []
+    const hasData = single ? singleSlices.length > 0 : visible.length > 0
+    return {
+      ...common,
+      tooltip: {
+        ...baseTooltip,
+        show: hasData,
+        trigger: "item",
+        formatter: (raw: unknown) => {
+          const item = raw as { name?: string; seriesName?: string; value?: number; color?: string }
+          const val = typeof item.value === "number" && Number.isFinite(item.value) ? formatChartValue(item.value, unit) : "—"
+          return tooltipShellHtml(String(item.seriesName ?? ""), [
+            { color: item.color ?? colorAt(0), label: String(item.name ?? ""), value: val },
+          ])
+        },
+      },
+      polar: { radius: ["16%", "78%"], center: ["50%", "50%"] },
+      angleAxis: {
+        show: hasData,
+        type: "category",
+        data: single ? singleSlices.map((s) => s.name) : [...labels],
+        startAngle: 90,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: {
+          color: theme.fgMuted,
+          fontFamily: theme.fontMono,
+          fontSize: 10,
+          hideOverlap: true,
+          margin: 6,
+        },
+      },
+      radiusAxis: {
+        show: hasData,
+        type: "value",
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: theme.gridLine, type: [3, 3] } },
+        axisLabel: {
+          color: theme.fgMuted,
+          fontFamily: theme.fontMono,
+          fontSize: 10,
+          formatter: (v: number) => formatChartValue(v),
+        },
+      },
+      series: single
+        ? [
+            {
+              name: singlePrimary?.name ?? "Value",
+              type: "bar",
+              coordinateSystem: "polar",
+              roundCap: true,
+              data: singleSlices.map((entry) => ({
+                name: entry.name,
+                value: entry.value,
+                itemStyle: { color: entry.color },
+              })),
+              itemStyle: { color: colorAt(0) },
+              emphasis: { focus: "series" },
+            },
+          ]
+        : visible.map(({ item, index }) => ({
+            name: item.name,
+            type: "bar",
+            coordinateSystem: "polar",
+            roundCap: true,
+            stack: "total",
+            data: labels.map((label, i) => ({
+              name: label,
+              value: item.values[i] ?? null,
+              itemStyle: { color: colorAt(index) },
+            })),
+            itemStyle: { color: colorAt(index) },
+            emphasis: { focus: "series" },
+          })),
+      ...(!hasData ? { graphic: emptyGraphic(theme, "No series shown") } : { graphic: [] }),
+    }
+  }
+
+  if (variant === "scatter") {
+    return {
+      ...common,
+      grid: { top: 12, right: 12, bottom: 4, left: 8, containLabel: true },
+      tooltip: {
+        ...baseTooltip,
+        show: visible.length > 0,
+        trigger: "item",
+        formatter: (raw: unknown) => {
+          const item = raw as { name?: string; seriesName?: string; seriesIndex?: number; value?: unknown; color?: string }
+          const pair = Array.isArray(item.value) ? item.value : []
+          const category = String(item.name || pair[0] || "")
+          const val = Number(pair[1])
+          const entry = typeof item.seriesIndex === "number" ? visible[item.seriesIndex] : undefined
+          const dot = entry ? colorAt(entry.index) : (item.color ?? colorAt(0))
+          return tooltipShellHtml(category, [
+            {
+              color: dot,
+              label: String(item.seriesName ?? ""),
+              value: Number.isFinite(val) ? formatChartValue(val, unit) : "—",
+            },
+          ])
+        },
+      },
+      xAxis: {
+        show: visible.length > 0,
+        type: "category",
+        data: [...labels],
+        boundaryGap: true,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: {
+          color: theme.fgMuted,
+          fontFamily: theme.fontMono,
+          fontSize: 11,
+          hideOverlap: true,
+          margin: 10,
+        },
+      },
+      yAxis: {
+        show: visible.length > 0,
+        type: "value",
+        splitNumber: 3,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: theme.gridLine, type: [3, 3] } },
+        axisLabel: {
+          color: theme.fgMuted,
+          fontFamily: theme.fontMono,
+          fontSize: 11,
+          formatter: (v: number) => formatChartValue(v),
+        },
+      },
+      series: visible.map(({ item, index }) => ({
+        name: item.name,
+        type: "scatter",
+        data: labels.flatMap((label, i) => {
+          const v = item.values[i]
+          return v !== null && v !== undefined ? [[label, v]] : []
+        }),
+        symbolSize: 10,
+        itemStyle: { color: formatAlphaColor(colorAt(index), 0.9) },
+        emphasis: { focus: "series", scale: 1.4 },
+      })),
+      ...(visible.length === 0 ? { graphic: emptyGraphic(theme, "No series shown") } : {}),
+    }
+  }
+
+  if (variant === "funnel") {
+    const primary = series[0]
+    const sliceCount = Math.max(labels.length, primary?.values.length ?? 0)
+    const allItems = Array.from({ length: sliceCount }, (_, idx) => ({
+      idx,
+      name: labels[idx] || `Item ${idx + 1}`,
+      value: nonNegative(primary?.values[idx]),
+      color: colorAt(idx),
+    }))
+    const items = allItems.filter((item) => !hidden.has(item.idx))
+    const colorByIdx = new Map(items.map((item, pos) => [pos, item.color]))
+    return {
+      ...common,
+      tooltip: {
+        ...baseTooltip,
+        show: items.length > 0,
+        trigger: "item",
+        formatter: (raw: unknown) => {
+          const item = raw as { name?: string; value?: number; percent?: number; color?: string; dataIndex?: number }
+          const name = String(item.name ?? "")
+          const val = typeof item.value === "number" ? formatChartValue(item.value, unit) : "—"
+          const pct = typeof item.percent === "number" && Number.isFinite(item.percent) ? ` (${Math.round(item.percent)}%)` : ""
+          const dot = typeof item.dataIndex === "number" ? colorByIdx.get(item.dataIndex) : undefined
+          return tooltipShellHtml("", [
+            { color: dot ?? item.color ?? colorAt(0), label: name, value: `${val}${pct}` },
+          ])
+        },
+      },
+      series: [
+        {
+          type: "funnel",
+          left: "6%",
+          right: "6%",
+          top: 8,
+          bottom: 8,
+          minSize: "24%",
+          maxSize: "96%",
+          sort: "none",
+          gap: 2,
+          label: {
+            show: true,
+            position: "inside",
+            color: theme.fg,
+            fontFamily: theme.fontSans,
+            fontSize: 11,
+            formatter: "{b}",
+          },
+          emphasis: { label: { fontSize: 12 } },
+          itemStyle: { borderColor: theme.groundHex, borderWidth: 1 },
+          data: items.map((item) => ({
+            name: item.name,
+            value: item.value,
+            itemStyle: { color: item.color },
+            label: { color: inkOn(item.color, theme) },
+          })),
+        },
+      ],
+      ...(items.length === 0 ? { graphic: emptyGraphic(theme, "No series shown") } : {}),
+    }
+  }
+
+  if (variant === "gauge") {
+    const primary = series[0]
+    const shown = primary && !hidden.has(0)
+    const vals = shown ? primary.values : []
+    const lastFinite = [...vals].reverse().find((v): v is number => v !== null)
+    const value = lastFinite ?? 0
+    const max = Math.max(value, safeMax(vals)) * 1.1
+    return {
+      ...common,
+      tooltip: {
+        ...baseTooltip,
+        show: Boolean(shown),
+        trigger: "item",
+        formatter: (raw: unknown) => {
+          const item = raw as { name?: string; value?: number; color?: string }
+          return tooltipShellHtml("", [
+            {
+              color: item.color ?? colorAt(0),
+              label: String(item.name ?? primary?.name ?? ""),
+              value: formatChartValue(typeof item.value === "number" ? item.value : value, unit),
+            },
+          ])
+        },
+      },
+      series: shown
+        ? [
+            {
+              type: "gauge",
+              startAngle: 220,
+              endAngle: -40,
+              min: 0,
+              max,
+              radius: "80%",
+              center: ["50%", "56%"],
+              progress: {
+                show: true,
+                width: 12,
+                roundCap: true,
+                itemStyle: { color: colorAt(0) },
+              },
+              axisLine: {
+                lineStyle: { width: 12, color: [[1, formatAlphaColor(theme.fg, 0.08)]] },
+              },
+              pointer: { show: false },
+              axisTick: { show: false },
+              splitLine: { show: false },
+              axisLabel: { show: false },
+              anchor: { show: false },
+              title: {
+                show: true,
+                offsetCenter: [0, "34%"],
+                color: theme.fgMuted,
+                fontFamily: theme.fontSans,
+                fontSize: 11,
+              },
+              detail: {
+                valueAnimation: animate,
+                offsetCenter: [0, "4%"],
+                color: theme.fg,
+                fontFamily: theme.fontMono,
+                fontSize: 20,
+                fontWeight: 500,
+                formatter: () => formatChartValue(value, unit),
+              },
+              data: [{ name: primary.name, value }],
+            },
+          ]
+        : [],
+      ...(!shown ? { graphic: emptyGraphic(theme, "No series shown") } : {}),
+    }
+  }
+
+  if (variant === "treemap") {
+    const primary = series[0]
+    const sliceCount = Math.max(labels.length, primary?.values.length ?? 0)
+    const allItems = Array.from({ length: sliceCount }, (_, idx) => ({
+      idx,
+      name: labels[idx] || `Item ${idx + 1}`,
+      value: nonNegative(primary?.values[idx]),
+      color: colorAt(idx),
+    }))
+    const items = allItems.filter((item) => !hidden.has(item.idx))
+    const colorByIdx = new Map(items.map((item, pos) => [pos, item.color]))
+    return {
+      ...common,
+      tooltip: {
+        ...baseTooltip,
+        show: items.length > 0,
+        trigger: "item",
+        formatter: (raw: unknown) => {
+          const item = raw as { name?: string; value?: number; color?: string; dataIndex?: number }
+          const name = String(item.name ?? "")
+          const dot = typeof item.dataIndex === "number" ? colorByIdx.get(item.dataIndex) : undefined
+          return tooltipShellHtml("", [
+            {
+              color: dot ?? item.color ?? colorAt(0),
+              label: name,
+              value: formatChartValue(typeof item.value === "number" ? item.value : 0, unit),
+            },
+          ])
+        },
+      },
+      series: [
+        {
+          type: "treemap",
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: 0,
+          roam: false,
+          nodeClick: false,
+          breadcrumb: { show: false },
+          upperLabel: { show: false },
+          label: {
+            show: true,
+            fontFamily: theme.fontSans,
+            fontSize: 11,
+            formatter: "{b}",
+          },
+          itemStyle: { borderColor: theme.groundHex, borderWidth: 2, gapWidth: 2, borderRadius: 5 },
+          data: items.map((item) => ({
+            name: item.name,
+            value: item.value,
+            itemStyle: { color: item.color },
+            label: { color: inkOn(item.color, theme) },
+          })),
+        },
+      ],
+      ...(items.length === 0 ? { graphic: emptyGraphic(theme, "No series shown") } : {}),
+    }
+  }
+
+  // Cartesian lanes: bar, stacked-bar, horizontal-bar, line, area, stacked-area, sparkline.
   const isSpark = variant === "sparkline"
-  const isBar = variant === "bar"
-  const isArea = variant === "area" || isSpark
+  const horizontal = variant === "horizontal-bar"
+  const stacked = variant === "stacked-bar" || variant === "stacked-area"
+  const barLike = variant === "bar" || variant === "stacked-bar" || horizontal
+  const areaLike = variant === "area" || variant === "stacked-area" || isSpark
 
   const axisFormatter = (raw: unknown) => {
-    const list = (Array.isArray(raw) ? raw : [raw]) as Array<{
-      axisValueLabel?: string
-      seriesName?: string
-      value?: number
-      seriesIndex?: number
-    }>
-    const title = list[0]?.axisValueLabel ?? ""
-    const rows = list.map((item) => ({
-      color: colorAt(item.seriesIndex ?? 0),
-      label: item.seriesName ?? "",
-      value: formatChartValue(typeof item.value === "number" ? item.value : 0, unit),
-    }))
-    return tooltipShellHtml(title, rows)
+    const list = (Array.isArray(raw) ? raw : [raw]) as (AxisTooltipParam & { seriesIndex?: number })[]
+    const rows: TooltipRow[] = []
+    for (const item of list) {
+      const entry = typeof item.seriesIndex === "number" ? visible[item.seriesIndex] : undefined
+      const name = entry?.item.name ?? item.seriesName ?? ""
+      if (!name) continue
+      const val = item.value === null || item.value === undefined ? Number.NaN : Number(item.value)
+      rows.push({
+        color: entry ? colorAt(entry.index) : colorAt(0),
+        label: name,
+        value: Number.isFinite(val) ? formatChartValue(val, unit) : "—",
+      })
+    }
+    if (stacked && visible.length > 1 && list.length > 0) {
+      const dataIndex = list[0]?.dataIndex
+      if (typeof dataIndex === "number") {
+        let hasFinite = false
+        const total = visible.reduce((sum, { item }) => {
+          const value = item.values[dataIndex]
+          if (typeof value === "number" && Number.isFinite(value)) {
+            hasFinite = true
+            return sum + value
+          }
+          return sum
+        }, 0)
+        if (hasFinite) rows.push({ label: "Total", value: formatChartValue(total, unit), total: true })
+      }
+    }
+    if (rows.length === 0) return ""
+    return tooltipShellHtml(String(list[0]?.axisValueLabel ?? list[0]?.axisValue ?? ""), rows)
+  }
+
+  const categoryAxis = {
+    type: "category",
+    data: [...labels],
+    boundaryGap: barLike,
+    show: visible.length > 0,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: {
+      show: !isSpark,
+      color: theme.fgMuted,
+      fontFamily: theme.fontMono,
+      fontSize: 11,
+      hideOverlap: true,
+      margin: 10,
+      ...(horizontal ? { width: Math.max(56, Math.min(120, Math.round(width * 0.34))), overflow: "truncate" } : {}),
+    },
+  }
+  const valueAxis = {
+    type: "value",
+    show: visible.length > 0,
+    splitNumber: 3,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { show: !isSpark, lineStyle: { color: theme.gridLine, type: [3, 3] } },
+    axisLabel: {
+      show: !isSpark,
+      color: theme.fgMuted,
+      fontFamily: theme.fontMono,
+      fontSize: 11,
+      formatter: (v: number) => formatChartValue(v),
+    },
   }
 
   return {
-    animation: animate,
-    animationDuration: animDuration,
-    color: [...theme.colors],
+    ...common,
     grid: isSpark
       ? { top: 6, right: 4, bottom: 6, left: 4, containLabel: false }
-      : { top: 12, right: 10, bottom: 4, left: 8, containLabel: true },
+      : { top: 12, right: 12, bottom: 4, left: 8, containLabel: true },
     tooltip: {
       ...baseTooltip,
+      show: visible.length > 0,
       trigger: "axis",
-      axisPointer: {
-        type: isBar ? "shadow" : "line",
-        lineStyle: { color: theme.gridLine, width: 1, type: [3, 3] },
-        shadowStyle: { color: formatAlphaColor(theme.fg, 0.05) },
-      },
+      axisPointer: barLike
+        ? {
+            show: true,
+            type: "shadow",
+            shadowStyle: { color: formatAlphaColor(theme.fg, 0.06) },
+            lineStyle: { color: theme.gridLine, width: 1, type: [3, 3] },
+          }
+        : {
+            show: true,
+            type: "line",
+            lineStyle: { color: theme.gridLine, width: 1, type: [3, 3] },
+            crossStyle: { color: theme.gridLine, width: 1, type: [3, 3] },
+            shadowStyle: { color: formatAlphaColor(theme.fg, 0.04) },
+          },
       formatter: axisFormatter,
     },
-    xAxis: {
-      type: "category",
-      data: [...labels],
-      boundaryGap: isBar,
-      show: !isSpark,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: {
-        color: theme.fgMuted,
-        fontFamily: theme.fontMono,
-        fontSize: 11,
-        hideOverlap: true,
-        margin: 10,
-      },
-    },
-    yAxis: {
-      type: "value",
-      show: !isSpark,
-      splitNumber: 3,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { lineStyle: { color: theme.gridLine, type: [3, 3] } },
-      axisLabel: {
-        color: theme.fgMuted,
-        fontFamily: theme.fontMono,
-        fontSize: 11,
-        formatter: (v: number) => formatChartValue(v),
-      },
-    },
-    series: series.map((s, si) => {
-      const color = colorAt(si)
-      if (isBar) {
+    ...(horizontal ? { xAxis: valueAxis, yAxis: categoryAxis } : { xAxis: categoryAxis, yAxis: valueAxis }),
+    series: visible.map(({ item, index }) => {
+      const color = colorAt(index)
+      if (barLike) {
         return {
-          name: s.name,
+          name: item.name,
           type: "bar",
-          data: [...s.values],
-          barMaxWidth: 34,
+          data: [...item.values],
+          ...(stacked ? { stack: "total" } : {}),
+          barMaxWidth: horizontal ? 26 : 34,
           barGap: "18%",
           itemStyle: {
             color,
-            borderRadius: [5, 5, 2, 2],
+            borderRadius: horizontal ? [0, 5, 5, 0] : [5, 5, 2, 2],
           },
-          emphasis: { focus: "series" },
+          emphasis: { focus: "series", itemStyle: { color } },
         }
       }
       return {
-        name: s.name,
+        name: item.name,
         type: "line",
-        data: [...s.values],
+        data: [...item.values],
         smooth: 0.28,
-        showSymbol: !isSpark && s.values.length <= 14,
+        ...(variant === "stacked-area" ? { stack: "total" } : {}),
+        showSymbol: item.values.length <= 32,
         symbol: "circle",
-        symbolSize: 5,
+        symbolSize: isSpark ? 4 : 5,
         lineStyle: { width: isSpark ? 1.8 : 2.2, color },
         itemStyle: { color },
-        emphasis: { focus: "series", scale: true },
-        ...(isArea
+        emphasis: {
+          focus: "series",
+          scale: true,
+          itemStyle: { color, borderColor: theme.groundHex, borderWidth: 1.5 },
+        },
+        ...(areaLike
           ? {
               areaStyle: {
                 color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
@@ -354,6 +897,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
           : {}),
       }
     }),
+    ...(visible.length === 0 ? { graphic: emptyGraphic(theme, "No series shown") } : {}),
   }
 }
 

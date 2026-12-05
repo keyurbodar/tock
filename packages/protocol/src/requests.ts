@@ -172,4 +172,9 @@ export const HttpBodies = {
   codemode: Schema.Struct({ code: NonEmpty, params: optional(Schema.Record(Schema.String, Schema.Unknown)) }),
   sessionConfigure: Schema.Struct({ model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) }),
   chat: Schema.Struct({ text: NonEmpty, sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) }),
+  openuiTool: Schema.Struct({
+    tool: NonEmptyText(160),
+    args: optional(Schema.Record(Schema.String, Schema.Unknown)),
+    readOnly: optional(Schema.Boolean),
+  }),
 }

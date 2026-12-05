@@ -92,8 +92,11 @@ export function resolveVizPalette(
     return backgroundHex ? palette.map((hex) => graphicColorOn(hex, backgroundHex)) : palette
   }
   if (typeof palette === "string") {
-    const preset = VIZ_PALETTE_PRESETS[palette.trim().toLowerCase()]
-    if (preset) return preset[scheme]
+    const slug = palette.trim().toLowerCase()
+    if (Object.hasOwn(VIZ_PALETTE_PRESETS, slug)) {
+      const preset = VIZ_PALETTE_PRESETS[slug]
+      if (preset) return preset[scheme]
+    }
   }
   return fallback.length > 0 ? fallback : VIZ_PALETTE_PRESETS.gruvbox![scheme]
 }

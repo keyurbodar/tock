@@ -11,7 +11,7 @@ export function SkillInstallCard(props: {
   channels?: readonly string[]
 }) {
   return (
-    <section class="flex w-full max-w-190 min-w-0 flex-col gap-1.5 rounded-12 bg-surface-raised p-3.5 shadow-low">
+    <section class="flex w-full max-w-190 min-w-0 flex-col gap-1.5 overflow-x-clip rounded-12 bg-surface-raised p-3.5 shadow-low">
       <div class="flex items-center justify-between gap-2">
         <div class="flex min-w-0 items-center gap-2">
           <Icon name="sparkle" class="size-4 shrink-0 text-accent" />

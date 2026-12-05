@@ -28,6 +28,8 @@ interface ChatMarkdownProps {
   address?: string
   /** Tock: whose message this is, for the attachment group a paragraph of file links becomes. */
   side?: "me" | "agent"
+  /** Tock: sends a follow-up message to the chat (used by interactive OpenUI blocks). */
+  onSend?: (text: string) => void
 }
 
 const NO_EXTENSIONS: MarkdownExtensions = {}
@@ -110,6 +112,9 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
     },
     get side() {
       return props.side ?? "agent"
+    },
+    get onSend() {
+      return props.onSend
     },
   }
   return (

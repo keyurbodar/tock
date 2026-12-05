@@ -7,6 +7,7 @@ import type {
   Message,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
+import { formatSurfaceActionMessage } from "@tock/protocol/surface"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 
@@ -94,13 +95,14 @@ export function buildItems(
       const key = `${entry.id}:${index}`
       if (message.role === "user") {
         const bubble = `user:${users++}`
-        const text = userText(message)
+        const rawText = userText(message)
         const routine = routineName(entry)
         stamp(key, message.timestamp ?? null)
-        if (routine === undefined) items.push({ kind: "user", key: bubble, ref: key, text, images: userImages(message), at: message.timestamp ?? null })
+        if (routine === undefined) items.push({ kind: "user", key: bubble, ref: key, text: formatSurfaceActionMessage(rawText), images: userImages(message), at: message.timestamp ?? null })
         else {
           const tag = `[routine:${routine}] `
-          items.push({ kind: "routine", key: bubble, ref: key, name: routine, text: text.startsWith(tag) ? text.slice(tag.length) : text, at: message.timestamp ?? null })
+          const stripped = rawText.startsWith(tag) ? rawText.slice(tag.length) : rawText
+          items.push({ kind: "routine", key: bubble, ref: key, name: routine, text: formatSurfaceActionMessage(stripped), at: message.timestamp ?? null })
         }
       } else if (message.role === "assistant") {
         assistant(message, key, false)

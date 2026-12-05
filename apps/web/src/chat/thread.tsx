@@ -113,7 +113,7 @@ export function Thread() {
       id="main"
       tabindex="-1"
       data-backdrop-layer
-      class="relative flex min-w-0 flex-1 flex-col bg-surface"
+      class="relative flex min-w-0 flex-1 flex-col overflow-x-clip bg-surface"
       data-pane="thread"
       onDragEnter={(e) => hasFiles(e) && enter(e)}
       onDragOver={(e) => hasFiles(e) && e.preventDefault()}
@@ -201,7 +201,7 @@ export function Home() {
     () => void (document.title = "Tock"),
   )
   return (
-    <main id="main" tabindex="-1" data-backdrop-layer class="relative flex min-w-0 flex-1 flex-col items-center justify-center bg-surface in-data-narrow:hidden" data-pane="home">
+    <main id="main" tabindex="-1" data-backdrop-layer class="relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-x-clip bg-surface in-data-narrow:hidden" data-pane="home">
       <h1 class="sr-only">Tock</h1>
       {/* Home has no chat header, so with the sidebar closed it still needs the way back to it. */}
       <Show when={!narrow() && !sidebarOpen()}>

@@ -3,7 +3,6 @@ import { behavior } from "~/lib/behavior"
 import { MenuItem, MenuItemLabel } from "~/components/ui/menu"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { announce } from "../shell/announce"
-import { Morph } from "~/components/ui/morph"
 
 /**
  * A menu item that answers on itself (torph's Copy → Copied): once the work lands, the label morphs to the done word,
@@ -42,7 +41,7 @@ export function DoneItem(props: {
     >
       <Icon name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} />
       <MenuItemLabel class="[contain:layout_paint]">
-        <Morph text={state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label} />
+        {state() === "done" ? props.done : state() === "failed" ? (props.failed ?? "Couldn’t do that") : props.label}
       </MenuItemLabel>
     </MenuItem>
   )

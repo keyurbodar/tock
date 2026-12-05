@@ -4,11 +4,18 @@
  * (/api/visuals/:id?v=:version#tock-theme=...), with pre-paint theme bootstrap,
  * scrollIntoView containment, cached heights, double-buffered updates, and live theme sync.
  */
-import { createEffect, createSignal, onCleanup, onSettled, Show, untrack } from "solid-js"
-import { HTML_RENDER_DEFAULT_HEIGHT, HTML_RENDER_MAX_HEIGHT, HTML_RENDER_MIN_HEIGHT } from "@tock/protocol/html-render"
+import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
+import {
+  HTML_RENDER_DEFAULT_HEIGHT,
+  HTML_RENDER_MAX_HEIGHT,
+  HTML_RENDER_MIN_HEIGHT,
+} from "@tock/protocol/html-render"
 import { Button } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { Icon } from "~/components/ui/icon"
+import { Skeleton } from "~/components/ui/skeleton"
+import { useVizThemeTick } from "~/surface/rough-svg"
+import { observeNearViewport } from "~/surface/viz-cache"
 import { readVisualHeight, rememberVisualHeight } from "../visual-heights"
 
 function readThemePayload() {
@@ -65,19 +72,31 @@ export function HtmlRenderFrame(props: {
   title: string
   version: number
   initialHeight?: number
+  streaming?: boolean
 }) {
   let box!: HTMLDivElement
-  let inlineFrame: HTMLIFrameElement | undefined
+  const frameRefs = new Map<string, HTMLIFrameElement>()
   let modalFrame: HTMLIFrameElement | undefined
   const key = () => `${props.id}:v${props.version}`
 
-  // Freeze initial URL per revision so theme changes use postMessage instead of reloading the iframe.
-  const [shown, setShown] = createSignal({
-    key: untrack(key),
-    src: buildFrameUrl(untrack(() => props.id), untrack(() => props.version), true),
-  })
-  const [incoming, setIncoming] = createSignal<{ readonly key: string; readonly src: string } | null>(null)
-  let incomingFrame: HTMLIFrameElement | undefined
+  interface FrameSlot {
+    readonly key: string
+    readonly src: string
+  }
+
+  // True double-buffering: each revision keeps its own iframe node identity so promoting incoming never reloads the visible iframe.
+  const initialSlot = untrack(() => props.streaming)
+    ? null
+    : {
+        key: untrack(key),
+        src: buildFrameUrl(
+          untrack(() => props.id),
+          untrack(() => props.version),
+          true,
+        ),
+      }
+  const [frames, setFrames] = createSignal<readonly FrameSlot[]>(initialSlot ? [initialSlot] : [])
+  const [activeKey, setActiveKey] = createSignal<string | null>(initialSlot ? initialSlot.key : null)
 
   const [width, setWidth] = createSignal(0)
   const [height, setHeight] = createSignal(
@@ -85,81 +104,90 @@ export function HtmlRenderFrame(props: {
   )
   const [expanded, setExpanded] = createSignal(false)
   const [modalSrc, setModalSrc] = createSignal<string | null>(null)
+  const [nearEver, setNearEver] = createSignal(false)
+  const [readyKey, setReadyKey] = createSignal<string | null>(null)
+  const ready = () => readyKey() !== null && readyKey() === activeKey()
+  const themeTick = useVizThemeTick()
 
   const postThemeTo = (target: HTMLIFrameElement | undefined) => {
-    target?.contentWindow?.postMessage({ tockHtml: 1, type: "theme", theme: readThemePayload() }, "*")
+    target?.contentWindow?.postMessage(
+      { tockHtml: 1, type: "theme", theme: readThemePayload() },
+      "*",
+    )
   }
   const postThemeAll = () => {
-    postThemeTo(inlineFrame)
-    postThemeTo(incomingFrame)
+    for (const el of frameRefs.values()) postThemeTo(el)
     postThemeTo(modalFrame)
   }
 
+  const promoteLoaded = (slotKey: string) => {
+    // Wait two frames so the loaded document completes its first paint before revealing over the skeleton or prior revision.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!frames().some((f) => f.key === slotKey)) return
+        setActiveKey(slotKey)
+        setReadyKey(slotKey)
+        setFrames((prev) => prev.filter((f) => f.key === slotKey))
+        for (const k of frameRefs.keys()) {
+          if (k !== slotKey) frameRefs.delete(k)
+        }
+      })
+    })
+  }
+
+  const findSlotKeyBySource = (source: MessageEventSource | null): string | undefined => {
+    for (const [k, el] of frameRefs.entries()) {
+      if (el.contentWindow === source) return k
+    }
+    return undefined
+  }
+
   const onMessage = (event: MessageEvent) => {
-    const fromInline = inlineFrame !== undefined && event.source === inlineFrame.contentWindow
-    const fromIncoming = incomingFrame !== undefined && event.source === incomingFrame.contentWindow
     const fromModal = modalFrame !== undefined && event.source === modalFrame.contentWindow
-    if (!fromInline && !fromIncoming && !fromModal) return
+    const slotKey = fromModal ? undefined : findSlotKeyBySource(event.source)
+    if (!fromModal && !slotKey) return
     const data = event.data as {
       tockHtml?: number
       type?: string
       height?: number
       key?: string
-      code?: string
-      metaKey?: boolean
-      ctrlKey?: boolean
-      shiftKey?: boolean
-      altKey?: boolean
     } | null
     if (!data || data.tockHtml !== 1) return
     if (data.type === "ready") {
       if (fromModal) postThemeTo(modalFrame)
-      else if (fromIncoming) {
-        postThemeTo(incomingFrame)
-        const next = incoming()
-        if (next) {
-          requestAnimationFrame(() => {
-            setShown(next)
-            setIncoming(null)
-          })
-        }
-      } else postThemeTo(inlineFrame)
+      else if (slotKey) postThemeTo(frameRefs.get(slotKey))
       return
     }
     if (data.type === "height" && typeof data.height === "number" && Number.isFinite(data.height)) {
-      if (fromModal) return
-      const clamped = Math.max(HTML_RENDER_MIN_HEIGHT, Math.min(HTML_RENDER_MAX_HEIGHT, Math.ceil(data.height)))
+      if (fromModal || !slotKey) return
+      const clamped = Math.max(
+        HTML_RENDER_MIN_HEIGHT,
+        Math.min(HTML_RENDER_MAX_HEIGHT, Math.ceil(data.height)),
+      )
       const w = width()
-      if (w > 0) rememberVisualHeight(key(), w, clamped)
-      setHeight(clamped)
+      if (w > 0) rememberVisualHeight(slotKey, w, clamped)
+      if (slotKey === key() || slotKey === activeKey()) setHeight(clamped)
+      if (readyKey() !== slotKey) promoteLoaded(slotKey)
       return
     }
-    if (data.type === "key" && typeof data.key === "string") {
-      const target = fromModal ? modalFrame : inlineFrame
-      target?.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: data.key,
-          code: typeof data.code === "string" ? data.code : "",
-          metaKey: Boolean(data.metaKey),
-          ctrlKey: Boolean(data.ctrlKey),
-          shiftKey: Boolean(data.shiftKey),
-          altKey: Boolean(data.altKey),
-          bubbles: true,
-          cancelable: true,
-        }),
-      )
+    // Only allow Escape to close our fullscreen dialog; never synthesize arbitrary host keyboard shortcuts from sandboxed HTML.
+    if (data.type === "key" && data.key === "Escape" && fromModal) {
+      setExpanded(false)
     }
   }
 
   addEventListener("message", onMessage)
-  const themeObserver = typeof MutationObserver !== "undefined" ? new MutationObserver(postThemeAll) : undefined
-  themeObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-viz-theme"] })
-  const media = typeof window !== "undefined" ? window.matchMedia?.("(prefers-color-scheme: dark)") : undefined
+  createEffect(
+    () => themeTick(),
+    () => postThemeAll(),
+  )
+  const media =
+    typeof window !== "undefined" ? window.matchMedia?.("(prefers-color-scheme: dark)") : undefined
   media?.addEventListener?.("change", postThemeAll)
   onCleanup(() => {
     removeEventListener("message", onMessage)
-    themeObserver?.disconnect()
     media?.removeEventListener?.("change", postThemeAll)
+    frameRefs.clear()
   })
 
   onSettled(() => {
@@ -174,18 +202,32 @@ export function HtmlRenderFrame(props: {
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(box)
-    return () => ro.disconnect()
+    const stopObserving = observeNearViewport(box, (near) => {
+      if (near) setNearEver(true)
+    })
+    return () => {
+      ro.disconnect()
+      stopObserving()
+    }
   })
 
   createEffect(
-    () => [props.id, props.version] as const,
-    ([id, version]) => {
+    () => [props.id, props.version, props.streaming === true] as const,
+    ([id, version, streaming]) => {
+      if (streaming) {
+        setReadyKey(null)
+        return
+      }
       const nextKey = `${id}:v${version}`
       const cached = readVisualHeight(nextKey, width())
       if (cached !== undefined) setHeight(cached)
-      if (shown().key !== nextKey && incoming()?.key !== nextKey) {
-        setIncoming({ key: nextKey, src: buildFrameUrl(id, version, true) })
-      }
+      setFrames((prev) => {
+        if (prev.some((f) => f.key === nextKey)) return prev
+        const active = prev.find((f) => f.key === activeKey())
+        const nextSlot: FrameSlot = { key: nextKey, src: buildFrameUrl(id, version, true) }
+        return active ? [active, nextSlot] : [nextSlot]
+      })
+      if (!activeKey()) setActiveKey(nextKey)
     },
   )
 
@@ -195,51 +237,72 @@ export function HtmlRenderFrame(props: {
   }
 
   return (
-    <div ref={box} class="group/html-render relative w-full max-w-190 min-w-0" style={{ height: `${height()}px` }}>
-      <Show when={incoming()}>
-        {(next) => (
-          <iframe
-            ref={(el) => {
-              incomingFrame = el
-            }}
-            src={next().src}
-            title={props.title || "Visual"}
-            sandbox="allow-scripts allow-forms"
-            allow="fullscreen"
-            referrerpolicy="no-referrer"
-            aria-hidden="true"
-            inert
-            onLoad={() => {
-              postThemeTo(incomingFrame)
-              requestAnimationFrame(() => {
-                if (incoming()?.key === next().key) {
-                  setShown(next())
-                  setIncoming(null)
+    <div
+      ref={box}
+      class="group/html-render relative w-full max-w-190 min-w-0"
+      style={{ height: `${height()}px` }}
+    >
+      <Show when={nearEver() && props.streaming !== true}>
+        <For each={frames()}>
+          {(slot) => {
+            const isActive = () => activeKey() === slot.key && readyKey() === slot.key
+            return (
+              <iframe
+                ref={(el) => {
+                  frameRefs.set(slot.key, el)
+                }}
+                src={slot.src}
+                title={props.title || "Visual"}
+                sandbox="allow-scripts allow-forms"
+                allow="fullscreen"
+                referrerpolicy="no-referrer"
+                aria-hidden={isActive() ? undefined : "true"}
+                inert={!isActive()}
+                onLoad={() => {
+                  postThemeTo(frameRefs.get(slot.key))
+                  promoteLoaded(slot.key)
+                }}
+                class={
+                  isActive()
+                    ? "relative z-1 block size-full border-0 bg-transparent opacity-100 transition-opacity duration-(--speed-feedback) ease-out-quint"
+                    : "pointer-events-none absolute inset-0 z-0 block size-full border-0 bg-transparent opacity-0"
                 }
-              })
-            }}
-            class="pointer-events-none absolute inset-0 block size-full border-0 bg-transparent opacity-0"
-          />
-        )}
+              />
+            )
+          }}
+        </For>
       </Show>
-      <iframe
-        ref={(el) => {
-          inlineFrame = el
-        }}
-        src={shown().src}
-        title={props.title || "Visual"}
-        sandbox="allow-scripts allow-forms"
-        allow="fullscreen"
-        referrerpolicy="no-referrer"
-        loading="lazy"
-        onLoad={() => postThemeTo(inlineFrame)}
-        class="relative block size-full border-0 bg-transparent"
-      />
-      <div class="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
-        <Button size="icon-xs" variant="glass" aria-label="Open full screen" onClick={openModal}>
-          <Icon name="arrow-square-out" class="size-3.5" />
-        </Button>
-      </div>
+      <Show when={props.streaming === true || !ready()}>
+        <div class="absolute inset-0">
+          <Skeleton
+            loading
+            id={`html-render:${props.id}`}
+            label="Building visual"
+            class="h-full w-full"
+            contentClass="flex h-full w-full flex-col gap-3 p-4"
+          >
+            <div class="flex items-center gap-3">
+              <div class="size-9 rounded-8" skullet-block="" />
+              <div class="min-w-0 flex-1">
+                <div class="h-3.5 w-36 rounded-4" skullet-block="" />
+                <div class="mt-2 h-3 w-24 rounded-4" skullet-block="" />
+              </div>
+            </div>
+            <div class="grid min-h-0 flex-1 grid-cols-3 items-end gap-3">
+              <div class="h-2/5 rounded-6" skullet-block="" />
+              <div class="h-3/5 rounded-6" skullet-block="" />
+              <div class="h-4/5 rounded-6" skullet-block="" />
+            </div>
+          </Skeleton>
+        </div>
+      </Show>
+      <Show when={ready() && props.streaming !== true}>
+        <div class="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+          <Button size="icon-xs" variant="glass" aria-label="Open full screen" onClick={openModal}>
+            <Icon name="arrow-square-out" class="size-3.5" />
+          </Button>
+        </div>
+      </Show>
       <Dialog
         open={expanded()}
         onOpenChange={(open) => {
@@ -247,9 +310,14 @@ export function HtmlRenderFrame(props: {
           if (!open) setModalSrc(null)
         }}
       >
-        <DialogContent showCloseButton={false} class="flex h-[85vh] w-[min(92vw,1120px)] max-w-none flex-col gap-3 p-4">
+        <DialogContent
+          showCloseButton={false}
+          class="flex h-[85vh] w-[min(92vw,1120px)] max-w-none flex-col gap-3 p-4"
+        >
           <div class="flex items-center justify-between gap-2">
-            <DialogTitle class="truncate text-sm font-medium text-fg-strong">{props.title || "Visual"}</DialogTitle>
+            <DialogTitle class="truncate text-sm font-medium text-fg-strong">
+              {props.title || "Visual"}
+            </DialogTitle>
             <DialogClose>
               <Button size="icon-xs" variant="ghost" aria-label="Close">
                 <Icon name="x" class="size-3.5" />
