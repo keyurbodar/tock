@@ -15,7 +15,7 @@ export function Switch(props: {
       aria-label={props.label}
       onCheckedChange={(checked) => props.onCheckedChange(checked)}
       class={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-rounded bg-surface-selected transition-colors duration-(--speed-feedback) ease-out-quint outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 data-checked:bg-accent",
+        "hit-coarse relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-rounded bg-switch-track transition-colors duration-(--speed-feedback) ease-out-quint outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-64 data-checked:bg-accent",
         props.class,
       )}
     >

@@ -45,7 +45,8 @@ export function Shortcuts() {
   createHotkey(appHotkeys["chat.unread"], onChat("unread"))
   createHotkey(appHotkeys["chat.rename"], (event) => {
     const row = event.target instanceof HTMLElement && event.target.matches("[data-row]") ? event.target : undefined
-    const session = row && app.sessions.find((item) => item.id === row.getAttribute("href")?.slice("/t/".length))
+    const id = row?.closest<HTMLElement>("[data-row-wrap]")?.dataset.id
+    const session = id ? app.sessions.find((item) => item.id === id) : undefined
     if (!session || event.isComposing) return
     event.preventDefault()
     holdFrame("hotkey")

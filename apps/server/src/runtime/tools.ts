@@ -127,12 +127,14 @@ const RenderHtmlParams = obj({ title: str(), html: str(), id: opt(str()), height
 const ShowSurfaceParams = obj({
   id: opt(str()),
   title: opt(str()),
+  palette: opt(union([str(), arr(str())])),
   layout: arr(unknown()),
   data: opt(map(unknown())),
 });
 const UpdateSurfaceParams = obj({
   id: str({ minLength: 1 }),
   title: opt(str()),
+  palette: opt(union([str(), arr(str())])),
   layout: opt(arr(unknown())),
   data: opt(arr(obj({ path: str({ minLength: 1 }), value: unknown() }))),
   close: opt(bool()),
@@ -975,6 +977,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         id: args.id,
         channelId,
         title: args.title,
+        palette: args.palette,
         layout: args.layout,
         data: args.data,
       });
@@ -998,7 +1001,10 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
             type: "text",
             text: JSON.stringify({
               ok: true,
-              surface: saved.surface,
+              id: saved.surface.id,
+              version: saved.surface.version,
+              status: saved.surface.status,
+              updatedAt: saved.surface.updatedAt,
               ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
             }),
           },
@@ -1016,6 +1022,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       const updated = deps.surfaces.update({
         id: args.id,
         title: args.title,
+        palette: args.palette,
         layout: args.layout,
         dataPatches: args.data,
         close: args.close,
@@ -1034,7 +1041,10 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
             type: "text",
             text: JSON.stringify({
               ok: true,
-              surface: updated.surface,
+              id: updated.surface.id,
+              version: updated.surface.version,
+              status: updated.surface.status,
+              updatedAt: updated.surface.updatedAt,
               ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
             }),
           },

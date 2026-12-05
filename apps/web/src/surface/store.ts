@@ -1,16 +1,31 @@
 import { createSignal } from "solid-js"
 import { getPointer, setPointer, type SurfaceDocument } from "@tock/protocol/surface"
 
+const MAX_CACHED_SURFACES = 100
+
 const [liveSurfaces, setLiveSurfaces] = createSignal<Readonly<Record<string, SurfaceDocument>>>({})
 const [drafts, setDrafts] = createSignal<Readonly<Record<string, Readonly<Record<string, unknown>>>>>({})
-const [pendingActions, setPendingActions] = createSignal<Readonly<Record<string, boolean>>>({})
+const [pendingTargets, setPendingTargets] = createSignal<Readonly<Record<string, string | null>>>({})
+
+function pruneRecord<T>(record: Readonly<Record<string, T>>, max: number): Record<string, T> {
+  const keys = Object.keys(record)
+  if (keys.length <= max) return { ...record }
+  const next: Record<string, T> = {}
+  for (const key of keys.slice(keys.length - max)) next[key] = record[key]!
+  return next
+}
 
 export function receiveSurfaceUpdate(surface: SurfaceDocument): void {
+  let versionChanged = false
   setLiveSurfaces((prev) => {
     const existing = prev[surface.id]
     if (existing && existing.version > surface.version) return prev
-    return { ...prev, [surface.id]: surface }
+    if (!existing || existing.version < surface.version) versionChanged = true
+    const next = pruneRecord(prev, MAX_CACHED_SURFACES - 1)
+    next[surface.id] = surface
+    return next
   })
+  if (versionChanged) clearSurfaceDraft(surface.id)
 }
 
 export function resolveSurface(initial: SurfaceDocument): SurfaceDocument {
@@ -26,10 +41,11 @@ export function readDraftValue(surface: SurfaceDocument, field: string): unknown
 }
 
 export function writeDraftValue(surfaceId: string, field: string, value: unknown): void {
-  setDrafts((prev) => ({
-    ...prev,
-    [surfaceId]: { ...prev[surfaceId], [field]: value },
-  }))
+  setDrafts((prev) => {
+    const next = pruneRecord(prev, MAX_CACHED_SURFACES - 1)
+    next[surfaceId] = { ...prev[surfaceId], [field]: value }
+    return next
+  })
 }
 
 export function clearSurfaceDraft(surfaceId: string): void {
@@ -63,10 +79,22 @@ export function mergedSurfaceData(surface: SurfaceDocument): Readonly<Record<str
   return merged
 }
 
-export function isSurfacePending(surfaceId: string): boolean {
-  return pendingActions()[surfaceId] === true
+export function surfacePendingTarget(surfaceId: string): string | null {
+  return pendingTargets()[surfaceId] ?? null
 }
 
-export function setSurfacePending(surfaceId: string, busy: boolean): void {
-  setPendingActions((prev) => ({ ...prev, [surfaceId]: busy }))
+export function isSurfacePending(surfaceId: string): boolean {
+  return surfacePendingTarget(surfaceId) !== null
+}
+
+export function setSurfacePending(surfaceId: string, target: string | null): void {
+  setPendingTargets((prev) => {
+    if (target === null) {
+      if (!(surfaceId in prev)) return prev
+      const next = { ...prev }
+      delete next[surfaceId]
+      return next
+    }
+    return { ...prev, [surfaceId]: target }
+  })
 }

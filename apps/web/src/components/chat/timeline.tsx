@@ -83,6 +83,12 @@ export interface TimelineRowContextValue {
   readonly renderMessage: (row: () => Row<"message">) => JSX.Element
   /** t3code's AssistantMetaTimelineRow: a response's actions and time below the tool rows that follow it. */
   readonly renderAssistantMeta: (row: () => Row<"assistant-meta">) => JSX.Element
+  /** First-class native ProposedPlanCard row (t3code proposed-plan). */
+  readonly renderProposedPlan?: (row: () => Row<"proposed-plan">) => JSX.Element
+  /** First-class frameless HtmlRenderFrame row (t3code html-render). */
+  readonly renderHtmlRender?: (row: () => Row<"html-render">) => JSX.Element
+  /** First-class Tock card row (Surface, Draft, Routine, Skill) riding on t3code's sent-message row. */
+  readonly renderSentMessage?: (row: () => Row<"sent-message">) => JSX.Element
 }
 
 export interface WorkGroupViewState {
@@ -95,8 +101,12 @@ const useRowCtx = () => useContext(TimelineRowCtx)!
 
 // ---- MessagesTimeline.tsx ----
 
+const EVENT_CARDS = new Set(["secret_request", "run_interrupt_result"])
+
 export function TimelineRowContent(props: { row: TimelineRow }) {
+  const ctx = useRowCtx()
   const row = () => props.row
+  const suppressed = () => row().kind === "working" && ctx.hasLiveWork
   const isWorkLogRow = () => row().kind === "work" || row().kind === "work-live" || row().kind === "work-toggle" || row().kind === "thinking"
   const isExpandedToolGroupHeader = () => {
     const current = row()
@@ -104,41 +114,55 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
   }
   const padding = () => {
     const current = row()
-    if (isWorkLogRow()) return undefined
+    if (suppressed() || isWorkLogRow()) return undefined
     if (current.kind === "turn-fold" || current.kind === "working") return "pb-1.5"
     if (current.kind === "message" && current.groupedWithNext) return "pb-1"
-    if ((current.kind === "message" && current.message.role === "assistant" && !current.showAssistantMeta) || current.kind === "event" || current.kind === "attempt-fold" || current.kind === "viewed-images") return "pb-2"
+    if (current.kind === "event") return EVENT_CARDS.has(current.projectedItem?.item.type ?? "") ? "pb-2" : undefined
+    if (
+      (current.kind === "message" && current.message.role === "assistant" && !current.showAssistantMeta) ||
+      current.kind === "attempt-fold" ||
+      current.kind === "viewed-images" ||
+      current.kind === "html-render" ||
+      current.kind === "sent-message"
+    ) {
+      return "pb-2"
+    }
     return "pb-4"
   }
   return (
-    <div
-      class={cn(padding(), row().kind === "message" && (row() as Row<"message">).message.role === "assistant" ? "group/assistant" : null)}
-      data-timeline-row-id={row().id}
-      data-timeline-row-kind={row().kind}
-      data-message-id={row().kind === "message" ? (row() as Row<"message">).message.id : undefined}
-      data-message-role={row().kind === "message" ? (row() as Row<"message">).message.role : undefined}
-    >
-      <Show when={isWorkLogRow()}>
-        <WorkLogBlock continues={row().continuesWorkLog} layout={row().kind === "work" && (row() as Row<"work">).isExpandedToolGroup ? "group-content" : isExpandedToolGroupHeader() ? "group-header" : "standalone"}>
-          <Switch>
-            <Match when={row().kind === "work" && (row() as Row<"work">)}>
-              {(work) => <WorkGroupSection anchorKey={work().id} groupedEntries={work().groupedEntries} isExpandedToolGroup={work().isExpandedToolGroup} displayLabel={work().displayLabel} />}
-            </Match>
-            <Match when={row().kind === "work-live" && (row() as Row<"work-live">)}>{(live) => <LiveWorkEntryTimelineRow row={live()} />}</Match>
-            <Match when={row().kind === "work-toggle" && (row() as Row<"work-toggle">)}>{(toggle) => <WorkGroupToggleTimelineRow row={toggle()} />}</Match>
-            <Match when={row().kind === "thinking" && (row() as Row<"thinking">)}>{(thinking) => <ThinkingTimelineRow row={thinking()} />}</Match>
-          </Switch>
-        </WorkLogBlock>
-      </Show>
-      <Switch>
-        <Match when={row().kind === "turn-fold" && (row() as Row<"turn-fold">)}>{(fold) => <TurnFoldTimelineRow row={fold()} />}</Match>
-        <Match when={row().kind === "attempt-fold" && (row() as Row<"attempt-fold">)}>{(fold) => <AttemptFoldTimelineRow row={fold()} />}</Match>
-        <Match when={row().kind === "message" && (row() as Row<"message">)}>{(message) => useRowCtx().renderMessage(message)}</Match>
-        <Match when={row().kind === "working" && (row() as Row<"working">)}>{(working) => <WorkingTimelineRow row={working()} />}</Match>
-        <Match when={row().kind === "event" && (row() as Row<"event">)}>{(event) => <V2EventTimelineRow row={event()} />}</Match>
-        <Match when={row().kind === "assistant-meta" && (row() as Row<"assistant-meta">)}>{(meta) => useRowCtx().renderAssistantMeta(meta)}</Match>
-      </Switch>
-    </div>
+    <Show when={!suppressed()}>
+      <div
+        class={cn(padding(), row().kind === "message" && (row() as Row<"message">).message.role === "assistant" ? "group/assistant" : null)}
+        data-timeline-row-id={row().id}
+        data-timeline-row-kind={row().kind}
+        data-message-id={row().kind === "message" ? (row() as Row<"message">).message.id : undefined}
+        data-message-role={row().kind === "message" ? (row() as Row<"message">).message.role : undefined}
+      >
+        <Show when={isWorkLogRow()}>
+          <WorkLogBlock continues={row().continuesWorkLog} layout={row().kind === "work" && (row() as Row<"work">).isExpandedToolGroup ? "group-content" : isExpandedToolGroupHeader() ? "group-header" : "standalone"}>
+            <Switch>
+              <Match when={row().kind === "work" && (row() as Row<"work">)}>
+                {(work) => <WorkGroupSection anchorKey={work().id} groupedEntries={work().groupedEntries} isExpandedToolGroup={work().isExpandedToolGroup} displayLabel={work().displayLabel} />}
+              </Match>
+              <Match when={row().kind === "work-live" && (row() as Row<"work-live">)}>{(live) => <LiveWorkEntryTimelineRow row={live()} />}</Match>
+              <Match when={row().kind === "work-toggle" && (row() as Row<"work-toggle">)}>{(toggle) => <WorkGroupToggleTimelineRow row={toggle()} />}</Match>
+              <Match when={row().kind === "thinking" && (row() as Row<"thinking">)}>{(thinking) => <ThinkingTimelineRow row={thinking()} />}</Match>
+            </Switch>
+          </WorkLogBlock>
+        </Show>
+        <Switch>
+          <Match when={row().kind === "turn-fold" && (row() as Row<"turn-fold">)}>{(fold) => <TurnFoldTimelineRow row={fold()} />}</Match>
+          <Match when={row().kind === "attempt-fold" && (row() as Row<"attempt-fold">)}>{(fold) => <AttemptFoldTimelineRow row={fold()} />}</Match>
+          <Match when={row().kind === "message" && (row() as Row<"message">)}>{(message) => ctx.renderMessage(message)}</Match>
+          <Match when={row().kind === "working" && (row() as Row<"working">)}>{(working) => <WorkingTimelineRow row={working()} />}</Match>
+          <Match when={row().kind === "event" && (row() as Row<"event">)}>{(event) => <V2EventTimelineRow row={event()} />}</Match>
+          <Match when={row().kind === "assistant-meta" && (row() as Row<"assistant-meta">)}>{(meta) => ctx.renderAssistantMeta(meta)}</Match>
+          <Match when={row().kind === "proposed-plan" && (row() as Row<"proposed-plan">)}>{(plan) => ctx.renderProposedPlan?.(plan)}</Match>
+          <Match when={row().kind === "html-render" && (row() as Row<"html-render">)}>{(html) => ctx.renderHtmlRender?.(html)}</Match>
+          <Match when={row().kind === "sent-message" && (row() as Row<"sent-message">)}>{(card) => ctx.renderSentMessage?.(card)}</Match>
+        </Switch>
+      </div>
+    </Show>
   )
 }
 
@@ -556,6 +580,13 @@ export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
 
 /** Step chips seen live in this session: a remount or a return to the chat shows them in place instead of sliding again. */
 const slidSteps = new Set<string>()
+const rememberSlidStep = (id: string) => {
+  slidSteps.add(id)
+  if (slidSteps.size > 500) {
+    const oldest = slidSteps.values().next().value
+    if (oldest !== undefined) slidSteps.delete(oldest)
+  }
+}
 
 export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   const ctx = useRowCtx()
@@ -569,7 +600,7 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
   // The thought chip shimmers only while it is the status; beside a live step chip it holds still.
   const thoughtLive = () => props.row.active && thoughtIsStatus()
   const isNew = untrack(() => props.row.active && !slidSteps.has(props.row.entry.id))
-  slidSteps.add(untrack(() => props.row.entry.id))
+  rememberSlidStep(untrack(() => props.row.entry.id))
   let stepChipRef: HTMLButtonElement | undefined
   let lastStepWidth = 0
   createEffect(stepText, () => {
@@ -639,7 +670,7 @@ export function WorkGroupToggleTimelineRow(props: { row: Row<"work-toggle"> }) {
 
 // ---- TimelineWorkEntryRow.tsx ----
 
-const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto [scrollbar-width:thin] whitespace-pre-wrap break-words font-mono text-fg-muted text-(length:--font-size-code,var(--text-2xs)) leading-relaxed select-text"
+const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto [scrollbar-width:thin] whitespace-pre-wrap break-words font-mono text-fg-muted text-(length:--font-size-code,var(--text-2xs)) select-text"
 
 export function ReasoningTraceContent(props: { entries: ReadonlyArray<WorkLogEntry> }) {
   const ctx = useRowCtx()
@@ -682,7 +713,7 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
             trailing={<TimelineRowTimestamp createdAt={entry().createdAt} alwaysVisible />}
           >
             <Show when={!warning()}>
-              <p class="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-fg-soft">{failure().failure.message}</p>
+              <p class="ms-7 whitespace-pre-wrap break-words py-1 text-sm text-fg-soft">{failure().failure.message}</p>
             </Show>
           </WorkLogRow>
         )
@@ -759,7 +790,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
       }
       label={
         <div class="min-w-0 flex-1 overflow-hidden">
-          <p class="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
+          <p class="flex min-w-0 w-full items-baseline gap-1.5 text-sm">
             <span class={cn("min-w-0 flex-1", props.expanded ? "whitespace-pre-wrap break-words" : "truncate", headingClass())}>
               <Show when={isReasoning() && !props.expanded} fallback={previewText()}>
                 <ctx.Markdown

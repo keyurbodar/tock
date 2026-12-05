@@ -2,11 +2,12 @@
  * 1:1 Solid port of coworkers' DraftCard (coworkers:src/components/draft-card.tsx @05d315f)
  * styled with Tock's semantic tokens (surface step, zero borders, @ui-sdk/solid bare inputs).
  */
-import { createSignal, Show, untrack } from "solid-js"
+import { createSignal, onCleanup, Show, untrack } from "solid-js"
 import { Button } from "~/components/ui/button"
 import { writeTextToClipboard } from "~/components/ui/copy"
 import { Input, Textarea } from "~/components/ui/field"
 import { Icon } from "~/components/ui/icon"
+import { behavior } from "~/lib/behavior"
 
 export function DraftCard(props: {
   to?: string
@@ -21,6 +22,8 @@ export function DraftCard(props: {
   const [copied, setCopied] = createSignal(false)
   const [status, setStatus] = createSignal<"idle" | "sent" | "discarded">("idle")
   const disabled = () => status() !== "idle"
+  let copyTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(copyTimer))
 
   const copy = () => {
     const text = [to() ? `To: ${to()}` : "", subject() ? `Subject: ${subject()}` : "", body()].filter(Boolean).join("\n\n")
@@ -28,7 +31,11 @@ export function DraftCard(props: {
       target: "draft",
       unavailable: "Clipboard is unavailable.",
       failure: "Couldn't copy draft.",
-    }).then(() => setCopied(true), () => undefined)
+    }).then(() => {
+      setCopied(true)
+      clearTimeout(copyTimer)
+      copyTimer = setTimeout(() => setCopied(false), behavior.ackMs)
+    }, () => undefined)
   }
 
   const sendDraft = () => {
@@ -49,11 +56,11 @@ export function DraftCard(props: {
   }
 
   return (
-    <section class="w-full max-w-160 min-w-0 rounded-12 bg-surface-tint p-2.5">
+    <section class="w-full max-w-190 min-w-0 rounded-12 bg-surface-tint p-2.5">
       <div class="flex flex-col overflow-hidden rounded-8 bg-surface-raised shadow-low">
         <p class="flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-fg-muted">
           <Icon name="envelope-simple" class="size-3.5 shrink-0" />
-          <span>{props.channel || "Mail"}</span>
+          <span>{props.channel || "Draft"}</span>
         </p>
 
         <Show when={props.subject !== undefined}>
@@ -92,7 +99,7 @@ export function DraftCard(props: {
             value={body()}
             disabled={disabled()}
             onInput={(e) => setBody(e.currentTarget.value)}
-            class="max-h-80 min-h-24 leading-relaxed text-fg"
+            class="max-h-80 min-h-24 text-fg"
           />
         </div>
       </div>

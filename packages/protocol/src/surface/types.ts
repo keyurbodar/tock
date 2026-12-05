@@ -1,5 +1,10 @@
 export type SurfaceTone = "neutral" | "good" | "warn" | "bad"
 
+export type ChartVariant = "bar" | "line" | "area" | "pie" | "donut" | "radar" | "sparkline"
+
+/** Either a named viz palette ("gruvbox", "rose-pine", "catppuccin", "vivid", "nord", "tokyo-night", "dracula") or an array of #rrggbb hex colors generated on demand by the agent. */
+export type SurfacePalette = string | readonly string[]
+
 export interface SurfaceBinding {
   readonly $bind: string
 }
@@ -78,16 +83,18 @@ export type SurfaceNode =
   | (NodeBase & {
       readonly type: "Chart"
       readonly title?: string
-      readonly variant: "bar" | "line" | "area" | "sparkline"
+      readonly variant: ChartVariant
       readonly labels: Bindable<readonly string[]>
       readonly series: Bindable<readonly ChartSeries[]>
       readonly unit?: string
+      readonly palette?: Bindable<SurfacePalette>
     })
   | (NodeBase & {
       readonly type: "Breakdown"
       readonly title?: string
       readonly unit?: string
       readonly items: Bindable<readonly BreakdownItem[]>
+      readonly palette?: Bindable<SurfacePalette>
     })
   | (NodeBase & { readonly type: "List"; readonly title?: string; readonly items: Bindable<readonly ListItem[]> })
   | (NodeBase & {
@@ -167,6 +174,7 @@ export interface SurfaceDocument {
   readonly id: string
   readonly version: number
   readonly title?: string
+  readonly palette?: SurfacePalette
   readonly layout: readonly SurfaceNode[]
   readonly data: Readonly<Record<string, unknown>>
   readonly status: "open" | "closed"

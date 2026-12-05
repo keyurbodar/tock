@@ -218,9 +218,11 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
 
 ::highlight(t3-thread-find) {
   background-color: var(--color-find-match);
+  color: var(--color-find-match-fg);
 }
 ::highlight(t3-thread-find-active) {
   background-color: var(--color-find-match-active);
+  color: var(--color-find-match-fg);
 }
 ::highlight(t3-assistant-citation) {
   background-color: color-mix(in oklab, var(--color-accent) calc(var(--assistant-citation-highlight-opacity) * 100%), transparent);
@@ -322,7 +324,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
   }
 }
 @utility virtualized-scroll-fade {
-  mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(black, black);
+  mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(var(--color-scrim), var(--color-scrim));
   mask-position: left, right;
   mask-repeat: no-repeat;
   mask-size: calc(100% - var(--scrollbar-size)) 100%, var(--scrollbar-size) 100%;
@@ -593,7 +595,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
 
 /* File links and context chips own their color and focus ring. */
 .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
-  color: var(--color-info);
+  color: var(--color-link);
 }
 
 .chat-markdown
@@ -916,7 +918,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
   line-height: inherit;
   color: inherit;
 }
-/* Streaming motion: each newly arrived word fades in from a soft 2px blur. Under reduced motion it fades only. */
+/* Streaming motion: each newly arrived word fades softly from a 3px airy blur into crisp focus once. */
 .tk-wd {
   display: inline;
   animation: tk-word-in var(--speed-stream) var(--ease-out-quint) both;
@@ -924,7 +926,11 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
 @keyframes tk-word-in {
   from {
     opacity: 0;
-    filter: blur(2px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
   }
 }
 
@@ -1120,7 +1126,7 @@ button.tk-chip:active {
   line-height: 1;
   cursor: pointer;
   transition:
-    transform var(--speed-feedback) var(--ease-out-quint),
+    scale var(--speed-feedback) var(--ease-out-quint),
     background-color var(--speed-feedback) var(--ease-out-quint);
 }
 .tk-react-badge[data-new] {
@@ -1132,7 +1138,7 @@ button.tk-chip:active {
   }
 }
 .tk-react-badge:active {
-  transform: scale(var(--scale-press));
+  scale: var(--scale-press);
 }
 .tk-react-burst {
   position: absolute;

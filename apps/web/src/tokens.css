@@ -148,6 +148,24 @@
   --purple-768: #adbaff;
   --purple-509: #4d6cfa;
   --purple-487: #5e6ad2;
+
+  /* Gruvbox data-visualization primitives (light & dark tuned for warm stone ground). */
+  --red-410: #cc241d;
+  --red-650: #fb4934;
+  --orange-480: #d65d0e;
+  --orange-690: #fe8019;
+  --yellow-560: #b57614;
+  --yellow-780: #fabd2f;
+  --green-520: #79740e;
+  --green-740: #b8bb26;
+  --teal-510: #427b58;
+  --teal-720: #8ec07c;
+  --blue-460: #076678;
+  --blue-680: #83a598;
+  --purple-450: #8f3f71;
+  --purple-670: #d3869b;
+  --rose-430: #9d0006;
+  --rose-710: #eb6f92;
 }
 
 /* @layer semantic */
@@ -177,11 +195,13 @@
   --color-accent: var(--rose-470);
   --color-accent-hover: var(--rose-396);
   --color-accent-fg: var(--gray-1000);
+  --color-accent-ink: var(--rose-396);
   --color-focus: var(--rose-544);
 
-  --color-control: var(--stone-993);
-  --color-control-hover: var(--stone-951);
+  --color-control: var(--stone-940);
+  --color-control-hover: var(--stone-924);
   --color-control-fg: var(--stone-189);
+  --color-switch-track: var(--stone-464);
 
   --color-sidebar: color-mix(in oklab, var(--color-surface), var(--color-fg-strong) var(--lift-sidebar));
   /* Hover is one faint step; the open channel is three, so the two never read alike. */
@@ -203,6 +223,7 @@
   --color-danger-tint: var(--red-918);
   --color-warning: var(--yellow-496);
   --color-warning-solid: var(--yellow-795);
+  --color-warning-emphasis: var(--yellow-482);
   --color-warning-tint: var(--yellow-945);
   --color-success: var(--green-511);
   --color-success-solid: var(--green-679);
@@ -224,12 +245,23 @@
   --color-hue-purple: var(--purple-509);
   --color-hue-purple-solid: var(--purple-487);
 
+  /* Default Gruvbox visualization palette (decoupled from UI chrome; overridden on demand by viz presets or agent palettes). */
+  --color-viz-1: var(--orange-480);
+  --color-viz-2: var(--teal-510);
+  --color-viz-3: var(--blue-460);
+  --color-viz-4: var(--yellow-560);
+  --color-viz-5: var(--purple-450);
+  --color-viz-6: var(--green-520);
+  --color-viz-7: var(--red-410);
+  --color-viz-8: var(--rose-430);
+
   --color-scrollbar-track: transparent;
   --color-scrollbar-thumb: var(--gray-648);
   --color-scrollbar-thumb-hover: var(--gray-652);
   --color-scrollbar-thumb-active: var(--gray-644);
   --color-find-match: var(--yellow-854);
   --color-find-match-active: var(--orange-671);
+  --color-find-match-fg: var(--stone-93);
 
   /* Quieter steps of the ink, washes and tints, as roles rather than an opacity on another role (bg-x/30). The mixes
      resolve per theme because each names theme roles. */
@@ -418,11 +450,13 @@
   --color-accent: var(--rose-470);
   --color-accent-hover: var(--rose-544);
   --color-accent-fg: var(--gray-1000);
+  --color-accent-ink: var(--rose-692);
   --color-focus: var(--rose-692);
 
-  --color-control: var(--stone-171);
-  --color-control-hover: var(--stone-194);
+  --color-control: var(--stone-194);
+  --color-control-hover: var(--stone-221);
   --color-control-fg: var(--stone-962);
+  --color-switch-track: var(--stone-263);
 
   --color-sidebar-row-hover: var(--color-surface-hover);
   --color-sidebar-row-active: var(--color-surface-selected);
@@ -441,6 +475,7 @@
   --color-danger-tint: var(--red-114);
   --color-warning: var(--yellow-792);
   --color-warning-solid: var(--yellow-795);
+  --color-warning-emphasis: var(--yellow-792);
   --color-warning-tint: var(--yellow-167);
   --color-success: var(--green-798);
   --color-success-solid: var(--green-597);
@@ -448,13 +483,28 @@
   --color-info-solid: var(--blue-775);
 
   --color-hue-red: var(--red-692);
+  --color-hue-red-solid: var(--red-572);
   --color-hue-orange: var(--orange-727);
+  --color-hue-orange-solid: var(--orange-646);
   --color-hue-yellow: var(--yellow-792);
+  --color-hue-yellow-solid: var(--yellow-795);
   --color-hue-green: var(--green-798);
   --color-hue-green-solid: var(--green-597);
   --color-hue-teal: var(--teal-844);
+  --color-hue-teal-solid: var(--teal-685);
   --color-hue-blue: var(--blue-769);
+  --color-hue-blue-solid: var(--blue-775);
   --color-hue-purple: var(--purple-768);
+  --color-hue-purple-solid: var(--purple-509);
+
+  --color-viz-1: var(--orange-690);
+  --color-viz-2: var(--teal-720);
+  --color-viz-3: var(--blue-680);
+  --color-viz-4: var(--yellow-780);
+  --color-viz-5: var(--purple-670);
+  --color-viz-6: var(--green-740);
+  --color-viz-7: var(--red-650);
+  --color-viz-8: var(--rose-710);
 
   --color-scrollbar-thumb: var(--stone-383);
   --color-scrollbar-thumb-hover: var(--stone-464);

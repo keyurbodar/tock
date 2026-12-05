@@ -33,7 +33,7 @@ export function getPointer(data: Readonly<Record<string, unknown>>, pointer: str
       current = current[idx]
       continue
     }
-    if (typeof current === "object" && current !== null && part in current) {
+    if (typeof current === "object" && current !== null && Object.hasOwn(current, part)) {
       current = (current as Record<string, unknown>)[part]
       continue
     }
@@ -60,7 +60,7 @@ export function setPointer(data: Readonly<Record<string, unknown>>, pointer: str
   }
   const leaf = parts[parts.length - 1]!
   if (UNSAFE_KEYS.has(leaf)) return root
-  if (value === null || value === undefined) {
+  if (value === undefined) {
     delete cursor[leaf]
   } else {
     cursor[leaf] = value

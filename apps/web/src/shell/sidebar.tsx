@@ -2,7 +2,7 @@ import { MAIN_THREAD_ID } from "@tock/protocol"
 import { hold, stillKey } from "./resize"
 import { Empty } from "../chat/empty"
 import { Skeleton } from "~/components/ui/skeleton"
-import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { MenuTrigger } from "~/components/ui/menu"
 import { Icon, type IconName } from "~/components/ui/icon"
@@ -104,7 +104,9 @@ const [sidebarOpen, setOpen] = createSignal(localStorage.getItem(OPEN_KEY) !== "
 
 export const toggleSidebar = (next = !untrack(sidebarOpen)) => {
   setOpen(next)
-  localStorage.setItem(OPEN_KEY, next ? "1" : "0")
+  try {
+    localStorage.setItem(OPEN_KEY, next ? "1" : "0")
+  } catch {}
   requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? "[data-sidebar-close]" : "[data-chat-header-start] > button")?.focus({ preventScroll: true }))
 }
 export { sidebarOpen }
@@ -135,13 +137,17 @@ function ResizeHandle() {
   const save = (w: number) => {
     setSidebarWidth(w)
     show(w)
-    localStorage.setItem(WIDTH_KEY, String(w))
+    try {
+      localStorage.setItem(WIDTH_KEY, String(w))
+    } catch {}
   }
   const stop = () => {
     setDragging(false)
     release()
+    release = () => {}
     removeEventListener("keydown", onKey, true)
   }
+  onCleanup(stop)
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return
     e.preventDefault()
@@ -158,7 +164,7 @@ function ResizeHandle() {
   }
   return (
     <div
-      class="absolute inset-y-0 right-0 z-[3] w-2 hit-coarse cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-border after:opacity-0 after:transition-opacity hover:after:opacity-100 focus-visible:after:opacity-100 data-dragging:after:opacity-100"
+      class="absolute inset-y-0 right-0 z-[3] w-2 hit-coarse cursor-col-resize touch-none outline-none after:absolute after:inset-y-2 after:right-0.5 after:w-0.5 after:rounded-rounded after:bg-surface-selected after:opacity-0 after:transition-opacity hover:after:opacity-100 focus-visible:after:opacity-100 data-dragging:after:opacity-100"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
@@ -532,7 +538,8 @@ export function Sidebar() {
   createHotkey(appHotkeys["chat.peek"], (e) => {
     if (typing(e.target) || pressable(e.target) || e.repeat) return
     const row = document.querySelector<HTMLElement>("[data-row]:hover") ?? document.querySelector<HTMLElement>("[data-row][aria-current=page]")
-    const session = app.sessions.find((item) => row && row.getAttribute("href") === `/t/${item.id}`)
+    const id = row?.closest<HTMLElement>("[data-row-wrap]")?.dataset.id
+    const session = id ? app.sessions.find((item) => item.id === id) : undefined
     if (!row || !session) return
     e.preventDefault()
     peekToggle({ session, row })
@@ -622,25 +629,24 @@ export function Sidebar() {
             </div>
           </Show>
           </Skeleton>
-        </div>
-
-        <div
-          role="toolbar"
-          onKeyDown={roveToolbar}
-          class="pointer-events-none @container absolute inset-x-3 bottom-3.5 z-20 flex h-10 translate-y-2 items-center gap-1 rounded-rounded bg-surface-raised ps-4 pe-1.5 text-sm opacity-0 shadow-medium transition-[translate,opacity] duration-(--speed-instant) data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100 data-open:duration-(--speed-feedback)"
-          data-open={selected().length > 1 ? "" : undefined}
-          aria-label="Selected channels"
-          inert={selected().length > 1 ? undefined : true}
-        >
-          <b class="min-w-0 flex-1 truncate font-semibold tabular-nums">{`${selected().length} selected`}</b>
-          <For each={bulkActions}>
-            {(action, index) => (
-              <Button size="xs" variant={action.danger ? "destructive-outline" : "ghost-muted"} tabindex={index() === 0 ? 0 : -1} aria-label={action.label} title={action.label} onClick={() => (action.run(chosen(), params.id, navigate), setSelected([]))}>
-                <Icon class="size-4" name={action.icon} />
-                <span class="@max-[15rem]:sr-only">{action.label}</span>
-              </Button>
-            )}
-          </For>
+          <div
+            role="toolbar"
+            onKeyDown={roveToolbar}
+            class="pointer-events-none @container absolute inset-x-3 bottom-2 z-20 flex h-10 translate-y-2 items-center gap-1 rounded-rounded bg-surface-raised ps-4 pe-1.5 text-sm opacity-0 shadow-medium transition-[translate,opacity] duration-(--speed-instant) data-open:pointer-events-auto data-open:translate-y-0 data-open:opacity-100 data-open:duration-(--speed-feedback)"
+            data-open={selected().length > 1 ? "" : undefined}
+            aria-label="Selected channels"
+            inert={selected().length > 1 ? undefined : true}
+          >
+            <b class="min-w-0 flex-1 truncate font-semibold tabular-nums">{`${selected().length} selected`}</b>
+            <For each={bulkActions}>
+              {(action, index) => (
+                <Button size="xs" variant={action.danger ? "destructive-outline" : "ghost-muted"} tabindex={index() === 0 ? 0 : -1} aria-label={action.label} title={action.label} onClick={() => (action.run(chosen(), params.id, navigate), setSelected([]))}>
+                  <Icon class="size-4" name={action.icon} />
+                  <span class="@max-[15rem]:sr-only">{action.label}</span>
+                </Button>
+              )}
+            </For>
+          </div>
         </div>
 
         <footer class="flex flex-none items-center gap-1 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset) text-sm">
@@ -734,7 +740,7 @@ function SampleRows() {
     <div class="flex h-full flex-col gap-px p-(--sidebar-content-inset)">
       <For each={SAMPLE_TITLES.slice(0, behavior.skeletonRows)} keyed={false}>
         {(title) => (
-          <div class="flex h-8 items-center gap-2.5 px-2.5 text-sm">
+          <div class="flex h-9 items-center gap-2.5 px-2.5 text-sm">
             <span class="size-4 shrink-0 rounded-4" skullet-block="" />
             <span>{title()}</span>
           </div>

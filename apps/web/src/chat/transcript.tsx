@@ -6,7 +6,7 @@ import { buildItems, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
 import { loadMarkdownWords, markdownModule } from "~/components/chat/markdownRenderer"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
-import { tockTimelineInput, type TockTimelineInput } from "@tock/client/tock/turnItems"
+import { tockTimelineInput, type TockTimelineCard, type TockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItemsWithState, type TimelineEntriesProjection } from "@tock/client/timeline/session-logic"
 import type { ChatMessage } from "@tock/client/timeline/types"
 import { computeStableMessagesTimelineRows, deriveMessagesTimelineRowsWithState, isTimelineMinimapTurnVisible, sameRowsInput, type MessagesTimelineRowsInput, liveAnswerPreviewForVisibility, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
@@ -202,6 +202,11 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
 
   const grow = new ResizeObserver(() => {
+    const top = parseFloat(getComputedStyle(column).paddingTop) || 0
+    if (top !== inset) {
+      inset = top
+      setListStart(top)
+    }
     scheduleMinimapRefresh()
     if (!untrack(positioned)) return
     chatScroll.onContentResize()
@@ -526,6 +531,96 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         <AssistantMessageMeta sessionId={props.sessionId} target={itemRef(messageItems().get(row().message.id))} text={row().message.text} at={row().message.updatedAt ? Date.parse(row().message.updatedAt) : null} status={statusOf(row())} streaming={row().assistantCopyStreaming} copy={row().showAssistantCopyButton} always class="mt-0.5" />
       </div>
     ),
+    renderProposedPlan: (row) => {
+      const md = () => row().proposedPlan.planMarkdown
+      const title = () => {
+        const firstHeading = /^#\s+(.+)$/m.exec(md())?.[1]?.trim()
+        return firstHeading || "Proposed plan"
+      }
+      return (
+        <div class="min-w-0 px-1 py-0.5">
+          <ProposedPlanCard
+            title={title()}
+            markdown={md()}
+            onImplement={() => void send(props.sessionId, "Go ahead and implement the plan.")}
+          />
+        </div>
+      )
+    },
+    renderHtmlRender: (row) => {
+      const ref = () => row().htmlRender
+      const parsed = () => {
+        const match = /^(.+):v(\d+)$/.exec(ref().attachmentId)
+        return match
+          ? { id: match[1]!, version: Number(match[2]) }
+          : { id: ref().attachmentId, version: 1 }
+      }
+      return (
+        <div class="min-w-0 px-1">
+          <HtmlRenderFrame
+            id={parsed().id}
+            title={ref().title}
+            version={parsed().version}
+            initialHeight={ref().height}
+          />
+        </div>
+      )
+    },
+    renderSentMessage: (row) => {
+      const card = (): TockTimelineCard | undefined => timelineInput()?.cardsById.get(row().id)
+      const asCard = <T extends TockTimelineCard["type"]>(type: T) => {
+        const c = card()
+        return c?.type === type ? (c as Extract<TockTimelineCard, { type: T }>) : undefined
+      }
+      return (
+        <Show when={card()}>
+          <div class="min-w-0 px-1 py-0.5">
+            <Switch>
+              <Match when={asCard("surface")}>
+                {(c) => (
+                  <SurfaceBlock
+                    sessionId={props.sessionId}
+                    surface={c().surface}
+                    onSend={(text) => void send(props.sessionId, text)}
+                  />
+                )}
+              </Match>
+              <Match when={asCard("routine")}>
+                {(c) => (
+                  <RoutineCard
+                    name={c().name}
+                    scheduleType={c().scheduleType}
+                    schedule={c().schedule}
+                    prompt={c().prompt}
+                    enabled={c().enabled}
+                  />
+                )}
+              </Match>
+              <Match when={asCard("skill")}>
+                {(c) => (
+                  <SkillInstallCard
+                    name={c().name}
+                    description={c().description}
+                    channels={c().channels}
+                  />
+                )}
+              </Match>
+              <Match when={asCard("draft")}>
+                {(c) => (
+                  <DraftCard
+                    to={c().to}
+                    subject={c().subject}
+                    body={c().body}
+                    channel={c().channel}
+                    onSend={(instruction) => void send(props.sessionId, instruction)}
+                  />
+                )}
+              </Match>
+            </Switch>
+          </div>
+        </Show>
+      )
+    },
   }
   /** Items keep their identity while their content is unchanged, so a streamed delta reaches only the live item's row. */
   const stableItems = keepUnchanged((item: Item) => item.key)
@@ -712,95 +807,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           />
         </Message>
       </Match>
-      <Match when={item().kind === "card" ? (item() as Extract<Item, { kind: "card" }>) : undefined}>
-        {(entry) => {
-          const card = () => entry().card
-          const cardText = () => {
-            const c = card()
-            switch (c.type) {
-              case "surface":
-                return c.surface.title ?? "Card"
-              case "html":
-              case "plan":
-                return c.title
-              case "routine":
-              case "skill":
-                return c.name
-              case "draft":
-                return c.subject || c.channel || "Draft"
-            }
-          }
-          const asCard = <T extends Extract<Item, { kind: "card" }>["card"]["type"]>(type: T) => {
-            const c = card()
-            return c.type === type ? (c as Extract<Extract<Item, { kind: "card" }>["card"], { type: T }>) : undefined
-          }
-          return (
-            <Message sessionId={props.sessionId} side="agent" bubble={false} meta={false} target={entry().ref} at={entry().at} text={cardText()}>
-              <Switch>
-                <Match when={asCard("surface")}>
-                  {(c) => (
-                    <SurfaceBlock
-                      sessionId={props.sessionId}
-                      surface={c().surface}
-                      onSend={(text) => void send(props.sessionId, text)}
-                    />
-                  )}
-                </Match>
-                <Match when={asCard("html")}>
-                  {(c) => (
-                    <HtmlRenderFrame
-                      id={c().id}
-                      title={c().title}
-                      version={c().version}
-                      initialHeight={c().height}
-                    />
-                  )}
-                </Match>
-                <Match when={asCard("plan")}>
-                  {(c) => (
-                    <ProposedPlanCard
-                      title={c().title}
-                      markdown={c().markdown}
-                      onImplement={() => void send(props.sessionId, "Go ahead and implement the plan.")}
-                    />
-                  )}
-                </Match>
-                <Match when={asCard("routine")}>
-                  {(c) => (
-                    <RoutineCard
-                      name={c().name}
-                      scheduleType={c().scheduleType}
-                      schedule={c().schedule}
-                      prompt={c().prompt}
-                      enabled={c().enabled}
-                    />
-                  )}
-                </Match>
-                <Match when={asCard("skill")}>
-                  {(c) => (
-                    <SkillInstallCard
-                      name={c().name}
-                      description={c().description}
-                      channels={c().channels}
-                    />
-                  )}
-                </Match>
-                <Match when={asCard("draft")}>
-                  {(c) => (
-                    <DraftCard
-                      to={c().to}
-                      subject={c().subject}
-                      body={c().body}
-                      channel={c().channel}
-                      onSend={(instruction) => void send(props.sessionId, instruction)}
-                    />
-                  )}
-                </Match>
-              </Switch>
-            </Message>
-          )
-        }}
-      </Match>
       <Match when={item().kind === "caption"}>
         <UpdateRow side={(item() as Extract<Item, { kind: "caption" }>).side}>{(item() as Extract<Item, { kind: "caption" }>).text}</UpdateRow>
       </Match>
@@ -831,7 +837,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class={cn("mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3", keys().length > 0 && !positioned() && "opacity-0")}>
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
@@ -849,10 +855,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     cache={remembered.get(props.sessionId)?.count === keys().length ? remembered.get(props.sessionId)?.cache : undefined}
                     onResize={onRowsResize}
                   >
-                    {(key: string, index: () => number) => {
+                    {(key: string) => {
                       const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
                       return (
-                        <div class={cn("flex flex-col", index() > 0 && entry() !== undefined && "item" in entry()! && (entry() as { item: Item }).item.kind !== "card" && "py-1.5")} data-transcript-key={key}>
+                        <div class={cn("flex flex-col", entry() !== undefined && "item" in entry()! && "pb-2")} data-transcript-key={key}>
                           <Show when={entry()}>
                             {(shown) => (
                               <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>

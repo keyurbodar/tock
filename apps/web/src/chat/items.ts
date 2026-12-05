@@ -5,12 +5,8 @@ import type {
   ImageBlock,
   LiveState,
   Message,
-  ToolCallBlock,
-  ToolResultMessage,
-  ToolSlot,
 } from "@tock/protocol"
 import { FOLLOWUPS_TOOL, followupsOf, type Followup } from "@tock/protocol"
-import { parseStreamingSurface, type SurfaceDocument } from "@tock/protocol/surface"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
 
@@ -21,16 +17,6 @@ export type Item =
   | { readonly kind: "text"; readonly key: string; readonly ref?: string; readonly text: string; readonly streaming: boolean; readonly at: number | null }
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
   | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
-  /** A generative surface, HTML render, or native domain card in the chat. */
-  | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
-
-export type Card =
-  | { readonly type: "surface"; readonly surface: SurfaceDocument }
-  | { readonly type: "html"; readonly id: string; readonly title: string; readonly version: number; readonly height?: number }
-  | { readonly type: "plan"; readonly title: string; readonly markdown: string }
-  | { readonly type: "routine"; readonly name: string; readonly scheduleType: string; readonly schedule: string; readonly prompt: string; readonly enabled?: boolean }
-  | { readonly type: "skill"; readonly name: string; readonly description?: string; readonly channels?: readonly string[] }
-  | { readonly type: "draft"; readonly to?: string; readonly subject?: string; readonly body: string; readonly channel?: string }
 
 /** The follow-ups the agent proposed in the latest turn, keyed by their call; none once that turn errored or was stopped. */
 export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: string; readonly items: readonly Followup[] } | undefined => {
@@ -42,117 +28,6 @@ export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: st
   if (!call || call.type !== "toolCall") return undefined
   const items = followupsOf(call.arguments)
   return items.length ? { key: call.id, items } : undefined
-}
-
-function parseResultJson(result: ToolResultMessage | undefined): Record<string, unknown> | undefined {
-  if (!result || result.isError) return undefined
-  const text = result.content.find((b) => b.type === "text")?.text
-  if (!text) return undefined
-  try {
-    const parsed = JSON.parse(text) as unknown
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function cardOf(
-  call: ToolCallBlock,
-  status: "running" | "done" | "failed" | "cancelled",
-  result: ToolResultMessage | undefined,
-): Card | undefined {
-  if (status !== "done") return undefined
-  const s = (value: unknown) => (typeof value === "string" ? value : "")
-
-  if (call.name === "show_surface") {
-    const parsed = parseResultJson(result)
-    const surface = parsed?.surface as SurfaceDocument | undefined
-    if (surface && typeof surface.id === "string" && Array.isArray(surface.layout)) {
-      return { type: "surface", surface }
-    }
-    const fallback = parseStreamingSurface(call.arguments)
-    if (fallback.layout.length > 0) {
-      return {
-        type: "surface",
-        surface: {
-          id: fallback.id ?? call.id,
-          version: 1,
-          ...(fallback.title ? { title: fallback.title } : {}),
-          layout: fallback.layout,
-          data: fallback.data,
-          status: "open",
-          updatedAt: Date.now(),
-        },
-      }
-    }
-    return undefined
-  }
-
-  if (call.name === "render_html") {
-    const parsed = parseResultJson(result)
-    if (!parsed || typeof parsed.id !== "string") return undefined
-    return {
-      type: "html",
-      id: parsed.id,
-      title: s(parsed.title) || s(call.arguments.title) || "Visual",
-      version: typeof parsed.version === "number" ? parsed.version : 1,
-      height: typeof parsed.height === "number" ? parsed.height : undefined,
-    }
-  }
-
-  if (call.name === "propose_plan" && status === "done") {
-    const title = s(call.arguments.title) || "Proposed plan"
-    const markdown =
-      s(call.arguments.markdown) ||
-      [
-        Array.isArray(call.arguments.steps) ? call.arguments.steps.map((step, i) => `${i + 1}. ${String(step)}`).join("\n") : "",
-        s(call.arguments.notes),
-      ]
-        .filter(Boolean)
-        .join("\n\n")
-    if (!markdown) return undefined
-    return { type: "plan", title, markdown }
-  }
-
-  if (call.name === "routine_upsert" && status === "done") {
-    const name = s(call.arguments.name)
-    if (!name) return undefined
-    return {
-      type: "routine",
-      name,
-      scheduleType: s(call.arguments.scheduleType) || "interval",
-      schedule: s(call.arguments.schedule),
-      prompt: s(call.arguments.prompt),
-      enabled: typeof call.arguments.enabled === "boolean" ? call.arguments.enabled : true,
-    }
-  }
-
-  if (call.name === "save_skill" && status === "done") {
-    const parsed = parseResultJson(result)
-    const name = s(parsed?.name) || s(call.arguments.name)
-    if (!name) return undefined
-    const channels = Array.isArray(parsed?.channels) ? parsed.channels.map(String) : undefined
-    return {
-      type: "skill",
-      name,
-      description: s(call.arguments.description) || undefined,
-      channels,
-    }
-  }
-
-  if (call.name === "draft_message" && status === "done") {
-    const body = s(call.arguments.body)
-    if (!body) return undefined
-    return {
-      type: "draft",
-      to: typeof call.arguments.to === "string" ? call.arguments.to : undefined,
-      subject: typeof call.arguments.subject === "string" ? call.arguments.subject : undefined,
-      body,
-      channel: s(call.arguments.channel) || "Draft",
-    }
-  }
-
-  return undefined
 }
 
 const MINUTE = 60_000
@@ -176,13 +51,6 @@ const routineName = (entry: EntryRecord) => {
   return typeof data === "object" && data !== null && "name" in data && typeof data.name === "string" ? data.name : undefined
 }
 
-const abortedResult = (data: unknown) => {
-  if (typeof data !== "object" || data === null || !("diagnostics" in data) || !Array.isArray(data.diagnostics)) return false
-  return data.diagnostics.some(
-    (diagnostic: unknown) => typeof diagnostic === "object" && diagnostic !== null && "code" in diagnostic && diagnostic.code === "aborted",
-  )
-}
-
 const userImages = (message: Extract<Message, { role: "user" }>) =>
   typeof message.content === "string" ? [] : message.content.filter((block) => block.type === "image")
 
@@ -195,8 +63,6 @@ export function buildItems(
   parting: AssistantMessage | null = null,
 ): Item[] {
   const items: Item[] = []
-  /** Where each surface/html id was first drawn: updating the same id replaces it in place. */
-  const cardAt = new Map<string, number>()
   let lastAt: number | null = null
   const stamp = (key: string, at: number | null) => {
     if (at === null) return
@@ -204,66 +70,21 @@ export function buildItems(
     lastAt = at
     if (divider) items.push({ kind: "divider", key: `divider:${key}`, ...divider })
   }
-  const results = new Map<string, ToolResultMessage>()
-  const slots = new Map<string, ToolSlot>((live?.tools ?? []).map((slot) => [slot.callId, slot]))
-  const running = live?.run !== undefined
-  const aborted = new Set<string>()
-  for (const entry of entries)
-    for (const message of entry.model ?? []) {
-      if (message.role !== "toolResult") continue
-      results.set(message.toolCallId, message)
-      if (abortedResult(entry.data)) aborted.add(message.toolCallId)
-    }
 
-  /** Thinking, tool calls, stops and errors are t3code's timeline rows (@tock/client/tock/turnItems); these are the rest. */
+  /** Thinking, tool calls, cards, stops and errors are first-class t3code timeline rows (@tock/client/tock/turnItems); these carry message bodies, dividers and offline captions. */
   const assistant = (message: AssistantMessage, key: string, streaming: boolean) => {
     message.content.forEach((block, index) => {
+      if (block.type !== "text") return
+      if (block.text.trim() === "") return
       const blockKey = `${key}:${index}`
-      if (block.type === "text") {
-        if (block.text.trim() !== "") items.push({ kind: "text", key: message.timestamp ? `text:${message.timestamp}:${index}` : blockKey, ref: streaming ? undefined : blockKey, text: block.text, streaming, at: message.timestamp ?? null })
-        return
-      }
-      // Follow-ups are chips above the composer (./followups), never a transcript row.
-      if (block.type === "thinking" || block.name === FOLLOWUPS_TOOL) return
-      const result = results.get(block.id)
-      const slot = slots.get(block.id)
-      const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"))
-      const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : aborted.has(block.id)
-      const status = unfinished ? "running" : cancelled ? "cancelled" : result?.isError ? "failed" : "done"
-
-      if (block.name === "update_surface" && status === "done") {
-        const parsed = parseResultJson(result)
-        const updated = parsed?.surface as SurfaceDocument | undefined
-        if (updated && typeof updated.id === "string") {
-          const at = cardAt.get(`surface:${updated.id}`)
-          const old = at === undefined ? undefined : items[at]
-          if (old && old.kind === "card" && old.card.type === "surface") {
-            items[at!] = { ...old, card: { type: "surface", surface: updated } }
-          }
-        }
-        return
-      }
-
-      if (!streaming) {
-        const card = cardOf(block, status, result)
-        if (!card) return
-        const stableId =
-          card.type === "surface"
-            ? `surface:${card.surface.id}`
-            : card.type === "html"
-              ? `html:${card.id}`
-              : undefined
-        if (stableId) {
-          const at = cardAt.get(stableId)
-          const old = at === undefined ? undefined : items[at]
-          if (old && old.kind === "card") {
-            items[at!] = { ...old, card }
-            return
-          }
-          cardAt.set(stableId, items.length)
-        }
-        items.push({ kind: "card", key: `${blockKey}:card`, card, ref: blockKey, at: message.timestamp ?? null })
-      }
+      items.push({
+        kind: "text",
+        key: message.timestamp ? `text:${message.timestamp}:${index}` : blockKey,
+        ref: streaming ? undefined : blockKey,
+        text: block.text,
+        streaming,
+        at: message.timestamp ?? null,
+      })
     })
   }
 
@@ -286,13 +107,12 @@ export function buildItems(
       }
     })
   }
-  // The live message and its saved copy can both exist for a frame (the save lands before live clears): draw it once.
-  const savedAt = new Set(entries.flatMap((entry) => (entry.model ?? []).flatMap((m) => (m.role === "assistant" && m.timestamp !== undefined ? [m.timestamp] : []))))
+  // Match turnItems.ts: emit parting (keyed "parting") AND live (keyed "live") so a finished reply never vanishes while the next streams.
+  const savedAt = new Set(entries.flatMap((entry) => (entry.model ?? []).flatMap((msg) => (msg.role === "assistant" && msg.timestamp !== undefined ? [msg.timestamp] : []))))
   const unsaved = (message: AssistantMessage) => message.timestamp === undefined || !savedAt.has(message.timestamp)
-  if (live?.generation?.message) unsaved(live.generation.message) && assistant(live.generation.message, "live", true)
-  else if (parting && unsaved(parting)) assistant(parting, "live", false)
-  // t3code: queued sends live in the queue above the composer, and optimistic sends are passed directly into
-  // deriveTimelineEntriesFromVisibleTurnItemsWithState (optimisticMessages) so Working/Thinking rows render below them.
+  const liveMessage = live?.generation?.message
+  if (parting && unsaved(parting) && parting.timestamp !== liveMessage?.timestamp) assistant(parting, "parting", false)
+  if (liveMessage && unsaved(liveMessage)) assistant(liveMessage, "live", true)
   if (pending.length > 0 && !online) items.push({ kind: "caption", key: "caption:offline", text: "Sends when you’re back online", side: "me" })
   return items
 }

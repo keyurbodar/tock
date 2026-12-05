@@ -4,16 +4,13 @@ import { shouldPreserveAssistantLineBreaks } from "@tock/client/shared/assistant
 import type { MarkdownExtensions, WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
 import { cn } from "~/lib/utils"
 import { markdownModule, splitStreamedBlocks } from "~/components/chat/markdownRenderer"
+export { MESSAGE_HEADING_LEVEL } from "~/components/chat/timeline-work-log"
 
 export { shouldPreserveAssistantLineBreaks }
 
-/** t3code:apps/web/src/components/chat/TimelineRowParts.tsx MESSAGE_HEADING_LEVEL. */
-export const MESSAGE_HEADING_LEVEL = 3
-
 /**
  * t3code:apps/web/src/components/ChatMarkdown.tsx: the props, root classes, streaming blocks and element components Tock
- * has a counterpart for. Not ported: file and editor links, media, PR and issue previews, task toggles, artifact cards,
- * GitHub alerts (their lucide icons), insights callouts, the table copy menu and the copy payload.
+ * has a counterpart for.
  */
 interface ChatMarkdownProps {
   text: string
@@ -34,7 +31,20 @@ interface ChatMarkdownProps {
 }
 
 const NO_EXTENSIONS: MarkdownExtensions = {}
+const MAX_TRACKED_STREAMS = 500
+/** Streaming ids already mounted once (prevents re-blurring already-shown text on mid-stream scroll recycle). */
 const shownStreamingIds = new Set<string>()
+/** Streaming ids that finished streaming (guarantees zero re-streaming on any future mount or recycle). */
+const settledStreamingIds = new Set<string>()
+
+function rememberBounded(set: Set<string>, id: string) {
+  set.delete(id)
+  set.add(id)
+  if (set.size > MAX_TRACKED_STREAMS) {
+    const oldest = set.values().next().value
+    if (oldest !== undefined) set.delete(oldest)
+  }
+}
 
 /** Tock's own link schemes, which t3code's sanitizer drops, travel as relative paths (/tock-file/<id>). */
 const TOCK_LINK = /\]\(tock-(file|thread|skill|plugin):([\w-]+)\)/g
@@ -52,20 +62,34 @@ function wordsOptions(extensions: MarkdownExtensions, flags: Omit<WordsHastOptio
 
 export function ChatMarkdown(props: ChatMarkdownProps) {
   const textAtMount = untrack(() => props.text)
-  const remounted = untrack(() => props.streamingId !== undefined && shownStreamingIds.has(props.streamingId))
+  const initialId = untrack(() => props.streamingId)
+  const alreadySettled = initialId !== undefined && settledStreamingIds.has(initialId)
+  const remounted = initialId !== undefined && shownStreamingIds.has(initialId)
+  let sawStreaming = untrack(() => props.isStreaming === true && !alreadySettled)
+
   createEffect(
-    () => (props.isStreaming ? props.streamingId : undefined),
-    (id) => void (id !== undefined && shownStreamingIds.add(id)),
+    () => [props.isStreaming, props.streamingId] as const,
+    ([streaming, id]) => {
+      if (id === undefined) return
+      if (streaming && !settledStreamingIds.has(id)) {
+        sawStreaming = true
+        rememberBounded(shownStreamingIds, id)
+      } else if (!streaming && (sawStreaming || shownStreamingIds.has(id))) {
+        rememberBounded(settledStreamingIds, id)
+      }
+    },
   )
+
   const inline = untrack(() => props.inline ?? false)
   const extensions = () => props.extensions ?? NO_EXTENSIONS
   const source = createMemo(() => props.text.replace(TOCK_LINK, "](/tock-$1/$2)"))
-  // Streaming re-renders only the last block; extensions that read the whole message need the whole text. t3code renders a
-  // finished reply as one block; a reply that streamed here keeps its blocks after the stream ends, since each block renders
-  // exactly as it does inside the whole text (splitMarkdownBlocks' contract), so committing the stream changes no DOM.
+  const activeStreaming = () => props.isStreaming === true && !(props.streamingId !== undefined && settledStreamingIds.has(props.streamingId))
+
+  // Streaming re-renders only the last block; a reply that streamed here keeps its blocks after the stream ends so
+  // committing the stream changes no DOM and lets the final words finish their fade smoothly.
   let streamed = false
   const streamingBlocks = createMemo(() => {
-    streamed = streamed || props.isStreaming === true
+    streamed = streamed || activeStreaming()
     return streamed && !inline && extensions() === NO_EXTENSIONS ? (splitStreamedBlocks(source()) ?? [source()]) : null
   })
   const markdown = createMemo(() =>
@@ -79,7 +103,7 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
   const blocks = () => streamingBlocks() ?? [source()]
   const state = {
     get isStreaming() {
-      return props.isStreaming ?? false
+      return activeStreaming()
     },
     get headingLevelOffset() {
       return props.headingLevelOffset ?? 0
@@ -93,10 +117,10 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
       component={inline ? "span" : "div"}
       class={cn(
         "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
-        !inline && "text-sm leading-relaxed text-fg",
+        !inline && "text-sm text-fg",
         props.class,
       )}
-      data-streaming={props.isStreaming && (!remounted || props.text !== textAtMount) ? "" : undefined}
+      data-streaming={activeStreaming() && (!remounted || props.text !== textAtMount) ? "" : undefined}
       data-ref={props.address}
       data-empty={source().trim() === "" ? "" : undefined}
       onCopy={(event: ClipboardEvent) => {
@@ -113,11 +137,25 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
       <Show
         when={markdownModule()}
         fallback={
-          // Until Words lands, paragraphs split where the parser will split them, so the parsed render lands at the same height.
-          inline ? <span class="whitespace-pre-wrap">{source()}</span> : <For each={source().split(/\n{2,}/)}>{(paragraph) => <p class={props.lineBreaks ? "whitespace-pre-wrap" : undefined}>{paragraph}</p>}</For>
+          inline ? (
+            <span class="whitespace-pre-wrap">{source()}</span>
+          ) : (
+            <For each={source().split(/\n{2,}/)}>
+              {(paragraph) => <p class={props.lineBreaks ? "whitespace-pre-wrap" : undefined}>{paragraph}</p>}
+            </For>
+          )
         }
       >
-        {(module) => <Dynamic component={module().MarkdownBlocks} state={state} blocks={blocks()} markdown={markdown()} streaming={props.isStreaming ?? false} />}
+        {(module) => (
+          <Dynamic
+            component={module().MarkdownBlocks}
+            state={state}
+            blocks={blocks()}
+            markdown={markdown()}
+            streaming={activeStreaming()}
+            fresh={!remounted && !alreadySettled}
+          />
+        )}
       </Show>
     </Dynamic>
   )

@@ -1,9 +1,11 @@
+import { VIZ_PALETTE_PRESETS } from "./palettes"
 import { isBinding, normalizePointer } from "./pointer"
 import type {
   ActionButton,
   Bindable,
   BreakdownItem,
   ChartSeries,
+  ChartVariant,
   ChoiceOption,
   ListItem,
   StatItem,
@@ -12,6 +14,7 @@ import type {
   SurfaceAction,
   SurfaceEventAction,
   SurfaceNode,
+  SurfacePalette,
   SurfaceProblem,
   SurfaceTone,
   SurfaceValidationResult,
@@ -24,9 +27,10 @@ const MAX_DEPTH = 4
 const MAX_LAYOUT_BYTES = 24_000
 const MAX_DATA_BYTES = 48_000
 const EVENT_NAME = /^[a-z][a-z0-9_-]{0,39}$/
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 const TONES = new Set<SurfaceTone>(["neutral", "good", "warn", "bad"])
 const STEP_STATES = new Set<StepState>(["pending", "active", "done", "failed", "skipped"])
-const CHART_VARIANTS = new Set(["bar", "line", "area", "sparkline"] as const)
+const CHART_VARIANTS = new Set<ChartVariant>(["bar", "line", "area", "pie", "donut", "radar", "sparkline"])
 const INPUT_KINDS = new Set(["text", "email", "number", "url"] as const)
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -45,6 +49,39 @@ function safeUrl(raw: unknown): string | undefined {
 
 function toneOf(raw: unknown): SurfaceTone {
   return typeof raw === "string" && TONES.has(raw as SurfaceTone) ? (raw as SurfaceTone) : "neutral"
+}
+
+const PRESET_LIST = Object.keys(VIZ_PALETTE_PRESETS).join(", ")
+
+export function normalizePalette(raw: unknown): SurfacePalette | undefined {
+  if (typeof raw === "string") {
+    const slug = raw.trim().toLowerCase().replace(/\s+/g, "-")
+    return slug in VIZ_PALETTE_PRESETS ? slug : undefined
+  }
+  if (Array.isArray(raw)) {
+    const hexes = raw
+      .filter((c): c is string => typeof c === "string" && HEX_COLOR.test(c.trim()))
+      .map((c) => c.trim().toLowerCase())
+      .slice(0, 10)
+    return hexes.length > 0 ? hexes : undefined
+  }
+  return undefined
+}
+
+function bindablePalette(raw: unknown, path?: string, problems?: SurfaceProblem[]): Bindable<SurfacePalette> | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (isBinding(raw)) {
+    const ptr = normalizePointer(raw.$bind)
+    return ptr ? { $bind: ptr } : undefined
+  }
+  const resolved = normalizePalette(raw)
+  if (!resolved && path && problems) {
+    problems.push({
+      path,
+      message: `Invalid palette. Use a preset (${PRESET_LIST}) or an array of #rrggbb hex colors.`,
+    })
+  }
+  return resolved
 }
 
 function bindableStr(raw: unknown, max = 400): Bindable<string> | undefined {
@@ -155,7 +192,10 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
     }
 
     case "Chart": {
-      const variant = typeof raw.variant === "string" && CHART_VARIANTS.has(raw.variant as "bar") ? (raw.variant as "bar" | "line" | "area" | "sparkline") : "bar"
+      const variant: ChartVariant =
+        typeof raw.variant === "string" && CHART_VARIANTS.has(raw.variant as ChartVariant)
+          ? (raw.variant as ChartVariant)
+          : "bar"
       const labels: Bindable<readonly string[]> | undefined = isBinding(raw.labels)
         ? { $bind: normalizePointer(raw.labels.$bind) }
         : Array.isArray(raw.labels)
@@ -177,6 +217,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         ctx.problems.push({ path, message: "Chart needs labels and at least one series with numeric values." })
         return undefined
       }
+      const palette = bindablePalette(raw.palette, `${path}/palette`, ctx.problems)
       return {
         id,
         type,
@@ -185,6 +226,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         series,
         ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}),
         ...(str(raw.unit, 16) ? { unit: str(raw.unit, 16) } : {}),
+        ...(palette !== undefined ? { palette } : {}),
       }
     }
 
@@ -207,12 +249,14 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         ctx.problems.push({ path: `${path}/items`, message: "Breakdown needs at least one item with label and non-negative value." })
         return undefined
       }
+      const palette = bindablePalette(raw.palette, `${path}/palette`, ctx.problems)
       return {
         id,
         type,
         items,
         ...(str(raw.title, 100) ? { title: str(raw.title, 100) } : {}),
         ...(str(raw.unit, 16) ? { unit: str(raw.unit, 16) } : {}),
+        ...(palette !== undefined ? { palette } : {}),
       }
     }
 
@@ -693,14 +737,15 @@ export function resolveActionTarget(
 export function describeSurfaceCatalog(): string {
   return [
     "## Generative Surfaces (show_surface / update_surface)",
-    "Prefer `show_surface` for interactive user-input cards, forms, comparisons, KPI stats, tables, checklists, breakdowns, and standard bar/line/area charts. It renders native UI instantly in the chat with zero reload and sends structured values back on submit.",
-    "Write a nested `layout` array and optional `data` object. Any bindable prop accepts a literal or `{ \"$bind\": \"/pointer\" }`. Pass a readable slug `id` (e.g. \"deploy-config\") so `update_surface` can patch `data` or replace `layout` in place.",
-    "Never use `show_surface` for approvals, secrets, or permissions — use `ask_owner` and `request_secret`.",
+    "Prefer `show_surface` for interactive user-input cards, forms, comparisons, KPI stats, tables, checklists, breakdowns, and data charts (`bar`, `line`, `area`, `pie`, `donut`, `radar`, `sparkline`). It renders native UI in ~1s with zero reload and sends structured values back on submit.",
+    "Write a nested `layout` array and optional `data` object. Any bindable prop accepts a literal or `{ \"$bind\": \"/pointer\" }`. Pass a readable slug `id` (e.g. \"deploy-config\") so `update_surface` can patch `data` or replace `layout` in place. Note: `show_surface` replaces the full layout and data; use `update_surface` to patch specific pointers or change `palette` in place.",
+    "Never use `show_surface` for approvals, secrets, or permissions; use `ask_owner` and `request_secret`. When a `Steps` checklist with `tick` fires an event, call `update_surface` to reflect the ticked state.",
+    "Chart and Breakdown colors default to a rich Gruvbox palette. Pass `palette` on `Chart`, `Breakdown`, or the top-level surface to change theme on demand: either a preset name (`\"gruvbox\"`, `\"rose-pine\"`, `\"catppuccin\"`, `\"vivid\"`, `\"nord\"`, `\"tokyo-night\"`, `\"dracula\"`) or a custom array of 1-10 `#rrggbb` hex colors (e.g. when the user asks to regenerate in Rose Pine, Solarized, or any custom palette). Bind `palette` to `/palette` if you want instant palette swaps via `update_surface`.",
     "",
-    "Components (semantic only — no style/color/className props):",
+    "Components (semantic layout only, no raw CSS/className props):",
     "- `Stats`: `{ items: [{ label, value, detail?, tone? }] }` (1-4 headline metrics; numbers roll on update)",
-    "- `Chart`: `{ title?, variant: \"bar\"|\"line\"|\"area\"|\"sparkline\", labels: string[], series: [{ name, values: number[] }], unit? }`",
-    "- `Breakdown`: `{ title?, unit?, items: [{ label, value, note?, field? }] }` (stacked split bar; `field` makes rows editable)",
+    "- `Chart`: `{ title?, variant: \"bar\"|\"line\"|\"area\"|\"pie\"|\"donut\"|\"radar\"|\"sparkline\", labels: string[], series: [{ name, values: number[] }], unit?, palette? }`",
+    "- `Breakdown`: `{ title?, unit?, palette?, items: [{ label, value, note?, field? }] }` (stacked split bar; `field` makes rows editable and collects inside `Form`)",
     "- `List`: `{ title?, items: [{ label, value?, detail?, url?, tag?, tone?, image? }] }`",
     "- `Table`: `{ title?, columns: [{ label, align?: \"start\"|\"end\" }], rows: (string|{ text, url?, tone? })[][] }`",
     "- `Steps`: `{ tick?: \"event_name\", items: [{ label, state: \"pending\"|\"active\"|\"done\"|\"failed\"|\"skipped\", detail? }] }`",
@@ -709,7 +754,7 @@ export function describeSurfaceCatalog(): string {
     "- `Code`: `{ language?, code }` | `Text`: `{ text, role?: \"body\"|\"subtle\"|\"label\" }` | `Media`: `{ src, alt, caption? }`",
     "- `Section`: `{ title?, children }` | `Split`: `{ children: [left, right] }`",
     "- `Form`: `{ title?, children, submit: { label, action: { event, fields?, confirm? } }, secondary? }`",
-    "- Inputs (write to `field` pointer in `data`): `TextField` (`label`, `field`, `placeholder?`, `inputKind?`, `multiline?`, `required?`), `Choice` (`label`, `field`, `options: [{ label, value, detail? }]`, `multiple?`), `Select` (`label`, `field`, `options`, `placeholder?`), `Toggle` (`label`, `field`, `detail?`), `Slider` (`label`, `field`, `min`, `max`, `step?`, `unit?`), `DateField` (`label`, `field`, `time?`)",
+    "- Inputs (write to `field` pointer in `data`): `TextField` (`label`, `field`, `placeholder?`, `inputKind?`, `multiline?`, `required?`), `Choice` (`label`, `field`, `options: [{ label, value, detail? }]`, `multiple?`, `required?`), `Select` (`label`, `field`, `options`, `placeholder?`, `required?`), `Toggle` (`label`, `field`, `detail?`), `Slider` (`label`, `field`, `min`, `max`, `step?`, `unit?`), `DateField` (`label`, `field`, `time?`, `required?`)",
     "- `Actions`: `{ items: [{ label, emphasis?: \"primary\"|\"quiet\", action: { say } | { event, fields?, confirm? } | { link } }] }`",
   ].join("\n")
 }

@@ -22,8 +22,8 @@ export function SkillInstallCard(props: {
       <Show when={props.description}>
         <p class="text-xs text-fg-muted">{props.description}</p>
       </Show>
-      <Show when={props.channels?.length}>
-        <span class="text-xs text-fg-subtle">Available in {props.channels!.join(", ")}</span>
+      <Show when={props.channels && props.channels.length > 0 ? props.channels : undefined}>
+        {(list) => <span class="text-xs text-fg-muted">Available in {list().join(", ")}</span>}
       </Show>
     </section>
   )

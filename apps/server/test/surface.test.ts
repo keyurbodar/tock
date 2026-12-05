@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   applyDataPatches,
   describeSurfaceCatalog,
+  getPointer,
+  graphicColorOn,
   parseStreamingSurface,
   resolveActionTarget,
   resolveBindable,
+  resolveVizPalette,
   validateSurface,
 } from "@tock/protocol/surface";
 import { htmlRenderPrompt, validateHtmlRender } from "@tock/protocol/html-render";
@@ -101,11 +104,71 @@ describe("html visual render", () => {
     expect(validateHtmlRender("Plot", "<canvas id='c'></canvas>")).toEqual([]);
   });
 
-  it("wraps body fragments with the theme/resize bridge", () => {
+  it("validates chart variants pie/donut/radar and named or custom hex palettes", () => {
+    const res = validateSurface(
+      [
+        {
+          type: "Chart",
+          title: "Mix",
+          variant: "donut",
+          labels: ["Infra", "Models", "Storage"],
+          series: [{ name: "Spend", values: [45, 40, 15] }],
+          palette: "rose-pine",
+        },
+        {
+          type: "Chart",
+          title: "Scores",
+          variant: "radar",
+          labels: ["Speed", "Quality", "Cost"],
+          series: [{ name: "v2", values: [90, 95, 80] }],
+          palette: ["#eb6f92", "#31748f", "#f6c177"],
+        },
+        {
+          type: "Breakdown",
+          title: "Budget",
+          items: [{ label: "GPU", value: 500 }],
+          palette: { $bind: "/theme" },
+        },
+      ],
+      { theme: "catppuccin" },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.problems).toEqual([]);
+
+    const bad = validateSurface([
+      {
+        type: "Chart",
+        variant: "pie",
+        labels: ["A"],
+        series: [{ name: "S", values: [1] }],
+        palette: "not-a-theme" as unknown as "gruvbox",
+      },
+    ]);
+    expect(bad.ok).toBe(false);
+    expect(bad.problems.some((p) => p.path.endsWith("/palette"))).toBe(true);
+
+    const lightRose = resolveVizPalette("rose-pine", "light", [], "#ffffff");
+    expect(lightRose).toHaveLength(8);
+    expect(graphicColorOn("#1a1a1a", "#0f0f0f")).not.toBe("#1a1a1a");
+  });
+
+  it("blocks prototype keys and preserves null values in JSON Pointer lookups", () => {
+    const data = applyDataPatches({ keep: null }, [
+      { path: "/__proto__/polluted", value: true },
+      { path: "/constructor/prototype/polluted", value: true },
+    ]);
+    expect(getPointer(data, "/keep")).toBeNull();
+    expect(getPointer(data, "/__proto__")).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it("wraps body fragments with pre-paint theme bootstrap, scroll containment, and resize bridge", () => {
     const doc = wrapHtmlVisualDocument("Sim <1>", "<div id='app'></div>");
     expect(doc).toContain("<!doctype html>");
     expect(doc).toContain("<title>Sim &lt;1&gt;</title>");
     expect(doc).toContain("tockHtml:1");
+    expect(doc).toContain("tock-theme=");
+    expect(doc).toContain("scrollIntoView");
     expect(doc).toContain("<div id='app'></div>");
   });
 });

@@ -125,9 +125,9 @@ export const Requests = {
   "surface.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["open", "closed", "all"])) },
   "surface.get": { surfaceId: NonEmpty },
   "surface.action": {
-    sessionId: optional(NonEmpty),
+    sessionId: NonEmpty,
     surfaceId: NonEmpty,
-    version: NonNegative,
+    version: IntIn(1, 1_000_000),
     target: NonEmptyText(120),
     values: optional(Schema.Record(Schema.String, Schema.Unknown)),
   },

@@ -80,7 +80,7 @@ export function HoverCardContent<Payload = unknown>(props: ComponentProps<typeof
       {...omit(props, "class")}
       class={cn(
         "z-[140] max-w-(--available-width)",
-        "origin-(--transform-origin) rounded-8 bg-surface-raised text-fg shadow-medium outline-none",
+        "origin-(--transform-origin) rounded-8 glass-menu text-fg outline-none",
         props.class as string,
       )}
     />

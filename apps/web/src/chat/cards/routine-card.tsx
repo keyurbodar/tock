@@ -9,8 +9,10 @@ function formatSchedule(scheduleType: string, schedule: string): string {
   if (scheduleType === "interval") {
     const sec = Number(schedule)
     if (Number.isFinite(sec) && sec > 0) {
-      if (sec < 3600) return `Every ${Math.max(1, Math.round(sec / 60))}m`
-      if (sec < 86400) return `Every ${Math.round(sec / 3600)}h`
+      const mins = Math.max(1, Math.round(sec / 60))
+      if (mins < 60) return `Every ${mins}m`
+      const hours = Math.round(sec / 3600)
+      if (hours < 24) return `Every ${hours}h`
       return `Every ${Math.round(sec / 86400)}d`
     }
   }

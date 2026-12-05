@@ -35,6 +35,13 @@ export const ResponseSchemas = {
   "thread.delete": Schema.Struct({ deleted: Schema.Boolean }),
   "thread.read": Schema.Struct({ threadId: Schema.String, meta: Schema.NullOr(ThreadMeta) }),
   "file.delete": Schema.Struct({ deleted: Schema.Boolean }),
+  "surface.action": Schema.Struct({
+    ok: Schema.Boolean,
+    event: Schema.optional(Schema.String),
+    surfaceId: Schema.optional(Schema.String),
+    version: Schema.optional(Schema.Int),
+    error: Schema.optional(Schema.String),
+  }),
 } as const
 
 export type ResponseOf<Tag extends RequestTag> = Tag extends keyof typeof ResponseSchemas ? (typeof ResponseSchemas)[Tag]["Type"] : unknown
@@ -115,7 +122,7 @@ export const RpcProtocol = RpcGroup.make(
   unary("workspace.delete"),
   unary("surface.list"),
   unary("surface.get"),
-  unary("surface.action"),
+  unary("surface.action", ResponseSchemas["surface.action"]),
   unary("surface.close"),
   unary("surface.delete"),
   unary("task.list"),

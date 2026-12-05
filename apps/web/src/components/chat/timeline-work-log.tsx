@@ -53,7 +53,7 @@ function WorkLogLine(props: RowContent & LineProps) {
       aria-expanded={ariaBool(props["aria-expanded"])}
       aria-controls={props["aria-controls"]}
       onKeyDown={(event) => props.onKeyDown?.(event)}
-      class={cn("flex min-h-6 min-w-0 gap-1.5 text-sm leading-relaxed select-none [&_*]:select-none", props.wrapLabel ? "items-start" : "items-center", props.role === "button" && focusRingClassName)}
+      class={cn("flex min-h-6 min-w-0 gap-1.5 text-sm select-none [&_*]:select-none", props.wrapLabel ? "items-start" : "items-center", props.role === "button" && focusRingClassName)}
     >
       <div class="flex min-w-0 flex-1 items-baseline gap-1.5">
         <Show when={props.icon}>
@@ -169,7 +169,7 @@ export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boo
  * Tock's glyph for t3code's lucide one. Tock's set has no hammer, bot or T3 mark: those take its wrench and sparkle.
  */
 export function ToolActivityIconView(props: { icon: ToolActivityIcon | undefined; fallbackName: WorkEntryIconName; class: string; muted: boolean }) {
-  return <Icon name={WORK_ENTRY_ICONS[props.fallbackName]} class={cn(props.class, props.muted && "opacity-70 light:brightness-60")} />
+  return <Icon name={WORK_ENTRY_ICONS[props.fallbackName]} class={cn(props.class, props.muted && "text-fg-subtle")} />
 }
 
 const WORK_ENTRY_ICONS: Record<WorkEntryIconName, IconName> = {

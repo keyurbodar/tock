@@ -1,7 +1,8 @@
-import { createRenderEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
+import { createRenderEffect, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { IconButton } from "~/components/ui/button"
 import { FollowupChip, FollowupRow } from "~/components/chat/followups"
+import { behavior } from "~/lib/behavior"
 import { speed } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import { followupIcon } from "./followup-icons"
@@ -37,18 +38,33 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
   onCleanup(() => removeEventListener("tock:composer-empty", onDraft))
   const shown = () => (props.set && !props.working && !typed() && !gone().has(props.set.key) ? props.set : undefined)
   const dismiss = (current: string) => {
-    localStorage.setItem(KEY, JSON.stringify([...dismissed(), current].slice(-200)))
-    setGone(dismissed())
+    const next = [...dismissed(), current].slice(-200)
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next))
+    } catch {}
+    setGone(new Set(next))
   }
   /** The row's measured height: wrapped chips reserve their real height, so they never cover the last line. */
   const [height, setHeight] = createSignal(0)
+  createRenderEffect(
+    () => props.set?.key,
+    () => void setHeight(0),
+  )
   const measure = new ResizeObserver(([entry]) => setHeight(Math.ceil(entry!.borderBoxSize[0]!.blockSize)))
   onCleanup(() => measure.disconnect())
   // The reserve is part of the first layout: a passive effect lands a frame after the chips paint, so they would sit on
   // top of the last paragraph for one frame and then push it up. t3code writes its composer inset in a layout effect.
   createRenderEffect(
     () => (shown() || props.working ? height() : -1),
-    (rowHeight) => void setFollowupReserve(rowHeight < 0 ? "0px" : rowHeight === 0 ? ONE_ROW : `calc(${rowHeight}px + var(--spacing) * 3)`),
+    (rowHeight) => {
+      const scroller = document.querySelector<HTMLElement>("[data-timeline-viewport]:not([data-kept])")
+      const pinned = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= behavior.columnBottomPx
+      setFollowupReserve(rowHeight < 0 ? "0px" : rowHeight === 0 ? ONE_ROW : `calc(${rowHeight}px + var(--spacing) * 3)`)
+      if (pinned) {
+        flush()
+        scroller.scrollTop = scroller.scrollHeight
+      }
+    },
   )
   onCleanup(() => setFollowupReserve("0px"))
   createRenderEffect(

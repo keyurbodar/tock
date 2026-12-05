@@ -41,6 +41,10 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   addEventListener("keydown", onKey)
   onCleanup(() => removeEventListener("keydown", onKey))
   const params = useParams<{ id?: string }>()
+  createEffect(
+    () => params.id,
+    () => void setFinding(false),
+  )
   const navigate = useNavigate()
   const session = () => app.sessions.find((s) => s.id === params.id)
   const glyph = () => props.glyph ?? (params.id ? glyphOf(session() ?? { id: params.id }) : undefined)
@@ -61,24 +65,26 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
     <>
       <header data-chat-header class="absolute inset-x-0 top-0 z-20 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) pointer-events-none [&>*]:pointer-events-auto">
         <h1 class="sr-only font-medium">{props.title}</h1>
-        <div data-chat-header-start class="flex min-h-5.5 min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <div data-chat-header-start class={cn("flex min-h-5.5 min-w-0 flex-1 items-center gap-2 sm:gap-3", finding() && "in-data-narrow:flex-none")}>
           <Show when={narrow() || !sidebarOpen()}>
             <IconButton label={narrow() ? "Channels" : "Open sidebar"} side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
               <Icon class="size-4" name="sidebar-simple" />
             </IconButton>
           </Show>
-          <Show when={session()} fallback={<span class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-sm font-medium text-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus">{title()}</span>}>
-            {(s) => (
-              <MenuTrigger controller={threadMenu} payload={s()} class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-sm font-medium text-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus cursor-pointer" aria-label={`${props.title}, channel options`}>
-                {title()}
-                <Icon name="caret-down" class="size-3.5 shrink-0 text-fg-muted opacity-0 transition-opacity duration-(--speed-instant) group-hover/thread-title:opacity-100 group-hover/thread-title:duration-(--speed-feedback) group-focus-visible/thread-title:opacity-100 pointer-coarse:opacity-100" />
-              </MenuTrigger>
-            )}
+          <Show when={!(finding() && narrow())}>
+            <Show when={session()} fallback={<span class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-sm font-medium text-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus">{title()}</span>}>
+              {(s) => (
+                <MenuTrigger controller={threadMenu} payload={s()} class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-sm font-medium text-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus cursor-pointer" aria-label={`${props.title}, channel options`}>
+                  {title()}
+                  <Icon name="caret-down" class="size-3.5 shrink-0 text-fg-muted opacity-0 transition-opacity duration-(--speed-instant) group-hover/thread-title:opacity-100 group-hover/thread-title:duration-(--speed-feedback) group-focus-visible/thread-title:opacity-100 pointer-coarse:opacity-100" />
+                </MenuTrigger>
+              )}
+            </Show>
           </Show>
           {/* Duet's bar: the channel's icon, name and menu only. Run status lives on the turn's activity line and the sidebar row. */}
           <span class="sr-only" role="status">{status() ? LABEL[status()!] : ""}</span>
         </div>
-        <div class={cn("flex h-full items-center gap-1", finding() ? "min-w-0" : "shrink-0")} data-finding={finding() ? "" : undefined}>
+        <div class={cn("flex h-full items-center gap-1", finding() ? "min-w-0 in-data-narrow:flex-1" : "shrink-0")} data-finding={finding() ? "" : undefined}>
           <Show when={finding()}>
             <Finder onClose={() => setFinding(false)} />
           </Show>

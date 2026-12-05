@@ -293,7 +293,7 @@ function ComposerPendingUserInputCard(props: {
                             onClick={() => handleOptionSelection(active().id, optionValue())}
                             class={cn(
                               questionTextAlign(),
-                              "group flex w-full items-start gap-2.5 rounded-6 bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none active:bg-surface-pressed focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus",
+                              "group relative hit-coarse flex w-full items-start gap-2.5 rounded-6 bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none active:bg-surface-pressed focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus",
                               isSelected() ? "text-fg" : "text-fg-soft hover:bg-wash",
                               (props.disabled || props.isResponding) && "opacity-50 cursor-not-allowed",
                               !props.disabled && !props.isResponding && "cursor-pointer",

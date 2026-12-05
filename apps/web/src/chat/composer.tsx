@@ -447,16 +447,6 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const [trayHeight, setTrayHeight] = createSignal(0)
   const stripObserver = new ResizeObserver(([entry]) => setTrayHeight(Math.ceil(entry!.borderBoxSize[0]!.blockSize)))
   let stripEl: HTMLDivElement | undefined
-  createEffect(
-    () => props.attachments.items().length,
-    (count) => {
-      if (count > 0 && stripEl) stripObserver.observe(stripEl)
-      else {
-        stripObserver.disconnect()
-        setTrayHeight(0)
-      }
-    },
-  )
   onCleanup(() => stripObserver.disconnect())
   let editor: Editor | undefined
   let kit: Kit | undefined
@@ -465,7 +455,21 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let queued: "line" | "send" | null = null
   let field!: HTMLDivElement
   const [sheet, setSheet] = createSignal(false)
-  const reach = () => field.getBoundingClientRect().bottom - (wrap.parentElement?.getBoundingClientRect().top ?? 0) - C.header - C.sheetTop
+  const reach = () => Math.max(C.height, Math.floor(field.getBoundingClientRect().bottom - (wrap.parentElement?.getBoundingClientRect().top ?? 0) - C.header - C.sheetTop))
+  const syncSheetReach = () => {
+    if (field && "sheet" in field.dataset) field.style.setProperty("--sheet-to", reach() + "px")
+  }
+  const sheetObserver = new ResizeObserver(syncSheetReach)
+  onSettled(() => {
+    if (wrap.parentElement) sheetObserver.observe(wrap.parentElement)
+  })
+  window.addEventListener("resize", syncSheetReach)
+  window.visualViewport?.addEventListener("resize", syncSheetReach)
+  onCleanup(() => {
+    sheetObserver.disconnect()
+    window.removeEventListener("resize", syncSheetReach)
+    window.visualViewport?.removeEventListener("resize", syncSheetReach)
+  })
   let veil: HTMLDivElement | undefined
   const mountField = (el: HTMLDivElement) => (field = el)
   /** The sheet takes the column's height above the field at once: Tock's own, so it has no t3code motion to borrow. */
@@ -485,6 +489,22 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let key = ""
   let teardown = () => {}
   const [inlineFileIds, setInlineFileIds] = createSignal<ReadonlySet<string>>(new Set())
+  const showAttachmentStrip = createMemo(() => {
+    const items = props.attachments.items()
+    return (
+      mediaAttachments(items).length > 0 ||
+      videoAttachments(items).length > 0 ||
+      fileAttachments(items).some((f) => !inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId)))
+    )
+  })
+  createEffect(showAttachmentStrip, (visible) => {
+    if (visible && stripEl) stripObserver.observe(stripEl)
+    else {
+      stripObserver.disconnect()
+      stripEl = undefined
+      setTrayHeight(0)
+    }
+  })
   const insertedAttachments = new Set<string>()
   const resolvedAttachments = new Set<string>()
   const pendingRefId = (key: string) => `pending:${key}`
@@ -1047,7 +1067,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let observer: ResizeObserver | undefined
   const mount = (element: HTMLDivElement) => {
     editorEl = element
-    observer = new ResizeObserver(() => setHeight(Math.min((element.firstElementChild as HTMLElement | null)?.offsetHeight ?? element.scrollHeight, C.max)))
+    observer = new ResizeObserver(() => {
+      const cap = Math.min(C.max, Math.floor((window.visualViewport?.height ?? window.innerHeight) * 0.4))
+      setHeight(Math.min((element.firstElementChild as HTMLElement | null)?.offsetHeight ?? element.scrollHeight, Math.max(C.height, cap)))
+    })
     observer.observe(element.firstElementChild ?? element)
     requestAnimationFrame(() => setTimeout(boot))
     const onKey = (event: KeyboardEvent) => {
@@ -1136,7 +1159,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   )
 
   return (
-    <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--color-composer)] [--chat-composer-outline:var(--composer-outline)] [--chat-composer-highlight:var(--composer-highlight)] [&_:focus:not(:focus-visible)]:outline-none">
+    <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--color-composer)] [--chat-composer-outline:var(--composer-outline)] [--chat-composer-highlight:var(--composer-highlight)] [&_:focus:not(:focus-visible)]:outline-none">
       <div ref={veil} class="bg-overlay pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
       <Show when={trigger() && commandItems().length > 0}>
         <ComposerCommandMenuLayer anchor={formEl}>
@@ -1213,7 +1236,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           <TooltipLabel
             label="Add"
             render={(trigger) => (
-              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-8 bg-transparent text-fg-muted shadow-none [grid-area:plus] aria-expanded:text-fg transition-[scale,background-color,color] duration-(--speed-feedback) ease-out-quint pointer-fine:hover:bg-surface-pressed pointer-fine:hover:text-fg active:scale-(--scale-press)" aria-label="Add">
+              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus relative hit-coarse grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-8 bg-transparent text-fg-muted shadow-none [grid-area:plus] aria-expanded:text-fg transition-[scale,background-color,color] duration-(--speed-feedback) ease-out-quint pointer-fine:hover:bg-surface-pressed pointer-fine:hover:text-fg active:scale-(--scale-press)" aria-label="Add">
                 <Icon name="plus" class="size-4.5 group-aria-expanded/plus:rotate-45" />
               </MenuTrigger>
             )}
@@ -1237,9 +1260,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </MenuContent>
         </Menu>
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-pointer hit-coarse place-items-center opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-rounded before:bg-wash before:content-[''] hover:before:bg-wash-strong" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-16 shadow-composer [grid-area:field] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface) data-invalid:before:bg-danger-tint after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] data-sheet:h-(--sheet-to)! dark:shadow-none dark:after:shadow-[inset_0_1px_var(--chat-composer-highlight)]" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || props.attachments.items().length > 0 ? "" : undefined} style={{ height: `${height() + (props.attachments.items().length > 0 ? trayHeight() : 0)}px` }}>
+        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-16 shadow-composer [grid-area:field] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface) data-invalid:before:bg-danger-tint after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] data-sheet:h-(--sheet-to)! data-sheet:max-h-full dark:shadow-none dark:after:shadow-[inset_0_1px_var(--chat-composer-highlight)]" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || showAttachmentStrip() ? "" : undefined} style={{ height: `${height() + (showAttachmentStrip() ? trayHeight() : 0)}px` }}>
           <For each={props.attachments.items()}>{(item) => <ComposerChipUploadStatus item={item} refId={item.fileId ?? pendingRefId(item.key)} root={() => editorEl} />}</For>
-          <Show when={mediaAttachments(props.attachments.items()).length > 0 || videoAttachments(props.attachments.items()).length > 0 || fileAttachments(props.attachments.items()).some((f) => !inlineFileIds().has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds().has(f.fileId)))}>
+          <Show when={showAttachmentStrip()}>
             <div ref={(el) => {
               stripEl = el
               stripObserver.observe(el)
@@ -1314,7 +1337,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <TooltipLabel
           label={held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type="submit" class="mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-rounded bg-accent text-accent-fg shadow-xs [grid-area:send] transition-[scale,background-color,opacity] duration-(--speed-feedback) ease-out-quint active:scale-(--scale-press) data-empty:bg-surface-pressed data-empty:text-fg-muted data-empty:shadow-none data-held:bg-info-solid pointer-fine:[&:not([data-empty])]:hover:bg-accent-hover" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
+            <Pressable {...trigger} type="submit" class="relative hit-coarse mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-rounded bg-accent text-accent-fg shadow-xs [grid-area:send] transition-[scale,background-color,opacity] duration-(--speed-feedback) ease-out-quint active:scale-(--scale-press) data-empty:bg-surface-pressed data-empty:text-fg-muted data-empty:shadow-none data-held:bg-info-solid pointer-fine:[&:not([data-empty])]:hover:bg-accent-hover" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
               <Icon class="size-4" name="arrow-up" />
             </Pressable>
           )}

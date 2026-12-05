@@ -12,24 +12,52 @@ export interface HtmlVisualRecord extends HtmlRenderMeta {
   readonly html: string;
 }
 
+const BASE_CSS =
+  "html{box-sizing:border-box;padding:8px;background:transparent;color:var(--foreground,#f4f4f6);font-family:var(--font-sans,system-ui,-apple-system,sans-serif);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden;scrollbar-width:none}" +
+  "html::-webkit-scrollbar{display:none}body{margin:0;padding:0;background:transparent}*,*::before,*::after{box-sizing:inherit}code,kbd,pre,samp{font-family:var(--font-mono,ui-monospace,monospace)}" +
+  ":where(:focus-visible){outline:2px solid var(--ring,var(--accent))}:focus-visible{outline-width:2px!important;outline-offset:-2px!important}";
+
+// Port of t3code's CONTAINED_SCROLL_INTO_VIEW (packages/shared/src/htmlRender.ts:450 @66526def):
+// keeps element focus / scrollIntoView inside inline frames from hijacking the outer chat timeline scroller.
+const CONTAINED_SCROLL_INTO_VIEW = `Element.prototype.scrollIntoView=function(v){var o=v!==null&&(typeof v==="object"||typeof v==="function")?v:{block:v===undefined||v===null||v?"start":"end"},B=o.block||"start",I=o.inline||"nearest",H=o.behavior||"auto",m=function(z){return parseFloat(z)||0;},g=getComputedStyle(this),r=this.getBoundingClientRect(),t=r.top-m(g.scrollMarginTop),b=r.bottom+m(g.scrollMarginBottom),l=r.left-m(g.scrollMarginLeft),R=r.right+m(g.scrollMarginRight),x=0,y=0,e=this,f=g.position==="fixed",d=function(a,z,lo,hi,k){var L=z-a>hi-lo;return k==="start"?a-lo:k==="end"?z-hi:k==="center"?(a+z-lo-hi)/2:a<lo&&z>hi?0:a<lo?L?z-hi:a-lo:z>hi?L?a-lo:z-hi:0;},w=function(top,left,c,s,go){var p=function(n){return m(s["scrollPadding"+n]);},n=s.direction==="rtl"?c.clientWidth-c.scrollWidth:0,dy=d(t-y,b-y,top+p("Top"),top+c.clientHeight-p("Bottom"),B),dx=d(l-x,R-x,left+p("Left"),left+c.clientWidth-p("Right"),I);dy=Math.max(-c.scrollTop,Math.min(c.scrollHeight-c.clientHeight-c.scrollTop,dy));dx=Math.max(n-c.scrollLeft,Math.min(n+c.scrollWidth-c.clientWidth-c.scrollLeft,dx));if(dx||dy)go({left:dx,top:dy,behavior:H});x+=dx;y+=dy;},u=document.scrollingElement||document.documentElement;while(!f){e=e.parentElement||(e.getRootNode&&e.getRootNode().host);if(!e)break;if(e===u||e===document.documentElement)continue;var h=getComputedStyle(document.documentElement),s=getComputedStyle(e),c=e.getBoundingClientRect();if(e===document.body&&h.overflowX+h.overflowY==="visiblevisible")continue;if(/auto|scroll|hidden/.test(s.overflowX+s.overflowY))w(c.top+e.clientTop,c.left+e.clientLeft,e,s,e.scrollBy.bind(e));f=s.position==="fixed";}if(!f)w(0,0,u,getComputedStyle(u),window.scrollBy.bind(window));};`;
+
 /**
- * Tiny (~1KB) bridge injected into served HTML visuals, modeled on t3code's HtmlRenderDocument:
- * - applies theme CSS variables sent by the host (and initial scheme from hash)
- * - posts content height via ResizeObserver so the frame fits with zero inner scrollbars
- * - forwards Escape and Cmd/Ctrl chords to the host
+ * Bootstrap injected into served HTML visuals, modeled 1:1 on t3code's HtmlRenderDocument:
+ * - synchronously parses #tock-theme=<json> before <body> paints (zero 1-frame light/dark flash)
+ * - strips the theme hash cleanly via replaceState
+ * - applies live theme updates via postMessage
+ * - contains scrollIntoView when #tock-contain-scroll is present
+ * - reports exact content height via ResizeObserver
+ * - forwards Escape and Cmd/Ctrl chords to host
  */
-const BRIDGE_SCRIPT = `<script>(function(){
-var root=document.documentElement;
+const BRIDGE_SCRIPT = `<style id="tock-theme">${BASE_CSS}</style><script>(function(){
+var s=document.getElementById("tock-theme"),base=${JSON.stringify(BASE_CSS)};
+var containScroll=/[#&]tock-contain-scroll(?:&|$)/.test(location.hash);
 function applyTheme(t){
-  if(!t||typeof t!=="object")return;
-  if(t.scheme==="light"||t.scheme==="dark")root.style.colorScheme=t.scheme;
-  if(t.vars&&typeof t.vars==="object"){for(var k in t.vars){if(k.indexOf("--")===0)root.style.setProperty(k,String(t.vars[k]));}}
+  if(!t||typeof t!=="object"||!s)return;
+  var scheme=t.scheme==="light"?"light":"dark";
+  var css=":root{color-scheme:"+scheme+";";
+  if(t.vars&&typeof t.vars==="object"){
+    for(var k in t.vars){
+      if(/^--[a-z0-9-]+$/i.test(k))css+=k+":"+String(t.vars[k]).replace(/[;{}<>]/g,"")+";";
+    }
+  }
+  s.textContent=css+"}"+base;
+  document.documentElement.style.colorScheme=scheme;
   window.dispatchEvent(new CustomEvent("themechange",{detail:t}));
 }
+try{
+  var m=/[#&]tock-theme=([^&]*)/.exec(location.hash);
+  if(m){
+    applyTheme(JSON.parse(decodeURIComponent(m[1])));
+    try{history.replaceState(history.state,"",location.pathname+location.search);}catch(e){}
+  }
+}catch(e){}
+if(window.parent!==window&&containScroll){${CONTAINED_SCROLL_INTO_VIEW}}
 var lastH=0;
 function report(){
-  var b=document.body;if(!b)return;
-  var h=Math.ceil(Math.max(b.scrollHeight,b.offsetHeight));
+  var r=document.documentElement,b=document.body;if(!b)return;
+  var h=Math.ceil(Math.max(b.scrollHeight,b.offsetHeight,r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height));
   if(h>0&&h!==lastH){lastH=h;parent.postMessage({tockHtml:1,type:"height",height:h},"*");}
 }
 window.addEventListener("message",function(e){
@@ -44,24 +72,28 @@ window.addEventListener("keydown",function(e){
 });
 if(typeof ResizeObserver!=="undefined"){
   var ro=new ResizeObserver(report);
+  ro.observe(document.documentElement);
   window.addEventListener("DOMContentLoaded",function(){if(document.body)ro.observe(document.body);report();});
 }
 window.addEventListener("load",report);
 parent.postMessage({tockHtml:1,type:"ready"},"*");
 })();</script>`;
 
-const BASE_CSS = `<style>html,body{margin:0;padding:0;background:transparent;color:var(--foreground,#f4f4f6);font-family:var(--font-sans,system-ui,-apple-system,sans-serif);font-size:13px;line-height:1.45;overflow-x:hidden;box-sizing:border-box}*,*::before,*::after{box-sizing:inherit}</style>`;
-
 export function wrapHtmlVisualDocument(title: string, html: string): string {
   const safeTitle = title.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c] ?? c);
   const trimmed = html.trim();
   if (/^<!doctype\s+html|^<html\b/i.test(trimmed)) {
-    if (/<\/head>/i.test(trimmed)) {
-      return trimmed.replace(/<\/head>/i, `${BASE_CSS}${BRIDGE_SCRIPT}</head>`);
+    const headOpen = /<head(?:\s[^>]*)?>/i.exec(trimmed);
+    if (headOpen) {
+      const at = headOpen.index + headOpen[0].length;
+      return trimmed.slice(0, at) + BRIDGE_SCRIPT + trimmed.slice(at);
     }
-    return `${BASE_CSS}${BRIDGE_SCRIPT}${trimmed}`;
+    if (/<\/head>/i.test(trimmed)) {
+      return trimmed.replace(/<\/head>/i, `${BRIDGE_SCRIPT}</head>`);
+    }
+    return `${BRIDGE_SCRIPT}${trimmed}`;
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title>${BASE_CSS}${BRIDGE_SCRIPT}</head><body>${trimmed}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title>${BRIDGE_SCRIPT}</head><body>${trimmed}</body></html>`;
 }
 
 export class HtmlVisualStore {

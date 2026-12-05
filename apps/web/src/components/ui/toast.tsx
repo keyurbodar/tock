@@ -5,6 +5,8 @@ import { buttonClass } from "./button"
 import { Icon } from "./icon"
 import { TooltipLabel } from "./tooltip"
 import { cn } from "~/lib/utils"
+import { behavior } from "~/lib/behavior"
+import { limits } from "~/lib/limits"
 import { createCopy } from "./copy"
 
 export { toast }
@@ -80,7 +82,7 @@ const toastHeight =
   "data-front:[--toast-calc-height:max(var(--toast-front-height,var(--toast-height)),var(--toast-height))] data-front:h-auto not-data-front:not-data-expanded:[--toast-calc-height:var(--toast-front-height)] not-data-front:not-data-expanded:h-(--toast-calc-height) not-data-front:data-expanded:[--toast-calc-height:max(var(--toast-front-height,var(--toast-height)),var(--toast-height))] not-data-front:data-expanded:h-auto"
 
 function CopyErrorButton(props: { text: string }) {
-  const { copied, copy } = createCopy({ timeout: 2000, target: { target: "the error", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the error." } })
+  const { copied, copy } = createCopy({ timeout: behavior.ackMs, target: { target: "the error", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the error." } })
   const label = () => (copied() ? "Copied error" : "Copy error")
   return (
     <TooltipLabel
@@ -102,9 +104,8 @@ function CopyErrorButton(props: { text: string }) {
   )
 }
 
-const ERROR_DESCRIPTION_CLAMP_MIN_CHARS = 180
 const errorDescriptionClampClass = (type: unknown, description: unknown) =>
-  type !== "error" || typeof description !== "string" || description.length < ERROR_DESCRIPTION_CLAMP_MIN_CHARS ? undefined : "line-clamp-4"
+  type !== "error" || typeof description !== "string" || description.length < limits["toast-clamp"] ? undefined : "line-clamp-4"
 
 /** t3code's deriveToastBodyDescriptor. */
 function deriveToastBodyDescriptor(item: ToastData<JSX.Element>) {
@@ -134,7 +135,7 @@ export function Toaster() {
         return (
           <Toast data-slot="toast" data-motion="" class={cn(toastRoot, toastHeight, "group/toast")}>
             <div class="absolute z-20 -top-1.5 -right-1.5">
-              <ToastClose aria-label="Dismiss notification" data-slot="toast-close" class={toastCornerOrbClass}>
+              <ToastClose aria-label={typeof item.title === "string" && item.title ? `Dismiss ${item.title}` : "Dismiss notification"} data-slot="toast-close" class={toastCornerOrbClass}>
                 <Icon name="x" class="!size-3" />
               </ToastClose>
             </div>

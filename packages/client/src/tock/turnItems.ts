@@ -9,11 +9,20 @@ import {
   type ToolResultMessage,
   type ToolSlot,
 } from "@tock/protocol";
+import { HTML_RENDER_DEFAULT_HEIGHT } from "@tock/protocol/html-render";
+import {
+  applyDataPatches,
+  normalizePalette,
+  validateSurface,
+  type SurfaceDataPatch,
+  type SurfaceDocument,
+} from "@tock/protocol/surface";
 import * as DateTime from "effect/DateTime";
 
 import {
   MessageId,
   NodeId,
+  PlanId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
@@ -42,11 +51,18 @@ export interface TockTimelineSource {
   readonly now: number;
 }
 
+export type TockTimelineCard =
+  | { readonly type: "surface"; readonly surface: SurfaceDocument }
+  | { readonly type: "routine"; readonly name: string; readonly scheduleType: string; readonly schedule: string; readonly prompt: string; readonly enabled?: boolean }
+  | { readonly type: "skill"; readonly name: string; readonly description?: string; readonly channels?: readonly string[] }
+  | { readonly type: "draft"; readonly to?: string; readonly subject?: string; readonly body: string; readonly channel?: string };
+
 /** t3code's own inputs: the projected turn items session-logic turns into timeline entries, and the run state. */
 export interface TockTimelineInput {
   readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly attachmentUrlById: ReadonlyMap<string, string>;
+  readonly cardsById: ReadonlyMap<string, TockTimelineCard>;
   readonly latestRun: TimelineLatestRun | null;
   readonly runningRunId: RunId | null;
   readonly isWorking: boolean;
@@ -151,6 +167,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const threadId = ThreadId.make(source.threadId);
   const items: OrchestrationV2TurnItem[] = [];
   const attachmentUrlById = new Map<string, string>();
+  const cardsById = new Map<string, TockTimelineCard>();
+  const surfaceCardIdBySurfaceId = new Map<string, string>();
+  const htmlItemIndexById = new Map<string, number>();
   /**
    * A provider can reuse a tool call id in a later turn, so results are kept in order and a call takes the first result
    * after its own message; the live and parting replies, not stored yet, take the newest.
@@ -380,6 +399,215 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const args = block.arguments;
       const startAt = record?.startedAt ?? at;
       const endAt = unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null);
+
+      // Completed card tools become first-class t3code timeline rows (proposed-plan, html-render, or sent-message),
+      // suppressing their redundant completed work-log tool pill while keeping the live working chip while running.
+      if (status === "completed") {
+        const parsed = parseResultObject(result?.message);
+        const strArg = (v: unknown) => (typeof v === "string" ? v : "");
+
+        if (block.name === "propose_plan") {
+          const planTitle = strArg(parsed?.title) || strArg(args.title) || "Proposed plan";
+          const rawMarkdown =
+            strArg(parsed?.markdown) ||
+            strArg(args.markdown) ||
+            [
+              Array.isArray(args.steps) ? args.steps.map((step, i) => `${i + 1}. ${String(step)}`).join("\n") : "",
+              strArg(args.notes),
+            ]
+              .filter(Boolean)
+              .join("\n\n");
+          if (rawMarkdown) {
+            const markdown = /^#\s+/.test(rawMarkdown.trimStart()) ? rawMarkdown : `# ${planTitle}\n\n${rawMarkdown}`;
+            push(block.id, startAt, endAt, "completed", {
+              type: "proposed_plan",
+              planId: PlanId.make(block.id),
+              markdown,
+              streaming: false,
+            });
+            return;
+          }
+        }
+
+        if (block.name === "render_html" && parsed && typeof parsed.id === "string") {
+          const visualId = parsed.id;
+          const version = typeof parsed.version === "number" ? parsed.version : 1;
+          const visualTitle = strArg(parsed.title) || strArg(args.title) || "Visual";
+          const height = typeof parsed.height === "number" && Number.isFinite(parsed.height) ? parsed.height : HTML_RENDER_DEFAULT_HEIGHT;
+          const htmlOutput = {
+            htmlRender: {
+              attachmentId: `${visualId}:v${version}`,
+              title: visualTitle,
+              height,
+            },
+          };
+          const prevIdx = htmlItemIndexById.get(visualId);
+          if (prevIdx !== undefined) {
+            const prev = items[prevIdx];
+            if (prev && prev.type === "dynamic_tool") {
+              items[prevIdx] = { ...prev, output: htmlOutput };
+              return;
+            }
+          }
+          htmlItemIndexById.set(visualId, items.length);
+          push(block.id, startAt, endAt, "completed", {
+            type: "dynamic_tool",
+            title: visualTitle,
+            toolName: "t3-code.html_render",
+            input: {},
+            output: htmlOutput,
+          });
+          return;
+        }
+
+        if (block.name === "show_surface") {
+          const legacySurface = parsed?.surface as SurfaceDocument | undefined;
+          let surface: SurfaceDocument | undefined;
+          if (legacySurface && typeof legacySurface.id === "string" && Array.isArray(legacySurface.layout)) {
+            surface = legacySurface;
+          } else {
+            const checked = validateSurface(args.layout, args.data);
+            if (checked.layout.length > 0) {
+              const palette = normalizePalette(args.palette);
+              const surfaceTitle = strArg(args.title);
+              surface = {
+                id: strArg(parsed?.id) || strArg(args.id) || block.id,
+                version: typeof parsed?.version === "number" ? parsed.version : 1,
+                ...(surfaceTitle ? { title: surfaceTitle } : {}),
+                ...(palette !== undefined ? { palette } : {}),
+                layout: checked.layout,
+                data: checked.data,
+                status: parsed?.status === "closed" ? "closed" : "open",
+                updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),
+              };
+            }
+          }
+          if (surface) {
+            const existingCardId = surfaceCardIdBySurfaceId.get(surface.id);
+            if (existingCardId) {
+              cardsById.set(existingCardId, { type: "surface", surface });
+              return;
+            }
+            cardsById.set(block.id, { type: "surface", surface });
+            surfaceCardIdBySurfaceId.set(surface.id, block.id);
+            push(block.id, startAt, endAt, "completed", {
+              type: "dynamic_tool",
+              title: surface.title ?? null,
+              toolName: "t3-code.send_to_user",
+              input: {},
+              output: { sentMessage: `tock-card:${block.id}` },
+            });
+            return;
+          }
+        }
+
+        if (block.name === "update_surface") {
+          const legacySurface = parsed?.surface as SurfaceDocument | undefined;
+          const targetId = legacySurface?.id ?? strArg(parsed?.id) ?? strArg(args.id);
+          const existingCardId = targetId ? surfaceCardIdBySurfaceId.get(targetId) : undefined;
+          const existingCard = existingCardId ? cardsById.get(existingCardId) : undefined;
+          if (existingCardId && existingCard?.type === "surface") {
+            if (legacySurface && Array.isArray(legacySurface.layout)) {
+              cardsById.set(existingCardId, { type: "surface", surface: legacySurface });
+              return;
+            }
+            const cur = existingCard.surface;
+            const patches = Array.isArray(args.data)
+              ? args.data.filter(
+                  (p): p is SurfaceDataPatch =>
+                    typeof p === "object" && p !== null && typeof (p as { path?: unknown }).path === "string",
+                )
+              : [];
+            const nextData = patches.length > 0 ? applyDataPatches(cur.data, patches) : cur.data;
+            let nextLayout = cur.layout;
+            if (args.layout !== undefined) {
+              const checked = validateSurface(args.layout, nextData);
+              if (checked.layout.length > 0) nextLayout = checked.layout;
+            }
+            const nextTitle = typeof args.title === "string" ? args.title.trim().slice(0, 120) : cur.title;
+            const nextPalette = args.palette !== undefined ? normalizePalette(args.palette) : cur.palette;
+            const nextStatus = args.close === true || parsed?.status === "closed" ? "closed" : cur.status;
+            const nextVersion = typeof parsed?.version === "number" ? parsed.version : cur.version + 1;
+            const updatedSurface: SurfaceDocument = {
+              id: cur.id,
+              version: nextVersion,
+              ...(nextTitle ? { title: nextTitle } : {}),
+              ...(nextPalette !== undefined ? { palette: nextPalette } : {}),
+              layout: nextLayout,
+              data: nextData,
+              status: nextStatus,
+              updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),
+            };
+            cardsById.set(existingCardId, { type: "surface", surface: updatedSurface });
+            return;
+          }
+          return;
+        }
+
+        if (block.name === "draft_message") {
+          const body = strArg(args.body);
+          if (body) {
+            cardsById.set(block.id, {
+              type: "draft",
+              to: typeof args.to === "string" ? args.to : undefined,
+              subject: typeof args.subject === "string" ? args.subject : undefined,
+              body,
+              channel: strArg(args.channel) || "Draft",
+            });
+            push(block.id, startAt, endAt, "completed", {
+              type: "dynamic_tool",
+              title: strArg(args.subject) || "Draft",
+              toolName: "t3-code.send_to_user",
+              input: {},
+              output: { sentMessage: `tock-card:${block.id}` },
+            });
+            return;
+          }
+        }
+
+        if (block.name === "routine_upsert") {
+          const name = strArg(args.name);
+          if (name) {
+            cardsById.set(block.id, {
+              type: "routine",
+              name,
+              scheduleType: strArg(args.scheduleType) || "interval",
+              schedule: strArg(args.schedule),
+              prompt: strArg(args.prompt),
+              enabled: typeof args.enabled === "boolean" ? args.enabled : true,
+            });
+            push(block.id, startAt, endAt, "completed", {
+              type: "dynamic_tool",
+              title: name,
+              toolName: "t3-code.send_to_user",
+              input: {},
+              output: { sentMessage: `tock-card:${block.id}` },
+            });
+            return;
+          }
+        }
+
+        if (block.name === "save_skill") {
+          const name = strArg(parsed?.name) || strArg(args.name);
+          if (name) {
+            const channels = Array.isArray(parsed?.channels) ? parsed.channels.map(String) : undefined;
+            cardsById.set(block.id, {
+              type: "skill",
+              name,
+              description: strArg(args.description) || undefined,
+              channels,
+            });
+            push(block.id, startAt, endAt, "completed", {
+              type: "dynamic_tool",
+              title: name,
+              toolName: "t3-code.send_to_user",
+              input: {},
+              output: { sentMessage: `tock-card:${block.id}` },
+            });
+            return;
+          }
+        }
+      }
       // t3code counts a burst by item type: a run tool is its shell command, a file write its file change, a file read
       // the provider's Read tool. The code stays the command's body, so it shows when the row opens. A run that returned
       // images stays a tool call, whose inspector shows them (a command's output is text).
@@ -505,6 +733,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     visibleTurnItems,
     attempts,
     attachmentUrlById,
+    cardsById,
     latestRun,
     runningRunId: running ? runId : null,
     // A run parked on the owner's answer is waiting, not working: no Thinking row and no ticking timer (t3code's
@@ -518,6 +747,18 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
 }
 
 const resultText = (message: ToolResultMessage) => message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+
+const parseResultObject = (message: ToolResultMessage | undefined): Record<string, unknown> | undefined => {
+  if (!message || message.isError) return undefined;
+  const text = resultText(message);
+  if (!text) return undefined;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 const routineName = (entry: EntryRecord) => {
   if (entry.kind !== "tock.routine") return undefined;

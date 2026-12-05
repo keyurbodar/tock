@@ -17,7 +17,7 @@ function token(name: string): string {
     watching = true
     const clear = () => tokens.clear()
     new MutationObserver(clear).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] })
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener("change", clear)
+    window.matchMedia?.("(prefers-reduced-motion: reduce)")?.addEventListener?.("change", clear)
   }
   let value = tokens.get(name)
   if (value === undefined) {
@@ -27,10 +27,13 @@ function token(name: string): string {
   return value
 }
 
+const SPEED_FALLBACK: Record<Speed, number> = { instant: 0, feedback: 75, stream: 250 }
+
 /** A --speed-* token in milliseconds. */
 export function speed(name: Speed): number {
   const value = token("--speed-" + name)
-  return value.endsWith("ms") ? Number.parseFloat(value) : Number.parseFloat(value) * 1000
+  const parsed = value.endsWith("ms") ? Number.parseFloat(value) : Number.parseFloat(value) * 1000
+  return Number.isFinite(parsed) ? parsed : SPEED_FALLBACK[name]
 }
 
 /** A --ease-* token as a CSS timing function. */
@@ -47,7 +50,11 @@ export function prefersReducedMotion(): boolean {
 }
 
 const isWidthMorph = (animation: Animation) =>
-  !(animation instanceof CSSAnimation) && !(animation instanceof CSSTransition) && animation.effect instanceof KeyframeEffect && animation.effect.getKeyframes().some((frame) => "width" in frame)
+  (typeof CSSAnimation === "undefined" || !(animation instanceof CSSAnimation)) &&
+  (typeof CSSTransition === "undefined" || !(animation instanceof CSSTransition)) &&
+  typeof KeyframeEffect !== "undefined" &&
+  animation.effect instanceof KeyframeEffect &&
+  animation.effect.getKeyframes().some((frame) => "width" in frame)
 
 /**
  * FLIP width morph: animates an element to its new natural width from the width it showed before the change: the

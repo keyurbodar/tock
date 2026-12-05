@@ -11,8 +11,8 @@ import type { WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
  */
 export type HastComponent = (props: { node: Element; children: JSX.Element }) => JSX.Element
 export type HastComponents = Readonly<Record<string, HastComponent | undefined>>
-/** Renders a text run in place of its string (chips in prose); code and links keep their text as written. */
-export type HastText = (value: string) => JSX.Element
+/** Renders a text run in place of its string (chips in prose, airy streaming words); mounted once per text slot so deltas never rebuild DOM. */
+export type HastTextComponent = (props: { value: string }) => JSX.Element
 
 const MAX_CACHED_CHARS = 500_000
 const ENTRY_OVERHEAD_CHARS = 200
@@ -103,23 +103,31 @@ export function hastAttributes(node: Element, inSvg = false): Record<string, str
   return out
 }
 
-export function HastChildren(props: { nodes: readonly RootContent[]; components: HastComponents; svg?: boolean; text?: HastText }) {
+export function HastChildren(props: { nodes: readonly RootContent[]; components: HastComponents; svg?: boolean; textComponent?: HastTextComponent }) {
   return (
     <For each={props.nodes} keyed={false}>
       {(node) => (
         <Switch>
-          <Match when={node().type === "text" && (node() as { value: string })}>{(text) => <>{props.text ? props.text(text().value) : text().value}</>}</Match>
-          <Match when={node().type === "element" && (node() as Element)}>{(element) => <HastElement node={element()} components={props.components} svg={props.svg} text={props.text} />}</Match>
+          <Match when={node().type === "text" && (node() as { value: string })}>
+            {(text) => (
+              <Show when={props.textComponent} fallback={text().value}>
+                {(Comp) => <Dynamic component={Comp()} value={text().value} />}
+              </Show>
+            )}
+          </Match>
+          <Match when={node().type === "element" && (node() as Element)}>
+            {(element) => <HastElement node={element()} components={props.components} svg={props.svg} textComponent={props.textComponent} />}
+          </Match>
         </Switch>
       )}
     </For>
   )
 }
 
-function HastElement(props: { node: Element; components: HastComponents; svg?: boolean; text?: HastText }) {
+function HastElement(props: { node: Element; components: HastComponents; svg?: boolean; textComponent?: HastTextComponent }) {
   const inSvg = () => props.svg === true || props.node.tagName === "svg"
-  const text = () => (props.node.tagName === "code" || props.node.tagName === "a" ? undefined : props.text)
-  const children = () => (props.node.children.length > 0 ? <HastChildren nodes={props.node.children} components={props.components} svg={inSvg()} text={text()} /> : undefined)
+  const textComponent = () => (props.node.tagName === "code" || props.node.tagName === "a" ? undefined : props.textComponent)
+  const children = () => (props.node.children.length > 0 ? <HastChildren nodes={props.node.children} components={props.components} svg={inSvg()} textComponent={textComponent()} /> : undefined)
   return (
     <Show when={props.components[props.node.tagName]} fallback={<Dynamic component={props.node.tagName} {...hastAttributes(props.node, inSvg())}>{children()}</Dynamic>}>
       {(component) => <Dynamic component={component()} node={props.node}>{children()}</Dynamic>}

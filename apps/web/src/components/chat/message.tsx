@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web"
-import { createEffect, createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, omit, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
 import { createCopy } from "~/components/ui/copy"
@@ -115,6 +115,7 @@ export function MessageRow(props: {
           props.side === "me"
             ? "group @container flex w-full items-center justify-end gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-end"
             : "group/assistant flex w-full min-w-0 items-center justify-start gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-start",
+          props.reaction && "pb-4",
           props.class,
         )}
         data-side={props.side}
@@ -313,7 +314,7 @@ export function UserBubble(
 ) {
   return (
       <div
-        {...props}
+        {...omit(props, "class", "groupedWithPrev", "groupedWithNext", "children")}
         dir="auto"
         data-user-message-bubble=""
         data-tail={!props.groupedWithNext ? "true" : undefined}
@@ -336,7 +337,7 @@ export function AgentBubble(
 ) {
   return (
     <div
-      {...props}
+      {...omit(props, "class", "groupedWithPrev", "groupedWithNext", "children")}
       dir="auto"
       data-agent-message-bubble=""
       data-group-prev={props.groupedWithPrev ? "true" : undefined}

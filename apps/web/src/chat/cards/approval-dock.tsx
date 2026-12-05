@@ -74,6 +74,9 @@ export function ApprovalDock(props: { sessionId: string; approval: ThreadPending
             <Show when={props.approval.reason}>
               <span class="min-w-0 text-fg-muted select-text wrap-anywhere">{props.approval.reason}</span>
             </Show>
+            <Show when={props.approval.responseCapability !== "live"}>
+              <span class="min-w-0 text-xs text-fg-subtle">Waiting for a live connection to respond.</span>
+            </Show>
           </ComposerBannerContent>
           <ComposerBannerActions>
             <ComposerPendingApprovalActions

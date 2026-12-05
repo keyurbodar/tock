@@ -8,7 +8,7 @@ import { cn } from "~/lib/utils"
  * Buttons, t3code's (t3code:apps/web/src/components/ui/button.tsx @f0a25747): its base, sizes and variants verbatim, on
  * ui-sdk Button, which owns pending, disabled and keyboard behaviour.
  */
-const buttonBase = "[--control-icon-color:currentColor] [&_svg]:-mx-0.5 relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-8)] font-medium text-base outline-none transition-[background-color,scale] [&:active:not([aria-haspopup])]:scale-(--scale-press) before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 sm:text-sm [&_svg:not([class*='text-'])]:text-[var(--control-icon-color)] [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+const buttonBase = "[--control-icon-color:currentColor] [&_svg]:-mx-0.5 relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-8)] font-medium text-base outline-none transition-[background-color,color,scale] [&:active:not([aria-haspopup])]:scale-(--scale-press) before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-8)-1px)] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 sm:text-sm [&_svg:not([class*='text-'])]:text-[var(--control-icon-color)] [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 const sizes = {
   "compact": "h-7 gap-1.5 rounded-6 px-2 text-xs before:rounded-[calc(var(--radius-6)-1px)] [&_svg:not([class*='size-'])]:size-3.5",
@@ -35,7 +35,7 @@ const sizes = {
 const variants = {
   "default": "bg-accent text-accent-fg hover:bg-accent-hover data-pressed:bg-accent-hover",
   "destructive": "bg-danger-emphasis text-on-scrim hover:bg-danger-emphasis-hover data-pressed:bg-danger-emphasis-hover",
-  "destructive-outline": "bg-control text-danger hover:bg-danger-tint data-pressed:bg-danger-tint",
+  "destructive-outline": "bg-control text-danger hover:bg-danger-tint hover:text-danger-emphasis data-pressed:bg-danger-tint data-pressed:text-danger-emphasis",
   "ghost": "[--control-icon-color:var(--color-fg-muted)] text-fg data-pressed:bg-surface-pressed hover:bg-surface-pressed hover:[--control-icon-color:currentColor] data-pressed:[--control-icon-color:currentColor]",
   "ghost-muted": "[--control-icon-color:currentColor] text-fg-muted data-pressed:bg-surface-pressed hover:bg-surface-pressed hover:text-fg data-pressed:text-fg",
   "ghost-destructive": "[--control-icon-color:currentColor] text-fg-muted data-pressed:bg-surface-pressed hover:bg-surface-pressed hover:text-danger data-pressed:text-danger",
@@ -46,7 +46,7 @@ const variants = {
   "outline": "[--control-icon-color:var(--color-fg-muted)] bg-control text-fg hover:bg-control-hover data-pressed:bg-control-hover hover:[--control-icon-color:currentColor] data-pressed:[--control-icon-color:currentColor]",
   "overlay": "bg-scrim-control text-on-scrim-muted hover:bg-scrim-control-hover data-pressed:bg-scrim-control-hover",
   "secondary": "bg-control text-control-fg hover:bg-control-hover data-pressed:bg-control-hover",
-  "warning-outline": "bg-warning-tint text-warning hover:bg-warning-tint-hover data-pressed:bg-warning-tint-hover",
+  "warning-outline": "bg-warning-tint text-warning hover:bg-warning-tint-hover hover:text-warning-emphasis data-pressed:bg-warning-tint-hover data-pressed:text-warning-emphasis",
 } as const
 
 /** t3code's buttonVariants: the same cva call, base, sizes and variants. */

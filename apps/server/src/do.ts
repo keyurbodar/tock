@@ -844,9 +844,11 @@ export class TockDO extends DurableObject<Env> {
       case "surface.get":
         return { surface: this.surfaces.get(frame.surfaceId) ?? null };
       case "surface.action": {
-        const sessionId = frame.sessionId ?? ROOT_SESSION;
-        const checked = this.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values);
+        const sessionId = frame.sessionId;
+        const channelId = this.threads.channelConfigBySession(sessionId)?.threadId ?? null;
+        const checked = this.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId);
         if (!checked.ok) return { ok: false, error: checked.error };
+        this.announce("surface.updated", checked.surface);
         const payload = JSON.stringify({
           surfaceId: checked.surface.id,
           title: checked.surface.title ?? checked.surface.id,
@@ -855,11 +857,13 @@ export class TockDO extends DurableObject<Env> {
         });
         const message = `[surface-action] ${payload}`;
         this.backgroundSessions.delete(sessionId);
-        this.lastUserQuery.set(sessionId, message);
         await this.syncSessionModel(sessionId);
+        const text = await this.takeOver(sessionId, message, false);
+        this.lastUserQuery.set(sessionId, text);
         await this.ensureSessionWatch(sessionId);
-        await this.harness.submit(message, { session: sessionId, onAbort: "keep" });
-        return { ok: true, event: checked.event, surfaceId: checked.surface.id };
+        await this.harness.submit(text, { session: sessionId, onAbort: "keep" });
+        await this.announceQueue(sessionId);
+        return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
       }
       case "surface.close": {
         const closed = this.surfaces.close(frame.surfaceId);
