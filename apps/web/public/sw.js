@@ -5,8 +5,8 @@
  * is used on the next load; a deploy the user should not sit through is still picked up at once, because a new worker
  * takes over (skipWaiting + clients.claim) and the page reloads into it only when idle (lib/update.ts).
  * Hashed assets are immutable, so they are served from the cache, and old builds' files age out. */
-const SHELL = "tock-shell-v2"
-const ASSETS = "tock-assets-v2"
+const SHELL = "tock-shell-v3"
+const ASSETS = "tock-assets-v3"
 const KEEP_DAYS = 7
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
 

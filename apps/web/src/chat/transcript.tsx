@@ -736,7 +736,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
             return c.type === type ? (c as Extract<Extract<Item, { kind: "card" }>["card"], { type: T }>) : undefined
           }
           return (
-            <Message sessionId={props.sessionId} side="agent" bubble={false} target={entry().ref} at={entry().at} text={cardText()}>
+            <Message sessionId={props.sessionId} side="agent" bubble={false} meta={false} target={entry().ref} at={entry().at} text={cardText()}>
               <Switch>
                 <Match when={asCard("surface")}>
                   {(c) => (
@@ -857,7 +857,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     {(key: string, index: () => number) => {
                       const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
                       return (
-                        <div class={cn("flex flex-col", index() > 0 && entry() !== undefined && "item" in entry()! && "py-1.5")} data-transcript-key={key}>
+                        <div class={cn("flex flex-col", index() > 0 && entry() !== undefined && "item" in entry()! && (entry() as { item: Item }).item.kind !== "card" && "py-1.5")} data-transcript-key={key}>
                           <Show when={entry()}>
                             {(shown) => (
                               <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>

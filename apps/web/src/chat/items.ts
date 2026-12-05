@@ -71,6 +71,22 @@ function cardOf(
       if (surface && typeof surface.id === "string" && Array.isArray(surface.layout)) {
         return { type: "surface", surface, streaming: false }
       }
+      const fallback = parseStreamingSurface(call.arguments)
+      if (fallback.layout.length > 0) {
+        return {
+          type: "surface",
+          streaming: false,
+          surface: {
+            id: fallback.id ?? call.id,
+            version: 1,
+            ...(fallback.title ? { title: fallback.title } : {}),
+            layout: fallback.layout,
+            data: fallback.data,
+            status: "open",
+            updatedAt: Date.now(),
+          },
+        }
+      }
       return undefined
     }
     const partial = parseStreamingSurface(call.arguments)
