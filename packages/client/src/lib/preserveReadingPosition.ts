@@ -13,13 +13,16 @@ const observeResize = (element: Element, callback: () => void) => {
 export function preserveReadingPosition(
   scroller: HTMLElement,
   enabled: () => boolean = () => true,
-): () => void {
+): (() => void) & { readonly settle: () => void } {
   // Seeded by the observer's first report or an earlier scroll, never read here: that would force
   // a layout mid-commit. A resize before either is not corrected.
   let width: number | null = null;
   let anchor: { range: Range; top: number } | null = null;
   let frame: number | null = null;
   let scrollFrame: number | null = null;
+  // Tock deviation: virtua re-measures rows in its own observer, after this one and after the next frame, so a width
+  // change keeps restoring the same line while rows settle (LegendList measures before paint, so t3code needs no window).
+  let settleUntil = 0;
   const captureOnScroll = () => {
     scrollFrame ??= requestAnimationFrame(() => {
       scrollFrame = null;
@@ -29,7 +32,7 @@ export function preserveReadingPosition(
 
   const capture = () => {
     width ??= scroller.clientWidth;
-    if (frame !== null || scroller.clientWidth !== width) return;
+    if (frame !== null || scroller.clientWidth !== width || performance.now() < settleUntil) return;
     anchor = null;
     if (!enabled() || scroller.scrollTop === 0) return;
     const box = scroller.getBoundingClientRect();
@@ -96,13 +99,13 @@ export function preserveReadingPosition(
       return;
     }
     width = nextWidth;
+    settleUntil = performance.now() + 500;
     restore();
     if (frame !== null) cancelAnimationFrame(frame);
     // Virtualized rows can finish measuring in the next frame. Keep the same text anchor then.
     frame = requestAnimationFrame(() => {
       restore();
       frame = null;
-      capture();
     });
   });
   scroller.addEventListener("scroll", captureOnScroll, { passive: true });
@@ -114,6 +117,7 @@ export function preserveReadingPosition(
   const interrupt = () => {
     if (frame !== null) cancelAnimationFrame(frame);
     anchor = null;
+    settleUntil = 0;
     // Scrolling wins over a pending resize correction; the next frame captures the reader's new place.
     frame = requestAnimationFrame(() => {
       frame = null;
@@ -123,7 +127,7 @@ export function preserveReadingPosition(
   };
   scroller.addEventListener("wheel", interrupt, { passive: true });
   scroller.addEventListener("touchmove", interrupt, { passive: true });
-  return () => {
+  const dispose = () => {
     stop();
     if (frame !== null) cancelAnimationFrame(frame);
     scroller.removeEventListener("scroll", captureOnScroll);
@@ -133,4 +137,10 @@ export function preserveReadingPosition(
     scroller.removeEventListener("wheel", interrupt);
     scroller.removeEventListener("touchmove", interrupt);
   };
+  /** Rows below the anchor finished measuring: put the reading line back while a width change is still settling. */
+  const settle = () => {
+    if (performance.now() >= settleUntil) return;
+    restore();
+  };
+  return Object.assign(dispose, { settle });
 }
