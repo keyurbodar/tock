@@ -13,3 +13,29 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run check
+
+  # Real-browser UI stability rules (scripts/stability-check.mjs): a PR that makes the chat jump, leaves a blank band,
+  # drifts off the end while streaming or grows a bubble ahead of its text fails here.
+  stability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run --cwd apps/web build
+      - name: Start the server on the demo model
+        run: |
+          printf 'DEV_ALLOW_ANON=1\nVAULT_MASTER_KEY=ci-%s\n' "$RANDOM$RANDOM$RANDOM" > apps/server/.dev.vars
+          cd apps/server
+          nohup npx wrangler dev --port 8787 --ip 127.0.0.1 > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf -o /dev/null http://127.0.0.1:8787/ && exit 0; sleep 1; done
+          cat /tmp/wrangler.log
+          exit 1
+      - run: bun run stability-check --url http://127.0.0.1:8787
+      - if: failure()
+        run: tail -n 200 /tmp/wrangler.log
