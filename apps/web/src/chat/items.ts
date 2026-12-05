@@ -25,8 +25,8 @@ export type Item =
   | { readonly kind: "card"; readonly key: string; readonly card: Card; readonly ref: string | undefined; readonly at: number | null }
 
 export type Card =
-  | { readonly type: "surface"; readonly surface: SurfaceDocument; readonly streaming: boolean }
-  | { readonly type: "html"; readonly id: string; readonly title: string; readonly version: number; readonly height?: number; readonly pending: boolean }
+  | { readonly type: "surface"; readonly surface: SurfaceDocument }
+  | { readonly type: "html"; readonly id: string; readonly title: string; readonly version: number; readonly height?: number }
   | { readonly type: "plan"; readonly title: string; readonly markdown: string }
   | { readonly type: "routine"; readonly name: string; readonly scheduleType: string; readonly schedule: string; readonly prompt: string; readonly enabled?: boolean }
   | { readonly type: "skill"; readonly name: string; readonly description?: string; readonly channels?: readonly string[] }
@@ -61,71 +61,42 @@ function cardOf(
   status: "running" | "done" | "failed" | "cancelled",
   result: ToolResultMessage | undefined,
 ): Card | undefined {
-  if (status !== "running" && status !== "done") return undefined
+  if (status !== "done") return undefined
   const s = (value: unknown) => (typeof value === "string" ? value : "")
 
   if (call.name === "show_surface") {
-    if (status === "done") {
-      const parsed = parseResultJson(result)
-      const surface = parsed?.surface as SurfaceDocument | undefined
-      if (surface && typeof surface.id === "string" && Array.isArray(surface.layout)) {
-        return { type: "surface", surface, streaming: false }
-      }
-      const fallback = parseStreamingSurface(call.arguments)
-      if (fallback.layout.length > 0) {
-        return {
-          type: "surface",
-          streaming: false,
-          surface: {
-            id: fallback.id ?? call.id,
-            version: 1,
-            ...(fallback.title ? { title: fallback.title } : {}),
-            layout: fallback.layout,
-            data: fallback.data,
-            status: "open",
-            updatedAt: Date.now(),
-          },
-        }
-      }
-      return undefined
+    const parsed = parseResultJson(result)
+    const surface = parsed?.surface as SurfaceDocument | undefined
+    if (surface && typeof surface.id === "string" && Array.isArray(surface.layout)) {
+      return { type: "surface", surface }
     }
-    const partial = parseStreamingSurface(call.arguments)
-    if (partial.layout.length === 0 && !partial.title) return undefined
-    return {
-      type: "surface",
-      streaming: true,
-      surface: {
-        id: partial.id ?? call.id,
-        version: 0,
-        ...(partial.title ? { title: partial.title } : {}),
-        layout: partial.layout,
-        data: partial.data,
-        status: "open",
-        updatedAt: Date.now(),
-      },
+    const fallback = parseStreamingSurface(call.arguments)
+    if (fallback.layout.length > 0) {
+      return {
+        type: "surface",
+        surface: {
+          id: fallback.id ?? call.id,
+          version: 1,
+          ...(fallback.title ? { title: fallback.title } : {}),
+          layout: fallback.layout,
+          data: fallback.data,
+          status: "open",
+          updatedAt: Date.now(),
+        },
+      }
     }
+    return undefined
   }
 
   if (call.name === "render_html") {
-    if (status === "done") {
-      const parsed = parseResultJson(result)
-      if (!parsed || typeof parsed.id !== "string") return undefined
-      return {
-        type: "html",
-        id: parsed.id,
-        title: s(parsed.title) || s(call.arguments.title) || "Visual",
-        version: typeof parsed.version === "number" ? parsed.version : 1,
-        height: typeof parsed.height === "number" ? parsed.height : undefined,
-        pending: false,
-      }
-    }
+    const parsed = parseResultJson(result)
+    if (!parsed || typeof parsed.id !== "string") return undefined
     return {
       type: "html",
-      id: s(call.arguments.id) || call.id,
-      title: s(call.arguments.title) || "Visual",
-      version: 0,
-      height: typeof call.arguments.height === "number" ? call.arguments.height : undefined,
-      pending: true,
+      id: parsed.id,
+      title: s(parsed.title) || s(call.arguments.title) || "Visual",
+      version: typeof parsed.version === "number" ? parsed.version : 1,
+      height: typeof parsed.height === "number" ? parsed.height : undefined,
     }
   }
 
@@ -267,13 +238,13 @@ export function buildItems(
           const at = cardAt.get(`surface:${updated.id}`)
           const old = at === undefined ? undefined : items[at]
           if (old && old.kind === "card" && old.card.type === "surface") {
-            items[at!] = { ...old, card: { type: "surface", surface: updated, streaming: false } }
+            items[at!] = { ...old, card: { type: "surface", surface: updated } }
           }
         }
         return
       }
 
-      if (!streaming || block.name === "show_surface" || block.name === "render_html") {
+      if (!streaming) {
         const card = cardOf(block, status, result)
         if (!card) return
         const stableId =
@@ -282,7 +253,7 @@ export function buildItems(
             : card.type === "html"
               ? `html:${card.id}`
               : undefined
-        if (stableId && !streaming) {
+        if (stableId) {
           const at = cardAt.get(stableId)
           const old = at === undefined ? undefined : items[at]
           if (old && old.kind === "card") {
@@ -291,7 +262,7 @@ export function buildItems(
           }
           cardAt.set(stableId, items.length)
         }
-        items.push({ kind: "card", key: `${blockKey}:card`, card, ref: streaming ? undefined : blockKey, at: message.timestamp ?? null })
+        items.push({ kind: "card", key: `${blockKey}:card`, card, ref: blockKey, at: message.timestamp ?? null })
       }
     })
   }
@@ -305,16 +276,7 @@ export function buildItems(
         const text = userText(message)
         const routine = routineName(entry)
         stamp(key, message.timestamp ?? null)
-        if (text.startsWith("[surface-action] ")) {
-          let label = "Submitted card action"
-          try {
-            const payload = JSON.parse(text.slice("[surface-action] ".length)) as { title?: string; event?: string }
-            if (payload.event) label = `${payload.title ? `${payload.title} · ` : ""}${payload.event.replaceAll("_", " ")}`
-          } catch {
-            // Keep default caption
-          }
-          items.push({ kind: "caption", key: `surface-action:${bubble}`, text: label, side: "me" })
-        } else if (routine === undefined) items.push({ kind: "user", key: bubble, ref: key, text, images: userImages(message), at: message.timestamp ?? null })
+        if (routine === undefined) items.push({ kind: "user", key: bubble, ref: key, text, images: userImages(message), at: message.timestamp ?? null })
         else {
           const tag = `[routine:${routine}] `
           items.push({ kind: "routine", key: bubble, ref: key, name: routine, text: text.startsWith(tag) ? text.slice(tag.length) : text, at: message.timestamp ?? null })

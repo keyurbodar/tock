@@ -1,6 +1,6 @@
 /**
- * Port of coworkers' DraftCard (coworkers:src/components/draft-card.tsx @05d315f)
- * styled with Tock's semantic tokens (surface step, zero borders, @ui-sdk/solid inputs).
+ * 1:1 Solid port of coworkers' DraftCard (coworkers:src/components/draft-card.tsx @05d315f)
+ * styled with Tock's semantic tokens (surface step, zero borders, @ui-sdk/solid bare inputs).
  */
 import { createSignal, Show, untrack } from "solid-js"
 import { Button } from "~/components/ui/button"
@@ -19,7 +19,8 @@ export function DraftCard(props: {
   const [subject, setSubject] = createSignal(untrack(() => props.subject ?? ""))
   const [body, setBody] = createSignal(untrack(() => props.body))
   const [copied, setCopied] = createSignal(false)
-  const [sent, setSent] = createSignal(false)
+  const [status, setStatus] = createSignal<"idle" | "sent" | "discarded">("idle")
+  const disabled = () => status() !== "idle"
 
   const copy = () => {
     const text = [to() ? `To: ${to()}` : "", subject() ? `Subject: ${subject()}` : "", body()].filter(Boolean).join("\n\n")
@@ -31,8 +32,8 @@ export function DraftCard(props: {
   }
 
   const sendDraft = () => {
-    if (!props.onSend || sent()) return
-    setSent(true)
+    if (!props.onSend || disabled()) return
+    setStatus("sent")
     const parts = [
       "Send this draft as edited:",
       to() ? `To: ${to()}` : "",
@@ -42,43 +43,83 @@ export function DraftCard(props: {
     props.onSend(parts.join("\n"))
   }
 
+  const discardDraft = () => {
+    if (disabled()) return
+    setStatus("discarded")
+  }
+
   return (
-    <section class="flex w-full max-w-190 min-w-0 flex-col gap-2.5 rounded-12 bg-surface-raised p-4 shadow-low">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex min-w-0 items-center gap-2">
-          <Icon name="envelope-simple" class="size-4 shrink-0 text-fg-muted" />
-          <span class="truncate text-sm font-medium text-fg-strong">{props.channel || "Draft"}</span>
-        </div>
-        <div class="flex shrink-0 items-center gap-1">
-          <Button size="xs" variant="ghost" onClick={copy}>
-            <Icon name={copied() ? "check" : "copy"} class="size-3.5" />
-            <span>{copied() ? "Copied" : "Copy"}</span>
-          </Button>
-          <Show when={props.onSend}>
-            <Button size="xs" variant="default" disabled={sent()} onClick={sendDraft}>
-              {sent() ? "Sent" : "Send"}
-            </Button>
-          </Show>
+    <section class="w-full max-w-160 min-w-0 rounded-12 bg-surface-tint p-2.5">
+      <div class="flex flex-col overflow-hidden rounded-8 bg-surface-raised shadow-low">
+        <p class="flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-fg-muted">
+          <Icon name="envelope-simple" class="size-3.5 shrink-0" />
+          <span>{props.channel || "Mail"}</span>
+        </p>
+
+        <Show when={props.subject !== undefined}>
+          <div class="bg-wash-faint px-4 py-2">
+            <Input
+              bare
+              aria-label="Subject"
+              value={subject()}
+              disabled={disabled()}
+              placeholder="Subject"
+              onInput={(e) => setSubject(e.currentTarget.value)}
+              class="py-0.5 font-semibold text-fg-strong"
+            />
+          </div>
+        </Show>
+
+        <Show when={props.to !== undefined}>
+          <label class="flex items-baseline gap-3 px-4 py-2">
+            <span class="w-6 shrink-0 text-xs text-fg-muted">To</span>
+            <Input
+              bare
+              value={to()}
+              disabled={disabled()}
+              placeholder="name@example.com"
+              onInput={(e) => setTo(e.currentTarget.value)}
+              class="min-w-0 flex-1 py-0.5 text-fg"
+            />
+          </label>
+        </Show>
+
+        <div class="bg-wash-faint px-4 py-3">
+          <Textarea
+            bare
+            aria-label="Message"
+            rows={4}
+            value={body()}
+            disabled={disabled()}
+            onInput={(e) => setBody(e.currentTarget.value)}
+            class="max-h-80 min-h-24 leading-relaxed text-fg"
+          />
         </div>
       </div>
 
-      <div class="flex flex-col gap-2 rounded-8 bg-surface-sunken p-3">
-        <Show when={props.to !== undefined}>
-          <label class="flex flex-col gap-1">
-            <span class="text-xs font-medium text-fg-muted">To</span>
-            <Input value={to()} disabled={sent()} onInput={(e) => setTo(e.currentTarget.value)} />
-          </label>
+      <div class="flex items-center gap-2 pt-2.5 pb-0.5">
+        <Button size="xs" variant="ghost" onClick={copy}>
+          <Icon name={copied() ? "check" : "copy"} class="size-3.5" />
+          <span>{copied() ? "Copied" : "Copy"}</span>
+        </Button>
+        <span class="flex-1" />
+        <Show
+          when={status() === "idle"}
+          fallback={
+            <span class="px-2 text-xs text-fg-muted">
+              {status() === "sent" ? "Sent" : "Discarded"}
+            </span>
+          }
+        >
+          <Button size="sm" variant="ghost" class="rounded-rounded" onClick={discardDraft}>
+            Discard
+          </Button>
+          <Show when={props.onSend}>
+            <Button size="sm" variant="default" class="rounded-rounded" onClick={sendDraft}>
+              Send
+            </Button>
+          </Show>
         </Show>
-        <Show when={props.subject !== undefined}>
-          <label class="flex flex-col gap-1">
-            <span class="text-xs font-medium text-fg-muted">Subject</span>
-            <Input value={subject()} disabled={sent()} onInput={(e) => setSubject(e.currentTarget.value)} />
-          </label>
-        </Show>
-        <label class="flex flex-col gap-1">
-          <span class="text-xs font-medium text-fg-muted">Message</span>
-          <Textarea rows={4} value={body()} disabled={sent()} onInput={(e) => setBody(e.currentTarget.value)} />
-        </label>
       </div>
     </section>
   )

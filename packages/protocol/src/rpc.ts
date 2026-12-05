@@ -115,6 +115,7 @@ export const RpcProtocol = RpcGroup.make(
   unary("workspace.delete"),
   unary("surface.list"),
   unary("surface.get"),
+  unary("surface.action"),
   unary("surface.close"),
   unary("surface.delete"),
   unary("task.list"),

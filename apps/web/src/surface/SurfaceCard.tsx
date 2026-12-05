@@ -14,13 +14,17 @@ import {
 export function SurfaceCard(props: {
   sessionId: string
   surface: SurfaceDocument
-  streaming?: boolean
   onSend: (text: string) => void
 }) {
   const current = createMemo(() => resolveSurface(props.surface))
-  const disabled = createMemo(() => Boolean(props.streaming) || current().status === "closed" || isSurfacePending(current().id))
+  const disabled = createMemo(() => current().status === "closed" || isSurfacePending(current().id))
 
-  const handleAction = async (target: string, action: SurfaceAction, formFields?: readonly string[]) => {
+  const handleAction = async (
+    target: string,
+    action: SurfaceAction,
+    formFields?: readonly string[],
+    extraValues?: Readonly<Record<string, unknown>>,
+  ) => {
     if (action.kind === "link") {
       window.open(action.url, "_blank", "noopener,noreferrer")
       return
@@ -32,7 +36,7 @@ export function SurfaceCard(props: {
     const surf = current()
     if (surf.status === "closed" || isSurfacePending(surf.id)) return
     const fields = action.fields ?? formFields ?? []
-    const values = collectSurfaceValues(surf, fields)
+    const values = { ...collectSurfaceValues(surf, fields), ...extraValues }
     setSurfacePending(surf.id, true)
     try {
       const res = (await rpc.call("surface.action", {
@@ -57,12 +61,12 @@ export function SurfaceCard(props: {
   const ctx: SurfaceRenderContext = {
     surface: current,
     disabled,
-    onAction: (target, action, formFields) => void handleAction(target, action, formFields),
+    onAction: (target, action, formFields, extraValues) => void handleAction(target, action, formFields, extraValues),
   }
 
   return (
     <section
-      class="flex w-full max-w-190 min-w-0 flex-col gap-3 rounded-12 bg-surface-raised p-4 shadow-low"
+      class="flex w-full max-w-190 min-w-0 flex-col gap-2.5"
       data-surface-id={current().id}
       data-surface-version={current().version}
     >

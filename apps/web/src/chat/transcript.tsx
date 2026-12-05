@@ -19,7 +19,6 @@ import { composerReserve, followupReserve } from "./reserve"
 import { SurfaceBlock } from "../surface/SurfaceBlock"
 import { DraftCard } from "./cards/draft-card"
 import { HtmlRenderFrame } from "./cards/html-render-frame"
-import { HtmlRenderPoolLayer } from "./cards/html-render-pool"
 import { ProposedPlanCard } from "./cards/plan-card"
 import { RoutineCard } from "./cards/routine-card"
 import { SkillInstallCard } from "./cards/skill-install-card"
@@ -743,7 +742,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                     <SurfaceBlock
                       sessionId={props.sessionId}
                       surface={c().surface}
-                      streaming={c().streaming}
                       onSend={(text) => void send(props.sessionId, text)}
                     />
                   )}
@@ -751,12 +749,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                 <Match when={asCard("html")}>
                   {(c) => (
                     <HtmlRenderFrame
-                      sessionId={props.sessionId}
                       id={c().id}
                       title={c().title}
                       version={c().version}
                       initialHeight={c().height}
-                      pending={c().pending}
                     />
                   )}
                 </Match>
@@ -835,8 +831,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         onScroll,
       }}
     >
-        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="relative mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
-          <HtmlRenderPoolLayer sessionId={props.sessionId} />
+        <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class="mx-auto flex min-h-full w-[calc(100%-40px)] max-w-(--chat-content-max-width) flex-col gap-3 pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3">
           {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
             {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}

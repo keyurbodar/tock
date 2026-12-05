@@ -188,7 +188,9 @@ export class SurfaceStore {
     const surface = this.get(surfaceId);
     if (!surface) return { ok: false, error: "Surface not found." };
     if (surface.status !== "open") return { ok: false, error: "This card is closed." };
-    if (surface.version !== version) return { ok: false, error: "This card changed while you were looking. Check it again." };
+    if (version > 0 && surface.version !== version) {
+      return { ok: false, error: "This card changed while you were looking. Check it again." };
+    }
 
     const resolved = resolveActionTarget(surface.layout, target);
     if (!resolved) return { ok: false, error: "Unknown action target." };
@@ -198,6 +200,9 @@ export class SurfaceStore {
       for (const ptr of resolved.allowedFields) {
         if (ptr in values) filtered[ptr] = values[ptr];
       }
+      if ("step" in values) filtered.step = values.step;
+      if ("label" in values) filtered.label = values.label;
+      if ("done" in values) filtered.done = values.done;
     }
     return { ok: true, surface, event: resolved.action.event, values: filtered };
   }

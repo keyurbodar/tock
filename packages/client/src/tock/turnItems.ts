@@ -257,10 +257,20 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       return [{ type: "image", id, name: `image-${index + 1}`, mimeType: block.mimeType, sizeBytes: Math.floor((block.data.length * 3) / 4) }];
     });
     const routine = routineName(entry);
+    let displayText = routine !== undefined && text.startsWith(ROUTINE_TAG(routine)) ? text.slice(ROUTINE_TAG(routine).length) : text;
+    if (displayText.startsWith("[surface-action] ")) {
+      try {
+        const parsed = JSON.parse(displayText.slice("[surface-action] ".length)) as { title?: string; event?: string; values?: Record<string, unknown> };
+        const label = typeof parsed.values?.label === "string" ? parsed.values.label : parsed.event?.replaceAll("_", " ");
+        displayText = parsed.title && label ? `${parsed.title} · ${label}` : label || "Submitted card action";
+      } catch {
+        displayText = "Submitted card action";
+      }
+    }
     push(key, message.timestamp, message.timestamp ?? null, "completed", {
       type: "user_message",
       messageId: MessageId.make(key),
-      text: routine !== undefined && text.startsWith(ROUTINE_TAG(routine)) ? text.slice(ROUTINE_TAG(routine).length) : text,
+      text: displayText,
       attachments,
       inputIntent: isSteer ? "steer" : "turn_start",
       createdBy: routine === undefined ? "user" : "system",

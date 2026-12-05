@@ -25,7 +25,12 @@ import { mergedSurfaceData, readDraftValue, writeDraftValue } from "./store"
 export interface SurfaceRenderContext {
   readonly surface: () => SurfaceDocument
   readonly disabled: () => boolean
-  readonly onAction: (target: string, action: SurfaceAction, formFields?: readonly string[]) => void
+  readonly onAction: (
+    target: string,
+    action: SurfaceAction,
+    formFields?: readonly string[],
+    extraValues?: Readonly<Record<string, unknown>>,
+  ) => void
 }
 
 const toneText = (tone?: SurfaceTone) => {
@@ -114,7 +119,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                   const val = () => String(resolveBindable(item.value, data()) ?? "—")
                   const detail = () => resolveBindable(item.detail, data())
                   return (
-                    <div class="flex min-w-0 flex-col gap-0.5 rounded-8 bg-surface-sunken px-3 py-2.5">
+                    <div class="flex min-w-0 flex-col gap-0.5 rounded-8 bg-surface-raised px-3 py-2.5">
                       <span class="truncate text-xs text-fg-muted">{item.label}</span>
                       <span class={cn("truncate font-mono text-base font-medium tabular-nums", toneText(item.tone))}>
                         <Morph text={val()} numbers key={`${surfaceId()}:${node().id}:${item.label}`} />
@@ -133,7 +138,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
 
       <Match when={props.node.type === "Chart" && props.node}>
         {(node) => (
-          <div class="rounded-8 bg-surface-sunken p-3">
+          <div class="rounded-8 bg-surface-raised p-3">
             <SurfaceChart
               title={node().title}
               variant={node().variant}
@@ -147,7 +152,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
 
       <Match when={props.node.type === "Breakdown" && props.node}>
         {(node) => (
-          <div class="rounded-8 bg-surface-sunken p-3">
+          <div class="rounded-8 bg-surface-raised p-3">
             <SurfaceBreakdown
               title={node().title}
               unit={node().unit}
@@ -175,7 +180,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                 <For each={items()}>
                   {(item) => {
                     const rowClass =
-                      "flex items-center justify-between gap-3 rounded-8 bg-surface-sunken px-3 py-2 text-sm transition-colors duration-(--speed-feedback) ease-out-quint"
+                      "flex items-center justify-between gap-3 rounded-8 bg-surface-raised px-3 py-2 text-sm transition-colors duration-(--speed-feedback) ease-out-quint"
                     const content = (
                       <>
                         <div class="flex min-w-0 items-center gap-2.5">
@@ -222,7 +227,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               <Show when={node().title}>
                 <span class="text-xs font-medium text-fg-muted">{node().title}</span>
               </Show>
-              <div class="overflow-x-auto rounded-8 bg-surface-sunken">
+              <div class="overflow-x-auto rounded-8 bg-surface-raised">
                 <table class="w-full border-collapse text-left text-sm">
                   <thead>
                     <tr class="bg-wash-faint text-xs text-fg-muted">
@@ -280,7 +285,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                     <Show
                       when={tick()}
                       fallback={
-                        <div class="flex items-start gap-2.5 rounded-8 bg-surface-sunken px-3 py-2 text-sm">
+                        <div class="flex items-start gap-2.5 rounded-8 bg-surface-raised px-3 py-2 text-sm">
                           <span class={cn("mt-1.5 size-2 shrink-0 rounded-rounded", stepDot(step.state))} />
                           <div class="flex min-w-0 flex-col">
                             <span class={cn("text-fg", isDone() && "text-fg-muted line-through")}>{step.label}</span>
@@ -295,8 +300,15 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                         <Button
                           variant="ghost"
                           disabled={disabled()}
-                          onClick={() => props.ctx.onAction(`${node().id}#${idx()}`, { kind: "event", event: eventName() })}
-                          class="hit-coarse h-auto w-full justify-start gap-2.5 rounded-8 bg-surface-sunken px-3 py-2 text-left text-sm font-normal hover:bg-surface-hover"
+                          onClick={() =>
+                            props.ctx.onAction(
+                              `${node().id}#${idx()}`,
+                              { kind: "event", event: eventName() },
+                              undefined,
+                              { step: idx(), label: step.label, done: !isDone() },
+                            )
+                          }
+                          class="hit-coarse h-auto w-full justify-start gap-2.5 rounded-8 bg-surface-raised px-3 py-2 text-left text-sm font-normal hover:bg-surface-hover"
                         >
                           <span class="mt-0.5">
                             <CheckboxMark checked={isDone()} />
@@ -325,7 +337,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
           const state = () => resolveBindable(node().state, data()) ?? "active"
           const pct = () => (typeof val() === "number" ? Math.round(Math.max(0, Math.min(1, val()!)) * 100) : null)
           return (
-            <div class="flex flex-col gap-1.5 rounded-8 bg-surface-sunken px-3 py-2.5">
+            <div class="flex flex-col gap-1.5 rounded-8 bg-surface-raised px-3 py-2.5">
               <div class="flex items-center justify-between gap-2 text-xs">
                 <span class="font-medium text-fg-strong">{node().label}</span>
                 <span class="font-mono text-fg-muted tabular-nums">
@@ -437,7 +449,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
           const fields = () => collectFieldPointers(node().children)
           return (
             <form
-              class="flex flex-col gap-3 rounded-8 bg-surface-sunken p-3"
+              class="flex flex-col gap-3 rounded-8 bg-surface-raised p-3.5"
               onSubmit={(e) => {
                 e.preventDefault()
                 if (disabled()) return
