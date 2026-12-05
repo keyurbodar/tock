@@ -23,17 +23,19 @@
     "test": "bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
     "scroll-check": "bun scripts/scroll-drift.ts",
+    "stability-check": "node scripts/stability-check.mjs",
     "check": "bun test apps/web/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
+    "@effect/tsgo": "0.67.1",
     "@types/bun": "1.3.14",
     "@typescript/native-preview": "^7.0.0-dev.20260707.2",
     "knip": "6.34.0",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.95.0",
-    "typescript": "7.0.2",
-    "@effect/tsgo": "0.67.1"
+    "playwright": "1.65.1",
+    "typescript": "7.0.2"
   },
   "patchedDependencies": {
     "agents@0.34.0": "patches/agents@0.34.0.patch"
