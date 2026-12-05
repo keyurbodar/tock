@@ -182,13 +182,8 @@ html[data-theme-token-probe] *::before,
 html[data-theme-token-probe] *::after {
   transition: none !important;
 }
-html[data-still] [data-entering] {
+html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-entering]) {
   animation: none !important;
-}
-/* Reveals finish at once while the page is held still rather than lose their animation: removing an animation and
-   giving it back restarts it, which replayed every word of a streaming reply each time a hold let go. */
-html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-reveal]) {
-  animation-duration: var(--speed-instant) !important;
 }
 
 /* A 44px touch target around a small control on a coarse pointer, with no change to its layout. The control must be
@@ -921,24 +916,16 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-reveal]) {
   line-height: inherit;
   color: inherit;
 }
-/* The reveal: everything that streams in (a reply's words, a step chip and its label, a bubble you send or the agent
-   starts) settles out of a light blur on --speed-stream, rising --reveal-rise (at most 2px) where the box can move.
-   Opacity, filter and translate only, so it never touches layout. Words stay inline, so they wrap exactly as the
-   plain text they become, and do not rise. Under reduced motion it fades only. */
-@keyframes tk-reveal {
-  from {
-    opacity: 0;
-    filter: blur(var(--reveal-blur));
-    translate: 0 var(--reveal-rise, 0);
-  }
-}
+/* Streaming motion: each newly arrived word fades in from a soft 2px blur. Under reduced motion it fades only. */
 .tk-wd {
   display: inline;
-  animation: tk-reveal var(--speed-stream) var(--ease-out-quint) both;
+  animation: tk-word-in var(--speed-stream) var(--ease-out-quint) both;
 }
-:is(.tk-bubble-me, .tk-bubble-agent)[data-reveal] {
-  --reveal-rise: 2px;
-  animation: tk-reveal var(--speed-stream) var(--ease-out-quint) both;
+@keyframes tk-word-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
 }
 
 /* Status chips in the timeline: a borderless control pill, as before the swap. */
@@ -1037,10 +1024,32 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, [data-reveal]) {
 
 /* A new step fades in from the inline start; a label that changes rolls up into place. data-new marks a step that
    arrived just now, so a remount or a return to the chat never replays the slide. */
-.tk-chip-slide-in[data-new],
+.tk-chip-slide-in[data-new] {
+  animation: tk-chip-slide var(--speed-stream) var(--ease-out-quint) both;
+}
+.tk-chip-slide-in[data-new]:dir(rtl) {
+  animation-name: tk-chip-slide-rtl;
+}
+@keyframes tk-chip-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+@keyframes tk-chip-slide-rtl {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
 .tk-roll-in {
-  --reveal-rise: 2px;
-  animation: tk-reveal var(--speed-stream) var(--ease-out-quint) both;
+  animation: tk-roll-in var(--speed-stream) var(--ease-out-quint) both;
+}
+@keyframes tk-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
 }
 .tk-chip-done {
   padding: 0 10px;
@@ -1078,7 +1087,7 @@ button.tk-chip:active {
 }
 .tk-roll-in.tk-shim {
   animation:
-    tk-reveal var(--speed-stream) var(--ease-out-quint) both,
+    tk-roll-in var(--speed-stream) var(--ease-out-quint) both,
     var(--animate-shim);
   animation-play-state: running, var(--visible-animation-state, running);
 }
@@ -1147,10 +1156,7 @@ button.tk-chip:active {
 /* Reduced motion keeps meaning (tokens.css stops the rest): words fade in, the live indicators pulse in place, and the
    burst does not fire. */
 @media (prefers-reduced-motion: reduce) {
-  .tk-wd,
-  .tk-roll-in,
-  .tk-chip-slide-in[data-new],
-  :is(.tk-bubble-me, .tk-bubble-agent)[data-reveal] {
+  .tk-wd {
     animation: stream-in var(--speed-stream) var(--ease-out-quint) both !important;
   }
   .tk-chip-typing i,

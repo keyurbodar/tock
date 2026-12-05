@@ -28,7 +28,6 @@ import { behavior } from "~/lib/behavior"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
 import { MiddleTruncate } from "~/components/ui/middle-truncate"
 import { ThinkingOrb } from "./ThinkingOrb"
-import { createReveal } from "~/chat/reveal"
 import { SecretRequestCard } from "~/chat/cards/secret-card"
 import {
   ariaBool,
@@ -433,38 +432,6 @@ function Shim(props: { live: boolean; class?: string; children: JSX.Element }) {
   )
 }
 
-/**
- * A chip label that grows while a thought streams (the thinking chip's answer line, the live thought). It grows by
- * whole words at the reveal's pace (chat/reveal.ts), each new word settling out of the blur in place, so it never
- * types out character by character or re-fades on every token; a label that is not a continuation rolls in anew.
- */
-function RevealLabel(props: { text: string; live: boolean }) {
-  const reveal = createReveal(() => props.text, () => props.live, true)
-  let label = ""
-  let turn = 0
-  const epoch = createMemo(() => {
-    const next = reveal.shown()
-    if (!next.startsWith(label)) turn += 1
-    label = next
-    return turn
-  })
-  return (
-    <For each={[epoch()]}>
-      {() => {
-        let entered = false
-        onSettled(() => void (entered = true))
-        return (
-          <span class="tk-roll-in">
-            <For each={reveal.shown().split(/(\s+)/)} keyed={false}>
-              {(token, index) => (index % 2 === 1 ? token() : <Show when={token()}>{(word) => <span class={untrack(() => entered) ? "tk-wd" : undefined}>{word()}</span>}</Show>)}
-            </For>
-          </span>
-        )
-      }}
-    </For>
-  )
-}
-
 /** One typing dot, paused while off screen. */
 function Dot() {
   let el!: HTMLElement
@@ -551,10 +518,10 @@ export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
       <Show when={live()}>
         <ThinkingOrb state="working" size={20} />
       </Show>
-      <Show when={label()}>
+      <Show when={label()} keyed>
         {(text) => (
-          <Shim live={live()} class="truncate max-w-[320px]">
-            <RevealLabel text={text()} live={live()} />
+          <Shim live={live()} class="tk-roll-in truncate max-w-[320px]">
+            {text}
           </Shim>
         )}
       </Show>
@@ -625,7 +592,7 @@ export function LiveWorkEntryTimelineRow(props: { row: Row<"work-live"> }) {
           <ThinkingOrb state="working" size={20} />
         </Show>
         <Shim live={thoughtLive()} class="truncate max-w-[180px]">
-          <RevealLabel text={thoughtLine() || m(msg("Thinking"))} live={props.row.active} />
+          {thoughtLine() || m(msg("Thinking"))}
         </Shim>
         <Show when={props.row.active && ctx.activeTurnStartedAt}>{(startedAt) => <WorkingTimer createdAt={startedAt()} />}</Show>
       </button>
@@ -798,8 +765,6 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
                 <ctx.Markdown
                   inline
                   text={sliceThoughtPreviewSource(workEntry().detail ?? previewText())}
-                  streaming={ctx.isWorking && workEntry().toolLifecycleStatus === "inProgress"}
-                  streamingId={`preview:${workEntry().id}`}
                   extensions={workEntry().toolLifecycleStatus === "inProgress" ? thoughtPreviewMarkdown(m(msg("Thinking"))) : thoughtPreviewMarkdown(m(msg("Thought")))}
                 />
               </Show>
