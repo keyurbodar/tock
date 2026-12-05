@@ -18,14 +18,18 @@ import {
 } from "@tock/protocol/surface"
 import { PeleDiagram } from "~/chat/diagram"
 import { Button } from "~/components/ui/button"
+import { createCopy } from "~/components/ui/copy"
 import { Input, Textarea } from "~/components/ui/field"
 import { Icon } from "~/components/ui/icon"
 import { Select } from "~/components/ui/select"
 import { Slider } from "~/components/ui/slider"
 import { Switch as UiSwitch } from "~/components/ui/switch"
+import { toast } from "~/components/ui/toast"
+import { behavior } from "~/lib/behavior"
 import { cn } from "~/lib/utils"
 import { SurfaceBreakdown, SurfaceChart } from "~/surface/chart"
 import { SurfaceSketch } from "~/surface/sketch"
+import { loadPersistedSteps, savePersistedSteps } from "./persistence"
 import {
   asElements,
   asNumber,
@@ -118,15 +122,35 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
     return "grid grid-cols-1 gap-2 sm:grid-cols-2"
   }
 
+  const moveRadioFocus = (currentIdx: number, delta: number, container: HTMLElement | null) => {
+    const list = items()
+    if (list.length === 0 || multiple()) return
+    const nextIdx = (currentIdx + delta + list.length) % list.length
+    const nextVal = asString(list[nextIdx]?.value)
+    if (nextVal) toggle(nextVal)
+    const buttons = container?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    buttons?.[nextIdx]?.focus()
+  }
+
   return (
-    <div class={gridClass()}>
+    <div class={gridClass()} role={multiple() ? "group" : "radiogroup"}>
       <For each={items()} keyed={false}>
-        {(item) => {
+        {(item, idx) => {
           const val = () => asString(item().value)
           const title = () => asString(item().title) || asString(item().label) || val()
           const subtitle = () => asString(item().subtitle)
           const badge = () => asString(item().badge)
           const active = () => selectedSet().has(val())
+          const onKeyDown = (e: KeyboardEvent & { currentTarget: HTMLButtonElement }) => {
+            if (multiple()) return
+            if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+              e.preventDefault()
+              moveRadioFocus(idx, 1, e.currentTarget.closest('[role="radiogroup"]'))
+            } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+              e.preventDefault()
+              moveRadioFocus(idx, -1, e.currentTarget.closest('[role="radiogroup"]'))
+            }
+          }
           return (
             <Show
               when={listStyle()}
@@ -135,7 +159,10 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
                   type="button"
                   size="block"
                   variant="ghost"
-                  aria-pressed={active() ? "true" : "false"}
+                  role={multiple() ? undefined : "radio"}
+                  aria-checked={multiple() ? undefined : active() ? "true" : "false"}
+                  aria-pressed={multiple() ? (active() ? "true" : "false") : undefined}
+                  onKeyDown={onKeyDown}
                   onClick={() => toggle(val())}
                   class={cn(
                     "flex-col items-stretch gap-1 rounded-10 p-3 font-normal transition-colors duration-(--speed-feedback) ease-out-quint",
@@ -181,7 +208,10 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
                 type="button"
                 size="block"
                 variant="ghost"
-                aria-pressed={active() ? "true" : "false"}
+                role={multiple() ? undefined : "radio"}
+                aria-checked={multiple() ? undefined : active() ? "true" : "false"}
+                aria-pressed={multiple() ? (active() ? "true" : "false") : undefined}
+                onKeyDown={onKeyDown}
                 onClick={() => toggle(val())}
                 class={cn(
                   "items-center justify-between gap-3 rounded-none border-b border-border-faint px-0 py-2.5 font-normal last:border-b-0 hover:bg-wash-faint" /* lint-border-ok: row separators inside an option list */,
@@ -257,10 +287,20 @@ function ChipsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     }
   }
 
+  const moveChipFocus = (currentIdx: number, delta: number, container: HTMLElement | null) => {
+    const list = items()
+    if (list.length === 0 || multiple()) return
+    const nextIdx = (currentIdx + delta + list.length) % list.length
+    const nextVal = asString(list[nextIdx]?.value)
+    if (nextVal) toggle(nextVal)
+    const buttons = container?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    buttons?.[nextIdx]?.focus()
+  }
+
   return (
-    <div class="flex flex-wrap items-center gap-1.5">
+    <div class="flex flex-wrap items-center gap-1.5" role={multiple() ? "group" : "radiogroup"}>
       <For each={items()} keyed={false}>
-        {(item) => {
+        {(item, idx) => {
           const val = () => asString(item().value)
           const label = () => asString(item().label) || val()
           const active = () => selectedSet().has(val())
@@ -269,7 +309,19 @@ function ChipsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
               type="button"
               size="sm-multiline"
               variant="ghost"
-              aria-pressed={active() ? "true" : "false"}
+              role={multiple() ? undefined : "radio"}
+              aria-checked={multiple() ? undefined : active() ? "true" : "false"}
+              aria-pressed={multiple() ? (active() ? "true" : "false") : undefined}
+              onKeyDown={(e) => {
+                if (multiple()) return
+                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                  e.preventDefault()
+                  moveChipFocus(idx, 1, e.currentTarget.closest('[role="radiogroup"]'))
+                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                  e.preventDefault()
+                  moveChipFocus(idx, -1, e.currentTarget.closest('[role="radiogroup"]'))
+                }
+              }}
               onClick={() => toggle(val())}
               class={cn(
                 "min-h-6 rounded-rounded px-2.5 py-0.5 text-xs font-medium transition-colors duration-(--speed-feedback) ease-out-quint",
@@ -291,22 +343,39 @@ function ChipsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
 
 // ── Button & Buttons ──
 
+function hasMutationStep(rawAction: unknown): boolean {
+  if (!rawAction || typeof rawAction !== "object") return false
+  const steps = (rawAction as { steps?: unknown }).steps
+  if (!Array.isArray(steps)) return false
+  return steps.some(
+    (s) => typeof s === "object" && s !== null && (s as { type?: unknown; refType?: unknown }).type === "run" && (s as { refType?: unknown }).refType === "mutation",
+  )
+}
+
 function ActionButtonView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const targetKey = () => `btn:${nodeKey(props.node)}`
   const copied = () => props.ctx.copiedTarget() === targetKey()
   const emphasis = () => asString(props.node.props.emphasis)
   const variant = () => (emphasis() === "primary" ? "default" : "secondary")
+  const isMutation = () => hasMutationStep(props.node.props.action)
+  const busy = () => isMutation() && props.ctx.isMutationPending()
   return (
     <Button
       type="button"
       size="sm-multiline"
       variant={variant()}
+      disabled={busy()}
       class={cn(emphasis() === "quiet" && "bg-wash-faint text-fg-muted hover:bg-wash hover:text-fg")}
       onClick={() => props.ctx.runAction(props.node.props.action, targetKey())}
     >
-      <Show when={copied()} fallback={asString(props.node.props.label) || "Run"}>
-        <Icon name="check" class="size-3.5" />
-        <span>Copied</span>
+      <Show
+        when={!busy()}
+        fallback={<span>Working…</span>}
+      >
+        <Show when={copied()} fallback={asString(props.node.props.label) || "Run"}>
+          <Icon name="check" class="size-3.5" />
+          <span>Copied</span>
+        </Show>
       </Show>
     </Button>
   )
@@ -328,9 +397,13 @@ function TextFieldView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const label = () => asString(props.node.props.label)
   const placeholder = () => asString(props.node.props.placeholder)
   const multiline = () => Boolean(props.node.props.multiline)
+  const required = () => Boolean(props.node.props.required)
+  const pattern = () => asString(props.node.props.pattern)
+  const customError = () => asString(props.node.props.errorMessage)
   const field = () => props.ctx.resolveField<string | number>(nodeKey(props.node), "value", props.node.props.value, "")
   const [draft, setDraft] = createSignal(asString(field().value))
   const [focused, setFocused] = createSignal(false)
+  const [touched, setTouched] = createSignal(false)
 
   createEffect(
     () => asString(field().value),
@@ -339,8 +412,33 @@ function TextFieldView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     },
   )
 
+  const compiledPattern = createMemo(() => {
+    const pat = pattern().trim()
+    if (!pat || pat.length > 200) return null
+    // Reject nested quantifiers and backreferences to prevent catastrophic ReDoS on LLM-provided patterns.
+    if (/(?:\+|\*|\{\d+,?\d*\})\s*\)?\s*(?:\+|\*|\?|\{\d+)/.test(pat) || /\\[1-9]/.test(pat)) return null
+    try {
+      const anchored = pat.startsWith("^") || pat.endsWith("$") ? pat : `^(?:${pat})$`
+      return new RegExp(anchored)
+    } catch {
+      return null
+    }
+  })
+
+  const validationError = createMemo(() => {
+    if (!touched()) return ""
+    const val = draft().trim()
+    if (required() && !val) return customError() || "This field is required."
+    const re = compiledPattern()
+    if (re && val && val.length <= 1000 && !re.test(val)) {
+      return customError() || "Invalid format."
+    }
+    return ""
+  })
+
   const onInput = (raw: string) => {
     setDraft(raw)
+    setTouched(true)
     const cur = field().value
     if (typeof cur === "number") {
       if (raw.trim() === "") {
@@ -356,13 +454,19 @@ function TextFieldView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
 
   const onBlur = () => {
     setFocused(false)
+    setTouched(true)
     setDraft(asString(field().value))
   }
 
   return (
     <div class="flex flex-col gap-1.5">
       <Show when={label()}>
-        <span class="text-xs font-medium text-fg-muted">{label()}</span>
+        <span class="text-xs font-medium text-fg-muted">
+          {label()}
+          <Show when={required()}>
+            <span class="ml-0.5 text-danger" aria-hidden="true">*</span>
+          </Show>
+        </span>
       </Show>
       <Show
         when={multiline()}
@@ -372,9 +476,10 @@ function TextFieldView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
             value={draft()}
             placeholder={placeholder()}
             aria-label={label() || "Input"}
+            aria-invalid={validationError() ? "true" : undefined}
             onFocus={() => setFocused(true)}
             onBlur={onBlur}
-            onInput={(e) => onInput(e.currentTarget.value)}
+            onValueChange={onInput}
           />
         }
       >
@@ -382,11 +487,15 @@ function TextFieldView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
           value={draft()}
           placeholder={placeholder()}
           aria-label={label() || "Input"}
+          aria-invalid={validationError() ? "true" : undefined}
           rows={3}
           onFocus={() => setFocused(true)}
           onBlur={onBlur}
-          onInput={(e) => onInput(e.currentTarget.value)}
+          onValueChange={onInput}
         />
+      </Show>
+      <Show when={validationError()}>
+        {(msg) => <span role="alert" class="text-xs text-danger">{msg()}</span>}
       </Show>
     </div>
   )
@@ -508,7 +617,7 @@ function DatePickerView(props: { node: ElementNode; ctx: OpenUIRenderContext }) 
         type="date"
         value={dateValue()}
         aria-label={label() || "Date"}
-        onInput={(e) => field().setValue(e.currentTarget.value)}
+        onValueChange={(val) => field().setValue(val)}
       />
     </div>
   )
@@ -566,8 +675,7 @@ function EditableCellInput(props: {
           setText(asString(props.value))
         }
       }}
-      onInput={(e) => {
-        const raw = e.currentTarget.value
+      onValueChange={(raw) => {
         setText(raw)
         if (props.type === "number") {
           if (raw.trim() === "") {
@@ -765,24 +873,62 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   }
 
   const inCard = () => props.ctx.inCard()
+  const csvCopy = createCopy({
+    timeout: behavior.ackMs,
+    onError: (err) => toast.error(err.message),
+    target: {
+      target: "CSV",
+      unavailable: "Copying needs a secure page (https) or a newer browser.",
+      failure: "Couldn't copy CSV.",
+    },
+  })
+  const formatCsv = () => {
+    const esc = (raw: string) => {
+      // Neutralize spreadsheet formula injection while leaving signed numbers (e.g. +250, -58%) intact.
+      const neutralized =
+        /^[=@\t\r]/.test(raw) || (/^[+-]/.test(raw) && !/^[+-]?\d+(?:[.,]\d+)?%?$/.test(raw.trim()))
+          ? `'${raw}`
+          : raw
+      return /[",\n\r]/.test(neutralized) ? `"${neutralized.replaceAll('"', '""')}"` : neutralized
+    }
+    const head = columns().map((c) => esc(c.label)).join(",")
+    const body = rows().map((r) => r.map((cell) => esc(cellText(cell))).join(",")).join("\n")
+    return body ? `${head}\n${body}` : head
+  }
 
   return (
-    <div class={cn("flex flex-col gap-2", !inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
-      <Show when={title() || showSearch()}>
+    <div class={cn("group/table flex flex-col gap-2", !inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
+      <Show when={title() || showSearch() || rows().length > 0}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <Show when={title()} fallback={<span />}>
             <span class="text-xs font-medium text-fg-muted">{title()}</span>
           </Show>
-          <Show when={showSearch()}>
-            <Input
-              type="search"
-              value={query()}
-              placeholder="Filter rows…"
-              aria-label={`Filter ${title() || "table"}`}
-              onInput={(e) => setQuery(e.currentTarget.value)}
-              class="h-7 w-44 text-xs"
-            />
-          </Show>
+          <div class="flex items-center gap-1.5">
+            <Show when={showSearch()}>
+              <Input
+                type="search"
+                value={query()}
+                placeholder="Filter rows…"
+                aria-label={`Filter ${title() || "table"}`}
+                onValueChange={setQuery}
+                class="h-7 w-44 text-xs"
+              />
+            </Show>
+            <Show when={rows().length > 0}>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost-muted"
+                aria-label={csvCopy.copied() ? "Copied CSV" : "Copy table as CSV"}
+                title="Copy table as CSV"
+                onClick={() => csvCopy.copy(formatCsv())}
+                class="h-6 gap-1 rounded-6 px-1.5 text-2xs opacity-0 transition-opacity duration-(--speed-feedback) group-hover/table:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+              >
+                <Icon name={csvCopy.copied() ? "check" : "copy"} class="size-3" />
+                <span>{csvCopy.copied() ? "Copied" : "CSV"}</span>
+              </Button>
+            </Show>
+          </div>
         </div>
       </Show>
       <div class="overflow-x-auto">
@@ -894,7 +1040,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
               value={query()}
               placeholder="Filter items…"
               aria-label={`Filter ${title() || "list"}`}
-              onInput={(e) => setQuery(e.currentTarget.value)}
+              onValueChange={setQuery}
               class="h-7 w-44 text-xs"
             />
           </Show>
@@ -969,6 +1115,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
 
 function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const title = () => asString(props.node.props.title)
+  const stepsId = () => nodeKey(props.node)
   const items = createMemo(() => {
     const seen = new Map<string, number>()
     return asItemRecords(props.node.props.items).map((item) => {
@@ -979,6 +1126,36 @@ function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     })
   })
   const [overrides, setOverrides] = createSignal<Readonly<Record<string, { readonly done: boolean; readonly baseState: string }>>>({})
+  let hydratedKey: string | null = null
+  let midStreamLocal = false
+
+  const countDoneIn = (ov: Readonly<Record<string, { readonly done: boolean; readonly baseState: string }>>) =>
+    items().reduce((acc, row) => {
+      const entry = ov[row.key]
+      const checked = entry && entry.baseState === row.serverState ? entry.done : row.serverState === "done"
+      return acc + (checked ? 1 : 0)
+    }, 0)
+
+  createEffect(
+    () => [props.ctx.storageKey(), stepsId()] as const,
+    ([cardKey, id]) => {
+      if (!cardKey) return
+      const full = `${cardKey}:${id}`
+      if (hydratedKey === full) return
+      const wasInitialHydrate = hydratedKey === null
+      hydratedKey = full
+      const saved = loadPersistedSteps(cardKey, id)
+      const next = wasInitialHydrate && midStreamLocal ? { ...saved, ...overrides() } : saved
+      setOverrides(next)
+      if (wasInitialHydrate && midStreamLocal) {
+        savePersistedSteps(cardKey, id, next)
+        midStreamLocal = false
+      }
+      if (Object.keys(next).length > 0 && items().length > 0) {
+        props.ctx.reportStepsProgress(title() || "Checklist", countDoneIn(next), items().length)
+      }
+    },
+  )
 
   const isDone = (key: string, serverState: string) => {
     const entry = overrides()[key]
@@ -986,9 +1163,24 @@ function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     return serverState === "done"
   }
 
-  const doneCount = createMemo(() =>
-    items().reduce((acc, row) => acc + (isDone(row.key, row.serverState) ? 1 : 0), 0),
-  )
+  const doneCount = createMemo(() => countDoneIn(overrides()))
+
+  const toggleStep = (key: string, nextDone: boolean, baseState: string) => {
+    const next: Record<string, { readonly done: boolean; readonly baseState: string }> = { ...overrides() }
+    if (nextDone === (baseState === "done")) {
+      delete next[key]
+    } else {
+      next[key] = { done: nextDone, baseState }
+    }
+    setOverrides(next)
+    const cardKey = props.ctx.storageKey()
+    if (cardKey) {
+      savePersistedSteps(cardKey, stepsId(), next)
+    } else {
+      midStreamLocal = true
+    }
+    props.ctx.reportStepsProgress(title() || "Checklist", countDoneIn(next), items().length)
+  }
 
   return (
     <div class={cn("flex flex-col gap-1", !props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
@@ -1012,12 +1204,7 @@ function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                 size="block"
                 variant="ghost"
                 aria-pressed={done() ? "true" : "false"}
-                onClick={() =>
-                  setOverrides((prev) => ({
-                    ...prev,
-                    [row().key]: { done: !done(), baseState: state() },
-                  }))
-                }
+                onClick={() => toggleStep(row().key, !done(), state())}
                 class="hit-coarse relative items-start gap-2.5 rounded-none border-b border-border-faint px-0 py-2.5 text-sm font-normal transition-colors duration-(--speed-feedback) ease-out-quint last:border-b-0 hover:bg-wash-faint" /* lint-border-ok: row separators inside a unified checklist */
               >
                 <span
@@ -1075,6 +1262,24 @@ function OpenUIChartView(props: { node: ElementNode; ctx: OpenUIRenderContext })
       values: Array.isArray(rec.values) ? rec.values.map((v) => asNumber(v, 0)) : [],
     })),
   )
+  const hasSelectedProp = () => props.node.props.selected !== undefined && props.node.props.selected !== null
+  const selectedField = () =>
+    hasSelectedProp()
+      ? props.ctx.resolveField<string>(nodeKey(props.node), "selected", props.node.props.selected, "")
+      : null
+  const selectedLabel = () => {
+    const f = selectedField()
+    return f ? asString(f.value) : undefined
+  }
+  const target = () => {
+    const raw = props.node.props.target
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw
+    if (typeof raw === "string" && raw.trim() !== "") {
+      const n = Number(raw)
+      if (Number.isFinite(n)) return n
+    }
+    return undefined
+  }
   const palette = () => paletteOf(props.node.props.palette, props.ctx.palette())
   return (
     <div class={cn(!props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
@@ -1086,6 +1291,18 @@ function OpenUIChartView(props: { node: ElementNode; ctx: OpenUIRenderContext })
         unit={asString(props.node.props.unit) || undefined}
         palette={palette()}
         hidePalettePill
+        selectedLabel={selectedLabel()}
+        onSelectLabel={
+          hasSelectedProp()
+            ? (clicked) => {
+                const f = selectedField()
+                if (!f) return
+                f.setValue(asString(f.value) === clicked ? "" : clicked)
+              }
+            : undefined
+        }
+        target={target()}
+        targetLabel={asString(props.node.props.targetLabel) || undefined}
       />
     </div>
   )

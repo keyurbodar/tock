@@ -293,14 +293,16 @@ describe("tock openui protocol library", () => {
     expect(allowedRead.status).toBe(200);
   });
 
-  it("generates an OpenUI Lang prompt documenting all component groups, functions, and bindings", () => {
+  it("generates a compact OpenUI Lang prompt documenting components, functions, and bindings under 9 KB", () => {
     const prompt = describeOpenUICatalog();
+    expect(prompt.length).toBeLessThan(9000);
     expect(prompt).toContain("HeroMetric");
     expect(prompt).toContain("OptionCards");
     expect(prompt).toContain("EditableTable");
     expect(prompt).toContain("FormatCurrency");
     expect(prompt).toContain("Stack");
     expect(prompt).toContain("system_status");
+    expect(prompt).toContain("targetLabel");
     expect(prompt).toContain("```openui");
   });
 });

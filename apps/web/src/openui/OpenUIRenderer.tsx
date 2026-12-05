@@ -16,7 +16,7 @@ import {
   type StateField,
 } from "@tock/protocol/openui"
 import { normalizePalette, type SurfacePalette } from "@tock/protocol/surface"
-import { IconButton } from "~/components/ui/button"
+import { Button, IconButton } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
 import { toast } from "~/components/ui/toast"
 import { behavior } from "~/lib/behavior"
@@ -29,6 +29,7 @@ import { asString, safeHref, type OpenUIRenderContext } from "./context"
 import { loadPersistedOpenUIState, openuiStateStorageKey, savePersistedOpenUIState } from "./persistence"
 import { OpenUICardSkeleton } from "./skeletons"
 import { createTockOpenUIToolProvider } from "./tool-provider"
+import { deleteVisualState, reportVisualStateDelta, reportVisualStepsDelta } from "./visual-context"
 
 interface SourceRef {
   readonly title: string
@@ -141,12 +142,27 @@ export function OpenUIRenderer(props: {
   code: string
   streaming?: boolean
   cacheId?: string
+  sessionId?: string
   onSend?: (text: string) => void
 }) {
-  const parser = createTockOpenUIParser()
+  let parser: ReturnType<typeof createTockOpenUIParser> | null = createTockOpenUIParser()
   const store = createTockOpenUIStore()
   let mutationDepth = 0
-  const queryManager = createTockQueryManager(createTockOpenUIToolProvider(() => mutationDepth > 0))
+  const [queryErrors, setQueryErrors] = createSignal<Readonly<Record<string, string>>>({})
+  const queryError = createMemo(() => Object.values(queryErrors())[0] ?? null)
+  const [pendingMutations, setPendingMutations] = createSignal(0)
+  const queryManager = createTockQueryManager(
+    createTockOpenUIToolProvider(() => mutationDepth > 0, {
+      onQueryError: (tool, msg) => setQueryErrors((prev) => ({ ...prev, [tool]: msg })),
+      onQuerySuccess: (tool) =>
+        setQueryErrors((prev) => {
+          if (!(tool in prev)) return prev
+          const next = { ...prev }
+          delete next[tool]
+          return next
+        }),
+    }),
+  )
   const evalCtx = createTockEvalContext(store, queryManager)
   const themeTick = useVizThemeTick()
 
@@ -165,6 +181,25 @@ export function OpenUIRenderer(props: {
   const userEditedKeys = new Set<string>()
   let hydrating = false
   let lastRootPrefix = ""
+  let lastCardTitle = ""
+  let lastVisualKey: string | null = null
+
+  const computeChangedState = (snap: Readonly<Record<string, unknown>>): Record<string, unknown> => {
+    const changed: Record<string, unknown> = {}
+    for (const k of declaredStateKeys) {
+      if (!rendersSame(snap[k], lastDefaults[k])) changed[k] = snap[k]
+    }
+    return changed
+  }
+
+  const syncVisualContext = () => {
+    const key = activeStorageKey ?? heightKey()
+    if (lastVisualKey && lastVisualKey !== key) {
+      deleteVisualState(props.sessionId, lastVisualKey)
+    }
+    lastVisualKey = key
+    reportVisualStateDelta(props.sessionId, key, lastCardTitle, computeChangedState(store.getSnapshot()))
+  }
 
   const flushPersist = () => {
     if (persistTimer !== undefined) {
@@ -194,6 +229,7 @@ export function OpenUIRenderer(props: {
     }
     lastKnownSnapshot = { ...snap }
     setStateTick((t) => t + 1)
+    syncVisualContext()
     schedulePersist()
   })
   const unsubscribeQueries = queryManager.subscribe(() => {
@@ -208,6 +244,7 @@ export function OpenUIRenderer(props: {
     unsubscribeQueries()
     queryManager.dispose()
     store.dispose()
+    parser = null
     if (copyTimer !== undefined) clearTimeout(copyTimer)
   })
 
@@ -234,11 +271,23 @@ export function OpenUIRenderer(props: {
       userEditedKeys.clear()
     }
     try {
-      const res = parser.set(src, !props.streaming)
+      const activeParser = parser ?? (parser = createTockOpenUIParser())
+      const res = activeParser.set(src, !props.streaming)
+      // Release streaming parser once settled to keep memory lean across long threads.
+      if (!props.streaming) parser = null
       lastDefaults = { ...res.stateDeclarations }
       declaredStateKeys = Object.keys(res.stateDeclarations)
       const nextDeclJson = JSON.stringify(res.stateDeclarations)
-      const rootTitle = res.root?.typeName === "Card" ? asString(res.root.props.title) : ""
+      const firstNestedTitle = Array.isArray(res.root?.props.children)
+        ? res.root.props.children.find((c): c is ElementNode => isElementNode(c) && c.typeName === "Card")
+        : undefined
+      const rootTitle =
+        res.root?.typeName === "Card"
+          ? asString(res.root.props.title)
+          : firstNestedTitle
+            ? asString(firstNestedTitle.props.title)
+            : ""
+      lastCardTitle = rootTitle
       const nextKey = !props.streaming
         ? openuiStateStorageKey(res.stateDeclarations, rootTitle, src, props.cacheId)
         : null
@@ -263,6 +312,9 @@ export function OpenUIRenderer(props: {
           lastKnownSnapshot = { ...store.getSnapshot() }
         } finally {
           hydrating = false
+        }
+        if (needsHydrate && Object.keys(computeChangedState(lastKnownSnapshot)).length > 0) {
+          syncVisualContext()
         }
         if (needsHydrate && userEditedKeys.size > 0) {
           schedulePersist()
@@ -388,6 +440,7 @@ export function OpenUIRenderer(props: {
         queryManager.invalidate([statementId])
       },
       onRunMutation: (statementId, refreshQueryIds) => {
+        if (pendingMutations() > 0) return
         const res = parseResult()
         const stmt = res?.mutationStatements.find((m) => m.statementId === statementId)
         const evaluatedArgs = stmt?.argsAST ? evaluateOpenUIExpression(stmt.argsAST, evalCtx) : {}
@@ -395,16 +448,27 @@ export function OpenUIRenderer(props: {
           evaluatedArgs && typeof evaluatedArgs === "object" && !Array.isArray(evaluatedArgs)
             ? (evaluatedArgs as Record<string, unknown>)
             : {}
+        setPendingMutations((n) => n + 1)
         mutationDepth += 1
         let pending: Promise<boolean>
         try {
           pending = queryManager.fireMutation(statementId, argsObj, refreshQueryIds)
+        } catch {
+          setPendingMutations((n) => Math.max(0, n - 1))
+          throw new Error("Mutation failed to dispatch")
         } finally {
           mutationDepth -= 1
         }
-        void pending.then((ok) => {
-          if (!ok) toast.error("Action failed to complete.")
-        })
+        void pending
+          .then((ok) => {
+            if (!ok) toast.error("Action failed to complete.")
+          })
+          .catch(() => {
+            toast.error("Action failed to complete.")
+          })
+          .finally(() => {
+            setPendingMutations((n) => Math.max(0, n - 1))
+          })
       },
     })
   }
@@ -437,6 +501,35 @@ export function OpenUIRenderer(props: {
     return arrivedWhileStreaming.has(slotId)
   }
 
+  const hasModifiedState = createMemo(() => {
+    void stateTick()
+    void parseResult()
+    return declaredStateKeys.length > 0 && Object.keys(computeChangedState(store.getSnapshot())).length > 0
+  })
+
+  const resetAllState = () => {
+    if (declaredStateKeys.length === 0) return
+    userEditedKeys.clear()
+    hydrating = true
+    try {
+      for (const k of declaredStateKeys) {
+        store.set(k, lastDefaults[k])
+      }
+      lastKnownSnapshot = { ...store.getSnapshot() }
+    } finally {
+      hydrating = false
+    }
+    setStateTick((t) => t + 1)
+    syncVisualContext()
+    schedulePersist()
+  }
+
+  const cardPersistenceKey = createMemo(() => {
+    const res = parseResult()
+    if (props.streaming || !res) return null
+    return activeStorageKey ?? heightKey()
+  })
+
   const makeCtx = (
     inCardFlag: boolean,
     paletteFn: () => SurfacePalette | undefined = rootPalette,
@@ -445,6 +538,16 @@ export function OpenUIRenderer(props: {
       palette: paletteFn,
       streaming: () => Boolean(props.streaming),
       inCard: () => inCardFlag,
+      storageKey: cardPersistenceKey,
+      isMutationPending: () => pendingMutations() > 0,
+      reportStepsProgress: (stepsTitle, done, total) => {
+        const key = cardPersistenceKey() ?? heightKey()
+        if (lastVisualKey && lastVisualKey !== key) {
+          deleteVisualState(props.sessionId, lastVisualKey)
+        }
+        lastVisualKey = key
+        reportVisualStepsDelta(props.sessionId, key, lastCardTitle, stepsTitle, done, total)
+      },
       resolveField,
       runAction,
       onSend: (text) => props.onSend?.(text),
@@ -479,12 +582,12 @@ export function OpenUIRenderer(props: {
       return map
     })
     const cardCtx = makeCtx(true, () => cardPalette() ?? rootPalette())
-    const showStatus = () => isRootCard && (props.streaming || hasLiveQueries())
+    const showStatus = () => isRootCard && (props.streaming || hasLiveQueries() || hasModifiedState())
 
     return (
       <div
         data-openui-surface=""
-        class="flex min-w-0 max-w-full flex-col gap-3.5 rounded-16 bg-surface-raised p-4 shadow-xs"
+        class="group/card flex min-w-0 max-w-full flex-col gap-3.5 rounded-16 bg-surface-raised p-4 shadow-xs"
         style={
           cardSwatches()
             ? {
@@ -502,18 +605,33 @@ export function OpenUIRenderer(props: {
             </Show>
             <Show when={showStatus()}>
               <div class="flex shrink-0 items-center gap-1.5">
+                <Show when={!props.streaming && hasModifiedState()}>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost-muted"
+                    class="h-6 gap-1 rounded-6 px-1.5 text-2xs opacity-0 transition-opacity duration-(--speed-feedback) group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                    onClick={resetAllState}
+                  >
+                    <Icon name="arrow-clockwise" class="size-3" />
+                    <span>Reset</span>
+                  </Button>
+                </Show>
                 <Show when={props.streaming}>
                   <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
                 </Show>
                 <Show when={!props.streaming && hasLiveQueries()}>
                   <span class="inline-flex items-center gap-1.5 rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
-                    <span class={cn("size-1.5 rounded-rounded", isQueryLoading() ? "bg-warning" : "bg-success")} />
-                    <span>{isQueryLoading() ? "Updating" : "Live"}</span>
+                    <span class={cn("size-1.5 rounded-rounded", queryError() ? "bg-danger" : isQueryLoading() ? "bg-warning" : "bg-success")} />
+                    <span>{queryError() ? "Offline" : isQueryLoading() ? "Updating" : "Live"}</span>
                   </span>
                   <IconButton
                     label="Refresh live data"
                     size="icon-xs"
-                    onClick={() => queryManager.invalidate()}
+                    onClick={() => {
+                      setQueryErrors({})
+                      queryManager.invalidate()
+                    }}
                   >
                     <Icon name="arrow-clockwise" class="size-3.5" />
                   </IconButton>
@@ -521,6 +639,26 @@ export function OpenUIRenderer(props: {
               </div>
             </Show>
           </div>
+        </Show>
+
+        <Show when={isRootCard && queryError()}>
+          {(err) => (
+            <div role="alert" class="flex items-center justify-between gap-2 rounded-10 bg-warning-tint px-3 py-2 text-xs text-warning">
+              <span class="min-w-0 truncate">{`Live data unavailable: ${err()}`}</span>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                class="h-6 shrink-0 px-2 text-xs text-warning hover:bg-wash"
+                onClick={() => {
+                  setQueryErrors({})
+                  queryManager.invalidate()
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
         </Show>
 
         <For each={cardChildIds()}>
@@ -633,7 +771,40 @@ export function OpenUIRenderer(props: {
   return (
     <Show
       when={evaluatedRoot()}
-      fallback={<OpenUICardSkeleton id={heightKey()} height={readCachedHeight(heightKey())} />}
+      fallback={
+        <Show
+          when={!props.streaming && props.code.trim().length > 0}
+          fallback={<OpenUICardSkeleton id={heightKey()} height={readCachedHeight(heightKey())} />}
+        >
+          <div
+            data-openui-error=""
+            class="flex w-full max-w-136 min-w-0 flex-col gap-2.5 rounded-16 bg-surface-raised p-4 shadow-xs"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-sm font-medium text-fg-strong">Couldn&apos;t render visual</span>
+                <span class="text-xs text-fg-muted">The generated OpenUI block contained invalid syntax.</span>
+              </div>
+              <Show when={props.onSend}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => props.onSend?.("Fix the syntax error in that OpenUI visual and re-render it cleanly.")}
+                >
+                  Fix visual
+                </Button>
+              </Show>
+            </div>
+            <details class="text-xs text-fg-muted">
+              <summary class="cursor-pointer select-none hover:text-fg">Show source</summary>
+              <pre class="mt-2 max-h-48 overflow-auto rounded-8 bg-code-block p-2.5 font-mono text-xs text-fg">
+                <code>{props.code}</code>
+              </pre>
+            </details>
+          </div>
+        </Show>
+      }
     >
       {(root) => (
         <section
@@ -659,25 +830,59 @@ export function OpenUIRenderer(props: {
             when={rootIsCard()}
             fallback={
               <>
-                <Show when={props.streaming || hasLiveQueries()}>
+                <Show when={props.streaming || hasLiveQueries() || hasModifiedState()}>
                   <div class="flex items-center justify-end gap-1.5 px-0.5">
+                    <Show when={!props.streaming && hasModifiedState()}>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost-muted"
+                        class="h-6 gap-1 rounded-6 px-1.5 text-2xs"
+                        onClick={resetAllState}
+                      >
+                        <Icon name="arrow-clockwise" class="size-3" />
+                        <span>Reset</span>
+                      </Button>
+                    </Show>
                     <Show when={props.streaming}>
                       <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
                     </Show>
                     <Show when={!props.streaming && hasLiveQueries()}>
                       <span class="inline-flex items-center gap-1.5 rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
-                        <span class={cn("size-1.5 rounded-rounded", isQueryLoading() ? "bg-warning" : "bg-success")} />
-                        <span>{isQueryLoading() ? "Updating" : "Live"}</span>
+                        <span class={cn("size-1.5 rounded-rounded", queryError() ? "bg-danger" : isQueryLoading() ? "bg-warning" : "bg-success")} />
+                        <span>{queryError() ? "Offline" : isQueryLoading() ? "Updating" : "Live"}</span>
                       </span>
                       <IconButton
                         label="Refresh live data"
                         size="icon-xs"
-                        onClick={() => queryManager.invalidate()}
+                        onClick={() => {
+                          setQueryErrors({})
+                          queryManager.invalidate()
+                        }}
                       >
                         <Icon name="arrow-clockwise" class="size-3.5" />
                       </IconButton>
                     </Show>
                   </div>
+                </Show>
+                <Show when={queryError()}>
+                  {(err) => (
+                    <div role="alert" class="flex items-center justify-between gap-2 rounded-10 bg-warning-tint px-3 py-2 text-xs text-warning">
+                      <span class="min-w-0 truncate">{`Live data unavailable: ${err()}`}</span>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        class="h-6 shrink-0 px-2 text-xs text-warning hover:bg-wash"
+                        onClick={() => {
+                          setQueryErrors({})
+                          queryManager.invalidate()
+                        }}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  )}
                 </Show>
                 <OpenUINodeView node={root()} ctx={rootCtx} />
               </>

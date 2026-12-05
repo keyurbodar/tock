@@ -11,6 +11,12 @@ export interface OpenUIRenderContext {
   readonly streaming: () => boolean
   /** True when rendering inside a unified Card container so children render flush without nested grey boxes. */
   readonly inCard: () => boolean
+  /** Stable per-card persistence key (used for Steps checklist tick persistence). */
+  readonly storageKey: () => string | null
+  /** True while an @Run(mutation) request is in flight (prevents duplicate submissions). */
+  readonly isMutationPending: () => boolean
+  /** Reports local Steps checklist progress so Tock sees checked items on the user's next turn. */
+  readonly reportStepsProgress: (stepsTitle: string, done: number, total: number) => void
   /** Reactive read/write helper for any reactive prop (`$var` or local fallback). */
   readonly resolveField: <T>(nodeId: string, propName: string, rawValue: unknown, fallback: T) => StateField<T>
   /** Executes @Set, @Reset, @Copy, @OpenUrl, @ToAssistant, or chained Action([...]) in 0ms. */

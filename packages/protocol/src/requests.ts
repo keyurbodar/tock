@@ -63,7 +63,7 @@ export type NoteInput = typeof NoteInput.Type
 
 /** Every request a client sends, by tag: its payload. The socket frame and (later) the RPC group are built from this one table. */
 export const Requests = {
-  "chat.send": { sessionId: optional(NonEmpty), text: NonEmpty, operationId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
+  "chat.send": { sessionId: optional(NonEmpty), text: NonEmpty, operationId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel), visualContext: optional(Text(2000)) },
   "session.configure": { sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
   "chat.subscribe": { sessionId: optional(NonEmpty), cursor: optional(NonNegative), streamId: optional(NonEmpty), seq: optional(NonNegative) },
   "events.subscribe": {},

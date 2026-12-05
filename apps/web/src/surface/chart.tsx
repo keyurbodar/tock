@@ -38,6 +38,10 @@ export function SurfaceChart(props: {
   unit?: string
   palette?: SurfacePalette
   hidePalettePill?: boolean
+  selectedLabel?: string
+  onSelectLabel?: (label: string) => void
+  target?: number
+  targetLabel?: string
 }) {
   void loadECharts()
   let host!: HTMLDivElement
@@ -167,6 +171,9 @@ export function SurfaceChart(props: {
         props.series.map((s) => `${s.name}\u0002${s.values.join(",")}`).join("\u0003"),
         props.unit ?? "",
         paletteKey,
+        props.selectedLabel ?? "",
+        props.target !== undefined ? String(props.target) : "",
+        props.targetLabel ?? "",
         String(themeTick()),
         hidden,
         String(width()),
@@ -274,21 +281,45 @@ export function SurfaceChart(props: {
         props.series,
         props.unit,
         activePalette(),
+        props.selectedLabel,
+        props.target,
+        props.targetLabel,
         width(),
         hiddenIndices(),
         nearViewport(),
         isTimelineScrolling(),
       ] as const,
-    ([mod, , variant, labels, series, unit, palette, w, hidden, near, scrolling]) => {
+    ([mod, , variant, labels, series, unit, palette, selectedLabel, target, targetLabel, w, hidden, near, scrolling]) => {
       if (!mod || !host || w <= 0 || !near || scrolling) return
       const signature = cacheKey()
       if (instance && signature === renderedSignature && w === renderedWidth) return
-      instance ??= mod.initECharts(host)
+      if (!instance) {
+        instance = mod.initECharts(host)
+        instance.on("click", "series", (params: { name?: unknown; dataIndex?: unknown; value?: unknown }) => {
+          const cb = props.onSelectLabel
+          if (!cb) return
+          const nameLabel = typeof params.name === "string" ? params.name.trim() : ""
+          const scatterLabel =
+            props.variant === "scatter" && Array.isArray(params.value) && typeof params.value[0] === "string"
+              ? params.value[0].trim()
+              : ""
+          const allowIndexFallback = props.variant !== "scatter" && props.variant !== "pie" && props.variant !== "donut"
+          const indexLabel =
+            allowIndexFallback && typeof params.dataIndex === "number"
+              ? (props.labels[params.dataIndex] ?? "").trim()
+              : ""
+          const label = nameLabel || scatterLabel || indexLabel
+          if (label) cb(label)
+        })
+      }
       instance.dispatchAction({ type: "hideTip" })
       // Keep ZRender's SVG pointer coordinate space in lockstep with the laid-out container before every paint.
       instance.resize({ width: w, height: heightPx() })
       const theme = mod.readLiveVizTheme(palette)
-      const option = mod.buildChartOption({ variant, labels, series, unit, palette, width: w, hiddenIndices: hidden }, theme)
+      const option = mod.buildChartOption(
+        { variant, labels, series, unit, palette, width: w, hiddenIndices: hidden, selectedLabel, target, targetLabel },
+        theme,
+      )
       const sameVariantUpdate = renderedVariant === variant
       instance.setOption(
         option,
@@ -411,7 +442,7 @@ export function SurfaceChart(props: {
           ref={host}
           role="img"
           aria-label={ariaLabel()}
-          class="h-full w-full select-none"
+          class={props.onSelectLabel ? "h-full w-full cursor-pointer select-none" : "h-full w-full select-none"}
         />
         <Show when={!liveReady() && !activeCachedMarkup()}>
           <div class="absolute inset-0">

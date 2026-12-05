@@ -41,6 +41,115 @@ function text(value: unknown): string {
   return asString(value).trim()
 }
 
+type RichRun =
+  | { readonly kind: "text"; readonly value: string }
+  | { readonly kind: "bold"; readonly value: string }
+  | { readonly kind: "italic"; readonly value: string }
+  | { readonly kind: "code"; readonly value: string }
+  | { readonly kind: "link"; readonly label: string; readonly href: string }
+
+const INLINE_MD_RE = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*([^*]+)\*/g
+
+function parseInlineRich(raw: string): readonly RichRun[] {
+  if (!raw) return []
+  const out: RichRun[] = []
+  let last = 0
+  INLINE_MD_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = INLINE_MD_RE.exec(raw)) !== null) {
+    if (match.index > last) out.push({ kind: "text", value: raw.slice(last, match.index) })
+    if (match[1] !== undefined) {
+      out.push({ kind: "bold", value: match[1] })
+    } else if (match[2] !== undefined) {
+      out.push({ kind: "code", value: match[2] })
+    } else if (match[3] !== undefined && match[4] !== undefined) {
+      const href = safeHref(match[4])
+      if (href) out.push({ kind: "link", label: match[3], href })
+      else out.push({ kind: "text", value: match[3] })
+    } else if (match[5] !== undefined) {
+      out.push({ kind: "italic", value: match[5] })
+    }
+    last = match.index + match[0].length
+  }
+  if (last < raw.length) out.push({ kind: "text", value: raw.slice(last) })
+  return out
+}
+
+function InlineRichText(props: { text: string }) {
+  const runs = createMemo(() => parseInlineRich(props.text))
+  return (
+    <For each={runs()}>
+      {(r) => {
+        if (r.kind === "bold") return <strong class="font-semibold text-fg-strong">{r.value}</strong>
+        if (r.kind === "italic") return <em class="italic">{r.value}</em>
+        if (r.kind === "code") return <code class="rounded-4 bg-wash px-1 py-0.5 font-mono text-xs text-fg-strong">{r.value}</code>
+        if (r.kind === "link") {
+          return (
+            <a href={r.href} target="_blank" rel="noopener noreferrer" class="text-link underline-offset-2 hover:underline">
+              {r.label}
+            </a>
+          )
+        }
+        return <>{r.value}</>
+      }}
+    </For>
+  )
+}
+
+function InlineSparkline(props: { values: readonly number[]; tone: ReturnType<typeof normalizeTone> }) {
+  const points = createMemo(() => {
+    const vals = props.values
+    if (vals.length < 2) return ""
+    let min = Infinity
+    let max = -Infinity
+    for (const v of vals) {
+      if (v < min) min = v
+      if (v > max) max = v
+    }
+    const span = max - min || 1
+    const w = 52
+    const h = 18
+    const pad = 2
+    return vals
+      .map((v, i) => {
+        const x = pad + (i / (vals.length - 1)) * (w - pad * 2)
+        const y = h - pad - ((v - min) / span) * (h - pad * 2)
+        return `${x.toFixed(1)},${y.toFixed(1)}`
+      })
+      .join(" ")
+  })
+  const strokeClass = () => {
+    if (props.tone === "good") return "text-success"
+    if (props.tone === "warn") return "text-warning"
+    if (props.tone === "bad") return "text-danger"
+    const first = props.values[0] ?? 0
+    const last = props.values[props.values.length - 1] ?? 0
+    return last >= first ? "text-success" : "text-danger"
+  }
+  return (
+    <Show when={points()}>
+      {(pts) => (
+        <svg
+          width="52"
+          height="18"
+          viewBox="0 0 52 18"
+          aria-hidden="true"
+          class={cn("shrink-0 self-center", strokeClass())}
+        >
+          <polyline
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            points={pts()}
+          />
+        </svg>
+      )}
+    </Show>
+  )
+}
+
 function figure(value: unknown): string {
   const raw = text(value)
   return raw === "" ? "—" : raw
@@ -259,6 +368,12 @@ function HeroMetricView(props: { node: ElementNode; ctx: OpenUIRenderContext }) 
 
 function StatTile(props: { node: ElementNode; inCard: boolean }) {
   const detail = () => text(props.node.props.detail)
+  const tone = () => normalizeTone(props.node.props.tone)
+  const trend = createMemo(() => {
+    const raw = props.node.props.trend
+    if (!Array.isArray(raw)) return []
+    return raw.filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+  })
   return (
     <div
       class={cn(
@@ -270,15 +385,20 @@ function StatTile(props: { node: ElementNode; inCard: boolean }) {
         <span class="truncate text-xs font-medium text-fg-muted">{text(props.node.props.label)}</span>
         <HintIcon hint={text(props.node.props.hint)} />
       </div>
-      <span
-        class={cn(
-          "truncate font-semibold tracking-tight tabular-nums",
-          props.inCard ? "text-2xl" : "text-xl",
-          toneText(normalizeTone(props.node.props.tone)),
-        )}
-      >
-        {figure(props.node.props.value)}
-      </span>
+      <div class="flex items-center gap-2">
+        <span
+          class={cn(
+            "truncate font-semibold tracking-tight tabular-nums",
+            props.inCard ? "text-2xl" : "text-xl",
+            toneText(tone()),
+          )}
+        >
+          {figure(props.node.props.value)}
+        </span>
+        <Show when={trend().length >= 2}>
+          <InlineSparkline values={trend()} tone={tone()} />
+        </Show>
+      </div>
       <Show when={detail()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
     </div>
   )
@@ -514,6 +634,7 @@ function VisualCardBlockView(props: { node: ElementNode }) {
 
 function EntityRowView(props: { node: ElementNode; inCard: boolean }) {
   const rank = () => text(props.node.props.rank)
+  const badge = () => text(props.node.props.badge)
   const detail = () => text(props.node.props.detail)
   const highlight = () => props.node.props.highlight === true
   const tone = () => (highlight() ? "text-fg-strong" : toneText(normalizeTone(props.node.props.tone)))
@@ -525,13 +646,20 @@ function EntityRowView(props: { node: ElementNode; inCard: boolean }) {
         highlight() ? (props.inCard ? "-mx-2 rounded-8 bg-wash px-2 font-medium text-fg-strong" : "bg-wash font-medium text-fg-strong") : "text-fg",
       )}
     >
-      <Show when={rank()}>
+      <Show when={badge()}>
+        {(value) => (
+          <span class="grid size-7 shrink-0 place-items-center rounded-rounded bg-wash text-2xs font-semibold text-fg-muted">
+            {[...value()].slice(0, 3).join("")}
+          </span>
+        )}
+      </Show>
+      <Show when={!badge() && rank()}>
         {(value) => (
           <span class="w-5 shrink-0 text-right font-mono text-xs text-fg-muted tabular-nums">{value()}</span>
         )}
       </Show>
       <div class="flex min-w-0 flex-1 flex-col">
-        <span class="truncate">{text(props.node.props.left)}</span>
+        <span class="truncate font-medium text-fg-strong">{text(props.node.props.left)}</span>
         <Show when={detail()}>{(value) => <span class="truncate text-xs text-fg-muted">{value()}</span>}</Show>
       </div>
       <span class={cn("shrink-0 font-semibold tabular-nums", tone())}>{figure(props.node.props.right)}</span>
@@ -598,7 +726,11 @@ function TextContentView(props: { node: ElementNode }) {
     if (role() === "lead") return "text-base text-fg"
     return "text-sm text-fg"
   }
-  return <p class={className()}>{text(props.node.props.text)}</p>
+  return (
+    <p class={className()}>
+      <InlineRichText text={text(props.node.props.text)} />
+    </p>
+  )
 }
 
 function CalloutView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
@@ -612,7 +744,9 @@ function CalloutView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
       )}
     >
       <Show when={title()}>{(value) => <span class="font-medium text-fg-strong">{value()}</span>}</Show>
-      <span class="leading-relaxed">{text(props.node.props.text)}</span>
+      <span class="leading-relaxed">
+        <InlineRichText text={text(props.node.props.text)} />
+      </span>
     </div>
   )
 }

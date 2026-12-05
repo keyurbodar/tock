@@ -159,6 +159,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly runningSessions = new Set<string>();
   private readonly queuedSessions = new Set<string>();
   private readonly lastUserQuery = new Map<string, string>();
+  private readonly lastVisualContext = new Map<string, string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
   private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded?: boolean; answered?: boolean; answeredAt?: number }>();
@@ -220,6 +221,7 @@ export class TockDO extends DurableObject<Env> {
         deliverables: this.deliverables,
         djs: this.djs,
         getLastUserQuery: (convId) => this.lastUserQuery.get(convId) ?? "",
+        getVisualContext: (convId) => this.lastVisualContext.get(convId) ?? "",
         isBackgroundSession: (convId) => this.backgroundSessions.has(convId),
         getChannelForSession: (convId) => this.threads.channelConfigBySession(convId),
         listChannels: () => this.threads.list(),
@@ -643,6 +645,26 @@ export class TockDO extends DurableObject<Env> {
         const sessionId = frame.sessionId ?? ROOT_SESSION;
         this.backgroundSessions.delete(sessionId);
         this.lastUserQuery.set(sessionId, frame.text);
+        const cleanCtx = frame.visualContext
+          ? [...frame.visualContext]
+              .map((ch) => {
+                const c = ch.charCodeAt(0);
+                return c < 32 && c !== 10 && c !== 9 ? " " : ch;
+              })
+              .join("")
+              .trim()
+          : "";
+        if (cleanCtx) {
+          this.lastVisualContext.delete(sessionId);
+          this.lastVisualContext.set(sessionId, cleanCtx.slice(0, 2000));
+          while (this.lastVisualContext.size > 128) {
+            const oldest = this.lastVisualContext.keys().next().value;
+            if (oldest !== undefined) this.lastVisualContext.delete(oldest);
+            else break;
+          }
+        } else {
+          this.lastVisualContext.delete(sessionId);
+        }
         const resumed = this.threads.sent(this.threads.thread(sessionId), summarizeSend(frame.text), Date.now());
         if (resumed) this.broadcastMeta(this.threads.thread(sessionId), resumed);
         if (frame.model || frame.thinkingLevel) {
@@ -739,8 +761,12 @@ export class TockDO extends DurableObject<Env> {
         if (meta) this.broadcastMeta(frame.threadId, meta);
         return { threadId: frame.threadId, meta: meta ?? this.threads.meta(frame.threadId) ?? null };
       }
-      case "thread.delete":
+      case "thread.delete": {
+        const sessionId = this.threads.session(frame.threadId);
+        this.lastVisualContext.delete(frame.threadId);
+        if (sessionId) this.lastVisualContext.delete(sessionId);
         return { deleted: this.threads.remove(frame.threadId) };
+      }
       case "session.messages":
         return publicEntries(await this.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
       case "settings.get":

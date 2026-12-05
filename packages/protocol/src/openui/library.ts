@@ -245,13 +245,14 @@ const HeroMetric = defineComponent({
 
 const StatItem = defineComponent({
   name: "StatItem",
-  description: "Single KPI tile inside Stats",
+  description: "Single KPI tile inside Stats (optional inline sparkline trend)",
   props: z.object({
     label: z.string(),
     value: z.union([z.string(), z.number()]),
     detail: z.string().optional(),
     tone: Tone.optional(),
     hint: z.string().optional(),
+    trend: z.array(z.number()).optional(),
   }),
   component: noop,
 })
@@ -332,7 +333,7 @@ const VisualCardBlock = defineComponent({
 
 const EntityRow = defineComponent({
   name: "EntityRow",
-  description: "Scoreboard, standings, or key/value row with optional rank and highlight",
+  description: "Scoreboard, booking, or key/value row with optional circular badge, rank, and highlight",
   props: z.object({
     left: z.string(),
     right: z.union([z.string(), z.number()]),
@@ -340,6 +341,7 @@ const EntityRow = defineComponent({
     detail: z.string().optional(),
     highlight: z.boolean().optional(),
     tone: Tone.optional(),
+    badge: z.string().optional(),
   }),
   component: noop,
 })
@@ -370,7 +372,7 @@ const Series = defineComponent({
 const Chart = defineComponent({
   name: "Chart",
   description:
-    "Interactive ECharts SVG chart (bar|stacked-bar|horizontal-bar|line|area|stacked-area|pie|donut|radial-bar|radar|scatter|funnel|gauge|treemap|sparkline). Morphs smoothly on $state updates.",
+    "Interactive ECharts SVG chart (bar|stacked-bar|horizontal-bar|line|area|stacked-area|pie|donut|radial-bar|radar|scatter|funnel|gauge|treemap|sparkline). Supports $state cross-filtering via selected and dashed target reference line.",
   props: z.object({
     variant: ChartVariant,
     labels: z.array(z.string()),
@@ -378,6 +380,9 @@ const Chart = defineComponent({
     title: z.string().optional(),
     unit: z.string().optional(),
     palette: Palette.optional(),
+    selected: reactive(z.string().optional()),
+    target: z.number().optional(),
+    targetLabel: z.string().optional(),
   }),
   component: noop,
 })
@@ -613,12 +618,15 @@ const Buttons = defineComponent({
 
 const TextField = defineComponent({
   name: "TextField",
-  description: "Text or numeric input bound reactively to $state",
+  description: "Text or numeric input bound reactively to $state with optional inline validation",
   props: z.object({
     label: z.string(),
     value: reactive(z.union([z.string(), z.number()])),
     placeholder: z.string().optional(),
     multiline: z.boolean().optional(),
+    required: z.boolean().optional(),
+    pattern: z.string().optional(),
+    errorMessage: z.string().optional(),
   }),
   component: noop,
 })
@@ -991,30 +999,35 @@ const EXAMPLE_DYNAMIC_MULTI_CARD = [
   "```",
 ].join("\n")
 
-let cachedPrompt: string | undefined
+const COMPACT_CATALOG_PROMPT = [
+  "## Interactive Generative UI (` ```openui ` fenced blocks)",
+  "Emit a fenced ` ```openui ` block whenever comparisons, metrics, calculators, charts, tables, checklists, bookings, or interactive pickers read better visually than plain text. Put short prose outside the fence (renders in a normal reply bubble); keep inside-card text ultra-crisp (1 short line).",
+  "",
+  "### Syntax & Rules",
+  "- Line-oriented positional assignments (`id = Component(arg1, arg2, ...)`). Hoist `root = ...` on lines 2–4 right after 1–3 `$state` declarations so blocks stream top-down cleanly.",
+  "- Mutable user state ONLY uses `$var = default` (bound to inputs, `OptionCards`, `Chips`, `Tabs`, `Chart.selected`, or `@Set`). Derived values use plain identifiers (`tax = $regime == \"ifici\" ? 42600 : 101400`) and recompute in 0ms.",
+  "- Dynamic layout: use ONE `root = Card([...], title?, palette?, sources?)` when cohesive, or `root = Stack([Card(...), Card(...)])` / `Grid([Card(...), Card(...)], 2)` when separate cards read better. Inside `Card`, children sit flush with hairline dividers.",
+  "- Drive ONE reactive `Chart`/`HeroMetric` via `$state` expressions instead of duplicating branches. Use `html_preview`+`html_render` only for custom canvas/WebGL/physics sims. Never use OpenUI for approvals/secrets (`ask_owner`/`request_secret`).",
+  "",
+  "### Components (positional args; omit trailing optionals or pass `null`)",
+  "- Layout: `Card(children, title?, palette?, sources?)` · `Stack(children, direction?:'column'|'row', gap?:'sm'|'md'|'lg', wrap?)` · `Grid(children, columns?:2|3|4)` · `Carousel(slides)` · `Tabs(items, active?:$str)` + `TabItem(value, label, content, badge?)` · `SectionBlock(sections, foldable?)` + `SectionItem(value, title, content, subtitle?)` · `Disclosure(title, content, subtitle?, defaultOpen?)` · `Modal(triggerLabel, title, content, description?, emphasis?)` · `Separator()`",
+  "- Editorial & KPI: `HeroMetric(label, value, delta?, subtitle?, comparison?, tone?, hint?)` · `Stats(items)` + `StatItem(label, value, detail?, tone?, hint?, trend?:number[])` · `EntityList(items, title?, footer?)` + `EntityRow(left, right, rank?, detail?, highlight?, tone?, badge?)` · `Progress(label, value?:0..1, detail?, state?:'active'|'done'|'failed')` · `Callout(text, title?, tone?)` · `TextContent(text, role?:'body'|'subtle'|'label'|'lead')` · `CardHeader(title, subtitle?, badge?)` · `InlineHeader(title, description?)` · `TagBlock(tags)` + `Tag(label, tone?)` · `SnippetCardBlock(items)` + `SnippetCardItem(label, value, subtitle?, tone?)` · `OverviewCardBlock(items)` + `OverviewCardItem(label, value, delta?, detail?, tone?)` · `CompositeCardBlock(items)` + `CompositeCardItem(title, subtitle?, badge?, body, footerMetric?, actionLabel?, action?)` · `VisualCardBlock(items)` + `VisualCardItem(title, image, caption?, tag?, url?)` · `CodeBlock(code, language?)` · `Image(src, alt, caption?)` · `ImageGallery(images)`",
+  "- Charts & Diagrams: `Chart(variant, labels, series, title?, unit?, palette?, selected?:$str, target?:num, targetLabel?)` + `Series(name, values)` — variants: `bar|stacked-bar|horizontal-bar|line|area|stacked-area|pie|donut|radial-bar|radar|scatter|funnel|gauge|treemap|sparkline` (clicking a bar/slice updates `selected` in 0ms; `target` draws a dashed goal line!) · `Breakdown(items, title?, unit?, palette?)` + `BreakdownItem(label, value, note?)` · `Diagram(source, title?, palette?, handDrawn?)` · `Sketch(elements, title?, width?, height?, roughness?, palette?)`",
+  "- Interactive & Data: `OptionCards(items, value:$str|$str[], multiple?, columns?)` + `OptionCard(value, title, subtitle?, badge?)` · `Chips(items, value:$str|$str[], multiple?)` + `ChipItem(value, label)` · `Buttons(items)` + `Button(label, action, emphasis?:'primary'|'default'|'quiet')` · `TextField(label, value:$str|$num, placeholder?, multiline?, required?, pattern?, errorMessage?)` · `Select(label, options, value:$str, placeholder?)` · `Toggle(label, value:$bool, detail?)` · `Slider(label, value:$num, min, max, step?, unit?)` · `DatePicker(label, value:$str)` · `Table(columns, rows, title?, searchable?)` · `EditableTable(columns, rows:$arr, title?, saveLabel?, onSave?)` · `ListBlock(items, title?, searchable?)` + `ListItem(label, detail?, value?, tag?, tone?, action?, url?)` · `Steps(items, title?)` + `StepItem(label, state?:'pending'|'active'|'done'|'failed'|'skipped', detail?)` · `FollowUpBlock(items)` + `FollowUpItem(label, prompt?)`",
+  "- Tones: `'neutral'|'good'|'warn'|'bad'`. Palettes: `'gruvbox'|'rose-pine'|'catppuccin'|'vivid'|'nord'|'tokyo-night'|'dracula'|'solarized'|'monochrome'` or hex array. `TextContent`/`Callout` support inline `**bold**`, `*italic*`, `` `code` ``, `[text](url)`.",
+  "",
+  "### Functions, Actions & Live Data",
+  "- Expressions & Functions: ternary `a ? b : c`, `@FormatCurrency(n, \"EUR\")`, `@FormatNumber(n, \"ms\")`, `@Percent(a, b)`, `@Concat([...])`, `@Filter(arr, field, op, val)`, `@Sort(arr, field, dir)`, `@Sum(arr, field?)`, `@Count(arr)`, `@Avg(arr, field?)`, `@Min`/`@Max`.",
+  "- Actions: `@Set($var, expr)`, `@Reset($var?)`, `@Copy(text)`, `@OpenUrl(url)`, `@ToAssistant(msg)`, `@Run(stmt)`, `Action([a1, a2])`.",
+  "- Live Tock tools (no chat turn): `q = Query(toolName, args, defaultData, refreshSec?)`, `m = Mutation(toolName, args)` via `@Run(m)`. Built-ins: `system_status`, `tasks_list`, `task_create`, `task_update`, `routines_list`, `routine_toggle`, `memory_search`, `sessions_list`, `files_list`, `deliverables_list`, `skills_list`, `mcp_servers_list`, `mcp:<server>:<tool>`.",
+  "",
+  "### Examples",
+  EXAMPLE_REACTIVE_CARD,
+  "",
+  EXAMPLE_DYNAMIC_MULTI_CARD,
+].join("\n")
 
-/** Auto-generated OpenUI Lang system prompt for Tock's full generative UI engine. */
+/** Ultra-compact OpenUI Lang system prompt (~70% fewer input tokens than verbose schema dumps). */
 export function describeOpenUICatalog(): string {
-  if (cachedPrompt) return cachedPrompt
-  const base = getTockOpenUILibrary().prompt({
-    inlineMode: true,
-    bindings: true,
-    builtinFunctions: true,
-    preamble: [
-      "## Interactive Generative UI (`openui` fenced blocks)",
-      "Emit a fenced ` ```openui ` block whenever data, comparisons, calculators, dashboards, charts, tables, checklists, or interactive pickers read better visually than plain text.",
-      "- Put brief conversational prose outside the fence (it renders in a normal reply bubble); keep inside-card text ultra-crisp (1 short line per subtitle/detail).",
-      "- Choose structure dynamically: one clean `root = Card([...], title?)` when everything belongs together, or `root = Stack([Card(...), Card(...)])` / `Grid([Card(...), Card(...)], 2)` when multiple distinct cards fit better.",
-      "- Keep token count tight: declare `$state` first (1–3 lines), then `root = ...` on lines 2–4, and reuse ONE reactive `Chart`/`HeroMetric` driven by `$state` expressions instead of duplicating component branches.",
-      "- Use `html_preview` + `html_render` only for bespoke freeform canvas/physics/WebGL simulations. Never use OpenUI for approvals or secrets (use `ask_owner`/`request_secret`).",
-    ].join("\n"),
-    examples: [EXAMPLE_REACTIVE_CARD, EXAMPLE_DYNAMIC_MULTI_CARD],
-    additionalRules: [
-      "Wrap OpenUI Lang inside ```openui ... ```. Declare `$var = default` ONLY for mutable user state; use plain identifiers for derived values so they recompute automatically in 0ms.",
-      "Avoid visual clutter: no redundant Callout walls, no verbose paragraphs inside Steps/Table/OptionCards, no duplicated chart branches when one reactive Chart suffices.",
-      "For live Tock data polling/mutations, use `data = Query(toolName, argsObj, defaultData, refreshSeconds?)` and `save = Mutation(toolName, argsObj)` with `@Run(save)`. Built-ins: `system_status`, `tasks_list`, `task_create`, `task_update`, `routines_list`, `routine_toggle`, `memory_search`, `sessions_list`, `files_list`, `deliverables_list`, `skills_list`, `mcp_servers_list`, `mcp:<server>:<tool>`.",
-    ],
-  })
-  cachedPrompt = base
-  return base
+  return COMPACT_CATALOG_PROMPT
 }

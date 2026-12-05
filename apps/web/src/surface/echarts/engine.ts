@@ -25,6 +25,7 @@ import {
 import {
   AxisPointerComponent,
   GridComponent,
+  MarkLineComponent,
   PolarComponent,
   RadarComponent,
   TooltipComponent,
@@ -45,6 +46,7 @@ echarts.use([
   TreemapChart,
   AxisPointerComponent,
   GridComponent,
+  MarkLineComponent,
   PolarComponent,
   RadarComponent,
   TooltipComponent,
@@ -230,6 +232,12 @@ export interface ChartBuildInput {
   readonly width: number
   /** Series (or slice) indices hidden by the legend pills. */
   readonly hiddenIndices?: ReadonlySet<number>
+  /** Active cross-filter label selected via chart click / `$state`. */
+  readonly selectedLabel?: string
+  /** Optional goal / threshold reference line value for cartesian charts. */
+  readonly target?: number
+  /** Optional caption for the target reference line. */
+  readonly targetLabel?: string
 }
 
 const finiteOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null)
@@ -240,6 +248,9 @@ const safeMax = (nums: readonly (number | null)[]): number =>
 export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): ECBasicOption {
   const { variant, unit, width } = input
   const labels = input.labels.map((l) => String(l ?? ""))
+  const selectedLabel = input.selectedLabel?.trim() || undefined
+  const targetValue = typeof input.target === "number" && Number.isFinite(input.target) ? input.target : undefined
+  const targetText = input.targetLabel?.trim() || (targetValue !== undefined ? formatChartValue(targetValue, unit) : undefined)
   const series = input.series.map((s, i) => ({
     name: String(s.name ?? `Series ${i + 1}`),
     values: Array.isArray(s.values) ? s.values.map(finiteOrNull) : [],
@@ -322,11 +333,18 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
             lineStyle: { color: theme.gridLine },
           },
           emphasis: { scaleSize: 4 },
-          data: items.map((item) => ({
-            name: item.name,
-            value: item.value,
-            itemStyle: { color: item.color },
-          })),
+          data: items.map((item) => {
+            const hasSelection = Boolean(selectedLabel && items.some((entry) => entry.name.trim() === selectedLabel))
+            const isSelected = hasSelection && item.name.trim() === selectedLabel
+            return {
+              name: item.name,
+              value: item.value,
+              itemStyle: {
+                color: item.color,
+                ...(hasSelection ? { opacity: isSelected ? 1 : 0.38 } : {}),
+              },
+            }
+          }),
         },
       ],
       ...(variant === "donut" && items.length > 0
@@ -817,10 +835,26 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
       ...(horizontal ? { width: Math.max(56, Math.min(120, Math.round(width * 0.34))), overflow: "truncate" } : {}),
     },
   }
+  const niceTargetBound = (val: number, dir: "max" | "min"): number => {
+    if (val === 0) return dir === "max" ? 1 : -1
+    const abs = Math.abs(val)
+    const mag = 10 ** Math.floor(Math.log10(abs))
+    const step = mag / 2
+    if (dir === "max") {
+      return val > 0 ? Math.ceil((val * 1.08) / step) * step : Math.ceil((val * 0.92) / step) * step
+    }
+    return val < 0 ? -Math.ceil((abs * 1.08) / step) * step : Math.floor((val * 0.92) / step) * step
+  }
   const valueAxis = {
     type: "value",
     show: visible.length > 0,
     splitNumber: 3,
+    ...(targetValue !== undefined
+      ? {
+          max: (ext: { max: number }) => (ext.max <= targetValue ? niceTargetBound(targetValue, "max") : undefined),
+          min: (ext: { min: number }) => (targetValue < Math.min(ext.min, 0) ? niceTargetBound(targetValue, "min") : undefined),
+        }
+      : {}),
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: !isSpark, lineStyle: { color: theme.gridLine, type: [3, 3] } },
@@ -859,8 +893,28 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
       formatter: axisFormatter,
     },
     ...(horizontal ? { xAxis: valueAxis, yAxis: categoryAxis } : { xAxis: categoryAxis, yAxis: valueAxis }),
-    series: visible.map(({ item, index }) => {
+    series: visible.map(({ item, index }, visibleIdx) => {
       const color = colorAt(index)
+      const hasBarSelection = Boolean(selectedLabel && labels.some((l) => l.trim() === selectedLabel))
+      const markLine =
+        visibleIdx === 0 && !isSpark && targetValue !== undefined
+          ? {
+              silent: true,
+              symbol: ["none", "none"],
+              lineStyle: { color: theme.fgMuted, width: 1.25, type: "dashed" as const, opacity: 0.8 },
+              label: {
+                show: true,
+                position: "insideEndTop" as const,
+                formatter: () => targetText ?? "",
+                color: theme.fgMuted,
+                fontFamily: theme.fontSans,
+                fontSize: 11,
+                fontWeight: 500,
+                distance: 4,
+              },
+              data: [horizontal ? { xAxis: targetValue } : { yAxis: targetValue }],
+            }
+          : undefined
       if (barLike) {
         const makeBarFill = (hex: string) =>
           new echarts.graphic.LinearGradient(
@@ -876,12 +930,20 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
         return {
           name: item.name,
           type: "bar",
-          data: singleCategoryBars
-            ? item.values.map((v, idx) => ({
-                value: v,
-                itemStyle: { color: makeBarFill(colorAt(idx)) },
-              }))
-            : [...item.values],
+          data:
+            singleCategoryBars || hasBarSelection
+              ? item.values.map((v, idx) => {
+                  const baseHex = singleCategoryBars ? colorAt(idx) : color
+                  const dimmed = hasBarSelection && labels[idx]?.trim() !== selectedLabel
+                  return {
+                    value: v,
+                    itemStyle: {
+                      color: makeBarFill(baseHex),
+                      ...(dimmed ? { opacity: 0.36 } : { opacity: 1 }),
+                    },
+                  }
+                })
+              : [...item.values],
           ...(stacked ? { stack: "total" } : {}),
           barMaxWidth: horizontal ? 28 : singleCategoryBars ? 48 : 34,
           barGap: "18%",
@@ -907,6 +969,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
                 },
               }
             : {}),
+          ...(markLine ? { markLine } : {}),
           emphasis: { focus: "series" },
         }
       }
@@ -926,6 +989,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
           scale: true,
           itemStyle: { color, borderColor: theme.groundHex, borderWidth: 1.5 },
         },
+        ...(markLine ? { markLine } : {}),
         ...(areaLike
           ? {
               areaStyle: {

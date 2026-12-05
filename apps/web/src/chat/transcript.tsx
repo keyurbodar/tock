@@ -866,6 +866,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                       <OpenUIBlock
                         code={seg().kind === "openui" ? (seg() as { readonly kind: "openui"; readonly code: string }).code : ""}
                         streaming={seg().kind === "openui" ? (seg() as { readonly kind: "openui"; readonly open: boolean }).open : false}
+                        sessionId={props.sessionId}
                         onSend={(text) => void send(props.sessionId, text)}
                       />
                     </Show>

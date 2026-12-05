@@ -21,6 +21,7 @@ const loadOpenUIRenderer = lazyModule(() =>
 export function OpenUIBlock(props: {
   code: string
   streaming?: boolean
+  sessionId?: string
   onSend?: (text: string) => void
 }) {
   void loadOpenUIRenderer().catch(() => setLoadFailed(true))
@@ -52,6 +53,7 @@ export function OpenUIBlock(props: {
             code={props.code}
             streaming={props.streaming}
             cacheId={cacheId()}
+            sessionId={props.sessionId}
             onSend={props.onSend}
           />
         )

@@ -12,6 +12,7 @@ import { addNote, needsNote } from "./notes"
 import { receiveSurfaceUpdate } from "../surface/store"
 import type { SurfaceDocument } from "@tock/protocol/surface"
 import { toast } from "~/components/ui/toast"
+import { formatSessionVisualContext } from "~/openui/visual-context"
 import type { Pending } from "@tock/client/tock/pending"
 import { applyLocalEvent, applyServerEvent, initialChatState, liveView, partingAnswer, pendingSends, type ChatState } from "@tock/client/state/chat"
 import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
@@ -632,7 +633,8 @@ export async function send(sessionId: string, text: string) {
     needs: known?.needs ?? null,
     needsKind: known?.needsKind ?? null,
   })
-  const outgoing: Outgoing = { id: item.id, text, sessionId, at: Date.now() }
+  const visualContext = formatSessionVisualContext(sessionId)
+  const outgoing: Outgoing = { id: item.id, text, sessionId, at: Date.now(), ...(visualContext ? { visualContext } : {}) }
   await idb.put("outbox", item.id, outgoing)
   await deliver(outgoing)
 }
@@ -642,6 +644,7 @@ interface Outgoing {
   readonly text: string
   readonly sessionId: string
   readonly at: number
+  readonly visualContext?: string
 }
 
 const delivering = new Set<string>()
@@ -655,7 +658,12 @@ async function deliver(item: Outgoing) {
   delivering.add(item.id)
   try {
     if (!streams.has(item.sessionId)) streamChat(item.sessionId, false)
-    const receipt = await rpc.call("chat.send", { sessionId: item.sessionId, text: item.text, operationId: item.id })
+    const receipt = await rpc.call("chat.send", {
+      sessionId: item.sessionId,
+      text: item.text,
+      operationId: item.id,
+      ...(item.visualContext ? { visualContext: item.visualContext } : {}),
+    })
     void idb.del("outbox", item.id)
     if (receipt.accepted === false) {
       const error = "Message was not accepted by the server. Please try sending again."
