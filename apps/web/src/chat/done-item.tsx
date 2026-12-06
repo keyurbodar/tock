@@ -2,7 +2,7 @@ import { createSignal, onCleanup } from "solid-js"
 import { behavior } from "~/lib/behavior"
 import { MenuItem, MenuItemLabel } from "~/components/ui/menu"
 import { Icon, type IconName } from "~/components/ui/icon"
-import { announce } from "../shell/announce"
+import { announce } from "~/lib/announce"
 
 /**
  * A menu item that answers on itself (torph's Copy → Copied): once the work lands, the label morphs to the done word,

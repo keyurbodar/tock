@@ -13,7 +13,7 @@ import { behavior } from "~/lib/behavior"
 import { attachVideoThumbnail, buildExpandedImagePreview, type ExpandedImagePreview } from "~/chat/ExpandedImagePreview"
 import { prepareVideoFirstFrame } from "@tock/client/lib/videoFirstFrame"
 import { TooltipLabel } from "~/components/ui/tooltip"
-import { createFileInputController, FileInput, type FileInputController } from "@ui-sdk/solid/file-input"
+import { createFileInputController, FileInput, type FileInputController } from "~/components/ui/file-input"
 
 /**
  * Ported from t3code:apps/web/src/components/chat/ComposerAttachmentStrip.tsx:67-97 (the fallback and the video tile's
@@ -64,7 +64,7 @@ function RetryUploadButton(props: { readonly item: Attachment; readonly variant:
     <TooltipLabel
       label={props.item.error ?? "Upload failed"}
       render={(trigger) => (
-        <Button {...trigger} variant={props.variant} size="icon-xs" class={props.class} onClick={() => props.onRetry(props.item.key)} aria-label={`Retry upload for ${props.item.name}`}>
+        <Button variant={props.variant} size="icon-xs" class={props.class} onClick={() => props.onRetry(props.item.key)} aria-label={`Retry upload for ${props.item.name}`} {...trigger}>
           <Icon name="arrow-clockwise" />
         </Button>
       )}

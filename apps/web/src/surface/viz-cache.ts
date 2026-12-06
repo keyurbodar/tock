@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { createHeightStore } from "~/chat/visual-heights"
+import { createHeightStore } from "~/lib/visual-heights"
 
 /**
  * Shared LRU render & height cache + viewport observer + scroll-settle coordinator for all

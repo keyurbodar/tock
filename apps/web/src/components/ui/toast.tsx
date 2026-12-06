@@ -89,11 +89,11 @@ function CopyErrorButton(props: { text: string }) {
       label={label()}
       render={(trigger) => (
         <button
-          {...trigger}
           type="button"
           aria-label={label()}
           class={buttonClass("ghost-muted", "icon-micro", "[--control-icon-color:currentColor] rounded-md text-secondary hover:bg-transparent hover:text-secondary")}
           onClick={() => copy(props.text)}
+          {...trigger}
         >
           <Show when={copied()} fallback={<Icon name="copy" class="!size-3" />}>
             <Icon name="check" class="!size-3 text-success transition-[scale,opacity] duration-snap starting:scale-50 starting:opacity-0" />

@@ -396,7 +396,6 @@ export function MarkdownFileLink(props: { id: string; name: string }) {
       class="pointer-events-auto"
       render={(trigger) => (
         <a
-          {...trigger}
           href={fileUrl(props.id)}
           dir="ltr"
           class={contextChipClass(documentChipKind(props.name) ?? "mention", contextChipStateClass + " chat-markdown-file-link")}
@@ -409,6 +408,7 @@ export function MarkdownFileLink(props: { id: string; name: string }) {
             event.stopPropagation()
             openFile({ id: props.id, name: props.name }, event.currentTarget)
           }}
+          {...trigger}
         >
           <span class={chipLead.slot} data-lead="pierre" aria-hidden="true">
             <PierreEntryIcon pathValue={props.name} class="size-[1em]" />

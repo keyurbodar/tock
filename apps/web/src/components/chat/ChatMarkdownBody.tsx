@@ -11,7 +11,8 @@ import { MarkdownCodeBlock } from "~/components/chat/MarkdownCodeBlock"
 import { extractFenceLanguage, extractFenceTitle, extractPreCodeMeta, isClosedCodeFence } from "~/components/chat/MarkdownCodeBlock.logic"
 import { MarkdownExternalLinkContent } from "~/components/chat/MarkdownExternalLink"
 import { fogSlices, playoutAt, playoutDone, stepPlayout, type PlayoutState } from "~/components/chat/splitOpenUISegments"
-import { createMarkdownRenderer, HastChildren, HastRevealContext, hastAttributes, markdownModule, type HastComponent, type HastComponents, type HastReveal, type HastTextComponent } from "~/components/chat/markdownRenderer"
+import { createMarkdownRenderer, HastChildren, HastRevealContext, hastAttributes, type HastComponent, type HastComponents, type HastReveal, type HastTextComponent } from "~/components/chat/markdownRenderer"
+import { GITHUB_ALERT_PRESENTATIONS, MarkdownAlert, MarkdownDetails, MarkdownTable } from "~/components/chat/markdownExtras"
 import { prefersReducedMotion } from "~/lib/motion"
 import { MermaidBlock } from "~/chat/diagram"
 import { OpenUIBlock } from "~/openui/OpenUIBlock"
@@ -322,10 +323,10 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
   blockquote: function MarkdownBlockquote(props) {
     const alertKind = () => String(props.node.properties.dataAlert ?? "")
     return (
-      <Show when={markdownModule()!.GITHUB_ALERT_PRESENTATIONS[alertKind()]} fallback={<blockquote {...hastAttributes(props.node)}>{props.children}</blockquote>}>
-        <Dynamic component={markdownModule()!.MarkdownAlert} kind={alertKind()} dir={props.node.properties.dir as string | undefined}>
+      <Show when={GITHUB_ALERT_PRESENTATIONS[alertKind()]} fallback={<blockquote {...hastAttributes(props.node)}>{props.children}</blockquote>}>
+        <MarkdownAlert kind={alertKind()} dir={props.node.properties.dir as string | undefined}>
           {props.children}
-        </Dynamic>
+        </MarkdownAlert>
       </Show>
     )
   },
@@ -333,14 +334,13 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     const summary = () => props.node.children.find((child): child is Element => child.type === "element" && child.tagName === "summary")
     const body = () => props.node.children.filter((child) => child !== summary())
     return (
-      <Dynamic
-        component={markdownModule()!.MarkdownDetails}
+      <MarkdownDetails
         open={props.node.properties.open === true}
         dir={props.node.properties.dir as string | undefined}
         summary={<HastChildren nodes={summary()?.children ?? []} components={CHAT_MARKDOWN_COMPONENTS} />}
       >
         <HastChildren nodes={body()} components={CHAT_MARKDOWN_COMPONENTS} />
-      </Dynamic>
+      </MarkdownDetails>
     )
   },
   /**
@@ -359,7 +359,7 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     const style = () => authoredImageSizeStyle(props.node.properties.width, props.node.properties.height)
     const [loaded, setLoaded] = createSignal<string>()
     const [failed, setFailed] = createSignal<string>()
-    const settled = () => src() !== "" && failed() !== src() && (!standalone() || loaded() === src())
+    const ready = () => src() !== "" && failed() !== src() && (!standalone() || loaded() === src())
     const events = {
       onLoad: (event: Event) => (setLoaded((event.currentTarget as HTMLImageElement).getAttribute("src") ?? undefined), setFailed(undefined)),
       onError: (event: Event) => (setFailed((event.currentTarget as HTMLImageElement).getAttribute("src") ?? undefined), setLoaded(undefined)),
@@ -369,7 +369,7 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
     }
     return (
       <Show
-        when={settled()}
+        when={ready()}
         fallback={
           <Show when={standalone()} fallback={<Show when={failed() === src()} fallback={<span role="status" aria-label="Loading image" class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME} />}><span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, "rounded-md bg-fill-card px-2 py-1 text-caption text-secondary")}><MediaUnavailableLabel alt={alt()} /></span></Show>}>
             <span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME, "relative")} style={style()} role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"}>
@@ -404,9 +404,9 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
   },
   table: function MarkdownTableRenderer(props) {
     return (
-      <Dynamic component={markdownModule()!.MarkdownTable} attributes={hastAttributes(props.node)}>
+      <MarkdownTable attributes={hastAttributes(props.node)}>
         {props.children}
-      </Dynamic>
+      </MarkdownTable>
     )
   },
   pre: function MarkdownPre(props) {

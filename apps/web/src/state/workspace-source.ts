@@ -28,6 +28,29 @@ export interface MakeItem {
   working?: boolean
 }
 
+export interface WorkspaceChangedItem {
+  readonly id: string
+  readonly title: string
+  readonly type: MakeKind | "File"
+  readonly when: string
+}
+
+export interface WorkspacePageBody {
+  readonly lede: string
+  readonly table?: { readonly head: readonly string[]; readonly rows: readonly (readonly string[])[] }
+}
+
+export type FileKind = "doc" | "pdf" | "image" | "video" | "code" | "table" | "other"
+
+export interface WorkspaceFile {
+  readonly id: string
+  readonly kind: FileKind
+  readonly name: string
+  /** The one useful fact: words, pages, lines, rows or length, then the size. */
+  readonly meta: string
+  readonly title?: string
+}
+
 export const MAKE_KINDS: readonly { kind: MakeKind; icon: IconName; tone: "orange" | "purple" | "yellow" | "blue" }[] = [
   { kind: "Whiteboard", icon: "shapes", tone: "orange" },
   { kind: "Design", icon: "palette", tone: "purple" },
@@ -44,10 +67,29 @@ export const MAKE_HERO: readonly { kind: MakeKind; prompt: string }[] = [
   { kind: "Design", prompt: "A poster for the meetup" },
 ]
 
+export const MAKE_TEMPLATES: readonly { name: string; note: string; prompt: string }[] = [
+  { name: "Daily todo", note: "A checklist for your day", prompt: "Make me a page called “Daily todo”: today’s date, what’s on my calendar, what I’ve asked you to keep track of, and a short checklist for the day." },
+  { name: "Emails to answer", note: "Mail that needs a reply", prompt: "Make me a page called “Emails to answer”: the mail that needs a reply, sorted by urgency, with who it’s from and what they want in a line each." },
+  { name: "Calendar scheduler", note: "Find time for anything", prompt: "Make me a page that finds open time on my calendar for anything I ask." },
+  { name: "Morning brief", note: "Your day at a glance", prompt: "Make me a page called “Morning brief”: the day ahead, first meeting and when to leave, the weather, and anything that came in overnight." },
+]
+
+/** What a task's page says when it opens. */
+export const taskOpening = (task: Task) =>
+  task.made
+    ? { message: "Hi, I’ve picked this up. Is there anything you’d like done here, or is it another test?", check: "Check whether there’s anything to do or it’s a test" }
+    : task.status === "needs-input"
+      ? { message: "Got it, I’m on this one. Anything you’d like done here, or is it another test?", check: "Check what you’d like done" }
+      : { message: `I’ve picked up your “${task.title}” task. What would you like done for it, or were you just trying out handing tasks over?`, check: "Find out what you’d like done for this task" }
+
 /** Port isolating workspace data (Tasks & Make) from fixture vs. backend implementations. */
 export interface WorkspaceSource {
   readonly initialTasks: () => readonly Task[]
   readonly initialMakes: () => readonly MakeItem[]
+  readonly changed?: () => readonly WorkspaceChangedItem[]
+  readonly pageBody?: (id: string) => WorkspacePageBody | undefined
+  readonly files?: () => readonly WorkspaceFile[]
+  readonly postTaskAsk?: (task: Task) => void
   readonly onTaskAdded?: (task: Task) => void
   readonly onTaskChecked?: (taskId: string) => void
   readonly onMakeStarted?: (item: MakeItem) => void

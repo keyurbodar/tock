@@ -2,8 +2,34 @@
  * The right-hand panes (Tasks, Make, Sessions, an open file or page) and what they show.
  * Talks only to the neutral `WorkspaceSource` port — never imports `fixtures/*` directly.
  */
-import { createSignal, createStore } from "solid-js"
-import { EMPTY_WORKSPACE_SOURCE, type MakeItem, type MakeKind, type Task, type WorkspaceSource } from "./workspace-source"
+import { createSignal, createStore, untrack } from "solid-js"
+import {
+  EMPTY_WORKSPACE_SOURCE,
+  MAKE_HERO,
+  MAKE_KINDS,
+  MAKE_TEMPLATES,
+  taskOpening,
+  type MakeItem,
+  type MakeKind,
+  type Task,
+  type WorkspaceChangedItem,
+  type WorkspaceFile,
+  type WorkspacePageBody,
+  type WorkspaceSource,
+} from "./workspace-source"
+export {
+  MAKE_HERO,
+  MAKE_KINDS,
+  MAKE_TEMPLATES,
+  taskOpening,
+  type MakeItem,
+  type MakeKind,
+  type Task,
+  type WorkspaceChangedItem,
+  type WorkspaceFile,
+  type WorkspacePageBody,
+  type WorkspaceSource,
+}
 import { speed } from "~/lib/motion"
 import { behavior } from "~/lib/behavior"
 
@@ -13,6 +39,18 @@ export type MakeView =
   | { kind: "home" }
   | { kind: "compose"; type: MakeKind; title?: string; draft: string }
   | { kind: "run"; type: MakeKind; title: string; startedAt: number }
+
+const OPEN_KEY = "tock.sidebar.open"
+const [sidebarOpen, setSidebarOpen] = createSignal(typeof localStorage !== "undefined" ? localStorage.getItem(OPEN_KEY) !== "0" : true)
+export { sidebarOpen }
+
+export const toggleSidebar = (next = !untrack(sidebarOpen)) => {
+  setSidebarOpen(next)
+  try {
+    localStorage.setItem(OPEN_KEY, next ? "1" : "0")
+  } catch {}
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? "[data-sidebar-close]" : "[data-chat-header-start] > button")?.focus({ preventScroll: true }))
+}
 
 const [pane, setPane] = createSignal<Pane | null>("tasks")
 export { pane }
@@ -33,6 +71,8 @@ interface Workspace {
   newMenu: boolean
   file: string | null
   page: string | null
+  changed: WorkspaceChangedItem[]
+  files: WorkspaceFile[]
 }
 
 let activeSource: WorkspaceSource = EMPTY_WORKSPACE_SOURCE
@@ -48,8 +88,13 @@ const [workspace, setStore] = createStore<Workspace>({
   newMenu: false,
   file: null,
   page: null,
+  changed: [...(activeSource.changed?.() ?? [])],
+  files: [...(activeSource.files?.() ?? [])],
 })
 export { workspace }
+
+export const workspacePageBody = (id: string): WorkspacePageBody | undefined => activeSource.pageBody?.(id)
+export const postWorkspaceTaskAsk = (task: Task): void => activeSource.postTaskAsk?.(task)
 
 /** Registers the active `WorkspaceSource` (fixture or live backend) and hydrates initial tasks & makes. */
 export function registerWorkspaceSource(source: WorkspaceSource): void {
@@ -57,6 +102,8 @@ export function registerWorkspaceSource(source: WorkspaceSource): void {
   setWorkspace({
     tasks: [...source.initialTasks()],
     makes: [...source.initialMakes()],
+    changed: [...(source.changed?.() ?? [])],
+    files: [...(source.files?.() ?? [])],
   })
 }
 

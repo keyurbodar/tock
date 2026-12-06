@@ -1,4 +1,4 @@
-import { PasswordInput, PasswordInputControl, PasswordInputToggle } from "@ui-sdk/solid/password-input"
+import { PasswordInputRoot as PasswordInput, PasswordInputControl, PasswordInputToggle } from "~/components/ui/password-input"
 import { buttonClass } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
 

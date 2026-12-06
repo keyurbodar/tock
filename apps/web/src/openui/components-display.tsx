@@ -24,7 +24,7 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "~/components/
 import { toast } from "~/components/ui/toast"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { openLightbox } from "~/chat/lightbox-state"
-import { readAspectRatio, rememberAspectRatio } from "~/chat/visual-heights"
+import { readAspectRatio, rememberAspectRatio } from "~/lib/visual-heights"
 import { behavior } from "~/lib/behavior"
 import { prefersReducedMotion, speed } from "~/lib/motion"
 import { cn } from "~/lib/utils"
@@ -949,7 +949,7 @@ function CarouselView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     <div
       tabindex="0"
       aria-label="Carousel"
-      class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 [scrollbar-width:thin]"
+      class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1"
     >
       <For each={asSlides(props.node.props.slides)} keyed={false}>
         {(slide) => (

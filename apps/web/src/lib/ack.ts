@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js"
 import { behavior } from "~/lib/behavior"
-import { announce } from "../shell/announce"
+import { announce } from "./announce"
 
 /**
  * The control answers for itself (Keyur: morph the thing you pressed, add no layer). An ack is a short-lived state on the

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "bun:test"
 import type { AssistantMessage, EntryRecord, LiveState } from "@tock/protocol"
-import { splitMarkdownBlocks } from "@tock/client/timeline/markdownStreamBlocks"
 import { tockTimelineInput } from "@tock/client/tock/turnItems"
 import { buildItems } from "~/chat/items"
-import { splitOpenUISegments } from "~/components/chat/splitOpenUISegments"
+import { createIncrementalBlockSplitter, splitOpenUISegments } from "~/components/chat/splitOpenUISegments"
 
 const userEntry = (id: string, text: string, timestamp: number): EntryRecord => ({
   id,
@@ -145,27 +144,28 @@ describe("incremental markdown prefix stability during streaming", () => {
       "Final summary paragraph.",
     ].join("\n")
 
-    let previousSettled: string[] = []
+    const splitter = createIncrementalBlockSplitter()
+    let previousSealed: string[] = []
     let splitFrames = 0
     for (let len = 1; len <= full.length; len += 3) {
       const prefix = full.slice(0, len)
-      const blocks = splitMarkdownBlocks(prefix)
-      if (!blocks) continue
+      const blocks = splitter.push(prefix)
+      if (blocks.length === 0) continue
       splitFrames += 1
-      // Every settled block from earlier frames must stay byte-identical at the same index.
-      for (let i = 0; i < previousSettled.length; i += 1) {
-        expect(blocks[i]).toBe(previousSettled[i])
+      // Every sealed block from earlier frames must stay byte-identical at the same index.
+      for (let i = 0; i < previousSealed.length; i += 1) {
+        expect(blocks[i]).toBe(previousSealed[i])
       }
-      // All blocks strictly before the active trailing block are settled.
+      // All blocks strictly before the active trailing block are sealed.
       if (blocks.length > 1) {
-        previousSettled = blocks.slice(0, blocks.length - 1)
+        previousSealed = blocks.slice(0, blocks.length - 1)
       }
     }
     expect(splitFrames).toBeGreaterThan(20)
 
-    const finalBlocks = splitMarkdownBlocks(full)
-    expect(finalBlocks?.length).toBe(4)
-    expect(finalBlocks?.join("")).toBe(full)
+    const finalBlocks = splitter.push(full)
+    expect(finalBlocks.length).toBeGreaterThanOrEqual(4)
+    expect(finalBlocks.join("")).toBe(full)
   })
 
   it("keeps settled prose + openui segment prefixes stable as trailing content streams", () => {

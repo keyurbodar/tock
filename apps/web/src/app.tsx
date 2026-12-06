@@ -3,8 +3,9 @@ import { createEffect, createSignal, Show, untrack } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { opening } from "./chat/lightbox-state"
 import { app, boot } from "./state/app"
+import { bootWorkspaceFixtures } from "./workspace/boot"
 import { Sidebar } from "./shell/sidebar"
-import { narrow } from "./shell/narrow"
+import { narrow } from "./lib/narrow"
 import { Gate } from "./shell/gate"
 import { Shortcuts } from "./shell/shortcuts"
 import { Toaster } from "~/components/ui/toast"
@@ -36,7 +37,7 @@ function Shell(props: { children?: JSX.Element }) {
   })
   return (
     <div class="relative flex h-full overflow-hidden bg-page" data-narrow={narrow() ? "" : undefined}>
-      <a class="fixed start-3 top-3 z-[150] -translate-x-[200vw] rounded-md bg-surface-panel px-3 py-1.5 text-primary text-body no-underline focus-visible:translate-x-0" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
+      <a class="fixed start-3 top-3 z-20 -translate-x-[200vw] rounded-md bg-surface-panel px-3 py-1.5 text-primary text-body no-underline focus-visible:translate-x-0" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
         Skip to chat
       </a>
       <Boundary surface="sidebar">
@@ -62,6 +63,6 @@ function Shell(props: { children?: JSX.Element }) {
 }
 
 export function App() {
-  void boot()
+  void bootWorkspaceFixtures().then(() => boot())
   return <Router>{(props) => <Shell>{props.children}</Shell>}</Router>
 }

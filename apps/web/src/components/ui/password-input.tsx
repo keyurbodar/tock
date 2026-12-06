@@ -8,6 +8,8 @@ import { cn } from "~/lib/utils"
  * A password field on ui-sdk PasswordInput, drawn as Duet's TextInput (field.tsx): the field fill and its hairline ring
  * on the root, which takes the focus shadow while the input inside has focus, and a ghost toggle that shows the password.
  */
+export const { PasswordInput: PasswordInputRoot, PasswordInputControl, PasswordInputToggle } = P
+
 export function PasswordInput(props: Omit<ComponentProps<typeof P.PasswordInput>, "class" | "children"> & { class?: string; placeholder?: string; inputId?: string }) {
   return (
     <P.PasswordInput

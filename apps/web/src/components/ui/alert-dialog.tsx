@@ -23,7 +23,7 @@ export function AlertDialogPopup(props: Omit<ComponentProps<typeof A.AlertDialog
       <A.AlertDialogBackdrop class={DIALOG_BACKDROP_CLASS} data-slot="alert-dialog-backdrop" />
       <A.AlertDialogContent
         {...omit(props, "class", "children")}
-        data-slot="alert-dialog-popup"
+        data-slot="alert-dialog-content"
         class={cn(DIALOG_POPUP_CLASS, "max-h-full max-w-lg text-primary", DIALOG_MOBILE_SHEET_CLASS, viewportPlacement, mobileViewportPlacement, props.class)}
       >
         {props.children}

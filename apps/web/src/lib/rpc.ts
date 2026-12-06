@@ -328,11 +328,10 @@ class Connection implements RpcTransport {
 
   /** One attempt per iteration in its own Scope; backoff resets whenever a session successfully opened. */
   private supervise(): Effect.Effect<void> {
-    const self = this
-    const oneCycle = Effect.gen(function* () {
+    const oneCycle = Effect.gen({ self: this }, function* () {
       let opened = false
-      yield* SubscriptionRef.set(self.stateRef, "connecting")
-      yield* self
+      yield* SubscriptionRef.set(this.stateRef, "connecting")
+      yield* this
         .attempt(() => {
           opened = true
         })
@@ -340,9 +339,9 @@ class Connection implements RpcTransport {
           Effect.scoped,
           Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void)),
         )
-      yield* SubscriptionRef.set(self.session, Option.none())
-      self.client = null
-      yield* SubscriptionRef.set(self.stateRef, "closed")
+      yield* SubscriptionRef.set(this.session, Option.none())
+      this.client = null
+      yield* SubscriptionRef.set(this.stateRef, "closed")
       if (!opened) return yield* Effect.fail("disconnected" as const)
       yield* Effect.sleep("400 millis")
     })
@@ -351,14 +350,13 @@ class Connection implements RpcTransport {
 
   /** One socket, its protocol and its client, published until its transport ends. */
   private attempt(onOpen: () => void): Effect.Effect<void, never, Scope.Scope> {
-    const self = this
-    return Effect.gen(function* () {
+    return Effect.gen({ self: this }, function* () {
       const ended = yield* Deferred.make<never, RequestError>()
       const hooks = RpcClient.ConnectionHooks.of({
-        onConnect: Effect.gen(function* () {
-          if (self.client) {
+        onConnect: Effect.gen({ self: this }, function* () {
+          if (this.client) {
             onOpen()
-            yield* SubscriptionRef.set(self.stateRef, "open")
+            yield* SubscriptionRef.set(this.stateRef, "open")
           }
         }),
         onDisconnect: Effect.suspend(() => Deferred.fail(ended, connectionLost())).pipe(Effect.asVoid),
@@ -371,17 +369,17 @@ class Connection implements RpcTransport {
           retryTransientErrors: false,
         }),
       ).pipe(
-        Layer.provide(Socket.layerWebSocket(self.url, { openTimeout: "10 seconds" })),
+        Layer.provide(Socket.layerWebSocket(this.url, { openTimeout: "10 seconds" })),
         Layer.provide(Socket.layerWebSocketConstructorGlobal),
         Layer.provide(RpcSerialization.layerJson),
         Layer.provide(Layer.succeed(RpcClient.ConnectionHooks, hooks)),
       )
       const built = yield* Layer.build(protocol)
       const client = yield* RpcClient.make(RpcProtocol).pipe(Effect.provide(built))
-      self.client = client as unknown as Record<string, Method>
-      yield* SubscriptionRef.set(self.session, Option.some({ client: self.client }))
+      this.client = client as unknown as Record<string, Method>
+      yield* SubscriptionRef.set(this.session, Option.some({ client: this.client }))
       onOpen()
-      yield* SubscriptionRef.set(self.stateRef, "open")
+      yield* SubscriptionRef.set(this.stateRef, "open")
       return yield* Deferred.await(ended).pipe(Effect.ignore)
     })
   }

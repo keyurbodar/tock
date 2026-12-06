@@ -9,7 +9,7 @@ import { Button, buttonClass } from "~/components/ui/button"
 import { Textarea } from "~/components/ui/field"
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/form-field"
 import { Icon } from "~/components/ui/icon"
-import { titleOf, type Session } from "../state/app"
+import { saveThreadInstructions, titleOf, type Session } from "../state/app"
 
 const [instructing, setInstructing] = createSignal<Session>()
 export { setInstructing }
@@ -36,6 +36,7 @@ export function Instructions() {
         if (text().trim()) localStorage.setItem(key(session.id), text())
         else localStorage.removeItem(key(session.id))
       } catch {}
+      void saveThreadInstructions(session.id, text())
     }
     close()
   }

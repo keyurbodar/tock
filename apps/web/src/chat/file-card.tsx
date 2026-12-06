@@ -4,7 +4,7 @@
 import { Match, Show, Switch } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { cn } from "~/lib/utils"
-import type { FixtureFile } from "../fixtures/files"
+import type { WorkspaceFile } from "~/state/workspace-source"
 
 const Page = (props: { title: string; pdf?: boolean }) => (
   <div class="h-full bg-paper px-4.5 py-4 tracking-normal text-scrim">
@@ -43,7 +43,7 @@ const Art = (props: { video?: boolean }) => (
 )
 
 /** The preview area alone: the chat card shows it small, the file pane large. */
-export function FilePreview(props: { file: FixtureFile; large?: boolean }) {
+export function FilePreview(props: { file: WorkspaceFile; large?: boolean }) {
   const size = () => (props.large ? "w-90" : "w-65")
   return (
     <Switch>

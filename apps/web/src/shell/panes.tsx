@@ -14,29 +14,34 @@ import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarIconButton, ToolbarSeparat
 import { Input, Textarea } from "~/components/ui/field"
 import { cn } from "~/lib/utils"
 import { prefersReducedMotion, speed } from "~/lib/motion"
-import { MAKE_HERO, MAKE_KINDS, MAKE_TEMPLATES, fixtureChanged, fixturePageBodies, taskOpening, type MakeKind, type Task } from "../fixtures/workspace"
-import { fixtureFiles } from "../fixtures/files"
 import { FilePreview } from "../chat/file-card"
 import {
   addTask,
   anyWorking,
   checkTask,
   closePane,
+  MAKE_HERO,
+  MAKE_KINDS,
+  MAKE_TEMPLATES,
   openPage,
   openPane,
   openTask,
   pane,
+  postWorkspaceTaskAsk,
   setMakeView,
   setNewMenu,
   setWorkspace,
   showTasks,
+  sidebarOpen,
   startMake,
+  taskOpening,
   undoTask,
   workspace,
+  workspacePageBody,
+  type MakeKind,
+  type Task,
   type TaskTab,
 } from "../state/workspace"
-import { postTaskAsk } from "../fixtures/chat"
-import { sidebarOpen } from "./sidebar"
 
 const TONE: Record<"orange" | "purple" | "yellow" | "blue", { ink: string; chip: string }> = {
   orange: { ink: "text-tint-orange", chip: "bg-kind-orange" },
@@ -173,7 +178,7 @@ function TaskRow(props: { task: Task }) {
 function TaskList() {
   const [draft, setDraft] = createSignal("")
   const add = () => {
-    addTask(draft(), postTaskAsk)
+    addTask(draft(), postWorkspaceTaskAsk)
     setDraft("")
   }
   const visible = createMemo(() => (workspace.tab === "scheduled" ? [] : workspace.tasks.filter((task) => (workspace.tab === "today" ? !task.resolved : true))))
@@ -690,7 +695,7 @@ function SessionsPane() {
 }
 
 function FilePane() {
-  const file = () => fixtureFiles.find((f) => f.id === workspace.file)
+  const file = () => workspace.files.find((f) => f.id === workspace.file)
   return (
     <Show when={file()}>
       {(f) => (
@@ -724,11 +729,11 @@ function FilePane() {
  * the page itself. Tock keeps no page bodies, so the fixtures hold the sample a page shows.
  */
 function PagePane() {
-  const page = () => [...workspace.makes, ...fixtureChanged].find((each) => each.id === workspace.page)
+  const page = () => [...workspace.makes, ...workspace.changed].find((each) => each.id === workspace.page)
   return (
     <Show when={page()}>
       {(p) => {
-        const body = () => fixturePageBodies[p().id]
+        const body = () => workspacePageBody(p().id)
         return (
           <div class="flex h-full flex-col">
             <div class="flex flex-none items-center gap-sm border-b bg-surface-1 px-2 pt-3 pb-2">

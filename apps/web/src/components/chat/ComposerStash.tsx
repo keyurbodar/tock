@@ -1,11 +1,10 @@
 import { createEffect, For } from "solid-js"
-import * as P from "@ui-sdk/solid/popover"
-import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
+import { Listbox, ListboxItem } from "~/components/ui/listbox"
 import type { PromptStashEntry } from "@tock/client/chat/promptStash"
 import { stashSnippet } from "@tock/client/chat/promptStash"
 import { Icon } from "~/components/ui/icon"
 import { buttonClass, Pressable } from "~/components/ui/button"
-import { Popover, PopoverTrigger } from "~/components/ui/popover"
+import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
 import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
 import {
@@ -66,7 +65,7 @@ export function ComposerStash(props: {
           </ComposerBannerRow>
         </PopoverTrigger>
       </ComposerBannerRoot>
-      <P.PopoverContent container={document.body} side="top" align="end" sideOffset={8} collisionPadding={8} data-prompt-stash-menu="true" class={cn(menuPopupClass, "z-[130] w-80 max-w-[min(20rem,calc(100vw-2rem))]")}>
+      <PopoverContent side="top" align="end" sideOffset={8} collisionPadding={8} padding="none" data-prompt-stash-menu="true" class={cn(menuPopupClass, "w-80 max-w-[min(20rem,calc(100vw-2rem))]")}>
         <Listbox<string>
           aria-label="Stashed prompts"
           activation="manual"
@@ -107,7 +106,7 @@ export function ComposerStash(props: {
             )}
           </For>
         </Listbox>
-      </P.PopoverContent>
+      </PopoverContent>
     </Popover>
   )
 }

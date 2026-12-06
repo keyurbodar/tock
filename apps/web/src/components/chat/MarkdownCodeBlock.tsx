@@ -6,9 +6,9 @@ import type { JSX } from "@solidjs/web"
 import { IconButton } from "~/components/ui/button"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
-import { highlightCode } from "~/chat/code"
+import { highlightCode } from "~/lib/code-highlight"
 import { MiddleTruncate } from "~/components/ui/middle-truncate"
-import { narrow } from "~/shell/narrow"
+import { narrow } from "~/lib/narrow"
 
 /**
  * t3code:apps/web/src/components/chat/MarkdownCodeBlock.tsx: its frame, header and actions with their classes as written.

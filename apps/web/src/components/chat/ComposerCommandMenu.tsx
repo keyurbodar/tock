@@ -3,7 +3,7 @@ import { Icon, type IconName } from "~/components/ui/icon"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { Suggest, SuggestContent, SuggestGroup, SuggestGroupLabel, SuggestItem, SuggestStatus, type SuggestController, type SuggestEditor, type SuggestSelectDetails } from "~/components/ui/suggest"
 import { LeadOnly, type View } from "~/chat/mention"
-import { TRIGGER_RULES, type MentionToken, type TriggerChar } from "~/chat/mention-input"
+import { TRIGGER_RULES, type MentionToken, type TriggerChar } from "~/components/ui/suggest"
 
 /**
  * The composer's @, # and / suggestions on ui-sdk TriggerMenu (~/components/ui/suggest), which owns the match at the

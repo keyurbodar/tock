@@ -349,7 +349,7 @@
   --animate-pop: pop-in-90 var(--cds-dur-base) var(--cds-ease-out) both;
   --animate-scale-in: scale-in var(--tock-dur-lightbox) ease-out both;
   --animate-pill-in: cds-pill-in var(--cds-dur-base) var(--cds-ease-overshoot), cds-fade-in var(--cds-dur-base) var(--cds-ease-out);
-  --animate-chip-in: chip-in var(--tock-dur-step) var(--cds-ease-overshoot) both;
+  --animate-chip-in: chip-in var(--tock-dur-step) var(--cds-ease-overshoot) backwards;
   --animate-step-in: step-in var(--tock-dur-step) ease-out both;
   --animate-side-panel-in: side-panel-in var(--tock-dur-reveal) ease-out both;
   --animate-slide-in-end: cds-slide-in-end var(--tock-dur-reveal) ease-out both;
@@ -418,7 +418,7 @@
   --make-blur: var(--blur-lg);
   --make-veil: color-mix(in srgb, var(--cds-page-bg) 40%, transparent);
   --react-badge-ring: var(--cds-page-bg);
-  --scrollbar-size: 6px;
+  --scrollbar-size: 8px;
   --focus-ring-color: var(--cds-fill-accent);
   --focus-ring-width: 1px;
   --focus-ring-offset: 2px;

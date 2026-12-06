@@ -16,7 +16,7 @@ import { Icon } from "~/components/ui/icon"
 import { Skeleton } from "~/components/ui/skeleton"
 import { useVizThemeTick } from "~/surface/rough-svg"
 import { observeNearViewport } from "~/surface/viz-cache"
-import { readVisualHeight, rememberVisualHeight } from "../visual-heights"
+import { readVisualHeight, rememberVisualHeight } from "~/lib/visual-heights"
 
 /** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */
 const FIRST_HEIGHT_WAIT_MS = 600

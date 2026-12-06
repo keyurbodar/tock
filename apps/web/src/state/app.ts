@@ -38,9 +38,8 @@ import { limits } from "~/lib/limits"
 import { RequestError, rpc, type ConnectionState } from "~/lib/rpc"
 import type { ChatStatus } from "~/lib/status"
 import { formatSessionVisualContext } from "~/openui/visual-context"
-import { announce } from "~/shell/announce"
+import { announce } from "~/lib/announce"
 import { receiveSurfaceUpdate } from "~/surface/store"
-import { bootWorkspaceFixtures } from "~/workspace/boot"
 import { mergeSessions } from "./sessions"
 import { emitUiEvent } from "./ui-events"
 
@@ -77,7 +76,7 @@ export interface Session extends SessionSummary {
   plainTitle?: string
 }
 
-const noMeta: ThreadMeta = {
+export const noMeta: ThreadMeta = {
   title: null,
   titleSource: null,
   icon: null,
@@ -191,6 +190,7 @@ interface CachedThread {
 const WARM_CACHE_MAX = 64
 const warmCache = new Map<string, CachedThread>()
 const lastCachedKey = new Map<string, string>()
+const lastCachedCount = new Map<string, number>()
 
 function rememberWarm(sessionId: string, cached: CachedThread) {
   if (warmCache.has(sessionId)) warmCache.delete(sessionId)
@@ -208,8 +208,16 @@ function cacheThread(sessionId: string) {
   const key = `${stream?.streamId ?? ""}:${stream?.seq ?? 0}:${chat.entries.length}`
   if (lastCachedKey.get(sessionId) === key) return
   lastCachedKey.set(sessionId, key)
+  const prevCount = lastCachedCount.get(sessionId)
   const payload: CachedThread = { entries: [...chat.entries], stream }
   rememberWarm(sessionId, payload)
+  if (prevCount !== undefined && chat.entries.length > prevCount && prevCount > 0) {
+    const delta = chat.entries.slice(prevCount)
+    lastCachedCount.set(sessionId, chat.entries.length)
+    void idb.appendEntries(sessionId, delta, { stream })
+    return
+  }
+  lastCachedCount.set(sessionId, chat.entries.length)
   void idb.put("threads", sessionId, payload)
 }
 
@@ -397,14 +405,12 @@ function handleAppEvent(ev: AppEvent): void {
 Effect.runFork(Stream.fromPubSub(rpc.appEvents).pipe(Stream.runForEach((ev) => Effect.sync(() => handleAppEvent(ev)))))
 
 export async function boot() {
-  if (import.meta.env.VITE_FIXTURES) {
-    await bootWorkspaceFixtures()
-  }
   // Start the RPC transport immediately — never block socket dial on IndexedDB reads.
   rpc.start()
 
-  void idb.get<unknown>("sessions", "list").then((raw) => {
-    const cached = decodeEach(ThreadRow)(raw).items as Session[]
+  // Single-TX IDB v3 boot snapshot (sessions + active thread tail + outbox) in Dedicated Worker.
+  void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(openChat()).then((snap) => {
+    const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]
     if (cached?.length && !app.sessionsLoaded) {
       setApp((s) => {
         s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
@@ -412,6 +418,20 @@ export async function boot() {
         // A cached list is a list: the shell opens on it while the server's RPC copy is on its way.
         s.sessionsLoaded = true
       })
+    }
+    if (snap.activeThread && snap.activeThread.entries.length > 0 && !warmCache.has(snap.activeThread.sessionId)) {
+      const entries = decodeEach(EntrySchema)(snap.activeThread.entries).items
+      if (entries.length > 0) {
+        rememberWarm(snap.activeThread.sessionId, { entries, stream: snap.activeThread.meta?.stream ?? null })
+        lastCachedCount.set(snap.activeThread.sessionId, entries.length)
+      }
+    }
+    if (snap.outbox.length > 0) {
+      for (const item of [...snap.outbox].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
+        chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "send", operationId: item.id, text: item.text, at: item.at }))
+        markChatDirty(item.sessionId)
+        if (rpc.state === "open") enqueueOutbox(item)
+      }
     }
   })
 
@@ -423,10 +443,9 @@ export async function boot() {
       if (entries.length === 0) continue
       const stream = Array.isArray(raw) || !raw ? null : (raw.stream ?? null)
       rememberWarm(id, { entries, stream })
+      lastCachedCount.set(id, entries.length)
     }
   })
-
-  void flushOutbox()
 }
 
 const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function* () {
@@ -448,7 +467,7 @@ const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function
     reconcile(sessions, "id")(s.sessions)
     s.sessionsLoaded = true
   })
-  void idb.put("sessions", "list", sessions)
+  void idb.putSessions(sessions)
 })
 
 export function refreshSessions(): Promise<void> {
@@ -760,7 +779,7 @@ export async function send(sessionId: string, text: string) {
   })
   const visualContext = formatSessionVisualContext(sessionId)
   const outgoing: Outgoing = { id: item.id, text, sessionId, at: Date.now(), ...(visualContext ? { visualContext } : {}) }
-  await idb.put("outbox", item.id, outgoing)
+  await idb.putOutbox(item.id, outgoing)
   enqueueOutbox(outgoing)
 }
 
@@ -797,11 +816,11 @@ export async function answerAsk(sessionId: string, answer: string) {
   }
 }
 
-/** Stop is instant: the live run leaves the screen on the press, and the server's answer only reconciles. */
+/** Stop is instant: the live run leaves the screen on the press, preserving any partial reply in `streaming.unsaved` until history reconciles. */
 export async function abort(sessionId: string) {
   const current = chatOf(sessionId)
   if (current.live?.run !== undefined) {
-    chats.set(sessionId, { ...current, live: null })
+    chats.set(sessionId, applyLocalEvent(current, { type: "abort" }))
     markChatDirty(sessionId)
   }
   try {

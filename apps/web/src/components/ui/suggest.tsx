@@ -14,6 +14,26 @@ import { menuItemClass, menuPopupClass, menuViewportClass } from "./menu"
 export const { TriggerMenu: Suggest, TriggerMenuStatus: SuggestStatus, TriggerMenuGroup: SuggestGroup, createTriggerMenuController: createSuggestController } = T
 export type { EditorChange as SuggestEditorChange, TextEditorAdapter as SuggestEditor, TriggerMenuController as SuggestController, TriggerMenuSelectDetails as SuggestSelectDetails, TriggerDefinition as SuggestTrigger } from "@ui-sdk/solid/trigger-menu"
 
+/** The characters that open the composer's suggestions: @ helpers, files, apps; # channels; / skills and commands. */
+export type TriggerChar = "@" | "#" | "/"
+
+/**
+ * How each trigger matches. A file path after @ may hold slashes (`@src/chat/composer.tsx`), so a slash inside an @
+ * query belongs to that query instead of opening the / menu; # and / queries stop at a slash.
+ */
+export const TRIGGER_RULES: readonly { readonly char: TriggerChar; readonly pattern: RegExp; readonly maxLength: number }[] = [
+  { char: "@", pattern: /[^\s@#\ufffc]/u, maxLength: 80 },
+  { char: "#", pattern: /[^\s@#/\ufffc]/u, maxLength: 40 },
+  { char: "/", pattern: /[^\s@#/\ufffc]/u, maxLength: 40 },
+]
+
+/** The mention chip a chosen suggestion inserts, carried in a ui-sdk token's data. */
+export interface MentionToken {
+  readonly kind: string
+  readonly value: string
+  readonly label: string
+}
+
 /** The popup and its listbox: above the anchor by default, as wide as the anchor allows, scrolling inside Duet's 6px inset. */
 export function SuggestContent(props: Omit<ComponentProps<typeof T.TriggerMenuContent>, "children" | "class"> & { class?: string; label: string; children: JSX.Element }) {
   return (

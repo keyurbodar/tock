@@ -183,7 +183,7 @@ html[data-theme-token-probe] *::before,
 html[data-theme-token-probe] *::after {
   transition: none !important;
 }
-html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-entering]) {
+html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]) {
   animation: none !important;
 }
 
@@ -780,22 +780,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   color: var(--cds-text-primary) !important;
 }
 
-/* Words own their arrival (.tk-wd). Blocks that carry no word spans (code, tables, rules, images, diagrams) fade in
-   once as they arrive. @starting-style only applies when an element is first inserted, and ChatMarkdown leaves
-   data-streaming off a reply it already showed, so remounting it never replays the fade. */
-.chat-markdown[data-streaming] :is(p, li, blockquote) {
-  text-wrap: auto;
-}
-
-.chat-markdown[data-streaming] > :is(pre, table, hr, img, .chat-markdown-table-container),
-.chat-markdown[data-streaming] :is(.chat-markdown-shiki, .chat-markdown-mermaid) {
-  transition: opacity var(--cds-dur-sheet) var(--cds-ease-out);
-
-  @starting-style {
-    opacity: 0;
-  }
-}
-
 /* Diagnostics-style tables: row separators only, and a scroll-fade container
    for horizontal overflow. Cells wrap and the table fits its lane. The root
    chat-markdown wrapping rules (overflow-wrap: anywhere) would let columns
@@ -949,27 +933,19 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   line-height: inherit;
   color: inherit;
 }
-/* Calm airy streaming motion: each newly arrived phrase breathes softly from a subtle fog into crisp focus once. */
-.tk-wd {
-  display: inline;
-  animation: tk-word-in var(--cds-dur-sheet) var(--cds-ease-out) both;
-}
-@keyframes tk-word-in {
-  from {
-    opacity: 0;
-    filter: blur(2.5px);
-  }
-  to {
-    opacity: 1;
-    filter: blur(0px);
-  }
-}
-
 /* Calm airy arrival for newly streamed generative card sections (monotonic, never replayed on reload). */
 .tk-viz-in {
   animation:
-    tk-word-in var(--cds-dur-sheet) var(--cds-ease-out) both,
-    tk-viz-rise var(--cds-dur-sheet) var(--cds-ease-out) both;
+    tk-viz-fade var(--cds-dur-sheet) var(--cds-ease-out),
+    tk-viz-rise var(--cds-dur-sheet) var(--cds-ease-out);
+}
+@keyframes tk-viz-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 @keyframes tk-viz-rise {
   from {
@@ -978,11 +954,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   to {
     translate: 0 0;
   }
-}
-
-/* Keep wheel/trackpad momentum gliding cleanly over embedded HTML visuals during active transcript scrolling. */
-[data-timeline-viewport][data-scrolling="true"] iframe {
-  pointer-events: none;
 }
 
 /* Status chips in the timeline: a borderless control pill, as before the swap. */
@@ -1055,7 +1026,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   height: 5px;
   border-radius: var(--radius-full);
   background: var(--cds-text-secondary);
-  animation: var(--animate-dot);
+  animation: var(--animate-typing-dot);
   animation-play-state: var(--visible-animation-state, running);
 }
 .tk-chip-typing i:nth-child(2) {
@@ -1139,13 +1110,13 @@ button.tk-chip:active {
   background-size: 260% 100%;
   background-clip: text;
   color: transparent;
-  animation: var(--animate-shim);
+  animation: var(--animate-tool-shine);
   animation-play-state: var(--visible-animation-state, running);
 }
 .tk-roll-in.tk-shim {
   animation:
     tk-roll-in var(--cds-dur-sheet) var(--cds-ease-out) both,
-    var(--animate-shim);
+    var(--animate-tool-shine);
   animation-play-state: running, var(--visible-animation-state, running);
 }
 @keyframes tk-shim {
@@ -1213,9 +1184,8 @@ button.tk-chip:active {
 /* Reduced motion keeps meaning (tokens.css stops the rest): words fade in, the live indicators pulse in place, and the
    burst does not fire. */
 @media (prefers-reduced-motion: reduce) {
-  .tk-wd,
   .tk-viz-in {
-    animation: stream-in var(--cds-dur-sheet) var(--cds-ease-out) both !important;
+    animation: stream-in var(--cds-dur-sheet) var(--cds-ease-out) !important;
   }
   .tk-chip-typing i,
   .tk-shim {

@@ -345,10 +345,10 @@ export function fogSlices(value: string, start: number, front: number, tail: num
   const edge = Math.floor(front)
   const local = (offset: number) => graphemeCut(value, Math.min(value.length, Math.max(0, Math.floor(offset) - start)))
   const end = local(edge)
-  const settled = Math.min(local(tail), end)
-  const cut = (slot: number) => Math.min(end, Math.max(settled, local(edge - (4 - slot) * FOG_SLICE)))
-  const edges = [settled, cut(1), cut(2), cut(3), end]
-  return { prefix: value.slice(0, settled), slots: [value.slice(edges[0], edges[1]), value.slice(edges[1], edges[2]), value.slice(edges[2], edges[3]), value.slice(edges[3], edges[4])] }
+  const clearEnd = Math.min(local(tail), end)
+  const cut = (slot: number) => Math.min(end, Math.max(clearEnd, local(edge - (4 - slot) * FOG_SLICE)))
+  const edges = [clearEnd, cut(1), cut(2), cut(3), end]
+  return { prefix: value.slice(0, clearEnd), slots: [value.slice(edges[0], edges[1]), value.slice(edges[1], edges[2]), value.slice(edges[2], edges[3]), value.slice(edges[3], edges[4])] }
 }
 
 /**

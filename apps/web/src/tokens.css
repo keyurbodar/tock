@@ -1257,7 +1257,7 @@
   --animate-pop: pop-in-90 var(--cds-dur-base) var(--cds-ease-out) both;
   --animate-scale-in: scale-in var(--tock-dur-lightbox) ease-out both;
   --animate-pill-in: cds-pill-in var(--cds-dur-base) var(--cds-ease-overshoot), cds-fade-in var(--cds-dur-base) var(--cds-ease-out);
-  --animate-chip-in: chip-in var(--tock-dur-step) var(--cds-ease-overshoot) both;
+  --animate-chip-in: chip-in var(--tock-dur-step) var(--cds-ease-overshoot) backwards;
   --animate-step-in: step-in var(--tock-dur-step) ease-out both;
   --animate-side-panel-in: side-panel-in var(--tock-dur-reveal) ease-out both;
   --animate-slide-in-end: cds-slide-in-end var(--tock-dur-reveal) ease-out both;

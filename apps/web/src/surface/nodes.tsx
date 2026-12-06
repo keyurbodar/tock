@@ -32,7 +32,7 @@ import { behavior } from "~/lib/behavior"
 import { cn } from "~/lib/utils"
 import { safeHref } from "~/lib/safe-href"
 import { PeleDiagram } from "~/chat/diagram"
-import { readAspectRatio, rememberAspectRatio } from "~/chat/visual-heights"
+import { readAspectRatio, rememberAspectRatio } from "~/lib/visual-heights"
 import { SurfaceBreakdown, SurfaceChart } from "./chart"
 import { SurfaceSketch } from "./sketch"
 import {

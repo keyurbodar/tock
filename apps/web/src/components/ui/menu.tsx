@@ -13,12 +13,12 @@ type Cls<S> = JSX.ClassValue | ((state: S) => JSX.ClassValue)
 const withClass = <S,>(base: string, extra: Cls<S> | undefined) => (typeof extra === "function" ? (state: S) => cn(base, extra(state) as string) : cn(base, extra as string))
 
 /** Duet's Menu popup (data-cds="Menu"): the popover surface, the panel ring and shadow, a radius 6px over the control's. */
-const menuPopupClass =
+export const menuPopupClass =
   "relative flex min-w-[128px] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col rounded-[calc(var(--cds-radius)+var(--spacing)*1.5)] bg-surface-popover text-body font-normal text-primary shadow-panel outline-none select-none [-webkit-app-region:no-drag] focus:outline-none"
 /** Duet's menu scroller: 6px in from the popup's edge. */
-const menuViewportClass = "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] p-1.5"
+export const menuViewportClass = "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] p-1.5"
 /** Duet's menu row: control height, 10px in, body text at the control weight, the selected fill when highlighted. */
-const menuItemClass =
+export const menuItemClass =
   "flex w-full cursor-pointer select-none items-center gap-xs rounded px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] text-body font-control text-primary outline-none data-highlighted:bg-fill-ghost-selected data-open:bg-fill-ghost-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=destructive]:text-danger data-inset:ps-9 [&>svg]:pointer-events-none [&>svg]:mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-4"
 
 export const { Menu, MenuTrigger, MenuGroup, createMenuController } = M

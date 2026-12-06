@@ -4,7 +4,7 @@
  */
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import type { JSX } from "@solidjs/web"
-import { createMemo, createSignal, For, Show, untrack } from "solid-js"
+import { createMemo, For, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemLabel, MenuSeparator, MenuShortcut, MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
@@ -18,21 +18,12 @@ import { RenameField, renaming, setRenaming, threadMenu } from "./thread-menu"
 import { setNaming } from "./new-channel"
 import { appHotkeys } from "./hotkeys"
 import { setPaletteOpen } from "./palette"
-import { narrow } from "./narrow"
+import { narrow } from "~/lib/narrow"
+import { sidebarOpen, toggleSidebar } from "../state/workspace"
 import { stillKey } from "./resize"
 import { setShortcutsOpen } from "./shortcuts"
 
-const OPEN_KEY = "tock.sidebar.open"
-const [sidebarOpen, setOpen] = createSignal(localStorage.getItem(OPEN_KEY) !== "0")
-export { sidebarOpen }
-
-export const toggleSidebar = (next = !untrack(sidebarOpen)) => {
-  setOpen(next)
-  try {
-    localStorage.setItem(OPEN_KEY, next ? "1" : "0")
-  } catch {}
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? "[data-sidebar-close]" : "[data-chat-header-start] > button")?.focus({ preventScroll: true }))
-}
+export { sidebarOpen, toggleSidebar }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
 const initialOf = (name: string) => graphemes.segment(name.trim())[Symbol.iterator]().next().value?.segment.toLocaleUpperCase()

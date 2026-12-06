@@ -20,7 +20,7 @@ export function bootWorkspaceFixtures(): Promise<void> {
     const fixtureConn = new connectionMod.FixtureConnection()
     chatMod.setActiveFixtureConnection(fixtureConn)
     setRpcTransport(fixtureConn)
-    registerWorkspaceSource(workspaceMod.fixtureWorkspaceSource)
+    registerWorkspaceSource(workspaceMod.createFixtureWorkspaceSource(chatMod.postTaskAsk))
   })()
   return booted
 }

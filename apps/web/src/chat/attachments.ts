@@ -128,14 +128,14 @@ export function createAttachments() {
     patch(key, { status: "uploading", progress: 0, error: null })
     const { xhr, done } = upload(file, (progress) => patch(key, { progress }))
     uploads.set(key, xhr)
-    const settled = () => uploads.get(key) === xhr && uploads.delete(key)
+    const finishUpload = () => uploads.get(key) === xhr && uploads.delete(key)
     done
       .then((meta) => {
-        settled()
+        finishUpload()
         if (sources.get(key) === file) patch(key, { status: "ready", progress: 1, fileId: meta.id })
       })
       .catch((error: Error) => {
-        settled()
+        finishUpload()
         if (sources.has(key) && sources.get(key) === file) patch(key, { status: "failed", error: error.message })
       })
   }

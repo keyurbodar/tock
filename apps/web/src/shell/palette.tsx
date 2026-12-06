@@ -9,8 +9,7 @@ import { Command, CommandDialogPopup, CommandEmpty, CommandFoot, CommandGroup, C
 import { useShortcut } from "~/components/ui/shortcuts"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { Orb } from "~/components/ui/orb"
-import { MAKE_KINDS, fixtureChanged } from "../fixtures/workspace"
-import { openPage, openTask, workspace } from "../state/workspace"
+import { MAKE_KINDS, openPage, openTask, workspace } from "../state/workspace"
 import { TaskMark } from "./panes"
 import { app, newThreadId, plainText, titleOf, warmSync, type Session } from "../state/app"
 import { glyphOf } from "../lib/glyph"
@@ -95,7 +94,7 @@ export function Palette() {
   /** The words Command's filter matches a chat on beside its title. A chat the server found carries the search itself, so the filter keeps it. */
   const keywords = (session: Session) => [plainText(session.preview), ...(matched().has(session.id) ? [query()] : [])]
   const tasks = createMemo(() => (open() ? (typed() ? workspace.tasks : workspace.tasks.slice(0, RECENT_TASK_LIMIT)) : []))
-  const pages = createMemo(() => (open() ? fixtureChanged : []))
+  const pages = createMemo(() => (open() ? workspace.changed : []))
 
   return (
     <Dialog open={open()} onOpenChange={show}>

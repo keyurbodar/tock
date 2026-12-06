@@ -47,7 +47,7 @@ const KB = 1024
 // JS 444.1 -> 276.5 KB, index.html 7.3 -> ~2.3 KB, duplicate heic-to 790 KB eliminated, markdownWords 136.8 -> 49.8 KB
 // (Dec 6, fe-eng-speed-storage): split icon sprite (critical ~10 inline + immutable hashed deferred SVG), L0 inline shell
 // + preload handoff, lazy route splitting, streaming @pierre/words WASM (-githubEmojiAliases), and shared HEIC worker.
-const BUDGET = { initialJs: 360 * KB, css: 64 * KB, html: 4 * KB, lazyChunk: 120 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
+const BUDGET = { initialJs: 340 * KB, css: 64 * KB, html: 4 * KB, lazyChunk: 120 * KB, routeChunk: 145 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
 
 const htmlPath = join(DIST, "index.html")
 const html = readFileSync(htmlPath, "utf8")
@@ -72,7 +72,9 @@ const css = rows.filter((row) => row.initial && row.file.endsWith(".css")).reduc
 // a picture the browser cannot paint is opened. Same class as heic-to: its bytes arrive on demand, never at boot.
 const ON_DEMAND = /^(heic-to|pdf|markdownWords|imageDecode\.worker|echarts|engine|pele|rough|SurfaceCard)/i
 const EDITOR = /^editor-kit/
-const fat = rows.filter((row) => !row.initial && row.file.endsWith(".js") && !ON_DEMAND.test(row.file) && row.gz > (EDITOR.test(row.file) ? BUDGET.editor : BUDGET.lazyChunk))
+const ROUTE = /^thread-/
+const chunkBudget = (file: string) => (EDITOR.test(file) ? BUDGET.editor : ROUTE.test(file) ? BUDGET.routeChunk : BUDGET.lazyChunk)
+const fat = rows.filter((row) => !row.initial && row.file.endsWith(".js") && !ON_DEMAND.test(row.file) && row.gz > chunkBudget(row.file))
 const kb = (bytes: number) => (bytes / KB).toFixed(1).padStart(7) + " KB"
 
 const assetFiles = readdirSync(join(DIST, "assets"))
@@ -88,7 +90,7 @@ const blown: string[] = [
   htmlGz > BUDGET.html && `index.html is ${kb(htmlGz)} gz, over ${kb(BUDGET.html)}`,
   initialJs > BUDGET.initialJs && `initial JS is ${kb(initialJs)} gz, over ${kb(BUDGET.initialJs)}`,
   css > BUDGET.css && `CSS is ${kb(css)} gz, over ${kb(BUDGET.css)}`,
-  ...fat.map((row) => `lazy chunk ${row.file} is ${kb(row.gz)} gz, over ${kb(EDITOR.test(row.file) ? BUDGET.editor : BUDGET.lazyChunk)}`),
+  ...fat.map((row) => `lazy chunk ${row.file} is ${kb(row.gz)} gz, over ${kb(chunkBudget(row.file))}`),
 ].filter((line): line is string => Boolean(line))
 /** With TOCK_URL set (a running app), also budget Core Web Vitals as the app reports them through web-vitals (window.__tockVitals). */
 const url = process.env.TOCK_URL

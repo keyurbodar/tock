@@ -50,6 +50,7 @@ export type LocalEvent =
   | { readonly type: "failed"; readonly operationId: string; readonly error: string }
   | { readonly type: "missing" }
   | { readonly type: "dismiss" }
+  | { readonly type: "abort" }
 
 /** The run's live state without the answer being generated: that part streams outside the log. */
 export const loggedLive = (live: LiveState | null): LiveState | null => {
@@ -202,6 +203,12 @@ export function applyLocalEvent(state: ChatState, event: LocalEvent): ChatState 
       return state.phase === "missing" ? state : { ...state, phase: "missing" }
     case "dismiss":
       return state.error === null ? state : { ...state, error: null }
+    case "abort": {
+      if (state.live?.run === undefined) return state
+      const partial = state.streaming.message
+      const unsaved = partial && !state.streaming.unsaved.includes(partial) ? [...state.streaming.unsaved, partial] : state.streaming.unsaved
+      return { ...state, live: null, streaming: { ...state.streaming, message: null, outputs: {}, unsaved } }
+    }
   }
 }
 

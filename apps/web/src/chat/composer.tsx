@@ -28,7 +28,7 @@ import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
 import { pressable } from "../lib/keys"
 import { app, fileList, newThreadId, titleOf } from "../state/app"
-import { announce } from "../shell/announce"
+import { announce } from "~/lib/announce"
 import { setShortcutsOpen } from "../shell/shortcuts"
 import { editorAdapter, linkHref, linkTyped, opensLine, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
 import { extension, isMedia, withFiles, type createAttachments, type Rejection } from "./attachments"
@@ -36,7 +36,7 @@ import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/comp
 import { clipboardHtmlImageContent, imagesToAttachBesidePastedText, shouldHandleComposerAttachmentPaste } from "@tock/client/chat/composerAttachmentFiles"
 import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type ComposerPromptHistoryEntry, type ComposerPromptHistoryMessage, type ComposerPromptHistoryPosition } from "@tock/client/chat/composerPromptHistory"
 import { openLightbox } from "./lightbox-state"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { useShortcut } from "~/components/ui/shortcuts"
 import { appHotkeys } from "../shell/hotkeys"
 import { writeTextToClipboard } from "~/components/ui/copy"
 import { overlayOpen, QuotePreview } from "./reply"
@@ -284,7 +284,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     setTrigger(match && editor && start !== undefined ? { ...match, lineStart: opensLine(editor.view, start) } : null)
   }
   const picker = createComposerAttachPicker()
-  createHotkey(appHotkeys["composer.attach"], () => void picker.open())
+  useShortcut(appHotkeys["composer.attach"], () => void picker.open())
   let wrap!: HTMLDivElement
   /** Prompt history (t3code's composerPromptHistory): null while you are on your own draft. */
   let history: ComposerPromptHistoryPosition | null = null
@@ -1284,7 +1284,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             </div>
           </Show>
           <div class="flex min-w-0 flex-1 items-end ps-3.5 pe-1.5 pt-1 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch group-data-sheet/field:pt-6">
-            <div ref={mount} class="[scrollbar-width:thin] [scrollbar-gutter:stable] min-w-0 flex-1 cursor-text overflow-y-auto pe-2 max-h-[min(14rem,40dvh)] group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
+            <div ref={mount} class="[scrollbar-gutter:stable] min-w-0 flex-1 cursor-text overflow-y-auto pe-2 max-h-[min(14rem,40dvh)] group-data-sheet/field:max-h-none" data-edge-fade="y" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), focusField())}>
               <div
                 ref={(el) => (shell = el)}
                 class={"relative wrap-break-word whitespace-break-spaces [font-feature-settings:'liga'_0] [font-variant-ligatures:none] " + inputRich}

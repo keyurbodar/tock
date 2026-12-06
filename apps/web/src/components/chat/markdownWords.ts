@@ -6,10 +6,8 @@ import { isWindowsDrivePathHref, parseMarkdownSandboxFileLink } from "@tock/clie
 export { wordsHast } from "@tock/client/timeline/markdown/wordsHast"
 export { find, html, svg } from "property-information"
 export { chatMarkdownClipboardPayload } from "@tock/client/timeline/markdown-clipboard"
-export { GITHUB_ALERT_PRESENTATIONS, MarkdownAlert, MarkdownDetails, MarkdownTable } from "./markdownExtras"
-export { MarkdownBlocks } from "./ChatMarkdownBody"
 // The work log's item inspector highlights code with the same highlighter and colours (timeline.tsx SyntaxTokens).
-export { highlightCode } from "~/chat/code"
+export { highlightCode } from "~/lib/code-highlight"
 export { SUGAR_HIGH } from "./MarkdownCodeBlock"
 
 // t3code:apps/web/src/components/ChatMarkdown.tsx safeUrl and markdownUrlTransform, for the link kinds Tock renders.

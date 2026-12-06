@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, For, omit, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import { Toolbar } from "@ui-sdk/solid/toolbar"
+import { Toolbar } from "~/components/ui/toolbar"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
 import { Button, buttonClass } from "~/components/ui/button"

@@ -1,32 +1,13 @@
 import type { EditorView } from "@tiptap/pm/view"
 import type { Transaction } from "@tiptap/pm/state"
 import type { Node as ProseNode } from "@tiptap/pm/model"
-import type { SuggestEditor as TextEditorAdapter, SuggestEditorChange as EditorChange } from "~/components/ui/suggest"
-
-/** The characters that open the composer's suggestions: @ helpers, files, apps; # channels; / skills and commands. */
-export type TriggerChar = "@" | "#" | "/"
-
-/**
- * How each trigger matches. A file path after @ may hold slashes (`@src/chat/composer.tsx`), so a slash inside an @
- * query belongs to that query instead of opening the / menu; # and / queries stop at a slash.
- */
-export const TRIGGER_RULES: readonly { readonly char: TriggerChar; readonly pattern: RegExp; readonly maxLength: number }[] = [
-  { char: "@", pattern: /[^\s@#\ufffc]/u, maxLength: 80 },
-  { char: "#", pattern: /[^\s@#/\ufffc]/u, maxLength: 40 },
-  { char: "/", pattern: /[^\s@#/\ufffc]/u, maxLength: 40 },
-]
+import type { SuggestEditor as TextEditorAdapter, SuggestEditorChange as EditorChange, MentionToken } from "~/components/ui/suggest"
+export { TRIGGER_RULES, type MentionToken, type TriggerChar } from "~/components/ui/suggest"
 
 /** Whether only whitespace sits between the start of the caret's line and `pos`, so / also offers the composer's commands. */
 export function opensLine(view: EditorView, pos: number): boolean {
   const $pos = view.state.doc.resolve(Math.min(pos, view.state.doc.content.size))
   return $pos.parent.textBetween(0, $pos.parentOffset, undefined, "\ufffc").trim() === ""
-}
-
-/** The mention chip a chosen suggestion inserts, carried in a ui-sdk token's data. */
-export interface MentionToken {
-  readonly kind: string
-  readonly value: string
-  readonly label: string
 }
 
 /** Marks a transaction the program made (a restored draft, a recalled prompt), so it never opens the suggestions. */

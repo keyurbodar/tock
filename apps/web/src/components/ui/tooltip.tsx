@@ -10,6 +10,8 @@ import { cn } from "~/lib/utils"
  * It opens and closes instantly (tokens.css).
  */
 /** ui-sdk Tooltip with its popup rendered into the body, so it never sits inside an inert or clipped ancestor of its trigger. */
+export const { createTooltipController } = T
+
 export function Tooltip(props: ComponentProps<typeof T.Tooltip>) {
   return <T.Tooltip container={document.body} {...props} />
 }
@@ -47,7 +49,7 @@ export function TooltipPopup(props: {
       sideOffset={props.sideOffset ?? 4}
       anchor={props.anchor}
       id={props.id}
-      data-slot="tooltip-popup"
+      data-slot="tooltip-content"
       class={cn(
         positioner,
         popup,

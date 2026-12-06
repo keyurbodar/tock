@@ -5,7 +5,7 @@ import { render } from "@solidjs/web"
 import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@tock/protocol"
 import { installLiveResize } from "./shell/resize"
 import { App } from "./app"
-import { app, selectedChat, setApp, type Session } from "./state/app"
+import { app, noMeta, selectedChat, setApp, type Session } from "./state/app"
 import { prefetchThreadRoute } from "./router"
 import {
   createHotSnapshotWriter,
@@ -20,7 +20,7 @@ import { reportVitals } from "./lib/vitals"
 import { trackModality } from "./lib/modality"
 import { applyContextChipPalette } from "./lib/context-chips"
 import { installServiceWorker } from "./lib/update"
-import { installFixtureFetch } from "./fixtures/fetch"
+import { bootWorkspaceFixtures } from "./workspace/boot"
 
 interface TockPreload {
   readonly at: number
@@ -53,18 +53,11 @@ function hydrateFromHotSnapshot(): void {
     needs: item.needs ?? null,
     needsKind: item.needsKind && isNeedsKind(item.needsKind) ? item.needsKind : null,
     meta: {
+      ...noMeta,
       title: item.title,
-      titleSource: null,
       icon: item.icon && isChannelIcon(item.icon) ? item.icon : null,
       tone: item.tone && isChannelTone(item.tone) ? item.tone : null,
-      readAt: 0,
-      pinned: false,
-      pinnedAt: null,
-      archived: false,
-      settledAt: null,
       unread: item.unread === true,
-      folder: null,
-      snoozedUntil: null,
     },
   }))
   setApp((s) => {
@@ -137,7 +130,7 @@ function installHotSnapshotSync(): void {
   })
 }
 
-if (import.meta.env.VITE_FIXTURES) installFixtureFetch()
+if (import.meta.env.VITE_FIXTURES) void bootWorkspaceFixtures()
 else installPreloadHandoff()
 
 hydrateFromHotSnapshot()

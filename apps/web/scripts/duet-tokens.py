@@ -177,6 +177,10 @@ def main(path):
     # Make's item kinds: a deep chip behind the kind's tint ink (Duet writes bg-<hue>-820 for these).
     for hue in ("orange", "violet", "yellow", "blue"):
         sem["--cds-kind-%s" % hue] = "var(--cds-%s-820)" % hue
+    # Tock's visible scrollbar thumb tokens (>= 3:1 contrast against page and surface-1).
+    sem["--cds-scrollbar-thumb"] = "var(--cds-gray-500)"
+    sem["--cds-scrollbar-thumb-hover"] = "var(--cds-gray-450)"
+    sem["--cds-scrollbar-thumb-active"] = "var(--cds-gray-400)"
     # Drop any semantic token that names something missing, until none does.
     while True:
         gone = [n for n, v in sem.items() if any(r not in sem and r not in prims for r in re.findall(r"var\((--cds-[\w-]+)", v))]

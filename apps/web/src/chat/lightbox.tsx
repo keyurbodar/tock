@@ -598,7 +598,7 @@ function Viewer(props: { opening: Opening }) {
     <DialogBareContent
       ref={mount}
       initialFocus="none"
-      class="group/lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-transparent outline-none"
+      class="group/lightbox fixed inset-0 flex flex-col items-center justify-center bg-transparent outline-none"
       data-material="solid"
       tabindex="-1"
       aria-label={item().name}
@@ -611,7 +611,7 @@ function Viewer(props: { opening: Opening }) {
     >
       <div ref={veil} class="absolute inset-0 -z-10 bg-scrim-veil opacity-0 transition-opacity duration-snap ease-out will-change-[opacity] [contain:strict]" aria-hidden="true" />
       <Show when={!isDocument()}>
-      <div class="absolute inset-x-6 top-5 z-[1] flex items-center gap-2 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 in-data-narrow:inset-x-4 in-data-narrow:gap-1.5">
+      <div class="absolute inset-x-6 top-5 z-1 flex items-center gap-2 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 in-data-narrow:inset-x-4 in-data-narrow:gap-1.5">
         <MiddleTruncate text={item().name} class="min-w-0 font-semibold text-body text-on-scrim" />
         <em class="me-auto flex shrink-0 gap-2.5 text-on-scrim-muted text-caption not-italic tabular-nums in-data-narrow:gap-1.5 in-data-narrow:[&>span:not([data-count])]:hidden">
           <Show when={items.length > 1}>
@@ -659,7 +659,7 @@ function Viewer(props: { opening: Opening }) {
         onClick={onStageClick}
       />
       <Show when={isImage(item().name) && !failed()[item().id]}>
-        <div class="absolute bottom-4 left-4 z-[1] flex items-center gap-0.5 rounded-xl bg-scrim-control p-1 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:grid *:[button]:h-7 *:[button]:min-w-7 *:[button]:place-items-center *:[button]:rounded-md *:[button]:px-2 *:[button]:text-on-scrim-muted *:[button]:text-body *:[button]:hover:bg-on-scrim-wash *:[button]:hover:text-on-scrim *:[button]:aria-pressed:text-on-scrim *:[button]:disabled:opacity-40 *:[span]:min-w-11 *:[span]:text-center *:[span]:text-body *:[span]:text-on-scrim-muted *:[span]:tabular-nums" role="group" aria-label="Zoom">
+        <div class="absolute bottom-4 left-4 z-1 flex items-center gap-0.5 rounded-xl bg-scrim-control p-1 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:grid *:[button]:h-7 *:[button]:min-w-7 *:[button]:place-items-center *:[button]:rounded-md *:[button]:px-2 *:[button]:text-on-scrim-muted *:[button]:text-body *:[button]:hover:bg-on-scrim-wash *:[button]:hover:text-on-scrim *:[button]:aria-pressed:text-on-scrim *:[button]:disabled:opacity-40 *:[span]:min-w-11 *:[span]:text-center *:[span]:text-body *:[span]:text-on-scrim-muted *:[span]:tabular-nums" role="group" aria-label="Zoom">
           <Pressable aria-label="Zoom out" disabled={zoom() <= 1} onClick={() => zoomTo(untrack(zoom) / limit["zoom-step"])}>
             <Icon class="size-3" name="minus" />
           </Pressable>
@@ -688,7 +688,7 @@ function Viewer(props: { opening: Opening }) {
         <Pressable class={buttonClass("media-navigation", "icon", "right-7 opacity-0 group-data-ready/lightbox:opacity-100")} data-dir="next" aria-label="Next image" onClick={() => show(untrack(index) + 1, 1)}>
           <Icon class="size-4" name="caret-right" />
         </Pressable>
-        <div class="absolute bottom-5.5 z-[1] flex max-w-[calc(100vw-(--spacing(8)))] gap-1.5 overflow-x-auto overscroll-x-contain rounded-xl bg-scrim-control p-1.5 [scrollbar-width:none] *:[button]:flex-none opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:size-11 *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover" data-edge-fade="x">
+        <div class="absolute bottom-5.5 z-1 flex max-w-[calc(100vw-(--spacing(8)))] gap-1.5 overflow-x-auto overscroll-x-contain rounded-xl bg-scrim-control p-1.5 *:[button]:flex-none opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:size-11 *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover" data-edge-fade="x">
           <For each={items} keyed={(entry) => entry.id}>
             {(entry, i) => (
               <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>

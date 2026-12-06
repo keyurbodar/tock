@@ -266,7 +266,7 @@ export function OpenUIRenderer(props: {
     readonly storageKey: string | null
     readonly declJson: string
     readonly prefix: string
-    readonly settled: boolean
+    readonly finalized: boolean
   }
   const parsed = createMemo<Parsed | null>(() => {
     const src = props.code
@@ -288,7 +288,7 @@ export function OpenUIRenderer(props: {
         storageKey: props.streaming ? null : openuiStateStorageKey(res.stateDeclarations, title, src, props.cacheId),
         declJson: JSON.stringify(res.stateDeclarations),
         prefix: src.slice(0, 40),
-        settled: !props.streaming,
+        finalized: !props.streaming,
       }
     } catch {
       return null
@@ -321,8 +321,8 @@ export function OpenUIRenderer(props: {
       // A card whose source no longer continues the last one is a different card: its state starts over.
       if (lastRootPrefix && !next.prefix.startsWith(lastRootPrefix) && !lastRootPrefix.startsWith(next.prefix)) forgetState()
       lastRootPrefix = next.prefix
-      // Release the streaming parser once settled, to keep memory lean across long threads.
-      if (next.settled) parser = null
+      // Release the streaming parser once done, to keep memory lean across long threads.
+      if (next.finalized) parser = null
       const { res } = next
       lastDefaults = { ...res.stateDeclarations }
       declaredStateKeys = Object.keys(res.stateDeclarations)

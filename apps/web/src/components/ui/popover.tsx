@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils"
  * popup itself in the top layer, so t3code's positioner classes (z-[130], max-h/max-w of the available space) sit on the popup, which wraps its content in t3code's
  * viewport div with the padding presets.
  */
-export const { Popover, PopoverTrigger } = P
+export const { Popover, PopoverTrigger, createPopoverController } = P
 
 const popoverPopupWidthClass = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" } as const
 

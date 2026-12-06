@@ -920,6 +920,8 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                       <OpenUIBlock
                         code={seg().kind === "openui" ? (seg() as { readonly kind: "openui"; readonly code: string }).code : ""}
                         streaming={seg().kind === "openui" ? (seg() as { readonly kind: "openui"; readonly open: boolean }).open : false}
+                        messageKey={textItem().key}
+                        segmentIndex={idx}
                         sessionId={props.sessionId}
                         onSend={(text) => void send(props.sessionId, text)}
                       />
@@ -972,13 +974,15 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <div class="absolute inset-0 isolate data-kept:pointer-events-none data-kept:invisible data-kept:[content-visibility:hidden]" data-kept={props.kept ? "" : undefined} inert={props.kept}>
     <ScrollArea
       verticalScrollbarClass="mt-13"
+      rootProps={{
+        "data-following": following() && !props.kept ? "" : undefined,
+      }}
       viewportRef={(el) => (scroller = el)}
       viewportClass="overflow-x-hidden overflow-y-auto data-kept:invisible data-kept:pointer-events-none"
       viewportProps={{
         "data-timeline-viewport": "",
         "data-kept": props.kept ? "" : undefined,
         "data-away": away() ? "" : undefined,
-        "data-following": following() && !props.kept ? "" : undefined,
         "data-ready": positioned() ? "" : undefined,
         inert: props.kept,
         "aria-hidden": props.kept ? "true" : undefined,

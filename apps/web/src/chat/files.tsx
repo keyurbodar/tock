@@ -108,7 +108,7 @@ function DownloadButton(props: { file: SentFile }) {
     <TooltipLabel
       label={`Download ${props.file.name}`}
       render={(trigger) => (
-        <Button {...trigger} size="icon-xs" variant="ghost-muted" aria-label={`Download ${props.file.name}`} onClick={() => downloadFile(props.file)}>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={`Download ${props.file.name}`} onClick={() => downloadFile(props.file)} {...trigger}>
           <Icon name="download-simple" />
         </Button>
       )}

@@ -1,12 +1,16 @@
-import { createEffect, createMemo, For, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { shouldPreserveAssistantLineBreaks } from "@tock/client/shared/assistantInsights"
 import type { MarkdownExtensions, WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
+import { lazyModule } from "~/lib/lazy"
 import { cn } from "~/lib/utils"
-import { markdownModule } from "~/components/chat/markdownRenderer"
+import { loadMarkdownWords, markdownModule } from "~/components/chat/markdownRenderer"
 import { createIncrementalBlockSplitter, splitPendingMarker } from "~/components/chat/splitOpenUISegments"
 import type { MarkdownBlock } from "~/components/chat/ChatMarkdownBody"
 export { MESSAGE_HEADING_LEVEL } from "~/components/chat/timeline-work-log"
+
+const [bodyMod, setBodyMod] = createSignal<typeof import("./chat/ChatMarkdownBody")>()
+const loadMarkdownBody = lazyModule(() => import("./chat/ChatMarkdownBody").then((mod) => void setBodyMod(() => mod)))
 
 export { shouldPreserveAssistantLineBreaks }
 
@@ -157,9 +161,12 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
   const canBeStatic = () => !inline && extensions() === NO_EXTENSIONS && !activeStreaming()
   // Decided while the reply is not streaming here: a reply that streamed in this mount keeps its live blocks.
   const frozen = createMemo(() => (canBeStatic() && !streamed ? staticProse.get(staticKey()) : undefined))
+  // Trigger lazy chunks once any markdown mounts.
+  void loadMarkdownWords()
+  void loadMarkdownBody()
   // A reply drawn live is copied once the page is idle, so the copy is of a finished render and costs scrolling nothing.
   createEffect(
-    () => (markdownModule() !== undefined && canBeStatic() && !frozen() ? staticKey() : undefined),
+    () => (markdownModule() !== undefined && bodyMod() !== undefined && canBeStatic() && !frozen() ? staticKey() : undefined),
     (key) => {
       if (key === undefined || streamed || staticProse.has(key) || typeof requestIdleCallback !== "function") return
       const idle = requestIdleCallback(() => root && !streamed && rememberStaticProse(key, root), { timeout: 2000 })
@@ -210,7 +217,7 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
         keyed
         fallback={
           <Show
-            when={markdownModule()}
+            when={markdownModule() && bodyMod()}
             fallback={
               inline ? (
                 <span class="whitespace-pre-wrap">{source()}</span>
@@ -221,9 +228,9 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
               )
             }
           >
-            {(module) => (
+            {(body) => (
               <Dynamic
-                component={module().MarkdownBlocks}
+                component={body().MarkdownBlocks}
                 state={state}
                 blocks={blocks()}
                 streaming={activeStreaming()}
