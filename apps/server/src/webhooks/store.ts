@@ -2,6 +2,30 @@ export const DEFAULT_WEBHOOK_DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ERRORS_PER_HOOK = 50;
 const PRUNE_EVERY = 64;
 
+export function defaultWebhookSecretName(hookId: string): string {
+  return `webhook_${hookId}`;
+}
+
+export interface WebhookRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly secretName: string;
+  readonly filterScript: string | null;
+  readonly channelId: string | null;
+  readonly enabled: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface WebhookUpsertInput {
+  readonly id: string;
+  readonly name?: string;
+  readonly secretName?: string;
+  readonly filterScript?: string | null;
+  readonly channelId?: string | null;
+  readonly enabled?: boolean;
+}
+
 export interface WebhookErrorRecord {
   readonly id: string;
   readonly hookId: string;
@@ -11,6 +35,41 @@ export interface WebhookErrorRecord {
   readonly createdAt: number;
 }
 
+interface WebhookRow {
+  [key: string]: SqlStorageValue;
+  id: string;
+  name: string;
+  secret_name: string;
+  filter_script: string | null;
+  channel_id: string | null;
+  enabled: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface WebhookErrorRow {
+  [key: string]: SqlStorageValue;
+  id: string;
+  hook_id: string;
+  delivery_id: string;
+  filter_script: string | null;
+  error: string;
+  created_at: number;
+}
+
+function mapHookRow(row: WebhookRow): WebhookRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    secretName: row.secret_name,
+    filterScript: row.filter_script,
+    channelId: row.channel_id,
+    enabled: row.enabled === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export class WebhookStore {
   private readonly sql: SqlStorage;
   private deliveryWrites = 0;
@@ -18,6 +77,86 @@ export class WebhookStore {
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
+  }
+
+  upsertHook(input: WebhookUpsertInput, now = Date.now()): WebhookRecord {
+    const id = input.id.trim();
+    if (!id) {
+      throw new Error("webhook_id_required");
+    }
+    const existing = this.getHook(id);
+    const name = input.name !== undefined ? input.name.trim() || id : (existing?.name ?? id);
+    const secretName =
+      input.secretName !== undefined
+        ? input.secretName.trim() || defaultWebhookSecretName(id)
+        : (existing?.secretName ?? defaultWebhookSecretName(id));
+    const filterScript =
+      input.filterScript !== undefined
+        ? (input.filterScript?.trim() || null)
+        : (existing?.filterScript ?? null);
+    const channelId =
+      input.channelId !== undefined
+        ? (input.channelId?.trim() || null)
+        : (existing?.channelId ?? null);
+    const enabled = input.enabled !== undefined ? input.enabled : (existing?.enabled ?? true);
+    const createdAt = existing?.createdAt ?? now;
+    this.sql.exec(
+      `INSERT INTO tock_webhooks (id, name, secret_name, filter_script, channel_id, enabled, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         secret_name = excluded.secret_name,
+         filter_script = excluded.filter_script,
+         channel_id = excluded.channel_id,
+         enabled = excluded.enabled,
+         updated_at = excluded.updated_at`,
+      id,
+      name,
+      secretName,
+      filterScript,
+      channelId,
+      enabled ? 1 : 0,
+      createdAt,
+      now,
+    );
+    return {
+      id,
+      name,
+      secretName,
+      filterScript,
+      channelId,
+      enabled,
+      createdAt,
+      updatedAt: now,
+    };
+  }
+
+  getHook(id: string): WebhookRecord | null {
+    const row = this.sql
+      .exec<WebhookRow>(
+        `SELECT id, name, secret_name, filter_script, channel_id, enabled, created_at, updated_at
+         FROM tock_webhooks
+         WHERE id = ?
+         LIMIT 1`,
+        id,
+      )
+      .toArray()[0];
+    return row ? mapHookRow(row) : null;
+  }
+
+  listHooks(): WebhookRecord[] {
+    const rows = this.sql
+      .exec<WebhookRow>(
+        `SELECT id, name, secret_name, filter_script, channel_id, enabled, created_at, updated_at
+         FROM tock_webhooks
+         ORDER BY created_at DESC, id ASC`,
+      )
+      .toArray();
+    return rows.map(mapHookRow);
+  }
+
+  deleteHook(id: string): boolean {
+    return this.sql.exec(`DELETE FROM tock_webhooks WHERE id = ?`, id).rowsWritten > 0;
   }
 
   recordDelivery(
@@ -111,7 +250,7 @@ export class WebhookStore {
     const clamped = Math.max(1, Math.min(100, Math.floor(limit)));
     const rows = hookId
       ? this.sql
-          .exec(
+          .exec<WebhookErrorRow>(
             `SELECT id, hook_id, delivery_id, filter_script, error, created_at
              FROM tock_webhook_errors
              WHERE hook_id = ?
@@ -122,7 +261,7 @@ export class WebhookStore {
           )
           .toArray()
       : this.sql
-          .exec(
+          .exec<WebhookErrorRow>(
             `SELECT id, hook_id, delivery_id, filter_script, error, created_at
              FROM tock_webhook_errors
              ORDER BY created_at DESC
@@ -131,12 +270,12 @@ export class WebhookStore {
           )
           .toArray();
     return rows.map((r) => ({
-      id: String(r.id),
-      hookId: String(r.hook_id),
-      deliveryId: String(r.delivery_id),
-      filterScript: r.filter_script === null ? null : String(r.filter_script),
-      error: String(r.error),
-      createdAt: Number(r.created_at),
+      id: r.id,
+      hookId: r.hook_id,
+      deliveryId: r.delivery_id,
+      filterScript: r.filter_script,
+      error: r.error,
+      createdAt: r.created_at,
     }));
   }
 }

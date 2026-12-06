@@ -6,13 +6,11 @@
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": {
     "bindings": [
-      { "name": "TOCK_DO", "class_name": "TockDO" },
-      { "name": "OAUTH_STORE", "class_name": "OAuthStore" }
+      { "name": "TOCK_DO", "class_name": "TockDO" }
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["TockDO"] },
-    { "tag": "v2", "new_sqlite_classes": ["OAuthStore"] }
+    { "tag": "v1", "new_sqlite_classes": ["TockDO"] }
   ],
   "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
   "assets": {

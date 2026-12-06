@@ -27,7 +27,21 @@ import {
   type McpToolDef,
   type McpToolPolicy,
 } from "./mcp/mcp.js";
-import { WebhookStore, type WebhookErrorRecord } from "./webhooks/store.js";
+import {
+  McpOAuthStore,
+  type McpScope,
+  type OAuthClientRecord,
+  type OAuthExchangeResult,
+  type OAuthGrantView,
+  type OAuthTokenRecord,
+} from "./mcp/oauth-store.js";
+import {
+  defaultWebhookSecretName,
+  WebhookStore,
+  type WebhookErrorRecord,
+  type WebhookRecord,
+  type WebhookUpsertInput,
+} from "./webhooks/store.js";
 import { extractDeliveryId, verifyWebhookAuth } from "./webhooks/verify.js";
 import { searchMcpRegistry } from "./mcp/mcp-catalog.js";
 import { SubagentPool } from "./runtime/subagents.js";
@@ -198,6 +212,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly memory: UnifiedMemory;
   private readonly guards: ExecutionGuards;
   private readonly mcp: McpHub;
+  private readonly oauth: McpOAuthStore;
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
   private readonly skills: SkillStore;
@@ -256,9 +271,6 @@ export class TockDO extends DurableObject<Env> {
       },
       advancePipeline: async (payload: { runId: string }) => {
         await this.advancePipelineRun(payload.runId);
-      },
-      pollMcpEvents: async () => {
-        await this.pollMcpEvents();
       },
       sweepStuck: async () => {
         await this.sweepStuck();
@@ -406,6 +418,7 @@ export class TockDO extends DurableObject<Env> {
     );
     this.guards = new ExecutionGuards();
     this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager);
+    this.oauth = new McpOAuthStore(ctx.storage.sql);
     this.subagents = new SubagentPool(ctx.storage.sql, this.settingsStore, (event) => {
       this.announce("subagent.status", event);
     });
@@ -1843,9 +1856,74 @@ export class TockDO extends DurableObject<Env> {
     return this.routines.list();
   }
 
+  async upsertWebhook(input: WebhookUpsertInput): Promise<WebhookRecord> {
+    await this.lifecycle.start();
+    return this.webhooks.upsertHook(input);
+  }
+
+  async listWebhooks(): Promise<WebhookRecord[]> {
+    await this.lifecycle.start();
+    return this.webhooks.listHooks();
+  }
+
+  async deleteWebhook(id: string): Promise<boolean> {
+    await this.lifecycle.start();
+    return this.webhooks.deleteHook(id);
+  }
+
   async listWebhookErrors(hookId?: string, limit = 25): Promise<WebhookErrorRecord[]> {
     await this.lifecycle.start();
     return this.webhooks.listErrors(hookId, limit);
+  }
+
+  async oauthRegisterClient(input: {
+    clientName: string;
+    redirectUris: string[];
+  }): Promise<OAuthClientRecord> {
+    await this.lifecycle.start();
+    return this.oauth.registerClient(input);
+  }
+
+  async oauthGetClient(clientId: string): Promise<OAuthClientRecord | null> {
+    await this.lifecycle.start();
+    return this.oauth.getClient(clientId);
+  }
+
+  async oauthIssueCode(input: {
+    clientId: string;
+    owner: string;
+    redirectUri: string;
+    codeChallenge: string;
+    scope: McpScope;
+    label: string;
+  }): Promise<string> {
+    await this.lifecycle.start();
+    return this.oauth.issueCode(input);
+  }
+
+  async oauthExchangeCode(input: {
+    code: string;
+    clientId: string;
+    redirectUri: string;
+    codeVerifier: string;
+  }): Promise<OAuthExchangeResult> {
+    await this.lifecycle.start();
+    return this.oauth.exchangeCode(input);
+  }
+
+  async oauthVerifyToken(accessToken: string): Promise<OAuthTokenRecord | null> {
+    await this.lifecycle.start();
+    return this.oauth.verifyToken(accessToken);
+  }
+
+  async oauthListGrants(owner: string): Promise<OAuthGrantView[]> {
+    await this.lifecycle.start();
+    return this.oauth.listGrants(owner);
+  }
+
+  async oauthRevokeGrant(owner: string, idPrefix: string): Promise<boolean> {
+    await this.lifecycle.start();
+    return this.oauth.revokeGrant(owner, idPrefix);
   }
 
   async connectMcpOAuth(name: string, url: string, callbackHost: string) {
@@ -1950,15 +2028,27 @@ export class TockDO extends DurableObject<Env> {
 
   private async authenticateWebhook(input: {
     hookId: string;
+    hook: WebhookRecord | null;
     token: string;
     headers: Record<string, string>;
     rawBody: Uint8Array;
     verifiedAtEdge: boolean;
-  }): Promise<{ ok: true } | { ok: false; reason: string }> {
+  }): Promise<
+    | { readonly ok: true }
+    | { readonly ok: false; readonly code: "webhook_disabled" | "unauthorized"; readonly reason: string }
+  > {
+    if (input.hook && !input.hook.enabled) {
+      return {
+        ok: false,
+        code: "webhook_disabled",
+        reason: `webhook_disabled:${input.hookId}`,
+      };
+    }
     if (input.verifiedAtEdge) return { ok: true };
-    const expected = await this.vault.resolve(`webhook_${input.hookId}`);
+    const secretName = input.hook ? input.hook.secretName : defaultWebhookSecretName(input.hookId);
+    const expected = await this.vault.resolve(secretName);
     if (!expected) {
-      return { ok: false, reason: "invalid_webhook_token" };
+      return { ok: false, code: "unauthorized", reason: "invalid_webhook_token" };
     }
     const res = await verifyWebhookAuth({
       secret: expected,
@@ -1966,7 +2056,7 @@ export class TockDO extends DurableObject<Env> {
       headers: input.headers,
       token: input.token,
     });
-    return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+    return res.ok ? { ok: true } : { ok: false, code: "unauthorized", reason: res.reason };
   }
 
   private async processWebhookDelivery(input: {
@@ -2039,26 +2129,44 @@ export class TockDO extends DurableObject<Env> {
     headers: Record<string, string>;
     rawBody: Uint8Array;
     verifiedAtEdge: boolean;
+    filterPlugin?: string;
+    channelId?: string;
   }): Promise<
-    | { readonly status: "rejected"; readonly reason: string }
+    | {
+        readonly status: "rejected";
+        readonly code: "webhook_disabled" | "unauthorized";
+        readonly reason: string;
+      }
     | { readonly status: "duplicate"; readonly deliveryId: string }
-    | { readonly status: "accepted"; readonly deliveryId: string }
+    | {
+        readonly status: "accepted";
+        readonly deliveryId: string;
+        readonly filterPlugin?: string;
+        readonly channelId?: string;
+      }
   > {
+    const hook = this.webhooks.getHook(input.hookId);
     const auth = await this.authenticateWebhook({
       hookId: input.hookId,
+      hook,
       token: input.token,
       headers: input.headers,
       rawBody: input.rawBody,
       verifiedAtEdge: input.verifiedAtEdge,
     });
     if (!auth.ok) {
-      return { status: "rejected", reason: auth.reason };
+      return { status: "rejected", code: auth.code, reason: auth.reason };
     }
     const isNew = this.webhooks.recordDelivery(input.hookId, input.deliveryId);
     if (!isNew) {
       return { status: "duplicate", deliveryId: input.deliveryId };
     }
-    return { status: "accepted", deliveryId: input.deliveryId };
+    return {
+      status: "accepted",
+      deliveryId: input.deliveryId,
+      filterPlugin: input.filterPlugin ?? hook?.filterScript ?? undefined,
+      channelId: input.channelId ?? hook?.channelId ?? undefined,
+    };
   }
 
   async enqueueWebhook(input: {
@@ -2076,6 +2184,7 @@ export class TockDO extends DurableObject<Env> {
     queued?: boolean;
     duplicate?: boolean;
     deliveryId?: string;
+    code?: "webhook_disabled" | "unauthorized";
     reason?: string;
   }> {
     await this.lifecycle.start();
@@ -2086,9 +2195,11 @@ export class TockDO extends DurableObject<Env> {
       headers: input.headers,
       rawBody: new TextEncoder().encode(input.rawBody),
       verifiedAtEdge: input.verifiedAtEdge,
+      filterPlugin: input.filterPlugin,
+      channelId: input.channelId,
     });
     if (gate.status === "rejected") {
-      return { accepted: false, reason: gate.reason };
+      return { accepted: false, code: gate.code, reason: gate.reason };
     }
     if (gate.status === "duplicate") {
       return { accepted: true, duplicate: true, deliveryId: gate.deliveryId };
@@ -2098,8 +2209,8 @@ export class TockDO extends DurableObject<Env> {
       deliveryId: gate.deliveryId,
       headers: input.headers,
       payload: input.payload,
-      filterPlugin: input.filterPlugin,
-      channelId: input.channelId,
+      filterPlugin: gate.filterPlugin,
+      channelId: gate.channelId,
     });
     return { accepted: true, queued: true, deliveryId: gate.deliveryId };
   }
@@ -2118,6 +2229,7 @@ export class TockDO extends DurableObject<Env> {
     deliveryId?: string;
     channelId?: string;
     error?: string;
+    code?: "webhook_disabled" | "unauthorized";
     reason?: string;
   }> {
     await this.lifecycle.start();
@@ -2131,9 +2243,11 @@ export class TockDO extends DurableObject<Env> {
       headers,
       rawBody: rawBodyBytes,
       verifiedAtEdge: false,
+      filterPlugin,
+      channelId,
     });
     if (gate.status === "rejected") {
-      return { accepted: false, reason: gate.reason };
+      return { accepted: false, code: gate.code, reason: gate.reason };
     }
     if (gate.status === "duplicate") {
       return { accepted: true, duplicate: true, deliveryId: gate.deliveryId };
@@ -2143,8 +2257,8 @@ export class TockDO extends DurableObject<Env> {
       deliveryId: gate.deliveryId,
       headers,
       payload,
-      filterPlugin,
-      channelId,
+      filterPlugin: gate.filterPlugin,
+      channelId: gate.channelId,
     });
     return { accepted: true, ...outcome };
   }
@@ -2349,28 +2463,6 @@ export class TockDO extends DurableObject<Env> {
       entry: { kind: "tock.handoff", data: { channelId } },
     });
     return { ok: true, channelId };
-  }
-
-  private async pollMcpEvents(): Promise<void> {
-    const deliveries = await this.mcp.pollEventWatches();
-    for (const { watch, events } of deliveries) {
-      const targetSession = this.threads.session(watch.channelId) ?? ROOT_SESSION;
-      const summary = JSON.stringify(events).slice(0, 4000);
-      this.backgroundSessions.add(targetSession);
-      this.writeRunContext(targetSession, `${watch.eventName} ${watch.note}`);
-      await this.syncSessionModel(targetSession);
-      await this.harness.submit(
-        `[mcp-event:${watch.serverName}/${watch.eventName}] ${watch.note}\nEvents: ${summary}`,
-        {
-          session: targetSession,
-          entry: { kind: "tock.mcp_event", data: { server: watch.serverName, event: watch.eventName } },
-        },
-      );
-    }
-    const nextDelay = this.mcp.nextEventPollDelaySeconds();
-    if (nextDelay !== null) {
-      await this.scheduler.set(nextDelay, "pollMcpEvents", {}, { idempotent: true });
-    }
   }
 
   private async sweepStuck(): Promise<void> {

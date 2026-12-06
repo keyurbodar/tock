@@ -1,6 +1,6 @@
-import { authenticateRequest } from "../auth/auth.js";
+import { authenticateRequest, resolveRequestOwner } from "../auth/auth.js";
 import type { Env } from "../types.js";
-import type { McpScope } from "./oauth-store.js";
+import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "./oauth-store.js";
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -72,9 +72,8 @@ const MCP_TOOLS: readonly ToolDef[] = [
   },
 ];
 
-function oauthStub(env: Env) {
-  if (!env.OAUTH_STORE) return null;
-  return env.OAUTH_STORE.get(env.OAUTH_STORE.idFromName("singleton"));
+function tockStub(env: Env, owner: string) {
+  return env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
 }
 
 function escapeHtml(s: string): string {
@@ -99,6 +98,7 @@ export async function handleInboundMcpRequest(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const origin = url.origin;
+  const signingKey = env.VAULT_MASTER_KEY ?? "";
 
   if (url.pathname === "/.well-known/oauth-protected-resource" && request.method === "GET") {
     return Response.json({
@@ -124,8 +124,9 @@ export async function handleInboundMcpRequest(
   }
 
   if (url.pathname === "/oauth/register" && request.method === "POST") {
-    const store = oauthStub(env);
-    if (!store) return Response.json({ error: "oauth_not_configured" }, { status: 503 });
+    if (!signingKey.trim()) {
+      return Response.json({ error: "oauth_not_configured" }, { status: 503 });
+    }
     const body = (await request.json().catch(() => null)) as {
       client_name?: string;
       redirect_uris?: string[];
@@ -133,14 +134,16 @@ export async function handleInboundMcpRequest(
     if (!body?.redirect_uris?.length) {
       return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
     }
+    const owner = resolveRequestOwner(request, env);
     try {
-      const client = await store.registerClient({
+      const client = await tockStub(env, owner).oauthRegisterClient({
         clientName: body.client_name ?? "MCP Client",
         redirectUris: body.redirect_uris,
       });
+      const routedClientId = await signOAuthEnvelope("client", owner, client.clientId, signingKey);
       return Response.json(
         {
-          client_id: client.clientId,
+          client_id: routedClientId,
           client_name: client.clientName,
           redirect_uris: client.redirectUris,
           token_endpoint_auth_method: "none",
@@ -149,15 +152,19 @@ export async function handleInboundMcpRequest(
       );
     } catch (err) {
       return Response.json(
-        { error: "invalid_client_metadata", error_description: err instanceof Error ? err.message : String(err) },
+        {
+          error: "invalid_client_metadata",
+          error_description: err instanceof Error ? err.message : String(err),
+        },
         { status: 400 },
       );
     }
   }
 
   if (url.pathname === "/oauth/authorize") {
-    const store = oauthStub(env);
-    if (!store) return Response.json({ error: "oauth_not_configured" }, { status: 503 });
+    if (!signingKey.trim()) {
+      return Response.json({ error: "oauth_not_configured" }, { status: 503 });
+    }
     const auth = await authenticateRequest(request, env);
     if (!auth.ok) {
       return Response.json({ error: "unauthorized", reason: auth.reason }, { status: 401 });
@@ -170,7 +177,10 @@ export async function handleInboundMcpRequest(
       const scope: McpScope = (url.searchParams.get("scope") ?? "read").includes("write")
         ? "write"
         : "read";
-      const client = await store.getClient(clientId);
+      const clientRef = await verifyOAuthEnvelope("client", clientId, signingKey);
+      const client = clientRef
+        ? await tockStub(env, clientRef.owner).oauthGetClient(clientRef.value)
+        : null;
       if (!client || !client.redirectUris.includes(redirectUri) || !codeChallenge) {
         return new Response("Invalid OAuth authorization request", { status: 400 });
       }
@@ -196,8 +206,11 @@ export async function handleInboundMcpRequest(
       const codeChallenge = String(form.get("code_challenge") ?? "");
       const scope: McpScope = String(form.get("scope") ?? "read") === "write" ? "write" : "read";
       const decision = String(form.get("decision") ?? "deny");
-      const client = await store.getClient(clientId);
-      if (!client || !client.redirectUris.includes(redirectUri)) {
+      const clientRef = await verifyOAuthEnvelope("client", clientId, signingKey);
+      const client = clientRef
+        ? await tockStub(env, clientRef.owner).oauthGetClient(clientRef.value)
+        : null;
+      if (!client || !clientRef || !client.redirectUris.includes(redirectUri)) {
         return new Response("Invalid client or redirect_uri", { status: 400 });
       }
       const target = new URL(redirectUri);
@@ -206,23 +219,25 @@ export async function handleInboundMcpRequest(
         if (state) target.searchParams.set("state", state);
         return Response.redirect(target.toString(), 302);
       }
-      const code = await store.issueCode({
-        clientId,
+      const rawCode = await tockStub(env, auth.owner).oauthIssueCode({
+        clientId: clientRef.value,
         owner: auth.owner,
         redirectUri,
         codeChallenge,
         scope,
         label: client.clientName,
       });
-      target.searchParams.set("code", code);
+      const routedCode = await signOAuthEnvelope("code", auth.owner, rawCode, signingKey);
+      target.searchParams.set("code", routedCode);
       if (state) target.searchParams.set("state", state);
       return Response.redirect(target.toString(), 302);
     }
   }
 
   if (url.pathname === "/oauth/token" && request.method === "POST") {
-    const store = oauthStub(env);
-    if (!store) return Response.json({ error: "oauth_not_configured" }, { status: 503 });
+    if (!signingKey.trim()) {
+      return Response.json({ error: "oauth_not_configured" }, { status: 503 });
+    }
     const ct = request.headers.get("content-type") ?? "";
     let params: Record<string, string> = {};
     if (ct.includes("application/json")) {
@@ -236,17 +251,25 @@ export async function handleInboundMcpRequest(
     if (params.grant_type !== "authorization_code") {
       return Response.json({ error: "unsupported_grant_type" }, { status: 400 });
     }
-    const res = await store.exchangeCode({
-      code: params.code ?? "",
-      clientId: params.client_id ?? "",
+    const [codeRef, clientRef] = await Promise.all([
+      verifyOAuthEnvelope("code", params.code ?? "", signingKey),
+      verifyOAuthEnvelope("client", params.client_id ?? "", signingKey),
+    ]);
+    if (!codeRef || !clientRef) {
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
+    }
+    const res = await tockStub(env, codeRef.owner).oauthExchangeCode({
+      code: codeRef.value,
+      clientId: clientRef.value,
       redirectUri: params.redirect_uri ?? "",
       codeVerifier: params.code_verifier ?? "",
     });
-    if ("error" in res) {
-      return Response.json(res, { status: 400 });
+    if (!res.ok) {
+      return Response.json({ error: res.error }, { status: 400 });
     }
+    const routedToken = await signOAuthEnvelope("token", res.owner, res.accessToken, signingKey);
     return Response.json({
-      access_token: res.accessToken,
+      access_token: routedToken,
       token_type: "Bearer",
       expires_in: res.expiresIn,
       scope: res.scope,
@@ -254,12 +277,15 @@ export async function handleInboundMcpRequest(
   }
 
   if (url.pathname === "/mcp") {
-    const store = oauthStub(env);
-    if (!store) return Response.json({ error: "mcp_not_configured" }, { status: 503 });
+    if (!signingKey.trim()) {
+      return Response.json({ error: "mcp_not_configured" }, { status: 503 });
+    }
     const authHeader = request.headers.get("authorization") ?? "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    const grant = token ? await store.verifyToken(token) : null;
-    if (!grant) {
+    const tokenRef = token ? await verifyOAuthEnvelope("token", token, signingKey) : null;
+    const stub = tokenRef ? tockStub(env, tokenRef.owner) : null;
+    const grant = stub && tokenRef ? await stub.oauthVerifyToken(tokenRef.value) : null;
+    if (!grant || !stub || !tokenRef || grant.owner !== tokenRef.owner) {
       return new Response(JSON.stringify({ error: "unauthorized" }), {
         status: 401,
         headers: {
@@ -303,7 +329,6 @@ export async function handleInboundMcpRequest(
       const args = (body.params?.arguments ?? {}) as Record<string, unknown>;
       const tool = visibleTools.find((t) => t.name === name);
       if (!tool) return rpcErr(body.id, -32601, `Unknown or forbidden tool: ${name}`);
-      const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(grant.owner));
       try {
         let out: unknown;
         switch (name) {

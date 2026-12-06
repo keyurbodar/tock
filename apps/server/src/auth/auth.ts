@@ -60,20 +60,28 @@ export interface AuthFailure {
   reason: string;
 }
 
+export const DEFAULT_LOCAL_OWNER = "owner@local";
+
+export function resolveRequestOwner(request: Request, env: Env): string {
+  if (env.DEV_ALLOW_ANON === "1") {
+    return request.headers.get("x-tock-owner")?.trim() || DEFAULT_LOCAL_OWNER;
+  }
+  return env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
+}
+
 export async function authenticateRequest(
   request: Request,
   env: Env,
 ): Promise<AuthResult | AuthFailure> {
   if (env.DEV_ALLOW_ANON === "1") {
-    const devOwner = request.headers.get("x-tock-owner") || "owner@local";
-    return { ok: true, owner: devOwner };
+    return { ok: true, owner: resolveRequestOwner(request, env) };
   }
 
   const accessKey = env.TOCK_ACCESS_KEY?.trim();
   if (accessKey) {
     const presented = presentedKeyDigest(request);
     if (presented && constantTimeEqual(presented, await accessKeyDigest(accessKey))) {
-      return { ok: true, owner: env.EMAIL_OWNER?.trim() || "owner@local" };
+      return { ok: true, owner: env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER };
     }
     if (!env.ACCESS_TEAM_DOMAIN) return { ok: false, reason: "invalid_access_key" };
   }
