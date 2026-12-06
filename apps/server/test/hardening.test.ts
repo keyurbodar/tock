@@ -42,21 +42,31 @@ describe("tock production hardening", () => {
     expect(Schema.is(SettingsPatch)({ proactiveHeartbeat: "true" })).toBe(false);
   });
 
-  it("upgrades the main schema to proactive settings and queue idempotently", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("proactive-migration@test"));
+  it("initializes the canonical v1 schema idempotently without dead tables", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("canonical-schema@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      sql.exec("DROP TABLE tock_notification_queue");
-      for (const name of ["proactive_heartbeat", "quiet_hours_start", "quiet_hours_end", "morning_brief_time"]) {
-        sql.exec(`ALTER TABLE tock_settings DROP COLUMN ${name}`);
-      }
-      sql.exec("UPDATE tock_meta SET value = '5' WHERE key = 'schema_version'");
       ensureSchema(sql);
       ensureSchema(sql);
       const settings = sql.exec("SELECT proactive_heartbeat, morning_brief_time FROM tock_settings").one();
       expect(settings.proactive_heartbeat).toBe(0);
       expect(settings.morning_brief_time).toBe("08:00");
       expect(sql.exec("SELECT * FROM tock_notification_queue").toArray()).toEqual([]);
+
+      const tables = new Set(
+        sql
+          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .toArray()
+          .map((row) => row.name),
+      );
+      for (const required of ["pending_asks", "tock_chat_streams", "tock_chat_events", "tock_steps"]) {
+        expect(tables.has(required)).toBe(true);
+      }
+      for (const dead of ["tock_dev_plugins", "tock_events", "tock_open_items"]) {
+        expect(tables.has(dead)).toBe(false);
+      }
+      const version = sql.exec<{ value: string }>("SELECT value FROM tock_meta WHERE key = 'schema_version'").one();
+      expect(version.value).toBe("1");
     });
   });
 
@@ -337,35 +347,6 @@ describe("tock production hardening", () => {
       headers: { "x-tock-owner": "creds@test" },
     });
     expect(del.status).toBe(200);
-  });
-  it("upgrades pre-migration databases in place and keeps legacy provider credentials", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("upgrade@test"));
-    await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
-      sql.exec(`DELETE FROM tock_meta`);
-      sql.exec(`ALTER TABLE tock_secrets DROP COLUMN origin`);
-      sql.exec(`ALTER TABLE tock_mcp_servers DROP COLUMN manager_server_id`);
-      sql.exec(
-        `INSERT INTO tock_secrets (name, description, scopes, ciphertext_b64, iv_b64, updated_at)
-         VALUES ('opencode_api_key', 'opencode-go API key', 'llm', 'x', 'y', 0)`,
-      );
-      ensureSchema(sql);
-      const cols = sql
-        .exec<{ name: string }>(`PRAGMA table_info(tock_secrets)`)
-        .toArray()
-        .map((c) => c.name);
-      expect(cols).toContain("origin");
-      const mcpCols = sql
-        .exec<{ name: string }>(`PRAGMA table_info(tock_mcp_servers)`)
-        .toArray()
-        .map((c) => c.name);
-      expect(mcpCols).toContain("manager_server_id");
-      const names = sql
-        .exec<{ name: string }>(`SELECT name FROM tock_secrets`)
-        .toArray()
-        .map((r) => r.name);
-      expect(names).toContain("llm:opencode-go");
-    });
   });
 
   it("edits a secret's name and description without its value and guards its origin", async () => {

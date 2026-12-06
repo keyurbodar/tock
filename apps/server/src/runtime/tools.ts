@@ -41,7 +41,6 @@ import type { PipelineRecord, PipelineRunRecord } from "../scheduling/pipelines.
 import type { TaskRecord, TaskStore } from "../duet/tasks.js";
 import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
 import type { ChannelConfig, ThreadRow } from "../channels/threads.js";
-import { INTEGRATIONS, searchMcpRegistry } from "../mcp/mcp-catalog.js";
 import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
 import { TOCK_CODEMODE_DTS, type DjsRuntime } from "../dev/djs.js";
@@ -1185,36 +1184,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const mcpFindAppTool = defineTool({
-    name: "mcp_find_app",
-    description: "Search curated MCP integrations and the Open MCP Registry for a service's remote MCP server.",
-    parameters: obj({
-      query: str({ minLength: 1 }),
-      includeRegistry: opt(bool()),
-    }),
-    replay: "safe",
-    async execute(args) {
-      const q = args.query.trim().toLowerCase();
-      const curated = INTEGRATIONS.filter(
-        (i) =>
-          i.name.toLowerCase().includes(q) ||
-          i.description.toLowerCase().includes(q) ||
-          i.site.toLowerCase().includes(q),
-      );
-      let registry: typeof INTEGRATIONS = [];
-      if (args.includeRegistry !== false) {
-        try {
-          registry = (await searchMcpRegistry(args.query)).results.slice(0, 10);
-        } catch {
-          registry = [];
-        }
-      }
-      return {
-        output: [{ type: "text", text: clipToolResult(JSON.stringify({ curated, registry })) }],
-      };
-    },
-  });
-
   const mcpWatchEventTool = defineTool({
     name: "mcp_watch_event",
     description: "Subscribe this channel to an MCP server's SEP-3415 event stream.",
@@ -1325,7 +1294,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     surfaceListTool,
     sendEmailTool,
     replyEmailTool,
-    mcpFindAppTool,
     mcpWatchEventTool,
     mcpUnwatchEventTool,
     pipelineListTool,

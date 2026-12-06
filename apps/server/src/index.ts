@@ -5,7 +5,7 @@ import type { Env } from "./types.js";
 import { handleLink } from "./channels/links.js";
 import { fixtureFetch } from "./dev/links.js";
 import { handleInboundMcpRequest } from "./mcp/server.js";
-import { searchMcpRegistry, INTEGRATIONS } from "./mcp/mcp-catalog.js";
+import { searchMcpRegistry } from "./mcp/mcp-catalog.js";
 
 export { TockDO } from "./do.js";
 export { OAuthStore } from "./mcp/oauth-store.js";
@@ -307,10 +307,6 @@ export default {
       return Response.json(
         await stub.connectMcpOAuth(parsed.value.name, parsed.value.url, url.origin),
       );
-    }
-
-    if (url.pathname === "/api/mcp/catalog" && request.method === "GET") {
-      return Response.json({ integrations: INTEGRATIONS });
     }
 
     if (url.pathname === "/api/mcp/registry" && request.method === "GET") {

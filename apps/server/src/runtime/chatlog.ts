@@ -32,29 +32,7 @@ const decodeUpdate = Schema.decodeUnknownOption(ChatUpdateSchema);
 export class ChatLog {
   private readonly rows = new Map<string, ChatStreamRow>();
 
-  constructor(private readonly sql: SqlStorage) {
-    sql.exec(
-      `CREATE TABLE IF NOT EXISTS tock_chat_streams (
-        session_id TEXT PRIMARY KEY,
-        stream_id TEXT NOT NULL,
-        seq INTEGER NOT NULL DEFAULT 0,
-        floor INTEGER NOT NULL DEFAULT 0,
-        sent_entry TEXT,
-        created_at INTEGER NOT NULL
-      )`,
-    );
-    // WITHOUT ROWID: the primary key is the table, so one append is one billed row and not a row plus its index entry
-    // (a chat's journal is the one table a turn writes every time).
-    sql.exec(
-      `CREATE TABLE IF NOT EXISTS tock_chat_events (
-        session_id TEXT NOT NULL,
-        seq INTEGER NOT NULL,
-        payload_json TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        PRIMARY KEY (session_id, seq)
-      ) WITHOUT ROWID`,
-    );
-  }
+  constructor(private readonly sql: SqlStorage) {}
 
   /** This chat's stream, created on first use. The id is stored so a restarted object continues the same stream. */
   stream(sessionId: string): ChatStreamRow {

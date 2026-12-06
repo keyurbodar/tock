@@ -105,7 +105,6 @@ export const RpcProtocol = RpcGroup.make(
   unary("mcp.freshSignIn"),
   unary("mcp.reconnect"),
   unary("mcp.tools"),
-  unary("mcp.catalog"),
   unary("mcp.registrySearch"),
   unary("routine.list"),
   unary("routine.runs"),

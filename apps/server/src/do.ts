@@ -21,7 +21,7 @@ import { Vault } from "./secrets/vault.js";
 import { UnifiedMemory } from "./memory/memory.js";
 import { ExecutionGuards } from "./runtime/guards.js";
 import { McpHub, mcpServerView } from "./mcp/mcp.js";
-import { INTEGRATIONS, searchMcpRegistry } from "./mcp/mcp-catalog.js";
+import { searchMcpRegistry } from "./mcp/mcp-catalog.js";
 import { SubagentPool } from "./runtime/subagents.js";
 import {
   MORNING_BRIEF_ROUTINE_ID,
@@ -284,14 +284,11 @@ export class TockDO extends DurableObject<Env> {
     this.emails = new EmailStore(ctx.storage.sql);
     this.tasks = new TaskStore(ctx.storage.sql);
     this.deliverables = new DeliverableStore(ctx.storage.sql);
-    // A run parked on an owner ask outlives the object (a deploy, an idle eviction): the ask is kept in storage so the
-    // answer still finds its task, and the chat still shows that it waits.
-    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending_asks (session_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, ask TEXT NOT NULL, created_at INTEGER NOT NULL)");
     for (const row of ctx.storage.sql.exec<{ session_id: string; task_id: string; ask: string; created_at: number }>("SELECT session_id, task_id, ask, created_at FROM pending_asks"))
       this.pendingAsks.set(row.session_id, { taskId: JSON.parse(row.task_id) as TaskId, ask: JSON.parse(row.ask) as OwnerAsk, createdAt: row.created_at });
     this.notes = new NoteStore(ctx.storage.sql);
     this.chatLog = new ChatLog(ctx.storage.sql);
-    this.push = new PushNotifier(ctx.storage.sql, this.vault, this.guards, {
+    this.push = new PushNotifier(ctx.storage.sql, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY,
       privateKey: env.VAPID_PRIVATE_KEY,
       subject: env.VAPID_SUBJECT,
@@ -525,7 +522,11 @@ export class TockDO extends DurableObject<Env> {
     if (busy) this.runningSessions.add(sessionId);
     else this.runningSessions.delete(sessionId);
     this.announce("session.status", { sessionId, busy, failure: busy ? undefined : live?.runFailure });
-    if (!busy) void this.settleTurn(sessionId, live?.runFailure).catch(() => undefined);
+    if (!busy) {
+      void this.settleTurn(sessionId, live?.runFailure).catch((err) => {
+        console.warn(`settleTurn(${sessionId}) failed:`, err);
+      });
+    }
   }
 
   /**
@@ -685,7 +686,7 @@ export class TockDO extends DurableObject<Env> {
         // "Just answered" is the same moment as the send (the client answers the picks, then sends). An ask answered
         // earlier whose run never resumed is a wedge like any other, so it does not shield the run.
         const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
-        const text = await this.takeOver(sessionId, frame.text, justAnswered);
+        const text = await this.takeOverAndFoldBacklog(sessionId, frame.text, { answeredAsk: justAnswered });
         // The placement is recorded before the watch can see pi's user entry: a turn's first view can land before
         // `submit` returns, and an entry nobody claimed is a bubble that never settles.
         if (frame.operationId !== undefined) {
@@ -699,7 +700,9 @@ export class TockDO extends DurableObject<Env> {
           onAbort: "keep",
         });
         await this.scheduler.set(300, "consolidateMemory", { sessionId }, { idempotent: true });
-        void this.nameThread(sessionId, frame.text, chatModelSpec(this.env, frame.model ?? this.settingsStore.get().model)).catch(() => undefined);
+        void this.nameThread(sessionId, frame.text, chatModelSpec(this.env, frame.model ?? this.settingsStore.get().model)).catch((err) => {
+          console.warn(`nameThread(${sessionId}) failed:`, err);
+        });
         return { ...receipt, queued: await this.announceQueue(sessionId) };
       }
       case "chat.abort": {
@@ -832,8 +835,6 @@ export class TockDO extends DurableObject<Env> {
         return await this.mcp.reconnect(frame.idOrName, frame.callbackHost);
       case "mcp.tools":
         return { tools: await this.mcp.discoverTools(frame.serverName, frame.force ?? false) };
-      case "mcp.catalog":
-        return { integrations: INTEGRATIONS };
       case "mcp.registrySearch":
         return await searchMcpRegistry(frame.query, frame.cursor);
       case "routine.list":
@@ -884,7 +885,7 @@ export class TockDO extends DurableObject<Env> {
         const message = `[surface-action] ${payload}`;
         this.backgroundSessions.delete(sessionId);
         await this.syncSessionModel(sessionId);
-        const text = await this.takeOver(sessionId, message, false);
+        const text = await this.takeOverAndFoldBacklog(sessionId, message, { answeredAsk: false });
         this.lastUserQuery.set(sessionId, text);
         await this.ensureSessionWatch(sessionId);
         await this.harness.submit(text, { session: sessionId, onAbort: "keep" });
@@ -977,7 +978,6 @@ export class TockDO extends DurableObject<Env> {
         return {
           core: this.memory.getCore(),
           ...(frame.channelId ? { channel: this.memory.getChannelMemory(frame.channelId) } : {}),
-          openItems: this.memory.listOpenItems("open", frame.channelId),
           recent: this.memory.recent(10, frame.channelId),
         };
       case "memory.search":
@@ -998,7 +998,11 @@ export class TockDO extends DurableObject<Env> {
     for (const session of sessions) {
       const sid = String(session.id);
       this.threads.thread(sid);
-      if (session.busy) void this.ensureSessionWatch(sid).catch(() => undefined);
+      if (session.busy) {
+        void this.ensureSessionWatch(sid).catch((err) => {
+          this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, err);
+        });
+      }
     }
     return new Set(sessions.filter((session) => session.busy).map((session) => String(session.id)));
   }
@@ -1176,7 +1180,7 @@ export class TockDO extends DurableObject<Env> {
 
   async updateSettings(patch: Partial<Omit<OwnerSettings, "updatedAt">>): Promise<OwnerSettings> {
     await this.lifecycle.start();
-    for (const key of ["model", "backgroundModel", "fallbackModel"] as const) {
+    for (const key of ["model", "backgroundModel"] as const) {
       if (patch[key] && !allowedSpec(this.env, patch[key])) throw new Error("invalid_model_spec");
     }
     const updated = this.settingsStore.update(patch);
@@ -1574,16 +1578,6 @@ export class TockDO extends DurableObject<Env> {
       await this.syncSessionModel(sessionId);
     }
     const res = await this.harness.prompt(text, { session: sessionId });
-    if (res.status !== "done" && (res.reason === "model_error" || res.reason === "no_model")) {
-      const fallback = parseModelSpec(allowedSpec(this.env, this.settingsStore.get().fallbackModel));
-      if (fallback && this.settingsStore.get().fallbackModel !== opts?.model) {
-        const session = this.harness.session(sessionId);
-        await session.setModel(fallback);
-        const receipt = await session.continue();
-        const retry = await session.wait(receipt.operationId);
-        return { status: retry.status, text: retry.text, reason: retry.reason };
-      }
-    }
     return { status: res.status, text: res.text, reason: res.reason };
   }
 
@@ -1602,6 +1596,10 @@ export class TockDO extends DurableObject<Env> {
     let summary: string | undefined;
     if (filterPlugin) {
       const verdict = await this.djs.runWebhookFilter(filterPlugin, payload);
+      if (!verdict.ok) {
+        console.warn(`handleWebhook(${hookId}) filter "${filterPlugin}" failed:`, verdict.error);
+        return { accepted: false, reason: verdict.error };
+      }
       if (!verdict.pass) {
         return { accepted: true, filtered: true };
       }
@@ -1835,17 +1833,29 @@ export class TockDO extends DurableObject<Env> {
     const FOUR_HOURS = 4 * 3_600_000;
     const TWENTY_FOUR_HOURS = 24 * 3_600_000;
     for (const [sessionId, pending] of this.pendingAsks.entries()) {
-      // An answer the run never took (it was delivered, then the run sat parked: the chat on "Thinking 11h"). End that
-      // run so the chat reads idle again and anything queued behind it goes out.
       if (pending.answered && now - (pending.answeredAt ?? 0) >= ANSWER_WEDGE_MS) {
-        await this.endRun(sessionId).catch(() => {});
-        if ((await this.queuedSends(sessionId).catch(() => [])).length > 0) await this.harness.session(sessionId).continue().catch(() => {});
-        void this.announceQueue(sessionId).catch(() => {});
+        await this.endRun(sessionId).catch((err) => {
+          console.warn(`sweepStuck endRun(${sessionId}) failed:`, err);
+        });
+        const queued = await this.queuedSends(sessionId).catch((err) => {
+          console.warn(`sweepStuck queuedSends(${sessionId}) failed:`, err);
+          return [];
+        });
+        if (queued.length > 0) {
+          await this.harness.session(sessionId).continue().catch((err) => {
+            console.warn(`sweepStuck continue(${sessionId}) failed:`, err);
+          });
+        }
+        void this.announceQueue(sessionId).catch((err) => {
+          console.warn(`sweepStuck announceQueue(${sessionId}) failed:`, err);
+        });
         continue;
       }
       const age = now - pending.createdAt;
       if (age >= TWENTY_FOUR_HOURS) {
-        await this.answerAsk(sessionId, "expired_no_response").catch(() => {});
+        await this.answerAsk(sessionId, "expired_no_response").catch((err) => {
+          console.warn(`sweepStuck expire answerAsk(${sessionId}) failed:`, err);
+        });
         this.trackAsk(sessionId, pending.taskId, null);
       } else if (age >= FOUR_HOURS && !pending.reminded) {
         pending.reminded = true;
@@ -1854,10 +1864,16 @@ export class TockDO extends DurableObject<Env> {
           pending.ask.question.slice(0, 180),
           "normal",
           sessionId,
-        ).catch(() => {});
+        ).catch((err) => {
+          console.warn(`sweepStuck remind notifyOwner(${sessionId}) failed:`, err);
+        });
       }
     }
-    if (this.pendingAsks.size > 0) await this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch(() => {});
+    if (this.pendingAsks.size > 0) {
+      await this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch((err) => {
+        console.warn("sweepStuck reschedule failed:", err);
+      });
+    }
   }
 
   private async executePipeline(pipelineId: string, inputText: string): Promise<PipelineRunRecord> {
@@ -2060,7 +2076,9 @@ export class TockDO extends DurableObject<Env> {
       const msg = err instanceof Error ? err.message : String(err);
       this.routines.finishRun(runId, { status: "failed", error: msg });
       if (!isRetry) {
-        await this.scheduler.set(ROUTINE_RETRY_DELAY_S, "retryRoutine", { routineId }).catch(() => {});
+        await this.scheduler.set(ROUTINE_RETRY_DELAY_S, "retryRoutine", { routineId }).catch((scheduleErr) => {
+          console.warn(`executeRoutine retry schedule(${routineId}) failed:`, scheduleErr);
+        });
       }
       return { ran: true, skippedUnchanged: false, wokeModel: false };
     }
@@ -2073,33 +2091,18 @@ export class TockDO extends DurableObject<Env> {
     const cfg = this.settingsStore.get();
     const spec = chatModelSpec(this.env, cfg.backgroundModel || cfg.model);
     const model = usesDemo(spec) ? undefined : resolveModel(this.models, spec, this.env);
-    if (model) {
-      const transcriptText = entries
-        .slice(-20)
-        .map((e) => JSON.stringify(e))
-        .join("\n");
-      try {
-        await this.memory.consolidateWithModel(
-          this.models,
-          model,
-          sessionId,
-          transcriptText,
-          (text) => this.vault.redact(text),
-        );
-        return;
-      } catch {
-        return;
-      }
-    }
-    this.memory.applyBatch({
-      addItems: [
-        {
-          kind: "summary",
-          content: `Session ${sessionId} updated (${entries.length} entries).`,
-          sourceSessionId: sessionId,
-        },
-      ],
-    });
+    if (!model) return;
+    const transcriptText = entries
+      .slice(-20)
+      .map((e) => JSON.stringify(e))
+      .join("\n");
+    await this.memory.consolidateWithModel(
+      this.models,
+      model,
+      sessionId,
+      transcriptText,
+      (text) => this.vault.redact(text),
+    );
   }
 
   private async notifyOwner(
@@ -2156,8 +2159,9 @@ export class TockDO extends DurableObject<Env> {
       const createdAt = Date.now();
       this.pendingAsks.set(sessionId, { taskId, ask, createdAt });
       this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pending_asks (session_id, task_id, ask, created_at) VALUES (?, ?, ?, ?)", sessionId, JSON.stringify(taskId), JSON.stringify(ask), createdAt);
-      // The hourly sweep (4h reminder, 24h expiry, wedged answers) was registered but never scheduled, so it never ran.
-      void this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch(() => {});
+      void this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch((err) => {
+        console.warn(`trackAsk sweepStuck schedule(${sessionId}) failed:`, err);
+      });
     } else {
       this.pendingAsks.delete(sessionId);
       this.ctx.storage.sql.exec("DELETE FROM pending_asks WHERE session_id = ?", sessionId);
@@ -2174,21 +2178,23 @@ export class TockDO extends DurableObject<Env> {
     if (answered) {
       pending.answered = true;
       pending.answeredAt = Date.now();
-      // The run should take the answer within moments; if it has not by then, the sweep ends it.
-      await this.scheduler.set(ANSWER_WEDGE_MS / 1000 + 5, "sweepAnswered", {}, { idempotent: true }).catch(() => {});
+      await this.scheduler.set(ANSWER_WEDGE_MS / 1000 + 5, "sweepAnswered", {}, { idempotent: true }).catch((err) => {
+        console.warn(`answerAsk sweepAnswered schedule(${sessionId}) failed:`, err);
+      });
     }
     return { answered };
   }
 
-  /**
-   * Clears the way for a new send and returns the text to submit. Unless the owner just answered an ask (whose run must
-   * take the answer first), any run pi still holds is ended, whatever this object remembers. Sends an earlier stuck run
-   * left in pi's inbox are pulled out and folded into this one, oldest first, so a backlog becomes one turn that answers
-   * all of it instead of replaying as a turn per message with each reply drawn above the sends still waiting.
-   */
-  private async takeOver(sessionId: string, text: string, answered: boolean): Promise<string> {
-    const live = (await this.conversationDoc(sessionId, "pi.live").catch(() => undefined)) as { run?: unknown } | undefined;
-    if (!answered && (live?.run !== undefined || this.pendingAsks.has(sessionId) || this.runningSessions.has(sessionId))) await this.endRun(sessionId);
+  private async takeOverAndFoldBacklog(
+    sessionId: string,
+    text: string,
+    opts: { readonly answeredAsk: boolean },
+  ): Promise<string> {
+    const live = (await this.conversationDoc(sessionId, "pi.live").catch((err) => {
+      console.warn(`takeOverAndFoldBacklog conversationDoc(${sessionId}) failed:`, err);
+      return undefined;
+    })) as { run?: unknown } | undefined;
+    if (!opts.answeredAsk && (live?.run !== undefined || this.pendingAsks.has(sessionId) || this.runningSessions.has(sessionId))) await this.endRun(sessionId);
     const backlog = await this.queuedSends(sessionId);
     if (backlog.length === 0) return text;
     for (const send of backlog) await this.harness.abort({ session: sessionId, operationId: send.operationId });

@@ -1,5 +1,4 @@
 import type { NotificationUrgency, QueuedNotificationRecord, PushDevice, PushSubscriptionRecord } from "../types.js";
-import type { Vault } from "../secrets/vault.js";
 import type { ExecutionGuards } from "../runtime/guards.js";
 
 const encoder = new TextEncoder();
@@ -163,13 +162,11 @@ export interface VapidConfig {
 
 export class PushNotifier {
   private readonly sql: SqlStorage;
-  private readonly vault: Vault;
   private readonly guards: ExecutionGuards;
   private readonly vapid: VapidConfig;
 
-  constructor(sql: SqlStorage, vault: Vault, guards: ExecutionGuards, vapid: VapidConfig = {}) {
+  constructor(sql: SqlStorage, guards: ExecutionGuards, vapid: VapidConfig = {}) {
     this.sql = sql;
-    this.vault = vault;
     this.guards = guards;
     this.vapid = vapid;
   }
@@ -318,52 +315,6 @@ export class PushNotifier {
   ): Promise<{ sent: number; failed: number }> {
     let sent = 0;
     let failed = 0;
-
-    const webhookUrl = await this.vault.resolve("notify_webhook_url");
-    if (webhookUrl) {
-      const check = this.guards.recordSubrequest(1);
-      if (check.allowed) {
-        try {
-          // Use the same origin-locked secret injection and manual redirect
-          // policy as http_request and the codemode bridge.
-          const target = new URL(webhookUrl);
-          if (target.protocol !== "https:" || target.username || target.password) {
-            throw new Error("notification_webhook_requires_https");
-          }
-          const resolvedUrl = await this.vault.injectForUrl(webhookUrl, webhookUrl);
-          const res = await fetch(resolvedUrl, {
-            redirect: "manual",
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ title, body, urgency, text: `${title}\n${body}`, ts: Date.now() }),
-          });
-          if (res.ok) sent += 1;
-          else failed += 1;
-        } catch {
-          failed += 1;
-        }
-      }
-    }
-
-    const telegramToken = await this.vault.resolve("telegram_bot_token");
-    const telegramChatId = await this.vault.resolve("telegram_chat_id");
-    if (telegramToken && telegramChatId) {
-      const check = this.guards.recordSubrequest(1);
-      if (check.allowed) {
-        try {
-          const res = await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
-            redirect: "manual",
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ chat_id: telegramChatId, text: `${title}\n\n${body}` }),
-          });
-          if (res.ok) sent += 1;
-          else failed += 1;
-        } catch {
-          failed += 1;
-        }
-      }
-    }
 
     if (this.vapid.publicKey && this.vapid.privateKey) {
       const payloadBytes = fitPushPayload(title, body, sessionId ? `/t/${sessionId}` : "/");
