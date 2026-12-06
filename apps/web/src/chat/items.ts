@@ -17,16 +17,31 @@ export type Item =
   | { readonly kind: "routine"; readonly key: string; readonly ref?: string; readonly name: string; readonly text: string; readonly at: number | null }
   | { readonly kind: "text"; readonly key: string; readonly ref?: string; readonly text: string; readonly streaming: boolean; readonly at: number | null }
   | { readonly kind: "caption"; readonly key: string; readonly text: string; readonly side: "me" | "agent" }
-  | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new" }
+  /** before: the id of the message row a divider belongs above, for one whose message is not an item (a send still on its way). */
+  | { readonly kind: "divider"; readonly key: string; readonly text: string; readonly tone?: "passed" | "new"; readonly before?: string }
 
-/** The follow-ups the agent proposed in the latest turn, keyed by their call; none once that turn errored or was stopped. */
+/**
+ * The follow-ups the agent proposed in the latest turn, keyed by their call; none once that turn errored or was stopped.
+ * Read backward from the end and only as far as the turn's own messages, so a long chat costs no more than a short one.
+ */
 export const followupsIn = (entries: readonly EntryRecord[]): { readonly key: string; readonly items: readonly Followup[] } | undefined => {
-  const messages = entries.flatMap((entry) => entry.model ?? [])
-  const turn = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1)
-  const last = turn.findLast((message) => message.role === "assistant")
-  if (!last || last.role !== "assistant" || last.stopReason === "error" || last.stopReason === "aborted") return undefined
-  const call = turn.flatMap((message) => (message.role === "assistant" ? message.content : [])).findLast((block) => block.type === "toolCall" && block.name === FOLLOWUPS_TOOL)
-  if (!call || call.type !== "toolCall") return undefined
+  let last: AssistantMessage | undefined
+  let call: Extract<AssistantMessage["content"][number], { type: "toolCall" }> | undefined
+  turn: for (let at = entries.length - 1; at >= 0; at--) {
+    const messages = entries[at]!.model ?? []
+    for (let index = messages.length - 1; index >= 0; index--) {
+      const message = messages[index]!
+      if (message.role === "user") break turn
+      if (message.role !== "assistant") continue
+      last ??= message
+      if (last.stopReason === "error" || last.stopReason === "aborted") return undefined
+      for (let block = message.content.length - 1; block >= 0 && !call; block--) {
+        const content = message.content[block]!
+        if (content.type === "toolCall" && content.name === FOLLOWUPS_TOOL) call = content
+      }
+    }
+  }
+  if (!last || !call) return undefined
   const items = followupsOf(call.arguments)
   return items.length ? { key: call.id, items } : undefined
 }
@@ -58,18 +73,19 @@ const userImages = (message: Extract<Message, { role: "user" }>) =>
 export function buildItems(
   entries: readonly EntryRecord[],
   live: LiveState | null,
-  pending: readonly { readonly text: string; readonly status?: string }[],
+  /** at: when a send was made, so its time divider stands above it from the moment it is sent, not from when it is stored. */
+  pending: readonly { readonly id?: string; readonly text: string; readonly status?: string; readonly at?: number }[],
   online = true,
   now = Date.now(),
   parting: AssistantMessage | null = null,
 ): Item[] {
   const items: Item[] = []
   let lastAt: number | null = null
-  const stamp = (key: string, at: number | null) => {
+  const stamp = (key: string, at: number | null, before?: string) => {
     if (at === null) return
     const divider = timeDivider(lastAt, at, now)
     lastAt = at
-    if (divider) items.push({ kind: "divider", key: `divider:${key}`, ...divider })
+    if (divider) items.push({ kind: "divider", key: `divider:${key}`, ...divider, ...(before === undefined ? {} : { before }) })
   }
 
   /** Thinking, tool calls, cards, stops and errors are first-class t3code timeline rows (@tock/client/tock/turnItems); these carry message bodies, dividers and offline captions. */
@@ -115,6 +131,7 @@ export function buildItems(
   const liveMessage = live?.generation?.message
   if (parting && unsaved(parting) && parting.timestamp !== liveMessage?.timestamp) assistant(parting, "parting", false)
   if (liveMessage && unsaved(liveMessage)) assistant(liveMessage, "live", true)
+  for (const send of pending) if (send.id !== undefined && send.at !== undefined) stamp(`send:${send.id}`, send.at, send.id)
   if (pending.length > 0 && !online) items.push({ kind: "caption", key: "caption:offline", text: "Sends when you’re back online", side: "me" })
   return items
 }

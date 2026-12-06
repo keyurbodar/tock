@@ -2,7 +2,7 @@ import { createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import { m } from "@tock/client/i18n"
-import { AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton } from "~/components/chat/message"
+import { AssistantStatusBadge, MessageCopyButton, MessageRail, MessageRow, MuseActionBar, ReplyButton, type BubblePop } from "~/components/chat/message"
 import { getReaction, toggleReaction } from "~/components/chat/reactions"
 import { cn } from "~/lib/utils"
 
@@ -31,8 +31,8 @@ const messageRef = (ref: string) => ref.split("#", 1)[0]!
 const timeOf = (at: number) => formatDayAwareTimestamp(new Date(at).toISOString(), "locale", Date.now(), undefined, m)
 
 /**
- * A message in the transcript with Muse-style inline hover actions (React, Reply, More)
- * and an agent bubble (disabled for visuals/cards via bubble={false}).
+ * A message in the transcript with Muse-style inline hover actions (React, Reply, More). An agent message's children
+ * are its own bubbles and visuals (transcript.tsx): the row around them keeps one shape from the first token on.
  */
 export function Message(props: {
   sessionId: string
@@ -47,6 +47,11 @@ export function Message(props: {
   status?: string
   streaming?: boolean
   copy?: boolean
+  /** An agent reply that holds visuals: its content takes the full width and its actions sit under it. */
+  stacked?: boolean
+  /** A send's arrival pop (your side only; a reply's is on its bubble). */
+  pop?: BubblePop
+  onPopEnd?: () => void
   children: JSX.Element
 }) {
   const actions = () => actionsBy().get(props.sessionId)
@@ -78,25 +83,22 @@ export function Message(props: {
     <MessageRow
       side={props.side}
       bubble={isBubble()}
+      stacked={props.stacked}
       open={barOpen()}
+      pop={props.pop}
+      onPopEnd={props.onPopEnd}
       reaction={reaction()}
       onClearReaction={() => {
         const current = reaction()
         if (current && props.target) toggleReaction(props.sessionId, props.target, current.emoji)
       }}
       rail={rail()}
+      // The slot is in the row from the first token, so the actions arriving when the reply settles move nothing.
+      railSlot={props.side === "agent" ? props.meta !== false : undefined}
     >
       {props.side === "agent" ? (
-        <div
-          dir="auto"
-          data-agent-message-bubble={isBubble() ? "" : undefined}
-          data-group-prev={isBubble() && props.groupedWithPrev ? "true" : undefined}
-          data-group-next={isBubble() && props.groupedWithNext ? "true" : undefined}
-          class={cn(isBubble() ? "tk-bubble-agent min-w-0 max-w-full" : "relative min-w-0 max-w-full py-0.5")}
-        >
-          <div data-thread-find-text="true" class="min-w-0 max-w-full">
-            {props.children}
-          </div>
+        <div data-thread-find-text="true" class="min-w-0 max-w-full">
+          {props.children}
         </div>
       ) : (
         props.children

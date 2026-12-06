@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { cn } from "~/lib/utils"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
@@ -11,10 +11,12 @@ import { iconUrl } from "~/chat/link"
  */
 const MARKDOWN_LINK_FAVICON_CLASS_NAME = "inline-block size-[14px] [vertical-align:-0.125em]"
 
-const failedFaviconHosts = new Set<string>()
+/** Hosts whose favicon failed to load, shared by every link: a link to one shows the globe wherever and whenever it mounts. */
+const [failedFaviconHosts, setFailedFaviconHosts] = createSignal<ReadonlySet<string>>(new Set())
 
 function MarkdownLinkFavicon(props: { host: string }) {
-  const [failed, setFailed] = createSignal(failedFaviconHosts.has(props.host))
+  // Read per host, not once at mount: a streamed link's host changes under it ("exa" to "example.com") as its href arrives.
+  const failed = () => failedFaviconHosts().has(props.host)
   return (
     <span class="ms-[0.25em] me-[0.2em]" aria-hidden="true">
       <Show when={!failed()} fallback={<Icon name="globe" class={MARKDOWN_LINK_FAVICON_CLASS_NAME} />}>
@@ -25,8 +27,8 @@ function MarkdownLinkFavicon(props: { host: string }) {
           draggable={false}
           class={cn(MARKDOWN_LINK_FAVICON_CLASS_NAME, "rounded-sm")}
           onError={() => {
-            failedFaviconHosts.add(props.host)
-            setFailed(true)
+            const host = props.host
+            setFailedFaviconHosts((hosts) => (hosts.has(host) ? hosts : new Set(hosts).add(host)))
           }}
         />
       </Show>
@@ -40,14 +42,28 @@ function leadingExternalLinkTextLength(text: string): number {
   return Array.from(text.slice(0, 2))[0]?.length ?? 0
 }
 
-function BreakableExternalLinkText(props: { text: string }) {
-  return <For each={Array.from(props.text.matchAll(/\s+|\S+/g), ({ 0: word }) => word)}>{(word) => (word.length <= 16 ? word : <span class="[overflow-wrap:anywhere]">{word}</span>)}</For>
+/** Draws a piece of the link's text; `from` is the piece's offset in the whole text (the streaming reveal places it by that). */
+type LinkText = (value: string, from: number) => JSX.Element
+const plainLinkText: LinkText = (value) => value
+
+function BreakableExternalLinkText(props: { text: string; from: number; draw: LinkText }) {
+  const words = createMemo(() => Array.from(props.text.matchAll(/\s+|\S+/g), (match) => ({ word: match[0], from: props.from + match.index })))
+  return (
+    <For each={words()} keyed={false}>
+      {(entry) => (
+        <Show when={entry().word.length > 16} fallback={props.draw(entry().word, entry().from)}>
+          <span class="[overflow-wrap:anywhere]">{props.draw(entry().word, entry().from)}</span>
+        </Show>
+      )}
+    </For>
+  )
 }
 
-export function MarkdownExternalLinkContent(props: { host: string; plainText: string | null; children: JSX.Element }) {
+export function MarkdownExternalLinkContent(props: { host: string; plainText: string | null; text?: LinkText; children: JSX.Element }) {
+  const draw: LinkText = (value, from) => (props.text ?? plainLinkText)(value, from)
   return (
     <Show
-      when={props.plainText}
+      when={props.plainText !== null && props.plainText !== ""}
       fallback={
         <span class="[overflow-wrap:anywhere]">
           <MarkdownLinkFavicon host={props.host} />
@@ -55,15 +71,19 @@ export function MarkdownExternalLinkContent(props: { host: string; plainText: st
         </span>
       }
     >
-      {(plainText) => (
-        <>
-          <span class="whitespace-nowrap">
-            <MarkdownLinkFavicon host={props.host} />
-            {plainText().slice(0, leadingExternalLinkTextLength(plainText()))}
-          </span>
-          <BreakableExternalLinkText text={plainText().slice(leadingExternalLinkTextLength(plainText()))} />
-        </>
-      )}
+      {(() => {
+        const plainText = () => props.plainText ?? ""
+        const lead = () => leadingExternalLinkTextLength(plainText())
+        return (
+          <>
+            <span class="whitespace-nowrap">
+              <MarkdownLinkFavicon host={props.host} />
+              {draw(plainText().slice(0, lead()), 0)}
+            </span>
+            <BreakableExternalLinkText text={plainText().slice(lead())} from={lead()} draw={draw} />
+          </>
+        )
+      })()}
     </Show>
   )
 }

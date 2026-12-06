@@ -52,8 +52,10 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
   onCleanup(() => measure.disconnect())
   // The reserve is part of the first layout: a passive effect lands a frame after the chips paint, so they would sit on
   // top of the last paragraph for one frame and then push it up. t3code writes its composer inset in a layout effect.
+  // Room is held only for a row that is shown: holding a row's worth through every working turn moved the transcript
+  // when the turn began and again when it ended without suggestions.
   createRenderEffect(
-    () => (shown() || props.working ? height() : -1),
+    () => (shown() ? height() : -1),
     (rowHeight) => {
       const scroller = document.querySelector<HTMLElement>("[data-timeline-viewport]:not([data-kept])")
       const pinned = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= behavior.columnBottomPx

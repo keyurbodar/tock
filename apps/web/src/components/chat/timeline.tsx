@@ -1,6 +1,6 @@
-import { Dynamic, type JSX } from "@solidjs/web"
-import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
-import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext, type Component } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import { Virtualizer, type VirtualizerHandle } from "virtua/solid"
+import { createContext, createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from "solid-js"
 import { Icon } from "~/components/ui/icon"
 import { m } from "@tock/client/i18n"
 import type { RunId, OrchestrationV2TurnItem } from "@tock/client/contracts/index"
@@ -116,6 +116,9 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
     const current = row()
     if (suppressed() || isWorkLogRow()) return undefined
     if (current.kind === "turn-fold" || current.kind === "working") return "pb-1.5"
+    // A reply's row keeps one padding from its first token to its settled state (4px inside a run of its bubbles, 16px
+    // after the last), so the turn ending moves nothing below it.
+    if (current.kind === "message" && current.message.role === "assistant") return current.groupedWithNext ? "pb-1" : "pb-4"
     // Duet's row gaps: 2px inside a run of bubbles from one side, 24px (pad-xl) between turns.
     if (current.kind === "message" && current.groupedWithNext) return "pb-0.5"
     if (current.kind === "message") return "pb-xl"
@@ -311,7 +314,7 @@ const COMPACT_WORK_ENTRY_HEIGHT = 24
  * t3code's expanded work group (t3code:apps/web/src/components/chat/TimelineWorkGroupRows.tsx:190-345 @f0a25747): its rows
  * scroll inside a box capped at calc(min(18rem, 50dvh) + the opened rows' extra height), a row appended while the reader is
  * at the bottom keeps them there, and the entry the reader left at is restored when the group remounts. t3code virtualizes
- * the rows with LegendList; Tock uses virtua's Virtualizer (shipped with the Words chunk the rows already wait for) on the
+ * the rows with LegendList; Tock uses virtua's Virtualizer on the
  * group's own scroller, and row offsets come from its measured sizes.
  */
 function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEntry[] }) {
@@ -413,21 +416,18 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
         aria-label={m(msg("Tool calls"))}
         tabindex={0}
         data-tool-group-scroll=""
+        data-scrollable=""
         onScroll={handleScroll}
         class={cn(
-          "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
+          "scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
           getVirtualizedScrollFadeClassName(fades()),
         )}
         style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
       >
         <div ref={(el: HTMLDivElement) => (region = el)}>
-          <Show when={markdownModule()}>
-            {(words) => (
-              <Dynamic component={words().Virtualizer as Component<VirtualizerProps<WorkLogEntry>>} ref={list} data={props.entries} scrollRef={scroller} itemSize={COMPACT_WORK_ENTRY_HEIGHT}>
-                {(entry: WorkLogEntry) => <WorkEntryLogRow workEntry={entry} />}
-              </Dynamic>
-            )}
-          </Show>
+          <Virtualizer ref={list} data={props.entries} scrollRef={scroller} itemSize={COMPACT_WORK_ENTRY_HEIGHT}>
+            {(entry: WorkLogEntry) => <WorkEntryLogRow workEntry={entry} />}
+          </Virtualizer>
         </div>
       </div>
     </WorkLogList>
@@ -671,7 +671,7 @@ export function WorkGroupToggleTimelineRow(props: { row: Row<"work-toggle"> }) {
 
 // ---- TimelineWorkEntryRow.tsx ----
 
-const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto [scrollbar-width:thin] whitespace-pre-wrap break-words font-mono text-secondary text-(length:--font-size-code,var(--text-2xs)) select-text"
+const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto whitespace-pre-wrap break-words font-mono text-secondary text-(length:--font-size-code,var(--text-2xs)) select-text"
 
 export function ReasoningTraceContent(props: { entries: ReadonlyArray<WorkLogEntry> }) {
   const ctx = useRowCtx()
@@ -823,7 +823,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
       </Show>
       <Show when={props.expanded && !isReasoning() && canExpandProjectedItem() && (expandedBody() || (workEntry().projectedItem && plainOutput() === undefined))}>
         <WorkLogDetails kind="panel">
-          <Show when={workEntry().projectedItem && plainOutput() === undefined ? workEntry().projectedItem!.item : undefined} fallback={<pre class={toolCallExpandedBodyClassName}>{expandedBody()}</pre>}>
+          <Show when={workEntry().projectedItem && plainOutput() === undefined ? workEntry().projectedItem!.item : undefined} fallback={<pre data-scrollable="" class={toolCallExpandedBodyClassName}>{expandedBody()}</pre>}>
             {(item) => <V2ItemInspector item={item()} />}
           </Show>
         </WorkLogDetails>

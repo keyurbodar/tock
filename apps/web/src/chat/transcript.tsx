@@ -1,15 +1,14 @@
-import { Dynamic } from "@solidjs/web"
 import { createFold } from "./fold"
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type Component } from "solid-js"
-import type { VirtualizerHandle, VirtualizerProps } from "virtua/solid"
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type MemoOptions } from "solid-js"
+import { Virtualizer, type VirtualizerHandle } from "virtua/solid"
 import { buildItems, type Item } from "./items"
 import { ChatMarkdown, MESSAGE_HEADING_LEVEL, shouldPreserveAssistantLineBreaks } from "~/components/ChatMarkdown"
-import { loadMarkdownWords, markdownModule } from "~/components/chat/markdownRenderer"
+import { loadMarkdownWords } from "~/components/chat/markdownRenderer"
 import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { tockTimelineInput, type TockTimelineCard, type TockTimelineInput } from "@tock/client/tock/turnItems"
 import { deriveTimelineEntriesFromVisibleTurnItemsWithState, type TimelineEntriesProjection } from "@tock/client/timeline/session-logic"
 import type { ChatMessage } from "@tock/client/timeline/types"
-import { computeStableMessagesTimelineRows, deriveMessagesTimelineRowsWithState, isTimelineMinimapTurnVisible, sameRowsInput, type MessagesTimelineRowsInput, liveAnswerPreviewForVisibility, resolveTimelineMinimapCurrentIndex, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
+import { computeStableMessagesTimelineRows, deriveMessagesTimelineRowsWithState, sameRowsInput, type MessagesTimelineRowsInput, liveAnswerPreviewForVisibility, type MessagesTimelineRow, type StableMessagesTimelineRowsState } from "@tock/client/timeline/MessagesTimeline.logic"
 import { CHAT_TIMELINE_ANCHOR_OFFSET, resolveDisclosureRevealScrollDelta } from "@tock/client/timeline/timelineScrollAnchoring"
 import { createChatScroller } from "./chatScroller"
 import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
@@ -17,15 +16,15 @@ import { TimelineRowContent, TimelineRowCtx, type TimelineRowContextValue, type 
 import { setPendingApproval, setPendingQuestion } from "./cards/pending"
 import { composerReserve, followupReserve } from "./reserve"
 import { SurfaceBlock } from "../surface/SurfaceBlock"
-import { clearTimelineScrolling, isTimelineScrolling, markTimelineScrolling } from "../surface/viz-cache"
+import { clearTimelineScrolling, markTimelineScrolling } from "../surface/viz-cache"
 import { DraftCard } from "./cards/draft-card"
 import { HtmlRenderFrame } from "./cards/html-render-frame"
 import { ProposedPlanCard } from "./cards/plan-card"
 import { RoutineCard } from "./cards/routine-card"
 import { SkillInstallCard } from "./cards/skill-install-card"
 import { AssistantMessageMeta, Message } from "./message"
-import { Stamp, UpdateRow, UserBubble } from "~/components/chat/message"
-import { splitOpenUISegments } from "~/components/chat/splitOpenUISegments"
+import { AgentBubble, BUBBLE_POP, Stamp, UpdateRow, UserBubble, type BubblePop } from "~/components/chat/message"
+import { bubbleArrivals, splitOpenUISegments, splitPendingMarker } from "~/components/chat/splitOpenUISegments"
 import { OpenUIBlock } from "~/openui/OpenUIBlock"
 import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
@@ -38,8 +37,10 @@ import { ReplyActions } from "./reply"
 import { app, isWorking, send, type ThreadState } from "../state/app"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 import { cn } from "~/lib/utils"
+import { speed } from "~/lib/motion"
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
+const NO_PENDING: ThreadState["pending"] = []
 
 /**
  * Reads every field of a store value so a memo tracks it deeply, once per object: Solid's deep() walks the tree without
@@ -84,6 +85,9 @@ const keepUnchanged = <T,>(key: (value: T) => string) => {
     })
   }
 }
+
+/** The pop a bubble plays once, for a key a live arrival armed; a shell holding still (a chat switch, a resize) spends it unplayed. */
+const claimPop = (key: string, pop: BubblePop): BubblePop | undefined => (bubbleArrivals.claim(key, document.documentElement.hasAttribute("data-still")) ? pop : undefined)
 
 /** t3code:apps/web/src/components/chat/TimelineUserMessageRow.tsx USER_MESSAGE_MARKDOWN. */
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true }
@@ -161,11 +165,12 @@ function Bubble(props: {
  * Where each chat's list was when it unmounted (t3code's rememberTimelinePosition): its measured row sizes, so a chat that
  * mounts again lays out at its real heights instead of estimates, and whether it sat at the end or where it was scrolled.
  */
-const remembered = new Map<string, { readonly cache: VirtualizerHandle["cache"]; readonly count: number }>()
+const remembered = new Map<string, { readonly cache: VirtualizerHandle["cache"]; readonly keys: readonly string[] }>()
 const REMEMBERED_CHATS = 50
 
 export function Transcript(props: { state: ThreadState | undefined; sessionId: string; kept?: boolean }) {
-  // The rows wait for Words (its WASM and sanitizer build the tree), so opening a chat is what fetches it; a boot without a chat does not.
+  // Opening a chat is what fetches Words (its WASM and sanitizer build the markdown tree); a boot without a chat does not.
+  // The rows do not wait for it: they paint at once as plain text or from the static prose cache, and upgrade when it lands.
   void loadMarkdownWords()
   let scroller!: HTMLDivElement
   let column!: HTMLDivElement
@@ -180,6 +185,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const following = chatScroll.following
   const away = chatScroll.scrolledUp
   const [positioned, setPositioned] = createSignal(false)
+  /** The sizes this chat's rows measured at when it was last open. They fit while the rows it had then still lead the list: a chat that grew since keeps them and measures only its new tail. */
+  const rememberedCache = () => {
+    const saved = remembered.get(props.sessionId)
+    const now = untrack(keys)
+    return saved && saved.keys.length <= now.length && saved.keys.every((key, index) => key === now[index]) ? saved.cache : undefined
+  }
   const [viewportReady, setViewportReady] = createSignal(false)
 
   const onComposerPageScroll = (event: Event) => {
@@ -197,25 +208,23 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   addEventListener("tock:composer-page-scroll", onComposerPageScroll)
   onCleanup(() => removeEventListener("tock:composer-page-scroll", onComposerPageScroll))
 
+  /** Bumped once a frame while the reader is away from the end, so what depends on where they are is read then and never while following. */
+  const [awayScroll, setAwayScroll] = createSignal(0)
+  let awayFrame = 0
   const onScroll = () => {
     // A kept (hidden) chat's scroll events are layout reads for nothing; its place is restored as it was.
     if (props.kept) return
     chatScroll.onScroll()
-    scheduleMinimapRefresh()
+    if (away()) awayFrame ||= requestAnimationFrame(() => ((awayFrame = 0), setAwayScroll((tick) => tick + 1)))
   }
+  onCleanup(() => cancelAnimationFrame(awayFrame))
 
-  let cachedSideGutter = 0
   const grow = new ResizeObserver(() => {
     const top = parseFloat(getComputedStyle(column).paddingTop) || 0
     if (top !== inset) {
       inset = top
       setListStart(top)
     }
-    if (column && scroller) {
-      cachedSideGutter = column.getBoundingClientRect().left - scroller.getBoundingClientRect().left
-      setMinimapSideGutter(cachedSideGutter)
-    }
-    scheduleMinimapRefresh()
     if (!untrack(positioned)) return
     chatScroll.onContentResize()
   })
@@ -226,7 +235,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    * below the fold before the pin caught up. Pinning after that microtask keeps the end in place in the frame it grows.
    */
   const onRowsResize = () => {
-    scheduleMinimapRefresh()
     // After virtua's own jump fix (_fixScrollJump keeps a re-measured row's start, not the reader's line), in the same frame.
     queueMicrotask(() => {
       stopPreserving.settle?.()
@@ -281,14 +289,13 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   })
 
   createEffect(
-    () => viewportReady() && !positioned() && markdownModule() !== undefined && keys().length > 0,
+    () => viewportReady() && !positioned() && keys().length > 0,
     (ready) => {
       if (!ready) return
       chatScroll.restore()
       setPositioned(true)
       requestAnimationFrame(() => {
         if (following()) chatScroll.pinToEnd()
-        scheduleMinimapRefresh()
       })
     },
   )
@@ -301,7 +308,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (!list || !untrack(positioned)) return
     chatScroll.save()
     remembered.delete(props.sessionId)
-    remembered.set(props.sessionId, { cache: list.cache, count: untrack(keys).length })
+    remembered.set(props.sessionId, { cache: list.cache, keys: untrack(keys) })
     for (const id of remembered.keys()) if (remembered.size > REMEMBERED_CHATS) remembered.delete(id)
   })
   /** t3code's timeline (t3code:apps/web/src/components/chat/MessagesTimeline.tsx): the rows t3code derives from this chat's turn items, with the work groups, turn folds and live rows its logic decides. */
@@ -329,7 +336,16 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    * through the store's proxies made each streamed delta pay a tracked read per field of every entry. Stored entries are
    * append-only records, so their list is tracked by element; the live run, steps and parting reply are tracked deeply.
    */
-  const entries = createMemo(
+  /**
+   * A projection of the thread that holds still while the chat is kept (hidden): it returns what it last read and reads
+   * nothing, so a reply streaming into a chat nobody is looking at costs its transcript no work at all. Everything below
+   * derives from these, and catches up in one pass when the chat is shown again.
+   */
+  const whileShown = <T,>(read: () => T, options?: MemoOptions<T>) => {
+    let last: { readonly value: T } | undefined
+    return createMemo(() => (props.kept && last ? last : (last = { value: read() })).value, options)
+  }
+  const entries = whileShown(
     () => {
       const list = props.state?.entries
       if (!list) return []
@@ -339,9 +355,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     { equals: false },
   )
   const plain = <T,>(value: T): T => (value === null || typeof value !== "object" ? value : (track(value), snapshot(value)))
-  const live = createMemo(() => plain(props.state?.live ?? null), { equals: false })
-  const steps = createMemo(() => plain(props.state?.steps ?? {}), { equals: false })
-  const parting = createMemo(() => plain(props.state?.parting ?? null), { equals: false })
+  const live = whileShown(() => plain(props.state?.live ?? null), { equals: false })
+  const steps = whileShown(() => plain(props.state?.steps ?? {}), { equals: false })
+  const parting = whileShown(() => plain(props.state?.parting ?? null), { equals: false })
+  const pending = whileShown(() => plain(props.state?.pending ?? NO_PENDING), { equals: false })
+  const online = whileShown(() => app.connection === "open")
+  const reachable = whileShown(() => app.connection === "open" || app.connection === "connecting")
   const stableTurnItems = keepUnchanged((item: TockTimelineInput["visibleTurnItems"][number]) => item.sourceItemId)
   const timelineInput = createMemo(() => {
     if (!props.state) return null
@@ -349,16 +368,18 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     return { ...input, visibleTurnItems: stableTurnItems(input.visibleTurnItems) }
   })
   /** t3code's useIncrementalTimelineEntries: a streamed update re-derives only the turn items it changed. */
-  const optimisticTimes = new Map<string, string>()
+  /** When each send was first seen here, which is when it was made: its optimistic row and its time divider are stamped with it. */
+  const optimisticTimes = new Map<string, number>()
+  const sentAt = (id: string) => {
+    let at = optimisticTimes.get(id)
+    if (at === undefined) optimisticTimes.set(id, (at = Date.now()))
+    return at
+  }
   const optimisticMessages = createMemo<readonly ChatMessage[]>(() => {
-    const sending = props.state?.pending ?? []
+    const sending = pending()
     if (sending.length === 0) return NO_OPTIMISTIC_MESSAGES
     return sending.map((item) => {
-      let createdAt = optimisticTimes.get(item.id)
-      if (!createdAt) {
-        createdAt = new Date().toISOString()
-        optimisticTimes.set(item.id, createdAt)
-      }
+      const createdAt = new Date(sentAt(item.id)).toISOString()
       return {
         id: MessageId.make(item.id),
         role: "user" as const,
@@ -383,7 +404,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const rows = createMemo(() => {
     const input = timelineInput()
     if (!input) return []
-    const sending = app.connection === "open" && (props.state?.pending.some((item) => item.status === "sending") ?? false)
+    const sending = online() && pending().some((item) => item.status === "sending")
     const rowsInput: MessagesTimelineRowsInput = {
       timelineEntries: timelineEntries(),
       latestRun: input.latestRun,
@@ -401,75 +422,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     stable = computeStableMessagesTimelineRows(projection.rows, stable)
     return stable.result
   })
-  /**
-   * t3code's timeline minimap (MessagesTimeline refreshMinimap, measureTimelineGutter): one strip per turn, lit while any of
-   * the turn is in view; the current turn is the first user message below the target offset, else the one being read.
-   */
-  const minimapItems = createMemo(() => markdownModule()?.deriveTimelineMinimapItems(rows()) ?? [])
-  const minimapStrips = new Map<string, HTMLSpanElement>()
-  const [minimapCurrentIndex, setMinimapCurrentIndex] = createSignal<number | null>(null)
-  const [minimapVisibleEnd, setMinimapVisibleEnd] = createSignal<number | null>(null)
-  const [minimapAtEnd, setMinimapAtEnd] = createSignal(true)
-  const [minimapSideGutter, setMinimapSideGutter] = createSignal(0)
-  let minimapFrame = 0
-  /** t3code's refreshMinimap reads the visible range from the list's cached positions, never from a rect per row. */
-  const refreshMinimap = () => {
-    const items = untrack(minimapItems)
-    if (items.length === 0 || props.kept || !list) return
-    if (cachedSideGutter === 0 && column && scroller) {
-      cachedSideGutter = column.getBoundingClientRect().left - scroller.getBoundingClientRect().left
-      setMinimapSideGutter(cachedSideGutter)
-    }
-    const shown = untrack(keys)
-    const rowIndex = untrack(rowIndexByKey)
-    const bottom = scroller.scrollTop + scroller.clientHeight
-    const range = (top: number) => {
-      let start: number | null = null
-      let end: number | null = null
-      if (!list || shown.length === 0 || top >= bottom) return { start, end }
-      const firstIdx = list.findItemIndex(Math.max(0, top))
-      const lastIdx = list.findItemIndex(Math.max(0, bottom - 1))
-      for (let at = firstIdx; at <= lastIdx; at++) {
-        const index = rowIndex.get(shown[at]!)
-        if (index === undefined) continue
-        start ??= index
-        end = index
-      }
-      return { start, end }
-    }
-    // The column's top inset is the header plus t3code's target offset: rows above it read as scrolled past.
-    const visible = range(scroller.scrollTop + inset - TIMELINE_MINIMAP_TARGET_OFFSET)
-    const stripsInView = new Map<HTMLSpanElement, boolean>()
-    for (const [index, item] of items.entries()) {
-      const strip = minimapStrips.get(item.id)
-      if (!strip) continue
-      const inView = isTimelineMinimapTurnVisible(item.rowIndex, items[index + 1]?.rowIndex, visible.start, visible.end)
-      stripsInView.set(strip, inView || stripsInView.get(strip) === true)
-    }
-    for (const [strip, inView] of stripsInView) if (strip.dataset.inView !== String(inView)) strip.dataset.inView = String(inView)
-    const current = range(scroller.scrollTop + inset + 1)
-    setMinimapCurrentIndex(resolveTimelineMinimapCurrentIndex({ visibleStart: current.start, visibleEnd: current.end, rowIndices: items.map((item) => item.rowIndex) }))
-    setMinimapVisibleEnd(visible.end)
-    setMinimapAtEnd(chatScroll.distFromBottom() <= 24)
-  }
-  const scheduleMinimapRefresh = () => {
-    if (minimapFrame) return
-    minimapFrame = requestAnimationFrame(() => {
-      minimapFrame = 0
-      refreshMinimap()
-    })
-  }
-  onCleanup(() => cancelAnimationFrame(minimapFrame))
-  createEffect(() => [minimapItems(), positioned(), props.kept, markdownModule()] as const, () => scheduleMinimapRefresh())
-  /** Minimap selection: resolve the row's actual index in virtua's merged keys list. */
-  const selectMinimapItem = (item: { readonly rowIndex: number }) => {
-    chatScroll.releaseFollow()
-    const row = untrack(rows)[item.rowIndex]
-    const keyIndex = row ? untrack(keys).indexOf("row:" + row.id) : -1
-    const targetIndex = keyIndex >= 0 ? keyIndex : item.rowIndex
-    list?.scrollToIndex(targetIndex, { align: "start", offset: -TIMELINE_MINIMAP_TARGET_OFFSET })
-    scheduleMinimapRefresh()
-  }
   const pendingApprovals = createMemo(() => new Map((timelineInput()?.pendingApprovals ?? []).map((approval) => [approval.requestId as string, approval])))
   // The docks read what waits once the transcript has laid out, so they land in the frame the chat does.
   createEffect(
@@ -480,6 +432,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       setPendingApproval(props.sessionId, waiting[1])
     },
   )
+  // Read by every working, thinking and live row: scanned once per change of the rows, not once per reader.
+  const hasLiveWork = createMemo(() => rows().some((row) => row.kind === "work-live" || row.kind === "thinking"))
+  const hasLiveStep = createMemo(() => rows().some((row) => row.kind === "work-live" && row.active))
   const rowCtx: TimelineRowContextValue = {
     sessionId: props.sessionId,
     workspaceRoot: undefined,
@@ -487,10 +442,10 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       return timelineInput()?.isWorking ?? false
     },
     get hasLiveWork() {
-      return rows().some((row) => row.kind === "work-live" || row.kind === "thinking")
+      return hasLiveWork()
     },
     get hasLiveStep() {
-      return rows().some((row) => row.kind === "work-live" && row.active)
+      return hasLiveStep()
     },
     get activeTurnStartedAt() {
       return timelineInput()?.activeTurnStartedAt ?? null
@@ -650,7 +605,20 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   }
   /** Items keep their identity while their content is unchanged, so a streamed delta reaches only the live item's row. */
   const stableItems = keepUnchanged((item: Item) => item.key)
-  const built = createMemo(() => stableItems(props.state ? buildItems(entries(), live(), props.state.pending, app.connection === "open" || app.connection === "connecting", Date.now(), parting()) : []))
+  const built = createMemo(() =>
+    stableItems(
+      props.state
+        ? buildItems(
+            entries(),
+            live(),
+            pending().map((send) => ({ ...send, at: sentAt(send.id) })),
+            reachable(),
+            Date.now(),
+            parting(),
+          )
+        : [],
+    ),
+  )
   /** The chat's own message items by the id t3code's rows give them: a user message by its ref, agent text by its key. */
   const messageItems = createMemo(() => new Map<string, Item>(built().flatMap((item): [string, Item][] => (item.kind === "user" || item.kind === "routine" ? (item.ref ? [[item.ref, item]] : []) : item.kind === "text" ? [[item.key, item]] : []))))
   /** Every message's text by its ref, for replies: what a quote of the whole message says, and whether a quote's source is still here. */
@@ -669,7 +637,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     () => void setSeen(undefined),
   )
   createEffect(
-    () => props.state?.pending.at(-1)?.id,
+    () => pending().at(-1)?.id,
     (sent) => void (sent && setSeen(undefined)),
   )
   /** Opening an unread chat starts the divider at the server's read cursor: the replies after it are the "N new". */
@@ -694,25 +662,111 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
    * stored) placed before the next message they came before, or at the end.
    */
   type Shown = { readonly key: string; readonly row: MessagesTimelineRow } | { readonly key: string; readonly item: Item }
+  /**
+   * A sent message keeps one row from the composer to the transcript: its operationId. The optimistic row is keyed by
+   * it already; when the send is placed, the stored message that takes its place is matched back to it here (the send
+   * that just left `pending`, the user row that just appeared), so the commit swaps the row's content and never its
+   * mount. The view state carries no placed map, so the match is made from what one update changed.
+   */
+  const operationOf = new Map<string, string>()
+  let knownUserRows = new Set<string>()
+  let lastPending: ThreadState["pending"] = []
+  const canonicalSends = createMemo(
+    () => {
+      const now = pending()
+      const userRows = rows().flatMap((row) => (row.kind === "message" && row.message.role === "user" ? [row.message] : []))
+      const sending = new Set(now.map((send) => send.id))
+      const placed = lastPending.filter((send) => !sending.has(send.id))
+      if (placed.length > 0) {
+        const arrived = userRows.filter((message) => !knownUserRows.has(message.id) && !sending.has(message.id) && !operationOf.has(message.id))
+        for (const send of placed) {
+          // The same text first, since two sends can be placed in one update; else in the order they were sent.
+          const at = Math.max(0, arrived.findIndex((message) => message.text === send.text))
+          const [message] = arrived.splice(at, 1)
+          if (!message) break
+          operationOf.set(message.id, send.id)
+          if (operationOf.size > 400) operationOf.delete(operationOf.keys().next().value!)
+        }
+      }
+      knownUserRows = new Set(userRows.map((message) => message.id))
+      lastPending = now
+      return operationOf
+    },
+    { equals: false },
+  )
+  /**
+   * Arms the pop of each send and live reply seen arriving while this chat is shown (BubbleArrivalRegistry). What the
+   * chat held when it loaded, and what reached it while it was hidden, is marked as shown instead, so it never pops.
+   * It runs ahead of the rows (merged reads it), so a bubble's first mount already knows whether it pops.
+   */
+  let watchingArrivals = false
+  const arrivals = createMemo(
+    () => {
+      const shown = positioned() && !props.kept && !document.hidden
+      const arrive = shown && watchingArrivals ? bubbleArrivals.arm : bubbleArrivals.consume
+      for (const send of pending()) if (send.status === "sending") arrive(`send:${send.id}`)
+      for (const item of built()) if (item.kind === "text" && item.streaming) arrive(`receive:${item.key}`)
+      watchingArrivals = shown
+    },
+    { equals: false },
+  )
+  /**
+   * A turn's work keeps one row from the send to the settled reply: the thinking row before its run exists, the live
+   * work while the run goes, and the fold once it ends all share a key, so each step swaps what the row shows and
+   * never the row. A run takes over the key its turn's row had while it waited.
+   */
+  const turnKeyOfRun = new Map<string, string>()
+  let waitingTurnKey: string | undefined
+  let waitingTurns = 0
+  const turnWorkKey = (row: MessagesTimelineRow, runningRunId: string | null) => {
+    if (row.kind === "turn-fold") return turnKeyOfRun.get(row.runId) ?? `turn-work:${row.runId}`
+    if (row.kind !== "work-live" && row.kind !== "thinking") return undefined
+    if (runningRunId === null) return (waitingTurnKey ??= `turn-work:waiting:${waitingTurns++}`)
+    let key = turnKeyOfRun.get(runningRunId)
+    if (key === undefined) {
+      turnKeyOfRun.set(runningRunId, (key = waitingTurnKey ?? `turn-work:${runningRunId}`))
+      if (turnKeyOfRun.size > 200) turnKeyOfRun.delete(turnKeyOfRun.keys().next().value!)
+    }
+    waitingTurnKey = undefined
+    return key
+  }
   const merged = createMemo((): Shown[] => {
+    arrivals()
     const all = items()
+    const sends = canonicalSends()
+    const runningRunId = timelineInput()?.runningRunId ?? null
+    // A turn that ended without ever getting a run (a failed send) gives its waiting key up.
+    if (!rows().some((row) => row.kind === "work-live" || row.kind === "thinking")) waitingTurnKey = undefined
     const rowIndex = new Map<string, number>(rows().flatMap((row, index): [string, number][] => (row.kind === "message" ? [[row.message.id, index]] : [])))
-    const idOf = (item: Item) => (item.kind === "user" || item.kind === "routine" ? item.ref : item.kind === "text" ? item.key : undefined)
+    const idOf = (item: Item) => (item.kind === "user" || item.kind === "routine" ? item.ref : item.kind === "text" ? item.key : item.kind === "divider" ? item.before : undefined)
+    // A stored send's divider keeps the key its optimistic divider had.
+    const itemKey = (item: Item) => (item.kind === "divider" && item.key.startsWith("divider:") && sends.has(item.key.slice(8)) ? `divider:send:${sends.get(item.key.slice(8))}` : item.key)
     const before = new Map<number, Item[]>()
     const tail: Item[] = []
     let waiting: Item[] = []
     for (const item of all) {
       const id = idOf(item)
       const at = id === undefined ? undefined : rowIndex.get(id)
-      if (at !== undefined) {
+      if (item.kind === "divider" && item.before !== undefined) {
+        if (at !== undefined) before.set(at, [...(before.get(at) ?? []), item])
+      } else if (at !== undefined) {
         if (waiting.length) before.set(at, [...(before.get(at) ?? []), ...waiting])
         waiting = []
       } else if (id === undefined || !messageItems().has(id)) waiting.push(item)
     }
     tail.push(...waiting)
+    const used = new Set<string>()
+    const unique = (key: string, fallback: string) => {
+      const free = used.has(key) ? fallback : key
+      used.add(free)
+      return free
+    }
     return [
-      ...rows().flatMap((row, index): Shown[] => [...(before.get(index) ?? []).map((item) => ({ key: item.key, item })), { key: "row:" + row.id, row }]),
-      ...tail.map((item) => ({ key: item.key, item })),
+      ...rows().flatMap((row, index): Shown[] => [
+        ...(before.get(index) ?? []).map((item) => ({ key: unique(itemKey(item), item.key), item })),
+        { key: unique(row.kind === "message" && sends.has(row.message.id) ? "row:" + sends.get(row.message.id) : (turnWorkKey(row, runningRunId) ?? "row:" + row.id), "row:" + row.id), row },
+      ]),
+      ...tail.map((item) => ({ key: unique(itemKey(item), item.key), item })),
     ]
   })
   /**
@@ -726,8 +780,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     if (next.length === lastKeys.length && next.every((key, index) => key === lastKeys[index])) return lastKeys
     return (lastKeys = next)
   })
-  /** Each key's index among t3code's rows, for the minimap's visible range. */
-  const rowIndexByKey = createMemo(() => new Map(rows().map((row, index) => ["row:" + row.id, index])))
   /**
    * Rows the list keeps mounted off screen (t3code's alwaysRender): a native selection's rows, and every row while find
    * in chat walks the transcript's text.
@@ -737,10 +789,13 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const keepMounted = createMemo(() => {
     const shown = keys()
     if (findActive()) return shown.map((_, index) => index)
+    // While following, the last two rows stay mounted whatever the list's range says: the live reply and the row before
+    // it are never unmounted and mounted again under the pin as the end grows.
+    const end = following() ? [shown.length - 2, shown.length - 1].filter((index) => index >= 0) : []
     const pinned = selectedKeys().map((key) => shown.indexOf(key)).filter((index) => index >= 0)
-    if (pinned.length === 0) return undefined
+    if (pinned.length === 0) return end.length > 0 ? end : undefined
     const first = Math.min(...pinned)
-    return Array.from({ length: Math.max(...pinned) - first + 1 }, (_, index) => first + index)
+    return [...Array.from({ length: Math.max(...pinned) - first + 1 }, (_, index) => first + index), ...end]
   })
   /** t3code's useSelectedTimelineRowIds: a selection's rows (and those between them) stay mounted while it lasts, so its ends never move onto other rows. */
   const onSelectionChange = () => {
@@ -762,41 +817,33 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     removeEventListener("tock:transcript-all", onFind)
     removeEventListener("tock:transcript-windowed", onFind)
   })
-  /** Count of message rows strictly below the visible viewport for the Muse-style scroll pill ("N messages ↓"). */
-  const belowCount = createMemo(() => {
-    if (!away() || minimapAtEnd()) return 0
-    const all = rows()
-    const visibleEnd = minimapVisibleEnd()
-    if (visibleEnd === null) return 0
-    let count = 0
-    for (let i = visibleEnd + 1; i < all.length; i++) {
-      if (all[i]?.kind === "message") count += 1
+  /** How many messages sit after each key, counted only while the reader is away from the end (nothing reads it otherwise). */
+  const messagesAfter = createMemo(() => {
+    const shown = keys()
+    const entries = byKey()
+    const after = Array.from({ length: shown.length }, () => 0)
+    for (let index = shown.length - 2; index >= 0; index--) {
+      const next = entries.get(shown[index + 1]!)
+      after[index] = after[index + 1]! + (next && "row" in next && next.row.kind === "message" ? 1 : 0)
     }
-    return count
+    return after
   })
+  /** Count of message rows below the viewport for the Muse-style scroll pill ("N messages ↓"), read from the list's own positions. */
+  const belowCount = createMemo(() => {
+    if (!away() || !list) return 0
+    awayScroll()
+    return messagesAfter()[list.findItemIndex(Math.max(0, scroller.scrollTop + scroller.clientHeight - 1))] ?? 0
+  })
+  // A send pins the end in the update that shows its bubble, not a frame or two later: the row then measures under the
+  // pin, so the bubble pops where it will rest.
   createEffect(
-    () => props.state?.pending.at(-1)?.id,
-    (sent) => {
-      if (!sent) return
-      requestAnimationFrame(() => chatScroll.pinToEnd())
-    },
+    () => pending().at(-1)?.id,
+    (sent) => void (sent && !props.kept && chatScroll.pinToEnd()),
   )
-  /**
-   * Keep newly sent bubbles anchored cleanly at the bottom (iMessage/Muse bubble flow)
-   * without injecting a full-viewport empty spacer or yanking the chat upward mid-send.
-   */
   /** t3code shows an assistant message's meta (actions and time) only on the turn's last answer; narration between bursts has none. */
   type MessageRow = Extract<MessagesTimelineRow, { kind: "message" }>
   const statusOf = (row?: { readonly projectedItem?: { readonly item: { readonly status: string } } }) => row?.projectedItem?.item.status
   const itemRef = (item: Item | undefined) => (item?.kind === "user" || item?.kind === "routine" || item?.kind === "text" ? item.ref : undefined)
-  const groupedPrev = (row?: MessageRow) => {
-    if (!row) return false
-    const all = rows()
-    const idx = all.indexOf(row)
-    if (idx <= 0) return false
-    const prev = all[idx - 1]
-    return prev?.kind === "message" && prev.message.role === row.message.role
-  }
   const view = (item: () => Item, row?: () => MessageRow | undefined) => (
     <Switch>
       <Match when={item().kind === "text"}>
@@ -809,14 +856,24 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
           })
           const hasOpenUI = createMemo(() => segments().some((seg) => seg.kind === "openui"))
           const isStreaming = () => Boolean(textItem().streaming || row?.()?.assistantCopyStreaming)
+          // A live reply pops once, when it first has something to read: the bubble is not drawn before that.
+          const readable = createMemo(() => (textItem().streaming ? splitPendingMarker(textItem().text).visible : textItem().text).trim() !== "")
+          const arrival = () => (untrack(readable) && untrack(() => textItem().streaming) ? claimPop(`receive:${untrack(() => textItem().key)}`, "receive") : undefined)
+          const [pop, setPop] = createSignal(arrival())
+          createEffect(readable, (now, before) => void (now && before === false && setPop(arrival())))
+          createEffect(pop, (popping) => {
+            if (!popping) return
+            // The transition's end clears the pop; this covers a pop that never ran (a held shell, a hidden tab).
+            const done = setTimeout(() => setPop(undefined), speed("base") + speed("snap"))
+            return () => clearTimeout(done)
+          })
           return (
             <Message
               sessionId={props.sessionId}
               side="agent"
-              bubble={!hasOpenUI()}
+              bubble={false}
+              stacked={hasOpenUI()}
               meta={row?.()?.showAssistantMeta ?? true}
-              groupedWithPrev={groupedPrev(row?.())}
-              groupedWithNext={row?.()?.groupedWithNext}
               status={statusOf(row?.())}
               streaming={isStreaming()}
               copy={row?.()?.showAssistantCopyButton}
@@ -824,33 +881,30 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
               at={textItem().at}
               text={textItem().text}
             >
-              <div
-                data-ref={hasOpenUI() ? textItem().ref : undefined}
-                class={cn("flex min-w-0 max-w-full flex-col", hasOpenUI() && "gap-2.5")}
-              >
+              {/* Every prose segment is in its bubble from the first token, so a visual opening after it appends a
+                  segment and the bubble before it is never rebuilt. */}
+              <div data-ref={hasOpenUI() ? textItem().ref : undefined} class={cn("flex min-w-0 max-w-full flex-col", hasOpenUI() && "gap-2.5")}>
                 <For each={segments()} keyed={false}>
                   {(seg, idx) => (
                     <Show
                       when={seg().kind === "openui"}
                       fallback={(() => {
-                        const proseText = () =>
-                          seg().kind === "prose" ? (seg() as { readonly kind: "prose"; readonly text: string }).text : ""
+                        const proseText = () => (seg().kind === "prose" ? (seg() as { readonly kind: "prose"; readonly text: string }).text : "")
+                        const live = () => Boolean(textItem().streaming) && idx === segments().length - 1
+                        // A streamed segment with nothing to read yet (no text, or only an opener still held back) draws no bubble.
+                        const blank = createMemo(() => (live() ? splitPendingMarker(proseText()).visible : proseText()).trim() === "")
                         return (
-                          <div
-                            class={
-                              hasOpenUI()
-                                ? "flex w-fit min-w-0 max-w-[max(calc(100%-clamp(7.5rem,37.5%-2.25rem,15rem)),12rem)] flex-col items-start in-data-narrow:max-w-full"
-                                : "contents"
-                            }
-                          >
-                            <div
-                              dir={hasOpenUI() ? "auto" : undefined}
-                              data-agent-message-bubble={hasOpenUI() ? "" : undefined}
-                              class={hasOpenUI() ? "tk-bubble-agent min-w-0 max-w-full" : "contents"}
+                          <div class={hasOpenUI() ? "flex w-fit min-w-0 max-w-[max(calc(100%-clamp(7.5rem,37.5%-2.25rem,15rem)),12rem)] flex-col items-start in-data-narrow:max-w-full" : "flex min-w-0 max-w-full flex-col items-start"}>
+                            <AgentBubble
+                              class={cn(BUBBLE_POP, blank() && "hidden")}
+                              data-pop={idx === 0 ? pop() : undefined}
+                              onTransitionEnd={(event) => event.target === event.currentTarget && setPop(undefined)}
+                              groupedWithPrev={idx === 0 && row?.()?.groupedWithPrevious}
+                              groupedWithNext={idx === segments().length - 1 && row?.()?.groupedWithNext}
                             >
                               <ChatMarkdown
                                 text={proseText()}
-                                isStreaming={Boolean(textItem().streaming) && idx === segments().length - 1}
+                                isStreaming={live()}
                                 streamingId={idx === 0 ? textItem().key : `${textItem().key}:seg:${idx}`}
                                 lineBreaks={shouldPreserveAssistantLineBreaks(proseText())}
                                 headingLevelOffset={MESSAGE_HEADING_LEVEL}
@@ -858,7 +912,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                                 address={!hasOpenUI() ? textItem().ref : undefined}
                                 onSend={(text) => void send(props.sessionId, text)}
                               />
-                            </div>
+                            </AgentBubble>
                           </div>
                         )
                       })()}
@@ -878,13 +932,29 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         })()}
       </Match>
       <Match when={item().kind === "user" || item().kind === "routine"}>
-        <Message sessionId={props.sessionId} side={item().kind === "user" ? "me" : "agent"} target={(item() as { ref?: string }).ref} at={(item() as Extract<Item, { kind: "user" | "routine" }>).at} text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}>
-          <Bubble
-            item={item() as Extract<Item, { kind: "user" | "routine" }>}
-            groupedWithPrev={groupedPrev(row?.())}
-            groupedWithNext={row?.()?.groupedWithNext}
-          />
-        </Message>
+        {(() => {
+          // A send pops once, on the mount that shows it: its optimistic row, keyed by the operationId it keeps.
+          const sent = untrack(() => item().key)
+          const [pop, setPop] = createSignal(sent.startsWith("opt:") ? claimPop(`send:${sent.slice(4)}`, "send") : undefined)
+          createEffect(pop, (popping) => {
+            if (!popping) return
+            const done = setTimeout(() => setPop(undefined), speed("base") + speed("snap"))
+            return () => clearTimeout(done)
+          })
+          return (
+            <Message
+              sessionId={props.sessionId}
+              side={item().kind === "user" ? "me" : "agent"}
+              pop={pop()}
+              onPopEnd={() => setPop(undefined)}
+              target={(item() as { ref?: string }).ref}
+              at={(item() as Extract<Item, { kind: "user" | "routine" }>).at}
+              text={(item() as Extract<Item, { kind: "user" | "routine" }>).text}
+            >
+              <Bubble item={item() as Extract<Item, { kind: "user" | "routine" }>} groupedWithPrev={row?.()?.groupedWithPrevious} groupedWithNext={row?.()?.groupedWithNext} />
+            </Message>
+          )
+        })()}
       </Match>
       <Match when={item().kind === "caption"}>
         <UpdateRow side={(item() as Extract<Item, { kind: "caption" }>).side}>{(item() as Extract<Item, { kind: "caption" }>).text}</UpdateRow>
@@ -894,7 +964,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       </Match>
     </Switch>
   )
-  const fastScrollToBottom = () => chatScroll.fastScrollToBottom(() => scheduleMinimapRefresh())
+  const fastScrollToBottom = () => chatScroll.fastScrollToBottom()
 
   return (
     <>
@@ -903,13 +973,12 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     <ScrollArea
       verticalScrollbarClass="mt-13"
       viewportRef={(el) => (scroller = el)}
-      viewportClass="[overflow-anchor:none] overflow-x-hidden overflow-y-auto data-kept:invisible data-kept:pointer-events-none"
+      viewportClass="overflow-x-hidden overflow-y-auto data-kept:invisible data-kept:pointer-events-none"
       viewportProps={{
         "data-timeline-viewport": "",
         "data-kept": props.kept ? "" : undefined,
         "data-away": away() ? "" : undefined,
         "data-following": following() && !props.kept ? "" : undefined,
-        "data-scrolling": isTimelineScrolling() && !props.kept ? "true" : undefined,
         "data-ready": positioned() ? "" : undefined,
         inert: props.kept,
         "aria-hidden": props.kept ? "true" : undefined,
@@ -925,41 +994,36 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       }}
     >
         <div ref={column} data-timeline-column="" data-positioned={positioned() ? "" : undefined} style={{ "--composer-reserve": composerReserve(), "--followup-reserve": followupReserve() }} class={cn("mx-auto flex min-h-full w-[calc(100%-40px)] min-w-0 max-w-(--chat-content-max-width) flex-col overflow-x-clip pt-[84px] pb-[max(112px,calc(var(--composer-reserve)+var(--followup-reserve)+16px))] in-data-narrow:px-3", keys().length > 0 && !positioned() && "opacity-0")}>
-          {/* t3code renders markdown with the app; Tock's Words chunk loads right after start, so the rows wait for it rather than paint raw markdown first. */}
           <TimelineRowCtx value={rowCtx}>
-            {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. virtua ships with the Words chunk the rows already wait for. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
-            <Show when={markdownModule()}>
-              {(words) => (
-                <div class="contents *:pointer-events-auto!">
-                  <Dynamic
-                    component={words().Virtualizer as Component<VirtualizerProps<string>>}
-                    ref={list}
-                    data={keys()}
-                    scrollRef={viewport()}
-                    startMargin={listStart()}
-                    keepMounted={keepMounted()}
-                    bufferSize={1200}
-                    cache={remembered.get(props.sessionId)?.count === keys().length ? remembered.get(props.sessionId)?.cache : undefined}
-                    onResize={onRowsResize}
-                  >
-                    {(key: string) => {
-                      const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
-                      return (
-                        <div class={cn("flex min-w-0 max-w-full flex-col", entry() !== undefined && "item" in entry()! && "pb-2")} data-transcript-key={key}>
-                          <Show when={entry()}>
-                            {(shown) => (
-                              <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>
-                                {(row) => <TimelineRowContent row={row()} />}
-                              </Show>
-                            )}
+            {/* t3code's LegendList (MessagesTimeline): only the rows near the viewport are mounted, positioned from measured sizes. The list is part of the app's own chunk, so a chat's rows mount on its first frame. Rows stay clickable while the list scrolls (the follow glide scrolls every frame). */}
+            <div class="contents *:pointer-events-auto!">
+              <Virtualizer
+                ref={list}
+                data={keys()}
+                scrollRef={viewport()}
+                startMargin={listStart()}
+                keepMounted={keepMounted()}
+                bufferSize={1200}
+                itemSize={96}
+                cache={rememberedCache()}
+                onResize={onRowsResize}
+              >
+                {(key: string) => {
+                  const entry = createMemo(() => byKey().get(key), { equals: (a: Shown | undefined, b: Shown | undefined) => a === b || (a !== undefined && b !== undefined && ("row" in a ? "row" in b && a.row === b.row : "item" in b && a.item === b.item)) })
+                  return (
+                    <div class={cn("flex min-w-0 max-w-full flex-col", entry() !== undefined && "item" in entry()! && "pb-2")} data-transcript-key={key}>
+                      <Show when={entry()}>
+                        {(shown) => (
+                          <Show when={"row" in shown() ? (shown() as { row: MessagesTimelineRow }).row : undefined} fallback={view(() => (shown() as { item: Item }).item)}>
+                            {(row) => <TimelineRowContent row={row()} />}
                           </Show>
-                        </div>
-                      )
-                    }}
-                  </Dynamic>
-                </div>
-              )}
-            </Show>
+                        )}
+                      </Show>
+                    </div>
+                  )
+                }}
+              </Virtualizer>
+            </div>
           </TimelineRowCtx>
         </div>
     </ScrollArea>
@@ -970,26 +1034,6 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
       <div style={{ "--composer-reserve": composerReserve() }} class="absolute inset-x-0 bottom-0 h-(--composer-reserve) bg-page" />
       <div style={{ "--composer-reserve": composerReserve() }} class={cn("absolute inset-x-0 bottom-(--composer-reserve) h-7 bg-[linear-gradient(to_top,var(--cds-page-bg),transparent)] transition-opacity duration-snap ease-out", away() ? "opacity-100" : "opacity-0")} />
     </div>
-    <Show when={positioned() && markdownModule()}>
-      {(words) => (
-        // Mounted once per kept chat and hidden with it, so a switch builds no minimap or tooltips.
-        <div class="contents" hidden={props.kept}>
-        <Dynamic
-          component={words().TimelineMinimap}
-          items={minimapItems()}
-          hasPersistentGutter={resolveTimelineMinimapHasPersistentGutter(minimapSideGutter())}
-          hitStrip={resolveTimelineMinimapHitStrip(minimapSideGutter())}
-          currentIndex={minimapCurrentIndex()}
-          atEnd={minimapAtEnd()}
-          stripMap={minimapStrips}
-          onStripsReady={scheduleMinimapRefresh}
-          preview={(item) => words().resolveTimelineMinimapPreview(item)}
-          onWheel={(event) => words().forwardWheelToTimeline(event, scroller)}
-          onSelect={selectMinimapItem}
-        />
-        </div>
-      )}
-    </Show>
     <ScrollPill ref={(el) => (jump = el)} shown={!props.kept && away() && !findActive() && !chatScroll.gliding()} count={belowCount()} onClick={fastScrollToBottom} />
     <ReplyActions sessionId={props.sessionId} scroller={() => scroller} text={(ref) => refs().get(ref)} />
     </>

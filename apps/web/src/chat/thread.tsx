@@ -19,6 +19,7 @@ import { Boundary } from "../shell/boundary"
 import { followupsIn } from "./items"
 import { Followups } from "./followups"
 import { LinkMenu } from "./link"
+import { MessageActionsHost } from "~/components/chat/message"
 import { quoteFor, setQuote, withQuote } from "./quote"
 
 /** A send while a reply is docked leads with its quote, and the dock clears. */
@@ -150,6 +151,8 @@ export function Thread() {
       </For>
       {/* One link menu for every kept transcript: it drives a single controller, so it mounts once, not per switch. */}
       <LinkMenu />
+      {/* And one reaction popover, "More" menu and tooltip for every message's action bar. */}
+      <MessageActionsHost />
       <Boundary surface="composer">
         <Followups chat={params.id} set={followupsIn(state()?.entries ?? [])} working={isWorking(state())} onPick={fillComposer} />
         <Composer
@@ -159,10 +162,12 @@ export function Thread() {
           working={isWorking(state())}
           onSend={(text) =>
             untrack(() => {
-              const handled = answerWithText(params.id, text)
+              // The chat this was sent in, read now: by the time an answer settles the reader may be in another one.
+              const sessionId = params.id
+              const handled = answerWithText(sessionId, text)
               if (handled === true) return
-              if (handled instanceof Promise) void handled.then(() => sendReply(params.id, text))
-              else sendReply(params.id, text)
+              if (handled instanceof Promise) void handled.then(() => sendReply(sessionId, text))
+              else sendReply(sessionId, text)
             })
           }
           onEmptySend={() => void answerWithText(params.id, "")}
