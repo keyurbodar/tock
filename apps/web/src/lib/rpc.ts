@@ -369,16 +369,25 @@ class Connection implements RpcTransport {
     )
   }
 
-  /** One socket, its protocol and its client, published until its transport ends. */
+  /** One socket, its protocol and its client, published only once the WebSocket actually connects. */
   private attempt(onOpen: () => void): Effect.Effect<void, never, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const ended = yield* Deferred.make<never, RequestError>()
+      let connected = false
+      let published = false
+      let builtClient: Record<string, Method> | null = null
+      const publishConnected = Effect.gen({ self: this }, function* () {
+        if (published || !connected || !builtClient) return
+        published = true
+        this.client = builtClient
+        yield* SubscriptionRef.set(this.session, Option.some({ client: builtClient }))
+        onOpen()
+        yield* SubscriptionRef.set(this.stateRef, "open")
+      })
       const hooks = RpcClient.ConnectionHooks.of({
-        onConnect: Effect.gen({ self: this }, function* () {
-          if (this.client) {
-            onOpen()
-            yield* SubscriptionRef.set(this.stateRef, "open")
-          }
+        onConnect: Effect.suspend(() => {
+          connected = true
+          return publishConnected
         }),
         onDisconnect: Effect.suspend(() => Deferred.fail(ended, connectionLost())).pipe(Effect.asVoid),
       })
@@ -397,10 +406,8 @@ class Connection implements RpcTransport {
       )
       const built = yield* Layer.build(protocol)
       const client = yield* RpcClient.make(RpcProtocol).pipe(Effect.provide(built))
-      this.client = client as unknown as Record<string, Method>
-      yield* SubscriptionRef.set(this.session, Option.some({ client: this.client }))
-      onOpen()
-      yield* SubscriptionRef.set(this.stateRef, "open")
+      builtClient = client as unknown as Record<string, Method>
+      yield* publishConnected
       return yield* Deferred.await(ended).pipe(Effect.ignore)
     })
   }
