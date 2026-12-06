@@ -1,4 +1,4 @@
-import { pruneByCutoff } from "../lib/sql.js";
+import { PRUNE_EVERY, pruneByCutoff } from "../lib/sql.js";
 
 /**
  * The notification centre's notes, kept on the server so every browser and device sees the same list and read state.
@@ -20,7 +20,6 @@ export interface NoteRow {
 export type NoteInput = Omit<NoteRow, "read" | "at"> & { readonly at?: number };
 
 const KEEP = 300;
-const PRUNE_EVERY = 64;
 const TONES = new Set<NoteTone>(["needs", "done", "failed"]);
 
 type Row = { id: string; chat: string | null; tone: string; title: string; body: string; at: number; read: number };

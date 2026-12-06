@@ -2,10 +2,9 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type { ChatUpdate } from "@tock/protocol"
 import { ChatUpdate as ChatUpdateSchema } from "@tock/protocol"
-import { pruneByCutoff } from "../lib/sql.js"
+import { PRUNE_EVERY, pruneByCutoff } from "../lib/sql.js"
 
 const KEEP = 512
-const PRUNE_EVERY = 64
 
 export interface ChatStreamRow {
   readonly streamId: string

@@ -1,4 +1,4 @@
-import { pruneByCutoff } from "../lib/sql.js";
+import { PRUNE_EVERY, pruneByCutoff } from "../lib/sql.js";
 
 export interface ReportedItem {
   readonly key: string;
@@ -9,7 +9,6 @@ export interface ReportedItem {
 }
 
 const MAX_REPORTED_ITEMS = 500;
-const PRUNE_EVERY = 64;
 
 export class ReportLedger {
   private readonly sql: SqlStorage;

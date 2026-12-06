@@ -1,7 +1,7 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { MEMORY_TOPICS, type MemoryTopic } from "@tock/protocol";
 import { createSingleFlightCache, type SingleFlightCache } from "../lib/effect.js";
-import { pruneByCutoff, sanitizeFtsQuery as sanitizeSharedFtsQuery } from "../lib/sql.js";
+import { pruneByCutoff, sanitizeFtsQuery } from "../lib/sql.js";
 import type { MemoryItem } from "../types.js";
 import {
   consolidateMemoryWithModel,
@@ -48,10 +48,6 @@ export interface ChannelMemoryDoc {
 
 function normalizeFact(text: string): string {
   return text.replace(/^\s*[-*]\s*/, "").replace(/\s+/g, " ").replace(/[.!]+$/, "").trim().toLowerCase();
-}
-
-export function sanitizeFtsQuery(raw: string, joiner: "OR" | "AND" = "OR"): string {
-  return sanitizeSharedFtsQuery(raw, { joiner, maxTokens: 12 });
 }
 
 function channelFilter(
@@ -228,7 +224,7 @@ export class UnifiedMemory {
   }
 
   search(query: string, limit = 6, channelId?: string | null): MemoryItem[] {
-    const fts = sanitizeFtsQuery(query);
+    const fts = sanitizeFtsQuery(query, { maxTokens: 12 });
     if (!fts) return this.recent(limit, channelId);
     const cf = channelFilter(channelId, "m.channel_id", { prioritize: true });
     return this.sql

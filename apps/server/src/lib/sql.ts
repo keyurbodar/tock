@@ -1,3 +1,5 @@
+export const PRUNE_EVERY = 64;
+
 export interface SanitizeFtsOptions {
   readonly joiner?: "OR" | "AND";
   readonly prefix?: boolean;

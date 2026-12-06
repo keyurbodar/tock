@@ -6,7 +6,7 @@
  * - no onCleanup inside a ref callback or an onSettled callback (Solid throws, and the surface's boundary takes the whole chat down).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join, normalize } from "node:path"
 
 const root = join(import.meta.dir, "../..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -238,6 +238,90 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
       }
     }
   }
+}
+
+// Server architecture invariants: zero local import cycles, strict layer direction, file size ceiling,
+// and no copy-pasted lib/sql.ts helpers.
+{
+  const serverFiles = walk("apps/server/src").filter((file) => file.endsWith(".ts"))
+  const serverSet = new Set(serverFiles)
+  const edges = new Map<string, string[]>()
+  const LOCAL_IMPORT = /(?:from|import)\s+["'](\.[^"']+)["']/g
+  const LINE_CAPS: Record<string, number> = {
+    "apps/server/src/db/conversation-storage.ts": 1400,
+    "apps/server/src/persistence/export.ts": 850,
+    "apps/server/src/scheduling/routines.ts": 820,
+  }
+  const DOMAIN_DIRS = [
+    "apps/server/src/auth/",
+    "apps/server/src/channels/",
+    "apps/server/src/db/",
+    "apps/server/src/dev/",
+    "apps/server/src/duet/",
+    "apps/server/src/mcp/",
+    "apps/server/src/memory/",
+    "apps/server/src/persistence/",
+    "apps/server/src/runtime/",
+    "apps/server/src/scheduling/",
+    "apps/server/src/secrets/",
+    "apps/server/src/webhooks/",
+  ]
+
+  for (const file of serverFiles) {
+    const text = read(file)
+    const lines = text.split("\n").length
+    const cap = LINE_CAPS[file] ?? 700
+    if (lines > cap) {
+      problems.push(`${file}: ${lines} lines exceeds the ${cap}-line ceiling. Split responsibilities into focused modules.`)
+    }
+    if (file !== "apps/server/src/lib/sql.ts") {
+      if (/\bfunction\s+sanitizeFtsQuery\b|\bconst\s+sanitizeFtsQuery\s*=/.test(text))
+        problems.push(`${file}: re-declares sanitizeFtsQuery. Import it from lib/sql.ts.`)
+      if (/\bconst\s+PRUNE_EVERY\s*=/.test(text))
+        problems.push(`${file}: re-declares PRUNE_EVERY. Use pruneByCutoff from lib/sql.ts.`)
+    }
+
+    const targets: string[] = []
+    for (const match of text.matchAll(LOCAL_IMPORT)) {
+      const spec = match[1]!.replace(/\.js$/, ".ts")
+      const resolved = normalize(join(dirname(file), spec))
+      if (!serverSet.has(resolved)) continue
+      targets.push(resolved)
+
+      if (file === "apps/server/src/env.ts") {
+        problems.push(`${file}: env.ts must have zero local imports (found ${resolved}). Put TockDO-typed env in worker-env.ts.`)
+      }
+      if (file.startsWith("apps/server/src/lib/") && !resolved.startsWith("apps/server/src/lib/")) {
+        problems.push(`${file}: lib/ must only import lib/ (found ${resolved}).`)
+      }
+      if (
+        DOMAIN_DIRS.some((dir) => file.startsWith(dir)) &&
+        (resolved === "apps/server/src/do.ts" || resolved === "apps/server/src/index.ts")
+      ) {
+        problems.push(`${file}: domain modules must not import ${resolved}. Inject callbacks or depend on env.ts.`)
+      }
+    }
+    edges.set(file, targets)
+  }
+
+  const state = new Map<string, 1 | 2>()
+  const stack: string[] = []
+  const visit = (node: string) => {
+    state.set(node, 1)
+    stack.push(node)
+    for (const next of edges.get(node) ?? []) {
+      const s = state.get(next)
+      if (s === 1) {
+        const start = stack.indexOf(next)
+        problems.push(`server import cycle: ${[...stack.slice(start), next].join(" -> ")}`)
+      } else if (!s) {
+        visit(next)
+      }
+    }
+    stack.pop()
+    state.set(node, 2)
+  }
+  for (const file of serverFiles) if (!state.get(file)) visit(file)
 }
 
 if (problems.length) {

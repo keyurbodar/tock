@@ -1,8 +1,7 @@
-import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
+import { deleteReturningChanged, PRUNE_EVERY, pruneByCutoff } from "../lib/sql.js";
 
 export const DEFAULT_WEBHOOK_DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ERRORS_PER_HOOK = 50;
-const PRUNE_EVERY = 64;
 
 export function defaultWebhookSecretName(hookId: string): string {
   return `webhook_${hookId}`;
