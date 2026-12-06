@@ -7,7 +7,6 @@ import {
 } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
 import type {
-  AppEvent,
   AssistantMessage,
   ChatEvent,
   ChatSnapshot,
@@ -77,12 +76,60 @@ export interface SessionStreamDeps {
   readonly warn: (key: string, message: string, cause: unknown) => void;
 }
 
+const blockLengthsOf = (message: AssistantMessage): readonly number[] =>
+  message.content.map((block) =>
+    block.type === "text" ? block.text.length : block.type === "thinking" ? block.thinking.length : -1,
+  );
+
+type StreamingEmitted = { readonly message: AssistantMessage | null; readonly blockLengths: readonly number[] };
+
+type StreamingDiff =
+  | { readonly kind: "same" }
+  | { readonly kind: "append"; readonly append: ReadonlyArray<{ readonly index: number; readonly text: string }> }
+  | { readonly kind: "full" };
+
+export function computeStreamingDiff(prev: StreamingEmitted | undefined, next: AssistantMessage): StreamingDiff {
+  const before = prev?.message;
+  if (!before) return { kind: "full" };
+  if (
+    before.role !== next.role ||
+    before.model !== next.model ||
+    before.stopReason !== next.stopReason ||
+    before.errorMessage !== next.errorMessage ||
+    before.timestamp !== next.timestamp ||
+    before.content.length !== next.content.length
+  ) {
+    return { kind: "full" };
+  }
+  const append: Array<{ readonly index: number; readonly text: string }> = [];
+  for (let index = 0; index < next.content.length; index += 1) {
+    const prevBlock = before.content[index]!;
+    const nextBlock = next.content[index]!;
+    if (prevBlock.type !== nextBlock.type) return { kind: "full" };
+    if (nextBlock.type === "text" && prevBlock.type === "text") {
+      const emittedLen = prev.blockLengths[index] ?? prevBlock.text.length;
+      if (nextBlock.text.length < emittedLen || !nextBlock.text.startsWith(prevBlock.text)) return { kind: "full" };
+      if (nextBlock.text.length > emittedLen) append.push({ index, text: nextBlock.text.slice(emittedLen) });
+    } else if (nextBlock.type === "thinking" && prevBlock.type === "thinking") {
+      const emittedLen = prev.blockLengths[index] ?? prevBlock.thinking.length;
+      if (nextBlock.thinking.length < emittedLen || !nextBlock.thinking.startsWith(prevBlock.thinking)) {
+        return { kind: "full" };
+      }
+      if (nextBlock.thinking.length > emittedLen) append.push({ index, text: nextBlock.thinking.slice(emittedLen) });
+    } else if (JSON.stringify(prevBlock) !== JSON.stringify(nextBlock)) {
+      return { kind: "full" };
+    }
+  }
+  return append.length === 0 ? { kind: "same" } : { kind: "append", append };
+}
+
 export class SessionStreamHub {
   private readonly activeWatches = new Map<string, ConversationWatch>();
   private readonly watchStarting = new Map<string, Promise<void>>();
   private readonly revisions = new Map<string, number>();
   private readonly liveSent = new Map<string, string>();
-  private readonly streamingSent = new Map<string, string>();
+  private readonly streamingEmitted = new Map<string, StreamingEmitted>();
+  private readonly liveTimestamps = new Map<string, number>();
   private readonly submissionIds = new Map<string, string | null>();
   private readonly streamingPending = new Map<
     string,
@@ -269,9 +316,13 @@ export class SessionStreamHub {
       );
       if (hasAssistant) this.deps.guards.noteSpoke(sessionId);
     }
-    const streamingMsg = live?.generation?.message ?? null;
+    const streamingMsg = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     if (streamingMsg && inputText(streamingMsg.content).trim().length > 0) {
       this.deps.guards.noteSpoke(sessionId);
+    }
+
+    if (this.streamingPending.has(threadId) && (fresh.length > 0 || (liveChanged && (logged === null || logged.run === undefined)))) {
+      this.flushStreaming(threadId);
     }
 
     this.change(
@@ -289,17 +340,32 @@ export class SessionStreamHub {
     this.queueStreaming(threadId, streamingMsg);
   }
 
-  queueStreaming(threadId: string, message: AssistantMessage | null): void {
-    const pending = this.streamingPending.get(threadId);
-    if (pending) {
-      pending.message = message;
-      return;
-    }
-    if (message === null && this.streamingSent.get(threadId) === "null") return;
-    if (message !== null && this.streamingSent.get(threadId) === JSON.stringify(message)) return;
-    this.seedFromSockets();
+  private stampLiveMessage(threadId: string, message: AssistantMessage | null): AssistantMessage | null {
     if (message === null) {
-      this.streamingSent.set(threadId, "null");
+      this.liveTimestamps.delete(threadId);
+      return null;
+    }
+    if (message.timestamp !== undefined) {
+      this.liveTimestamps.set(threadId, message.timestamp);
+      return message;
+    }
+    const existing = this.liveTimestamps.get(threadId);
+    const timestamp = existing ?? Date.now();
+    if (existing === undefined) this.liveTimestamps.set(threadId, timestamp);
+    return { ...message, timestamp };
+  }
+
+  queueStreaming(threadId: string, rawMessage: AssistantMessage | null): void {
+    const message = this.stampLiveMessage(threadId, rawMessage);
+    if (message === null) {
+      const pending = this.streamingPending.get(threadId);
+      if (pending) {
+        if (pending.timer !== undefined) clearTimeout(pending.timer);
+        this.streamingPending.delete(threadId);
+      }
+      if (this.streamingEmitted.get(threadId)?.message === null) return;
+      this.seedFromSockets();
+      this.streamingEmitted.set(threadId, { message: null, blockLengths: [] });
       const rev = (this.revisions.get(threadId) ?? 0) + 1;
       this.revisions.set(threadId, rev);
       this.broadcastChatEvent(threadId, {
@@ -310,6 +376,13 @@ export class SessionStreamHub {
       });
       return;
     }
+    const pending = this.streamingPending.get(threadId);
+    if (pending) {
+      pending.message = message;
+      return;
+    }
+    if (computeStreamingDiff(this.streamingEmitted.get(threadId), message).kind === "same") return;
+    this.seedFromSockets();
     const held = { message, timer: undefined as ReturnType<typeof setTimeout> | undefined };
     this.streamingPending.set(threadId, held);
     held.timer = setTimeout(() => this.emitStreaming(threadId), STREAMING_WINDOW_MS);
@@ -326,16 +399,45 @@ export class SessionStreamHub {
     const pending = this.streamingPending.get(threadId);
     if (!pending) return;
     this.streamingPending.delete(threadId);
-    this.streamingSent.set(threadId, JSON.stringify(pending.message));
+    if (pending.message === null) {
+      if (this.streamingEmitted.get(threadId)?.message === null) return;
+      this.streamingEmitted.set(threadId, { message: null, blockLengths: [] });
+      this.seedFromSockets();
+      const rev = (this.revisions.get(threadId) ?? 0) + 1;
+      this.revisions.set(threadId, rev);
+      this.broadcastChatEvent(threadId, {
+        type: "streaming",
+        seq: this.deps.chatLog.stream(threadId).seq,
+        rev,
+        message: null,
+      });
+      return;
+    }
+    const diff = computeStreamingDiff(this.streamingEmitted.get(threadId), pending.message);
+    if (diff.kind === "same") return;
+    this.streamingEmitted.set(threadId, {
+      message: pending.message,
+      blockLengths: blockLengthsOf(pending.message),
+    });
     this.seedFromSockets();
     const rev = (this.revisions.get(threadId) ?? 0) + 1;
     this.revisions.set(threadId, rev);
-    this.broadcastChatEvent(threadId, {
-      type: "streaming",
-      seq: this.deps.chatLog.stream(threadId).seq,
-      rev,
-      message: pending.message,
-    });
+    this.broadcastChatEvent(
+      threadId,
+      diff.kind === "append"
+        ? {
+            type: "streaming",
+            seq: this.deps.chatLog.stream(threadId).seq,
+            rev,
+            append: diff.append,
+          }
+        : {
+            type: "streaming",
+            seq: this.deps.chatLog.stream(threadId).seq,
+            rev,
+            message: pending.message,
+          },
+    );
   }
 
   async conversationDoc(sessionId: string, kind: string): Promise<unknown> {
@@ -387,7 +489,7 @@ export class SessionStreamHub {
   announce(event: string, payload: unknown): void {
     this.appSeq += 1;
     const normalized = this.deps.publicPayload(payload);
-    const appEvent: AppEvent = {
+    const appEvent = {
       seq: this.appSeq,
       event,
       payload: normalized === undefined ? null : normalized,
@@ -504,13 +606,17 @@ export class SessionStreamHub {
             this.deps.harness.session(session).messages(),
             this.queuedSends(session),
           ]);
+    this.flushStreaming(threadId);
     const entries = publicEntries(rawEntries);
-    const streaming = live?.generation?.message ?? null;
+    const streaming = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     const logged = loggedLive(live);
     this.deps.chatLog.markSent(threadId, entries.at(-1)?.id);
     this.lastProcessedRaw.delete(threadId);
     this.liveSent.set(threadId, liveMarker(logged));
-    this.streamingSent.set(threadId, JSON.stringify(streaming));
+    this.streamingEmitted.set(threadId, {
+      message: streaming,
+      blockLengths: streaming ? blockLengthsOf(streaming) : [],
+    });
     return {
       type: "snapshot",
       streamId: stream.streamId,

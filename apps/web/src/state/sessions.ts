@@ -1,6 +1,3 @@
-/** Older settled chats read with session.settled this session: the list leaves them out, so a merge keeps them. */
-export const olderLoaded = new Set<string>()
-
 /**
  * Merge a session.list reply into what the client shows. A chat created here a moment ago can be missing from a
  * reply the server built before its first send landed (on prod the list often wins that race), so a local chat

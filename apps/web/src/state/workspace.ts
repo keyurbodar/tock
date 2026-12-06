@@ -1,15 +1,18 @@
 /**
- * The right-hand panes (Tasks, Make, Sessions, an open file or page) and what they show. The server has no tasks, makes
- * or sessions yet, so the data is fixtures/workspace.ts, held here in one store the panes read and write.
+ * The right-hand panes (Tasks, Make, Sessions, an open file or page) and what they show.
+ * Talks only to the neutral `WorkspaceSource` port — never imports `fixtures/*` directly.
  */
 import { createSignal, createStore } from "solid-js"
-import { fixtureMakes, fixtureTasks, type MakeKind, type MakeItem, type Task } from "../fixtures/workspace"
+import { EMPTY_WORKSPACE_SOURCE, type MakeItem, type MakeKind, type Task, type WorkspaceSource } from "./workspace-source"
 import { speed } from "~/lib/motion"
 import { behavior } from "~/lib/behavior"
 
 export type Pane = "tasks" | "make" | "sessions" | "file" | "page"
 export type TaskTab = "today" | "all" | "scheduled"
-export type MakeView = { kind: "home" } | { kind: "compose"; type: MakeKind; title?: string; draft: string } | { kind: "run"; type: MakeKind; title: string; startedAt: number }
+export type MakeView =
+  | { kind: "home" }
+  | { kind: "compose"; type: MakeKind; title?: string; draft: string }
+  | { kind: "run"; type: MakeKind; title: string; startedAt: number }
 
 const [pane, setPane] = createSignal<Pane | null>("tasks")
 export { pane }
@@ -32,19 +35,31 @@ interface Workspace {
   page: string | null
 }
 
+let activeSource: WorkspaceSource = EMPTY_WORKSPACE_SOURCE
+
 const [workspace, setStore] = createStore<Workspace>({
-  tasks: fixtureTasks,
+  tasks: [...activeSource.initialTasks()],
   leaving: {},
   tab: "today",
   openTask: null,
   taskLoading: false,
-  makes: fixtureMakes,
+  makes: [...activeSource.initialMakes()],
   make: { kind: "home" },
   newMenu: false,
   file: null,
   page: null,
 })
 export { workspace }
+
+/** Registers the active `WorkspaceSource` (fixture or live backend) and hydrates initial tasks & makes. */
+export function registerWorkspaceSource(source: WorkspaceSource): void {
+  activeSource = source
+  setWorkspace({
+    tasks: [...source.initialTasks()],
+    makes: [...source.initialMakes()],
+  })
+}
+
 /** Solid 2 stores change through a draft: every write here goes through this. */
 export const setWorkspace = (change: Partial<Workspace> | ((s: Workspace) => void)) =>
   setStore((s) => void (typeof change === "function" ? change(s) : Object.assign(s, change)))
@@ -77,6 +92,7 @@ export function checkTask(id: string) {
       s.tasks = s.tasks.filter((task) => task.id !== id)
       delete s.leaving[id]
     })
+    activeSource.onTaskChecked?.(id)
   })
 }
 
@@ -94,6 +110,7 @@ export function addTask(title: string, onAsk: (task: Task) => void) {
     s.tab = "today"
     s.tasks = [...s.tasks, task]
   })
+  activeSource.onTaskAdded?.(task)
   later("rise-" + task.id, speed("slow") + speed("base"), () =>
     setWorkspace((s) => void (s.tasks = [...s.tasks.filter((t) => t.id === task.id), ...s.tasks.filter((t) => t.id !== task.id)])),
   )
@@ -117,6 +134,7 @@ export function startMake(type: MakeKind, title: string) {
     s.makes = [item, ...s.makes]
     s.tasks = [{ id: item.id, title: `${type}: ${text}`, status: "working", note: "", age: "now" }, ...s.tasks]
   })
+  activeSource.onMakeStarted?.(item)
 }
 
 export const setMakeView = (view: MakeView) => setWorkspace({ make: view, newMenu: false })

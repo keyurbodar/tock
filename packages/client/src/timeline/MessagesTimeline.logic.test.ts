@@ -5679,4 +5679,48 @@ describe("a streamed answer never stands in for a thought", () => {
     const working = rows().find((row) => row.kind === "working");
     expect(working?.createdAt).toBe(at);
   });
+
+  it("keeps assistant bubble grouping active while streaming so commit does not snap", () => {
+    const grouped = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          kind: "message",
+          id: "a1",
+          createdAt: at,
+          message: {
+            id: MessageId.make("a1"),
+            role: "assistant",
+            text: "First bubble",
+            runId,
+            streaming: false,
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+        {
+          kind: "message",
+          id: "a2",
+          createdAt: at,
+          message: {
+            id: MessageId.make("a2"),
+            role: "assistant",
+            text: "Streaming second bubble",
+            runId,
+            streaming: true,
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+      ],
+      runningRunId: runId,
+      isWorking: true,
+      activeTurnStartedAt: at,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const messages = grouped.filter((row): row is Extract<typeof row, { kind: "message" }> => row.kind === "message");
+    expect(messages).toHaveLength(2);
+    expect(messages[0]?.groupedWithNext).toBe(true);
+    expect(messages[1]?.groupedWithPrevious).toBe(true);
+  });
 });

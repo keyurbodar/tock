@@ -26,9 +26,13 @@ const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = [
 ].join(",");
 // Closed popups can stay mounted; match only open or closing layers.
 export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
-  // Tock's ui-sdk dialogs stay mounted when closed and carry data-open while open (t3code's unmount), so the dialog
-  // asks for an open one the way the popup rules below do.
+  // Tock's ui-sdk dialogs and floating layers stay mounted when closed and carry data-open while open (t3code's unmount).
   '[role="dialog"][aria-modal="true"]:is([data-open],[data-ending-style])',
+  '[data-slot="menu-content"]:is([data-open],[data-ending-style])',
+  '[data-slot="popover-content"]:is([data-open],[data-ending-style])',
+  '[data-slot="select-content"]:is([data-open],[data-ending-style])',
+  '[data-slot="dialog-content"]:is([data-open],[data-ending-style])',
+  '[data-slot="drawer-content"]:is([data-open],[data-ending-style])',
   '[data-slot="alert-dialog-popup"]:is([data-open],[data-ending-style])',
   '[data-slot="command-dialog-popup"]:is([data-open],[data-ending-style])',
   '[data-slot="dialog-popup"]:is([data-open],[data-ending-style])',

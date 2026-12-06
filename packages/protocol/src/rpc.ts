@@ -1,10 +1,12 @@
 import * as Rpc from "effect/rpc/Rpc"
 import * as RpcGroup from "effect/rpc/RpcGroup"
 import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
 import { ChatEvent } from "./chat"
-import { Open } from "./lenient"
+import { Fallback, Open } from "./lenient"
 import { Requests, type RequestTag } from "./requests"
-import { Entries, FileRows, QueuedSend, SessionList, ThreadMeta, ThreadPage } from "./schema"
+import { Entries, FileRows, NeedsKind, QueuedSend, RunFailure, SessionList, ThreadMeta, ThreadPage } from "./schema"
+import type { SurfaceDocument } from "./surface/types"
 
 /**
  * A request the server refused, with the code it used to answer a socket frame and the sentence the UI shows
@@ -30,6 +32,14 @@ const ResponseSchemas = {
   "session.create": Schema.Struct({ id: Schema.String }),
   "owner.get": Schema.Struct({ email: Schema.String, name: Schema.String }),
   "thread.update": Schema.Struct({ threadId: Schema.String, meta: Schema.NullOr(ThreadMeta) }),
+  "thread.configure": Open({
+    brief: Schema.NullOr(Schema.String),
+    model: Schema.NullOr(Schema.String),
+    thinkingLevel: Schema.NullOr(Schema.String),
+    allowedMcp: Schema.NullOr(Schema.Array(Schema.String)),
+    allowedSkills: Schema.NullOr(Schema.Array(Schema.String)),
+    emailAlias: Schema.NullOr(Schema.String),
+  }),
   "file.list": FileRows,
   "session.messages": Entries,
   "thread.delete": Schema.Struct({ deleted: Schema.Boolean }),
@@ -47,8 +57,81 @@ const ResponseSchemas = {
 export type ResponseOf<Tag extends RequestTag> = Tag extends keyof typeof ResponseSchemas ? (typeof ResponseSchemas)[Tag]["Type"] : unknown
 export type PayloadOf<Tag extends RequestTag> = Schema.Struct<(typeof Requests)[Tag]>["Type"]
 
-/** One app-wide announcement (a thread row, a note, a run starting): outside any chat's stream, and never replayed. */
-export const AppEvent = Schema.Struct({ seq: Schema.Int, event: Schema.String, payload: Schema.Unknown })
+const SurfaceDocumentPayload = Schema.declare<SurfaceDocument>(
+  (value): value is SurfaceDocument =>
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { id?: unknown }).id === "string" &&
+    Array.isArray((value as { layout?: unknown }).layout),
+)
+
+const OtherServerEvent = Schema.Literals([
+  "thread.created",
+  "thread.configured",
+  "threads.settled",
+  "deliverable.published",
+  "task.updated",
+  "notification.queued",
+  "notification.push",
+  "notification.digest",
+  "mcp.failure",
+  "subagent.status",
+  "notes.sync",
+])
+
+const UnknownAppEvent = Schema.Struct({
+  seq: Schema.Int,
+  event: Schema.String,
+  payload: Schema.Unknown,
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      seq: Schema.Int,
+      event: Schema.Literal("unknown"),
+      name: Schema.String,
+      payload: Schema.Unknown,
+    }),
+    SchemaTransformation.transform({
+      decode: (raw) => ({ seq: raw.seq, event: "unknown" as const, name: raw.event, payload: raw.payload }),
+      encode: (decoded) => ({ seq: decoded.seq, event: decoded.name, payload: decoded.payload }),
+    }),
+  ),
+)
+
+/** One app-wide announcement (a thread row, a surface, a run starting): outside any chat's stream, and never replayed. */
+export const AppEvent = Schema.Union([
+  Schema.Struct({ seq: Schema.Int, event: Schema.Literal("surface.updated"), payload: SurfaceDocumentPayload }),
+  Schema.Struct({
+    seq: Schema.Int,
+    event: Schema.Literal("thread.meta"),
+    payload: Schema.Struct({ threadId: Schema.String, meta: ThreadMeta }),
+  }),
+  Schema.Struct({
+    seq: Schema.Int,
+    event: Schema.Literal("session.needs"),
+    payload: Open({
+      sessionId: Schema.String,
+      needs: Fallback(Schema.NullOr(Schema.String), null),
+      needsKind: Fallback(Schema.NullOr(NeedsKind), null),
+    }),
+  }),
+  Schema.Struct({
+    seq: Schema.Int,
+    event: Schema.Literal("session.status"),
+    payload: Open({
+      sessionId: Schema.String,
+      busy: Schema.Boolean,
+      failure: Schema.optional(RunFailure),
+    }),
+  }),
+  Schema.Struct({
+    seq: Schema.Int,
+    event: Schema.Literal("session.error"),
+    payload: Open({ sessionId: Schema.String, error: Schema.String }),
+  }),
+  Schema.Struct({ seq: Schema.Int, event: OtherServerEvent, payload: Schema.Unknown }),
+  UnknownAppEvent,
+])
 export type AppEvent = typeof AppEvent.Type
 
 const STREAMED_SCHEMAS = {

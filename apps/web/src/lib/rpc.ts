@@ -1,17 +1,22 @@
 import * as Cause from "effect/Cause"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
+import * as FiberHandle from "effect/FiberHandle"
+import * as FiberMap from "effect/FiberMap"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Random from "effect/Random"
+import * as PubSub from "effect/PubSub"
+import * as RpcClient from "effect/rpc/RpcClient"
+import * as RpcClientError from "effect/rpc/RpcClientError"
+import * as RpcSerialization from "effect/rpc/RpcSerialization"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
+import * as Socket from "effect/socket/Socket"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc"
-import { Socket } from "effect/socket"
-import { FixtureConnection } from "~/fixtures/connection"
 import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@tock/protocol"
 
 export type ConnectionState = "connecting" | "open" | "closed" | "unauthorized"
@@ -22,45 +27,66 @@ export class RequestError extends Schema.TaggedError<RequestError, { readonly br
   message: Schema.String,
 }) {}
 
-const RECONNECT_BASE_MS = 400
-const RECONNECT_MAX_MS = 8000
-const STREAM_RETRY_BASE_MS = 1000
-const STREAM_RETRY_MAX_MS = 30_000
+const RECONNECT_SCHEDULE = Schedule.min([
+  Schedule.exponential("400 millis"),
+  Schedule.spaced("8 seconds"),
+]).pipe(Schedule.jittered)
+
+const STREAM_RETRY_SCHEDULE = Schedule.min([
+  Schedule.exponential("1 second"),
+  Schedule.spaced("30 seconds"),
+]).pipe(Schedule.jittered)
+
 const PING_INTERVAL = "15 seconds"
 const PING_TIMEOUT = "15 seconds"
+const CALL_TIMEOUT_MS = 15_000
+const WAIT_OPEN_TIMEOUT_MS = 5_000
+const LIVENESS_TIMEOUT = "3 seconds"
+
+/** The methods whose answer is a stream, and what each stream carries. */
+interface Streamed {
+  readonly "chat.subscribe": ChatEvent
+  readonly "events.subscribe": AppEvent
+}
+export type EventOf<Tag extends RequestTag> = Tag extends keyof Streamed ? Streamed[Tag] : never
 
 /** A method of the group's client: unary methods answer an effect, the two subscriptions answer a stream. */
-type Method = (payload: never) => Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError> | Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>
+type Method = (
+  payload: never,
+) => Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError> | Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>
 
 /** One connection's client, published for as long as its socket lives (t3code's `RpcSession`). */
 interface Session {
   readonly client: Record<string, Method>
 }
 
-/** One subscription, registered once and run against every session the supervisor publishes. */
-interface Subscription {
-  readonly tag: RequestTag
-  /** The payload as it stands at each (re)subscribe: a chat resumes from the cursor it holds now. */
-  readonly read: () => unknown
-  readonly onEvent: (event: never) => void
-  fiber: Fiber.Fiber<unknown, unknown> | null
+export interface RpcTransport {
+  readonly stateRef: SubscriptionRef.SubscriptionRef<ConnectionState>
+  readonly appEvents: PubSub.PubSub<AppEvent>
+  readonly state: ConnectionState
+  start(): void
+  reconnectNow(force?: boolean): void
+  onState(listener: (state: ConnectionState) => void): () => void
+  call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>>
+  subscribe<Tag extends RequestTag>(
+    key: string,
+    tag: Tag,
+    payload: PayloadOf<Tag> | (() => PayloadOf<Tag>),
+    onEvent: (event: EventOf<Tag>) => void,
+  ): () => void
 }
 
-const asError = (cause: unknown): RequestError =>
-  Schema.is(RequestError)(cause) ? cause : new RequestError({ code: "failed", message: cause instanceof Error ? cause.message : String(cause) })
+const asError = (cause: unknown): RequestError => {
+  if (Schema.is(RequestError)(cause)) return cause
+  if (typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string") {
+    const message = "message" in cause && typeof cause.message === "string" ? cause.message : String(cause)
+    return new RequestError({ code: cause.code, message })
+  }
+  return new RequestError({ code: "failed", message: cause instanceof Error ? cause.message : String(cause) })
+}
 
 /** A transport failure is not a refusal: the caller keeps what it was doing and the next session carries it. */
 const connectionLost = () => new RequestError({ code: "disconnected", message: "Connection lost" })
-
-const isTransportOrInterrupt = (cause: unknown): boolean => {
-  if (Schema.is(RpcClientError.RpcClientError)(cause)) return true
-  if (Cause.isCause(cause) && (Cause.hasInterruptsOnly(cause) || isTransportFailure(cause))) return true
-  if (cause instanceof Error) {
-    if (cause.name === "FiberFailure" && /interrupt|disconnect|closed|socket/i.test(cause.message)) return true
-    if (/all fibers interrupted|fiber interrupted|socket closed|connection lost/i.test(cause.message)) return true
-  }
-  return false
-}
 
 const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.length > 0 && cause.reasons.every((reason) => reason._tag === "Fail" && Schema.is(RpcClientError.RpcClientError)(reason.error))
@@ -69,16 +95,20 @@ const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
 const isDecodeDefect = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.length > 0 && cause.reasons.every((reason) => reason._tag === "Die" && Schema.isSchemaError(reason.defect))
 
+const RETRY_STREAM = Symbol("retry-stream")
+
 /**
  * Time the tab has been visible since a mark. Background tabs throttle or freeze timers (Chrome to about once a minute,
  * Safari entirely), so a deadline measured in wall time expires while a healthy socket waits for the tab to come back.
  */
 let hiddenTotal = 0
-let hiddenAt: number | undefined = document.hidden ? performance.now() : undefined
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) hiddenAt ??= performance.now()
-  else if (hiddenAt !== undefined) (hiddenTotal += performance.now() - hiddenAt), (hiddenAt = undefined)
-})
+let hiddenAt: number | undefined = typeof document !== "undefined" && document.hidden ? performance.now() : undefined
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt ??= performance.now()
+    else if (hiddenAt !== undefined) (hiddenTotal += performance.now() - hiddenAt), (hiddenAt = undefined)
+  })
+}
 const hiddenSoFar = () => hiddenTotal + (hiddenAt === undefined ? 0 : performance.now() - hiddenAt)
 
 /** Calls `expired` once `ms` of visible time has passed since now; returns a cancel. */
@@ -88,178 +118,202 @@ export function visibleTimeout(ms: number, expired: () => void): () => void {
   let timer: ReturnType<typeof setTimeout>
   const check = () => {
     const left = ms - (performance.now() - at - (hiddenSoFar() - hidden))
-    if (left > 0 || document.hidden) return void (timer = setTimeout(check, Math.max(left, ms / 4)))
+    if (left > 0 || (typeof document !== "undefined" && document.hidden)) {
+      timer = setTimeout(check, Math.max(left, ms / 4))
+      return
+    }
     expired()
   }
   timer = setTimeout(check, ms)
   return () => clearTimeout(timer)
 }
 
+/** Effect that completes once `ms` of visible tab time has elapsed, cleanly cancelling on interruption. */
+const waitVisible = (ms: number): Effect.Effect<void> =>
+  Effect.callback<void>((resume) => {
+    const cancel = visibleTimeout(ms, () => resume(Effect.void))
+    return Effect.sync(cancel)
+  })
+
+/** Races an effect against `ms` of visible tab time so background tabs never false-reconnect. */
+const timeoutVisibleOrElse = <A, E, R, A2, E2, R2>(
+  effect: Effect.Effect<A, E, R>,
+  ms: number,
+  orElse: () => Effect.Effect<A2, E2, R2>,
+): Effect.Effect<A | A2, E | E2, R | R2> =>
+  typeof document === "undefined"
+    ? Effect.timeoutOrElse(effect, { duration: `${ms} millis`, orElse })
+    : Effect.raceFirst(
+        effect,
+        waitVisible(ms).pipe(Effect.flatMap(() => orElse())),
+      )
+
 /**
- * The one connection to the durable object, as an effect RPC client (t3code's `RpcClient.makeProtocolSocket` over
+ * The one connection to the durable object, as an Effect RPC client (`RpcClient.makeProtocolSocket` over
  * `Socket.layerWebSocket`, with JSON frames).
  *
- * t3code `connection/supervisor.ts:1222-1237`: each attempt runs in its own scope, which is closed before the next one is
- * built, and the session it produced is published to a `SubscriptionRef`. t3code `rpc/client.ts:316-330`: every
- * subscription is a `Stream.switchMap` over those session changes, so a dead socket interrupts its streams and the next
- * session starts them again from the cursors they read then. Nothing interrupts the fiber that owns the socket, so a
- * teardown always runs the socket layer's finalizers.
+ * Each attempt runs inside its own `Scope` managed by a `FiberHandle` supervisor; the live `Session` is published to a
+ * `SubscriptionRef`, and every subscription switches cleanly across sessions via `Stream.switchMap` + `Stream.retry`.
  */
-class Connection {
-  private client: Record<string, Method> | null = null
-  private supervisor: Fiber.Fiber<unknown, unknown> | null = null
-  private generation = 0
-  private attempts = 0
-  private readonly stateListeners = new Set<(state: ConnectionState) => void>()
-  private readonly subscriptions = new Map<string, Subscription>()
-  /** Publishes each live session in turn; `None` while there is none. */
+class Connection implements RpcTransport {
+  private readonly scope = Scope.makeUnsafe()
+  private readonly supervisorHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(this.scope)))
+  private readonly livenessHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(this.scope)))
+  private readonly subscriptionFibers = Effect.runSync(FiberMap.make<string, void, never>().pipe(Scope.provide(this.scope)))
   private readonly session = Effect.runSync(SubscriptionRef.make<Option.Option<Session>>(Option.none()))
-  state: ConnectionState = "closed"
+  private client: Record<string, Method> | null = null
+  private listenerSeq = 0
+  private lastHiddenAt: number | null = typeof document !== "undefined" && document.hidden ? Date.now() : null
 
-  private lastHiddenAt: number | null = document.hidden ? Date.now() : null
-
-  constructor(private readonly url: string) {
-    addEventListener("online", () => this.reconnectNow(true))
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        this.lastHiddenAt = Date.now()
-        return
-      }
-      const hiddenMs = this.lastHiddenAt === null ? 0 : Date.now() - this.lastHiddenAt
-      this.lastHiddenAt = null
-      if (this.state !== "open") {
-        this.reconnectNow()
-      } else if (hiddenMs >= 15_000) {
-        void this.probeLiveness()
-      }
-    })
-  }
-
-  private async probeLiveness(): Promise<void> {
-    if (this.state !== "open" || !this.client) return
-    const method = this.client["owner.get"]
-    if (method === undefined) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      await Promise.race([
-        Effect.runPromise(method({} as never) as Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError>),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(connectionLost()), 3_000)
-        }),
-      ])
-    } catch {
-      this.reconnectNow(true)
-    } finally {
-      if (timer !== undefined) clearTimeout(timer)
+  constructor(
+    private readonly url: string,
+    readonly stateRef: SubscriptionRef.SubscriptionRef<ConnectionState>,
+    readonly appEvents: PubSub.PubSub<AppEvent>,
+  ) {
+    if (typeof window !== "undefined") {
+      addEventListener("online", () => this.reconnectNow(true))
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          this.lastHiddenAt = Date.now()
+          return
+        }
+        const hiddenMs = this.lastHiddenAt === null ? 0 : Date.now() - this.lastHiddenAt
+        this.lastHiddenAt = null
+        if (this.state !== "open") {
+          this.reconnectNow()
+        } else if (hiddenMs >= 15_000) {
+          this.probeLiveness()
+        }
+      })
     }
   }
 
+  get state(): ConnectionState {
+    return SubscriptionRef.getUnsafe(this.stateRef)
+  }
+
+  private probeLiveness(): void {
+    const method = this.state === "open" ? this.client?.["owner.get"] : undefined
+    if (method === undefined) return
+    const probe = (method({} as never) as Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError>).pipe(
+      Effect.timeoutOrElse({
+        duration: LIVENESS_TIMEOUT,
+        orElse: () => Effect.fail(connectionLost()),
+      }),
+      Effect.asVoid,
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.sync(() => this.reconnectNow(true)),
+      ),
+    )
+    Effect.runFork(FiberHandle.run(this.livenessHandle, probe, { onlyIfMissing: true }))
+  }
+
   start(): void {
-    if (this.supervisor) return
-    this.restart()
+    Effect.runFork(FiberHandle.run(this.supervisorHandle, this.supervise(), { onlyIfMissing: true }))
+    Effect.runFork(
+      FiberMap.run(this.subscriptionFibers, "__events_hub__", this.watchAppEvents(), { onlyIfMissing: true }),
+    )
   }
 
   /** Drops whatever is held and dials at once, for a retry the person asked for or a network that came back. */
   reconnectNow(force = false): void {
     if (this.state === "unauthorized") return
     if (!force && this.state === "open") return
-    this.attempts = 0
-    this.restart()
+    Effect.runFork(FiberHandle.run(this.supervisorHandle, this.supervise()))
   }
 
   onState(listener: (state: ConnectionState) => void): () => void {
-    this.stateListeners.add(listener)
-    return () => this.stateListeners.delete(listener)
+    const key = `__state:${++this.listenerSeq}`
+    const stream = SubscriptionRef.changes(this.stateRef).pipe(
+      Stream.drop(1),
+      Stream.runForEach((next) => Effect.sync(() => listener(next))),
+    )
+    Effect.runFork(FiberMap.run(this.subscriptionFibers, key, stream))
+    return () => void Effect.runFork(FiberMap.remove(this.subscriptionFibers, key))
   }
 
-  private waitForOpen(timeoutMs = 5000): Promise<boolean> {
-    if (this.state === "open" && this.client) return Promise.resolve(true)
-    if (this.state === "unauthorized") return Promise.resolve(false)
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        off()
-        resolve(this.state === "open" && this.client !== null)
-      }, timeoutMs)
-      const off = this.onState((next) => {
-        if (next === "open" && this.client) {
-          clearTimeout(timer)
-          off()
-          resolve(true)
-        } else if (next === "unauthorized") {
-          clearTimeout(timer)
-          off()
-          resolve(false)
-        }
-      })
-    })
+  private waitForOpen(timeoutMs = WAIT_OPEN_TIMEOUT_MS): Effect.Effect<boolean> {
+    if (this.state === "open" && this.client) return Effect.succeed(true)
+    if (this.state === "unauthorized") return Effect.succeed(false)
+    return SubscriptionRef.changes(this.stateRef).pipe(
+      Stream.filter((next) => (next === "open" && this.client !== null) || next === "unauthorized"),
+      Stream.runHead,
+      Effect.map((opt) => Option.isSome(opt) && opt.value === "open" && this.client !== null),
+      Effect.timeoutOrElse({
+        duration: `${timeoutMs} millis`,
+        orElse: () => Effect.sync(() => this.state === "open" && this.client !== null),
+      }),
+    )
   }
 
   async call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
     if (this.state !== "open" || !this.client) {
-      const ready = await this.waitForOpen()
+      const ready = await Effect.runPromise(this.waitForOpen())
       if (!ready) throw connectionLost()
     }
     const method = this.state === "open" ? this.client?.[tag] : undefined
     if (method === undefined) throw connectionLost()
-    const effect = method(payload as never) as Effect.Effect<ResponseOf<Tag>, RpcClientError.RpcClientError | RequestError>
-    const timeoutMs = 15_000
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      return await Promise.race([
-        Effect.runPromise(effect),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            this.reconnectNow(true)
-            reject(connectionLost())
-          }, timeoutMs)
-        }),
-      ])
-    } catch (cause: unknown) {
-      if (isTransportOrInterrupt(cause)) throw connectionLost()
-      throw asError(cause)
-    } finally {
-      if (timer !== undefined) clearTimeout(timer)
-    }
+    const raw = method(payload as never) as Effect.Effect<ResponseOf<Tag>, RpcClientError.RpcClientError | RequestError>
+    const guarded = timeoutVisibleOrElse(raw, CALL_TIMEOUT_MS, () =>
+      Effect.sync(() => this.reconnectNow(true)).pipe(Effect.andThen(Effect.fail(connectionLost()))),
+    )
+    const exit = await Effect.runPromiseExit(guarded)
+    if (Exit.isSuccess(exit)) return exit.value
+    if (Cause.hasInterruptsOnly(exit.cause) || isTransportFailure(exit.cause)) throw connectionLost()
+    throw asError(Cause.squash(exit.cause))
   }
 
   /**
-   * Starts a subscription now, and again on every reconnect; returns a cancel that stops it for good. The payload is read
-   * at each start when it is given as a function, so a chat resumes from the cursor it holds then instead of the one it
-   * held when the socket dropped.
+   * Starts a subscription now, and again on every reconnect; returns a cancel that stops it for good.
+   * `events.subscribe` fans out from the single shared `appEvents` PubSub instead of opening duplicate streams.
    */
-  subscribe<Tag extends RequestTag>(key: string, tag: Tag, payload: PayloadOf<Tag> | (() => PayloadOf<Tag>), onEvent: (event: EventOf<Tag>) => void): () => void {
-    // A replaced subscription stops talking first: two streams on one chat apply every event twice and pay for it twice.
-    const replaced = this.subscriptions.get(key)
-    if (replaced?.fiber) Effect.runFork(Fiber.interrupt(replaced.fiber))
-    const read = typeof payload === "function" ? (payload as () => PayloadOf<Tag>) : () => payload
-    const entry: Subscription = { tag, read: read as () => unknown, onEvent: onEvent as (event: never) => void, fiber: null }
-    this.subscriptions.set(key, entry)
-    entry.fiber = Effect.runFork(this.watch(entry))
-    return () => {
-      const held = this.subscriptions.get(key)
-      if (!held || held !== entry) return
-      this.subscriptions.delete(key)
-      if (held.fiber) Effect.runFork(Fiber.interrupt(held.fiber))
+  subscribe<Tag extends RequestTag>(
+    key: string,
+    tag: Tag,
+    payload: PayloadOf<Tag> | (() => PayloadOf<Tag>),
+    onEvent: (event: EventOf<Tag>) => void,
+  ): () => void {
+    if (tag === "events.subscribe") {
+      const program = Stream.fromPubSub(this.appEvents).pipe(
+        Stream.runForEach((event) => Effect.sync(() => onEvent(event as EventOf<Tag>))),
+      )
+      Effect.runFork(FiberMap.run(this.subscriptionFibers, key, program))
+      return () => void Effect.runFork(FiberMap.remove(this.subscriptionFibers, key))
     }
+    const read = typeof payload === "function" ? (payload as () => unknown) : () => payload
+    const program = this.watchSessionStream(tag, read, (event) => onEvent(event as EventOf<Tag>))
+    Effect.runFork(FiberMap.run(this.subscriptionFibers, key, program))
+    return () => void Effect.runFork(FiberMap.remove(this.subscriptionFibers, key))
   }
 
-  /** t3code `rpc/client.ts:326-471`: switch on each session, then subscribe, retry or park on the cause. */
-  private watch(entry: Subscription): Effect.Effect<void> {
-    const subscribeTo = (session: Session): Stream.Stream<unknown> => {
-      let retries = 0
-      const once = (): Stream.Stream<unknown> => {
-        const method = session.client[entry.tag]
-        return Stream.suspend(() => (method === undefined ? Stream.empty : (method(entry.read() as never) as Stream.Stream<unknown, unknown>))).pipe(
-          Stream.onFirst(() => Effect.sync(() => void (retries = 0))),
-          Stream.tap((event) => Effect.sync(() => entry.onEvent(event as never))),
-          Stream.catchCause((cause) => {
-            if (!isTransportFailure(cause) && !isDecodeDefect(cause)) return Stream.empty
-            const delay = Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_BASE_MS * 2 ** retries++) + Math.random() * 250
-            return Stream.fromEffect(Effect.sleep(delay)).pipe(Stream.drain, Stream.concat(once()))
-          }),
-        )
-      }
-      return once()
+  /** One shared `events.subscribe` stream per connection fanning every app announcement into `appEvents`. */
+  private watchAppEvents(): Effect.Effect<void> {
+    return this.watchSessionStream("events.subscribe", () => ({}), (event) => {
+      Effect.runSync(PubSub.publish(this.appEvents, event as AppEvent))
+    })
+  }
+
+  private watchSessionStream(
+    tag: RequestTag,
+    read: () => unknown,
+    onEvent: (event: unknown) => void,
+  ): Effect.Effect<void> {
+    const subscribeTo = (session: Session): Stream.Stream<void> => {
+      const method = session.client[tag]
+      if (method === undefined) return Stream.empty
+      return Stream.suspend(() => method(read() as never) as Stream.Stream<unknown, unknown>).pipe(
+        Stream.tap((event) => Effect.sync(() => onEvent(event))),
+        Stream.drain,
+        Stream.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Stream.failCause(cause)
+          if (isTransportFailure(cause) || isDecodeDefect(cause)) return Stream.fail(RETRY_STREAM)
+          return Stream.empty
+        }),
+        Stream.retry(STREAM_RETRY_SCHEDULE),
+        Stream.catch(() => Stream.empty),
+      )
     }
     return SubscriptionRef.changes(this.session).pipe(
       Stream.switchMap(
@@ -272,58 +326,40 @@ class Connection {
     )
   }
 
-  private setState(state: ConnectionState): void {
-    if (this.state === state) return
-    this.state = state
-    for (const listener of this.stateListeners) listener(state)
-  }
-
-  private restart(): void {
-    this.generation += 1
-    const generation = this.generation
-    const previous = this.supervisor
-    this.supervisor = Effect.runFork(this.supervise(generation))
-    if (previous) Effect.runFork(Fiber.interrupt(previous))
-  }
-
-  /** t3code `supervisor.ts:1189-1237`: one attempt per iteration, its own scope, backoff between them. */
-  private supervise(generation: number): Effect.Effect<void> {
-    // oxlint-disable-next-line typescript/no-this-alias
+  /** One attempt per iteration in its own Scope; backoff resets whenever a session successfully opened. */
+  private supervise(): Effect.Effect<void> {
     const self = this
-    return Effect.gen(function* () {
-      while (generation === self.generation) {
-        self.setState("connecting")
-        yield* Effect.acquireUseRelease(
-          Scope.make(),
-          (scope) =>
-            self.attempt(generation).pipe(
-              Scope.provide(scope),
-              // An interrupted supervisor stops the loop; a failed attempt is one more retry.
-              Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void)),
-            ),
-          (scope, exit) => Scope.close(scope, exit).pipe(Effect.ignoreCause()),
+    const oneCycle = Effect.gen(function* () {
+      let opened = false
+      yield* SubscriptionRef.set(self.stateRef, "connecting")
+      yield* self
+        .attempt(() => {
+          opened = true
+        })
+        .pipe(
+          Effect.scoped,
+          Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void)),
         )
-        if (generation !== self.generation) return
-        yield* SubscriptionRef.set(self.session, Option.none())
-        self.client = null
-        self.setState("closed")
-        const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** self.attempts++) + (yield* Random.next) * 200
-        yield* Effect.sleep(delay)
-      }
+      yield* SubscriptionRef.set(self.session, Option.none())
+      self.client = null
+      yield* SubscriptionRef.set(self.stateRef, "closed")
+      if (!opened) return yield* Effect.fail("disconnected" as const)
+      yield* Effect.sleep("400 millis")
     })
+    return oneCycle.pipe(Effect.retry(RECONNECT_SCHEDULE), Effect.ignore, Effect.forever)
   }
 
   /** One socket, its protocol and its client, published until its transport ends. */
-  private attempt(generation: number): Effect.Effect<void, never, Scope.Scope> {
-    // oxlint-disable-next-line typescript/no-this-alias
+  private attempt(onOpen: () => void): Effect.Effect<void, never, Scope.Scope> {
     const self = this
     return Effect.gen(function* () {
       const ended = yield* Deferred.make<never, RequestError>()
       const hooks = RpcClient.ConnectionHooks.of({
-        onConnect: Effect.sync(() => {
-          if (generation !== self.generation) return
-          self.attempts = 0
-          if (self.client) self.setState("open")
+        onConnect: Effect.gen(function* () {
+          if (self.client) {
+            onOpen()
+            yield* SubscriptionRef.set(self.stateRef, "open")
+          }
         }),
         onDisconnect: Effect.suspend(() => Deferred.fail(ended, connectionLost())).pipe(Effect.asVoid),
       })
@@ -342,28 +378,105 @@ class Connection {
       )
       const built = yield* Layer.build(protocol)
       const client = yield* RpcClient.make(RpcProtocol).pipe(Effect.provide(built))
-      if (generation === self.generation) {
-        self.client = client as unknown as Record<string, Method>
-        yield* SubscriptionRef.set(self.session, Option.some({ client: self.client }))
-        self.attempts = 0
-        self.setState("open")
-      }
-      // The socket's own end is the attempt's end: hooks fail this the moment the transport stops.
+      self.client = client as unknown as Record<string, Method>
+      yield* SubscriptionRef.set(self.session, Option.some({ client: self.client }))
+      onOpen()
+      yield* SubscriptionRef.set(self.stateRef, "open")
       return yield* Deferred.await(ended).pipe(Effect.ignore)
     })
   }
 }
 
-/** The methods whose answer is a stream, and what each stream carries. */
-interface Streamed {
-  readonly "chat.subscribe": ChatEvent
-  readonly "events.subscribe": AppEvent
-}
-type EventOf<Tag extends RequestTag> = Tag extends keyof Streamed ? Streamed[Tag] : never
+/**
+ * Delegating RPC facade: production uses `Connection` directly with zero fixture imports; `workspace/boot.ts` can swap
+ * in `FixtureConnection` when `VITE_FIXTURES` is set, keeping the same `stateRef` and `appEvents` PubSub.
+ */
+class RpcFacade implements RpcTransport {
+  readonly stateRef: SubscriptionRef.SubscriptionRef<ConnectionState>
+  readonly appEvents: PubSub.PubSub<AppEvent>
+  private readonly scope = Scope.makeUnsafe()
+  private readonly bridgeHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(this.scope)))
+  private active: RpcTransport
 
-const scheme = location.protocol === "https:" ? "wss" : "ws"
-/** On fixtures (`VITE_FIXTURES=1`) the app talks to fixtures/connection.ts instead of a server. */
-export const rpc: Connection = import.meta.env.VITE_FIXTURES ? (new FixtureConnection() as unknown as Connection) : new Connection(`${scheme}://${location.host}/ws`)
+  constructor(defaultTransport: (stateRef: SubscriptionRef.SubscriptionRef<ConnectionState>, appEvents: PubSub.PubSub<AppEvent>) => RpcTransport) {
+    this.stateRef = Effect.runSync(SubscriptionRef.make<ConnectionState>("closed"))
+    this.appEvents = Effect.runSync(PubSub.unbounded<AppEvent>())
+    this.active = defaultTransport(this.stateRef, this.appEvents)
+  }
+
+  get state(): ConnectionState {
+    return SubscriptionRef.getUnsafe(this.stateRef)
+  }
+
+  /** Replaces the backing transport (used exclusively by `workspace/boot.ts` in fixture mode before `start()`). */
+  setTransport(next: RpcTransport): void {
+    this.active = next
+    Effect.runSync(SubscriptionRef.set(this.stateRef, next.state))
+    const bridge = Effect.all(
+      [
+        SubscriptionRef.changes(next.stateRef).pipe(
+          Stream.runForEach((state) => SubscriptionRef.set(this.stateRef, state)),
+        ),
+        Stream.fromPubSub(next.appEvents).pipe(
+          Stream.runForEach((event) => PubSub.publish(this.appEvents, event)),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(Effect.asVoid)
+    Effect.runFork(FiberHandle.run(this.bridgeHandle, bridge))
+  }
+
+  start(): void {
+    this.active.start()
+  }
+
+  reconnectNow(force = false): void {
+    this.active.reconnectNow(force)
+  }
+
+  onState(listener: (state: ConnectionState) => void): () => void {
+    const fiber = Effect.runFork(
+      SubscriptionRef.changes(this.stateRef).pipe(
+        Stream.drop(1),
+        Stream.runForEach((next) => Effect.sync(() => listener(next))),
+      ),
+    )
+    return () => void Effect.runFork(Fiber.interrupt(fiber))
+  }
+
+  call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
+    return this.active.call(tag, payload)
+  }
+
+  subscribe<Tag extends RequestTag>(
+    key: string,
+    tag: Tag,
+    payload: PayloadOf<Tag> | (() => PayloadOf<Tag>),
+    onEvent: (event: EventOf<Tag>) => void,
+  ): () => void {
+    if (tag === "events.subscribe") {
+      const fiber = Effect.runFork(
+        Stream.fromPubSub(this.appEvents).pipe(
+          Stream.runForEach((event) => Effect.sync(() => onEvent(event as EventOf<Tag>))),
+        ),
+      )
+      return () => void Effect.runFork(Fiber.interrupt(fiber))
+    }
+    return this.active.subscribe(key, tag, payload, onEvent)
+  }
+}
+
+const wsUrl = () => {
+  const scheme = typeof location !== "undefined" && location.protocol === "https:" ? "wss" : "ws"
+  const host = typeof location !== "undefined" ? location.host : "localhost"
+  return `${scheme}://${host}/ws`
+}
+
+const facade = new RpcFacade((stateRef, appEvents) => new Connection(wsUrl(), stateRef, appEvents))
+
+export const rpc: RpcTransport = facade
+
+export const setRpcTransport = (transport: RpcTransport): void => facade.setTransport(transport)
 
 /** Dev-only handle for journeys that probe the live connection (tabhide). */
-if (import.meta.env.DEV) Object.assign(window, { __tockRpc: rpc })
+if (import.meta.env.DEV && typeof window !== "undefined") Object.assign(window, { __tockRpc: rpc })

@@ -1,26 +1,48 @@
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as FiberHandle from "effect/FiberHandle"
+import * as FiberMap from "effect/FiberMap"
+import * as Queue from "effect/Queue"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
-import { limits } from "~/lib/limits"
-import { MAIN_THREAD_ID } from "@tock/protocol"
-import { behavior } from "~/lib/behavior"
+import * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 import { createSignal, createStore, reconcile, snapshot } from "solid-js"
-import { decodeEach, EntryRecord as EntrySchema, OlderSettled as OlderSettledSchema, ThreadRow } from "@tock/protocol"
-import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, SessionStream, SessionSummary, StepsById, ThreadMeta } from "@tock/protocol"
-import type { ChatStatus } from "../lib/status"
-import { idb } from "../lib/idb"
-import { RequestError, rpc, type ConnectionState } from "../lib/rpc"
-import { receiveSurfaceUpdate } from "../surface/store"
-import type { SurfaceDocument } from "@tock/protocol/surface"
-import { toast } from "~/components/ui/toast"
-import { formatSessionVisualContext } from "~/openui/visual-context"
-import type { Pending } from "@tock/client/tock/pending"
-import { applyLocalEvent, applyServerEvent, initialChatState, liveView, partingAnswer, pendingSends, type ChatState } from "@tock/client/state/chat"
-import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
-import { mergeSessions, olderLoaded } from "./sessions"
-import { announce } from "../shell/announce"
-import { authorOf, excerpt, parseQuote } from "../chat/quote"
-import { fileParts, splitMentions } from "@tock/protocol"
+import {
+  decodeEach,
+  EntryRecord as EntrySchema,
+  fileParts,
+  MAIN_THREAD_ID,
+  splitMentions,
+  ThreadRow,
+  type AppEvent,
+  type AssistantMessage,
+  type EntryRecord,
+  type LiveState,
+  type PayloadOf,
+  type SessionStream,
+  type SessionSummary,
+  type StepsById,
+  type ThreadMeta,
+} from "@tock/protocol"
 import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations"
-
+import { applyLocalEvent, applyServerEvent, initialChatState, liveView, partingAnswer, pendingSends, type ChatState } from "@tock/client/state/chat"
+import type { Pending } from "@tock/client/tock/pending"
+import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
+import { toast } from "~/components/ui/toast"
+import { behavior } from "~/lib/behavior"
+import { idb } from "~/lib/idb"
+import { limits } from "~/lib/limits"
+import { RequestError, rpc, type ConnectionState } from "~/lib/rpc"
+import type { ChatStatus } from "~/lib/status"
+import { formatSessionVisualContext } from "~/openui/visual-context"
+import { announce } from "~/shell/announce"
+import { receiveSurfaceUpdate } from "~/surface/store"
+import { bootWorkspaceFixtures } from "~/workspace/boot"
+import { mergeSessions } from "./sessions"
+import { emitUiEvent } from "./ui-events"
 
 export interface ThreadState {
   phase: "loading" | "ready" | "missing"
@@ -32,6 +54,8 @@ export interface ThreadState {
   stream: SessionStream | null
   /** The server's step record (start, end, status) by step id: a tool call's id or "<message timestamp>:<block index>". */
   steps: StepsById
+  /** Sends the server placed into the transcript: operationId -> entryId. */
+  placed: Readonly<Record<string, string>>
   /** The entries came from the server this session, not only from the IndexedDB cache of an earlier visit. */
   fresh: boolean
   /** The read cursor as it stood when this chat was opened unread: replies after it sit under the "N new" divider until you send. */
@@ -53,7 +77,20 @@ export interface Session extends SessionSummary {
   plainTitle?: string
 }
 
-const noMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null }
+const noMeta: ThreadMeta = {
+  title: null,
+  titleSource: null,
+  icon: null,
+  tone: null,
+  readAt: 0,
+  pinned: false,
+  pinnedAt: null,
+  archived: false,
+  settledAt: null,
+  unread: false,
+  folder: null,
+  snoozedUntil: null,
+}
 
 const ordered = (sessions: Session[]) => sessions.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 
@@ -63,16 +100,59 @@ interface AppState {
   connection: ConnectionState
   sessionsLoaded: boolean
   sessions: Session[]
-  /** Where session.list cut the settled chats, and how many older ones the server holds (t3code's olderSettled). */
-  olderSettled: OlderSettled | null
   threads: Record<string, ThreadState>
 }
 
-const blank = (): ThreadState => ({ phase: "loading", entries: [], live: null, pending: [], error: null, stream: null, steps: {}, fresh: false, readFrom: null, parting: null })
+const blank = (): ThreadState => ({
+  phase: "loading",
+  entries: [],
+  live: null,
+  pending: [],
+  error: null,
+  stream: null,
+  steps: {},
+  placed: {},
+  fresh: false,
+  readFrom: null,
+  parting: null,
+})
 
-export const [app, setApp] = createStore<AppState>({ owner: null, connection: "connecting", sessionsLoaded: false, sessions: [], olderSettled: null, threads: {} })
+export const [app, setApp] = createStore<AppState>({
+  owner: null,
+  connection: "connecting",
+  sessionsLoaded: false,
+  sessions: [],
+  threads: {},
+})
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
+const toRequestError = (cause: unknown): RequestError =>
+  Schema.is(RequestError)(cause)
+    ? cause
+    : new RequestError({ code: "failed", message: cause instanceof Error ? cause.message : String(cause) })
+
+/** App-lifetime Effect scope owning state fibers, debounced persistence, read throttling, and FIFO outbox delivery. */
+const appScope = Scope.makeUnsafe()
+const listHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(appScope)))
+const readDelayFibers = Effect.runSync(FiberMap.make<string, void, never>().pipe(Scope.provide(appScope)))
+const readInFlightFibers = Effect.runSync(FiberMap.make<string, void, never>().pipe(Scope.provide(appScope)))
+const sessionsSaveQueue = Effect.runSync(Queue.unbounded<void>())
+
+const LIST_RETRY_SCHEDULE = Schedule.min([
+  Schedule.exponential("1 second"),
+  Schedule.spaced("30 seconds"),
+]).pipe(Schedule.jittered)
+
+// Debounced IndexedDB persistence for the session list (replaces manual sessionsSaveTimer).
+Effect.runFork(
+  Stream.fromQueue(sessionsSaveQueue).pipe(
+    Stream.debounce("300 millis"),
+    Stream.runForEach(() => Effect.sync(() => void idb.put("sessions", "list", snapshot(app.sessions)))),
+  ),
+)
+
+const saveSessionsSoon = (): void => {
+  Effect.runSync(Queue.offer(sessionsSaveQueue, undefined))
+}
 
 /**
  * One chat's status, written beside the chat instead of derived on every read: a sidebar of N chats read it N times per
@@ -102,7 +182,10 @@ function thread(sessionId: string, update: (state: ThreadState) => void) {
 }
 
 /** What a chat's transcript is cached as: its entries, and where its stream stood, so a reload can resume instead of refetching. */
-interface CachedThread { readonly entries: readonly EntryRecord[]; readonly stream: SessionStream | null }
+interface CachedThread {
+  readonly entries: readonly EntryRecord[]
+  readonly stream: SessionStream | null
+}
 
 /** Stores a settled chat's transcript and stream position, so the next cold open paints from it and resumes by cursor. */
 const WARM_CACHE_MAX = 64
@@ -171,15 +254,6 @@ function touch(sessionId: string) {
   })
 }
 
-let sessionsSaveTimer: ReturnType<typeof setTimeout> | undefined
-function saveSessionsSoon() {
-  if (sessionsSaveTimer !== undefined) clearTimeout(sessionsSaveTimer)
-  sessionsSaveTimer = setTimeout(() => {
-    sessionsSaveTimer = undefined
-    void idb.put("sessions", "list", snapshot(app.sessions))
-  }, 300)
-}
-
 function upsertSession(next: Session) {
   setApp((s) => {
     reconcile([next, ...snapshot(s.sessions).filter((session) => session.id !== next.id)], "id")(s.sessions)
@@ -187,27 +261,30 @@ function upsertSession(next: Session) {
   saveSessionsSoon()
 }
 
-rpc.onState((connection) => {
-  setApp((s) => {
-    s.connection = connection
-  })
-  // A new socket carries no chat: the subscriptions register again on every connect, each resuming from its cursor.
-  if (connection !== "open") return
-  if (listTimer !== undefined) {
-    clearTimeout(listTimer)
-    listTimer = undefined
-  }
-  listFailures = 0
-  void refreshSessions()
-  if (!app.owner)
-    void rpc
-      .call("owner.get", {})
-      .then((owner) => setApp((s) => void (s.owner = owner)))
-      .catch(() => undefined)
-  const open = openChat()
-  const waiting = Object.keys(app.threads).filter((sessionId) => sessionId !== open && app.threads[sessionId]!.pending.length > 0)
-  void Promise.all([...(open ? [subscribe(open)] : []), ...waiting.map(reload)]).then(flushOutbox)
-})
+// React to ConnectionState transitions via SubscriptionRef.changes instead of manual callback sets.
+Effect.runFork(
+  SubscriptionRef.changes(rpc.stateRef).pipe(
+    Stream.drop(1),
+    Stream.runForEach((connection) =>
+      Effect.sync(() => {
+        setApp((s) => {
+          s.connection = connection
+        })
+        if (connection !== "open") return
+        void refreshSessions()
+        if (!app.owner) {
+          void rpc
+            .call("owner.get", {})
+            .then((owner) => setApp((s) => void (s.owner = owner)))
+            .catch(() => undefined)
+        }
+        const open = openChat()
+        const waiting = Object.keys(app.threads).filter((sessionId) => sessionId !== open && app.threads[sessionId]!.pending.length > 0)
+        void Promise.all([...(open ? [subscribe(open)] : []), ...waiting.map(reload)]).then(flushOutbox)
+      }),
+    ),
+  ),
+)
 
 /** Merges server metadata into a known chat (rename, glyph, read cursor); an unknown chat means the list is stale. */
 function setMeta(threadId: string, meta: Partial<ThreadMeta>) {
@@ -224,9 +301,6 @@ function setMeta(threadId: string, meta: Partial<ThreadMeta>) {
 const newestAt = (entries: readonly EntryRecord[]) =>
   entries.reduce((latest, entry) => (entry.model ?? []).reduce((at, message) => Math.max(at, message.timestamp ?? 0), latest), 0)
 
-const readTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const reading = new Set<string>()
-
 /**
  * The open, visible chat reports how far you have read: the newest message timestamp it shows. The server keeps the
  * one cursor every tab, the sidebar dot and notifications derive from, and only ever moves it forward. A frame may ask
@@ -235,97 +309,112 @@ const reading = new Set<string>()
 function markRead(sessionId: string, immediate = true) {
   if (document.hidden || openChat() !== sessionId) return
   if (!immediate) {
-    if (readTimers.has(sessionId)) return
-    readTimers.set(sessionId, setTimeout(() => (readTimers.delete(sessionId), markRead(sessionId)), behavior.readMinMs))
+    Effect.runFork(
+      FiberMap.run(
+        readDelayFibers,
+        sessionId,
+        Effect.sleep(`${behavior.readMinMs} millis`).pipe(Effect.andThen(Effect.sync(() => markRead(sessionId, true)))),
+        { onlyIfMissing: true },
+      ),
+    )
     return
   }
   const session = app.sessions.find((item) => item.id === sessionId)
   const at = newestAt(app.threads[sessionId]?.entries ?? [])
   if (!session || at === 0 || (!session.meta.unread && at <= session.meta.readAt)) return
   setMeta(sessionId, { unread: false, readAt: Math.max(session.meta.readAt, at) })
-  if (reading.has(sessionId)) return
-  reading.add(sessionId)
-  void rpc
-    .call("thread.read", { threadId: sessionId, at })
-    .then((result) => result.meta && setMeta(sessionId, result.meta))
-    .catch(() => undefined)
-    .finally(() => reading.delete(sessionId))
+  Effect.runFork(
+    FiberMap.run(
+      readInFlightFibers,
+      sessionId,
+      Effect.tryPromise({
+        try: () => rpc.call("thread.read", { threadId: sessionId, at }),
+        catch: toRequestError,
+      }).pipe(
+        Effect.tap((result) => Effect.sync(() => result.meta && setMeta(sessionId, result.meta))),
+        Effect.ignore,
+      ),
+      { onlyIfMissing: true },
+    ),
+  )
 }
 
-document.addEventListener("visibilitychange", () => {
-  const open = openChat()
-  if (open) markRead(open)
-})
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    const open = openChat()
+    if (open) markRead(open)
+  })
+}
 
-rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event: string; payload: unknown }) => {
-  if (event === "surface.updated" && isRecord(payload) && typeof payload.id === "string" && Array.isArray(payload.layout)) {
-    receiveSurfaceUpdate(payload as unknown as SurfaceDocument)
-    return
-  }
-  if (event === "thread.meta" && isRecord(payload) && typeof payload.threadId === "string" && isRecord(payload.meta)) {
-    const threadId = payload.threadId
-    setMeta(threadId, payload.meta as Partial<ThreadMeta>)
-    return markRead(threadId)
-  }
-  if (!isRecord(payload) || typeof payload.sessionId !== "string") return
-  const sessionId = payload.sessionId
-  if (event === "session.needs") {
-    const needs = typeof payload.needs === "string" ? payload.needs : null
-    const needsKind = payload.needsKind === "approval" || payload.needsKind === "question" || payload.needsKind === "secret" || payload.needsKind === "feedback" ? payload.needsKind : null
-    if (!app.sessions.some((session) => session.id === sessionId)) void refreshSessions()
-    setApp((s) => {
-      const known = s.sessions.find((session) => session.id === sessionId)
-      if (!known) return
-      Object.assign(known, { needs, needsKind })
-      markSession(s, sessionId)
-    })
-    return
-  }
-  if (event === "session.status" && typeof payload.busy === "boolean") {
-    const busy = payload.busy
-    const current = chatOf(sessionId)
-    if (!busy && current.live?.run !== undefined) {
-      chats.set(sessionId, { ...current, live: null })
+function handleAppEvent(ev: AppEvent): void {
+  switch (ev.event) {
+    case "surface.updated":
+      receiveSurfaceUpdate(ev.payload)
+      return
+    case "thread.meta":
+      setMeta(ev.payload.threadId, ev.payload.meta)
+      markRead(ev.payload.threadId)
+      return
+    case "session.needs": {
+      const { sessionId, needs, needsKind } = ev.payload
+      if (!app.sessions.some((session) => session.id === sessionId)) void refreshSessions()
+      setApp((s) => {
+        const known = s.sessions.find((session) => session.id === sessionId)
+        if (!known) return
+        Object.assign(known, { needs, needsKind })
+        markSession(s, sessionId)
+      })
+      return
+    }
+    case "session.status": {
+      const { sessionId, busy, failure } = ev.payload
+      // Never clobber `chats` live state out-of-band here; the sequenced chat.subscribe stream owns `live`.
+      setApp((s) => {
+        const known = s.sessions.find((session) => session.id === sessionId)
+        if (!known) return
+        if (known.busy !== busy) known.busy = busy
+        const status = statusNow(known, s.threads[sessionId])
+        if (known.status !== status) known.status = status
+      })
+      if (!busy) {
+        markRead(sessionId)
+        void refreshSessions().then(() => noteFinished(sessionId, failure))
+      }
+      return
+    }
+    case "session.error": {
+      const { sessionId, error } = ev.payload
+      announce(`Error: ${error}`)
+      const current = chatOf(sessionId)
+      chats.set(sessionId, { ...current, error })
       markChatDirty(sessionId)
+      return
     }
-    setApp((s) => {
-      const known = s.sessions.find((session) => session.id === sessionId)
-      if (!known) return
-      if (known.busy !== busy) known.busy = busy
-      const status = statusNow(known, s.threads[sessionId])
-      if (known.status !== status) known.status = status
-    })
-    if (!busy) {
-      const failure = isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined
-      markRead(sessionId)
-      void refreshSessions().then(() => noteFinished(sessionId, failure))
-    }
-    return
   }
-  if (event === "session.error" && typeof payload.error === "string") {
-    const error = payload.error
-    announce(`Error: ${error}`)
-    const current = chatOf(sessionId)
-    chats.set(sessionId, { ...current, error })
-    markChatDirty(sessionId)
-    return
-  }
-})
+}
 
-/** The settled shelf's count of older chats, as last listed: painted with the cached list, so the shelf head is there from the first frame. */
-const olderSettledOf = (raw: unknown): OlderSettled | null => (Schema.is(OlderSettledSchema)(raw) ? raw : null)
+// Single typed consumer of the shared `events.subscribe` PubSub.
+Effect.runFork(Stream.fromPubSub(rpc.appEvents).pipe(Stream.runForEach((ev) => Effect.sync(() => handleAppEvent(ev)))))
 
 export async function boot() {
-  const cached = decodeEach(ThreadRow)(await idb.get<unknown>("sessions", "list")).items as Session[]
-  const cachedOlder = olderSettledOf(await idb.get<unknown>("sessions", "olderSettled"))
-  if (cached?.length && !app.sessionsLoaded)
-    setApp((s) => {
-      s.olderSettled = cachedOlder
-      s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
-      for (const session of s.sessions) markSession(s, session.id)
-      // A cached list is a list: the shell opens on it while the server's copy is on its way.
-      s.sessionsLoaded = true
-    })
+  if (import.meta.env.VITE_FIXTURES) {
+    await bootWorkspaceFixtures()
+  }
+  // Start the RPC transport immediately — never block socket dial on IndexedDB reads.
+  rpc.start()
+
+  void idb.get<unknown>("sessions", "list").then((raw) => {
+    const cached = decodeEach(ThreadRow)(raw).items as Session[]
+    if (cached?.length && !app.sessionsLoaded) {
+      setApp((s) => {
+        s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
+        for (const session of s.sessions) markSession(s, session.id)
+        // A cached list is a list: the shell opens on it while the server's RPC copy is on its way.
+        s.sessionsLoaded = true
+      })
+    }
+  })
+
   // Hydrate up to 64 cached transcripts from IndexedDB in background so channel switches are 0ms synchronous.
   void idb.entries<CachedThread | EntryRecord[]>("threads", WARM_CACHE_MAX).then((rows) => {
     for (const [id, raw] of rows) {
@@ -336,71 +425,46 @@ export async function boot() {
       rememberWarm(id, { entries, stream })
     }
   })
-  void fetch("/api/sessions", { signal: AbortSignal.timeout(10_000) })
-    .then((res) => (res.ok ? res.json() : null))
-    .then((raw) => {
-      if (!isRecord(raw) || !Array.isArray(raw.threads)) return
-      const asked = Date.now()
-      const decoded = decodeEach(ThreadRow)(raw.threads).items
-      const fromServer = decoded.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
-      const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
-      for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
-      const older = olderSettledOf(raw.olderSettled)
-      setApp((s) => {
-        reconcile(sessions, "id")(s.sessions)
-        s.olderSettled = older
-        s.sessionsLoaded = true
-      })
-      void idb.put("sessions", "list", sessions)
-      void idb.put("sessions", "olderSettled", older)
-    })
-    .catch(() => undefined)
-  await flushOutbox()
-  rpc.start()
+
+  void flushOutbox()
 }
 
-let listTimer: ReturnType<typeof setTimeout> | undefined
-let listFailures = 0
+const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function* () {
+  const asked = yield* Clock.currentTimeMillis
+  const list = yield* Effect.tryPromise({
+    try: () => rpc.call("session.list", {}),
+    catch: toRequestError,
+  })
+  const fromServer = list.threads.map((session) => ({
+    ...session,
+    busy: Boolean(session.busy),
+    status: "idle" as const,
+    plainTitle: plainTitle(session.title),
+    meta: { ...noMeta, ...session.meta },
+  }))
+  const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0))
+  for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
+  setApp((s) => {
+    reconcile(sessions, "id")(s.sessions)
+    s.sessionsLoaded = true
+  })
+  void idb.put("sessions", "list", sessions)
+})
 
-/** One retry at a time, backing off to half a minute: a server that is down does not get a request per frame. */
-function retryList() {
-  if (listTimer !== undefined) return
-  listFailures += 1
-  listTimer = setTimeout(() => {
-    listTimer = undefined
-    void refreshSessions()
-  }, Math.min(30_000, 1_000 * 2 ** Math.min(listFailures - 1, 5)))
+export function refreshSessions(): Promise<void> {
+  const withFallback: Effect.Effect<void> = fetchSessionsOnce.pipe(
+    Effect.tapError(() =>
+      Effect.sync(() => {
+        if (app.sessions.length > 0) setApp((s) => void (s.sessionsLoaded = true))
+      }),
+    ),
+    Effect.retry(LIST_RETRY_SCHEDULE),
+    Effect.ignore,
+  )
+  return Effect.runPromise(
+    FiberHandle.run(listHandle, withFallback).pipe(Effect.flatMap(() => FiberHandle.join(listHandle)), Effect.ignore),
+  )
 }
-
-export async function refreshSessions() {
-  try {
-    const asked = Date.now()
-    const list = await rpc.call("session.list", {})
-    const fromServer = list.threads.map((session) => ({ ...session, busy: Boolean((session as { busy?: boolean }).busy), status: "idle" as const, plainTitle: plainTitle(session.title), meta: { ...noMeta, ...session.meta } }))
-    // Older settled chats read in pages this session stay until the shelf reads them again (t3code's page rows).
-    const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0 || olderLoaded.has(id)))
-    // Status is written here, beside the chat it describes, so no surface has to derive it from a transcript later.
-    for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
-    setApp((s) => {
-      reconcile(sessions, "id")(s.sessions)
-      s.olderSettled = list.olderSettled
-      s.sessionsLoaded = true
-    })
-    void idb.put("sessions", "list", sessions)
-    void idb.put("sessions", "olderSettled", list.olderSettled)
-    listFailures = 0
-    if (listTimer !== undefined) {
-      clearTimeout(listTimer)
-      listTimer = undefined
-    }
-  } catch {
-    // t3code's shell cache: the chats already in hand are the truth we have, so the app paints them and asks again with
-    // backoff instead of sitting on "Warming up…" until a reload.
-    if (app.sessions.length > 0 || listFailures > 0) setApp((s) => void (s.sessionsLoaded = true))
-    retryList()
-  }
-}
-
 
 /** A run that ends while you look elsewhere is said aloud for screen readers; nothing else interrupts. */
 function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
@@ -443,7 +507,8 @@ function project(chat: ChatState, from: number | null, isFresh: boolean): Thread
     pending: pendingSends(chat),
     error: chat.error,
     stream: chat.streamId ? { streamId: chat.streamId, seq: chat.seq } : null,
-    steps: { ...chat.steps },
+    steps: chat.steps,
+    placed: chat.placed,
     fresh: isFresh,
     readFrom: from,
     parting: partingAnswer(chat),
@@ -472,7 +537,18 @@ function flushChats() {
 function paintCached(sessionId: string, entries: readonly EntryRecord[], stream: SessionStream | null, immediate = false) {
   const chat = chatOf(sessionId)
   if (chat.entries.length > 0) return
-  const next = applyServerEvent(chat, { type: "snapshot", streamId: stream?.streamId ?? "", seq: stream?.seq ?? 0, entries, live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] })
+  const next = applyServerEvent(chat, {
+    type: "snapshot",
+    streamId: stream?.streamId ?? "",
+    seq: stream?.seq ?? 0,
+    entries,
+    live: null,
+    streaming: null,
+    rev: 0,
+    steps: [],
+    queued: [],
+    placed: [],
+  })
   chats.set(sessionId, next)
   if (immediate) {
     setApp((s) => {
@@ -592,6 +668,76 @@ export function preload(sessionId: string) {
   streamChat(sessionId, false)
 }
 
+interface Outgoing {
+  readonly id: string
+  readonly text: string
+  readonly sessionId: string
+  readonly at: number
+  readonly visualContext?: string
+}
+
+const outboxQueue = Effect.runSync(Queue.unbounded<Outgoing>())
+const outboxSem = Semaphore.makeUnsafe(1)
+const outboxInQueue = new Set<string>()
+
+function deliverOne(item: Outgoing): Effect.Effect<void> {
+  return outboxSem.withPermits(1)(
+    Effect.tryPromise({
+      try: async () => {
+        if (!streams.has(item.sessionId)) streamChat(item.sessionId, false)
+        const receipt = await rpc.call("chat.send", {
+          sessionId: item.sessionId,
+          text: item.text,
+          operationId: item.id,
+          ...(item.visualContext ? { visualContext: item.visualContext } : {}),
+        })
+        void idb.del("outbox", item.id)
+        if (receipt.accepted === false) {
+          const error = "Message was not accepted by the server. Please try sending again."
+          chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error }))
+          markChatDirty(item.sessionId)
+          emitUiEvent({ type: "send-failed", sessionId: item.sessionId, text: item.text })
+          setApp((s) => {
+            const known = s.sessions.find((session) => session.id === item.sessionId)
+            if (known) Object.assign(known, { busy: false })
+          })
+          void refreshSessions()
+          return
+        }
+        chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "acked", operationId: item.id, entryId: undefined }))
+        markChatDirty(item.sessionId)
+      },
+      catch: toRequestError,
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.sync(() => {
+          if (cause.code === "disconnected") return
+          void idb.del("outbox", item.id)
+          const error = cause.message || "Failed to send message."
+          chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error }))
+          markChatDirty(item.sessionId)
+          emitUiEvent({ type: "send-failed", sessionId: item.sessionId, text: item.text })
+          setApp((s) => {
+            const known = s.sessions.find((session) => session.id === item.sessionId)
+            if (known) Object.assign(known, { busy: false })
+          })
+          void refreshSessions()
+        }),
+      ),
+      Effect.ensuring(Effect.sync(() => void outboxInQueue.delete(item.id))),
+    ),
+  )
+}
+
+// Strict FIFO outbox consumer backed by Effect Queue + Semaphore.
+Effect.runFork(Stream.fromQueue(outboxQueue).pipe(Stream.runForEach(deliverOne)))
+
+function enqueueOutbox(item: Outgoing): void {
+  if (outboxInQueue.has(item.id)) return
+  outboxInQueue.add(item.id)
+  Effect.runSync(Queue.offer(outboxQueue, item))
+}
+
 export async function send(sessionId: string, text: string) {
   if (!streams.has(sessionId)) streamChat(sessionId, false)
   const item: Pending = { id: crypto.randomUUID(), text, status: "sending" }
@@ -615,66 +761,7 @@ export async function send(sessionId: string, text: string) {
   const visualContext = formatSessionVisualContext(sessionId)
   const outgoing: Outgoing = { id: item.id, text, sessionId, at: Date.now(), ...(visualContext ? { visualContext } : {}) }
   await idb.put("outbox", item.id, outgoing)
-  await deliver(outgoing)
-}
-
-interface Outgoing {
-  readonly id: string
-  readonly text: string
-  readonly sessionId: string
-  readonly at: number
-  readonly visualContext?: string
-}
-
-const delivering = new Set<string>()
-
-/**
- * A send lives in the IndexedDB outbox until the server accepts it, so a reload or a dropped connection never loses it.
- * A lost connection keeps it queued for the next open; any other refusal drops it and says why.
- */
-async function deliver(item: Outgoing) {
-  if (delivering.has(item.id)) return
-  delivering.add(item.id)
-  try {
-    if (!streams.has(item.sessionId)) streamChat(item.sessionId, false)
-    const receipt = await rpc.call("chat.send", {
-      sessionId: item.sessionId,
-      text: item.text,
-      operationId: item.id,
-      ...(item.visualContext ? { visualContext: item.visualContext } : {}),
-    })
-    void idb.del("outbox", item.id)
-    if (receipt.accepted === false) {
-      const error = "Message was not accepted by the server. Please try sending again."
-      chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error }))
-      markChatDirty(item.sessionId)
-      dispatchEvent(new CustomEvent("tock:send-failed", { detail: { sessionId: item.sessionId, text: item.text } }))
-      setApp((s) => {
-        const known = s.sessions.find((session) => session.id === item.sessionId)
-        if (known) Object.assign(known, { busy: false })
-      })
-      void refreshSessions()
-      return
-    }
-    chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "acked", operationId: item.id, entryId: undefined }))
-    markChatDirty(item.sessionId)
-  } catch (cause) {
-    if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
-    void idb.del("outbox", item.id)
-    // t3code: only an acknowledged send replaces its optimistic row, so a failed one leaves, its text goes back to the
-    // composer, and the thread's error banner says why.
-    const error = (cause instanceof Error && cause.message) || "Failed to send message."
-    chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error }))
-    markChatDirty(item.sessionId)
-    dispatchEvent(new CustomEvent("tock:send-failed", { detail: { sessionId: item.sessionId, text: item.text } }))
-    setApp((s) => {
-      const known = s.sessions.find((session) => session.id === item.sessionId)
-      if (known) Object.assign(known, { busy: false })
-    })
-    void refreshSessions()
-  } finally {
-    delivering.delete(item.id)
-  }
+  enqueueOutbox(outgoing)
 }
 
 /** Sends what the outbox still holds, oldest first. The server dedupes by operationId, so a send it already has is acked again, never doubled. */
@@ -682,7 +769,7 @@ async function flushOutbox() {
   for (const item of (await idb.all<Outgoing>("outbox")).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
     chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "send", operationId: item.id, text: item.text, at: item.at }))
     markChatDirty(item.sessionId)
-    if (rpc.state === "open") void deliver(item)
+    if (rpc.state === "open") enqueueOutbox(item)
   }
 }
 
@@ -698,7 +785,14 @@ export async function answerAsk(sessionId: string, answer: string) {
   } catch (cause) {
     // A lost socket is a connection state, not a refusal: the ask stays on screen to answer again.
     if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
-    chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "failed", operationId: "", error: cause instanceof Error ? cause.message : "Answer not sent. Check your connection and answer again." }))
+    chats.set(
+      sessionId,
+      applyLocalEvent(chatOf(sessionId), {
+        type: "failed",
+        operationId: "",
+        error: cause instanceof Error ? cause.message : "Answer not sent. Check your connection and answer again.",
+      }),
+    )
     markChatDirty(sessionId)
   }
 }
@@ -721,11 +815,24 @@ export async function abort(sessionId: string) {
   }
 }
 
+const wireThreadPatch = (patch: Partial<ThreadMeta>): Omit<PayloadOf<"thread.update">, "threadId"> => ({
+  ...(patch.title !== undefined ? { title: patch.title } : {}),
+  ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
+  ...(patch.tone !== undefined ? { tone: patch.tone } : {}),
+  ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+  ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
+  ...(patch.unread !== undefined ? { unread: patch.unread } : {}),
+  ...(patch.folder !== undefined ? { folder: patch.folder } : {}),
+  ...(patch.snoozedUntil !== undefined ? { snoozedUntil: patch.snoozedUntil } : {}),
+})
+
 export async function updateThread(threadId: string, patch: Partial<ThreadMeta>) {
   const before = app.sessions.find((session) => session.id === threadId)
   if (!before) return
-  const pinned: Partial<ThreadMeta> = patch.pinned === undefined ? patch : { ...patch, pinnedAt: patch.pinned ? (before.meta.pinnedAt ?? Date.now()) : null }
-  const optimistic: Partial<ThreadMeta> = patch.archived === undefined ? pinned : { ...pinned, settledAt: patch.archived ? Date.now() : null }
+  const pinned: Partial<ThreadMeta> =
+    patch.pinned === undefined ? patch : { ...patch, pinnedAt: patch.pinned ? (before.meta.pinnedAt ?? Date.now()) : null }
+  const optimistic: Partial<ThreadMeta> =
+    patch.archived === undefined ? pinned : { ...pinned, settledAt: patch.archived ? Date.now() : null }
   const keys = Object.keys(optimistic) as (keyof ThreadMeta)[]
   const prior: Partial<ThreadMeta> = Object.fromEntries(keys.map((key) => [key, before.meta[key]]))
   /** Writes only this update's keys, so an edit made while it was in flight survives; a rollback skips keys changed since. */
@@ -740,7 +847,7 @@ export async function updateThread(threadId: string, patch: Partial<ThreadMeta>)
     })
   apply(optimistic)
   try {
-    const result = await rpc.call("thread.update", { threadId, ...patch })
+    const result = await rpc.call("thread.update", { threadId, ...wireThreadPatch(patch) })
     apply(result.meta ?? {})
   } catch (error) {
     apply(prior, true)
@@ -753,61 +860,23 @@ export async function updateThread(threadId: string, patch: Partial<ThreadMeta>)
       action: { label: "Retry", onAction: () => void updateThread(threadId, patch) },
     })
   }
-  void idb.put("sessions", "list", snapshot(app.sessions))
+  saveSessionsSoon()
 }
 
-/** Pinned chats, newest pin first, as TDS px2 renderPins. */
-export const pinnedSessions = () =>
-  app.sessions.filter((session) => session.meta.pinned && !session.meta.archived).sort((a, b) => (b.meta.pinnedAt ?? 0) - (a.meta.pinnedAt ?? 0))
-
-/** Pins hold up to limit.pins chats in a wrapping grid; pinning past it drops the oldest back into the list. */
-export function pinThread(threadId: string) {
-  const pins = pinnedSessions()
-  const oldest = pins.length >= limits.pins ? pins[pins.length - 1] : undefined
-  if (oldest) void updateThread(oldest.id, { pinned: false })
-  return updateThread(threadId, { pinned: true })
-}
-
-export interface PeekLine {
-  readonly key: string
-  readonly me: boolean
-  readonly text: string
-  /** A quoted reply's quote: who said it and one line of what they said. */
-  readonly quote?: { readonly author: string; readonly excerpt: string }
-}
-
-const peekCache = new Map<string, readonly PeekLine[]>()
-
-const linesOf = (entries: readonly EntryRecord[]): PeekLine[] =>
-  entries
-    .flatMap((entry) => entry.model ?? [])
-    .filter((message) => message.role === "user" || message.role === "assistant")
-    .map((message, index) => {
-      const content = (message as { content?: unknown }).content
-      const text =
-        typeof content === "string"
-          ? content
-          : Array.isArray(content)
-            ? content.map((part) => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : "")).join(" ")
-            : ""
-      const quoted = parseQuote(text)
-      return { key: String(index), me: message.role === "user", text: plainText(text), quote: quoted && { author: authorOf(quoted.ref), excerpt: excerpt(quoted.excerpt) } }
-    })
-    .filter((line) => line.text !== "" || line.quote)
-    .slice(-3)
-
-/** The last three messages of a chat for the peek card, without subscribing (which would mark it read). */
-export async function peekLines(sessionId: string): Promise<readonly PeekLine[]> {
-  const loaded = app.threads[sessionId]?.entries
-  if (loaded?.length) return linesOf(loaded)
-  const cached = peekCache.get(sessionId)
-  if (cached) return cached
+/** Saves per-channel instructions (`brief`) via the real backend `thread.configure` RPC (with fixture fallback in fixture mode). */
+export async function saveThreadInstructions(sessionId: string, text: string): Promise<void> {
+  const brief = text.trim() || null
   try {
-    const lines = linesOf(await rpc.call("session.messages", { sessionId }))
-    peekCache.set(sessionId, lines)
-    return lines
-  } catch {
-    return []
+    await rpc.call("thread.configure", { threadId: sessionId, patch: { brief } })
+  } catch (cause) {
+    if (import.meta.env.VITE_FIXTURES) {
+      try {
+        if (brief) localStorage.setItem(`tock:instructions:${sessionId}`, brief)
+        else localStorage.removeItem(`tock:instructions:${sessionId}`)
+      } catch {}
+      return
+    }
+    throw cause
   }
 }
 
@@ -822,7 +891,7 @@ export async function deleteThread(threadId: string): Promise<Error | undefined>
   })
   try {
     await rpc.call("thread.delete", { threadId })
-    void idb.put("sessions", "list", snapshot(app.sessions))
+    saveSessionsSoon()
     void idb.del("threads", threadId)
     return undefined
   } catch (cause) {
@@ -837,12 +906,24 @@ export async function deleteThread(threadId: string): Promise<Error | undefined>
 
 export const newThreadId = (): string => crypto.randomUUID()
 
-/** A named channel before its first message: drawn in the sidebar at once, the name saved as a user title. */
+/** A named channel created on the server via `session.create`: drawn in the sidebar at once, never calling `thread.update` on a non-existent thread. */
 export function createChannel(name: string): string {
   const id = newThreadId()
   const meta: ThreadMeta = { ...noMeta, title: name, titleSource: "user" }
-  upsertSession({ id, busy: false, status: "idle", meta, plainTitle: name, title: name, preview: "", messageCount: 0, updatedAt: Date.now(), needs: null, needsKind: null })
-  void updateThread(id, { title: name, titleSource: "user" })
+  upsertSession({
+    id,
+    busy: false,
+    status: "idle",
+    meta,
+    plainTitle: name,
+    title: name,
+    preview: "",
+    messageCount: 0,
+    updatedAt: Date.now(),
+    needs: null,
+    needsKind: null,
+  })
+  void rpc.call("session.create", { title: name, threadId: id }).catch(() => undefined)
   return id
 }
 
@@ -898,16 +979,25 @@ const mentionWords = (text: string) =>
       return part.value
     })
     .join("")
+
 export const plainText = (text: string) => {
-  const linked = mentionWords(assistantCitationsToPlainText(text.replace(QUOTE_LEAD, ""))).replace(FILE_LINK, "").replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1").replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1").replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
-  const words = flatten(linked).replace(/&(amp|lt|gt|quot|#39);/g, (match) => ENTITIES[match] ?? match).replace(/\s+/g, " ").trim()
+  const linked = mentionWords(assistantCitationsToPlainText(text.replace(QUOTE_LEAD, "")))
+    .replace(FILE_LINK, "")
+    .replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1")
+    .replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1")
+    .replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
+  const words = flatten(linked)
+    .replace(/&(amp|lt|gt|quot|#39);/g, (match) => ENTITIES[match] ?? match)
+    .replace(/\s+/g, " ")
+    .trim()
   return words || [...text.matchAll(FILE_LINK)].map((match) => match[1]).join(", ")
 }
 
 /** A chat's title as words: one line, no markdown. */
 export const plainTitle = (title: string | null | undefined) => plainText(title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "")
 
-export const titleOf = (session: Session | undefined) => (session?.id === MAIN_THREAD_ID ? "Everything" : undefined) || session?.meta?.title || session?.plainTitle || plainTitle(session?.title) || "New chat"
+export const titleOf = (session: Session | undefined) =>
+  (session?.id === MAIN_THREAD_ID ? "Everything" : undefined) || session?.meta?.title || session?.plainTitle || plainTitle(session?.title) || "New chat"
 
 /** Dev-only: repeats a thread's real entries `copies` times in place, so the perf journey can load a transcript of hundreds of messages without a server round trip per message. */
 if (import.meta.env.DEV || import.meta.env.VITE_TOCK_SEED)
@@ -924,7 +1014,12 @@ export const isWorking = (state: ThreadState | undefined) =>
   workingNow(state && { run: state.live?.run, pending: state.pending }, app.connection === "open")
 
 /** A file the owner has, as the server lists it (file.list). */
-export interface FileRow { readonly id: string; readonly name: string; readonly sessionId: string | null; readonly createdAt: number }
+export interface FileRow {
+  readonly id: string
+  readonly name: string
+  readonly sessionId: string | null
+  readonly createdAt: number
+}
 const [fileRows, setFileRows] = createSignal<readonly FileRow[]>([])
 let filesAt = -Infinity
 /** Every file the owner has, newest first, for the @ menu: fetched when the menu asks, at most once per files-stale window. */

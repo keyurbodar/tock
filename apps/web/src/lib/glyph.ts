@@ -44,11 +44,15 @@ const glyphs: readonly { icon: DuetName; tone: ChannelTone }[] = [
   { icon: "palette", tone: "plum" },
 ]
 
-const withHue = (glyph: { icon: DuetName; tone: ChannelTone }) => ({ icon: glyph.icon, tone: glyph.tone as string, hue: HUE[glyph.tone] })
+const withHue = (glyph: { icon: DuetName; tone: ChannelTone | null }) => ({
+  icon: glyph.icon,
+  tone: (glyph.tone ?? "clay") as string,
+  hue: glyph.tone ? HUE[glyph.tone] : INK.clay,
+})
 
 /** A channel's icon, its text hue class, and the matching Tock palette key for its animated duet icon: a hash of the id, only as a placeholder. */
 export const glyphFor = (id: string) => withHue(glyphs[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % glyphs.length]!)
 
 /** The glyph the server picked for this chat (icon and tone from the shared catalog), or the placeholder until it arrives. */
 export const glyphOf = (session: { readonly id: string; readonly meta?: Pick<ThreadMeta, "icon" | "tone"> }) =>
-  session.meta?.icon && session.meta.tone && isChannelIcon(session.meta.icon) ? withHue({ icon: session.meta.icon as DuetName, tone: session.meta.tone }) : glyphFor(session.id)
+  session.meta?.icon && isChannelIcon(session.meta.icon) ? withHue({ icon: session.meta.icon as DuetName, tone: session.meta.tone ?? null }) : glyphFor(session.id)

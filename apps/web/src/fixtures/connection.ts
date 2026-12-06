@@ -1,31 +1,47 @@
 /**
  * The socket's stand-in when the app runs on fixtures: it answers the calls the app makes from fixtures/data.ts and plays a
- * reply after each send, so the shell can be built and checked without a server. Same surface as lib/rpc's Connection.
+ * reply after each send, so the shell can be built and checked without a server. Implements `RpcTransport` cleanly.
  */
-import type { ChatEvent, EntryRecord, PayloadOf, RequestTag, ResponseOf } from "@tock/protocol"
-import type { ConnectionState } from "~/lib/rpc"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as PubSub from "effect/PubSub"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import type { AppEvent, ChatEvent, EntryRecord, PayloadOf, RequestTag, ResponseOf } from "@tock/protocol"
+import type { ConnectionState, EventOf, RpcTransport } from "~/lib/rpc"
 import { fixtureAnswer, fixtureEntries, fixtureThreads, nextEntry } from "./data"
 
-type Listener = (event: never) => void
+type ChatListener = (event: ChatEvent) => void
 
-export class FixtureConnection {
-  state: ConnectionState = "closed"
-  private readonly stateListeners = new Set<(state: ConnectionState) => void>()
-  private readonly chats = new Map<string, Set<Listener>>()
+export class FixtureConnection implements RpcTransport {
+  readonly stateRef: SubscriptionRef.SubscriptionRef<ConnectionState> = Effect.runSync(
+    SubscriptionRef.make<ConnectionState>("closed"),
+  )
+  readonly appEvents: PubSub.PubSub<AppEvent> = Effect.runSync(PubSub.unbounded<AppEvent>())
+  private readonly chats = new Map<string, Set<ChatListener>>()
   private readonly seq = new Map<string, number>()
+  private readonly briefs = new Map<string, string | null>()
+
+  get state(): ConnectionState {
+    return SubscriptionRef.getUnsafe(this.stateRef)
+  }
 
   start(): void {
-    this.state = "open"
     queueMicrotask(() => {
-      for (const listener of this.stateListeners) listener("open")
+      Effect.runSync(SubscriptionRef.set(this.stateRef, "open"))
     })
   }
 
   reconnectNow(): void {}
 
   onState(listener: (state: ConnectionState) => void): () => void {
-    this.stateListeners.add(listener)
-    return () => this.stateListeners.delete(listener)
+    const fiber = Effect.runFork(
+      SubscriptionRef.changes(this.stateRef).pipe(
+        Stream.drop(1),
+        Stream.runForEach((next) => Effect.sync(() => listener(next))),
+      ),
+    )
+    return () => void Effect.runFork(Fiber.interrupt(fiber))
   }
 
   async call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
@@ -35,6 +51,38 @@ export class FixtureConnection {
         return answer({ threads: fixtureThreads, olderSettled: null })
       case "session.messages":
         return answer(fixtureEntries[(payload as { sessionId?: string }).sessionId ?? ""] ?? [])
+      case "session.create": {
+        const { title, threadId } = payload as { title?: string; threadId?: string }
+        const id = threadId ?? crypto.randomUUID()
+        const cleanTitle = title?.trim() || "New chat"
+        if (!fixtureThreads.some((t) => t.id === id)) {
+          fixtureThreads.unshift({
+            id,
+            title: cleanTitle,
+            preview: "",
+            messageCount: 0,
+            updatedAt: Date.now(),
+            busy: false,
+            needs: null,
+            needsKind: null,
+            meta: {
+              title: cleanTitle,
+              titleSource: "user",
+              icon: null,
+              tone: null,
+              readAt: 0,
+              pinned: false,
+              pinnedAt: null,
+              archived: false,
+              settledAt: null,
+              unread: false,
+              folder: null,
+              snoozedUntil: null,
+            },
+          })
+        }
+        return answer({ id })
+      }
       case "chat.send": {
         const { sessionId, text } = payload as { sessionId?: string; text?: string }
         if (sessionId && text) this.reply(sessionId, text)
@@ -44,47 +92,82 @@ export class FixtureConnection {
       case "session.settled":
         return answer({ threads: [] })
       case "file.list":
-      case "notes.list":
         return answer([])
       case "owner.get":
         return answer({ email: "keyur@tock.app", name: "keyur" })
       case "chat.abort":
         return answer({ aborted: true })
       case "thread.update": {
-        // The server answers with the thread's meta after the change; the fixture echoes the change back.
-        const { threadId, ...meta } = payload as unknown as { threadId: string } & Record<string, unknown>
+        const { threadId, ...meta } = payload as unknown as PayloadOf<"thread.update">
         const row = fixtureThreads.find((thread) => thread.id === threadId)
         if (row) Object.assign(row.meta, meta)
-        return answer({ meta: row?.meta ?? meta })
+        return answer({ threadId, meta: row?.meta ?? null })
+      }
+      case "thread.configure": {
+        const { threadId, patch } = payload as unknown as PayloadOf<"thread.configure">
+        if (patch.brief !== undefined) this.briefs.set(threadId, patch.brief)
+        return answer({
+          brief: this.briefs.get(threadId) ?? null,
+          model: null,
+          thinkingLevel: null,
+          allowedMcp: null,
+          allowedSkills: null,
+          emailAlias: null,
+        })
       }
       default:
         return answer({})
     }
   }
 
-  subscribe<Tag extends RequestTag>(key: string, tag: Tag, payload: unknown, onEvent: (event: never) => void): () => void {
+  subscribe<Tag extends RequestTag>(
+    key: string,
+    tag: Tag,
+    payload: PayloadOf<Tag> | (() => PayloadOf<Tag>),
+    onEvent: (event: EventOf<Tag>) => void,
+  ): () => void {
+    if (tag === "events.subscribe") {
+      const fiber = Effect.runFork(
+        Stream.fromPubSub(this.appEvents).pipe(
+          Stream.runForEach((event) => Effect.sync(() => onEvent(event as EventOf<Tag>))),
+        ),
+      )
+      return () => void Effect.runFork(Fiber.interrupt(fiber))
+    }
     if (tag !== "chat.subscribe") return () => undefined
-    const read = typeof payload === "function" ? (payload as () => { sessionId?: string })() : (payload as { sessionId?: string })
+    const read = typeof payload === "function" ? (payload as () => PayloadOf<"chat.subscribe">)() : (payload as PayloadOf<"chat.subscribe">)
     const id = read.sessionId ?? ""
-    const listeners = this.chats.get(id) ?? new Set<Listener>()
-    listeners.add(onEvent)
+    const listener: ChatListener = (event) => onEvent(event as EventOf<Tag>)
+    const listeners = this.chats.get(id) ?? new Set<ChatListener>()
+    listeners.add(listener)
     this.chats.set(id, listeners)
     const seq = this.seq.get(id) ?? 1
     this.seq.set(id, seq)
     queueMicrotask(() => {
-      onEvent({ type: "snapshot", streamId: `fixture-${id}`, seq, entries: fixtureEntries[id] ?? [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] } satisfies ChatEvent as never)
-      onEvent({ type: "synced", seq } satisfies ChatEvent as never)
+      listener({
+        type: "snapshot",
+        streamId: `fixture-${id}`,
+        seq,
+        entries: fixtureEntries[id] ?? [],
+        live: null,
+        streaming: null,
+        rev: 0,
+        steps: [],
+        queued: [],
+        placed: [],
+      })
+      listener({ type: "synced", seq })
     })
     void key
-    return () => listeners.delete(onEvent)
+    return () => void listeners.delete(listener)
   }
 
-  private push(id: string, entries: EntryRecord[], live: unknown) {
+  private push(id: string, entries: EntryRecord[], live: ChatEvent extends infer E ? (E extends { type: "update"; live?: infer L } ? L : never) : never) {
     const seq = (this.seq.get(id) ?? 1) + 1
     this.seq.set(id, seq)
     for (const entry of entries) (fixtureEntries[id] ??= []).push(entry)
-    const event = { type: "update", seq, entries, live } as ChatEvent
-    for (const listener of this.chats.get(id) ?? []) listener(event as never)
+    const event: ChatEvent = { type: "update", seq, entries, live }
+    for (const listener of this.chats.get(id) ?? []) listener(event)
   }
 
   /** Claude says something in a chat on its own (a task it picked up asking for you). */

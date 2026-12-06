@@ -529,4 +529,82 @@ describe("surface probes and html_render timeline projection", () => {
   });
 });
 
+describe("O(1) append-only projection and canonical keys", () => {
+  it("reuses exact prefix projected item references across live streaming ticks", () => {
+    const sharedEntries: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "Hello", timestamp: at(0) }] },
+      { id: "a1", kind: "message", model: [{ role: "assistant", timestamp: at(1), stopReason: "stop", content: [{ type: "text", text: "Hi!" }] }] },
+    ];
+    const sharedSteps = {};
+    const tick1 = tockTimelineInput(
+      source({
+        entries: sharedEntries,
+        steps: sharedSteps,
+        live: {
+          run: { taskId: "r1", turns: 1 },
+          generation: {
+            attempt: 1,
+            message: { role: "assistant", timestamp: at(2), content: [{ type: "text", text: "Working" }] },
+          },
+        },
+      }),
+    );
+    const tick2 = tockTimelineInput(
+      source({
+        entries: sharedEntries,
+        steps: sharedSteps,
+        live: {
+          run: { taskId: "r1", turns: 1 },
+          generation: {
+            attempt: 1,
+            message: { role: "assistant", timestamp: at(2), content: [{ type: "text", text: "Working on it..." }] },
+          },
+        },
+      }),
+    );
+    expect(tick1.visibleTurnItems).toHaveLength(3);
+    expect(tick2.visibleTurnItems).toHaveLength(3);
+    // Prefix items keep exact referential identity (O(1) tail-only projection)
+    expect(tick2.visibleTurnItems[0]).toBe(tick1.visibleTurnItems[0]);
+    expect(tick2.visibleTurnItems[1]).toBe(tick1.visibleTurnItems[1]);
+    // Only the live tail updated
+    expect(tick2.visibleTurnItems[2]).not.toBe(tick1.visibleTurnItems[2]);
+    expect(tick2.visibleTurnItems[2]?.item.type === "assistant_message" && tick2.visibleTurnItems[2].item.text).toBe("Working on it...");
+  });
+
+  it("aliases placed user entries to canonical operationId and keeps turnWorkId stable across live -> settled", () => {
+    const placed = { "op-client-42": "entry-server-9" };
+    const userEntry: EntryRecord = { id: "entry-server-9", kind: "message", model: [{ role: "user", content: "Deploy", timestamp: at(0) }] };
+    const live = tockTimelineInput(
+      source({
+        entries: [userEntry],
+        steps: {},
+        placed,
+        live: {
+          run: { taskId: "task-7", turns: 1 },
+          generation: {
+            attempt: 1,
+            message: { role: "assistant", timestamp: at(1), content: [{ type: "text", text: "Deploying" }] },
+          },
+        },
+      }),
+    );
+    const settled = tockTimelineInput(
+      source({
+        entries: [
+          userEntry,
+          { id: "entry-server-10", kind: "message", model: [{ role: "assistant", timestamp: at(1), stopReason: "stop", content: [{ type: "text", text: "Deployed." }] }] },
+        ],
+        steps: {},
+        placed,
+        live: null,
+      }),
+    );
+    expect(live.visibleTurnItems[0]?.item).toMatchObject({ type: "user_message", id: "op-client-42", messageId: "op-client-42", runId: "run:op-client-42" });
+    expect(settled.visibleTurnItems[0]?.item).toMatchObject({ type: "user_message", id: "op-client-42", messageId: "op-client-42", runId: "run:op-client-42" });
+    expect(live.turnWorkId).toBe("turn-work:run:op-client-42");
+    expect(settled.turnWorkId).toBe(live.turnWorkId);
+  });
+});
+
 

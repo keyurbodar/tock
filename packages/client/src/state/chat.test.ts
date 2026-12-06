@@ -231,6 +231,20 @@ describe("the bugs this reducer makes impossible", () => {
     expect(isWorking(state, true)).toBe(false)
   })
 
+  it("does not evict an unsaved streamed answer when an unrelated entry arrives after the run stops", () => {
+    let state = fold([start, { type: "update", seq: 1, entries: [user(1, "hey")], live: { run: { taskId: "t", turns: 1 }, generation: { attempt: 1 } } }])
+    state = applyServerEvent(state, { type: "streaming", seq: 1, rev: 1, message: streamed(99, "Final reply") })
+    // Run stops before assistant entry lands, moving streamed answer into unsaved
+    state = applyServerEvent(state, { type: "update", seq: 2, live: null })
+    expect(partingAnswer(state)).toEqual(streamed(99, "Final reply"))
+    // An unrelated entry (e.g. a follow-up user message or tool result) arrives first: unsaved must stay!
+    state = applyServerEvent(state, { type: "update", seq: 3, entries: [user(2, "next")] })
+    expect(partingAnswer(state)).toEqual(streamed(99, "Final reply"))
+    // Once the matching assistant entry (timestamp 99) lands, unsaved evicts cleanly
+    state = applyServerEvent(state, { type: "update", seq: 4, entries: [answer(3, 99, "Final reply")] })
+    expect(partingAnswer(state)).toBeNull()
+  })
+
   it("renders streaming answer and thinking even when the initial live run had no generation field", () => {
     const state = fold([
       start,

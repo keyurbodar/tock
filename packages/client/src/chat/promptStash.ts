@@ -11,12 +11,15 @@ export const PromptStashEntrySchema = Schema.Struct({
 })
 export type PromptStashEntry = typeof PromptStashEntrySchema.Type
 
-const StashStoreSchema = Schema.Struct({
-  version: Schema.Literal(1),
-  entries: Schema.Array(PromptStashEntrySchema),
-})
+const StashStoreJson = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.Literal(1),
+    entries: Schema.Array(PromptStashEntrySchema),
+  }),
+)
 
-const decodeStore = Schema.decodeUnknownOption(StashStoreSchema)
+const decodeStore = Schema.decodeUnknownOption(StashStoreJson)
+const encodeStore = Schema.encodeSync(StashStoreJson)
 
 export interface StashStorage {
   getItem(key: string): string | null
@@ -38,7 +41,7 @@ export function loadStash(storage: StashStorage = defaultStorage()): readonly Pr
   try {
     const raw = storage.getItem(PROMPT_STASH_STORAGE_KEY)
     if (!raw) return []
-    const decoded = decodeStore(JSON.parse(raw))
+    const decoded = decodeStore(raw)
     return decoded._tag === "Some" ? decoded.value.entries : []
   } catch {
     return []
@@ -47,7 +50,7 @@ export function loadStash(storage: StashStorage = defaultStorage()): readonly Pr
 
 function saveStash(entries: readonly PromptStashEntry[], storage: StashStorage): boolean {
   try {
-    storage.setItem(PROMPT_STASH_STORAGE_KEY, JSON.stringify({ version: 1, entries }))
+    storage.setItem(PROMPT_STASH_STORAGE_KEY, encodeStore({ version: 1, entries }))
     return true
   } catch {
     return false

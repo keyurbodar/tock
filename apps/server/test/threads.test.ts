@@ -34,6 +34,20 @@ describe("thread metadata", () => {
     const unpinned = await tock.call("thread.update", { threadId, pinned: false, folder: null, snoozedUntil: null });
     expect(unpinned.meta).toMatchObject({ pinned: false, pinnedAt: null, folder: null, snoozedUntil: null });
 
+    const styled = await tock.call("thread.update", { threadId, icon: "star", tone: "rose" });
+    expect(styled.meta).toMatchObject({ icon: "star", tone: "rose" });
+    const clay = await tock.call("thread.update", { threadId, icon: "star", tone: null });
+    expect(clay.meta).toMatchObject({ icon: "star", tone: null });
+
+    const createdId = crypto.randomUUID();
+    const created = await tock.call("session.create", { title: "  Design ops ", threadId: createdId });
+    expect(created).toEqual({ id: createdId });
+    const withCreated = await tock.call("session.list");
+    expect(withCreated.threads.find((session) => session.id === createdId)?.meta).toMatchObject({
+      title: "Design ops",
+      titleSource: "user",
+    });
+
     expect(await tock.call("thread.delete", { threadId })).toEqual({ deleted: true });
     const after = await tock.call("session.list");
     expect(after.threads.some((session) => session.id === threadId)).toBe(false);

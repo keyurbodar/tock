@@ -1,47 +1,7 @@
-import type { IconName } from "~/components/ui/icon"
+import { MAKE_HERO, MAKE_KINDS, type MakeItem, type MakeKind, type Task, type TaskStatus, type WorkspaceSource } from "~/state/workspace-source"
 /** The panes' fixtures: Duet's tasks, Make items and templates, as the screens show them. */
 
-export type TaskStatus = "working" | "needs-input" | "idle" | "ready" | "done"
-export interface Task {
-  id: string
-  title: string
-  status: TaskStatus
-  /** The line under the status: what the task is doing or asking. */
-  note: string
-  /** The row's time, as Duet writes it (now, 1h, 3h). */
-  age: string
-  /** Just added: the row glints while it settles. */
-  fresh?: boolean
-  /** Made from Add a task, so its page greets it as new. */
-  made?: boolean
-  /** All tab only: done earlier today. */
-  resolved?: boolean
-}
-
-export type MakeKind = "Whiteboard" | "Design" | "Data" | "Presentation" | "Document" | "Web page"
-export interface MakeItem {
-  id: string
-  title: string
-  type: MakeKind
-  when: string
-  working?: boolean
-}
-
-export const MAKE_KINDS: readonly { kind: MakeKind; icon: IconName; tone: "orange" | "purple" | "yellow" | "blue" }[] = [
-  { kind: "Whiteboard", icon: "shapes", tone: "orange" },
-  { kind: "Design", icon: "palette", tone: "purple" },
-  { kind: "Data", icon: "chart-spline", tone: "purple" },
-  { kind: "Presentation", icon: "presentation", tone: "yellow" },
-  { kind: "Document", icon: "file-text", tone: "blue" },
-  { kind: "Web page", icon: "globe", tone: "orange" },
-]
-
-/** The big card at the top of Make cycles through these, typing each prompt. */
-export const MAKE_HERO: readonly { kind: MakeKind; prompt: string }[] = [
-  { kind: "Document", prompt: "A one-page brief for Friday" },
-  { kind: "Web page", prompt: "A booking page for my bike shop" },
-  { kind: "Design", prompt: "A poster for the meetup" },
-]
+export { MAKE_HERO, MAKE_KINDS, type MakeItem, type MakeKind, type Task, type TaskStatus }
 
 export const MAKE_TEMPLATES: readonly { name: string; note: string; prompt: string }[] = [
   { name: "Daily todo", note: "A checklist for your day", prompt: "Make me a page called “Daily todo”: today’s date, what’s on my calendar, what I’ve asked you to keep track of, and a short checklist for the day." },
@@ -95,3 +55,8 @@ export const taskOpening = (task: Task) =>
     : task.status === "needs-input"
       ? { message: "Got it, I’m on this one. Anything you’d like done here, or is it another test?", check: "Check what you’d like done" }
       : { message: `I’ve picked up your “${task.title}” task. What would you like done for it, or were you just trying out handing tasks over?`, check: "Find out what you’d like done for this task" }
+
+export const fixtureWorkspaceSource: WorkspaceSource = {
+  initialTasks: () => fixtureTasks.map((task) => ({ ...task })),
+  initialMakes: () => fixtureMakes.map((make) => ({ ...make })),
+}

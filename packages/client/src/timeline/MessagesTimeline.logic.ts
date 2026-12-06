@@ -6,20 +6,13 @@ import {
   type TurnFoldReplyEntry,
 } from "../turnFoldReplies";
 import { msg } from "../i18n";
-import { worktreeSetupAgentStarted } from "../worktreeSetup";
 import { resolveUserMessagePresentation } from "../userMessage";
-import {
-  isLiveSubagentTurnItem,
-  waitingOnSubagentsLabel,
-} from "../state/subagentRuntime";
 import * as Equal from "effect/Equal";
-import { shallow } from "zustand/vanilla/shallow";
-import { claudeResumeCompactionAge } from "../shared/claudeCompaction";
+import { shallow } from "../shared/shallow";
 import {
   IDLE_COMPACTING_LABELS,
   IDLE_COMPACTION_TITLES,
 } from "../userMessage";
-import type { HandoffTimelineRun } from "../handoff";
 import { renderCodexDirectivesForCopy } from "./markdown/markdownText";
 import {
   commandDisplayText,
@@ -56,7 +49,6 @@ import {
 import {
   type ChatMessage,
   type ProposedPlan,
-  type ThreadShell,
   type TurnDiffSummary,
 } from "./types";
 import {
@@ -75,7 +67,6 @@ import {
 } from "../contracts";
 import type { ThreadRunSummary } from "../state/shell";
 import type { ToolCallVisibility } from "../contracts";
-import { resolveT3McpToolDefinition } from "../shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "../shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "../shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "../shared/mcpApp";
@@ -89,6 +80,34 @@ import {
   formatSearchToolLabel,
 } from "../shared/toolActivityCopy";
 import { isHostPath } from "../shared/path";
+
+const isLiveSubagentTurnItem = (item: OrchestrationV2ProjectedTurnItem["item"]): boolean =>
+  item.type === "subagent" && isOrchestrationV2WorkActive(item.status);
+
+const waitingOnSubagentsLabel = (count: number, resolve: MessageResolver = m): string =>
+  resolve(
+    msg("{count, plural, =1 {Waiting on a subagent} other {Waiting on {count} subagents}}", {
+      count,
+    }),
+  );
+
+const worktreeSetupAgentStarted = (snapshot: WorktreeSetupSnapshot): boolean =>
+  snapshot.stages.some((stage) => stage.id === "agent" && stage.status === "done");
+
+const CLAUDE_RESUME_COMPACTION_PATTERN =
+  /^This session is (\d+h \d+m|\d+m) old and uses \d{1,3}(?:,\d{3})* tokens\. Compact it before continuing\?$/u;
+
+const claudeResumeCompactionAge = (questionAnswer: {
+  readonly questionTextById?: Readonly<Record<string, string>> | undefined;
+  readonly answers: Readonly<Record<string, unknown>>;
+}): string | null => {
+  for (const [id, answer] of Object.entries(questionAnswer.answers)) {
+    const age = CLAUDE_RESUME_COMPACTION_PATTERN.exec(questionAnswer.questionTextById?.[id] ?? id)?.[1];
+    const chosen = Array.isArray(answer) ? answer : [answer];
+    if (age !== undefined && chosen.includes("Compact and continue")) return age;
+  }
+  return null;
+};
 
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
@@ -215,23 +234,6 @@ export function workEntryDisplayLabel(
   }
   const heading = normalizeCompactToolLabel(entry.toolTitle || entry.label);
   return `${heading.charAt(0).toUpperCase()}${heading.slice(1)}`;
-}
-
-export function threadReadTargetId(entry: Pick<WorkLogEntry, "structuredPayload">) {
-  const item = entry.structuredPayload;
-  if (item?.type !== "dynamic_tool") return null;
-  if (resolveT3McpToolDefinition(item.toolName)?.summaryAction !== "thread-read") return null;
-  const input = item.input;
-  const threadId =
-    input !== null && typeof input === "object" && "threadId" in input ? input.threadId : null;
-  return typeof threadId === "string" && threadId.trim().length > 0 ? threadId.trim() : null;
-}
-
-export function threadReadTargetTitle(
-  shell: Pick<ThreadShell, "title" | "archivedAt" | "deletedAt"> | null,
-) {
-  if (!shell || shell.archivedAt !== null || shell.deletedAt !== null) return null;
-  return shell.title.trim() || null;
 }
 
 export function workEntryReadOutput(
@@ -425,37 +427,6 @@ export function resolveTimelineMinimapIndexFromPointer(input: {
 
   const progress = Math.max(0, Math.min(1, (input.pointerY - input.railTop) / input.railHeight));
   return Math.max(0, Math.min(input.itemCount - 1, Math.round(progress * (input.itemCount - 1))));
-}
-
-/** Recheck the rendered buffer: LegendList's unbuffered range can lag during scrolling. */
-export function resolveTimelineMinimapVisibleRange(state: {
-  readonly startBuffered: number | null | undefined;
-  readonly endBuffered: number | null | undefined;
-  readonly scroll: number;
-  readonly scrollLength: number;
-  readonly positionAtIndex: (index: number) => number | undefined;
-  readonly sizeAtIndex: (index: number) => number | undefined;
-}) {
-  let start: number | null = null;
-  let end: number | null = null;
-  if (state.startBuffered == null || state.endBuffered == null || state.startBuffered < 0) {
-    return { start, end };
-  }
-  const bottom = state.scroll + state.scrollLength;
-  for (let index = state.startBuffered; index <= state.endBuffered; index += 1) {
-    const top = state.positionAtIndex(index);
-    const height = state.sizeAtIndex(index);
-    if (
-      top != null &&
-      Number.isFinite(top) &&
-      top < bottom &&
-      top + Math.max(1, height != null && Number.isFinite(height) ? height : 1) > state.scroll
-    ) {
-      start ??= index;
-      end = index;
-    }
-  }
-  return { start, end };
 }
 
 /** A turn spans its user message up to the next one, so a long reply keeps its strip lit. */
@@ -1603,7 +1574,7 @@ function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
       item?.type !== "dynamic_tool" ||
       item.runId === null ||
       (item.status !== "running" && item.status !== "completed") ||
-      resolveT3McpToolDefinition(item.toolName)?.summaryAction !== "delegate"
+      !/^(?:(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ]))?delegate_task$/i.test(item.toolName ?? "")
     )
       return true;
     const output = compactDynamicToolOutput(item.output);
@@ -2652,7 +2623,7 @@ export function deriveMessagesTimelineRows(
 }
 
 function timelineRowIsAssistantMessage(row: MessagesTimelineRow | undefined): boolean {
-  return row?.kind === "message" && row.message.role === "assistant" && !row.message.streaming;
+  return row?.kind === "message" && row.message.role === "assistant";
 }
 
 function timelineRowIsOwnUserMessage(
@@ -3135,15 +3106,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
   }
-}
-
-export function handoffRunsSignature(runs: ReadonlyArray<HandoffTimelineRun>): string {
-  return runs
-    .map(
-      (run) =>
-        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
-    )
-    .join("\n");
 }
 
 // Expanded-id sets can be rebuilt during render; comparing them by content keeps

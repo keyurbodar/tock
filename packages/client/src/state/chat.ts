@@ -112,15 +112,14 @@ function settleSends(state: ChatState): ChatState {
   return sends.length === state.sends.length ? state : { ...state, sends }
 }
 
-/** Streamed answers drop once saved; when a run is over, what was streamed and never saved goes with the next entries. */
-function settleStreaming(state: ChatState, entriesArrived: boolean): ChatState {
+/** Streamed answers drop once saved (matched by timestamp); intermediate entries never evict an unsaved answer early. */
+function settleStreaming(state: ChatState): ChatState {
   const { streaming, entries } = state
   const running = state.live?.run !== undefined
   let message = streaming.message
   let unsaved = streaming.unsaved.filter((answer) => !saved(entries, answer))
   if (message && saved(entries, message)) message = null
   if (!running && message) (unsaved = [...unsaved, message]), (message = null)
-  if (!running && entriesArrived) unsaved = []
   if (message === streaming.message && unsaved.length === streaming.unsaved.length) return state
   return { ...state, streaming: { ...streaming, message, unsaved, outputs: running ? streaming.outputs : {} } }
 }
@@ -144,7 +143,7 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
         placed: { ...state.placed, ...Object.fromEntries(event.placed.map((send) => [send.operationId, send.entryId])) },
         error: live?.run !== undefined ? null : (state.error ?? failureOf(live)),
       }
-      return settleStreaming(settleSends(next), true)
+      return settleStreaming(settleSends(next))
     }
     case "update": {
       if (event.seq <= state.seq) return state
@@ -156,7 +155,7 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
       const failure = event.live === undefined ? undefined : failureOf(live)
       const error = event.error !== undefined ? event.error : failure ? failure : live?.run !== undefined ? null : state.error
       const next: ChatState = { ...state, seq: event.seq, phase: "ready", entries, live, steps, placed, queued: event.queued ?? state.queued, error }
-      return settleStreaming(settleSends(next), entries !== state.entries)
+      return settleStreaming(settleSends(next))
     }
     case "streaming": {
       if (state.stale || event.seq < state.seq) return state

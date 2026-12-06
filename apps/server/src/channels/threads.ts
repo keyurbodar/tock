@@ -7,7 +7,9 @@ const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 export const isThreadId = (value: string): boolean => THREAD_ID.test(value);
 
-export type ThreadPatch = Partial<Pick<ThreadMeta, "title" | "pinned" | "archived" | "unread" | "folder" | "snoozedUntil">>;
+export type ThreadPatch = Partial<
+  Pick<ThreadMeta, "title" | "icon" | "tone" | "pinned" | "archived" | "unread" | "folder" | "snoozedUntil">
+>;
 
 export interface ChannelConfig {
   readonly brief: string | null;
@@ -274,6 +276,8 @@ export class ThreadIds {
       ...row,
       title,
       title_source: patch.title === undefined ? row.title_source : title === null ? null : "user",
+      icon: patch.icon === undefined ? row.icon : patch.icon,
+      tone: patch.tone === undefined ? row.tone : patch.tone,
       pinned: patch.pinned === undefined ? row.pinned : patch.pinned ? row.pinned || now : 0,
       unread: patch.unread === undefined ? row.unread : Number(patch.unread),
       read_at: patch.unread === false ? Math.max(row.read_at, row.reply_at) : row.read_at,

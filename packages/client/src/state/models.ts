@@ -1,10 +1,7 @@
 // Ported from t3code:packages/client-runtime/src/state/models.ts (declarations Tock reaches; bodies verbatim).
 import { backgroundWorkHoldsCompletion } from "../shared/orchestrationV2PendingBackgroundWork";
-import { threadPullRequestsOf } from "../stubs/threadPullRequests";
 import type { ThreadLinkedPullRequest, EnvironmentId, MessageId, OrchestrationProjectShell, OrchestrationV2ProviderGoal, OrchestrationV2RunStatus, OrchestrationV2ProviderFailureClass, OrchestrationV2ThreadShell, PlanId, ProjectId, ProviderDriverKind, ProviderInstanceId, RunId, ThreadId } from "../contracts";
 import * as DateTime from "effect/DateTime";
-
-import { formatSubagentDisplayTitle } from "./subagentDisplay";
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
   readonly environmentId: EnvironmentId;
@@ -219,17 +216,14 @@ export function presentThreadShell(
     environmentId,
     id: thread.id,
     projectId: thread.projectId,
-    title:
-      thread.lineage.relationshipToParent === "subagent"
-        ? formatSubagentDisplayTitle(thread.title)
-        : thread.title,
+    title: thread.title,
     providerInstanceId: thread.providerInstanceId,
     modelSelection: thread.modelSelection,
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     branch: thread.branch,
     worktreePath: thread.worktreePath,
-    pullRequests: threadPullRequestsOf(thread),
+    pullRequests: [],
     linkedPullRequest: thread.linkedPullRequest ?? null,
     branchPullRequest: thread.branchPullRequest ?? null,
     issues: thread.issues ?? [],

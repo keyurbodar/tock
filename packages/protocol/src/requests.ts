@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema"
-import { ThinkingLevel } from "./schema"
+import { ChannelIcon, ChannelTone, ThinkingLevel } from "./schema"
 
 const NonEmpty = Schema.String.check(Schema.isMinLength(1))
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max))
@@ -80,8 +80,18 @@ export const Requests = {
   "session.settled": { before: Schema.Struct({ settledAt: NonNegative, threadId: optional(NonEmpty) }), limit: IntIn(0, 100) },
   "session.search": { query: NonEmptyText(200), limit: optional(IntIn(1, 50)) },
   "owner.get": {},
-  "session.create": { title: optional(Schema.String) },
-  "thread.update": { threadId: NonEmpty, title: optional(Schema.NullOr(Text(200))), pinned: optional(Schema.Boolean), archived: optional(Schema.Boolean), unread: optional(Schema.Boolean), folder: optional(Schema.NullOr(Text(80))), snoozedUntil: optional(Schema.NullOr(NonNegative)) },
+  "session.create": { title: optional(Schema.String), threadId: optional(NonEmpty) },
+  "thread.update": {
+    threadId: NonEmpty,
+    title: optional(Schema.NullOr(Text(200))),
+    icon: optional(Schema.NullOr(ChannelIcon)),
+    tone: optional(Schema.NullOr(ChannelTone)),
+    pinned: optional(Schema.Boolean),
+    archived: optional(Schema.Boolean),
+    unread: optional(Schema.Boolean),
+    folder: optional(Schema.NullOr(Text(80))),
+    snoozedUntil: optional(Schema.NullOr(NonNegative)),
+  },
   "thread.configure": {
     threadId: NonEmpty,
     patch: Schema.Struct({

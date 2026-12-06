@@ -187,8 +187,17 @@ export async function dispatchRpcRequest(
     }
     case "session.create": {
       const session = await ctx.harness.sessions.create();
-      await ctx.syncSessionModel(session.id);
-      return { id: ctx.threads.thread(String(session.id)) };
+      await ctx.syncSessionModel(String(session.id));
+      const threadId =
+        frame.threadId && isThreadId(frame.threadId) && !ctx.threads.session(frame.threadId)
+          ? (ctx.threads.bind(frame.threadId, String(session.id)), frame.threadId)
+          : ctx.threads.thread(String(session.id));
+      const title = frame.title?.trim();
+      if (title) {
+        const meta = ctx.threads.update(threadId, { title });
+        ctx.broadcastMeta(threadId, meta);
+      }
+      return { id: threadId };
     }
     case "thread.update": {
       const { type: _type, threadId, ...patch } = frame;

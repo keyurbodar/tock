@@ -10,28 +10,13 @@ import {
   type ThreadId,
 } from "../contracts";
 import type { ToolCallVisibility } from "../contracts";
-import {
-  resolveT3McpSummaryAction,
-  resolveT3McpToolDefinition,
-  type T3McpToolDefinition,
-  type T3McpToolSummaryAction,
-} from "../shared/t3McpToolPresentation";
 import { classifyMarkdownImageSource } from "../markdownImages";
 import { resolveMediaSource } from "../mediaSource";
-import { sourceControlClients } from "../stubs/sourceControlClients";
 import { isWorkspaceImagePreviewPath } from "../shared/mediaPreview";
 import { formatTokens } from "../shared/usageFormat";
 import { classifyToolActivity } from "../shared/toolActivity";
 import { toolOutputIndicatesFailure } from "../shared/toolOutput";
-
-import {
-  summarizeT3ToolCalls,
-  t3ToolOutcomeLabel,
-  t3ToolResultIndicatesFailure,
-  type T3ToolSummaryCall,
-} from "../t3ToolSummary";
 import { mFallback, msg } from "../i18n";
-import { t3ToolSentence } from "./t3ToolSentences";
 import type { MFunctionType } from "../i18n";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
@@ -139,115 +124,6 @@ export function normalizeCompactToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }
 
-function workEntryToolName(
-  entry: Pick<WorkLogPresentationEntry, "label" | "toolTitle" | "toolData" | "structuredPayload">,
-): string | undefined {
-  const item = entry.structuredPayload;
-  if (item?.type === "dynamic_tool" && item.toolName) return item.toolName;
-  const data = asRecord(entry.toolData);
-  if (typeof data?.server === "string" && typeof data.tool === "string") {
-    return `${data.server}.${data.tool}`;
-  }
-  if (typeof data?.toolName === "string") return data.toolName;
-  return resolveT3McpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
-}
-
-function workEntryToolInput(
-  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
-): unknown {
-  const item = entry.structuredPayload;
-  const data = asRecord(entry.toolData);
-  return item?.type === "dynamic_tool"
-    ? item.input
-    : (data?.arguments ?? data?.input ?? data?.rawInput);
-}
-
-function workEntryToolOutput(
-  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
-): unknown {
-  const item = entry.structuredPayload;
-  const data = asRecord(entry.toolData);
-  return item?.type === "dynamic_tool"
-    ? item.output
-    : (data?.output ?? data?.result ?? data?.rawOutput ?? data?.content);
-}
-
-function t3ToolStatusKey(status: string | undefined) {
-  return status === "inProgress" ||
-    status === "completed" ||
-    status === "failed" ||
-    status === "declined" ||
-    status === "stopped"
-    ? status
-    : "other";
-}
-
-function resolveT3McpToolPresentation(
-  definition: T3McpToolDefinition | null,
-  status: string | undefined,
-  data: unknown,
-  resolve: MFunctionType,
-) {
-  if (!definition) return null;
-  const detail = definition.labels[3];
-
-  const actionKind =
-    definition.summaryAction === "link-pr" ||
-    definition.summaryAction === "unlink-pr" ||
-    definition.summaryAction === "list-prs" ||
-    definition.summaryAction === "watch-pr" ||
-    definition.summaryAction === "unwatch-pr"
-      ? definition.summaryAction
-      : undefined;
-  const payload = asRecord(data);
-  const input =
-    asRecord(payload?.arguments) ?? asRecord(payload?.input) ?? asRecord(payload?.rawInput);
-  const urlTarget =
-    typeof input?.url === "string" ? sourceControlClients.parseChangeRequestUrl(input.url) : null;
-  const number = urlTarget?.link.number ?? input?.number;
-  const { shortLabel } = (urlTarget?.definition ?? sourceControlClients.get(undefined))
-    .changeRequest;
-  const pullRequestNumber =
-    actionKind !== undefined &&
-    actionKind !== "list-prs" &&
-    typeof number === "number" &&
-    Number.isSafeInteger(number) &&
-    number > 0
-      ? number
-      : null;
-  const sentence = t3ToolSentence(definition.labels);
-  const statusKey = t3ToolStatusKey(status);
-  // A tool added to the shared table after `t3ToolSentences.ts` was generated.
-  const [action, running, completed] = definition.labels;
-  const fallbackVerb =
-    status === "inProgress"
-      ? running
-      : status === "completed"
-        ? completed
-        : status === "failed"
-          ? `Failed to ${action.toLowerCase()}`
-          : status === "declined"
-            ? `Declined to ${action.toLowerCase()}`
-            : status === "stopped"
-              ? `Stopped ${running.toLowerCase()}`
-              : running;
-  const displayName =
-    sentence === undefined
-      ? `${fallbackVerb} ${pullRequestNumber === null ? detail : `${shortLabel} #${pullRequestNumber}`}`
-      : pullRequestNumber !== null && sentence.changeRequest !== undefined
-        ? resolve(sentence.changeRequest, {
-            status: statusKey,
-            changeRequest: shortLabel,
-            number: String(pullRequestNumber),
-          })
-        : resolve(sentence.detail, { status: statusKey });
-  return {
-    displayName,
-    icon: definition.icon,
-    ...(actionKind === undefined ? {} : { action: actionKind }),
-  };
-}
-
 export function liveActivityToolStatus(status: string | undefined, presentTense: boolean) {
   if (status === "failed" || status === "declined" || status === "stopped" || status === "idle") {
     return status;
@@ -294,35 +170,18 @@ export function commandlessCommandLabel(
 }
 
 export function resolveWorkEntryToolPresentation(
-  entry: Pick<
+  _entry: Pick<
     WorkLogPresentationEntry,
     "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
   >,
-  fallbackStatus?: "inProgress" | "completed",
-  resolve: MFunctionType = mFallback,
-) {
-  const definition = resolveT3McpToolDefinition(
-    workEntryToolName(entry),
-    workEntryToolInput(entry),
-  );
-  const output = workEntryToolOutput(entry);
-  const failed = definition !== null && t3ToolResultIndicatesFailure(output);
-  const status = entry.toolLifecycleStatus ?? fallbackStatus;
-  const presentation = resolveT3McpToolPresentation(
-    definition,
-    failed ? "failed" : status,
-    entry.toolData,
-    resolve,
-  );
-  if (definition === null || presentation === null || failed || status !== "completed") {
-    return presentation;
-  }
-  const outcomeLabel = t3ToolOutcomeLabel(
-    definition.summaryAction,
-    { input: workEntryToolInput(entry), output, outcome: "completed" },
-    resolve,
-  );
-  return outcomeLabel === undefined ? presentation : { ...presentation, displayName: outcomeLabel };
+  _fallbackStatus?: "inProgress" | "completed",
+  _resolve: MFunctionType = mFallback,
+): {
+  readonly displayName: string;
+  readonly icon: "t3-code" | "browser" | "device" | "pull-request";
+  readonly action?: ToolGroupAction;
+} | null {
+  return null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -353,12 +212,6 @@ function workEntryIndicatesToolFailureFromOutput(
   // output: scanning it is slow on long threads and misreads phrases like
   // "that exit code 2 is expected" as a failed tool.
   if (!workLogEntryIsToolLike(entry) || entry.itemType === "reasoning") return false;
-  if (
-    resolveT3McpToolDefinition(workEntryToolName(entry)) &&
-    t3ToolResultIndicatesFailure(workEntryToolOutput(entry))
-  ) {
-    return true;
-  }
   const item = entry.structuredPayload;
   if (item?.type === "command_execution") {
     // The exit code outranks text in the output or the command itself.
@@ -697,56 +550,11 @@ function joinClauses(items: ReadonlyArray<string>, resolve: MFunctionType): stri
   );
 }
 
-function t3ToolSummaryCall(entry: WorkLogPresentationEntry): T3ToolSummaryCall {
-  return {
-    input: workEntryToolInput(entry),
-    output: workEntryToolOutput(entry),
-    outcome:
-      entry.toolLifecycleStatus === "failed" ||
-      entry.toolLifecycleStatus === "declined" ||
-      entry.tone === "error"
-        ? "failed"
-        : entry.toolLifecycleStatus === "completed"
-          ? "completed"
-          : "unfinished",
-  };
-}
-
-function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction): number {
+function summaryActionPriority(action: ToolGroupAction): number {
   switch (action) {
     case "command":
     case "edit":
-    case "delegate":
-    case "task-cancel":
     case "thread-create":
-    case "thread-send":
-    case "thread-interrupt":
-    case "workflow-stop":
-    case "background-wait":
-    case "schedule-create":
-    case "schedule-update":
-    case "schedule-delete":
-    case "schedule-run":
-    case "thread-configure":
-    case "thread-fork":
-    case "thread-merge":
-    case "thread-organize":
-    case "thread-update":
-    case "queue-edit":
-    case "queue-cancel":
-    case "queue-reorder":
-    case "queue-steer":
-    case "question-respond":
-    case "worktree-handoff":
-    case "project-create":
-    case "project-update":
-    case "project-delete":
-    case "project-clone":
-    case "environment-update":
-    case "theme-set":
-    case "attachment-prepare":
-    case "attachment-discard":
-    case "attachment-send":
       return 0;
     case "other":
     case "update":
@@ -775,43 +583,33 @@ export function summarizeToolGroup(
   }
   entries = toolEntries;
   const groups = new Map<
-    ToolGroupAction | T3McpToolSummaryAction,
+    ToolGroupAction,
     {
       action: ToolGroupAction;
-      t3Action: T3McpToolSummaryAction | null;
       entries: WorkLogPresentationEntry[];
     }
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const t3Action = resolveT3McpSummaryAction(
-      workEntryToolName(entry),
-      t3ToolSummaryCall(entry).input,
-    );
-    if (entry.toolSource && t3Action === null) {
+    if (entry.toolSource) {
       sources.set(entry.toolSource.key, entry.toolSource);
       continue;
     }
     const action = toolGroupAction(entry);
-    const key = t3Action ?? action;
-    const group = groups.get(key);
+    const group = groups.get(action);
     if (group) group.entries.push(entry);
-    else groups.set(key, { action, t3Action, entries: [entry] });
+    else groups.set(action, { action, entries: [entry] });
   }
   const summaries = [...groups].map(([action, group], index) => ({
     index,
     count: group.entries.length,
     priority: summaryActionPriority(action),
-    ...(group.t3Action
-      ? summarizeT3ToolCalls(group.t3Action, group.entries.map(t3ToolSummaryCall), resolve)
-      : {
-          label: toolGroupActionLabel(
-            group.action,
-            toolGroupActionCount(group.action, group.entries),
-            resolve,
-          ),
-          failedCount: group.entries.filter(workEntryDisplayIndicatesToolFailure).length,
-        }),
+    label: toolGroupActionLabel(
+      group.action,
+      toolGroupActionCount(group.action, group.entries),
+      resolve,
+    ),
+    failedCount: group.entries.filter(workEntryDisplayIndicatesToolFailure).length,
   }));
   const selected = [...summaries]
     .sort((a, b) => a.priority - b.priority || a.index - b.index)
@@ -834,11 +632,7 @@ export function summarizeToolGroup(
         : resolve(msg("Used {names}", { names })),
     );
   }
-  const sourcedCount = entries.filter(
-    (entry) =>
-      entry.toolSource !== undefined &&
-      resolveT3McpToolDefinition(workEntryToolName(entry)) === null,
-  ).length;
+  const sourcedCount = entries.filter((entry) => entry.toolSource !== undefined).length;
   const remainingCount =
     entries.length - sourcedCount - selected.reduce((count, group) => count + group.count, 0);
   if (remainingCount > 0) {

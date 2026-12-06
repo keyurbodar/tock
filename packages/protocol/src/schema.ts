@@ -77,7 +77,7 @@ export const StepRecord = Schema.Struct({
 export type StepRecord = typeof StepRecord.Type
 export type StepsById = Readonly<Record<string, StepRecord>>
 
-const RunFailure = Schema.Struct({ reason: Schema.String, detail: Schema.optional(Schema.String) })
+export const RunFailure = Schema.Struct({ reason: Schema.String, detail: Schema.optional(Schema.String) })
 export type RunFailure = typeof RunFailure.Type
 
 /** pi's live document for a chat: the run, the answer being generated, running tools, and how the last run failed. */
@@ -106,7 +106,7 @@ export type ChannelTone = typeof ChannelTone.Type
 /** Who set a chat's title: the namer from the first message, or the owner (whose rename always wins). */
 const TitleSource = Schema.Literals(["auto", "user"])
 export type TitleSource = typeof TitleSource.Type
-const NeedsKind = Schema.Literals(["approval", "question", "secret", "feedback"])
+export const NeedsKind = Schema.Literals(["approval", "question", "secret", "feedback"])
 export type NeedsKind = typeof NeedsKind.Type
 
 /** A chat's metadata. Every field falls back to its default, so a row stored by an older build still lists. */

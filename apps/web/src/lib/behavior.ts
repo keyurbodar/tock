@@ -40,6 +40,5 @@ export const behavior = {
   submenuOffsetPx: 4,
   composer: { height: 28, max: 224, header: 52, sheetTop: 12, menuOffset: 4, draftSaveMs: 250, noteMs: 5000, noteErrorMs: 7000, strokeCrisp: 1.3333 },
   lightbox: { w: 1080, h: 700, min: 160, pixelated: 64, nav: 40, navX: 28, revealMs: 220 },
-  peek: { restMs: 600, leaveMs: 160, coolMs: 450 },
   linger: { undo: 6000, delete: 10000 },
 } as const

@@ -48,6 +48,8 @@ export interface TockTimelineSource {
   readonly entries: ReadonlyArray<EntryRecord>;
   readonly live: LiveState | null;
   readonly steps: StepsById;
+  /** Sends the server placed into the transcript: operationId -> entryId. */
+  readonly placed?: Readonly<Record<string, string>>;
   /** The run's last message, kept for the frame between live clearing and its saved copy landing. */
   readonly parting?: AssistantMessage | null;
   readonly now: number;
@@ -67,6 +69,8 @@ export interface TockTimelineInput {
   readonly cardsById: ReadonlyMap<string, TockTimelineCard>;
   readonly latestRun: TimelineLatestRun | null;
   readonly runningRunId: RunId | null;
+  /** Stable work-group key (`turn-work:${runId}`) invariant across live -> settled transitions. */
+  readonly turnWorkId: string | null;
   readonly isWorking: boolean;
   readonly activeTurnStartedAt: string | null;
   /** t3code's pendingApprovals: the approvals waiting on the owner, which pause the live work row. */
@@ -85,6 +89,9 @@ export interface PendingQuestion {
   /** t3code's ThreadPendingUserInput.dismissible: the owner may decline it without answering. */
   readonly dismissible: boolean;
 }
+
+/** Stable turn work key across live -> settled transitions. */
+export const turnWorkKey = (runId: RunId | null): string | null => (runId === null ? null : `turn-work:${runId}`);
 
 /** The tools that pause for the owner; t3code records them as approval, user input and secret requests. */
 export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"]);
@@ -159,6 +166,86 @@ const STEP_CLOCK_SLACK_MS = 1_000;
 
 const ROUTINE_TAG = (name: string) => `[routine:${name}] `;
 
+type ToolResultBucketEntry = { readonly position: number; readonly message: ToolResultMessage; readonly aborted: boolean };
+type SurfaceRef = { readonly cardId: string; readonly createdInRunId: RunId | null; readonly createdInTurn: string };
+type ErrorChainState = { readonly id: string; readonly startedAt: number | undefined; endedAt: number | undefined; count: number; message: string };
+
+interface EntryExtraction {
+  readonly messages: ReadonlyArray<{ readonly message: Message; readonly index: number; readonly key: string }>;
+  readonly toolResults: ReadonlyArray<{ readonly callId: string; readonly localOffset: number; readonly message: ToolResultMessage; readonly aborted: boolean }>;
+  readonly assistantTimestamps: ReadonlyArray<number>;
+}
+
+/** Per-EntryRecord immutable extraction cache so repeated walks never re-scan unchanged entries. */
+const entryExtractionCache = new WeakMap<EntryRecord, EntryExtraction>();
+
+function extractEntry(entry: EntryRecord): EntryExtraction {
+  const cached = entryExtractionCache.get(entry);
+  if (cached !== undefined) return cached;
+  const model = entry.model ?? [];
+  const messages: Array<{ readonly message: Message; readonly index: number; readonly key: string }> = [];
+  const toolResults: Array<{ readonly callId: string; readonly localOffset: number; readonly message: ToolResultMessage; readonly aborted: boolean }> = [];
+  const assistantTimestamps: number[] = [];
+  const aborted = abortedResult(entry.data);
+  for (let index = 0; index < model.length; index += 1) {
+    const message = model[index]!;
+    messages.push({ message, index, key: `${entry.id}:${index}` });
+    if (message.role === "toolResult") {
+      toolResults.push({ callId: message.toolCallId, localOffset: index + 1, message, aborted });
+    } else if (message.role === "assistant" && message.timestamp !== undefined) {
+      assistantTimestamps.push(message.timestamp);
+    }
+  }
+  const extracted: EntryExtraction = { messages, toolResults, assistantTimestamps };
+  entryExtractionCache.set(entry, extracted);
+  return extracted;
+}
+
+/**
+ * Cached settled-prefix projection keyed by the last `EntryRecord` reference.
+ * During live streaming, `source.entries` is unchanged so every delta hits this cache in O(1)
+ * and projects only the live/parting tail while preserving exact identity on all historical items.
+ */
+interface PrefixSnapshot {
+  readonly threadId: string;
+  readonly entriesLength: number;
+  readonly firstEntry: EntryRecord;
+  readonly steps: StepsById;
+  readonly stepsEmpty: boolean;
+  readonly placed: Readonly<Record<string, string>> | undefined;
+  readonly placedEmpty: boolean;
+  readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly visiblePrefix: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
+  readonly attachmentUrlById: ReadonlyMap<string, string>;
+  readonly cardsById: ReadonlyMap<string, TockTimelineCard>;
+  readonly surfaceCardBySurfaceId: ReadonlyMap<string, SurfaceRef>;
+  readonly htmlItemIdByVisualId: ReadonlyMap<string, TurnItemId>;
+  readonly usedIds: ReadonlyMap<string, number>;
+  readonly savedAt: ReadonlySet<number>;
+  readonly results: ReadonlyMap<string, ReadonlyArray<ToolResultBucketEntry>>;
+  readonly runId: RunId | null;
+  readonly runStartedAt: number | null;
+  readonly attemptStartedAt: number | null;
+  readonly lastAt: number;
+  readonly lastStop: AssistantMessage["stopReason"];
+  readonly attemptOrdinal: number;
+  readonly attemptStartIndex: number;
+  readonly steeredFromRunId: RunId | null;
+  readonly pendingApprovals: ReadonlyArray<ThreadPendingApproval>;
+  readonly pendingQuestions: ReadonlyArray<PendingQuestion>;
+  readonly secretWaiting: boolean;
+  readonly errorChain: ErrorChainState | null;
+}
+
+const prefixSnapshotCache = new WeakMap<EntryRecord, PrefixSnapshot>();
+
+const isEmptyRecord = (record: Readonly<Record<string, unknown>> | undefined): boolean => {
+  if (!record) return true;
+  for (const _ in record) return false;
+  return true;
+};
+
 /**
  * Maps Tock's protocol onto t3code's OrchestrationV2 turn items, one item per thing t3code would record:
  * a user message starts a run, an assistant text block is an assistant_message, a thinking block is a
@@ -167,22 +254,124 @@ const ROUTINE_TAG = (name: string) => `[routine:${name}] `;
  */
 export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput {
   const threadId = ThreadId.make(source.threadId);
-  const items: OrchestrationV2TurnItem[] = [];
-  const attachmentUrlById = new Map<string, string>();
-  const cardsById = new Map<string, TockTimelineCard>();
-  const surfaceCardBySurfaceId = new Map<string, { readonly cardId: string; readonly createdInRunId: RunId | null; readonly createdInTurn: string }>();
-  const htmlItemIdByVisualId = new Map<string, TurnItemId>();
+  const stepsEmpty = isEmptyRecord(source.steps);
+  const placedEmpty = isEmptyRecord(source.placed);
+  const lastEntry = source.entries.length > 0 ? source.entries[source.entries.length - 1] : undefined;
+  const cachedPrefix = lastEntry !== undefined ? prefixSnapshotCache.get(lastEntry) : undefined;
+  const cacheHit =
+    cachedPrefix !== undefined &&
+    cachedPrefix.threadId === source.threadId &&
+    cachedPrefix.entriesLength === source.entries.length &&
+    cachedPrefix.firstEntry === source.entries[0] &&
+    (cachedPrefix.steps === source.steps || (cachedPrefix.stepsEmpty && stepsEmpty)) &&
+    (cachedPrefix.placed === source.placed || (cachedPrefix.placedEmpty && placedEmpty));
+
+  // Canonical user key alias (`entryId -> operationId` from `placed`) so user bubbles keep their optimistic key on ack.
+  let entryIdToOperationId: Map<string, string> | undefined;
+  if (!cacheHit && !placedEmpty && source.placed) {
+    entryIdToOperationId = new Map<string, string>();
+    for (const [operationId, entryId] of Object.entries(source.placed)) {
+      entryIdToOperationId.set(entryId, operationId);
+    }
+  }
+
+  let items: OrchestrationV2TurnItem[] = cacheHit ? (cachedPrefix.items as OrchestrationV2TurnItem[]) : [];
+  let itemsOwned = !cacheHit;
+  const tailItems: OrchestrationV2TurnItem[] = [];
+  const totalItemCount = () => (itemsOwned ? items.length : items.length + tailItems.length);
+  const ensureItemsOwned = () => {
+    if (!itemsOwned) {
+      items = [...items, ...tailItems];
+      tailItems.length = 0;
+      itemsOwned = true;
+    }
+  };
+
+  let attachmentUrlById: Map<string, string> = cacheHit ? (cachedPrefix.attachmentUrlById as Map<string, string>) : new Map();
+  let attachmentUrlOwned = !cacheHit;
+  const setAttachmentUrl = (id: string, url: string) => {
+    if (!attachmentUrlOwned) {
+      attachmentUrlById = new Map(attachmentUrlById);
+      attachmentUrlOwned = true;
+    }
+    attachmentUrlById.set(id, url);
+  };
+
+  let cardsById: Map<string, TockTimelineCard> = cacheHit ? (cachedPrefix.cardsById as Map<string, TockTimelineCard>) : new Map();
+  let cardsOwned = !cacheHit;
+  const setCard = (id: string, card: TockTimelineCard) => {
+    if (!cardsOwned) {
+      cardsById = new Map(cardsById);
+      cardsOwned = true;
+    }
+    cardsById.set(id, card);
+  };
+  const deleteCard = (id: string) => {
+    if (!cardsOwned) {
+      cardsById = new Map(cardsById);
+      cardsOwned = true;
+    }
+    cardsById.delete(id);
+  };
+
+  let surfaceCardBySurfaceId: Map<string, SurfaceRef> = cacheHit ? (cachedPrefix.surfaceCardBySurfaceId as Map<string, SurfaceRef>) : new Map();
+  let surfaceCardOwned = !cacheHit;
+  const setSurfaceCard = (id: string, ref: SurfaceRef) => {
+    if (!surfaceCardOwned) {
+      surfaceCardBySurfaceId = new Map(surfaceCardBySurfaceId);
+      surfaceCardOwned = true;
+    }
+    surfaceCardBySurfaceId.set(id, ref);
+  };
+  const deleteSurfaceCard = (id: string) => {
+    if (!surfaceCardOwned) {
+      surfaceCardBySurfaceId = new Map(surfaceCardBySurfaceId);
+      surfaceCardOwned = true;
+    }
+    surfaceCardBySurfaceId.delete(id);
+  };
+
+  let htmlItemIdByVisualId: Map<string, TurnItemId> = cacheHit ? (cachedPrefix.htmlItemIdByVisualId as Map<string, TurnItemId>) : new Map();
+  let htmlItemOwned = !cacheHit;
+  const setHtmlItem = (visualId: string, id: TurnItemId) => {
+    if (!htmlItemOwned) {
+      htmlItemIdByVisualId = new Map(htmlItemIdByVisualId);
+      htmlItemOwned = true;
+    }
+    htmlItemIdByVisualId.set(visualId, id);
+  };
+
   /**
    * A provider can reuse a tool call id in a later turn, so results are kept in order and a call takes the first result
    * after its own message; the live and parting replies, not stored yet, take the newest.
    */
-  const results = new Map<string, Array<{ readonly position: number; readonly message: ToolResultMessage; readonly aborted: boolean }>>();
-  let position = 0;
-  for (const entry of source.entries)
-    for (const message of entry.model ?? []) {
-      position += 1;
-      if (message.role === "toolResult") results.set(message.toolCallId, [...(results.get(message.toolCallId) ?? []), { position, message, aborted: abortedResult(entry.data) }]);
+  const results: Map<string, ToolResultBucketEntry[]> = cacheHit
+    ? (cachedPrefix.results as Map<string, ToolResultBucketEntry[]>)
+    : new Map();
+  const savedAt: Set<number> = cacheHit ? (cachedPrefix.savedAt as Set<number>) : new Set();
+
+  let flat: Array<{ readonly entry: EntryRecord; readonly message: Message; readonly index: number; readonly key: string }> | undefined;
+  if (!cacheHit) {
+    flat = [];
+    let basePos = 0;
+    for (const entry of source.entries) {
+      const extracted = extractEntry(entry);
+      for (const tr of extracted.toolResults) {
+        let bucket = results.get(tr.callId);
+        if (!bucket) {
+          bucket = [];
+          results.set(tr.callId, bucket);
+        }
+        bucket.push({ position: basePos + tr.localOffset, message: tr.message, aborted: tr.aborted });
+      }
+      for (const ts of extracted.assistantTimestamps) savedAt.add(ts);
+      for (const m of extracted.messages) {
+        flat.push({ entry, message: m.message, index: m.index, key: m.key });
+      }
+      basePos += extracted.messages.length;
     }
+  }
+
   let reading = Number.POSITIVE_INFINITY;
   const resultFor = (callId: string) => {
     const list = results.get(callId);
@@ -196,26 +385,56 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const slots = new Map<string, ToolSlot>((source.live?.tools ?? []).map((slot) => [slot.callId, slot]));
   const running = source.live?.run !== undefined;
 
-  let runId: RunId | null = null;
-  let runStartedAt: number | null = null;
+  let runId: RunId | null = cacheHit ? cachedPrefix.runId : null;
+  let runStartedAt: number | null = cacheHit ? cachedPrefix.runStartedAt : null;
   /** When the latest send (a turn start or a steer) went out: the live timer counts from here, not from the run's first message. */
-  let attemptStartedAt: number | null = null;
-  let lastAt = 0;
-  let lastStop: AssistantMessage["stopReason"];
-  let attemptOrdinal = 1;
-  let attemptStartIndex = 0;
-  let steeredFromRunId: RunId | null = null;
-  const attempts: OrchestrationV2RunAttempt[] = [];
-  const pendingApprovals: ThreadPendingApproval[] = [];
-  const pendingQuestions: PendingQuestion[] = [];
+  let attemptStartedAt: number | null = cacheHit ? cachedPrefix.attemptStartedAt : null;
+  let lastAt = cacheHit ? cachedPrefix.lastAt : 0;
+  let lastStop: AssistantMessage["stopReason"] = cacheHit ? cachedPrefix.lastStop : undefined;
+  let attemptOrdinal = cacheHit ? cachedPrefix.attemptOrdinal : 1;
+  let attemptStartIndex = cacheHit ? cachedPrefix.attemptStartIndex : 0;
+  let steeredFromRunId: RunId | null = cacheHit ? cachedPrefix.steeredFromRunId : null;
+
+  let attempts: OrchestrationV2RunAttempt[] = cacheHit ? (cachedPrefix.attempts as OrchestrationV2RunAttempt[]) : [];
+  let attemptsOwned = !cacheHit;
+  const pushAttempt = (attempt: OrchestrationV2RunAttempt) => {
+    if (!attemptsOwned) {
+      attempts = [...attempts];
+      attemptsOwned = true;
+    }
+    attempts.push(attempt);
+  };
+
+  let pendingApprovals: ThreadPendingApproval[] = cacheHit ? (cachedPrefix.pendingApprovals as ThreadPendingApproval[]) : [];
+  let pendingApprovalsOwned = !cacheHit;
+  const pushPendingApproval = (approval: ThreadPendingApproval) => {
+    if (!pendingApprovalsOwned) {
+      pendingApprovals = [...pendingApprovals];
+      pendingApprovalsOwned = true;
+    }
+    pendingApprovals.push(approval);
+  };
+
+  let pendingQuestions: PendingQuestion[] = cacheHit ? (cachedPrefix.pendingQuestions as PendingQuestion[]) : [];
+  let pendingQuestionsOwned = !cacheHit;
+  const pushPendingQuestion = (question: PendingQuestion) => {
+    if (!pendingQuestionsOwned) {
+      pendingQuestions = [...pendingQuestions];
+      pendingQuestionsOwned = true;
+    }
+    pendingQuestions.push(question);
+  };
+
   /** A request_secret waiting on the owner parks the run as an ask does, though it docks as its own card. */
-  let secretWaiting = false;
+  let secretWaiting = cacheHit ? cachedPrefix.secretWaiting : false;
+  let entryHasUnresolvedCall = false;
+
   /**
    * t3code keeps one error item per provider turn and updates it while the provider retries (ClaudeAdapterV2 api_retry):
    * "Retrying provider (n)", then "Provider recovered (n retries)" or "Provider error after n retries". Tock saves each
    * failed try as its own message, so a run of them is one item.
    */
-  let errorChain: { readonly id: string; readonly startedAt: number | undefined; endedAt: number | undefined; count: number; message: string } | null = null;
+  let errorChain: ErrorChainState | null = cacheHit && cachedPrefix.errorChain ? { ...cachedPrefix.errorChain } : null;
   const flushErrors = (outcome: "recovered" | "settled" | "retrying", retryDelayMs: number | null = null) => {
     const chain = errorChain;
     if (chain === null) return;
@@ -230,13 +449,18 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   };
   const time = (at: number | undefined | null) => DateTime.makeUnsafe((lastAt = at ?? lastAt));
   /** Item ids are unique even when a provider reuses a call id: a repeat takes its occurrence as a suffix. */
-  const usedIds = new Map<string, number>();
+  let usedIds: Map<string, number> = cacheHit ? (cachedPrefix.usedIds as Map<string, number>) : new Map();
+  let usedIdsOwned = !cacheHit;
   const push = (id: string, at: number | undefined | null, endedAt: number | null, status: OrchestrationV2TurnItemStatus, body: ItemBody): TurnItemId => {
     const startedAt = time(at);
+    if (!usedIdsOwned) {
+      usedIds = new Map(usedIds);
+      usedIdsOwned = true;
+    }
     const seen = usedIds.get(id) ?? 0;
     usedIds.set(id, seen + 1);
     const itemId = TurnItemId.make(seen === 0 ? id : `${id}#${seen}`);
-    items.push({
+    const nextItem = {
       id: itemId,
       threadId,
       runId,
@@ -245,38 +469,49 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       providerTurnId: null,
       nativeItemRef: null,
       parentItemId: null,
-      ordinal: items.length,
+      ordinal: totalItemCount(),
       status,
       title: null,
       startedAt,
       completedAt: endedAt === null ? null : DateTime.makeUnsafe(endedAt),
       updatedAt: endedAt === null ? startedAt : DateTime.makeUnsafe(endedAt),
       ...body,
-    } as OrchestrationV2TurnItem);
+    } as OrchestrationV2TurnItem;
+    if (itemsOwned) items.push(nextItem);
+    else tailItems.push(nextItem);
     return itemId;
   };
 
-  const user = (entry: EntryRecord, message: Extract<Message, { role: "user" }>, key: string) => {
+  const replaceLastItem = (patch: (last: OrchestrationV2TurnItem) => OrchestrationV2TurnItem) => {
+    if (itemsOwned) {
+      items[items.length - 1] = patch(items[items.length - 1]!);
+    } else {
+      tailItems[tailItems.length - 1] = patch(tailItems[tailItems.length - 1]!);
+    }
+  };
+
+  const user = (entry: EntryRecord, message: Extract<Message, { role: "user" }>, key: string, messageIndex: number) => {
     flushErrors("settled");
+    const canonicalKey = (messageIndex === 0 ? entryIdToOperationId?.get(entry.id) : undefined) ?? key;
     const isSteer = steeredFromRunId !== null;
     if (isSteer) {
       runId = steeredFromRunId;
       steeredFromRunId = null;
       attemptOrdinal += 1;
     } else {
-      runId = RunId.make(`run:${key}`);
+      runId = RunId.make(`run:${canonicalKey}`);
       runStartedAt = message.timestamp ?? lastAt;
       attemptOrdinal = 1;
     }
-    attemptStartIndex = items.length + 1;
+    attemptStartIndex = totalItemCount() + 1;
     attemptStartedAt = message.timestamp ?? lastAt;
     lastStop = undefined;
     const blocks = typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
     const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     const attachments = blocks.flatMap((block, index): ChatImageAttachment[] => {
       if (block.type !== "image") return [];
-      const id = `${key}:image:${index}`;
-      attachmentUrlById.set(id, `data:${block.mimeType};base64,${block.data}`);
+      const id = `${canonicalKey}:image:${index}`;
+      setAttachmentUrl(id, `data:${block.mimeType};base64,${block.data}`);
       return [{ type: "image", id, name: `image-${index + 1}`, mimeType: block.mimeType, sizeBytes: Math.floor((block.data.length * 3) / 4) }];
     });
     const routine = routineName(entry);
@@ -284,9 +519,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     if (displayText.startsWith("[surface-action] ")) {
       displayText = formatSurfaceActionMessage(displayText);
     }
-    push(key, message.timestamp, message.timestamp ?? null, "completed", {
+    push(canonicalKey, message.timestamp, message.timestamp ?? null, "completed", {
       type: "user_message",
-      messageId: MessageId.make(key),
+      messageId: MessageId.make(canonicalKey),
       text: displayText,
       attachments,
       inputIntent: isSteer ? "steer" : "turn_start",
@@ -296,7 +531,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     });
   };
 
-  const assistant = (message: AssistantMessage, key: string, streaming: boolean, followedByUser = false, turnKey = key) => {
+  const assistant = (message: AssistantMessage, key: string, streaming: boolean, followedByUser = false, turnKey = key, fromEntries = false) => {
     const at = message.timestamp;
     if (message.stopReason !== "error" && message.content.length > 0) flushErrors("recovered");
     message.content.forEach((block, index) => {
@@ -318,16 +553,12 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       }
       if (block.name === FOLLOWUPS_TOOL) return;
       const result = resultFor(block.id);
+      if (fromEntries && result === undefined) entryHasUnresolvedCall = true;
       if (ASK_TOOLS.has(block.name)) {
-        // t3code receives an ask whole (user-input.requested): one whose arguments are still streaming is the model
-        // still writing, so it shows nothing yet. The harness runs a call only once its arguments are final, so a slot
-        // for it means they are.
         if (streaming && !slots.has(block.id)) return;
         const answered = result !== undefined;
-        // The run waited on the owner, not on the model: once it resumes, its timer counts from the answer.
         const answeredAt = answered ? result.message.timestamp : undefined;
         if (answeredAt !== undefined && answeredAt > (attemptStartedAt ?? 0)) attemptStartedAt = answeredAt;
-        // An ask waits until it is answered or its run is aborted, live run or not: the run parks on it.
         const stopped = !answered && message.stopReason === "aborted";
         const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
         const record = stepFor(block.id, at);
@@ -378,7 +609,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             options: ASK_APPROVAL_OPTIONS,
           });
           if (askStatus === "waiting")
-            pendingApprovals.push({
+            pushPendingApproval({
               requestId,
               requestKind: "permission",
               createdAt: new Date(startedAt ?? lastAt).toISOString(),
@@ -392,7 +623,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         const questions = block.name === "request_feedback" ? askQuestions({ options: ["Good", "Needs work"] }, text(args.question), "Feedback") : askQuestions(args, text(args.question));
         push(block.id, startedAt, endedAt, askStatus, { type: "user_input_request", title, requestId, questions });
         if (askStatus === "waiting")
-          pendingQuestions.push({ requestId: block.id, questions, dismissible: true });
+          pushPendingQuestion({ requestId: block.id, questions, dismissible: true });
         return;
       }
       const slot = slots.get(block.id);
@@ -401,9 +632,6 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const status: OrchestrationV2TurnItemStatus = unfinished ? "running" : cancelled ? "interrupted" : result?.message.isError ? "failed" : "completed";
       const output = unfinished ? slot?.output : result && (result.message.content.some((part) => part.type === "image") ? { content: result.message.content } : resultText(result.message));
       const record = stepFor(block.id, at);
-      // t3code labels a tool by the title its provider gives (session-logic: title ?? toolName); Tock's tools carry it as a
-      // description argument.
-      // Tock's own tools speak in Tock's step sentences ("Searched memory for rain"), the title t3code's provider would give.
       const description = typeof block.arguments.description === "string" ? block.arguments.description.trim() : "";
       const known = TOOL_SENTENCES[block.name];
       const sentence = known ? fillSentence(known.status[status === "running" ? "inProgress" : status === "interrupted" ? "stopped" : status === "failed" ? "failed" : "completed"], known.object?.(block.arguments)) : null;
@@ -413,8 +641,6 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const startAt = record?.startedAt ?? at;
       const endAt = unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null);
 
-      // Progressive streaming previews for show_surface and html_render while tool arguments stream in:
-      // cards materialize live with airy foggy emergence and shaped skullet blueprints instead of waiting 20-40s.
       if (status === "running" && block.name === "show_surface") {
         const partial = parseStreamingSurface(args);
         if (partial.layout.length > 0 || partial.title || partial.pendingTail) {
@@ -433,7 +659,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           };
           const existing = surfaceCardBySurfaceId.get(surface.id);
           if (existing) {
-            cardsById.set(existing.cardId, { type: "surface", surface });
+            setCard(existing.cardId, { type: "surface", surface });
             return;
           }
           const itemId = push(block.id, startAt, null, "running", {
@@ -444,12 +670,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             output: {},
           });
           const cardId = String(itemId);
-          items[items.length - 1] = {
-            ...items[items.length - 1]!,
-            output: { sentMessage: `tock-card:${cardId}` },
-          } as OrchestrationV2TurnItem;
-          cardsById.set(cardId, { type: "surface", surface });
-          surfaceCardBySurfaceId.set(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
+          replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `tock-card:${cardId}` } }) as OrchestrationV2TurnItem);
+          setCard(cardId, { type: "surface", surface });
+          setSurfaceCard(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
           return;
         }
       }
@@ -473,8 +696,6 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         return;
       }
 
-      // Completed card tools become first-class t3code timeline rows (proposed-plan, html-render, or sent-message),
-      // suppressing their redundant completed work-log tool pill while keeping the live working chip while running.
       if (status === "completed") {
         const parsed = parseResultObject(result?.message);
         const strArg = (v: unknown) => (typeof v === "string" ? v : "");
@@ -516,6 +737,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           };
           const prevId = htmlItemIdByVisualId.get(visualId);
           if (prevId !== undefined) {
+            ensureItemsOwned();
             const prevIdx = items.findIndex((item) => item.id === prevId);
             const prev = prevIdx >= 0 ? items[prevIdx] : undefined;
             if (prev && prev.type === "dynamic_tool") {
@@ -537,7 +759,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             input: {},
             output: htmlOutput,
           });
-          htmlItemIdByVisualId.set(visualId, addedId);
+          setHtmlItem(visualId, addedId);
           return;
         }
 
@@ -566,7 +788,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           if (surface) {
             const existing = surfaceCardBySurfaceId.get(surface.id);
             if (existing) {
-              cardsById.set(existing.cardId, { type: "surface", surface });
+              setCard(existing.cardId, { type: "surface", surface });
               return;
             }
             const itemId = push(block.id, startAt, endAt, "completed", {
@@ -577,12 +799,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               output: {},
             });
             const cardId = String(itemId);
-            items[items.length - 1] = {
-              ...items[items.length - 1]!,
-              output: { sentMessage: `tock-card:${cardId}` },
-            } as OrchestrationV2TurnItem;
-            cardsById.set(cardId, { type: "surface", surface });
-            surfaceCardBySurfaceId.set(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
+            replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `tock-card:${cardId}` } }) as OrchestrationV2TurnItem);
+            setCard(cardId, { type: "surface", surface });
+            setSurfaceCard(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
             return;
           }
         }
@@ -597,13 +816,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               legacySurface?.status === "closed" || args.close === true || parsed?.status === "closed"
                 ? "closed"
                 : existingCard.surface.status;
-            // A surface created and closed within the same assistant turn was a discarded draft/probe; drop it from the timeline.
             if (
               nextStatus === "closed" &&
               existing.createdInRunId !== null &&
               existing.createdInRunId === runId &&
               existing.createdInTurn === turnKey
             ) {
+              ensureItemsOwned();
               const marker = `tock-card:${existing.cardId}`;
               const idx = items.findIndex(
                 (item) =>
@@ -620,12 +839,12 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
                   items[i] = { ...items[i]!, ordinal: i };
                 }
               }
-              cardsById.delete(existing.cardId);
-              if (targetId) surfaceCardBySurfaceId.delete(targetId);
+              deleteCard(existing.cardId);
+              if (targetId) deleteSurfaceCard(targetId);
               return;
             }
             if (legacySurface && Array.isArray(legacySurface.layout)) {
-              cardsById.set(existing.cardId, { type: "surface", surface: legacySurface });
+              setCard(existing.cardId, { type: "surface", surface: legacySurface });
               return;
             }
             const cur = existingCard.surface;
@@ -654,7 +873,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               status: nextStatus,
               updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),
             };
-            cardsById.set(existing.cardId, { type: "surface", surface: updatedSurface });
+            setCard(existing.cardId, { type: "surface", surface: updatedSurface });
             return;
           }
           return;
@@ -663,7 +882,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         if (block.name === "draft_message") {
           const body = strArg(args.body);
           if (body) {
-            cardsById.set(block.id, {
+            setCard(block.id, {
               type: "draft",
               to: typeof args.to === "string" ? args.to : undefined,
               subject: typeof args.subject === "string" ? args.subject : undefined,
@@ -684,7 +903,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         if (block.name === "routine_upsert") {
           const name = strArg(args.name);
           if (name) {
-            cardsById.set(block.id, {
+            setCard(block.id, {
               type: "routine",
               name,
               scheduleType: strArg(args.scheduleType) || "interval",
@@ -707,7 +926,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           const name = strArg(parsed?.name) || strArg(args.name);
           if (name) {
             const channels = Array.isArray(parsed?.channels) ? parsed.channels.map(String) : undefined;
-            cardsById.set(block.id, {
+            setCard(block.id, {
               type: "skill",
               name,
               description: strArg(args.description) || undefined,
@@ -724,9 +943,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           }
         }
       }
-      // t3code counts a burst by item type: a run tool is its shell command, a file write its file change, a file read
-      // the provider's Read tool. The code stays the command's body, so it shows when the row opens. A run that returned
-      // images stays a tool call, whose inspector shows them (a command's output is text).
+
       if (kind === "execute" && typeof output !== "object") {
         const code = typeof args.code === "string" ? args.code : JSON.stringify(args);
         push(block.id, startAt, endAt, status, {
@@ -752,12 +969,12 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       });
     });
     if (streaming) return;
-    // pi stamps a message when it starts; its message step says when it ended, which is when the turn's work did.
     const ended = message.timestamp === undefined ? undefined : source.steps[`${message.timestamp}:message`]?.endedAt;
     if (ended !== undefined && ended > lastAt) lastAt = ended;
     lastStop = message.stopReason;
     if (message.stopReason === "aborted") {
       if (followedByUser && runId !== null) {
+        ensureItemsOwned();
         const attemptId = RunAttemptId.make(`${runId}:attempt:${attemptOrdinal}`);
         const rootNodeId = NodeId.make(`node:${attemptId}`);
         const completedAt = DateTime.makeUnsafe(at ?? lastAt);
@@ -767,7 +984,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             items[i] = { ...item, nodeId: rootNodeId } as OrchestrationV2TurnItem;
           }
         }
-        attempts.push({
+        pushAttempt({
           id: attemptId,
           runId,
           attemptOrdinal,
@@ -790,31 +1007,86 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     }
   };
 
-  const flat: Array<{ entry: EntryRecord; message: Message; key: string }> = [];
-  for (const entry of source.entries)
-    (entry.model ?? []).forEach((message, index) => {
-      flat.push({ entry, message, key: `${entry.id}:${index}` });
-    });
-  position = 0;
-  for (let i = 0; i < flat.length; i += 1) {
-    const { entry, message, key } = flat[i]!;
-    position += 1;
-    reading = position;
-    if (message.role === "user") user(entry, message, key);
-    else if (message.role === "assistant") {
-      const next = flat.slice(i + 1).find((item) => item.message.role === "user" || item.message.role === "assistant");
-      assistant(message, key, false, next?.message.role === "user", entry.id);
+  let builtVisiblePrefix: ReadonlyArray<OrchestrationV2ProjectedTurnItem> | undefined;
+  if (!cacheHit && flat) {
+    // O(N) reverse pass to know whether each assistant message is followed by a user message (eliminates O(N^2) flat.slice).
+    const followedByUserFlags = new Uint8Array(flat.length);
+    let nextRole: "user" | "assistant" | null = null;
+    for (let i = flat.length - 1; i >= 0; i -= 1) {
+      const role = flat[i]!.message.role;
+      if (role === "assistant") {
+        if (nextRole === "user") followedByUserFlags[i] = 1;
+        nextRole = "assistant";
+      } else if (role === "user") {
+        nextRole = "user";
+      }
+    }
+    let position = 0;
+    for (let i = 0; i < flat.length; i += 1) {
+      const { entry, message, index, key } = flat[i]!;
+      position += 1;
+      reading = position;
+      if (message.role === "user") user(entry, message, key, index);
+      else if (message.role === "assistant") {
+        assistant(message, key, false, followedByUserFlags[i] === 1, entry.id, true);
+      }
+    }
+    // Cache the settled prefix when all historical tool calls are resolved (independent of live/parting/now).
+    if (lastEntry !== undefined && !entryHasUnresolvedCall) {
+      const visiblePrefix = items.map(
+        (item, pos): OrchestrationV2ProjectedTurnItem => ({
+          position: pos,
+          visibility: "local",
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        }),
+      );
+      builtVisiblePrefix = visiblePrefix;
+      prefixSnapshotCache.set(lastEntry, {
+        threadId: source.threadId,
+        entriesLength: source.entries.length,
+        firstEntry: source.entries[0]!,
+        steps: source.steps,
+        stepsEmpty,
+        placed: source.placed,
+        placedEmpty,
+        items: items.slice(),
+        visiblePrefix,
+        attempts: attempts.slice(),
+        attachmentUrlById: new Map(attachmentUrlById),
+        cardsById: new Map(cardsById),
+        surfaceCardBySurfaceId: new Map(surfaceCardBySurfaceId),
+        htmlItemIdByVisualId: new Map(htmlItemIdByVisualId),
+        usedIds: new Map(usedIds),
+        savedAt: new Set(savedAt),
+        results,
+        runId,
+        runStartedAt,
+        attemptStartedAt,
+        lastAt,
+        lastStop,
+        attemptOrdinal,
+        attemptStartIndex,
+        steeredFromRunId,
+        pendingApprovals: pendingApprovals.slice(),
+        pendingQuestions: pendingQuestions.slice(),
+        secretWaiting,
+        errorChain: errorChain ? { ...errorChain } : null,
+      });
     }
   }
+
   reading = Number.POSITIVE_INFINITY;
-  const savedAt = new Set(
-    source.entries.flatMap((entry) => (entry.model ?? []).flatMap((m) => (m.role === "assistant" && m.timestamp !== undefined ? [m.timestamp] : []))),
-  );
   const unsaved = (message: AssistantMessage) => message.timestamp === undefined || !savedAt.has(message.timestamp);
   const generation = source.live?.generation;
   // The message that just finished keeps its place until its entry lands, also while the next one streams.
-  if (source.parting && unsaved(source.parting) && source.parting.timestamp !== generation?.message?.timestamp) assistant(source.parting, "parting", false, false, "parting");
-  if (generation?.message && unsaved(generation.message)) assistant(generation.message, "live", true, false, "live");
+  if (source.parting && unsaved(source.parting) && source.parting.timestamp !== generation?.message?.timestamp) {
+    assistant(source.parting, "parting", false, false, "parting");
+  }
+  if (generation?.message && unsaved(generation.message)) {
+    assistant(generation.message, "live", true, false, "live");
+  }
   const retryDelayMs = generation?.retry ? Math.max(0, generation.retry.at - source.now) : null;
   if (errorChain !== null) flushErrors(running ? "retrying" : "settled", retryDelayMs);
   else if (generation?.retry)
@@ -831,9 +1103,55 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       failure: { message: failure.detail ?? failure.reason, code: failure.reason, retryable: null, class: "unknown" },
     });
 
-  const visibleTurnItems = items.map(
-    (item, position): OrchestrationV2ProjectedTurnItem => ({ position, visibility: "local", sourceThreadId: threadId, sourceItemId: item.id, item }),
-  );
+  let visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  if (cacheHit && !itemsOwned) {
+    if (tailItems.length === 0) {
+      visibleTurnItems = cachedPrefix.visiblePrefix;
+    } else {
+      const offset = cachedPrefix.visiblePrefix.length;
+      const tailProjected = tailItems.map(
+        (item, idx): OrchestrationV2ProjectedTurnItem => ({
+          position: offset + idx,
+          visibility: "local",
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        }),
+      );
+      visibleTurnItems = [...cachedPrefix.visiblePrefix, ...tailProjected];
+    }
+  } else if (
+    builtVisiblePrefix !== undefined &&
+    items.length >= builtVisiblePrefix.length &&
+    (builtVisiblePrefix.length === 0 || items[builtVisiblePrefix.length - 1] === builtVisiblePrefix[builtVisiblePrefix.length - 1]!.item)
+  ) {
+    if (items.length === builtVisiblePrefix.length) {
+      visibleTurnItems = builtVisiblePrefix;
+    } else {
+      const offset = builtVisiblePrefix.length;
+      const tailProjected = items.slice(offset).map(
+        (item, idx): OrchestrationV2ProjectedTurnItem => ({
+          position: offset + idx,
+          visibility: "local",
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        }),
+      );
+      visibleTurnItems = [...builtVisiblePrefix, ...tailProjected];
+    }
+  } else {
+    visibleTurnItems = items.map(
+      (item, pos): OrchestrationV2ProjectedTurnItem => ({
+        position: pos,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: item.id,
+        item,
+      }),
+    );
+  }
+
   const startedAt = runStartedAt === null ? null : new Date(runStartedAt).toISOString();
   const latestRun: TimelineLatestRun | null =
     runId === null
@@ -852,8 +1170,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     cardsById,
     latestRun,
     runningRunId: running ? runId : null,
-    // A run parked on the owner's answer is waiting, not working: no Thinking row and no ticking timer (t3code's
-    // waiting-for-input thread state).
+    turnWorkId: turnWorkKey(runId),
+    // A run parked on the owner's answer is waiting, not working: no Thinking row and no ticking timer.
     isWorking: running && !waitingOnOwner,
     // The live timer counts from the latest send: a steer onto a run that began days ago is a new wait, not a 52h one.
     activeTurnStartedAt: running && !waitingOnOwner && attemptStartedAt !== null ? new Date(attemptStartedAt).toISOString() : null,

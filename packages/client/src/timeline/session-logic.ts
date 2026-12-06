@@ -53,7 +53,7 @@ import {
 import { m, type MessageResolver } from "../i18n";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
-import { shallow } from "zustand/vanilla/shallow";
+import { shallow } from "../shared/shallow";
 
 export { workEntryDisplayIndicatesToolFailure, workEntryIndicatesToolFailure } from "../work-log/presentation";
 
