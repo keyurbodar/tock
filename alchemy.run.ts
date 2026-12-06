@@ -6,26 +6,27 @@ import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 
 const OPTIONAL_VARS = [
+  "EMAIL_DOMAIN",
   "EMAIL_OWNER",
-  "EMAIL_FROM",
   "DEV_ALLOW_ANON",
   "ACCESS_TEAM_DOMAIN",
   "ACCESS_AUD",
+  "TOCK_MODEL",
+  "BACKGROUND_MODEL",
+  "EMBEDDING_MODEL",
+  "EMBEDDING_URL",
+  "AI_GATEWAY_URL",
   "VAPID_PUBLIC_KEY",
   "VAPID_SUBJECT",
 ] as const;
 
 const OPTIONAL_SECRETS = [
   "TOCK_ACCESS_KEY",
-  "TOCK_VAULT_SECRET",
+  "OPENCODE_API_KEY",
   "VAPID_PRIVATE_KEY",
-  "OPENCODE_GO_API_KEY",
-  "OPENCODE_ZEN_API_KEY",
-  "OPENAI_API_KEY",
-  "ANTHROPIC_API_KEY",
-  "GEMINI_API_KEY",
-  "XAI_API_KEY",
-  "BRAVE_API_KEY",
+  "WEBHOOK_EDGE_SECRET",
+  "WEBHOOK_SECRETS_JSON",
+  "FILES_S3",
 ] as const;
 
 export default Alchemy.Stack(
@@ -36,7 +37,9 @@ export default Alchemy.Stack(
   },
   Effect.gen(function* () {
     const files = yield* Cloudflare.R2.Bucket("Files");
+    const workerName = yield* Config.String("TOCK_WORKER_NAME").pipe(Config.withDefault("tock"));
     const defaultTimezone = yield* Config.String("DEFAULT_TIMEZONE").pipe(Config.withDefault("UTC"));
+    const vaultMasterKey = yield* Config.Redacted("VAULT_MASTER_KEY");
 
     const optionalEnv: Record<string, string | Redacted.Redacted<string>> = {};
     for (const key of OPTIONAL_VARS) {
@@ -49,13 +52,11 @@ export default Alchemy.Stack(
     }
 
     const worker = yield* Cloudflare.Worker("Tock", {
+      name: workerName,
       main: "./apps/server/src/index.ts",
       compatibility: {
         date: "2026-09-01",
         flags: ["nodejs_compat"],
-      },
-      cache: {
-        enabled: true,
       },
       codeUpdateStrategy: {
         mode: "deferred",
@@ -86,6 +87,7 @@ export default Alchemy.Stack(
           storage: "sqlite",
         }),
         FILES: files,
+        VAULT_MASTER_KEY: vaultMasterKey,
         DEFAULT_TIMEZONE: defaultTimezone,
         ...optionalEnv,
       },

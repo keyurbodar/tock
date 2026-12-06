@@ -141,9 +141,13 @@ export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Da
   if (!m) {
     throw new Error(`invalid_daily_time:${hhmm}`);
   }
+  const zone = DateTime.zoneFromString(timezone);
+  if (Option.isNone(zone)) {
+    throw new RangeError(`invalid_timezone:${timezone}`);
+  }
   const targetH = Number(m[1]);
   const targetM = Number(m[2]);
-  const parsed = Cron.parse(`${targetM} ${targetH} * * *`, timezone);
+  const parsed = Cron.parse(`${targetM} ${targetH} * * *`, zone.value);
   if (Result.isFailure(parsed)) {
     throw new Error(`invalid_daily_time:${hhmm}`);
   }

@@ -382,7 +382,7 @@ export async function registerR2File(
       .readExtracted(input.id)
       .then((extracted) => {
         const text = extracted?.text?.trim();
-        if (!text) return;
+        if (!text || !deps.files.getMeta(input.id)) return;
         deps.ctx.storage.sql.exec(
           `INSERT INTO tock_files_fts (file_id, name, mime, text, created_at) VALUES (?, ?, ?, ?, ?)`,
           input.id,

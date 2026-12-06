@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 
 const DEFAULT_MAX_COMPRESSION_RATIO = 100;
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 1024 * 1024;
+const MIN_ARCHIVE_DECOMPRESSED_CEILING = 64 * 1024 * 1024;
 
 export type ZipLimitCode = "entry_too_large" | "total_too_large" | "compression_ratio_exceeded";
 
@@ -53,7 +54,8 @@ export async function zipEntries(
 /**
  * Streams and decompresses selected ZIP entries while enforcing per-entry limits,
  * total uncompressed byte caps, and compression-ratio zip-bomb guards incrementally
- * per chunk (aborting before oversized entries can exhaust Worker memory).
+ * per chunk across both accepted AND skipped entries (aborting before oversized or
+ * high-ratio deflated entries can exhaust Worker CPU/memory).
  */
 export async function unzipFiltered(
   bytes: Uint8Array,
@@ -62,32 +64,23 @@ export async function unzipFiltered(
   const acceptName = opts.acceptName ?? (() => true);
   const maxEntryBytes = opts.maxEntryBytes;
   const maxTotalBytes = opts.maxTotalBytes;
+  const maxArchiveBytes = Math.max(maxTotalBytes * 4, MIN_ARCHIVE_DECOMPRESSED_CEILING);
   const maxRatio = opts.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO;
   const ratioMinBytes = opts.ratioCheckMinBytes ?? DEFAULT_RATIO_CHECK_MIN_BYTES;
   const compressedArchiveBytes = Math.max(1, bytes.byteLength);
 
   const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
-  let actualTotal = 0;
+  let acceptedTotal = 0;
+  let archiveTotal = 0;
 
-  const checkLimits = (
-    name: string,
-    entryBytes: number,
-    totalBytes: number,
-  ): ZipLimitError | null => {
-    if (maxEntryBytes !== undefined && entryBytes > maxEntryBytes) {
-      return new ZipLimitError({
-        code: "entry_too_large",
-        detail: `zip_entry_too_large:${name}`,
-        entryName: name,
-      });
-    }
-    if (totalBytes > maxTotalBytes) {
+  const checkArchiveLimits = (totalDecompressed: number): ZipLimitError | null => {
+    if (totalDecompressed > maxArchiveBytes) {
       return new ZipLimitError({
         code: "total_too_large",
         detail: "zip_total_size_exceeded",
       });
     }
-    if (totalBytes > ratioMinBytes && totalBytes / compressedArchiveBytes > maxRatio) {
+    if (totalDecompressed > ratioMinBytes && totalDecompressed / compressedArchiveBytes > maxRatio) {
       return new ZipLimitError({
         code: "compression_ratio_exceeded",
         detail: "zip_compression_ratio_exceeded",
@@ -96,16 +89,60 @@ export async function unzipFiltered(
     return null;
   };
 
+  const checkAcceptedLimits = (
+    name: string,
+    entryBytes: number,
+    totalAccepted: number,
+    totalArchive: number,
+  ): ZipLimitError | null => {
+    if (maxEntryBytes !== undefined && entryBytes > maxEntryBytes) {
+      return new ZipLimitError({
+        code: "entry_too_large",
+        detail: `zip_entry_too_large:${name}`,
+        entryName: name,
+      });
+    }
+    if (totalAccepted > maxTotalBytes) {
+      return new ZipLimitError({
+        code: "total_too_large",
+        detail: "zip_total_size_exceeded",
+      });
+    }
+    return checkArchiveLimits(totalArchive);
+  };
+
   const program = Stream.make(bytes).pipe(
     Stream.pipeThroughChannel(Zip.decode()),
     Stream.runForEach((entry) =>
       Effect.gen(function* () {
         const name = entry.header.path;
-        if (!acceptName(name)) return;
+        const accepted = acceptName(name);
 
         if (entry.header.size !== undefined) {
-          const preErr = checkLimits(name, entry.header.size, actualTotal + entry.header.size);
+          const preErr = accepted
+            ? checkAcceptedLimits(
+                name,
+                entry.header.size,
+                acceptedTotal + entry.header.size,
+                archiveTotal + entry.header.size,
+              )
+            : checkArchiveLimits(archiveTotal + entry.header.size);
           if (preErr) return yield* preErr;
+        }
+
+        if (!accepted) {
+          // Drain skipped entries with ratio/size enforcement so unselected deflated zip bombs
+          // cannot expand unchecked inside Zip.decode()'s advance() loop.
+          yield* entry.body.pipe(
+            Stream.runForEach((chunk) =>
+              Effect.gen(function* () {
+                archiveTotal += chunk.byteLength;
+                const err = checkArchiveLimits(archiveTotal);
+                if (err) return yield* err;
+              }),
+            ),
+          );
+          return;
         }
 
         const chunks: Uint8Array[] = [];
@@ -114,8 +151,9 @@ export async function unzipFiltered(
           Stream.runForEach((chunk) =>
             Effect.gen(function* () {
               entrySize += chunk.byteLength;
-              actualTotal += chunk.byteLength;
-              const err = checkLimits(name, entrySize, actualTotal);
+              acceptedTotal += chunk.byteLength;
+              archiveTotal += chunk.byteLength;
+              const err = checkAcceptedLimits(name, entrySize, acceptedTotal, archiveTotal);
               if (err) return yield* err;
               chunks.push(chunk);
             }),

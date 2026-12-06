@@ -46,6 +46,7 @@ export class Vault {
   private keyPromise: Promise<CryptoKey> | null = null;
   private plainCache: Map<string, CachedSecret> | null = null;
   private cacheWarmPromise: Promise<Map<string, CachedSecret>> | null = null;
+  private cacheEpoch = 0;
 
   constructor(sql: SqlStorage, masterSecret: string) {
     this.sql = sql;
@@ -106,8 +107,11 @@ export class Vault {
       bytesToBase64(iv),
       now,
     );
+    this.cacheEpoch += 1;
     if (this.plainCache) {
       this.plainCache.set(name, buildCachedSecret(value, normalizedOrigin));
+    } else {
+      this.cacheWarmPromise = null;
     }
   }
 
@@ -135,10 +139,13 @@ export class Vault {
         Date.now(),
         name,
       );
+      this.cacheEpoch += 1;
       const cached = this.plainCache?.get(name);
       if (cached && target !== name) {
         this.plainCache?.set(target, cached);
         this.plainCache?.delete(name);
+      } else if (!this.plainCache) {
+        this.cacheWarmPromise = null;
       }
       return;
     }
@@ -152,7 +159,11 @@ export class Vault {
       `DELETE FROM tock_secrets WHERE name = ?`,
       name,
     );
-    if (removed) this.plainCache?.delete(name);
+    if (removed) {
+      this.cacheEpoch += 1;
+      this.plainCache?.delete(name);
+      if (!this.plainCache) this.cacheWarmPromise = null;
+    }
     return removed;
   }
 
@@ -184,29 +195,37 @@ export class Vault {
   private ensureCache(): Promise<Map<string, CachedSecret>> {
     if (this.plainCache) return Promise.resolve(this.plainCache);
     if (this.cacheWarmPromise) return this.cacheWarmPromise;
-    this.cacheWarmPromise = (async () => {
-      const key = await this.getKey();
-      const rows = this.sql
-        .exec(`SELECT name, origin, ciphertext_b64, iv_b64 FROM tock_secrets`)
-        .toArray();
-      const decrypted = await runBounded(rows, "unbounded", async (r) => {
-        try {
-          return [String(r.name), await this.decryptRow(r, key)] as const;
-        } catch {
-          return null;
+    const epoch = this.cacheEpoch;
+    let pending: Promise<Map<string, CachedSecret>> | null = null;
+    pending = (async (): Promise<Map<string, CachedSecret>> => {
+      try {
+        const key = await this.getKey();
+        const rows = this.sql
+          .exec(`SELECT name, origin, ciphertext_b64, iv_b64 FROM tock_secrets`)
+          .toArray();
+        const decrypted = await runBounded(rows, "unbounded", async (r) => {
+          try {
+            return [String(r.name), await this.decryptRow(r, key)] as const;
+          } catch {
+            return null;
+          }
+        });
+        if (epoch !== this.cacheEpoch) {
+          if (this.cacheWarmPromise === pending) this.cacheWarmPromise = null;
+          return this.ensureCache();
         }
-      });
-      const cache = new Map<string, CachedSecret>();
-      for (const entry of decrypted) {
-        if (entry) cache.set(entry[0], entry[1]);
+        const cache = new Map<string, CachedSecret>();
+        for (const entry of decrypted) {
+          if (entry) cache.set(entry[0], entry[1]);
+        }
+        this.plainCache = cache;
+        return cache;
+      } finally {
+        if (this.cacheWarmPromise === pending) this.cacheWarmPromise = null;
       }
-      this.plainCache = cache;
-      return cache;
     })();
-    this.cacheWarmPromise.finally(() => {
-      this.cacheWarmPromise = null;
-    });
-    return this.cacheWarmPromise;
+    this.cacheWarmPromise = pending;
+    return pending;
   }
 
   async resolve(name: string): Promise<string | undefined> {

@@ -312,7 +312,9 @@ export class TockDO extends DurableObject<Env> {
       ...(fail ? { failureKind: fail.kind, failureHint: fail.hint, retryable: fail.retryable } : {}),
     });
     if (!busy) {
-      void this.settleTurn(sessionId, live?.runFailure).catch((err) => console.warn(`settleTurn(${sessionId}) failed:`, err));
+      this.ctx.waitUntil(
+        this.settleTurn(sessionId, live?.runFailure).catch((err) => console.warn(`settleTurn(${sessionId}) failed:`, err)),
+      );
     }
   }
 
@@ -533,7 +535,12 @@ export class TockDO extends DurableObject<Env> {
   async notifyOwnerNow(title: string, body: string, urgency: NotificationUrgency = "normal") { await this.lifecycle.start(); return ops.notifyOwner(this.opsDeps(), title, body, urgency); }
   async listQueuedNotifications() { await this.lifecycle.start(); return this.push.listQueued(); }
   async flushQueuedNotifications() { await this.lifecycle.start(); return ops.flushQueuedNotifications(this.opsDeps()); }
-  async setSecret(name: string, value: string, description = "", scopes = "", origin = "") { await this.lifecycle.start(); await this.vault.set(name, value, description, scopes, origin); return { saved: true as const }; }
+  async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
+    await this.lifecycle.start();
+    await this.vault.set(name, value, description, scopes, origin);
+    await this.mcp.invalidateSecret(name);
+    return { saved: true as const };
+  }
   async listSecrets() { await this.lifecycle.start(); return this.vault.listMeta(); }
   async uploadFile(name: string, mime: string, bytes: Uint8Array, sessionId?: string): Promise<FileMeta> { await this.lifecycle.start(); return this.files.put(name, mime, bytes, sessionId ?? null); }
   async getFile(id: string) { await this.lifecycle.start(); return this.files.get(id); }

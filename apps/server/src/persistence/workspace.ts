@@ -64,6 +64,124 @@ export function normalizeWorkspacePath(raw: string): string {
   return `/workspace/${parts.join("/")}`;
 }
 
+type CompactDiffOp =
+  | { readonly e: number }
+  | { readonly d: readonly string[] }
+  | { readonly i: readonly string[] };
+
+const MAX_DIFF_EDITS = 4096;
+
+function encodeCompactPatch(edits: readonly TextDiff.Edit<string>[]): string {
+  const ops: CompactDiffOp[] = [];
+  for (const edit of edits) {
+    if (edit._tag === "Equal") {
+      ops.push({ e: edit.items.length });
+    } else if (edit._tag === "Delete") {
+      ops.push({ d: edit.items });
+    } else {
+      ops.push({ i: edit.items });
+    }
+  }
+  return JSON.stringify(ops);
+}
+
+function splitLinesPreservingBreaks(text: string): string[] {
+  if (!text) return [];
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\n") {
+      out.push(text.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  if (start < text.length) out.push(text.slice(start));
+  return out;
+}
+
+function applyCompactPatch(current: string, ops: readonly CompactDiffOp[]): string | null {
+  const lines = splitLinesPreservingBreaks(current);
+  const out: string[] = [];
+  let pos = 0;
+  for (const op of ops) {
+    if ("e" in op) {
+      if (op.e < 0 || pos + op.e > lines.length) return null;
+      for (let k = 0; k < op.e; k++) out.push(lines[pos + k]!);
+      pos += op.e;
+    } else if ("d" in op) {
+      if (pos + op.d.length > lines.length) return null;
+      for (let k = 0; k < op.d.length; k++) {
+        if (lines[pos + k] !== op.d[k]) return null;
+      }
+      pos += op.d.length;
+    } else if ("i" in op) {
+      for (const line of op.i) out.push(line);
+    } else {
+      return null;
+    }
+  }
+  return pos === lines.length ? out.join("") : null;
+}
+
+function applyLegacyUnifiedPatch(current: string, patch: string): string | null {
+  const patchLines = patch.split("\n");
+  const curLines = current.split("\n");
+  const out: string[] = [];
+  let curIdx = 0;
+  let i = 0;
+  let sawHunk = false;
+  while (i < patchLines.length) {
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(patchLines[i]!);
+    if (!header) {
+      i += 1;
+      continue;
+    }
+    sawHunk = true;
+    const oldStart = Math.max(0, Number(header[1]) - 1);
+    if (oldStart < curIdx || oldStart > curLines.length) return null;
+    while (curIdx < oldStart) out.push(curLines[curIdx++]!);
+    i += 1;
+    while (i < patchLines.length && !patchLines[i]!.startsWith("@@ ")) {
+      const line = patchLines[i]!;
+      if (line.startsWith(" ")) {
+        if (curLines[curIdx] !== line.slice(1)) return null;
+        out.push(curLines[curIdx++]!);
+      } else if (line.startsWith("-")) {
+        if (curLines[curIdx] !== line.slice(1)) return null;
+        curIdx += 1;
+      } else if (line.startsWith("+")) {
+        out.push(line.slice(1));
+      } else if (line.startsWith("\\")) {
+        // "\ No newline at end of file" marker
+      }
+      i += 1;
+    }
+  }
+  if (!sawHunk) return null;
+  while (curIdx < curLines.length) out.push(curLines[curIdx++]!);
+  return out.join("\n");
+}
+
+function applyRevisionPatch(current: string, rawPatch: string): string | null {
+  if (rawPatch.startsWith("[")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawPatch);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(parsed)) return null;
+    if (parsed.length === 0) return current;
+    const first = parsed[0] as Record<string, unknown>;
+    if ("_tag" in first) {
+      const applied = TextDiff.applyText(current, parsed as readonly TextDiff.Edit<string>[]);
+      return Result.isSuccess(applied) ? applied.success : null;
+    }
+    return applyCompactPatch(current, parsed as readonly CompactDiffOp[]);
+  }
+  return applyLegacyUnifiedPatch(current, rawPatch);
+}
+
 function compileWorkspaceGlob(pattern: string): Glob.Glob {
   const trimmed = pattern.trim();
   const normalized = trimmed.startsWith("/workspace/")
@@ -197,8 +315,8 @@ export class WorkspaceStore {
       previous.length <= MAX_REVISION_DIFF_CHARS &&
       content.length <= MAX_REVISION_DIFF_CHARS
     ) {
-      const edits = TextDiff.lines(content, previous);
-      const reversePatch = JSON.stringify(edits);
+      const edits = TextDiff.lines(content, previous, { maxEdits: MAX_DIFF_EDITS });
+      const reversePatch = encodeCompactPatch(edits);
       this.sql.exec(
         `INSERT INTO tock_workspace_revisions (path, patch, created_at) VALUES (?, ?, ?)`,
         norm,
@@ -408,17 +526,11 @@ export class WorkspaceStore {
       .toArray();
     let reconstructed = current;
     for (const step of chain) {
-      let edits: readonly TextDiff.Edit<string>[];
-      try {
-        edits = JSON.parse(String(step.patch)) as readonly TextDiff.Edit<string>[];
-      } catch {
+      const next = applyRevisionPatch(reconstructed, String(step.patch));
+      if (next === null) {
         throw new Error(`workspace_rollback_patch_failed:${norm}:${step.id}`);
       }
-      const applied = TextDiff.applyText(reconstructed, edits);
-      if (Result.isFailure(applied)) {
-        throw new Error(`workspace_rollback_patch_failed:${norm}:${step.id}`);
-      }
-      reconstructed = applied.success;
+      reconstructed = next;
     }
     return this.writeKnownExisting(norm, reconstructed, current);
   }

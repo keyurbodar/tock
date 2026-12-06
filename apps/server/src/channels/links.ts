@@ -325,6 +325,14 @@ export async function resolveIcon(
   ]);
 }
 
+function withPrivateCacheControl(response: Response): Response {
+  const cc = response.headers.get("cache-control");
+  if (!cc || !/\bpublic\b/i.test(cc)) return response;
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", cc.replace(/\bpublic\b/gi, "private"));
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 async function cached(
   key: string,
   cache: Cache | null,
@@ -333,7 +341,7 @@ async function cached(
 ): Promise<Response> {
   const request = new Request(`https://tock-link.cache/${encodeURIComponent(key)}`);
   const hit = await cache?.match(request);
-  if (hit) return hit;
+  if (hit) return withPrivateCacheControl(hit);
   const response = await make();
   if (cache) {
     const putPromise = cache.put(request, response.clone()).catch(() => undefined);
@@ -343,7 +351,7 @@ async function cached(
       await putPromise;
     }
   }
-  return response;
+  return withPrivateCacheControl(response);
 }
 
 export async function handleLink(

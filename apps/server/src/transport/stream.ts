@@ -108,13 +108,7 @@ export class SessionStreamHub {
         const curRev = this.revisions.get(sub.threadId) ?? 0;
         if (sub.seenRev > curRev) this.revisions.set(sub.threadId, sub.seenRev);
         if (sub.seenSeq > 0) {
-          let stream = this.deps.chatLog.stream(sub.threadId);
-          let guard = 0;
-          while (stream.seq < sub.seenSeq && guard < 1024) {
-            this.deps.chatLog.ephemeral(sub.threadId, {});
-            stream = this.deps.chatLog.stream(sub.threadId);
-            guard += 1;
-          }
+          this.deps.chatLog.advanceSeq(sub.threadId, sub.seenSeq);
         }
       }
     }
@@ -409,7 +403,8 @@ export class SessionStreamHub {
     }
   }
 
-  broadcastChatEvent(threadId: string, event: ChatEvent, durable = false): void {
+  broadcastChatEvent(threadId: string, event: ChatEvent, _durable = false): void {
+    this.seedFromSockets();
     let encodedValues: string | undefined;
     for (const ws of this.deps.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
@@ -423,11 +418,8 @@ export class SessionStreamHub {
           encodedValues ??= JSON.stringify([event]);
           safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues));
           this.setSeen(this.socketSeenSeq, ws, subKey, event.seq);
-          if (durable) {
-            dirty = true;
-            return { ...sub, seenSeq: event.seq };
-          }
-          return sub;
+          dirty = true;
+          return { ...sub, seenSeq: event.seq };
         }
         if (event.type === "streaming") {
           const prevRev = Math.max(sub.seenRev, this.getSeen(this.socketSeenRev, ws, subKey));
@@ -488,8 +480,15 @@ export class SessionStreamHub {
     const initial: ChatEvent[] = [...head, ...updates, { type: "synced", seq: lastSeq }];
     safeSend(ws, encodeChunk(requestId, initial));
 
-    if (session !== undefined && (this.deps.runningSessions.has(session) || snapshot?.live?.run !== undefined)) {
-      await this.ensureSessionWatch(session);
+    if (session !== undefined) {
+      const hasLiveRun =
+        this.deps.runningSessions.has(session) ||
+        snapshot?.live?.run !== undefined ||
+        (resumed &&
+          ((await this.conversationDoc(session, "pi.live")) as LiveState | undefined)?.run !== undefined);
+      if (hasLiveRun) {
+        await this.ensureSessionWatch(session);
+      }
     }
   }
 

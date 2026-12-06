@@ -2,51 +2,106 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
 import * as Cookies from "effect/http/Cookies";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as JoseError from "effect/jose/JoseError";
 import * as Jwks from "effect/jose/Jwks";
 import * as Jwt from "effect/jose/Jwt";
 import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { Env } from "../env.js";
 import { constantTimeEqual, sha256Hex } from "../lib/crypto.js";
+import { withTimeoutOption } from "../lib/effect.js";
+import { readCapped } from "../lib/http.js";
 
 export { constantTimeEqual };
+
+const JWKS_TTL_MS = 10 * 60_000;
+const JWKS_COOLDOWN_MS = 30_000;
+const JWKS_TIMEOUT_MS = 5_000;
+const JWKS_MAX_BYTES = 128 * 1024;
+const JWKS_MAX_KEYS = 64;
 
 const AccessClaims = Schema.Struct({
   email: Schema.optionalKey(Schema.String),
 });
 
+const decodeKeySet = Schema.decodeUnknownResult(Jwks.KeySet);
 const accessCryptoLayer = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto));
-const accessHttpLayer = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
-);
 
-type AccessRuntime = ManagedRuntime.ManagedRuntime<
-  Jwks.Jwks | Signature.Signature,
-  JoseError.JoseError
->;
+/** Pure data-only JWKS cache (never stores Promises/Deferreds/I/O across Cloudflare Worker requests). */
+interface CachedKeySet {
+  readonly domain: string;
+  readonly keySet: Jwks.KeySet;
+  readonly fetchedAt: number;
+  readonly expiresAt: number;
+}
 
-let cachedRuntime: { readonly domain: string; readonly runtime: AccessRuntime } | null = null;
+let cachedKeySet: CachedKeySet | null = null;
+let lastFailedRefresh: { readonly domain: string; readonly at: number } | null = null;
 
-function getAccessRuntime(teamDomain: string): AccessRuntime {
-  if (cachedRuntime && cachedRuntime.domain === teamDomain) {
-    return cachedRuntime.runtime;
+async function fetchAccessKeySet(teamDomain: string): Promise<Jwks.KeySet | null> {
+  let url: URL;
+  try {
+    url = new URL(`https://${teamDomain}/cdn-cgi/access/certs`);
+    if (url.protocol !== "https:" || url.hostname !== teamDomain) return null;
+  } catch {
+    return null;
   }
-  if (cachedRuntime) {
-    void cachedRuntime.runtime.dispose();
+
+  const now = Date.now();
+  if (lastFailedRefresh && lastFailedRefresh.domain === teamDomain && now - lastFailedRefresh.at < JWKS_COOLDOWN_MS) {
+    return null;
   }
-  const jwksLayer = Jwks.layerRemote({
-    url: `https://${teamDomain}/cdn-cgi/access/certs`,
-    timeToLive: "10 minutes",
-    cooldown: "30 seconds",
-    timeout: "5 seconds",
-  }).pipe(Layer.provide(accessHttpLayer));
-  const runtime = ManagedRuntime.make(Layer.mergeAll(jwksLayer, accessCryptoLayer));
-  cachedRuntime = { domain: teamDomain, runtime };
-  return runtime;
+
+  try {
+    const res = await withTimeoutOption(JWKS_TIMEOUT_MS, (signal) =>
+      fetch(url.toString(), { redirect: "manual", signal }),
+    );
+    if (!res || res.status !== 200 || !res.body) {
+      lastFailedRefresh = { domain: teamDomain, at: Date.now() };
+      return null;
+    }
+    const capped = await readCapped(res.body, JWKS_MAX_BYTES);
+    if (!capped) {
+      lastFailedRefresh = { domain: teamDomain, at: Date.now() };
+      return null;
+    }
+    const raw = JSON.parse(new TextDecoder().decode(capped)) as { keys?: unknown };
+    if (!raw || !Array.isArray(raw.keys) || raw.keys.length > JWKS_MAX_KEYS) {
+      lastFailedRefresh = { domain: teamDomain, at: Date.now() };
+      return null;
+    }
+    const decoded = decodeKeySet(raw);
+    if (Result.isFailure(decoded)) {
+      lastFailedRefresh = { domain: teamDomain, at: Date.now() };
+      return null;
+    }
+    const fetchedAt = Date.now();
+    cachedKeySet = {
+      domain: teamDomain,
+      keySet: decoded.success,
+      fetchedAt,
+      expiresAt: fetchedAt + JWKS_TTL_MS,
+    };
+    lastFailedRefresh = null;
+    return decoded.success;
+  } catch {
+    lastFailedRefresh = { domain: teamDomain, at: Date.now() };
+    return null;
+  }
+}
+
+async function getAccessKeySet(teamDomain: string, forceRefresh = false): Promise<Jwks.KeySet | null> {
+  const now = Date.now();
+  if (cachedKeySet && cachedKeySet.domain === teamDomain) {
+    if (!forceRefresh && cachedKeySet.expiresAt > now) {
+      return cachedKeySet.keySet;
+    }
+    if (forceRefresh && now - cachedKeySet.fetchedAt < JWKS_COOLDOWN_MS) {
+      return null;
+    }
+  }
+  return fetchAccessKeySet(teamDomain);
 }
 
 function classifyJwtError(error: Jwt.JwtError): string {
@@ -71,6 +126,18 @@ function classifyJwtError(error: Jwt.JwtError): string {
     default:
       return "invalid_jwt";
   }
+}
+
+async function verifyWithLocalKeySet(token: string, aud: string, keySet: Jwks.KeySet) {
+  const layer = Layer.mergeAll(Jwks.layerLocal(keySet), accessCryptoLayer);
+  return Effect.runPromise(
+    Effect.result(
+      Jwt.verifyWithKeySet(AccessClaims, token, {
+        algorithms: ["RS256"],
+        audience: aud,
+      }).pipe(Effect.provide(layer)),
+    ),
+  );
 }
 
 export interface AuthResult {
@@ -122,15 +189,23 @@ export async function authenticateRequest(
     return { ok: false, reason: "missing_access_jwt" };
   }
 
-  const runtime = getAccessRuntime(teamDomain);
-  const outcome = await runtime.runPromise(
-    Effect.result(
-      Jwt.verifyWithKeySet(AccessClaims, token, {
-        algorithms: ["RS256"],
-        audience: aud,
-      }),
-    ),
-  );
+  const keySet = await getAccessKeySet(teamDomain);
+  if (!keySet) {
+    return { ok: false, reason: "access_certs_unavailable" };
+  }
+
+  let outcome = await verifyWithLocalKeySet(token, aud, keySet);
+  if (
+    Result.isFailure(outcome) &&
+    JoseError.isJoseError(outcome.failure) &&
+    outcome.failure.reason._tag === "KeyNotFound"
+  ) {
+    const refreshed = await getAccessKeySet(teamDomain, true);
+    if (refreshed) {
+      outcome = await verifyWithLocalKeySet(token, aud, refreshed);
+    }
+  }
+
   if (Result.isFailure(outcome)) {
     return { ok: false, reason: classifyJwtError(outcome.failure) };
   }
@@ -142,7 +217,7 @@ export async function authenticateRequest(
   return { ok: true, owner };
 }
 
-export const ACCESS_COOKIE = "tock_key";
+const ACCESS_COOKIE = "tock_key";
 
 export async function accessKeyDigest(key: string): Promise<string> {
   return sha256Hex(`tock-access:${key}`);

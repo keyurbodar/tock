@@ -71,10 +71,9 @@ export default {
       return new Response(rendered.document, {
         headers: {
           "content-type": "text/html; charset=utf-8",
-          "cache-control": "public, max-age=300",
-          "cache-tag": `visual:${verified.visualId}`,
+          "cache-control": "no-store",
           "content-security-policy":
-            "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self'; img-src data: https:; font-src data: https:",
+            `sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' ${url.origin}/vendor/; img-src data: https:; font-src data: https:`,
           "referrer-policy": "no-referrer",
           "x-content-type-options": "nosniff",
         },
@@ -88,8 +87,8 @@ export default {
 
     if (url.pathname.startsWith("/api/hooks/") && request.method === "POST") {
       const hookId = url.pathname.slice("/api/hooks/".length);
-      const owner =
-        url.searchParams.get("owner")?.trim() || env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
+      const queryOwner = env.DEV_ALLOW_ANON === "1" ? url.searchParams.get("owner")?.trim() : undefined;
+      const owner = queryOwner || env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
       const token = request.headers.get("x-tock-hook-token") ?? url.searchParams.get("token") ?? "";
       const filterPlugin = url.searchParams.get("filter") ?? undefined;
       const channelId = url.searchParams.get("channel") ?? undefined;
@@ -227,7 +226,12 @@ export default {
 
     const providerCredMatch = url.pathname.match(/^\/api\/providers\/([^/]+)\/credential$/);
     if (providerCredMatch) {
-      const providerId = decodeURIComponent(providerCredMatch[1]!);
+      let providerId: string;
+      try {
+        providerId = decodeURIComponent(providerCredMatch[1]!);
+      } catch {
+        return Response.json({ ok: false, error: "invalid_provider_id" }, { status: 400 });
+      }
       if (request.method === "POST") {
         const parsed = await parseJsonBody(request, HttpBodies.providerCredential);
         return parsed.ok ? Response.json(await stub.setProviderCredential(providerId, parsed.value.apiKey)) : parsed.response;
@@ -289,7 +293,13 @@ export default {
     }
     const revokeGrantMatch = url.pathname.match(/^\/api\/mcp\/grants\/([^/]+)$/);
     if (revokeGrantMatch && request.method === "DELETE") {
-      return Response.json({ revoked: await stub.oauthRevokeGrant(auth.owner, decodeURIComponent(revokeGrantMatch[1]!)) });
+      let grantId: string;
+      try {
+        grantId = decodeURIComponent(revokeGrantMatch[1]!);
+      } catch {
+        return Response.json({ ok: false, error: "invalid_grant_id" }, { status: 400 });
+      }
+      return Response.json({ revoked: await stub.oauthRevokeGrant(auth.owner, grantId) });
     }
 
     if (url.pathname === "/api/openui/tool" && request.method === "POST") {

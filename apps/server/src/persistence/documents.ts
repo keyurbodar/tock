@@ -155,7 +155,6 @@ async function forEachXmlEvent(
           onEvent(event);
         }),
       ),
-      Effect.orElseSucceed(() => undefined),
     ),
   );
 }
@@ -173,11 +172,11 @@ async function extractWordXmlBlocks(
   let currentRowCells: string[] = [];
   let inCell = false;
   let currentCellParagraphs: string[] = [];
-  let inParagraph = false;
-  let paragraphParts: string[] = [];
-  let inText = false;
+  const paragraphStack: string[][] = [];
+  let textDepth = 0;
 
   await forEachXmlEvent(xml, (event) => {
+    const activeParagraph = paragraphStack[paragraphStack.length - 1];
     if (event._tag === "StartElement") {
       const local = xmlLocalName(event.name);
       if (local === "tbl") {
@@ -190,25 +189,23 @@ async function extractWordXmlBlocks(
         inCell = true;
         currentCellParagraphs = [];
       } else if (local === "p") {
-        inParagraph = true;
-        paragraphParts = [];
-      } else if (local === "t" && inParagraph) {
-        inText = true;
-      } else if (local === "tab" && inParagraph) {
-        paragraphParts.push("\t");
-      } else if ((local === "br" || local === "cr") && inParagraph) {
-        paragraphParts.push("\n");
+        paragraphStack.push([]);
+      } else if (local === "t" && activeParagraph) {
+        textDepth += 1;
+      } else if (local === "tab" && activeParagraph) {
+        activeParagraph.push("\t");
+      } else if ((local === "br" || local === "cr") && activeParagraph) {
+        activeParagraph.push("\n");
       }
     } else if (event._tag === "Text") {
-      if (inText) paragraphParts.push(event.text);
+      if (textDepth > 0 && activeParagraph) activeParagraph.push(event.text);
     } else if (event._tag === "EndElement") {
       const local = xmlLocalName(event.name);
-      if (local === "t") {
-        inText = false;
-      } else if (local === "p" && inParagraph) {
-        inParagraph = false;
-        inText = false;
-        const pText = paragraphParts.join("").replace(/[ \t]+\n/g, "\n").trim();
+      if (local === "t" && textDepth > 0) {
+        textDepth -= 1;
+      } else if (local === "p" && paragraphStack.length > 0) {
+        const parts = paragraphStack.pop()!;
+        const pText = parts.join("").replace(/[ \t]+\n/g, "\n").trim();
         if (pText) {
           if (tableDepth > 0 && inCell) {
             currentCellParagraphs.push(pText);
@@ -287,6 +284,7 @@ async function extractDocx(bytes: Uint8Array): Promise<ExtractedDocument> {
 async function parseSharedStrings(xml: string): Promise<string[]> {
   const strings: string[] = [];
   let inSi = false;
+  let phoneticDepth = 0;
   let inT = false;
   let parts: string[] = [];
 
@@ -296,7 +294,9 @@ async function parseSharedStrings(xml: string): Promise<string[]> {
       if (local === "si") {
         inSi = true;
         parts = [];
-      } else if (local === "t" && inSi) {
+      } else if (local === "rPh" && inSi) {
+        phoneticDepth += 1;
+      } else if (local === "t" && inSi && phoneticDepth === 0) {
         inT = true;
       }
     } else if (event._tag === "Text") {
@@ -305,8 +305,11 @@ async function parseSharedStrings(xml: string): Promise<string[]> {
       const local = xmlLocalName(event.name);
       if (local === "t") {
         inT = false;
+      } else if (local === "rPh" && phoneticDepth > 0) {
+        phoneticDepth -= 1;
       } else if (local === "si" && inSi) {
         inSi = false;
+        phoneticDepth = 0;
         inT = false;
         strings.push(parts.join(""));
       }

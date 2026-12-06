@@ -23,8 +23,8 @@ export async function handleFileUpload(
     decodeHeader(request.headers.get("x-file-name")) || url.searchParams.get("name") || "upload.bin";
   const mime = request.headers.get("content-type") || "application/octet-stream";
   const sessionId = url.searchParams.get("sessionId") ?? undefined;
-  const rawLen = request.headers.get("content-length");
-  const declaredLen = rawLen !== null ? Number(rawLen) : NaN;
+  const rawLen = request.headers.get("content-length")?.trim() ?? "";
+  const declaredLen = /^\d+$/.test(rawLen) ? Number(rawLen) : NaN;
   if (Number.isFinite(declaredLen) && declaredLen > MAX_FILE_UPLOAD_BYTES) {
     return Response.json(
       { ok: false, error: "payload_too_large", limit: MAX_FILE_UPLOAD_BYTES },
@@ -34,7 +34,8 @@ export async function handleFileUpload(
 
   if (env.FILES) {
     const id = crypto.randomUUID();
-    const r2Key = `files/${id}/${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    const safeName = (name.replace(/[^a-zA-Z0-9._-]/g, "_") || "upload.bin").slice(0, 200);
+    const r2Key = `files/${id}/${safeName}`;
     let size: number;
     if (Number.isSafeInteger(declaredLen) && declaredLen >= 0) {
       const body = declaredLen === 0 || !request.body ? new Uint8Array(0) : request.body;

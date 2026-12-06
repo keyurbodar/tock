@@ -1,6 +1,7 @@
 import * as Cache from "effect/Cache";
-import type * as Duration from "effect/Duration";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
@@ -183,14 +184,14 @@ export function createSingleFlightCache<K, V>(opts: {
   readonly ttl?: Duration.Input;
   readonly lookup: (key: K) => Promise<V>;
 }): SingleFlightCache<K, V> {
+  const successTtl = opts.ttl !== undefined ? opts.ttl : Duration.infinity;
   let cachePromise: Promise<Cache.Cache<K, V, AsyncOpError>> | null = null;
   const getCache = (): Promise<Cache.Cache<K, V, AsyncOpError>> => {
     if (!cachePromise) {
       cachePromise = Effect.runPromise(
-        Cache.make({
+        Cache.makeWith((key: K) => wrapPromise(() => opts.lookup(key)), {
           capacity: opts.capacity,
-          ...(opts.ttl !== undefined ? { timeToLive: opts.ttl } : {}),
-          lookup: (key: K) => wrapPromise(() => opts.lookup(key)),
+          timeToLive: (exit) => (Exit.isSuccess(exit) ? successTtl : Duration.zero),
         }),
       );
     }

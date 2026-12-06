@@ -76,6 +76,13 @@ export class ChatLog {
     return update
   }
 
+  advanceSeq(sessionId: string, targetSeq: number): void {
+    const row = this.stream(sessionId)
+    if (targetSeq > row.seq) {
+      this.rows.set(sessionId, { ...row, seq: targetSeq, nonReplayableBelow: targetSeq })
+    }
+  }
+
   after(sessionId: string, seq: number, limit = KEEP): ChatUpdate[] {
     const rows = this.sql
       .exec<{ payload_json: string }>(
