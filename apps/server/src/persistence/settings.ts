@@ -1,12 +1,11 @@
+import { CLOCK_TIME_RE } from "@tock/protocol";
 import type { OwnerSettings } from "../types.js";
-
-const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 function normalizeHHMM(value: string | null | undefined, fallback: string | null): string | null {
   if (value === undefined) return fallback;
   if (value === null || value === "") return null;
   const trimmed = value.trim();
-  if (!HHMM_RE.test(trimmed)) {
+  if (!CLOCK_TIME_RE.test(trimmed)) {
     throw new Error(`invalid_time_format:${trimmed}`);
   }
   return trimmed;
@@ -26,7 +25,7 @@ export class SettingsStore {
       .exec(
         `SELECT max_subagents, model, background_model, timezone,
                 proactive_heartbeat, quiet_hours_start, quiet_hours_end, morning_brief_time, memory_paused, updated_at
-         FROM tock_settings WHERE id = 1`
+         FROM tock_settings WHERE id = 1`,
       )
       .one();
     this.cache = {
@@ -39,7 +38,7 @@ export class SettingsStore {
       quietHoursEnd: row.quiet_hours_end ? String(row.quiet_hours_end) : null,
       morningBriefTime: row.morning_brief_time ? String(row.morning_brief_time) : null,
       memoryPaused: Number(row.memory_paused ?? 0) === 1,
-      updatedAt: Number(row.updated_at)
+      updatedAt: Number(row.updated_at),
     };
     return this.cache;
   }
@@ -57,7 +56,7 @@ export class SettingsStore {
       quietHoursEnd: normalizeHHMM(patch.quietHoursEnd, cur.quietHoursEnd),
       morningBriefTime: normalizeHHMM(patch.morningBriefTime, cur.morningBriefTime),
       memoryPaused: patch.memoryPaused ?? cur.memoryPaused,
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
     };
     this.sql.exec(
       `UPDATE tock_settings
@@ -74,7 +73,7 @@ export class SettingsStore {
       next.quietHoursEnd,
       next.morningBriefTime,
       next.memoryPaused ? 1 : 0,
-      next.updatedAt
+      next.updatedAt,
     );
     this.cache = next;
     return next;

@@ -1,11 +1,16 @@
 import { applyPatch, createPatch } from "diff";
+import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
 
 export const MAX_WORKSPACE_FILE_BYTES = 512 * 1024;
 const MAX_WORKSPACE_FILES = 500;
 const MAX_REVISIONS_PER_FILE = 10;
+const MAX_REVISION_DIFF_CHARS = 128 * 1024;
 const DEFAULT_GREP_MAX_MATCHES = 100;
 const MAX_GREP_LINE_CHARS = 300;
+const DEFAULT_SCRATCH_TTL_MS = 24 * 60 * 60 * 1000;
 const SCRATCH_PREFIX = "/workspace/.scratch/";
+
+const utf8Encoder = new TextEncoder();
 
 export interface WorkspaceFileEntry {
   readonly path: string;
@@ -167,49 +172,61 @@ export class WorkspaceStore {
     return row ? String(row.content) : null;
   }
 
-  write(path: string, content: string, opts?: WorkspaceWriteOptions): WorkspaceFileEntry {
-    const norm = normalizeWorkspacePath(path);
-    const size = new TextEncoder().encode(content).byteLength;
+  private writeKnownExisting(
+    norm: string,
+    content: string,
+    previous: string | null,
+    opts?: WorkspaceWriteOptions,
+  ): WorkspaceFileEntry {
+    const size = utf8Encoder.encode(content).byteLength;
     if (size > MAX_WORKSPACE_FILE_BYTES) {
       throw new Error(`workspace_file_too_large_max_${MAX_WORKSPACE_FILE_BYTES}`);
     }
-    const existing = this.sql
-      .exec<{ content: string }>(`SELECT content FROM tock_workspace_files WHERE path = ?`, norm)
-      .toArray()[0];
-    if (!existing) {
+    const now = opts?.now ?? Date.now();
+    if (previous === null) {
       const count = Number(
         this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_workspace_files`).one().n ?? 0,
       );
       if (count >= MAX_WORKSPACE_FILES) {
-        throw new Error(`workspace_file_limit_${MAX_WORKSPACE_FILES}`);
+        const pruned = this.pruneScratch(DEFAULT_SCRATCH_TTL_MS, now);
+        const remaining =
+          pruned > 0
+            ? Number(
+                this.sql
+                  .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_workspace_files`)
+                  .one().n ?? 0,
+              )
+            : count;
+        if (remaining >= MAX_WORKSPACE_FILES) {
+          throw new Error(`workspace_file_limit_${MAX_WORKSPACE_FILES}`);
+        }
       }
     }
-    const now = opts?.now ?? Date.now();
+
     const shouldRecordRevision = opts?.recordRevision ?? !norm.startsWith(SCRATCH_PREFIX);
-    if (existing && shouldRecordRevision) {
-      const previous = String(existing.content);
-      if (previous !== content) {
-        const reversePatch = createPatch(norm, content, previous, "after", "before");
-        this.sql.exec(
-          `INSERT INTO tock_workspace_revisions (path, patch, created_at) VALUES (?, ?, ?)`,
-          norm,
-          reversePatch,
-          now,
-        );
-        this.sql.exec(
-          `DELETE FROM tock_workspace_revisions
-           WHERE path = ? AND id NOT IN (
-             SELECT id FROM tock_workspace_revisions
-             WHERE path = ?
-             ORDER BY id DESC
-             LIMIT ?
-           )`,
-          norm,
-          norm,
-          MAX_REVISIONS_PER_FILE,
-        );
-      }
+    if (
+      previous !== null &&
+      shouldRecordRevision &&
+      previous !== content &&
+      previous.length <= MAX_REVISION_DIFF_CHARS &&
+      content.length <= MAX_REVISION_DIFF_CHARS
+    ) {
+      const reversePatch = createPatch(norm, content, previous, "after", "before");
+      this.sql.exec(
+        `INSERT INTO tock_workspace_revisions (path, patch, created_at) VALUES (?, ?, ?)`,
+        norm,
+        reversePatch,
+        now,
+      );
+      pruneByCutoff(this.sql, {
+        table: "tock_workspace_revisions",
+        orderColumn: "id",
+        keep: MAX_REVISIONS_PER_FILE,
+        where: "path = ?",
+        params: [norm],
+      });
     }
+
     this.sql.exec(
       `INSERT INTO tock_workspace_files (path, content, size, updated_at)
        VALUES (?, ?, ?, ?)
@@ -225,6 +242,14 @@ export class WorkspaceStore {
     return { path: norm, size, updatedAt: now };
   }
 
+  write(path: string, content: string, opts?: WorkspaceWriteOptions): WorkspaceFileEntry {
+    const norm = normalizeWorkspacePath(path);
+    const existing = this.sql
+      .exec<{ content: string }>(`SELECT content FROM tock_workspace_files WHERE path = ?`, norm)
+      .toArray()[0];
+    return this.writeKnownExisting(norm, content, existing ? String(existing.content) : null, opts);
+  }
+
   edit(
     path: string,
     oldString: string,
@@ -238,8 +263,8 @@ export class WorkspaceStore {
     if (current.includes(oldString)) {
       const next = replaceAll
         ? current.split(oldString).join(newString)
-        : current.replace(oldString, newString);
-      return this.write(norm, next);
+        : current.replace(oldString, () => newString);
+      return this.writeKnownExisting(norm, next, current);
     }
     const fuzzyMatches = findWhitespaceTolerantSpans(current, oldString);
     if (fuzzyMatches.length === 0) {
@@ -249,18 +274,22 @@ export class WorkspaceStore {
       throw new Error(`workspace_edit_ambiguous:${norm}:${fuzzyMatches.length}_matches`);
     }
     const eol = current.includes("\r\n") ? "\r\n" : "\n";
-    const normalizedReplacement = newString.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n/g, eol);
+    const normalizedReplacement = newString
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/\n/g, eol);
     const next = applySpans(current, fuzzyMatches, normalizedReplacement);
-    return this.write(norm, next);
+    return this.writeKnownExisting(norm, next, current);
   }
 
   delete(path: string): boolean {
     const norm = normalizeWorkspacePath(path);
-    const exists = this.sql
-      .exec(`SELECT path FROM tock_workspace_files WHERE path = ?`, norm)
-      .toArray().length;
-    if (!exists) return false;
-    this.sql.exec(`DELETE FROM tock_workspace_files WHERE path = ?`, norm);
+    const deleted = deleteReturningChanged(
+      this.sql,
+      `DELETE FROM tock_workspace_files WHERE path = ?`,
+      norm,
+    );
+    if (!deleted) return false;
     this.sql.exec(`DELETE FROM tock_workspace_revisions WHERE path = ?`, norm);
     return true;
   }
@@ -308,7 +337,10 @@ export class WorkspaceStore {
         `workspace_grep_invalid_regex:${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const maxMatches = Math.max(1, Math.min(500, Math.floor(opts?.maxMatches ?? DEFAULT_GREP_MAX_MATCHES)));
+    const maxMatches = Math.max(
+      1,
+      Math.min(500, Math.floor(opts?.maxMatches ?? DEFAULT_GREP_MAX_MATCHES)),
+    );
     const normPrefix = prefix?.trim()
       ? normalizeWorkspacePath(prefix).replace(/\/+$/, "")
       : "/workspace";
@@ -353,12 +385,11 @@ export class WorkspaceStore {
         clamped,
       )
       .toArray();
-    const encoder = new TextEncoder();
     return rows.map((row) => ({
       id: Number(row.id),
       path: String(row.path),
       createdAt: Number(row.created_at),
-      patchBytes: encoder.encode(String(row.patch)).byteLength,
+      patchBytes: utf8Encoder.encode(String(row.patch)).byteLength,
     }));
   }
 
@@ -396,7 +427,7 @@ export class WorkspaceStore {
       }
       reconstructed = applied;
     }
-    return this.write(norm, reconstructed);
+    return this.writeKnownExisting(norm, reconstructed, current);
   }
 
   writeScratch(
@@ -409,12 +440,12 @@ export class WorkspaceStore {
     const pruneEvery = Math.max(1, Math.floor(opts?.pruneEvery ?? 32));
     this.scratchWrites += 1;
     if (this.scratchWrites % pruneEvery === 0) {
-      this.pruneScratch(opts?.ttlMs ?? 24 * 60 * 60 * 1000, now);
+      this.pruneScratch(opts?.ttlMs ?? DEFAULT_SCRATCH_TTL_MS, now);
     }
     return entry;
   }
 
-  pruneScratch(olderThanMs = 24 * 60 * 60 * 1000, now = Date.now()): number {
+  pruneScratch(olderThanMs = DEFAULT_SCRATCH_TTL_MS, now = Date.now()): number {
     const cutoff = now - Math.max(0, olderThanMs);
     const res = this.sql.exec(
       `DELETE FROM tock_workspace_files

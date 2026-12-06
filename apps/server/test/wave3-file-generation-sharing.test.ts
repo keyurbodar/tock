@@ -687,6 +687,24 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(rendered).toContain("createFiles");
       expect(rendered).toContain("shareFile");
       expect(rendered).toContain("searchFiles");
+
+      const doInst = instance as unknown as DOInternals;
+      // Workspace edit preserves literal "$" patterns ($&, $$, $1).
+      doInst.workspace.write("/workspace/price.txt", "price: PLACEHOLDER");
+      doInst.workspace.edit("/workspace/price.txt", "PLACEHOLDER", "$& $$ $1 $99");
+      expect(doInst.workspace.read("/workspace/price.txt")).toBe("price: $& $$ $1 $99");
+
+      // HtmlVisualStore.renderDocument checks expectedNonce when supplied.
+      const vis = doInst.visuals.upsert({
+        id: "vis-render-helper",
+        title: "Helper <Test>",
+        html: "<div>ok</div>",
+      });
+      expect(vis.ok).toBe(true);
+      doInst.visuals.setShareToken("vis-render-helper", "nonce-abc");
+      expect(doInst.visuals.renderDocument("vis-render-helper", "https://tock.local", "wrong")).toBeNull();
+      const renderedDoc = doInst.visuals.renderDocument("vis-render-helper", "https://tock.local", "nonce-abc");
+      expect(renderedDoc?.document).toContain("<title>Helper &lt;Test&gt;</title>");
     });
   });
 });

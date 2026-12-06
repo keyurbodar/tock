@@ -1,4 +1,6 @@
-import { sanitizeFtsQuery } from "../memory/memory.js";
+import { FileTooLargeError } from "../lib/effect.js";
+import { sanitizeFtsQuery } from "../lib/sql.js";
+import { capUtf8Bytes } from "../lib/text.js";
 import type { FileMeta } from "../types.js";
 import {
   extractDocumentText,
@@ -9,8 +11,7 @@ import {
 
 const MAX_SQLITE_BLOB_BYTES = 4 * 1024 * 1024;
 const MAX_INDEXED_TEXT_BYTES = 64 * 1024;
-
-const utf8Encoder = new TextEncoder();
+const DEFERRED_EXTRACT_THRESHOLD_BYTES = 64 * 1024;
 
 export interface FileSearchHit {
   readonly fileId: string;
@@ -21,17 +22,36 @@ export interface FileSearchHit {
   readonly rank: number;
 }
 
+export interface FileSearchWithMetaHit extends FileSearchHit {
+  readonly meta: FileMeta;
+}
+
 export interface ImageDimensions {
   readonly width: number;
   readonly height: number;
 }
 
-export interface ExtractedFileResult {
-  readonly meta: FileMeta;
+export interface ExtractedPayload {
   readonly kind: DocumentKind;
   readonly text: string | null;
   readonly metadata?: DocumentMetadata;
   readonly dimensions?: ImageDimensions;
+}
+
+export interface ExtractedFileResult extends ExtractedPayload {
+  readonly meta: FileMeta;
+}
+
+export interface FilePutOptions {
+  readonly skipExtract?: boolean;
+  readonly preExtracted?: ExtractedPayload;
+  readonly preExtractedText?: string;
+  readonly deferBackground?: (promise: Promise<void>) => void;
+}
+
+export interface FileMetaWithLocator {
+  readonly meta: FileMeta;
+  readonly r2Key: string | null;
 }
 
 export function sniffImageDimensions(bytes: Uint8Array): ImageDimensions | undefined {
@@ -49,7 +69,13 @@ export function sniffImageDimensions(bytes: Uint8Array): ImageDimensions | undef
       if (bytes[offset] !== 0xff) return undefined;
       const marker = bytes[offset + 1]!;
       const length = view.getUint16(offset + 2);
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
         return { width: view.getUint16(offset + 7), height: view.getUint16(offset + 5) };
       }
       offset += 2 + length;
@@ -58,22 +84,34 @@ export function sniffImageDimensions(bytes: Uint8Array): ImageDimensions | undef
   return undefined;
 }
 
-function capUtf8Bytes(text: string, maxBytes: number): string {
-  if (utf8Encoder.encode(text).byteLength <= maxBytes) return text;
-  let lo = 0;
-  let hi = Math.min(text.length, maxBytes);
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >>> 1;
-    if (utf8Encoder.encode(text.slice(0, mid)).byteLength <= maxBytes) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
+function mapFileMetaRow(r: Record<string, unknown>): FileMeta {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    mime: String(r.mime),
+    size: Number(r.size),
+    storageKind: r.storage_kind === "r2" ? "r2" : "sqlite",
+    sessionId: r.session_id ? String(r.session_id) : null,
+    createdAt: Number(r.created_at),
+  };
+}
+
+function parseExtractedJson(raw: unknown): ExtractedPayload | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<ExtractedPayload>;
+    if (typeof parsed !== "object" || parsed === null || typeof parsed.kind !== "string") {
+      return null;
     }
+    return {
+      kind: parsed.kind,
+      text: typeof parsed.text === "string" ? parsed.text : null,
+      ...(parsed.metadata ? { metadata: parsed.metadata } : {}),
+      ...(parsed.dimensions ? { dimensions: parsed.dimensions } : {}),
+    };
+  } catch {
+    return null;
   }
-  if (lo > 0 && text.charCodeAt(lo - 1) >= 0xd800 && text.charCodeAt(lo - 1) <= 0xdbff) {
-    lo -= 1;
-  }
-  return text.slice(0, lo);
 }
 
 type SafeExtractionResult =
@@ -92,6 +130,55 @@ async function safeExtractDocument(
   }
 }
 
+function toExtractedPayload(
+  extracted: SafeExtractionResult,
+  bytes: Uint8Array,
+  mime: string,
+): ExtractedPayload {
+  if (!extracted.ok) {
+    return {
+      kind: "binary",
+      text: null,
+      metadata: { extractionError: extracted.error },
+    };
+  }
+  const dimensions =
+    extracted.doc.text === null && mime.startsWith("image/")
+      ? sniffImageDimensions(bytes)
+      : undefined;
+  return {
+    kind: extracted.doc.kind,
+    text: extracted.doc.text,
+    ...(extracted.doc.metadata ? { metadata: extracted.doc.metadata } : {}),
+    ...(dimensions ? { dimensions } : {}),
+  };
+}
+
+function resolvePreExtracted(
+  opts: FilePutOptions | undefined,
+  bytes: Uint8Array,
+  mime: string,
+): ExtractedPayload | null {
+  if (opts?.preExtracted) {
+    const pre = opts.preExtracted;
+    if (pre.text === null && !pre.dimensions && mime.startsWith("image/")) {
+      const dimensions = sniffImageDimensions(bytes);
+      return dimensions ? { ...pre, dimensions } : pre;
+    }
+    return pre;
+  }
+  if (opts?.preExtractedText !== undefined) {
+    return { kind: "text", text: opts.preExtractedText };
+  }
+  return null;
+}
+
+function blobToBytes(blob: unknown): Uint8Array | null {
+  if (blob instanceof ArrayBuffer) return new Uint8Array(blob);
+  if (blob instanceof Uint8Array) return blob;
+  return null;
+}
+
 export class FileStore {
   private readonly sql: SqlStorage;
   private readonly bucket: R2Bucket | undefined;
@@ -101,18 +188,14 @@ export class FileStore {
     this.bucket = bucket;
   }
 
-  private indexExtractedText(
+  private indexFts(
     id: string,
     name: string,
     mime: string,
     createdAt: number,
-    extracted: SafeExtractionResult,
+    payload: ExtractedPayload,
   ): void {
-    if (!extracted.ok) {
-      console.warn("file_extract_index_skipped", { fileId: id, name, mime, error: extracted.error });
-      return;
-    }
-    const rawText = extracted.doc.text?.trim();
+    const rawText = payload.text?.trim();
     if (!rawText) return;
     const capped = capUtf8Bytes(rawText, MAX_INDEXED_TEXT_BYTES);
     this.sql.exec(
@@ -126,91 +209,187 @@ export class FileStore {
     );
   }
 
+  private async extractAndIndexDeferred(
+    id: string,
+    name: string,
+    mime: string,
+    bytes: Uint8Array,
+    createdAt: number,
+  ): Promise<void> {
+    try {
+      const extracted = await safeExtractDocument(bytes, name, mime);
+      if (!extracted.ok) {
+        console.warn("file_extract_index_skipped", {
+          fileId: id,
+          name,
+          mime,
+          error: extracted.error,
+        });
+      }
+      const payload = toExtractedPayload(extracted, bytes, mime);
+      const updated = this.sql.exec(
+        `UPDATE tock_files SET extracted_json = ? WHERE id = ?`,
+        JSON.stringify(payload),
+        id,
+      );
+      if (updated.rowsWritten > 0 && extracted.ok) {
+        this.indexFts(id, name, mime, createdAt, payload);
+      }
+    } catch (error) {
+      console.warn("file_extract_deferred_failed", {
+        fileId: id,
+        name,
+        mime,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   async put(
     name: string,
     mime: string,
     bytes: Uint8Array,
     sessionId: string | null = null,
+    opts?: FilePutOptions,
   ): Promise<FileMeta> {
     const id = crypto.randomUUID();
     const now = Date.now();
     const size = bytes.byteLength;
+    const preExtracted = resolvePreExtracted(opts, bytes, mime);
+    const shouldSkip = preExtracted === null && Boolean(opts?.skipExtract);
+    const shouldDefer =
+      preExtracted === null &&
+      !shouldSkip &&
+      Boolean(opts?.deferBackground) &&
+      size > DEFERRED_EXTRACT_THRESHOLD_BYTES;
+
+    let payload: ExtractedPayload | null = preExtracted;
+    let extractOk = preExtracted !== null;
 
     if (this.bucket) {
       const r2Key = `files/${id}/${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      const [, extracted] = await Promise.all([
-        this.bucket.put(r2Key, bytes, { httpMetadata: { contentType: mime } }),
-        safeExtractDocument(bytes, name, mime),
-      ]);
+      const uploadPromise = this.bucket.put(r2Key, bytes, { httpMetadata: { contentType: mime } });
+      if (preExtracted === null && !shouldSkip && !shouldDefer) {
+        const [, extracted] = await Promise.all([
+          uploadPromise,
+          safeExtractDocument(bytes, name, mime),
+        ]);
+        if (!extracted.ok) {
+          console.warn("file_extract_index_skipped", {
+            fileId: id,
+            name,
+            mime,
+            error: extracted.error,
+          });
+        }
+        extractOk = extracted.ok;
+        payload = toExtractedPayload(extracted, bytes, mime);
+      } else {
+        await uploadPromise;
+      }
+
       this.sql.exec(
-        `INSERT INTO tock_files (id, name, mime, size, storage_kind, r2_key, blob_data, session_id, created_at)
-         VALUES (?, ?, ?, ?, 'r2', ?, NULL, ?, ?)`,
+        `INSERT INTO tock_files
+           (id, name, mime, size, storage_kind, r2_key, blob_data, extracted_json, session_id, created_at)
+         VALUES (?, ?, ?, ?, 'r2', ?, NULL, ?, ?, ?)`,
         id,
         name,
         mime,
         size,
         r2Key,
+        payload ? JSON.stringify(payload) : null,
         sessionId,
         now,
       );
-      this.indexExtractedText(id, name, mime, now, extracted);
+      if (payload && extractOk) {
+        this.indexFts(id, name, mime, now, payload);
+      } else if (shouldDefer && opts?.deferBackground) {
+        opts.deferBackground(this.extractAndIndexDeferred(id, name, mime, bytes, now));
+      }
       return { id, name, mime, size, storageKind: "r2", sessionId, createdAt: now };
     }
 
     if (size > MAX_SQLITE_BLOB_BYTES) {
-      throw new Error(`file_too_large_without_r2_max_${MAX_SQLITE_BLOB_BYTES}`);
+      throw new FileTooLargeError({ limit: MAX_SQLITE_BLOB_BYTES, actual: size });
     }
-    const extracted = await safeExtractDocument(bytes, name, mime);
+
+    if (preExtracted === null && !shouldSkip && !shouldDefer) {
+      const extracted = await safeExtractDocument(bytes, name, mime);
+      if (!extracted.ok) {
+        console.warn("file_extract_index_skipped", {
+          fileId: id,
+          name,
+          mime,
+          error: extracted.error,
+        });
+      }
+      extractOk = extracted.ok;
+      payload = toExtractedPayload(extracted, bytes, mime);
+    }
+
     this.sql.exec(
-      `INSERT INTO tock_files (id, name, mime, size, storage_kind, r2_key, blob_data, session_id, created_at)
-       VALUES (?, ?, ?, ?, 'sqlite', NULL, ?, ?, ?)`,
+      `INSERT INTO tock_files
+         (id, name, mime, size, storage_kind, r2_key, blob_data, extracted_json, session_id, created_at)
+       VALUES (?, ?, ?, ?, 'sqlite', NULL, ?, ?, ?, ?)`,
       id,
       name,
       mime,
       size,
       bytes,
+      payload ? JSON.stringify(payload) : null,
       sessionId,
       now,
     );
-    this.indexExtractedText(id, name, mime, now, extracted);
+    if (payload && extractOk) {
+      this.indexFts(id, name, mime, now, payload);
+    } else if (shouldDefer && opts?.deferBackground) {
+      opts.deferBackground(this.extractAndIndexDeferred(id, name, mime, bytes, now));
+    }
     return { id, name, mime, size, storageKind: "sqlite", sessionId, createdAt: now };
   }
 
   async get(id: string): Promise<{ meta: FileMeta; bytes: Uint8Array } | null> {
-    const rows = this.sql
+    const r = this.sql
       .exec(
         `SELECT id, name, mime, size, storage_kind, r2_key, blob_data, session_id, created_at
          FROM tock_files WHERE id = ?`,
         id,
       )
-      .toArray();
-    const r = rows[0];
+      .toArray()[0];
     if (!r) return null;
 
-    const meta: FileMeta = {
-      id: String(r.id),
-      name: String(r.name),
-      mime: String(r.mime),
-      size: Number(r.size),
-      storageKind: r.storage_kind === "r2" ? "r2" : "sqlite",
-      sessionId: r.session_id ? String(r.session_id) : null,
-      createdAt: Number(r.created_at),
-    };
-
+    const meta = mapFileMetaRow(r);
     if (meta.storageKind === "r2" && this.bucket && r.r2_key) {
       const obj = await this.bucket.get(String(r.r2_key));
       if (!obj) return null;
       return { meta, bytes: new Uint8Array(await obj.arrayBuffer()) };
     }
 
-    const blob: unknown = r.blob_data;
-    if (blob instanceof ArrayBuffer) {
-      return { meta, bytes: new Uint8Array(blob) };
-    }
-    if (blob instanceof Uint8Array) {
-      return { meta, bytes: blob };
-    }
-    return null;
+    const bytes = blobToBytes(r.blob_data);
+    return bytes ? { meta, bytes } : null;
+  }
+
+  getMetaWithLocator(id: string): FileMetaWithLocator | null {
+    const r = this.sql
+      .exec(
+        `SELECT id, name, mime, size, storage_kind, r2_key, session_id, created_at
+         FROM tock_files WHERE id = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!r) return null;
+    return {
+      meta: mapFileMetaRow(r),
+      r2Key: r.r2_key ? String(r.r2_key) : null,
+    };
+  }
+
+  getSqliteBytes(id: string): Uint8Array | null {
+    const r = this.sql
+      .exec(`SELECT blob_data FROM tock_files WHERE id = ? AND storage_kind = 'sqlite'`, id)
+      .toArray()[0];
+    if (!r) return null;
+    return blobToBytes(r.blob_data);
   }
 
   async readText(id: string): Promise<{ meta: FileMeta; text: string } | null> {
@@ -220,28 +399,31 @@ export class FileStore {
   }
 
   async readExtracted(id: string): Promise<ExtractedFileResult | null> {
+    const row = this.sql
+      .exec(
+        `SELECT id, name, mime, size, storage_kind, session_id, created_at, extracted_json
+         FROM tock_files WHERE id = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!row) return null;
+
+    const meta = mapFileMetaRow(row);
+    const cached = parseExtractedJson(row.extracted_json);
+    if (cached) {
+      return { meta, ...cached };
+    }
+
     const found = await this.get(id);
     if (!found) return null;
     const extracted = await safeExtractDocument(found.bytes, found.meta.name, found.meta.mime);
-    if (!extracted.ok) {
-      return {
-        meta: found.meta,
-        kind: "binary",
-        text: null,
-        metadata: { extractionError: extracted.error },
-      };
-    }
-    const dimensions =
-      extracted.doc.text === null && found.meta.mime.startsWith("image/")
-        ? sniffImageDimensions(found.bytes)
-        : undefined;
-    return {
-      meta: found.meta,
-      kind: extracted.doc.kind,
-      text: extracted.doc.text,
-      ...(extracted.doc.metadata ? { metadata: extracted.doc.metadata } : {}),
-      ...(dimensions ? { dimensions } : {}),
-    };
+    const payload = toExtractedPayload(extracted, found.bytes, found.meta.mime);
+    this.sql.exec(
+      `UPDATE tock_files SET extracted_json = ? WHERE id = ?`,
+      JSON.stringify(payload),
+      id,
+    );
+    return { meta: found.meta, ...payload };
   }
 
   search(query: string, limit = 10): FileSearchHit[] {
@@ -279,25 +461,47 @@ export class FileStore {
     }));
   }
 
-  getMeta(id: string): FileMeta | null {
+  searchWithMeta(query: string, limit = 10): FileSearchWithMetaHit[] {
+    const ftsQuery = sanitizeFtsQuery(query);
+    if (!ftsQuery) return [];
+    const safeLimit = Math.min(50, Math.max(1, Math.trunc(limit)));
     const rows = this.sql
+      .exec(
+        `SELECT f.id, f.name, f.mime, f.size, f.storage_kind, f.session_id, f.created_at,
+                snippet(tock_files_fts, 3, '', '', '...', 24) AS snippet,
+                bm25(tock_files_fts) AS rank
+         FROM tock_files_fts
+         JOIN tock_files f ON f.id = tock_files_fts.file_id
+         WHERE tock_files_fts MATCH ?
+         ORDER BY bm25(tock_files_fts) ASC, f.created_at DESC
+         LIMIT ?`,
+        ftsQuery,
+        safeLimit,
+      )
+      .toArray();
+    return rows.map((r) => {
+      const meta = mapFileMetaRow(r);
+      return {
+        fileId: meta.id,
+        name: meta.name,
+        mime: meta.mime,
+        snippet: String(r.snippet ?? ""),
+        createdAt: meta.createdAt,
+        rank: Number(r.rank),
+        meta,
+      };
+    });
+  }
+
+  getMeta(id: string): FileMeta | null {
+    const r = this.sql
       .exec(
         `SELECT id, name, mime, size, storage_kind, session_id, created_at
          FROM tock_files WHERE id = ?`,
         id,
       )
-      .toArray();
-    const r = rows[0];
-    if (!r) return null;
-    return {
-      id: String(r.id),
-      name: String(r.name),
-      mime: String(r.mime),
-      size: Number(r.size),
-      storageKind: r.storage_kind === "r2" ? "r2" : "sqlite",
-      sessionId: r.session_id ? String(r.session_id) : null,
-      createdAt: Number(r.created_at),
-    };
+      .toArray()[0];
+    return r ? mapFileMetaRow(r) : null;
   }
 
   findByNameOrMime(query: string, limit = 20): FileMeta[] {
@@ -318,7 +522,7 @@ export class FileStore {
       bindings.push(pattern, pattern);
     }
     bindings.push(safeLimit);
-    const rows = this.sql
+    return this.sql
       .exec(
         `SELECT id, name, mime, size, storage_kind, session_id, created_at
          FROM tock_files
@@ -327,16 +531,8 @@ export class FileStore {
          LIMIT ?`,
         ...bindings,
       )
-      .toArray();
-    return rows.map((r) => ({
-      id: String(r.id),
-      name: String(r.name),
-      mime: String(r.mime),
-      size: Number(r.size),
-      storageKind: r.storage_kind === "r2" ? "r2" : "sqlite",
-      sessionId: r.session_id ? String(r.session_id) : null,
-      createdAt: Number(r.created_at),
-    }));
+      .toArray()
+      .map(mapFileMetaRow);
   }
 
   list(sessionId?: string): FileMeta[] {
@@ -354,22 +550,13 @@ export class FileStore {
              FROM tock_files ORDER BY created_at DESC LIMIT 50`,
           )
           .toArray();
-    return rows.map((r) => ({
-      id: String(r.id),
-      name: String(r.name),
-      mime: String(r.mime),
-      size: Number(r.size),
-      storageKind: r.storage_kind === "r2" ? "r2" : "sqlite",
-      sessionId: r.session_id ? String(r.session_id) : null,
-      createdAt: Number(r.created_at),
-    }));
+    return rows.map(mapFileMetaRow);
   }
 
   async delete(id: string): Promise<boolean> {
-    const rows = this.sql
+    const r = this.sql
       .exec(`SELECT storage_kind, r2_key FROM tock_files WHERE id = ?`, id)
-      .toArray();
-    const r = rows[0];
+      .toArray()[0];
     if (!r) return false;
     if (r.storage_kind === "r2" && this.bucket && r.r2_key) {
       await this.bucket.delete(String(r.r2_key));

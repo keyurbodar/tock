@@ -1,6 +1,7 @@
-import { unzipSync, type Unzipped } from "fflate";
-import ICAL from "ical.js";
-import Papa from "papaparse";
+import type ICAL from "ical.js";
+import { runBounded } from "../lib/effect.js";
+import { decodeEntities } from "../lib/text.js";
+import { DOCX_MIME, extensionOf, isExplicitBinary, normalizeMime, XLSX_MIME } from "./mime.js";
 
 export type DocumentKind = "pdf" | "docx" | "xlsx" | "csv" | "ics" | "text" | "binary";
 
@@ -31,6 +32,7 @@ export interface ExtractedDocument {
 
 const MAX_EXTRACTED_CHARS = 128 * 1024;
 const MAX_PDF_PAGES = 50;
+const PDF_PAGE_CONCURRENCY = 4;
 const MAX_OOXML_ENTRY_BYTES = 10 * 1024 * 1024;
 const MAX_OOXML_TOTAL_BYTES = 20 * 1024 * 1024;
 const MAX_SHEET_ROWS = 200;
@@ -41,82 +43,8 @@ const MAX_CSV_COLS = 50;
 const MAX_ICS_EVENTS = 200;
 const MAX_ICS_DESCRIPTION_CHARS = 1000;
 
-const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-const BINARY_EXTENSIONS = new Set([
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "avif",
-  "bmp",
-  "ico",
-  "tif",
-  "tiff",
-  "heic",
-  "heif",
-  "mp3",
-  "wav",
-  "ogg",
-  "flac",
-  "m4a",
-  "aac",
-  "mp4",
-  "mov",
-  "webm",
-  "avi",
-  "mkv",
-  "zip",
-  "gz",
-  "tgz",
-  "tar",
-  "bz2",
-  "xz",
-  "7z",
-  "rar",
-  "wasm",
-  "exe",
-  "dll",
-  "so",
-  "dylib",
-  "bin",
-  "dmg",
-  "iso",
-  "woff",
-  "woff2",
-  "ttf",
-  "otf",
-  "eot",
-]);
-
-const BINARY_MIMES = new Set([
-  "application/zip",
-  "application/gzip",
-  "application/x-gzip",
-  "application/x-tar",
-  "application/x-7z-compressed",
-  "application/vnd.rar",
-  "application/wasm",
-  "application/x-executable",
-  "application/x-mach-binary",
-  "application/x-dosexec",
-  "application/vnd.microsoft.portable-executable",
-]);
-
 const utf8Decoder = new TextDecoder("utf-8", { fatal: false, ignoreBOM: false });
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-
-function extensionOf(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? name;
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
-}
-
-function normalizeMime(mime: string): string {
-  return mime.split(";")[0]?.trim().toLowerCase() ?? "";
-}
 
 function hasPdfMagic(bytes: Uint8Array): boolean {
   return (
@@ -129,46 +57,9 @@ function hasPdfMagic(bytes: Uint8Array): boolean {
   );
 }
 
-function isExplicitBinary(ext: string, cleanMime: string): boolean {
-  if (BINARY_EXTENSIONS.has(ext)) return true;
-  if (BINARY_MIMES.has(cleanMime)) return true;
-  if (cleanMime.startsWith("image/") && cleanMime !== "image/svg+xml") return true;
-  if (cleanMime.startsWith("audio/") || cleanMime.startsWith("video/") || cleanMime.startsWith("font/")) {
-    return true;
-  }
-  return false;
-}
-
 function capText(text: string, maxChars = MAX_EXTRACTED_CHARS): { text: string; truncated: boolean } {
   if (text.length <= maxChars) return { text, truncated: false };
   return { text: text.slice(0, maxChars), truncated: true };
-}
-
-function decodeXmlEntities(input: string): string {
-  return input.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (match, hex, dec, named) => {
-    if (hex) {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    if (dec) {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    switch (named) {
-      case "amp":
-        return "&";
-      case "lt":
-        return "<";
-      case "gt":
-        return ">";
-      case "quot":
-        return '"';
-      case "apos":
-        return "'";
-      default:
-        return match;
-    }
-  });
 }
 
 function escapeMarkdownCell(value: string): string {
@@ -200,80 +91,42 @@ function formatMarkdownTable(rows: readonly (readonly string[])[], maxCols: numb
   return lines.join("\n");
 }
 
-function unzipFiltered(bytes: Uint8Array, acceptName: (name: string) => boolean): Unzipped {
-  let totalDecompressed = 0;
-  let sizeViolation: string | null = null;
-  const entries = unzipSync(bytes, {
-    filter: (file) => {
-      if (sizeViolation !== null || !acceptName(file.name)) return false;
-      if (file.originalSize > MAX_OOXML_ENTRY_BYTES) {
-        sizeViolation = `ooxml_entry_too_large:${file.name}`;
-        return false;
-      }
-      if (totalDecompressed + file.originalSize > MAX_OOXML_TOTAL_BYTES) {
-        sizeViolation = "ooxml_total_xml_too_large";
-        return false;
-      }
-      totalDecompressed += file.originalSize;
-      return true;
-    },
-  });
-  if (sizeViolation !== null) {
-    throw new Error(sizeViolation);
-  }
-  return entries;
-}
-
 async function extractPdf(bytes: Uint8Array): Promise<ExtractedDocument> {
-  const { extractText, getDocumentProxy } = await import("unpdf");
+  const { getDocumentProxy } = await import("unpdf");
   const pdf = await getDocumentProxy(bytes.slice());
   try {
     const totalPages = pdf.numPages;
     const pagesToExtract = Math.min(totalPages, MAX_PDF_PAGES);
-    let rawText: string;
-    let extractedPages = pagesToExtract;
-    let truncated = totalPages > MAX_PDF_PAGES;
+    const pageNumbers = Array.from({ length: pagesToExtract }, (_, idx) => idx + 1);
 
-    if (totalPages <= MAX_PDF_PAGES) {
-      const result = await extractText(pdf, { mergePages: true });
-      rawText = result.text;
-    } else {
-      const pageTexts: string[] = [];
-      let charBudget = 0;
-      extractedPages = 0;
-      for (let pageNumber = 1; pageNumber <= pagesToExtract; pageNumber++) {
-        const page = await pdf.getPage(pageNumber);
-        try {
-          const content = await page.getTextContent();
-          const pageText = content.items
-            .map((item) => ("str" in item ? `${item.str}${item.hasEOL ? "\n" : ""}` : ""))
-            .join("");
-          pageTexts.push(pageText);
-          charBudget += pageText.length;
-          extractedPages = pageNumber;
-        } finally {
-          page.cleanup();
-        }
-        if (charBudget >= MAX_EXTRACTED_CHARS) {
-          truncated = true;
-          break;
-        }
+    const pageTexts = await runBounded(pageNumbers, PDF_PAGE_CONCURRENCY, async (pageNumber) => {
+      const page = await pdf.getPage(pageNumber);
+      try {
+        const content = await page.getTextContent();
+        return content.items
+          .map((item) => ("str" in item ? `${item.str}${item.hasEOL ? "\n" : ""}` : ""))
+          .join("");
+      } finally {
+        page.cleanup();
       }
-      rawText = pageTexts
-        .join("\n")
-        .replace(/[^\S\n]+/g, " ")
-        .replace(/ ?\n ?/g, "\n")
-        .replace(/\n{3,}/g, "\n\n");
-    }
+    });
 
-    const capped = capText(rawText.trim());
+    const rawText = pageTexts
+      .join("\n")
+      .replace(/[^\S\n]+/g, " ")
+      .replace(/ ?\n ?/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
+    const capped = capText(rawText);
+    const truncated = totalPages > MAX_PDF_PAGES || capped.truncated;
     return {
       kind: "pdf",
       text: capped.text,
       metadata: {
         pages: totalPages,
-        extractedPages,
-        ...(truncated || capped.truncated ? { truncated: true } : {}),
+        extractedPages: pagesToExtract,
+        ...(truncated ? { truncated: true } : {}),
       },
     };
   } finally {
@@ -289,7 +142,7 @@ function extractParagraphText(paragraphXml: string): string {
   const parts: string[] = [];
   for (const match of normalized.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>|\t|\n/g)) {
     if (match[1] !== undefined) {
-      parts.push(decodeXmlEntities(match[1]));
+      parts.push(decodeEntities(match[1]));
     } else {
       parts.push(match[0]);
     }
@@ -338,14 +191,16 @@ function extractWordXmlBlocks(xml: string): { text: string; paragraphs: number; 
   return { text: blocks.join("\n\n"), paragraphs, tables };
 }
 
-function extractDocx(bytes: Uint8Array): ExtractedDocument {
-  const entries = unzipFiltered(
-    bytes,
-    (name) =>
+async function extractDocx(bytes: Uint8Array): Promise<ExtractedDocument> {
+  const { unzipFiltered } = await import("./zip.js");
+  const entries = unzipFiltered(bytes, {
+    acceptName: (name) =>
       name === "word/document.xml" ||
       /^word\/header\d+\.xml$/i.test(name) ||
       /^word\/footer\d+\.xml$/i.test(name),
-  );
+    maxEntryBytes: MAX_OOXML_ENTRY_BYTES,
+    maxTotalBytes: MAX_OOXML_TOTAL_BYTES,
+  });
   const docEntry = entries["word/document.xml"];
   if (!docEntry) {
     throw new Error("invalid_docx_missing_document_xml");
@@ -389,7 +244,7 @@ function parseSharedStrings(xml: string): string[] {
   for (const siMatch of xml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)) {
     const parts: string[] = [];
     for (const tMatch of siMatch[1]!.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)) {
-      parts.push(decodeXmlEntities(tMatch[1]!));
+      parts.push(decodeEntities(tMatch[1]!));
     }
     strings.push(parts.join(""));
   }
@@ -399,7 +254,7 @@ function parseSharedStrings(xml: string): string[] {
 function parseWorkbookSheetNames(xml: string): string[] {
   const names: string[] = [];
   for (const match of xml.matchAll(/<sheet\b[^>]*\bname="([^"]*)"[^>]*\/?>/g)) {
-    names.push(decodeXmlEntities(match[1]!));
+    names.push(decodeEntities(match[1]!));
   }
   return names;
 }
@@ -459,7 +314,7 @@ function parseWorksheetRows(
       } else if (cellType === "inlineStr") {
         const parts: string[] = [];
         for (const tMatch of body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)) {
-          parts.push(decodeXmlEntities(tMatch[1]!));
+          parts.push(decodeEntities(tMatch[1]!));
         }
         value = parts.join("");
       } else if (cellType === "b") {
@@ -467,7 +322,7 @@ function parseWorksheetRows(
         value = raw === "1" ? "TRUE" : "FALSE";
       } else {
         const raw = body.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
-        value = raw !== undefined ? decodeXmlEntities(raw) : "";
+        value = raw !== undefined ? decodeEntities(raw) : "";
       }
 
       while (rowCells.length < targetCol) {
@@ -484,14 +339,16 @@ function parseWorksheetRows(
   return { rows, totalRows, truncated };
 }
 
-function extractXlsx(bytes: Uint8Array): ExtractedDocument {
-  const entries = unzipFiltered(
-    bytes,
-    (name) =>
+async function extractXlsx(bytes: Uint8Array): Promise<ExtractedDocument> {
+  const { unzipFiltered } = await import("./zip.js");
+  const entries = unzipFiltered(bytes, {
+    acceptName: (name) =>
       name === "xl/sharedStrings.xml" ||
       name === "xl/workbook.xml" ||
       /^xl\/worksheets\/sheet\d+\.xml$/i.test(name),
-  );
+    maxEntryBytes: MAX_OOXML_ENTRY_BYTES,
+    maxTotalBytes: MAX_OOXML_TOTAL_BYTES,
+  });
 
   const sheetPaths = Object.keys(entries)
     .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
@@ -502,10 +359,14 @@ function extractXlsx(bytes: Uint8Array): ExtractedDocument {
   }
 
   const sharedStringsEntry = entries["xl/sharedStrings.xml"];
-  const sharedStrings = sharedStringsEntry ? parseSharedStrings(utf8Decoder.decode(sharedStringsEntry)) : [];
+  const sharedStrings = sharedStringsEntry
+    ? parseSharedStrings(utf8Decoder.decode(sharedStringsEntry))
+    : [];
 
   const workbookEntry = entries["xl/workbook.xml"];
-  const declaredNames = workbookEntry ? parseWorkbookSheetNames(utf8Decoder.decode(workbookEntry)) : [];
+  const declaredNames = workbookEntry
+    ? parseWorkbookSheetNames(utf8Decoder.decode(workbookEntry))
+    : [];
 
   const sections: string[] = [];
   const sheetNames: string[] = [];
@@ -539,7 +400,9 @@ function extractXlsx(bytes: Uint8Array): ExtractedDocument {
   };
 }
 
-function extractCsv(bytes: Uint8Array, isTsv: boolean): ExtractedDocument {
+async function extractCsv(bytes: Uint8Array, isTsv: boolean): Promise<ExtractedDocument> {
+  const mod = await import("papaparse");
+  const Papa = mod.default ?? mod;
   const raw = utf8Decoder.decode(bytes).replace(/^\uFEFF/, "");
   const parsed = Papa.parse<string[]>(raw, {
     skipEmptyLines: "greedy",
@@ -577,10 +440,12 @@ function formatIcalAddress(prop: ICAL.Property): string {
   return `${cnText || address}${statusText}`.trim();
 }
 
-function extractIcs(bytes: Uint8Array): ExtractedDocument {
+async function extractIcs(bytes: Uint8Array): Promise<ExtractedDocument> {
+  const mod = await import("ical.js");
+  const ical = mod.default ?? mod;
   const raw = utf8Decoder.decode(bytes);
-  const jcal = ICAL.parse(raw);
-  const root = new ICAL.Component(jcal);
+  const jcal = ical.parse(raw);
+  const root = new ical.Component(jcal);
   const vevents = root.getAllSubcomponents("vevent");
 
   const blocks: string[] = [];
@@ -589,7 +454,7 @@ function extractIcs(bytes: Uint8Array): ExtractedDocument {
   const limit = Math.min(vevents.length, MAX_ICS_EVENTS);
   for (let i = 0; i < limit; i++) {
     const vevent = vevents[i]!;
-    const event = new ICAL.Event(vevent);
+    const event = new ical.Event(vevent);
     const summary = event.summary?.trim() || "(Untitled event)";
     const start = event.startDate ? event.startDate.toString() : null;
     const end = event.endDate ? event.endDate.toString() : null;

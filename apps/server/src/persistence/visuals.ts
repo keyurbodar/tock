@@ -5,10 +5,11 @@ import {
   validateHtmlRender,
   type HtmlRenderMeta,
 } from "@tock/protocol/html-render";
-import { constantTimeEqual } from "../auth/auth.js";
+import { constantTimeEqual, createHmacTokenCodec } from "../lib/crypto.js";
+import { escapeHtml } from "../lib/text.js";
 
 const MAX_STORED_VISUALS = 100;
-const SHARE_KEY_DOMAIN = "tock-share-page-v1:";
+const ROUGH_JS_PATH = "/vendor/rough.js?v=4.6.6";
 
 export interface ShareTokenPayload {
   readonly owner: string;
@@ -23,39 +24,40 @@ export interface HtmlVisualRecord extends HtmlRenderMeta {
   readonly shareToken?: string | null;
 }
 
-function base64UrlEncode(bytes: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]!);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function base64UrlDecode(str: string): Uint8Array | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(str)) return null;
-  try {
-    const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (str.length % 4)) % 4);
-    const bin = atob(padded);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  } catch {
+function validateShareTokenPayload(value: unknown): ShareTokenPayload | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const parsed = value as Partial<ShareTokenPayload>;
+  if (
+    typeof parsed.owner !== "string" ||
+    !parsed.owner ||
+    typeof parsed.visualId !== "string" ||
+    !parsed.visualId ||
+    typeof parsed.nonce !== "string" ||
+    !parsed.nonce
+  ) {
     return null;
   }
+  if (parsed.exp !== undefined && (typeof parsed.exp !== "number" || !Number.isFinite(parsed.exp))) {
+    return null;
+  }
+  return {
+    owner: parsed.owner,
+    visualId: parsed.visualId,
+    nonce: parsed.nonce,
+    ...(parsed.exp !== undefined ? { exp: parsed.exp } : {}),
+  };
 }
 
-async function importShareKey(secret: string): Promise<CryptoKey> {
+const shareTokenCodec = createHmacTokenCodec<ShareTokenPayload>({
+  domain: "tock-share-page-v1",
+  validate: validateShareTokenPayload,
+});
+
+export async function signShareToken(payload: ShareTokenPayload, secret: string): Promise<string> {
   if (!secret.trim()) {
     throw new Error("share_signing_key_required");
   }
-  const raw = new TextEncoder().encode(`${SHARE_KEY_DOMAIN}${secret}`);
-  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-}
-
-export async function signShareToken(payload: ShareTokenPayload, secret: string): Promise<string> {
-  const key = await importShareKey(secret);
-  const bodyB64 = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(bodyB64));
-  const sigB64 = base64UrlEncode(new Uint8Array(sig));
-  return `${bodyB64}.${sigB64}`;
+  return shareTokenCodec.sign(payload, secret);
 }
 
 export async function verifyShareToken(
@@ -64,43 +66,12 @@ export async function verifyShareToken(
   nowMs = Date.now(),
 ): Promise<ShareTokenPayload | null> {
   if (!secret.trim()) return null;
-  const dot = token.indexOf(".");
-  if (dot <= 0 || dot !== token.lastIndexOf(".")) return null;
-  const bodyB64 = token.slice(0, dot);
-  const sigB64 = token.slice(dot + 1);
-  if (!bodyB64 || !sigB64) return null;
-  const key = await importShareKey(secret);
-  const expectedSig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(bodyB64));
-  const expectedB64 = base64UrlEncode(new Uint8Array(expectedSig));
-  if (!constantTimeEqual(sigB64, expectedB64)) return null;
-  const bodyBytes = base64UrlDecode(bodyB64);
-  if (!bodyBytes) return null;
-  try {
-    const parsed = JSON.parse(new TextDecoder().decode(bodyBytes)) as Partial<ShareTokenPayload>;
-    if (
-      typeof parsed.owner !== "string" ||
-      !parsed.owner ||
-      typeof parsed.visualId !== "string" ||
-      !parsed.visualId ||
-      typeof parsed.nonce !== "string" ||
-      !parsed.nonce
-    ) {
-      return null;
-    }
-    if (parsed.exp !== undefined) {
-      if (typeof parsed.exp !== "number" || !Number.isFinite(parsed.exp) || nowMs > parsed.exp) {
-        return null;
-      }
-    }
-    return {
-      owner: parsed.owner,
-      visualId: parsed.visualId,
-      nonce: parsed.nonce,
-      ...(parsed.exp !== undefined ? { exp: parsed.exp } : {}),
-    };
-  } catch {
+  const parsed = await shareTokenCodec.verify(token, secret);
+  if (!parsed) return null;
+  if (parsed.exp !== undefined && nowMs > parsed.exp) {
     return null;
   }
+  return parsed;
 }
 
 const BASE_CSS =
@@ -209,7 +180,9 @@ function blankNonMarkup(html: string): string {
 }
 
 function hasViewportMeta(markup: string): boolean {
-  for (const [, attrs = ""] of markup.matchAll(/<meta(?=[\s/])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi)) {
+  for (const [, attrs = ""] of markup.matchAll(
+    /<meta(?=[\s/])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi,
+  )) {
     for (const [, attrName, doubleQuoted, singleQuoted, unquoted] of attrs.matchAll(
       /([^\s"'/<=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
     )) {
@@ -223,13 +196,14 @@ function hasViewportMeta(markup: string): boolean {
   return false;
 }
 
-function escapeHtmlAttr(value: string): string {
-  return value.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
-}
-
-function bootstrapMarkup(scan: string, rawHtml: string, safeTitle: string, roughUrl?: string): string {
+function bootstrapMarkup(
+  scan: string,
+  rawHtml: string,
+  safeTitle: string,
+  roughUrl?: string,
+): string {
   const safeRoughUrl =
-    roughUrl && /^https?:\/\/[^\s"'<>]+$/.test(roughUrl) ? escapeHtmlAttr(roughUrl) : undefined;
+    roughUrl && /^https?:\/\/[^\s"'<>]+$/.test(roughUrl) ? escapeHtml(roughUrl) : undefined;
   const scripts = safeRoughUrl ? extractInlineScripts(rawHtml) : [];
   const needsRough =
     Boolean(safeRoughUrl) &&
@@ -237,7 +211,9 @@ function bootstrapMarkup(scan: string, rawHtml: string, safeTitle: string, rough
     !/<script[^>]+rough/i.test(scan);
   return [
     /<meta\s[^<>]*charset/i.test(scan.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
-    hasViewportMeta(scan) ? "" : '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    hasViewportMeta(scan)
+      ? ""
+      : '<meta name="viewport" content="width=device-width,initial-scale=1">',
     /<title[\s>]/i.test(scan) ? "" : `<title>${safeTitle}</title>`,
     BRIDGE_SCRIPT,
     needsRough && safeRoughUrl ? `<script src="${safeRoughUrl}"></script>` : "",
@@ -245,8 +221,12 @@ function bootstrapMarkup(scan: string, rawHtml: string, safeTitle: string, rough
 }
 
 /** 1:1 port of t3code's injectHtmlRenderBootstrap (packages/shared/src/htmlRender.ts:523-542 @66526def). */
-export function wrapHtmlVisualDocument(title: string, html: string, opts?: { readonly roughUrl?: string }): string {
-  const safeTitle = title.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c] ?? c);
+export function wrapHtmlVisualDocument(
+  title: string,
+  html: string,
+  opts?: { readonly roughUrl?: string },
+): string {
+  const safeTitle = escapeHtml(title);
   const trimmed = html.trim();
   const scan = blankNonMarkup(trimmed);
   const markup = bootstrapMarkup(scan, trimmed, safeTitle, opts?.roughUrl);
@@ -279,7 +259,10 @@ export class HtmlVisualStore {
   private ensureCache(): Map<string, HtmlVisualRecord> {
     if (this.cache) return this.cache;
     const rows = this.sql
-      .exec(`SELECT id, channel_id, title, html, height, version, updated_at, share_token FROM tock_html_visuals ORDER BY updated_at DESC`)
+      .exec(
+        `SELECT id, channel_id, title, html, height, version, updated_at, share_token
+         FROM tock_html_visuals ORDER BY updated_at DESC`,
+      )
       .toArray();
     const map = new Map<string, HtmlVisualRecord>();
     for (const r of rows) {
@@ -292,6 +275,25 @@ export class HtmlVisualStore {
 
   get(id: string): HtmlVisualRecord | undefined {
     return this.ensureCache().get(id);
+  }
+
+  renderDocument(
+    id: string,
+    origin?: string,
+    expectedNonce?: string,
+  ): { readonly document: string; readonly version: number } | null {
+    const found = this.get(id);
+    if (!found) return null;
+    if (expectedNonce !== undefined) {
+      if (!found.shareToken || !constantTimeEqual(found.shareToken, expectedNonce)) {
+        return null;
+      }
+    }
+    const roughUrl = origin ? `${origin.replace(/\/+$/, "")}${ROUGH_JS_PATH}` : undefined;
+    return {
+      document: wrapHtmlVisualDocument(found.title, found.html, { roughUrl }),
+      version: found.version,
+    };
   }
 
   setShareToken(id: string, nonce: string | null): HtmlVisualRecord | null {
@@ -315,11 +317,16 @@ export class HtmlVisualStore {
     title: string;
     html: string;
     height?: number;
-  }): { readonly ok: true; readonly visual: HtmlVisualRecord } | { readonly ok: false; readonly problems: readonly string[] } {
+  }):
+    | { readonly ok: true; readonly visual: HtmlVisualRecord }
+    | { readonly ok: false; readonly problems: readonly string[] } {
     const problems = validateHtmlRender(input.title, input.html);
     if (problems.length > 0) return { ok: false, problems };
 
-    const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(0, 64);
+    const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(
+      0,
+      64,
+    );
     const existing = this.get(id);
     if (existing && existing.channelId && input.channelId && existing.channelId !== input.channelId) {
       return { ok: false, problems: [`Visual "${id}" belongs to another channel.`] };
@@ -327,7 +334,10 @@ export class HtmlVisualStore {
     const title = input.title.trim().slice(0, 120);
     const height =
       typeof input.height === "number" && Number.isFinite(input.height)
-        ? Math.max(HTML_RENDER_MIN_HEIGHT, Math.min(HTML_RENDER_MAX_HEIGHT, Math.round(input.height)))
+        ? Math.max(
+            HTML_RENDER_MIN_HEIGHT,
+            Math.min(HTML_RENDER_MAX_HEIGHT, Math.round(input.height)),
+          )
         : existing?.height;
     const now = Date.now();
     const version = (existing?.version ?? 0) + 1;
@@ -379,13 +389,15 @@ export class HtmlVisualStore {
     const height = r.height === null || r.height === undefined ? undefined : Number(r.height);
     return {
       id: String(r.id),
-      channelId: r.channel_id === null || r.channel_id === undefined ? null : String(r.channel_id),
+      channelId:
+        r.channel_id === null || r.channel_id === undefined ? null : String(r.channel_id),
       title: String(r.title ?? ""),
       html: String(r.html ?? ""),
       ...(height !== undefined && Number.isFinite(height) ? { height } : {}),
       version: Number(r.version ?? 1),
       updatedAt: Number(r.updated_at ?? 0),
-      shareToken: r.share_token === null || r.share_token === undefined ? null : String(r.share_token),
+      shareToken:
+        r.share_token === null || r.share_token === undefined ? null : String(r.share_token),
     };
   }
 }

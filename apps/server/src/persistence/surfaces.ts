@@ -8,8 +8,10 @@ import {
   type SurfaceNode,
   type SurfacePalette,
 } from "@tock/protocol/surface";
+import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
 
 const MAX_OPEN_SURFACES = 50;
+const MAX_CLOSED_SURFACES = 200;
 
 export interface SurfaceRecord extends SurfaceDocument {
   readonly channelId: string | null;
@@ -23,15 +25,26 @@ interface StoredSpec {
 
 function parseStoredSpec(raw: string): StoredSpec {
   const parsed = JSON.parse(raw) as unknown;
-  if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { layout?: unknown }).layout)) {
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !Array.isArray((parsed as { layout?: unknown }).layout)
+  ) {
     throw new Error("invalid_surface_spec");
   }
-  const checked = validateSurface((parsed as { layout: unknown }).layout, (parsed as { data?: unknown }).data);
+  const checked = validateSurface(
+    (parsed as { layout: unknown }).layout,
+    (parsed as { data?: unknown }).data,
+  );
   if (!checked.ok || checked.layout.length === 0) {
     throw new Error("invalid_surface_spec");
   }
   const palette = normalizePalette((parsed as { palette?: unknown }).palette);
-  return { layout: checked.layout, data: checked.data, ...(palette !== undefined ? { palette } : {}) };
+  return {
+    layout: checked.layout,
+    data: checked.data,
+    ...(palette !== undefined ? { palette } : {}),
+  };
 }
 
 const SURFACE_COLUMNS = "id, channel_id, title, spec_json, status, version, updated_at";
@@ -64,7 +77,10 @@ export class SurfaceStore {
     }
     const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
     const rows = this.sql
-      .exec(`SELECT ${SURFACE_COLUMNS} FROM tock_surfaces ${clause} ORDER BY updated_at DESC`, ...params)
+      .exec(
+        `SELECT ${SURFACE_COLUMNS} FROM tock_surfaces ${clause} ORDER BY updated_at DESC`,
+        ...params,
+      )
       .toArray();
     return rows.map((r) => this.mapRow(r));
   }
@@ -76,17 +92,31 @@ export class SurfaceStore {
     palette?: unknown;
     layout: unknown;
     data?: unknown;
-  }): { readonly ok: true; readonly surface: SurfaceRecord; readonly warnings: readonly string[] } | { readonly ok: false; readonly problems: readonly { readonly path: string; readonly message: string }[] } {
+  }):
+    | { readonly ok: true; readonly surface: SurfaceRecord; readonly warnings: readonly string[] }
+    | {
+        readonly ok: false;
+        readonly problems: readonly { readonly path: string; readonly message: string }[];
+      } {
     const checked = validateSurface(input.layout, input.data);
     if (!checked.ok) return { ok: false, problems: checked.problems };
 
-    const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(0, 64);
+    const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(
+      0,
+      64,
+    );
     const existing = this.get(id);
     if (existing && existing.channelId && input.channelId && existing.channelId !== input.channelId) {
-      return { ok: false, problems: [{ path: "/id", message: `Surface id "${id}" belongs to another chat. Pick a different id.` }] };
+      return {
+        ok: false,
+        problems: [
+          { path: "/id", message: `Surface id "${id}" belongs to another chat. Pick a different id.` },
+        ],
+      };
     }
     const title = (input.title ?? existing?.title ?? "").trim().slice(0, 120);
-    const palette = input.palette !== undefined ? normalizePalette(input.palette) : existing?.palette;
+    const palette =
+      input.palette !== undefined ? normalizePalette(input.palette) : existing?.palette;
     const now = Date.now();
     const version = (existing?.version ?? 0) + 1;
     const channelId = input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null);
@@ -133,7 +163,16 @@ export class SurfaceStore {
       )
       .toArray()[0];
     if (cutoff !== undefined) {
-      this.sql.exec(`UPDATE tock_surfaces SET status = 'closed' WHERE status = 'open' AND updated_at <= ?`, cutoff.updated_at);
+      this.sql.exec(
+        `UPDATE tock_surfaces SET status = 'closed' WHERE status = 'open' AND updated_at <= ?`,
+        cutoff.updated_at,
+      );
+      pruneByCutoff(this.sql, {
+        table: "tock_surfaces",
+        orderColumn: "updated_at",
+        keep: MAX_CLOSED_SURFACES,
+        where: "status = 'closed'",
+      });
     }
     return { ok: true, surface: record, warnings: checked.warnings };
   }
@@ -145,11 +184,19 @@ export class SurfaceStore {
     layout?: unknown;
     dataPatches?: readonly SurfaceDataPatch[];
     close?: boolean;
-  }): { readonly ok: true; readonly surface: SurfaceRecord; readonly warnings: readonly string[] } | { readonly ok: false; readonly error: string; readonly problems?: readonly { readonly path: string; readonly message: string }[] } {
+  }):
+    | { readonly ok: true; readonly surface: SurfaceRecord; readonly warnings: readonly string[] }
+    | {
+        readonly ok: false;
+        readonly error: string;
+        readonly problems?: readonly { readonly path: string; readonly message: string }[];
+      } {
     const existing = this.get(input.id);
     if (!existing) return { ok: false, error: `Surface "${input.id}" not found.` };
 
-    const nextData = input.dataPatches?.length ? applyDataPatches(existing.data, input.dataPatches) : existing.data;
+    const nextData = input.dataPatches?.length
+      ? applyDataPatches(existing.data, input.dataPatches)
+      : existing.data;
     let nextLayout = existing.layout;
     let warnings: readonly string[] = [];
     if (input.layout !== undefined) {
@@ -159,8 +206,10 @@ export class SurfaceStore {
       warnings = checked.warnings;
     }
 
-    const title = input.title !== undefined ? input.title.trim().slice(0, 120) : (existing.title ?? "");
-    const palette = input.palette !== undefined ? normalizePalette(input.palette) : existing.palette;
+    const title =
+      input.title !== undefined ? input.title.trim().slice(0, 120) : (existing.title ?? "");
+    const palette =
+      input.palette !== undefined ? normalizePalette(input.palette) : existing.palette;
     const status: "open" | "closed" = input.close ? "closed" : existing.status;
     const now = Date.now();
     const version = existing.version + 1;
@@ -200,7 +249,14 @@ export class SurfaceStore {
     target: string,
     values?: Readonly<Record<string, unknown>>,
     channelId?: string | null,
-  ): { readonly ok: true; readonly surface: SurfaceRecord; readonly event: string; readonly values: Record<string, unknown> } | { readonly ok: false; readonly error: string } {
+  ):
+    | {
+        readonly ok: true;
+        readonly surface: SurfaceRecord;
+        readonly event: string;
+        readonly values: Record<string, unknown>;
+      }
+    | { readonly ok: false; readonly error: string } {
     const surface = this.get(surfaceId);
     if (!surface) return { ok: false, error: "Surface not found." };
     if (channelId && surface.channelId && surface.channelId !== channelId) {
@@ -226,7 +282,12 @@ export class SurfaceStore {
 
     const now = Date.now();
     const nextVersion = surface.version + 1;
-    this.sql.exec(`UPDATE tock_surfaces SET version = ?, updated_at = ? WHERE id = ?`, nextVersion, now, surface.id);
+    this.sql.exec(
+      `UPDATE tock_surfaces SET version = ?, updated_at = ? WHERE id = ?`,
+      nextVersion,
+      now,
+      surface.id,
+    );
     const updated: SurfaceRecord = { ...surface, version: nextVersion, updatedAt: now };
 
     return { ok: true, surface: updated, event: resolved.action.event, values: filtered };
@@ -236,15 +297,16 @@ export class SurfaceStore {
     const existing = this.get(id);
     if (!existing) return null;
     const now = Date.now();
-    this.sql.exec(`UPDATE tock_surfaces SET status = 'closed', updated_at = ? WHERE id = ?`, now, id);
-    const next: SurfaceRecord = { ...existing, status: "closed", updatedAt: now };
-    return next;
+    this.sql.exec(
+      `UPDATE tock_surfaces SET status = 'closed', updated_at = ? WHERE id = ?`,
+      now,
+      id,
+    );
+    return { ...existing, status: "closed", updatedAt: now };
   }
 
   delete(id: string): boolean {
-    if (!this.get(id)) return false;
-    this.sql.exec(`DELETE FROM tock_surfaces WHERE id = ?`, id);
-    return true;
+    return deleteReturningChanged(this.sql, `DELETE FROM tock_surfaces WHERE id = ?`, id);
   }
 
   private mapRow(r: Record<string, unknown>): SurfaceRecord {
@@ -252,7 +314,8 @@ export class SurfaceStore {
     const title = String(r.title ?? "");
     return {
       id: String(r.id),
-      channelId: r.channel_id === null || r.channel_id === undefined ? null : String(r.channel_id),
+      channelId:
+        r.channel_id === null || r.channel_id === undefined ? null : String(r.channel_id),
       ...(title ? { title } : {}),
       ...(spec.palette !== undefined ? { palette: spec.palette } : {}),
       layout: spec.layout,

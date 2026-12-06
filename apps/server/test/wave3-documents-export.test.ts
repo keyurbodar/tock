@@ -5,6 +5,7 @@ import type { TockDO } from "../src/do.js";
 import { extractDocumentText } from "../src/persistence/documents.js";
 import { importPortableZip, InvalidBackupError } from "../src/persistence/export.js";
 import { FileStore } from "../src/persistence/files.js";
+import { isZipLimitError, unzipFiltered } from "../src/persistence/zip.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -668,5 +669,123 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       body: strToU8("tiny"),
     });
     expect(tooLargeRes.status).toBe(413);
+  });
+
+  it("caches extracted_json, supports deferBackground/getMetaWithLocator/searchWithMeta, guards zip bombs, and cleans stale revisions on restore", async () => {
+    const bombBytes = zipSync({ "zeros.txt": new Uint8Array(2 * 1024 * 1024) }, { level: 9 });
+    let caughtZipErr: unknown;
+    try {
+      unzipFiltered(bombBytes, { maxTotalBytes: 20 * 1024 * 1024 });
+    } catch (error) {
+      caughtZipErr = error;
+    }
+    expect(isZipLimitError(caughtZipErr)).toBe(true);
+    expect((caughtZipErr as { code?: string }).code).toBe("compression_ratio_exceeded");
+
+    const owner = "w10-phase2-persistence@test";
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
+
+    await runInDurableObject(stub, async (_instance, state) => {
+      let r2GetCalls = 0;
+      const storedObjects = new Map<string, Uint8Array>();
+      const fakeBucket = {
+        async put(key: string, value: Uint8Array) {
+          storedObjects.set(key, value.slice());
+          return null;
+        },
+        async get(key: string) {
+          r2GetCalls += 1;
+          const data = storedObjects.get(key);
+          if (!data) return null;
+          return { async arrayBuffer() { return data.slice().buffer; } };
+        },
+        async delete(key: string) {
+          storedObjects.delete(key);
+        },
+      } as unknown as R2Bucket;
+
+      const r2Store = new FileStore(state.storage.sql, fakeBucket);
+      const deferred: Promise<void>[] = [];
+      const largeContent = `deferred_marker_alpha ${"x".repeat(70 * 1024)}`;
+      const deferredMeta = await r2Store.put(
+        "big.txt",
+        "text/plain",
+        strToU8(largeContent),
+        "sess-p2",
+        { deferBackground: (p) => deferred.push(p) },
+      );
+      expect(deferred).toHaveLength(1);
+      expect(r2Store.searchWithMeta("deferred_marker_alpha")).toEqual([]);
+      await Promise.all(deferred);
+
+      const hits = r2Store.searchWithMeta("deferred_marker_alpha");
+      expect(hits).toHaveLength(1);
+      expect(hits[0]!.meta.id).toBe(deferredMeta.id);
+      expect(hits[0]!.meta.size).toBe(strToU8(largeContent).byteLength);
+
+      const extracted = await r2Store.readExtracted(deferredMeta.id);
+      expect(extracted?.text).toContain("deferred_marker_alpha");
+      expect(r2GetCalls).toBe(0);
+
+      const locator = r2Store.getMetaWithLocator(deferredMeta.id);
+      expect(locator?.meta.id).toBe(deferredMeta.id);
+      expect(locator?.r2Key).toContain(deferredMeta.id);
+
+      const sqliteStore = new FileStore(state.storage.sql);
+      const localMeta = await sqliteStore.put("small.txt", "text/plain", strToU8("hello-sqlite"), "sess-p2", {
+        preExtracted: { kind: "text", text: "pre-extracted-token" },
+      });
+      expect(strFromU8(sqliteStore.getSqliteBytes(localMeta.id)!)).toBe("hello-sqlite");
+      expect(sqliteStore.searchWithMeta("pre-extracted-token")[0]?.meta.id).toBe(localMeta.id);
+
+      // Verify restore updates task created_at and removes stale workspace revisions.
+      const sql = state.storage.sql;
+      sql.exec(
+        `INSERT INTO tock_workspace_files (path, content, size, updated_at) VALUES ('/workspace/doc.md', 'old', 3, 100)`,
+      );
+      sql.exec(
+        `INSERT INTO tock_workspace_revisions (path, patch, created_at) VALUES ('/workspace/doc.md', 'stale-patch', 100)`,
+      );
+      sql.exec(
+        `INSERT INTO tock_tasks (id, title, description, status, channel_id, source, summary, due_at, created_at, updated_at, completed_at)
+         VALUES ('t-restore', 'Old', '', 'proposed', NULL, 'agent', '', NULL, 9999, 9999, NULL)`,
+      );
+      const backupZip = zipSync({
+        "manifest.json": strToU8(
+          JSON.stringify({
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            counts: {
+              memoryItems: 0,
+              channelMemories: 0,
+              skills: 0,
+              workspaceFiles: 1,
+              routines: 0,
+              tasks: 1,
+              webhooks: 0,
+            },
+          }),
+        ),
+        "workspace/doc.md": strToU8("restored"),
+        "tasks.json": strToU8(
+          JSON.stringify([
+            { id: "t-restore", title: "Restored", createdAt: 1234, updatedAt: 5678 },
+          ]),
+        ),
+      });
+      importPortableZip(state.storage, backupZip);
+
+      const revCount = Number(
+        sql
+          .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_workspace_revisions WHERE path = '/workspace/doc.md'`)
+          .one().n,
+      );
+      expect(revCount).toBe(0);
+      const taskRow = sql
+        .exec<{ created_at: number; title: string }>(`SELECT created_at, title FROM tock_tasks WHERE id = 't-restore'`)
+        .one();
+      expect(Number(taskRow.created_at)).toBe(1234);
+      expect(String(taskRow.title)).toBe("Restored");
+    });
   });
 });

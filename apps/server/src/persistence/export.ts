@@ -1,31 +1,31 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
+import { strFromU8, strToU8, zipSync, type Zippable } from "fflate";
+import { InvalidBackupError } from "../lib/effect.js";
+import { parseFrontmatter } from "../memory/skills.js";
+import { MAX_WORKSPACE_FILE_BYTES, normalizeWorkspacePath } from "./workspace.js";
+import { isZipLimitError, unzipFiltered } from "./zip.js";
+
+export { InvalidBackupError };
 
 const MAX_IMPORT_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
-const MAX_WORKSPACE_FILE_BYTES = 512 * 1024;
 const INVALID_BACKUP_PREFIX = "invalid_backup_";
 
-export class InvalidBackupError extends Schema.TaggedError<
-  InvalidBackupError,
-  { readonly brand: unique symbol }
->()("InvalidBackupError", {
-  code: Schema.String,
-  message: Schema.String,
-}) {}
-
 function invalidBackup(code: string, detail?: string): InvalidBackupError {
-  return new InvalidBackupError({
-    code,
-    message: detail ? `${INVALID_BACKUP_PREFIX}${code}:${detail}` : `${INVALID_BACKUP_PREFIX}${code}`,
-  });
+  const reason = detail
+    ? `${INVALID_BACKUP_PREFIX}${code}:${detail}`
+    : `${INVALID_BACKUP_PREFIX}${code}`;
+  return new InvalidBackupError({ reason });
 }
 
 const isInvalidBackupTagged = Schema.is(InvalidBackupError);
 
 export function isInvalidBackupError(error: unknown): error is Error {
   if (isInvalidBackupTagged(error)) return true;
-  return error instanceof Error && error.message.startsWith(INVALID_BACKUP_PREFIX);
+  return (
+    error instanceof Error &&
+    (error.message.startsWith(INVALID_BACKUP_PREFIX) || error.message.startsWith("invalid_backup:"))
+  );
 }
 
 const ManifestSchema = Schema.Struct({
@@ -144,7 +144,9 @@ interface ParsedBackupPayload {
 function isDurableObjectStorage(
   target: SqlStorage | DurableObjectStorage,
 ): target is DurableObjectStorage {
-  return "sql" in target && "transactionSync" in target && typeof target.transactionSync === "function";
+  return (
+    "sql" in target && "transactionSync" in target && typeof target.transactionSync === "function"
+  );
 }
 
 function decodeSchema<S extends Schema.Codec<unknown, unknown, never, never>>(
@@ -164,6 +166,17 @@ function parseJsonStrict(raw: string, label: string): unknown {
     const detail = error instanceof Error ? error.message : String(error);
     throw invalidBackup(label, detail);
   }
+}
+
+function readJsonEntry<S extends Schema.Codec<unknown, unknown, never, never>>(
+  entries: Record<string, Uint8Array>,
+  key: string,
+  schema: S,
+  label: string,
+): S["Type"] | undefined {
+  const rawBytes = entries[key];
+  if (!rawBytes) return undefined;
+  return decodeSchema(schema, parseJsonStrict(strFromU8(rawBytes), label), label);
 }
 
 function stripLeadingFrontmatter(md: string): string {
@@ -203,36 +216,16 @@ function serializeSkillMarkdown(row: {
   return `${headerLines.join("\n")}\n${body}`;
 }
 
-function parseFrontmatterScalar(raw: string): unknown {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
+function parseSkillBackup(fileStem: string, raw: string, now: number): ParsedSkillBackup {
+  let parsed: ReturnType<typeof parseFrontmatter>;
   try {
-    return JSON.parse(trimmed);
-  } catch {
-    if (trimmed === "true") return true;
-    if (trimmed === "false") return false;
-    if (trimmed === "null") return null;
-    return trimmed.replace(/^["']|["']$/g, "");
+    parsed = parseFrontmatter(raw);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw invalidBackup("skill_frontmatter", `${fileStem}:${detail}`);
   }
-}
-
-function parseSkillMarkdown(fileStem: string, raw: string, now: number): ParsedSkillBackup {
-  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  const fields = new Map<string, unknown>();
-  let bodyMd = raw;
-
-  if (m) {
-    bodyMd = m[2]!;
-    for (const line of m[1]!.split(/\r?\n/)) {
-      const colon = line.indexOf(":");
-      if (colon <= 0) continue;
-      const key = line.slice(0, colon).trim();
-      const val = line.slice(colon + 1);
-      fields.set(key, parseFrontmatterScalar(val));
-    }
-  }
-
-  const rawName = typeof fields.get("name") === "string" ? String(fields.get("name")) : fileStem;
+  const fields = parsed.fields;
+  const rawName = typeof fields.name === "string" ? fields.name : fileStem;
   const name = rawName
     .trim()
     .toLowerCase()
@@ -242,27 +235,24 @@ function parseSkillMarkdown(fileStem: string, raw: string, now: number): ParsedS
     throw invalidBackup("skill_name", fileStem);
   }
 
-  const description = typeof fields.get("description") === "string" ? String(fields.get("description")) : "";
-  const source = typeof fields.get("source") === "string" && String(fields.get("source")).trim()
-    ? String(fields.get("source"))
-    : "manual";
-  const commitVal = fields.get("commitSha");
-  const commitSha = typeof commitVal === "string" ? commitVal : null;
-  const enabledVal = fields.get("enabled");
-  const enabled = typeof enabledVal === "boolean" ? enabledVal : true;
+  const description = typeof fields.description === "string" ? fields.description : "";
+  const source =
+    typeof fields.source === "string" && fields.source.trim() ? fields.source : "manual";
+  const commitSha = typeof fields.commitSha === "string" ? fields.commitSha : null;
+  const enabled = typeof fields.enabled === "boolean" ? fields.enabled : true;
 
-  const filesVal = fields.get("files");
+  const filesVal = fields.files;
   const filesJson =
     filesVal && typeof filesVal === "object" && !Array.isArray(filesVal)
       ? JSON.stringify(filesVal)
       : "{}";
 
-  const channelsVal = fields.get("channels");
+  const channelsVal = fields.channels;
   const channelsJson = Array.isArray(channelsVal)
     ? JSON.stringify(channelsVal.map((entry) => String(entry)))
     : null;
 
-  const updatedVal = fields.get("updatedAt");
+  const updatedVal = fields.updatedAt;
   const updatedAt =
     typeof updatedVal === "number" && Number.isFinite(updatedVal) ? updatedVal : now;
 
@@ -271,26 +261,12 @@ function parseSkillMarkdown(fileStem: string, raw: string, now: number): ParsedS
     description,
     source,
     commitSha,
-    bodyMd,
+    bodyMd: parsed.body,
     filesJson,
     channelsJson,
     enabled,
     updatedAt,
   };
-}
-
-function normalizeImportedWorkspacePath(relPath: string): string {
-  const cleaned = relPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-  const parts = cleaned.split("/").filter(Boolean);
-  if (parts.length === 0) {
-    throw invalidBackup("workspace_path", relPath);
-  }
-  for (const part of parts) {
-    if (part === "." || part === ".." || /[\0\r\n]/.test(part)) {
-      throw invalidBackup("workspace_path", relPath);
-    }
-  }
-  return `/workspace/${parts.join("/")}`;
 }
 
 export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Uint8Array {
@@ -520,37 +496,23 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
 
 function parseBackupZip(zipBytes: Uint8Array, now: number): ParsedBackupPayload {
   let entries: Record<string, Uint8Array>;
-  let sizeExceeded = false;
   try {
-    let totalDecompressed = 0;
-    entries = unzipSync(zipBytes, {
-      filter: (file) => {
-        if (sizeExceeded || file.name.endsWith("/")) return false;
-        if (totalDecompressed + file.originalSize > MAX_IMPORT_DECOMPRESSED_BYTES) {
-          sizeExceeded = true;
-          return false;
-        }
-        totalDecompressed += file.originalSize;
-        return true;
-      },
+    entries = unzipFiltered(zipBytes, {
+      acceptName: (name) => !name.endsWith("/"),
+      maxTotalBytes: MAX_IMPORT_DECOMPRESSED_BYTES,
     });
   } catch (error) {
+    if (isZipLimitError(error)) {
+      throw invalidBackup("zip_too_large", error.message);
+    }
     const detail = error instanceof Error ? error.message : String(error);
     throw invalidBackup("zip", detail);
   }
-  if (sizeExceeded) {
-    throw invalidBackup("zip_too_large");
-  }
 
-  const manifestBytes = entries["manifest.json"];
-  if (!manifestBytes) {
+  const manifest = readJsonEntry(entries, "manifest.json", ManifestSchema, "manifest");
+  if (!manifest) {
     throw invalidBackup("manifest", "missing_manifest_json");
   }
-  decodeSchema(
-    ManifestSchema,
-    parseJsonStrict(strFromU8(manifestBytes), "manifest"),
-    "manifest",
-  );
 
   const coreMemory = entries["memory/core.md"] ? strFromU8(entries["memory/core.md"]!) : null;
 
@@ -587,10 +549,14 @@ function parseBackupZip(zipBytes: Uint8Array, now: number): ParsedBackupPayload 
       if (stem.includes("/")) {
         throw invalidBackup("skill_path", entryPath);
       }
-      skills.push(parseSkillMarkdown(stem, strFromU8(bytes), now));
+      skills.push(parseSkillBackup(stem, strFromU8(bytes), now));
     } else if (entryPath.startsWith("workspace/")) {
-      const rel = entryPath.slice("workspace/".length);
-      const normPath = normalizeImportedWorkspacePath(rel);
+      let normPath: string;
+      try {
+        normPath = normalizeWorkspacePath(entryPath);
+      } catch {
+        throw invalidBackup("workspace_path", entryPath.slice("workspace/".length));
+      }
       const content = strFromU8(bytes);
       const size = strToU8(content).byteLength;
       if (size > MAX_WORKSPACE_FILE_BYTES) {
@@ -600,15 +566,9 @@ function parseBackupZip(zipBytes: Uint8Array, now: number): ParsedBackupPayload 
     }
   }
 
-  const routines = entries["routines.json"]
-    ? decodeSchema(RoutinesArraySchema, parseJsonStrict(strFromU8(entries["routines.json"]!), "routines"), "routines")
-    : [];
-  const tasks = entries["tasks.json"]
-    ? decodeSchema(TasksArraySchema, parseJsonStrict(strFromU8(entries["tasks.json"]!), "tasks"), "tasks")
-    : [];
-  const webhooks = entries["webhooks.json"]
-    ? decodeSchema(WebhooksArraySchema, parseJsonStrict(strFromU8(entries["webhooks.json"]!), "webhooks"), "webhooks")
-    : [];
+  const routines = readJsonEntry(entries, "routines.json", RoutinesArraySchema, "routines") ?? [];
+  const tasks = readJsonEntry(entries, "tasks.json", TasksArraySchema, "tasks") ?? [];
+  const webhooks = readJsonEntry(entries, "webhooks.json", WebhooksArraySchema, "webhooks") ?? [];
 
   return {
     coreMemory,
@@ -729,6 +689,7 @@ function applyBackupRestore(
       wf.size,
       now,
     );
+    sql.exec(`DELETE FROM tock_workspace_revisions WHERE path = ?`, wf.path);
   }
 
   for (const routine of payload.routines) {
@@ -787,6 +748,7 @@ function applyBackupRestore(
          source = excluded.source,
          summary = excluded.summary,
          due_at = excluded.due_at,
+         created_at = excluded.created_at,
          updated_at = excluded.updated_at,
          completed_at = excluded.completed_at`,
       task.id,
