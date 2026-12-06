@@ -3,7 +3,7 @@ import { setInstructing } from "./instructions"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemLabel, MenuSeparator, MenuShortcut } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon, type IconName } from "~/components/ui/icon"
-import {  deleteThread, refreshSessions, titleOf, updateThread, type Session } from "../state/app"
+import { deleteThread, refreshSessions, titleOf, updateThread, type Session } from "../state/app"
 import { Input } from "~/components/ui/field"
 
 export const threadMenu = createMenuController<Session>()
@@ -11,9 +11,6 @@ export const threadMenu = createMenuController<Session>()
 const [renaming, setRenaming] = createSignal<string>()
 export { renaming, setRenaming }
 
-/** Rows chosen with ⌘/Ctrl or Shift click, for the bulk bar. */
-export const [selected, setSelected] = createSignal<readonly string[]>([])
-export const [moving, setMoving] = createSignal<Session>()
 /** The channel whose icon and colour are being picked. */
 export const [picking, setPicking] = createSignal<Session>()
 
@@ -23,7 +20,7 @@ type Go = (to: string) => void
  * Rows leave the list at once (t3code removes a settled or deleted row without a transition). Focus on a leaving row,
  * or on its menu, moves to the row that takes its place, never to <body>.
  */
-export function leaveList(ids: readonly string[], then: () => void) {
+function leaveList(ids: readonly string[], then: () => void) {
   const order = [...document.querySelectorAll<HTMLElement>("[data-row-wrap]")].map((wrap) => wrap.dataset.id)
   const at = Math.min(...ids.map((id) => order.indexOf(id)).filter((index) => index >= 0))
   const neighbours = [...order.slice(at + 1), ...order.slice(0, at).reverse()].filter((id): id is string => id !== undefined && !ids.includes(id))
@@ -43,7 +40,7 @@ const leave = (ids: readonly string[], current: string | undefined, navigate: Go
   if (current && ids.includes(current)) navigate("/")
 }
 
-export function remove(sessions: readonly Session[], current: string | undefined, navigate: Go) {
+function remove(sessions: readonly Session[], current: string | undefined, navigate: Go) {
   const ids = sessions.map((session) => session.id)
   leave(ids, current, navigate)
   leaveList(ids, () => ids.forEach((id) => void deleteThread(id).then(() => refreshSessions())))
@@ -79,18 +76,17 @@ export function RenameField(props: { session: Session; label: string; class: str
   )
 }
 
-/** Rename, instructions, icon, move and delete: shared by the row menu and the keyboard shortcuts. */
+/** Rename, instructions, icon and delete: shared by the row menu and the keyboard shortcuts. */
 export function threadAction(action: string, session: Session, current: string | undefined, navigate: Go) {
   if (action === "rename") setRenaming(session.id)
   if (action === "delete") remove([session], current, navigate)
-  if (action === "move") setMoving(session)
   if (action === "icon") setPicking(session)
   if (action === "instructions") setInstructing(session)
 }
 
-function Item(props: { value: string; icon?: IconName; label: string; danger?: boolean; keys?: string }) {
+function Item(props: { value: string; icon?: IconName; label: string; danger?: boolean; disabled?: boolean; keys?: string }) {
   return (
-    <MenuItem value={props.value} variant={props.danger ? "destructive" : "default"}>
+    <MenuItem value={props.value} variant={props.danger ? "destructive" : "default"} disabled={props.disabled}>
       <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
       <MenuItemLabel>{props.label}</MenuItemLabel>
       <Show when={props.keys}>{(keys) => <MenuShortcut>{keys()}</MenuShortcut>}</Show>
@@ -108,24 +104,22 @@ export function ThreadMenu() {
   }
 
   return (
-    <>
-      <Menu controller={threadMenu} onAction={(value) => run(String(value))}>
-        <MenuContent<Session> align="start">
-          {(state) => (
-            <Show when={state.payload}>
-                <>
-                  <Item value="rename" icon="pencil-simple" label="Rename" />
-                  <Item value="instructions" icon="note-pencil" label="Instructions" />
-                  <Item value="icon" icon="palette" label="Change icon" />
-                  <Item value="move" icon="folder-simple" label="Move to group" />
-                  <MenuSeparator />
-                  <Item value="delete" icon="trash" label="Delete" danger />
-                </>
-            </Show>
-          )}
-        </MenuContent>
-      </Menu>
-
-    </>
+    <Menu controller={threadMenu} onAction={(value) => run(String(value))}>
+      <MenuContent<Session> align="start">
+        {(state) => (
+          <Show when={state.payload}>
+              <>
+                <Item value="rename" icon="pencil-simple" label="Rename" />
+                <Item value="instructions" icon="note-pencil" label="Instructions" />
+                <Item value="icon" icon="palette" label="Change icon" />
+                {/* Channels are the only kind Tock has, so Move to group is drawn and off, like New group. */}
+                <Item value="move" icon="folder-simple" label="Move to group" disabled />
+                <MenuSeparator />
+                <Item value="delete" icon="trash" label="Delete" danger />
+              </>
+          </Show>
+        )}
+      </MenuContent>
+    </Menu>
   )
 }

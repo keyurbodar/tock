@@ -4,13 +4,15 @@
  */
 import { createSignal } from "solid-js"
 import { useNavigate } from "@solidjs/router"
-import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "~/components/ui/dialog"
-import { Button } from "~/components/ui/button"
+import { Dialog, DialogClose, DialogDescription, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Button, buttonClass } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
+import { Field, FieldLabel } from "~/components/ui/form-field"
 import { Icon } from "~/components/ui/icon"
 import { createChannel } from "../state/app"
 
-export const [naming, setNaming] = createSignal(false)
+const [naming, setNaming] = createSignal(false)
+export { setNaming }
 
 export function NewChannel() {
   const navigate = useNavigate()
@@ -28,21 +30,19 @@ export function NewChannel() {
         <form class="flex flex-col" onSubmit={(event) => (event.preventDefault(), create())}>
           <div class="flex items-start gap-xs ps-6 pe-4.5 pt-4.5">
             <DialogTitle class="min-w-0 flex-1 text-title font-header text-primary">New channel</DialogTitle>
-            <Button type="button" size="icon-sm" variant="ghost" aria-label="Close" onClick={close}>
+            <DialogClose aria-label="Close" class={buttonClass("ghost", "icon-sm")}>
               <Icon class="size-5" name="x" />
-            </Button>
+            </DialogClose>
           </div>
           <div class="flex flex-col gap-lg px-6 pt-1 pb-6">
             <DialogDescription>A place to talk about one topic. Your main channel stays as it is.</DialogDescription>
-            <label class="flex flex-col gap-1">
-              <span class="text-body font-control text-primary">Name</span>
+            <Field>
+              <FieldLabel>Name</FieldLabel>
               <Input placeholder="Q4 planning" value={name()} onValueChange={(value: string) => setName(value)} />
-            </label>
+            </Field>
           </div>
           <div class="flex justify-end gap-xs px-6 pb-6">
-            <Button type="button" size="sm" variant="secondary" onClick={close}>
-              Cancel
-            </Button>
+            <DialogClose class={buttonClass("secondary", "sm")}>Cancel</DialogClose>
             <Button type="submit" size="sm" variant="primary" disabled={!name().trim()}>
               Create
             </Button>

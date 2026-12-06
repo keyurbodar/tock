@@ -1,39 +1,53 @@
-import { createSignal, onCleanup, Show } from "solid-js"
-import { completeConfirmDialogClose, readConfirmDialogState, respondToConfirmDialog, subscribeConfirmDialogHost } from "@tock/client/confirmDialog"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { overlays, type ConfirmEntry, type ConfirmOptions } from "~/components/ui/overlays"
 import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "~/components/ui/alert-dialog"
-import { Button, buttonClass } from "~/components/ui/button"
+import { buttonClass } from "~/components/ui/button"
 
-const QUESTION_MARK = /[?？]/
+/** What `confirm()` takes here: ui-sdk's question, and whether agreeing destroys something, which paints its button as danger. */
+export type ConfirmQuestion = ConfirmOptions & { variant?: "default" | "destructive" }
 
-/** t3code ConfirmDialogHost resolveConfirmDialogCopy: the question line is the title, the rest the description. */
-function copyOf(message: string): { title: string; description: string | null } {
-  const normalized = message.trim()
-  const lines = normalized.split("\n")
-  const question = lines.findIndex((line) => QUESTION_MARK.test(line.trim().slice(-1)))
-  if (question >= 0) return { title: lines[question]!.trim(), description: lines.filter((_, index) => index !== question).join("\n").trim() || null }
-  const mark = normalized.search(QUESTION_MARK)
-  if (mark >= 0) return { title: normalized.slice(0, mark + 1).trim(), description: normalized.slice(mark + 1).trim() || null }
-  return { title: "Confirm action", description: normalized || "This action requires your confirmation." }
+/**
+ * The host for ui-sdk's `confirm()` (~/components/ui/overlays): it draws every question in the shared overlay registry
+ * as Tock's alert dialog, one at a time in the order they were asked. Mount it once, in the shell.
+ */
+export function ConfirmDialogHost() {
+  const [entries, setEntries] = createSignal(overlays.entries())
+  onCleanup(overlays.subscribe(() => setEntries(overlays.entries())))
+  onCleanup(overlays.attachHost())
+  return <For each={entries().filter((entry) => entry.type === "confirm")}>{(entry) => <Question entry={entry.data as ConfirmEntry<ConfirmQuestion>} />}</For>
 }
 
-/** t3code:apps/web/src/components/ConfirmDialogHost.tsx: the one themed host requestConfirmDialog answers through. */
-export function ConfirmDialogHost() {
-  const [state, setState] = createSignal(readConfirmDialogState())
-  onCleanup(subscribeConfirmDialogHost(() => setState(readConfirmDialogState())))
-  const copy = () => copyOf(state().status === "idle" ? "" : (state() as { message: string }).message)
-  const variant = () => (state().status === "idle" ? "default" : (state() as { variant: "default" | "destructive" }).variant)
+function Question(props: { entry: ConfirmEntry<ConfirmQuestion> }) {
+  // ui-sdk's host contract: open the entry once its dialog is rendered, and report it done if it leaves before that.
+  createEffect(
+    () => props.entry,
+    (entry) => {
+      let waiting = true
+      queueMicrotask(() => {
+        if (!waiting) return
+        waiting = false
+        entry.open()
+      })
+      return () => {
+        if (!waiting) return
+        waiting = false
+        entry.done()
+      }
+    },
+  )
+  const question = () => props.entry.payload
   return (
-    <AlertDialog open={state().status === "confirming"} onOpenChange={(open) => void (!open && respondToConfirmDialog(false))} onOpenChangeComplete={(open) => void (!open && completeConfirmDialogClose())}>
+    <AlertDialog controller={props.entry.controller} onOpenChangeComplete={(open) => void (!open && props.entry.done())}>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy().title}</AlertDialogTitle>
-          <Show when={copy().description}>{(description) => <AlertDialogDescription class="whitespace-pre-line">{description()}</AlertDialogDescription>}</Show>
+          <AlertDialogTitle>{question()?.title}</AlertDialogTitle>
+          <Show when={question()?.description}>{(description) => <AlertDialogDescription class="whitespace-pre-line">{description()}</AlertDialogDescription>}</Show>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose class={buttonClass("outline")}>Cancel</AlertDialogClose>
-          <Button variant={variant()} onClick={() => respondToConfirmDialog(true)}>
-            Confirm
-          </Button>
+          <AlertDialogClose class={buttonClass("outline")}>{question()?.cancelLabel ?? "Cancel"}</AlertDialogClose>
+          <AlertDialogClose value="confirm" class={buttonClass(question()?.variant ?? "default")}>
+            {question()?.confirmLabel ?? "Confirm"}
+          </AlertDialogClose>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

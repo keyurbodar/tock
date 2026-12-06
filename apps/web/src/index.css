@@ -139,7 +139,7 @@
   :where(a:focus-visible, button:focus-visible) {
     border-radius: var(--radius-sm);
   }
-  :where([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):focus-visible {
+  :where([data-slot="menu-content"], [data-slot="select-content"], [data-slot="popover-content"]):focus-visible {
     outline: none;
   }
   :where(svg.lucide[stroke-width="2"]) {
@@ -199,22 +199,69 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   }
 }
 
-:where(:not(iframe))::-webkit-scrollbar {
-  width: var(--scrollbar-size);
-  height: var(--scrollbar-size);
+/*
+  One scrollbar for every native scroller (@opencode-ai/ui v2 scrollbar.css): an 8px track around a 4px pill, always
+  drawn, a step brighter while its scroller is hovered and another while the thumb is hovered or dragged. Only fine
+  pointers get it; touch keeps the platform's overlay scrollbars. It sits in the base layer so a utility can still
+  hide one (`[scrollbar-width:none]`, ScrollArea's viewport).
+
+  Chromium 121+ ignores the ::-webkit-scrollbar parts on any element that sets `scrollbar-width` or `scrollbar-color`,
+  so those are set only where the parts do not exist (Firefox).
+*/
+@property --scrollbar-hover {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
 }
-:where(:not(iframe))::-webkit-scrollbar-track {
-  background: var(--cds-alpha-0);
-}
-:where(:not(iframe))::-webkit-scrollbar-thumb {
-  background: var(--cds-fill-secondary);
-  border-radius: var(--radius-full);
-}
-:where(:not(iframe))::-webkit-scrollbar-thumb:hover {
-  background: var(--cds-fill-secondary-hover);
-}
-:where(:not(iframe))::-webkit-scrollbar-thumb:active {
-  background: var(--cds-border-stronger);
+
+@layer base {
+  @media (hover: hover) and (pointer: fine) {
+    :where(:not(iframe))::-webkit-scrollbar {
+      width: var(--scrollbar-size);
+      height: var(--scrollbar-size);
+    }
+    :where(:not(iframe))::-webkit-scrollbar-track,
+    :where(:not(iframe))::-webkit-scrollbar-corner {
+      background-color: transparent;
+    }
+    :where(:not(iframe))::-webkit-scrollbar-track:vertical {
+      margin: 4px 0;
+    }
+    :where(:not(iframe))::-webkit-scrollbar-track:horizontal {
+      margin: 0 4px;
+    }
+    :where(:not(iframe))::-webkit-scrollbar-thumb {
+      min-width: 32px;
+      min-height: 32px;
+      border: 2px solid transparent;
+      border-radius: var(--radius-full);
+      background-color: var(--cds-scrollbar-thumb);
+      background-clip: padding-box;
+    }
+    /* Chromium re-resolves scrollbar parts only when the owning element's own style changes, which a
+       `:hover::-webkit-scrollbar-thumb` rule alone does not do. This non-inherited property does, without restyling
+       the subtree. */
+    :where(:not(iframe)):hover {
+      --scrollbar-hover: 1;
+    }
+    :where(:not(iframe)):hover::-webkit-scrollbar-thumb {
+      background-color: var(--cds-scrollbar-thumb-hover);
+    }
+    :where(:not(iframe))::-webkit-scrollbar-thumb:hover,
+    :where(:not(iframe))::-webkit-scrollbar-thumb:active {
+      background-color: var(--cds-scrollbar-thumb-active);
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+      :where(:not(iframe)) {
+        scrollbar-width: thin;
+        scrollbar-color: var(--cds-scrollbar-thumb) transparent;
+      }
+      :where(:not(iframe)):hover {
+        scrollbar-color: var(--cds-scrollbar-thumb-hover) transparent;
+      }
+    }
+  }
 }
 
 ::highlight(t3-thread-find) {
@@ -665,23 +712,12 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   border-radius: 0.5rem;
   background: var(--cds-bg-neutral);
   padding: 0.8rem 0.9rem;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--cds-border-line) 78%, transparent) transparent;
 }
 
 .chat-markdown pre code {
   border: none;
   background: transparent;
   padding: 0;
-}
-
-.chat-markdown pre::-webkit-scrollbar {
-  height: var(--scrollbar-size);
-}
-
-.chat-markdown pre::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--cds-border-line) 78%, transparent);
 }
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock-header {
@@ -828,8 +864,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   .chat-markdown-table-container
   [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
   opacity: 1;
-  --app-scrollbar-thumb: color-mix(in srgb, var(--cds-text-secondary) 60%, transparent);
-  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--cds-text-secondary) 80%, transparent);
 }
 
 

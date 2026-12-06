@@ -49,10 +49,6 @@ export function Alert(props: VariantProps<typeof alertVariants> & { controlAlign
   )
 }
 
-export function AlertTitle(props: { class?: string; children: JSX.Element }) {
-  return <div class={cn("font-medium", props.class)} data-slot="alert-title">{props.children}</div>
-}
-
 export function AlertDescription(props: { class?: string; children: JSX.Element }) {
   return <div class={cn("flex flex-col gap-2.5 text-secondary", props.class)} data-slot="alert-description">{props.children}</div>
 }

@@ -1,8 +1,7 @@
-import { createEffect, omit, Show, type ComponentProps } from "solid-js"
-import { trackLayer } from "~/lib/layers"
+import { omit, Show, type ComponentProps } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import * as D from "@ui-sdk/solid/dialog"
-import { Button, buttonClass, type ButtonSize, type ButtonVariant } from "./button"
+import { buttonClass, type ButtonSize } from "./button"
 import { DIALOG_BACKDROP_CLASS, DIALOG_MEDIA_BACKDROP_CLASS, DIALOG_MEDIA_POPUP_CLASS, DIALOG_MOBILE_SHEET_CLASS, DIALOG_POPUP_CLASS } from "./dialog-styles"
 import { Icon } from "./icon"
 import { ScrollArea } from "./scroll-area"
@@ -18,20 +17,14 @@ import { cn } from "~/lib/utils"
  */
 export const { DialogTrigger, DialogClose } = D
 
-type DialogProps = ComponentProps<typeof D.Dialog>
-/** ui-sdk Dialog, reporting its open state (controlled or not) to the layers signal (~/lib/layers). */
-export function Dialog(props: DialogProps) {
-  const layer = trackLayer()
-  createEffect(
-    () => props.open,
-    (open) => void (open !== undefined && layer(open)),
-  )
-  return <D.Dialog {...props} onOpenChange={(...args: Parameters<NonNullable<DialogProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
+/** ui-sdk Dialog with its backdrop and content rendered into the body, so neither sits inside an inert or clipped ancestor of where the dialog is written. */
+export function Dialog(props: ComponentProps<typeof D.Dialog>) {
+  return <D.Dialog container={document.body} {...props} />
 }
 /** The bare ui-sdk content, for the lightbox, which draws and places its own full-screen stage. */
 export const DialogBareContent = D.DialogContent
 
-export function DialogBackdrop(props: ComponentProps<typeof D.DialogBackdrop> & { variant?: "default" | "media" }) {
+function DialogBackdrop(props: ComponentProps<typeof D.DialogBackdrop> & { variant?: "default" | "media" }) {
   return <D.DialogBackdrop {...omit(props, "class", "variant")} class={cn(props.variant === "media" ? DIALOG_MEDIA_BACKDROP_CLASS : DIALOG_BACKDROP_CLASS, props.class as string)} />
 }
 
@@ -57,7 +50,6 @@ export function DialogPopup(props: PopupProps) {
     <>
       <DialogBackdrop class={variant() === "media" ? "z-[60]" : undefined} variant={variant()} />
       <D.DialogContent
-        container={document.body}
         {...omit(props, "class", "children", "showCloseButton", "closeButtonSize", "bottomStickOnMobile", "variant")}
         class={cn(
           variant() === "media" ? DIALOG_MEDIA_POPUP_CLASS : DIALOG_POPUP_CLASS,
@@ -81,27 +73,8 @@ export function DialogPopup(props: PopupProps) {
 }
 export { DialogPopup as DialogContent }
 
-export function DialogAction(props: ComponentProps<typeof Button> & { variant?: Exclude<ButtonVariant, `${string}destructive${string}`> }) {
-  return <Button data-slot="dialog-action" {...props} />
-}
-
 export function DialogHeader(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
   return <div data-slot="dialog-header" {...props} class={cn("flex flex-col gap-2 p-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-panel])]:pb-3 max-sm:pb-4", props.class)} />
-}
-
-export function DialogFooter(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string; variant?: "default" | "bare" }) {
-  return (
-    <div
-      data-slot="dialog-footer"
-      {...omit(props, "class", "variant")}
-      class={cn(
-        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
-        (props.variant ?? "default") === "default" && "bg-fill-card py-4",
-        props.variant === "bare" && "py-4",
-        props.class,
-      )}
-    />
-  )
 }
 
 export function DialogTitle(props: ComponentProps<typeof D.DialogTitle>) {

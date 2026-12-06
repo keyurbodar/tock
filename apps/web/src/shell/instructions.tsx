@@ -3,14 +3,16 @@
  * what the instructions do, then Cancel and Save. Tock's server has no field for them yet, so they are kept in this
  * browser per channel.
  */
-import { createEffect, createSignal } from "solid-js"
-import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "~/components/ui/dialog"
-import { Button } from "~/components/ui/button"
+import { createEffect, createMemo, createSignal } from "solid-js"
+import { Dialog, DialogClose, DialogDescription, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Button, buttonClass } from "~/components/ui/button"
 import { Textarea } from "~/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/form-field"
 import { Icon } from "~/components/ui/icon"
 import { titleOf, type Session } from "../state/app"
 
-export const [instructing, setInstructing] = createSignal<Session>()
+const [instructing, setInstructing] = createSignal<Session>()
+export { setInstructing }
 
 const key = (id: string) => `tock:instructions:${id}`
 const read = (id: string) => {
@@ -23,6 +25,8 @@ const read = (id: string) => {
 
 export function Instructions() {
   const [text, setText] = createSignal("")
+  /** The channel the dialog is for, kept while it closes, so its name stays through the way out. */
+  const channel = createMemo<Session | undefined>((last) => instructing() ?? last)
   createEffect(instructing, (session) => void (session && setText(read(session.id))))
   const close = () => setInstructing(undefined)
   const save = () => {
@@ -40,19 +44,18 @@ export function Instructions() {
       <DialogPopup class="max-w-130" showCloseButton={false} initialFocus="textarea">
         <div class="flex items-start gap-xs ps-6 pe-4.5 pt-4.5">
           <DialogTitle class="min-w-0 flex-1 text-title font-header text-primary">Instructions</DialogTitle>
-          <Button size="icon-sm" variant="ghost" aria-label="Close" onClick={close}>
+          <DialogClose aria-label="Close" class={buttonClass("ghost", "icon-sm")}>
             <Icon class="size-5" name="x" />
-          </Button>
+          </DialogClose>
         </div>
-        <DialogDescription class="px-6 pt-1.5"># {titleOf(instructing())}</DialogDescription>
-        <div class="flex flex-col gap-2 px-6 pt-6">
-          <Textarea aria-label="Instructions" placeholder="How should Claude work in this channel?" class="h-44 px-md py-2" value={text()} onValueChange={(value: string) => setText(value)} />
-          <p class="text-footnote text-secondary">Claude follows these instructions in this channel and its tasks.</p>
-        </div>
+        <DialogDescription class="px-6 pt-1.5"># {titleOf(channel())}</DialogDescription>
+        <Field class="gap-2 px-6 pt-6">
+          <FieldLabel class="sr-only">Instructions</FieldLabel>
+          <Textarea placeholder="How should Claude work in this channel?" class="h-44 px-md py-2" value={text()} onValueChange={(value: string) => setText(value)} />
+          <FieldDescription>Claude follows these instructions in this channel and its tasks.</FieldDescription>
+        </Field>
         <div class="flex justify-end gap-xs px-6 pt-5.5 pb-6.5">
-          <Button size="sm" variant="secondary" onClick={close}>
-            Cancel
-          </Button>
+          <DialogClose class={buttonClass("secondary", "sm")}>Cancel</DialogClose>
           <Button size="sm" variant="primary" onClick={save}>
             Save
           </Button>

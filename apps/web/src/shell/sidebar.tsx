@@ -6,19 +6,16 @@ import { MAIN_THREAD_ID } from "@tock/protocol"
 import type { JSX } from "@solidjs/web"
 import { createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
-import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Menu, MenuContent, MenuItem, MenuItemLabel, MenuSeparator, MenuShortcut, MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
 import { buttonClass, IconButton } from "~/components/ui/button"
+import { ScrollArea } from "~/components/ui/scroll-area"
+import { useShortcut } from "~/components/ui/shortcuts"
 import { cn } from "~/lib/utils"
 import { glyphOf } from "../lib/glyph"
 import { app, preload, titleOf, warmSync, type Session } from "../state/app"
-import { RenameField, renaming, setRenaming, threadMenu, ThreadMenu } from "./thread-menu"
-import { ConfirmDialogHost } from "./confirm-dialog"
-import { MoveDialog } from "./move-dialog"
-import { IconPicker } from "./icon-picker"
-import { NewChannel, setNaming } from "./new-channel"
-import { Instructions } from "./instructions"
+import { RenameField, renaming, setRenaming, threadMenu } from "./thread-menu"
+import { setNaming } from "./new-channel"
 import { appHotkeys } from "./hotkeys"
 import { setPaletteOpen } from "./palette"
 import { narrow } from "./narrow"
@@ -167,7 +164,7 @@ export function Sidebar() {
   const navigate = useNavigate()
   const channels = createMemo(() => app.sessions.filter((session) => session.id !== MAIN_THREAD_ID))
   const everything = () => !params.id || params.id === MAIN_THREAD_ID
-  createHotkey(appHotkeys["sidebar.toggle"], stillKey(() => toggleSidebar()))
+  useShortcut(appHotkeys["sidebar.toggle"], stillKey(() => toggleSidebar()))
 
   return (
     <aside
@@ -176,7 +173,7 @@ export function Sidebar() {
       data-collapsed={sidebarOpen() || narrow() ? undefined : ""}
       inert={!sidebarOpen() && !narrow()}
     >
-      <nav aria-label="Channels" class="flex h-full w-(--spacing-nav) min-h-0 flex-col overflow-x-hidden overflow-y-auto border-e in-data-narrow:w-full">
+      <nav aria-label="Channels" class="flex h-full w-(--spacing-nav) min-h-0 flex-col overflow-hidden border-e in-data-narrow:w-full">
         <div class="mx-pad-sm flex shrink-0 items-center gap-1 border-b pt-[calc(var(--cds-pad-md)+(var(--cds-h-control)-var(--cds-avatar-md))/2)] pb-sm">
           <span class="grid size-avatar-md flex-none place-items-center">
             <IconButton data-sidebar-close="" variant="ghost-muted" class="in-data-narrow:invisible" label="Hide sidebar" side="right" onClick={() => toggleSidebar(false)}>
@@ -205,47 +202,49 @@ export function Sidebar() {
           </IconButton>
         </div>
 
-        <div class="flex min-h-28 grow flex-col overflow-x-hidden overflow-y-auto" data-roster="">
-          <ul class="m-0 flex shrink-0 list-none flex-col gap-xs px-sm pt-1">
-            <li class={cn("group/row relative rounded-xl", everything() && "bg-fill-ghost-selected hover:layers-1-fill-ghost-hover")}>
-              <a
-                href={`/t/${MAIN_THREAD_ID}`}
-                aria-current={everything() ? "page" : undefined}
-                class={cn(
-                  "flex w-full min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 rounded-xl px-sm py-1 ps-0.5 text-start outline-hidden focus-visible:shadow-focus group-hover/row:pe-14 group-focus-within/row:pe-14 pointer-coarse:pe-14",
-                  !everything() && "group-hover/row:bg-fill-ghost-hover",
-                )}
-                onClick={(e) => (e.preventDefault(), navigate(`/t/${MAIN_THREAD_ID}`))}
-              >
-                <span class="grid size-7 flex-none place-items-center">
-                  <Icon class="size-4 text-channel-clay-ink [--icon-fill-opacity:0.3] [--icon-fill:currentColor]" name="layers" />
+        <ScrollArea class="min-h-28 flex-1" viewportClass="overflow-x-hidden" viewportProps={{ "data-roster": "" }}>
+          <div class="flex flex-col">
+            <ul class="m-0 flex shrink-0 list-none flex-col gap-xs px-sm pt-1">
+              <li class={cn("group/row relative rounded-xl", everything() && "bg-fill-ghost-selected hover:layers-1-fill-ghost-hover")}>
+                <a
+                  href={`/t/${MAIN_THREAD_ID}`}
+                  aria-current={everything() ? "page" : undefined}
+                  class={cn(
+                    "flex w-full min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 rounded-xl px-sm py-1 ps-0.5 text-start outline-hidden focus-visible:shadow-focus group-hover/row:pe-14 group-focus-within/row:pe-14 pointer-coarse:pe-14",
+                    !everything() && "group-hover/row:bg-fill-ghost-hover",
+                  )}
+                  onClick={(e) => (e.preventDefault(), navigate(`/t/${MAIN_THREAD_ID}`))}
+                >
+                  <span class="grid size-7 flex-none place-items-center">
+                    <Icon class="size-4 text-channel-clay-ink [--icon-fill-opacity:0.3] [--icon-fill:currentColor]" name="layers" />
+                  </span>
+                  <span class="min-w-0 flex-1 truncate text-body font-control text-primary">Everything</span>
+                </a>
+                <span data-part="row-end" class={rowEnd}>
+                  <NewMenu trigger={buttonClass("ghost", "icon-xs")}>
+                    <Icon name="plus" />
+                  </NewMenu>
                 </span>
-                <span class="min-w-0 flex-1 truncate text-body font-control text-primary">Everything</span>
-              </a>
-              <span data-part="row-end" class={rowEnd}>
-                <NewMenu trigger={buttonClass("ghost", "icon-xs")}>
-                  <Icon name="plus" />
-                </NewMenu>
-              </span>
-            </li>
-          </ul>
-
-          <div class="relative flex shrink-0 flex-col gap-0.5 px-sm pb-sm">
-            <ul aria-label="Channels" class="-mx-2 -my-0.5 flex shrink-0 list-none flex-col gap-0.5 px-2 py-0.5">
-              <For each={channels()} keyed={(session) => session.id}>
-                {(session) => <ChannelRow session={session()} current={params.id} />}
-              </For>
+              </li>
             </ul>
-            <div class="flex shrink-0 items-center gap-xs pe-1">
-              <NewMenu trigger="ms-6 flex h-9 w-full min-w-0 items-center gap-xs rounded-lg px-sm text-start text-body text-secondary outline-hidden transition-[background-color] duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus data-popup-open:bg-fill-ghost-hover">
-                <span class="grid h-4 w-6 flex-none place-items-center">
-                  <Icon class="size-4" name="plus" />
-                </span>
-                New channel
-              </NewMenu>
+
+            <div class="relative flex shrink-0 flex-col gap-0.5 px-sm pb-sm">
+              <ul aria-label="Channels" class="-mx-2 -my-0.5 flex shrink-0 list-none flex-col gap-0.5 px-2 py-0.5">
+                <For each={channels()} keyed={(session) => session.id}>
+                  {(session) => <ChannelRow session={session()} current={params.id} />}
+                </For>
+              </ul>
+              <div class="flex shrink-0 items-center gap-xs pe-1">
+                <NewMenu trigger="ms-6 flex h-9 w-full min-w-0 items-center gap-xs rounded-lg px-sm text-start text-body text-secondary outline-hidden transition-[background-color] duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus data-open:bg-fill-ghost-hover">
+                  <span class="grid h-4 w-6 flex-none place-items-center">
+                    <Icon class="size-4" name="plus" />
+                  </span>
+                  New channel
+                </NewMenu>
+              </div>
             </div>
           </div>
-        </div>
+        </ScrollArea>
 
         <div class="flex shrink-0 items-center gap-xs border-t p-sm">
           <Account />
@@ -259,12 +258,6 @@ export function Sidebar() {
           </span>
         </div>
       </nav>
-      <ThreadMenu />
-      <ConfirmDialogHost />
-      <MoveDialog />
-      <IconPicker />
-      <NewChannel />
-      <Instructions />
     </aside>
   )
 }
