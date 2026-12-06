@@ -7,7 +7,7 @@
   "ignoreDependencies": ["@typescript/native-preview", "@effect/platform-bun"],
   "workspaces": {
     ".": {
-      "entry": ["alchemy.run.ts"]
+      "entry": ["alchemy.run.ts", "scripts/verify-frontend.mjs"]
     },
     "apps/server": {
       // The Worker entry, and the miniflare suite (the Cloudflare vitest plugin hides tests from knip).
@@ -29,7 +29,12 @@
       ]
     },
     "packages/*": { "includeEntryExports": true },
+    "packages/lint": {
+      "entry": ["index.ts", "check.ts", "lint.test.ts"]
+    },
     "packages/client": {
+      // Dead-file reachability in packages/client/src is enforced by packages/lint/check.ts
+      // (closing the package.json "./*" export wildcard loophole).
       // The port tooling is run by sync.sh, never imported.
       "entry": ["scripts/port/port.mjs", "scripts/port/gen-contracts.mjs"]
     }
