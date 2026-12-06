@@ -161,49 +161,46 @@ async function encodeCsvRows(
   return text.endsWith("\n") ? text.slice(0, -1) : text;
 }
 
-async function buildCsvText(input: ArtifactInput, delimiter: "," | "\t"): Promise<string> {
-  if (input.rows !== undefined) {
-    return encodeCsvRows(
-      input.rows.map((row) => row.map((cell) => (cell === null || cell === undefined ? "" : String(cell)))),
-      delimiter,
+function toCsvMatrix(items: readonly unknown[]): string[][] {
+  if (items.length === 0) return [];
+  if (items.every((item): item is readonly unknown[] => Array.isArray(item))) {
+    return items.map((row) =>
+      row.map((cell) => (cell === null || cell === undefined ? "" : String(cell))),
     );
   }
-  if (Array.isArray(input.data)) {
-    const items = input.data;
-    if (items.length === 0) return "";
-    if (items.every((item) => Array.isArray(item))) {
-      return encodeCsvRows(
-        (items as unknown[][]).map((row) =>
-          row.map((cell) => (cell === null || cell === undefined ? "" : String(cell))),
-        ),
-        delimiter,
-      );
-    }
-    const headers: string[] = [];
-    const headerSet = new Set<string>();
-    for (const item of items) {
-      if (item && typeof item === "object" && !Array.isArray(item)) {
-        for (const key of Object.keys(item as Record<string, unknown>)) {
-          if (!headerSet.has(key)) {
-            headerSet.add(key);
-            headers.push(key);
-          }
+  const headers: string[] = [];
+  const headerSet = new Set<string>();
+  for (const item of items) {
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      for (const key of Object.keys(item as Record<string, unknown>)) {
+        if (!headerSet.has(key)) {
+          headerSet.add(key);
+          headers.push(key);
         }
       }
     }
-    const matrix: string[][] = [
-      headers,
-      ...items.map((item) => {
-        const obj = item && typeof item === "object" && !Array.isArray(item)
+  }
+  return [
+    headers,
+    ...items.map((item) => {
+      const obj =
+        item && typeof item === "object" && !Array.isArray(item)
           ? (item as Record<string, unknown>)
           : {};
-        return headers.map((h) => {
-          const v = obj[h];
-          return v === null || v === undefined ? "" : String(v);
-        });
-      }),
-    ];
-    return encodeCsvRows(matrix, delimiter);
+      return headers.map((h) => {
+        const v = obj[h];
+        return v === null || v === undefined ? "" : String(v);
+      });
+    }),
+  ];
+}
+
+async function buildCsvText(input: ArtifactInput, delimiter: "," | "\t"): Promise<string> {
+  if (input.rows !== undefined) {
+    return encodeCsvRows(toCsvMatrix(input.rows), delimiter);
+  }
+  if (Array.isArray(input.data)) {
+    return encodeCsvRows(toCsvMatrix(input.data), delimiter);
   }
   if (input.content !== undefined) {
     return input.content;

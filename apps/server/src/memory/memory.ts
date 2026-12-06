@@ -250,7 +250,6 @@ export class UnifiedMemory {
     const ftsHits = this.search(trimmed, candidateLimit, channelId);
     if (!this.embed) return ftsHits.slice(0, limit);
 
-    const queryVec = await this.queryEmbeddingCache.get(trimmed);
     const cf = channelFilter(channelId);
     const rows = this.sql
       .exec(
@@ -259,6 +258,8 @@ export class UnifiedMemory {
         ...cf.whereParams,
       )
       .toArray();
+    if (rows.length === 0) return ftsHits.slice(0, limit);
+    const queryVec = await this.queryEmbeddingCache.get(trimmed);
     const vectorRanking = rankEmbeddedRows(rows, queryVec, candidateLimit, (r) => this.mapMemoryItem(r));
     if (vectorRanking.length === 0) return ftsHits.slice(0, limit);
     return reciprocalRankFusion([ftsHits.map((item) => ({ id: item.id, item })), vectorRanking]).slice(0, limit);

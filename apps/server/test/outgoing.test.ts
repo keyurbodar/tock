@@ -88,7 +88,7 @@ describe("built-in routine prompts", () => {
     const synced = await stub.syncProactiveRoutines();
     for (const routine of [synced.heartbeat, synced.morningBrief]) {
       expect(routine.prompt).not.toContain("propose_action");
-      expect(routine.prompt).toContain("task_propose");
+      expect(routine.prompt).toContain("task_write");
     }
   });
 });

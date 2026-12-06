@@ -1,4 +1,4 @@
-import { parse as parseYaml } from "yaml";
+import * as Yaml from "effect/encoding/Yaml";
 import { sha256Hex } from "../lib/crypto.js";
 import { runBounded } from "../lib/effect.js";
 import { deleteReturningChanged, parseJsonStringList } from "../lib/sql.js";
@@ -30,7 +30,7 @@ export function parseFrontmatter(md: string): ParsedSkillFrontmatter {
   const body = m[2] ?? "";
   let parsed: unknown;
   try {
-    parsed = parseYaml(rawYaml);
+    parsed = Yaml.parse(rawYaml);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`invalid_skill_frontmatter:${detail}`);
