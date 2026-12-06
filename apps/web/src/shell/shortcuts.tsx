@@ -1,23 +1,27 @@
-import { createSignal, For, untrack } from "solid-js"
+import { createSignal, For } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Dialog, DialogContent, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog"
 import { Keys } from "~/components/ui/command"
+import { shortcuts, useShortcut } from "~/components/ui/shortcuts"
 import { cn } from "~/lib/utils"
-import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
-import { app, newThreadId } from "../state/app"
-import { threadAction, selected, setSelected } from "./thread-menu"
-import { layersOpen } from "../lib/layers"
-import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
+import { app, newThreadId, updateThread } from "../state/app"
+import { threadAction } from "./thread-menu"
+import { appHotkeys, keysFor, sheet, type HotkeyId } from "./hotkeys"
 import { holdFrame, stillKey } from "./resize"
 
 const [open, setOpen] = createSignal(false)
-export const setShortcutsOpen = setOpen
+/** The chords ui-sdk would run when the sheet was asked for. Read before it opens: a modal pauses the page's shortcuts. */
+const [live, setLive] = createSignal<ReadonlySet<string>>(new Set())
+
+export const setShortcutsOpen = (next: boolean) => {
+  if (next) setLive(new Set(shortcuts.list().map((shortcut) => shortcut.keys)))
+  setOpen(next)
+}
 
 /** Binds the app-wide shortcuts from the registry in ./hotkeys and renders the sheet from the same registry. */
 export function Shortcuts() {
   const navigate = useNavigate()
   const params = useParams<{ id?: string }>()
-  const live = untrack(createAppHotkeyList)
 
   const step = (delta: number) => {
     const rows = app.sessions.filter((session) => !session.meta.archived)
@@ -27,48 +31,40 @@ export function Shortcuts() {
     if (next) navigate(`/t/${next.id}`)
   }
   const current = () => app.sessions.find((session) => session.id === params.id)
-  const onChat = (action: "archive" | "unread") => (event: KeyboardEvent) => {
-    const session = current()
-    if (!session || event.shiftKey) return
-    event.preventDefault()
-    holdFrame("hotkey")
-    threadAction(action, session, params.id, navigate)
+  /** The sidebar row that has focus, which Enter renames. */
+  const focusedRow = () => {
+    const row = document.activeElement?.matches("[data-row]") ? document.activeElement : undefined
+    const id = row?.closest<HTMLElement>("[data-row-wrap]")?.dataset.id
+    return id ? app.sessions.find((item) => item.id === id) : undefined
   }
 
-  createHotkey(appHotkeys["chats.new"], stillKey(() => navigate(`/t/${newThreadId()}`)))
-  createHotkey(appHotkeys["chats.previous"], stillKey(() => step(-1)))
-  createHotkey(appHotkeys["chats.next"], stillKey(() => step(1)))
-  createHotkey(appHotkeys["chat.archive"], onChat("archive"))
-  createHotkey(appHotkeys["chat.unread"], onChat("unread"))
-  createHotkey(appHotkeys["chat.rename"], (event) => {
-    const row = event.target instanceof HTMLElement && event.target.matches("[data-row]") ? event.target : undefined
-    const id = row?.closest<HTMLElement>("[data-row-wrap]")?.dataset.id
-    const session = id ? app.sessions.find((item) => item.id === id) : undefined
-    if (!session || event.isComposing) return
-    event.preventDefault()
-    holdFrame("hotkey")
-    threadAction("rename", session, params.id, navigate)
-  })
-  createHotkey(
-    appHotkeys["layer.escape"],
-    (event) => {
-      if (event.isComposing || event.defaultPrevented) return
-      if (!selected().length) return
-      holdFrame("hotkey")
-      setSelected([])
-    },
-    () => ({ enabled: !layersOpen() }),
+  useShortcut(appHotkeys["chats.new"], stillKey(() => navigate(`/t/${newThreadId()}`)))
+  useShortcut(appHotkeys["chats.previous"], stillKey(() => step(-1)))
+  useShortcut(appHotkeys["chats.next"], stillKey(() => step(1)))
+  useShortcut(
+    appHotkeys["chat.unread"],
+    stillKey(() => {
+      const session = current()
+      if (session) void updateThread(session.id, { unread: !session.meta.unread })
+    }),
+    { when: () => current() !== undefined },
   )
-  createHotkey(appHotkeys["help.shortcuts"], (event) => {
-    if (typing(event.target) || event.metaKey || event.ctrlKey) return
-    event.preventDefault()
-    setOpen((value) => !value)
-  })
+  useShortcut(
+    appHotkeys["chat.rename"],
+    () => {
+      const session = focusedRow()
+      if (!session) return
+      holdFrame("hotkey")
+      threadAction("rename", session, params.id, navigate)
+    },
+    { when: () => focusedRow() !== undefined },
+  )
+  useShortcut(appHotkeys["help.shortcuts"], () => setShortcutsOpen(!open()))
 
-  const status = (ids: readonly string[]) => (ids.every((id) => live().find((item) => item.appHotkey.id === id)?.status === "active") ? "active" : "inactive")
+  const bound = (ids: readonly HotkeyId[]) => ids.every((id) => live().has(appHotkeys[id]))
 
   return (
-    <Dialog modal="trap-focus" open={open()} onOpenChange={(next) => setOpen(next)}>
+    <Dialog open={open()} onOpenChange={(next) => setOpen(next)}>
       <DialogContent class="max-w-md">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
@@ -77,9 +73,9 @@ export function Shortcuts() {
           <div class="flex flex-col">
             <For each={sheet} keyed={false}>
               {(entry) => (
-                <div class={cn("flex h-7 items-center justify-between text-body", status(entry().ids) === "active" ? "text-primary" : "text-secondary")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
+                <div class={cn("flex h-7 items-center justify-between text-body", bound(entry().ids) ? "text-primary" : "text-secondary")} data-hotkeys={entry().ids.join(" ")} data-status={bound(entry().ids) ? "active" : "inactive"}>
                   <span>{entry().label}</span>
-                  <Keys keys={entry().keys ?? keysFor(entry().ids)} />
+                  <Keys keys={keysFor(entry().keys ? [entry().keys!] : entry().ids.map((id) => appHotkeys[id]))} />
                 </div>
               )}
             </For>

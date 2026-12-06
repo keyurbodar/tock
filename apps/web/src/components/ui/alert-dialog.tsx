@@ -1,5 +1,4 @@
-import { createEffect, omit, type ComponentProps } from "solid-js"
-import { trackLayer } from "~/lib/layers"
+import { omit, type ComponentProps } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import * as A from "@ui-sdk/solid/alert-dialog"
 import { DIALOG_BACKDROP_CLASS, DIALOG_MOBILE_SHEET_CLASS, DIALOG_POPUP_CLASS } from "./dialog-styles"
@@ -13,15 +12,9 @@ import { cn } from "~/lib/utils"
  */
 export const { AlertDialogClose } = A
 
-type AlertDialogProps = ComponentProps<typeof A.AlertDialog>
-/** ui-sdk AlertDialog, reporting its open state to the layers signal (~/lib/layers). */
-export function AlertDialog(props: AlertDialogProps) {
-  const layer = trackLayer()
-  createEffect(
-    () => props.open,
-    (open) => void (open !== undefined && layer(open)),
-  )
-  return <A.AlertDialog {...props} onOpenChange={(...args: Parameters<NonNullable<AlertDialogProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
+/** ui-sdk AlertDialog with its backdrop and content rendered into the body, as Dialog's are. */
+export function AlertDialog(props: ComponentProps<typeof A.AlertDialog>) {
+  return <A.AlertDialog container={document.body} {...props} />
 }
 
 export function AlertDialogPopup(props: Omit<ComponentProps<typeof A.AlertDialogContent>, "class" | "children"> & { class?: string; children?: JSX.Element }) {
@@ -29,7 +22,6 @@ export function AlertDialogPopup(props: Omit<ComponentProps<typeof A.AlertDialog
     <>
       <A.AlertDialogBackdrop class={DIALOG_BACKDROP_CLASS} data-slot="alert-dialog-backdrop" />
       <A.AlertDialogContent
-        container={document.body}
         {...omit(props, "class", "children")}
         data-slot="alert-dialog-popup"
         class={cn(DIALOG_POPUP_CLASS, "max-h-full max-w-lg text-primary", DIALOG_MOBILE_SHEET_CLASS, viewportPlacement, mobileViewportPlacement, props.class)}

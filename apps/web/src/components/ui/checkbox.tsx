@@ -1,4 +1,30 @@
+import { omit, type ComponentProps } from "solid-js"
+import * as C from "@ui-sdk/solid/checkbox"
+import { Icon } from "./icon"
 import { cn } from "~/lib/utils"
+
+/**
+ * Duet's checkbox on ui-sdk Checkbox, which owns the toggle, the keyboard and the hidden native input: the checkbox
+ * size and radius from its [data-size] scope, a strong hairline while empty, the primary fill and a 12px check when on.
+ */
+/** The unstyled ui-sdk checkbox, for composites that draw their own mark (a task's tick). */
+export const CheckboxPrimitive = C.Checkbox
+
+export function Checkbox(props: Omit<ComponentProps<typeof C.Checkbox>, "class" | "children"> & { class?: string }) {
+  return (
+    <C.Checkbox
+      {...omit(props, "class")}
+      class={cn(
+        "grid size-(--cds-checkbox) shrink-0 cursor-pointer place-items-center rounded-(--cds-checkbox-radius) border border-strong outline-none focus-visible:shadow-focus data-checked:border-transparent data-checked:bg-fill-primary data-checked:text-on-primary data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        props.class,
+      )}
+    >
+      <C.CheckboxIndicator class="grid place-items-center">
+        <Icon class="size-3" name="check" />
+      </C.CheckboxIndicator>
+    </C.Checkbox>
+  )
+}
 
 /** t3code:apps/web/src/components/ui/checkbox.tsx (CheckboxMark): the checkbox's look without its behaviour, for rows that own the click. */
 const rootClassName =

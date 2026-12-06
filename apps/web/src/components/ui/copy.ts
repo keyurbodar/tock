@@ -11,7 +11,7 @@ export type ClipboardTarget = {
   readonly failure: string
 }
 
-export class ClipboardApiUnavailableError extends Schema.TaggedError<ClipboardApiUnavailableError>()("ClipboardApiUnavailableError", {
+class ClipboardApiUnavailableError extends Schema.TaggedError<ClipboardApiUnavailableError>()("ClipboardApiUnavailableError", {
   target: Schema.String,
   displayMessage: Schema.optional(Schema.String),
 }) {
@@ -20,7 +20,7 @@ export class ClipboardApiUnavailableError extends Schema.TaggedError<ClipboardAp
   }
 }
 
-export class ClipboardWriteError extends Schema.TaggedError<ClipboardWriteError>()("ClipboardWriteError", {
+class ClipboardWriteError extends Schema.TaggedError<ClipboardWriteError>()("ClipboardWriteError", {
   target: Schema.String,
   displayMessage: Schema.optional(Schema.String),
   cause: Schema.Defect(),
@@ -69,7 +69,7 @@ export async function writeBlobToClipboard(blob: Blob | Promise<Blob>, target?: 
 }
 
 /** Takes a factory so the write starts inside the click while the image is still being made (t3code writePngToClipboard). */
-export function writePngToClipboard(png: () => Promise<Blob>, target?: ClipboardTarget): Promise<void> {
+function writePngToClipboard(png: () => Promise<Blob>, target?: ClipboardTarget): Promise<void> {
   return writeBlobToClipboard(png().then((blob) => new Blob([blob], { type: "image/png" })), target)
 }
 

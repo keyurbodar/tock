@@ -725,6 +725,11 @@
   --cds-role-warning-on: var(--cds-yellow-750);
   --cds-scroll-fade-size: 28px;
   --cds-scroll-fade-strip-color: var(--cds-page-bg);
+  /* Tock's own, not in Duet: the scrollbar thumb, a solid grey at least 3:1 against the page and surface-1 (gray-835).
+     3.3:1 at rest, 4.0:1 while its scroller is hovered, 4.9:1 while the thumb itself is hovered or dragged. */
+  --cds-scrollbar-thumb: var(--cds-gray-500);
+  --cds-scrollbar-thumb-hover: var(--cds-gray-450);
+  --cds-scrollbar-thumb-active: var(--cds-gray-400);
   --cds-shadow-color: var(--cds-black-a24);
   --cds-shadow-drop-glow: inset 0 0 24px -2px color-mix(in srgb, var(--cds-fill-accent) 20%, transparent);
   --cds-shadow-drop-glow-danger: inset 0 0 24px -2px color-mix(in srgb, var(--cds-fill-danger) 20%, transparent);
@@ -1321,7 +1326,8 @@
   --make-blur: var(--blur-lg);
   --make-veil: color-mix(in srgb, var(--cds-page-bg) 40%, transparent);
   --react-badge-ring: var(--cds-page-bg);
-  --scrollbar-size: 6px;
+  /* Scrollbars: an 8px track around a 4px pill, in the --cds-scrollbar-thumb* tokens. */
+  --scrollbar-size: 8px;
   --focus-ring-color: var(--cds-fill-accent);
   --focus-ring-width: 1px;
   --focus-ring-offset: 2px;

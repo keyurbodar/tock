@@ -1,24 +1,13 @@
-import { omit, untrack, type ComponentProps } from "solid-js"
+import { omit, type ComponentProps } from "solid-js"
 import * as P from "@ui-sdk/solid/popover"
-import * as H from "@ui-sdk/solid/hover-card"
 import { cn } from "~/lib/utils"
-import { trackLayer } from "~/lib/layers"
 
 /**
- * Popovers, t3code's (t3code:apps/web/src/components/ui/popover.tsx @f0a25747), and hover cards, t3code's preview card
- * (preview-card.tsx), on ui-sdk Popover and HoverCard. ui-sdk puts the popup itself in the top layer, so t3code's
- * positioner classes (z-[130], max-h/max-w of the available space) sit on the popup, which wraps its content in t3code's
+ * Popovers, t3code's (t3code:apps/web/src/components/ui/popover.tsx @f0a25747), on ui-sdk Popover. ui-sdk puts the
+ * popup itself in the top layer, so t3code's positioner classes (z-[130], max-h/max-w of the available space) sit on the popup, which wraps its content in t3code's
  * viewport div with the padding presets.
  */
-export const { PopoverTrigger, PopoverClose, createPopoverController } = P
-
-type PopoverProps = ComponentProps<typeof P.Popover>
-/** ui-sdk Popover, reporting its open state to the layers signal (~/lib/layers), which can close it through its controller. */
-export function Popover(props: PopoverProps) {
-  const controller = untrack(() => props.controller) ?? P.createPopoverController()
-  const layer = trackLayer(() => void controller.close())
-  return <P.Popover {...props} controller={controller} onOpenChange={(...args: Parameters<NonNullable<PopoverProps["onOpenChange"]>>) => (layer(args[0]), props.onOpenChange?.(...args))} />
-}
+export const { Popover, PopoverTrigger } = P
 
 const popoverPopupWidthClass = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" } as const
 
@@ -40,7 +29,7 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
       {...omit(props, "class", "children", "padding", "width")}
       class={cn(
         "z-[130] max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))]",
-        "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg text-primary outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] has-data-[slot=calendar]:rounded-xl has-data-[slot=calendar]:before:rounded-[calc(var(--radius-xl)-1px)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+        "relative flex origin-(--transform-origin) rounded-lg text-primary outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] has-data-[slot=calendar]:rounded-xl has-data-[slot=calendar]:before:rounded-[calc(var(--radius-xl)-1px)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
         "glass-menu",
         "[-webkit-app-region:no-drag]",
         "shadow-md ",
@@ -51,38 +40,13 @@ export function PopoverContent(props: ComponentProps<typeof P.PopoverContent> & 
       <div
         data-slot="popover-viewport"
         class={cn(
-          "relative size-full max-h-(--available-height) overflow-clip px-(--viewport-inline-padding) has-data-[slot=calendar]:p-2 **:data-current:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-previous:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)]",
+          "relative size-full max-h-(--available-height) overflow-clip px-(--viewport-inline-padding) has-data-[slot=calendar]:p-2",
           popoverViewportPaddingClass[props.padding ?? "default"],
-          "not-data-transitioning:overflow-y-auto",
+          "overflow-y-auto",
         )}
       >
         {props.children as never}
       </div>
     </P.PopoverContent>
-  )
-}
-export { PopoverContent as PopoverPopup }
-
-export function PopoverTitle(props: ComponentProps<typeof P.PopoverTitle>) {
-  return <P.PopoverTitle {...omit(props, "class")} class={cn("font-semibold text-body leading-none", props.class as string)} />
-}
-
-export const { HoverCard, HoverCardTrigger, createHoverCardController } = H
-
-/** t3code's PreviewCardPopup: above, start-aligned, 6px out. */
-export function HoverCardContent<Payload = unknown>(props: ComponentProps<typeof H.HoverCardContent<Payload>>) {
-  return (
-    <H.HoverCardContent<Payload>
-      container={document.body}
-      side="top"
-      align="start"
-      sideOffset={6}
-      {...omit(props, "class")}
-      class={cn(
-        "z-[140] max-w-(--available-width)",
-        "origin-(--transform-origin) rounded-lg glass-menu text-primary outline-none",
-        props.class as string,
-      )}
-    />
   )
 }

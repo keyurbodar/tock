@@ -70,7 +70,7 @@ const variants = {
 } as const
 
 /** The cva call: base, sizes and variants. */
-export const buttonVariants = cva(buttonBase, { defaultVariants: { size: "default", variant: "default" }, variants: { size: sizes, variant: variants } })
+const buttonVariants = cva(buttonBase, { defaultVariants: { size: "default", variant: "default" }, variants: { size: sizes, variant: variants } })
 
 export type ButtonVariant = NonNullable<VariantProps<typeof buttonVariants>["variant"]>
 export type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>["size"]>
@@ -80,39 +80,22 @@ export const buttonClass = (variant?: ButtonVariant, size?: ButtonSize, extra?: 
 type BaseProps = Omit<ComponentProps<typeof Base>, "class">
 
 export function Button(props: BaseProps & { variant?: ButtonVariant; size?: ButtonSize; class?: string }) {
-  return <Base data-slot="button" data-cds="Button" {...props} class={buttonClass(props.variant, props.size, props.class)} />
+  return <Base data-slot="button" data-cds="Button" {...omit(props, "variant", "size", "class")} class={buttonClass(props.variant, props.size, props.class)} />
 }
 
 /** Duet's icon-only button: square, a ghost by default, named in a tooltip. */
 export function IconButton(props: BaseProps & { label: string; size?: Extract<ButtonSize, `icon${string}`>; variant?: ButtonVariant; tip?: boolean; side?: "top" | "bottom" | "left" | "right"; class?: string }) {
   const cls = () => buttonClass(props.variant ?? "ghost", props.size ?? "icon-sm", props.class)
+  const rest = omit(props, "label", "size", "variant", "tip", "side", "class")
   return (
-    <Show when={props.tip !== false} fallback={<Base data-slot="button" {...props} aria-label={props.label} class={cls()} />}>
+    <Show when={props.tip !== false} fallback={<Base data-slot="button" {...rest} aria-label={props.label} class={cls()} />}>
       <Tooltip closeOnPress={false}>
         {/* Our props go to the trigger part, which merges its handlers after ours; the rendered button gets the merged set. */}
-        <TooltipTrigger {...(props as object)} aria-label={props.label} class={cls()} render={(trigger) => <Base data-slot="button" {...(trigger as object)} />} />
+        <TooltipTrigger {...(rest as object)} aria-label={props.label} class={cls()} render={(trigger) => <Base data-slot="button" {...(trigger as object)} />} />
         <TooltipPopup side={props.side}>{props.label}</TooltipPopup>
       </Tooltip>
     </Show>
   )
-}
-
-/** t3code's inlineButtonVariants (the tones Tock uses): a text-weight button inside running text, as approval actions are. */
-const inlineButtonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-medium underline-offset-2 [text-align:var(--inline-button-text-align,center)] [white-space:var(--inline-button-white-space,nowrap)] hover:underline focus-visible:shadow-focus focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-disabled",
-  {
-    defaultVariants: { tone: "default" },
-    variants: {
-      tone: {
-        default: "text-primary",
-        muted: "text-secondary hover:text-primary",
-      },
-    },
-  },
-)
-
-export function InlineButton(props: BaseProps & VariantProps<typeof inlineButtonVariants> & { class?: string }) {
-  return <Base data-slot="inline-button" {...omit(props, "tone", "class")} class={cn(inlineButtonVariants({ tone: props.tone }), props.class)} />
 }
 
 /** An unstyled press target on ui-sdk Button, for composites that draw their own surface (media tiles, notification rows). */

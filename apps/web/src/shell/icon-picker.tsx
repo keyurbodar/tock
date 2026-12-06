@@ -5,8 +5,9 @@
  */
 import { createEffect, createSignal, For } from "solid-js"
 import { CHANNEL_ICONS, type ChannelTone } from "@tock/protocol"
-import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog"
-import { Button, Pressable } from "~/components/ui/button"
+import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Radio, RadioGroup } from "~/components/ui/radio"
 import { Icon, type DuetName } from "~/components/ui/icon"
 import { cn } from "~/lib/utils"
 import { DUET_COLOR, glyphOf, inkOf, type DuetColor } from "../lib/glyph"
@@ -50,9 +51,9 @@ export function IconPicker() {
       <DialogPopup class="max-w-130" showCloseButton={false}>
         <div class="flex items-start gap-sm px-6 pt-4.5">
           <DialogTitle class="min-w-0 flex-1 text-title font-header text-primary">Change channel icon</DialogTitle>
-          <Button size="icon-sm" variant="ghost" aria-label="Close" onClick={() => setPicking(undefined)}>
+          <DialogClose aria-label="Close" class={buttonClass("ghost", "icon-sm")}>
             <Icon class="size-5" name="x" />
-          </Button>
+          </DialogClose>
         </div>
         <div class="flex flex-col items-center gap-lg px-6 pt-4 pb-6">
           <span class={cn("grid size-16 place-items-center", inkOf(color()))}>
@@ -60,47 +61,33 @@ export function IconPicker() {
           </span>
           <div class="flex w-full flex-col items-center gap-xs">
             <span class="text-body leading-none font-control text-primary">Icon</span>
-            <div role="radiogroup" aria-label="Icon" class="grid w-full max-w-91.5 grid-cols-16 gap-0.5">
+            <RadioGroup aria-label="Icon" class="grid w-full max-w-91.5 grid-cols-16 gap-0.5" value={icon()} onValueChange={(name) => void (name && setIcon(name as DuetName))}>
               <For each={CHANNEL_ICONS}>
                 {(name) => (
-                  <Pressable
-                    role="radio"
-                    aria-checked={icon() === name ? "true" : "false"}
-                    aria-label={label(name)}
-                    class={cn("col-span-2 flex h-11 min-w-0 items-center justify-center rounded-lg outline-none hover:bg-fill-ghost-hover focus-visible:shadow-focus aria-checked:ring-2 aria-checked:ring-stronger aria-checked:ring-inset", inkOf(color()))}
-                    onClick={() => setIcon(name as DuetName)}
-                  >
+                  <Radio value={name} aria-label={label(name)} class={cn("col-span-2 flex h-11 min-w-0 items-center justify-center rounded-lg hover:bg-fill-ghost-hover data-checked:ring-2 data-checked:ring-stronger data-checked:ring-inset", inkOf(color()))}>
                     <Icon name={name as DuetName} variant="duet" class="size-6" />
-                  </Pressable>
+                  </Radio>
                 )}
               </For>
-            </div>
+            </RadioGroup>
           </div>
           <div class="flex flex-col items-center gap-xs">
             <span class="text-body leading-none font-control text-primary">Color</span>
-            <div role="radiogroup" aria-label="Color" class="grid grid-cols-5 gap-sm">
+            <RadioGroup aria-label="Color" class="grid grid-cols-5 gap-sm" value={color()} onValueChange={(next) => void (next && setColor(next as DuetColor))}>
               <For each={COLORS}>
                 {(each) => (
-                  <Pressable
-                    role="radio"
-                    aria-checked={color() === each.color ? "true" : "false"}
-                    aria-label={each.label}
-                    class="group/sw flex size-11 items-center justify-center rounded-full outline-none focus-visible:shadow-focus"
-                    onClick={() => setColor(each.color)}
-                  >
-                    <span class="flex size-9 items-center justify-center rounded-full border-2 border-transparent group-aria-checked/sw:border-stronger">
+                  <Radio value={each.color} aria-label={each.label} class="flex size-11 items-center justify-center rounded-full">
+                    <span class="flex size-9 items-center justify-center rounded-full border-2 border-transparent group-data-checked/radio:border-stronger">
                       <span class={cn("size-7 rounded-full border", each.swatch)} />
                     </span>
-                  </Pressable>
+                  </Radio>
                 )}
               </For>
-            </div>
+            </RadioGroup>
           </div>
         </div>
         <div class="flex justify-end gap-xs px-6 pb-6">
-          <Button size="sm" variant="secondary" onClick={() => setPicking(undefined)}>
-            Cancel
-          </Button>
+          <DialogClose class={buttonClass("secondary", "sm")}>Cancel</DialogClose>
           <Button size="sm" variant="primary" onClick={save}>
             Save
           </Button>

@@ -13,8 +13,11 @@ import { loadMarkdownWords } from "~/components/chat/markdownRenderer"
 import { Palette } from "./shell/palette"
 import { Router } from "./router"
 import { Boundary } from "./shell/boundary"
-import { HotkeysProvider } from "@tanstack/solid-hotkeys"
-import { appHotkeys } from "./shell/hotkeys"
+import { ThreadMenu } from "./shell/thread-menu"
+import { ConfirmDialogHost } from "./shell/confirm-dialog"
+import { IconPicker } from "./shell/icon-picker"
+import { NewChannel } from "./shell/new-channel"
+import { Instructions } from "./shell/instructions"
 
 /** The viewer is its own chunk: it loads once the app is idle, or at once if something opens before that. */
 const [Viewer, setViewer] = createSignal<() => JSX.Element>()
@@ -44,6 +47,12 @@ function Shell(props: { children?: JSX.Element }) {
       <Shortcuts />
       <Toaster />
       <Palette />
+      {/* The sidebar's menu and dialogs live here, not in its <aside>, which turns inert when it collapses. */}
+      <ThreadMenu />
+      <IconPicker />
+      <NewChannel />
+      <Instructions />
+      <ConfirmDialogHost />
       <Show when={Viewer()}>{(viewer) => <Dynamic component={viewer()} />}</Show>
       <Show when={app.connection === "unauthorized"}>
         <Gate />
@@ -54,9 +63,5 @@ function Shell(props: { children?: JSX.Element }) {
 
 export function App() {
   void boot()
-  return (
-    <HotkeysProvider appHotkeys={appHotkeys} defaultOptions={{ hotkey: { ignoreDefaultPrevented: true } }}>
-      <Router>{(props) => <Shell>{props.children}</Shell>}</Router>
-    </HotkeysProvider>
-  )
+  return <Router>{(props) => <Shell>{props.children}</Shell>}</Router>
 }
