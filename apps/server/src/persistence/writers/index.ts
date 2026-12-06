@@ -1,3 +1,6 @@
+import * as Effect from "effect/Effect";
+import * as Csv from "effect/encoding/Csv";
+import * as Stream from "effect/Stream";
 import type { Zippable } from "fflate";
 import { base64ToBytes } from "../../lib/crypto.js";
 import { runBounded } from "../../lib/effect.js";
@@ -144,16 +147,63 @@ async function buildZipBytes(
   return zipSync(archive, { level: 1 });
 }
 
+async function encodeCsvRows(
+  rows: readonly (readonly string[])[],
+  delimiter: "," | "\t",
+): Promise<string> {
+  if (rows.length === 0) return "";
+  const text = await Effect.runPromise(
+    Stream.fromIterable(rows).pipe(
+      Stream.pipeThroughChannel(Csv.encodeString({ delimiter, newline: "\n" })),
+      Stream.mkString,
+    ),
+  );
+  return text.endsWith("\n") ? text.slice(0, -1) : text;
+}
+
 async function buildCsvText(input: ArtifactInput, delimiter: "," | "\t"): Promise<string> {
   if (input.rows !== undefined) {
-    const mod = await import("papaparse");
-    const Papa = mod.default ?? mod;
-    return Papa.unparse([...input.rows], { delimiter });
+    return encodeCsvRows(
+      input.rows.map((row) => row.map((cell) => (cell === null || cell === undefined ? "" : String(cell)))),
+      delimiter,
+    );
   }
   if (Array.isArray(input.data)) {
-    const mod = await import("papaparse");
-    const Papa = mod.default ?? mod;
-    return Papa.unparse([...input.data], { delimiter });
+    const items = input.data;
+    if (items.length === 0) return "";
+    if (items.every((item) => Array.isArray(item))) {
+      return encodeCsvRows(
+        (items as unknown[][]).map((row) =>
+          row.map((cell) => (cell === null || cell === undefined ? "" : String(cell))),
+        ),
+        delimiter,
+      );
+    }
+    const headers: string[] = [];
+    const headerSet = new Set<string>();
+    for (const item of items) {
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        for (const key of Object.keys(item as Record<string, unknown>)) {
+          if (!headerSet.has(key)) {
+            headerSet.add(key);
+            headers.push(key);
+          }
+        }
+      }
+    }
+    const matrix: string[][] = [
+      headers,
+      ...items.map((item) => {
+        const obj = item && typeof item === "object" && !Array.isArray(item)
+          ? (item as Record<string, unknown>)
+          : {};
+        return headers.map((h) => {
+          const v = obj[h];
+          return v === null || v === undefined ? "" : String(v);
+        });
+      }),
+    ];
+    return encodeCsvRows(matrix, delimiter);
   }
   if (input.content !== undefined) {
     return input.content;

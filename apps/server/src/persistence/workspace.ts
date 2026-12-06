@@ -1,4 +1,5 @@
-import { applyPatch, createPatch } from "diff";
+import * as Result from "effect/Result";
+import * as TextDiff from "effect/TextDiff";
 import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
 
 export const MAX_WORKSPACE_FILE_BYTES = 512 * 1024;
@@ -211,7 +212,8 @@ export class WorkspaceStore {
       previous.length <= MAX_REVISION_DIFF_CHARS &&
       content.length <= MAX_REVISION_DIFF_CHARS
     ) {
-      const reversePatch = createPatch(norm, content, previous, "after", "before");
+      const edits = TextDiff.lines(content, previous);
+      const reversePatch = JSON.stringify(edits);
       this.sql.exec(
         `INSERT INTO tock_workspace_revisions (path, patch, created_at) VALUES (?, ?, ?)`,
         norm,
@@ -421,11 +423,17 @@ export class WorkspaceStore {
       .toArray();
     let reconstructed = current;
     for (const step of chain) {
-      const applied = applyPatch(reconstructed, String(step.patch));
-      if (applied === false) {
+      let edits: readonly TextDiff.Edit<string>[];
+      try {
+        edits = JSON.parse(String(step.patch)) as readonly TextDiff.Edit<string>[];
+      } catch {
         throw new Error(`workspace_rollback_patch_failed:${norm}:${step.id}`);
       }
-      reconstructed = applied;
+      const applied = TextDiff.applyText(reconstructed, edits);
+      if (Result.isFailure(applied)) {
+        throw new Error(`workspace_rollback_patch_failed:${norm}:${step.id}`);
+      }
+      reconstructed = applied.success;
     }
     return this.writeKnownExisting(norm, reconstructed, current);
   }

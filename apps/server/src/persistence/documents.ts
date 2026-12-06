@@ -1,4 +1,7 @@
 import type ICAL from "ical.js";
+import * as Effect from "effect/Effect";
+import * as Csv from "effect/encoding/Csv";
+import * as Stream from "effect/Stream";
 import { runBounded } from "../lib/effect.js";
 import { decodeEntities } from "../lib/text.js";
 import { DOCX_MIME, extensionOf, isExplicitBinary, normalizeMime, XLSX_MIME } from "./mime.js";
@@ -401,19 +404,22 @@ async function extractXlsx(bytes: Uint8Array): Promise<ExtractedDocument> {
 }
 
 async function extractCsv(bytes: Uint8Array, isTsv: boolean): Promise<ExtractedDocument> {
-  const mod = await import("papaparse");
-  const Papa = mod.default ?? mod;
   const raw = utf8Decoder.decode(bytes).replace(/^\uFEFF/, "");
-  const parsed = Papa.parse<string[]>(raw, {
-    skipEmptyLines: "greedy",
-    ...(isTsv ? { delimiter: "\t" } : {}),
-  });
-
-  const allRows = parsed.data.map((row) => row.map((cell) => String(cell ?? "")));
-  const rowCount = allRows.length;
-  const colCount = allRows.reduce((max, row) => Math.max(max, row.length), 0);
-  const truncated = rowCount > MAX_CSV_ROWS || colCount > MAX_CSV_COLS;
-  const visibleRows = allRows.slice(0, MAX_CSV_ROWS);
+  const delimiter = isTsv ? "\t" : ",";
+  const collected = await Effect.runPromise(
+    Stream.make(raw).pipe(
+      Stream.pipeThroughChannel(Csv.decodeString({ delimiter, ignoreEmptyLines: true })),
+      Stream.filter((row) => row.some((cell) => cell.trim().length > 0)),
+      Stream.take(MAX_CSV_ROWS + 1),
+      Stream.runCollect,
+    ),
+  );
+  const allRows = [...collected].map((row) => row.map((cell) => String(cell ?? "")));
+  const hitRowCap = allRows.length > MAX_CSV_ROWS;
+  const visibleRows = hitRowCap ? allRows.slice(0, MAX_CSV_ROWS) : allRows;
+  const rowCount = visibleRows.length;
+  const colCount = visibleRows.reduce((max, row) => Math.max(max, row.length), 0);
+  const truncated = hitRowCap || colCount > MAX_CSV_COLS;
   const table = formatMarkdownTable(visibleRows, MAX_CSV_COLS);
   const capped = capText(table);
 
@@ -423,7 +429,7 @@ async function extractCsv(bytes: Uint8Array, isTsv: boolean): Promise<ExtractedD
     metadata: {
       rows: rowCount,
       columns: colCount,
-      delimiter: parsed.meta.delimiter,
+      delimiter,
       ...(truncated || capped.truncated ? { truncated: true } : {}),
     },
   };

@@ -1,4 +1,5 @@
 import { auditHtmlRender } from "@tock/protocol/html-render";
+import { sha256Hex } from "../lib/crypto.js";
 import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
 import type { UnifiedMemory } from "../memory/memory.js";
 import type { ReportLedger } from "../memory/reports.js";
@@ -107,6 +108,7 @@ async function checkScriptInSandbox(
 
 export class DjsRuntime {
   private readonly bridge: DjsHostBridge;
+  private readonly scriptAuditCache = new Map<string, readonly string[]>();
 
   constructor(_sql: SqlStorage | undefined, bridge: DjsHostBridge) {
     this.bridge = bridge;
@@ -145,24 +147,39 @@ export class DjsRuntime {
     const warnings = [...audit.warnings];
 
     if (audit.inlineScripts.length > 0) {
-      const { createDjsSandbox } = await import("./djs-wasm.js");
-      const sb = await createDjsSandbox({
-        memoryLimit: SYNTAX_MEMORY_LIMIT,
-        maxFuel: SYNTAX_FUEL_PER_SCRIPT,
-        jsonBoundary: true,
-        typescript: false,
-      });
-      try {
-        for (const script of audit.inlineScripts) {
-          const check = await checkScriptInSandbox(sb, script.code, script.isModule);
-          if (!check.ok) {
-            problems.push(
-              `Script #${script.index} (line ${script.line}) syntax error: ${check.error}`,
-            );
+      const cacheKey = await sha256Hex(
+        audit.inlineScripts.map((s) => `${s.index}:${s.line}:${s.isModule ? 1 : 0}:${s.code}`).join("\0"),
+      );
+      const cached = this.scriptAuditCache.get(cacheKey);
+      if (cached) {
+        problems.push(...cached);
+      } else {
+        const scriptProblems: string[] = [];
+        const { createDjsSandbox } = await import("./djs-wasm.js");
+        const sb = await createDjsSandbox({
+          memoryLimit: SYNTAX_MEMORY_LIMIT,
+          maxFuel: SYNTAX_FUEL_PER_SCRIPT,
+          jsonBoundary: true,
+          typescript: false,
+        });
+        try {
+          for (const script of audit.inlineScripts) {
+            const check = await checkScriptInSandbox(sb, script.code, script.isModule);
+            if (!check.ok) {
+              scriptProblems.push(
+                `Script #${script.index} (line ${script.line}) syntax error: ${check.error}`,
+              );
+            }
           }
+        } finally {
+          sb.dispose();
         }
-      } finally {
-        sb.dispose();
+        if (this.scriptAuditCache.size >= 16) {
+          const oldest = this.scriptAuditCache.keys().next().value;
+          if (oldest !== undefined) this.scriptAuditCache.delete(oldest);
+        }
+        this.scriptAuditCache.set(cacheKey, scriptProblems);
+        problems.push(...scriptProblems);
       }
     }
 
