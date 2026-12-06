@@ -97,6 +97,9 @@ export const encodeChunk = (requestId: RpcRequestId, values: readonly (ChatEvent
     values,
   })
 
+export const encodeChunkPreSerialized = (requestId: RpcRequestId, valuesJson: string): string =>
+  `{"_tag":"Chunk","requestId":${JSON.stringify(requestId)},"values":${valuesJson}}`
+
 export const encodePong = (): string => JSON.stringify({ _tag: "Pong" })
 
 export const encodeRefused = (requestId: RpcRequestId): string =>
@@ -147,6 +150,10 @@ export const dispatchWebSocketMessage = async (
   const text = asText(raw)
   if (text === null) {
     safeSend(ws, encodeRefused("invalid_frame"))
+    return
+  }
+  if (text === "ping") {
+    safeSend(ws, "pong")
     return
   }
 
