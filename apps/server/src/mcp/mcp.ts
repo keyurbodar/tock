@@ -12,7 +12,30 @@ export interface McpToolDef {
   readOnly: boolean;
 }
 
+export interface McpToolSummary {
+  serverName: string;
+  name: string;
+  description: string;
+  readOnly: boolean;
+}
+
+export interface McpToolPolicy {
+  allowTools?: readonly string[] | null;
+  denyTools?: readonly string[] | null;
+}
+
 export type McpFailureKind = "auth" | "unreachable" | "tool";
+
+export const MIN_EVENT_POLL_INTERVAL_S = 300;
+export const MAX_EVENT_POLL_INTERVAL_S = 3600;
+
+export function nextEventPollIntervalSeconds(currentIntervalS: number, hasEvents: boolean): number {
+  if (hasEvents) return MIN_EVENT_POLL_INTERVAL_S;
+  return Math.min(
+    MAX_EVENT_POLL_INTERVAL_S,
+    Math.max(MIN_EVENT_POLL_INTERVAL_S, currentIntervalS * 2),
+  );
+}
 
 export interface McpEventWatch {
   id: string;
@@ -25,6 +48,8 @@ export interface McpEventWatch {
   createdAt: number;
   expiresAt: number;
   failures: number;
+  pollIntervalS: number;
+  nextPollAt: number;
 }
 
 const READ_VERBS =
@@ -36,6 +61,65 @@ const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 
 export function looksReadOnly(name: string): boolean {
   return READ_VERBS.test(name) && !WRITE_VERBS.test(name);
+}
+
+function matchToolPattern(toolName: string, pattern: string): boolean {
+  if (!pattern.includes("*")) return toolName === pattern;
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp(`^${escaped}$`).test(toolName);
+}
+
+export function isToolAllowed(toolName: string, policy: McpToolPolicy): boolean {
+  if (policy.denyTools && policy.denyTools.length > 0) {
+    if (policy.denyTools.some((pattern) => matchToolPattern(toolName, pattern))) {
+      return false;
+    }
+  }
+  if (policy.allowTools && policy.allowTools.length > 0) {
+    return policy.allowTools.some((pattern) => matchToolPattern(toolName, pattern));
+  }
+  return true;
+}
+
+export function oneLineDescription(description: string, maxLen = 160): string {
+  const collapsed = description.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= maxLen) return collapsed;
+  return `${collapsed.slice(0, maxLen - 1)}…`;
+}
+
+function sanitizeMcpFtsQuery(raw: string): string {
+  const tokens = raw
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+    .slice(0, 12);
+  if (tokens.length === 0) return "";
+  return tokens
+    .map((t) => {
+      const escaped = t.replace(/"/g, '""');
+      return t.length >= 3 ? `"${escaped}"*` : `"${escaped}"`;
+    })
+    .join(" OR ");
+}
+
+function parseToolPatternList(raw: SqlStorageValue | undefined): string[] | null {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(String(raw));
+    if (!Array.isArray(parsed)) return null;
+    const cleaned = parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+    return cleaned.length > 0 ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePatternList(list: readonly string[] | null | undefined): string[] | null {
+  if (!list || list.length === 0) return null;
+  const cleaned = list.map((s) => s.trim()).filter((s) => s.length > 0);
+  return cleaned.length > 0 ? cleaned : null;
 }
 
 export function classifyAppFailure(message: string): McpFailureKind {
@@ -94,7 +178,7 @@ function referencedSecrets(headersJson: string): string[] {
 }
 
 const COLUMNS =
-  "id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, tool_count, checked_at, last_error, last_failure_kind";
+  "id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, tool_count, checked_at, last_error, last_failure_kind, allow_tools_json, deny_tools_json";
 
 export function mcpServerView(
   server: McpServerRecord,
@@ -198,12 +282,23 @@ export class McpHub {
     url: string,
     headers?: Record<string, string>,
     authMode: "headers" | "oauth" | "sse" = "headers",
+    policy?: McpToolPolicy,
   ): Promise<McpServerRecord> {
     const validatedUrl = validateMcpUrl(url);
     const previous = this.ensureCache().get(name);
     const headersJson = headers
       ? JSON.stringify(headers)
       : (previous?.headersJson ?? "{}");
+    const allowTools =
+      policy && "allowTools" in policy
+        ? normalizePatternList(policy.allowTools)
+        : (previous?.allowTools ?? null);
+    const denyTools =
+      policy && "denyTools" in policy
+        ? normalizePatternList(policy.denyTools)
+        : (previous?.denyTools ?? null);
+    const allowToolsJson = allowTools ? JSON.stringify(allowTools) : null;
+    const denyToolsJson = denyTools ? JSON.stringify(denyTools) : null;
     const shouldReconnect =
       previous !== undefined &&
       (authMode !== "oauth" ||
@@ -219,13 +314,15 @@ export class McpHub {
     const now = Date.now();
     const changed = shouldReconnect ? 1 : 0;
     this.sql.exec(
-      `INSERT INTO tock_mcp_servers (id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+      `INSERT INTO tock_mcp_servers (id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, allow_tools_json, deny_tools_json)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
        ON CONFLICT(name) DO UPDATE SET
          url = excluded.url,
          headers_json = excluded.headers_json,
          auth_mode = excluded.auth_mode,
          updated_at = excluded.updated_at,
+         allow_tools_json = excluded.allow_tools_json,
+         deny_tools_json = excluded.deny_tools_json,
          tool_count = CASE WHEN ? THEN NULL ELSE tool_count END,
          checked_at = CASE WHEN ? THEN NULL ELSE checked_at END,
          last_error = CASE WHEN ? THEN NULL ELSE last_error END,
@@ -237,6 +334,8 @@ export class McpHub {
       authMode,
       id,
       now,
+      allowToolsJson,
+      denyToolsJson,
       changed,
       changed,
       changed,
@@ -244,6 +343,11 @@ export class McpHub {
     );
     this.toolCache.delete(name);
     this.serverCache = null;
+    if (shouldReconnect) {
+      this.clearIndexedTools(name);
+    } else if (policy && ("allowTools" in policy || "denyTools" in policy)) {
+      this.pruneDisallowedIndexedTools(name, { allowTools, denyTools });
+    }
     return this.findServer(name);
   }
 
@@ -373,6 +477,7 @@ export class McpHub {
       this.toolCache.delete(s.name);
       await this.manager.removeServer(s.managerServerId ?? s.id).catch(() => {});
       this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE server_name = ?`, s.name);
+      this.clearIndexedTools(s.name);
     }
     this.sql.exec(`DELETE FROM tock_mcp_servers WHERE id = ? OR name = ?`, idOrName, idOrName);
     this.serverCache = null;
@@ -384,6 +489,7 @@ export class McpHub {
     if (!enabled) {
       this.toolCache.delete(server.name);
       await this.manager.removeServer(server.managerServerId ?? server.id).catch(() => {});
+      this.clearIndexedTools(server.name);
     }
     this.sql.exec(
       `UPDATE tock_mcp_servers SET enabled = ?, updated_at = ? WHERE id = ?`,
@@ -459,6 +565,8 @@ export class McpHub {
       lastError: r.last_error === null ? null : String(r.last_error),
       lastFailureKind:
         kind === "auth" || kind === "unreachable" || kind === "tool" ? kind : null,
+      allowTools: parseToolPatternList(r.allow_tools_json),
+      denyTools: parseToolPatternList(r.deny_tools_json),
     };
   }
 
@@ -543,6 +651,185 @@ export class McpHub {
     }
   }
 
+  private clearIndexedTools(serverName: string): void {
+    this.sql.exec(`DELETE FROM tock_mcp_tools WHERE server_name = ?`, serverName);
+    this.sql.exec(`DELETE FROM tock_mcp_tools_fts WHERE server_name = ?`, serverName);
+  }
+
+  private pruneDisallowedIndexedTools(serverName: string, policy: McpToolPolicy): void {
+    const existing = this.sql
+      .exec<{ tool_name: string }>(`SELECT tool_name FROM tock_mcp_tools WHERE server_name = ?`, serverName)
+      .toArray();
+    if (existing.length === 0) return;
+    let kept = 0;
+    for (const row of existing) {
+      const toolName = String(row.tool_name);
+      if (!isToolAllowed(toolName, policy)) {
+        this.sql.exec(
+          `DELETE FROM tock_mcp_tools WHERE server_name = ? AND tool_name = ?`,
+          serverName,
+          toolName,
+        );
+        this.sql.exec(
+          `DELETE FROM tock_mcp_tools_fts WHERE server_name = ? AND tool_name = ?`,
+          serverName,
+          toolName,
+        );
+      } else {
+        kept++;
+      }
+    }
+    this.recordCheck(serverName, kept, null, null);
+  }
+
+  indexTools(serverName: string, rawTools: readonly McpToolDef[]): McpToolDef[] {
+    const server = this.getServer(serverName);
+    if (!server) {
+      throw new Error(`mcp_server_not_found:${serverName}`);
+    }
+    const filtered = rawTools
+      .filter((t) => isToolAllowed(t.name, server))
+      .map((t) => ({ ...t, serverName }));
+    const now = Date.now();
+    this.clearIndexedTools(serverName);
+    for (const tool of filtered) {
+      this.sql.exec(
+        `INSERT INTO tock_mcp_tools (server_name, tool_name, description, input_schema_json, read_only, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        serverName,
+        tool.name,
+        tool.description,
+        JSON.stringify(tool.inputSchema),
+        tool.readOnly ? 1 : 0,
+        now,
+      );
+      const tokenizedName = tool.name.replace(/[_.-]+/g, " ");
+      const ftsDescription = tool.description
+        ? `${tool.description} ${tokenizedName}`
+        : tokenizedName;
+      this.sql.exec(
+        `INSERT INTO tock_mcp_tools_fts (server_name, tool_name, description) VALUES (?, ?, ?)`,
+        serverName,
+        tool.name,
+        ftsDescription,
+      );
+    }
+    this.toolCache.set(serverName, filtered);
+    this.recordCheck(serverName, filtered.length, null, null);
+    return filtered;
+  }
+
+  countIndexedTools(serverName?: string): number {
+    const row = serverName
+      ? this.sql
+          .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_tools WHERE server_name = ?`, serverName)
+          .one()
+      : this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_tools`).one();
+    return Number(row.n ?? 0);
+  }
+
+  listIndexedTools(serverName: string): McpToolDef[] {
+    const server = this.getServer(serverName);
+    if (!server) return [];
+    const rows = this.sql
+      .exec(
+        `SELECT server_name, tool_name, description, input_schema_json, read_only
+         FROM tock_mcp_tools
+         WHERE server_name = ?
+         ORDER BY tool_name ASC`,
+        serverName,
+      )
+      .toArray();
+    const out: McpToolDef[] = [];
+    for (const r of rows) {
+      const name = String(r.tool_name);
+      if (!isToolAllowed(name, server)) continue;
+      let inputSchema: Record<string, unknown> = { type: "object", properties: {} };
+      try {
+        inputSchema = JSON.parse(String(r.input_schema_json ?? "{}")) as Record<string, unknown>;
+      } catch {
+        inputSchema = { type: "object", properties: {} };
+      }
+      out.push({
+        serverName: String(r.server_name),
+        name,
+        description: String(r.description ?? ""),
+        inputSchema,
+        readOnly: Number(r.read_only) === 1,
+      });
+    }
+    return out;
+  }
+
+  searchTools(
+    query: string,
+    opts?: { serverName?: string; limit?: number },
+  ): { matches: McpToolSummary[]; tools: McpToolDef[] } {
+    const ftsQuery = sanitizeMcpFtsQuery(query);
+    if (!ftsQuery) return { matches: [], tools: [] };
+    const topSchemaLimit = Math.max(1, Math.min(25, Math.floor(opts?.limit ?? 5)));
+    const maxCompactHits = Math.max(topSchemaLimit * 4, 20);
+    const rows = opts?.serverName
+      ? this.sql
+          .exec(
+            `SELECT t.server_name, t.tool_name, t.description, t.input_schema_json, t.read_only
+             FROM tock_mcp_tools_fts f
+             JOIN tock_mcp_tools t
+               ON t.server_name = f.server_name AND t.tool_name = f.tool_name
+             JOIN tock_mcp_servers s
+               ON s.name = t.server_name AND s.enabled = 1
+             WHERE tock_mcp_tools_fts MATCH ? AND t.server_name = ?
+             ORDER BY bm25(tock_mcp_tools_fts) ASC
+             LIMIT ?`,
+            ftsQuery,
+            opts.serverName,
+            maxCompactHits,
+          )
+          .toArray()
+      : this.sql
+          .exec(
+            `SELECT t.server_name, t.tool_name, t.description, t.input_schema_json, t.read_only
+             FROM tock_mcp_tools_fts f
+             JOIN tock_mcp_tools t
+               ON t.server_name = f.server_name AND t.tool_name = f.tool_name
+             JOIN tock_mcp_servers s
+               ON s.name = t.server_name AND s.enabled = 1
+             WHERE tock_mcp_tools_fts MATCH ?
+             ORDER BY bm25(tock_mcp_tools_fts) ASC
+             LIMIT ?`,
+            ftsQuery,
+            maxCompactHits,
+          )
+          .toArray();
+
+    const matches: McpToolSummary[] = [];
+    const tools: McpToolDef[] = [];
+    for (const r of rows) {
+      const serverName = String(r.server_name);
+      const name = String(r.tool_name);
+      const server = this.getServer(serverName);
+      if (!server || !isToolAllowed(name, server)) continue;
+      const description = String(r.description ?? "");
+      const readOnly = Number(r.read_only) === 1;
+      matches.push({
+        serverName,
+        name,
+        description: oneLineDescription(description),
+        readOnly,
+      });
+      if (tools.length < topSchemaLimit) {
+        let inputSchema: Record<string, unknown> = { type: "object", properties: {} };
+        try {
+          inputSchema = JSON.parse(String(r.input_schema_json ?? "{}")) as Record<string, unknown>;
+        } catch {
+          inputSchema = { type: "object", properties: {} };
+        }
+        tools.push({ serverName, name, description, inputSchema, readOnly });
+      }
+    }
+    return { matches, tools };
+  }
+
   async discoverTools(serverName: string, force = false): Promise<McpToolDef[]> {
     if (!force && this.toolCache.has(serverName)) {
       return this.toolCache.get(serverName)!;
@@ -556,21 +843,19 @@ export class McpHub {
       await this.discover(serverId, serverName);
     }
     const list = this.manager.listTools().filter((t) => t.serverId === serverId);
-    const tools: McpToolDef[] = list.map((t) => ({
+    const rawTools: McpToolDef[] = list.map((t) => ({
       serverName,
       name: t.name,
       description: t.description ?? "",
       inputSchema: (t.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>,
       readOnly: t.annotations?.readOnlyHint ?? looksReadOnly(t.name),
     }));
-    this.toolCache.set(serverName, tools);
-    this.recordCheck(serverName, tools.length, null, null);
-    return tools;
+    return this.indexTools(serverName, rawTools);
   }
 
   async isToolReadOnly(serverName: string, toolName: string): Promise<boolean> {
     const server = this.getServer(serverName);
-    if (!server) return false;
+    if (!server || !isToolAllowed(toolName, server)) return false;
     const serverId = await this.ensureConnected(server);
     const tool = this.manager
       .listTools()
@@ -586,6 +871,9 @@ export class McpHub {
     const server = this.getServer(serverName);
     if (!server) {
       throw new Error(`mcp_server_not_found:${serverName}`);
+    }
+    if (!isToolAllowed(toolName, server)) {
+      throw new Error(`mcp_tool_blocked:${serverName}/${toolName}`);
     }
     const check = this.guards.recordSubrequest(1);
     if (!check.allowed) {
@@ -643,15 +931,21 @@ export class McpHub {
     args?: Record<string, unknown>;
     note: string;
     ttlMs?: number;
+    pollIntervalSeconds?: number;
   }): McpEventWatch {
     this.findServer(input.serverName);
     const now = Date.now();
     const id = crypto.randomUUID();
     const expiresAt = now + Math.max(60_000, Math.min(30 * 86_400_000, input.ttlMs ?? 7 * 86_400_000));
+    const pollIntervalS = Math.max(
+      MIN_EVENT_POLL_INTERVAL_S,
+      Math.min(MAX_EVENT_POLL_INTERVAL_S, Math.floor(input.pollIntervalSeconds ?? MIN_EVENT_POLL_INTERVAL_S)),
+    );
+    const nextPollAt = now + pollIntervalS * 1000;
     const argsJson = input.args ? JSON.stringify(input.args) : null;
     this.sql.exec(
-      `INSERT INTO tock_mcp_event_watches (id, server_name, channel_id, event_name, args_json, cursor, note, created_at, expires_at, failures)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 0)`,
+      `INSERT INTO tock_mcp_event_watches (id, server_name, channel_id, event_name, args_json, cursor, note, created_at, expires_at, failures, poll_interval_s, next_poll_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?)`,
       id,
       input.serverName,
       input.channelId,
@@ -660,6 +954,8 @@ export class McpHub {
       input.note.slice(0, 300),
       now,
       expiresAt,
+      pollIntervalS,
+      nextPollAt,
     );
     return {
       id,
@@ -672,6 +968,8 @@ export class McpHub {
       createdAt: now,
       expiresAt,
       failures: 0,
+      pollIntervalS,
+      nextPollAt,
     };
   }
 
@@ -701,6 +999,8 @@ export class McpHub {
       createdAt: Number(r.created_at),
       expiresAt: Number(r.expires_at),
       failures: Number(r.failures ?? 0),
+      pollIntervalS: Math.max(MIN_EVENT_POLL_INTERVAL_S, Number(r.poll_interval_s ?? MIN_EVENT_POLL_INTERVAL_S)),
+      nextPollAt: Number(r.next_poll_at ?? 0),
     }));
   }
 
@@ -711,14 +1011,27 @@ export class McpHub {
     return Number(row.n ?? 0) > 0;
   }
 
-  async pollEventWatches(): Promise<
-    Array<{ watch: McpEventWatch; events: unknown[] }>
-  > {
-    const now = Date.now();
+  nextEventPollDelaySeconds(now = Date.now()): number | null {
+    const row = this.sql
+      .exec<{ next_at: number | null }>(
+        `SELECT MIN(next_poll_at) AS next_at FROM tock_mcp_event_watches WHERE expires_at > ?`,
+        now,
+      )
+      .one();
+    if (row.next_at === null || row.next_at === undefined) return null;
+    const nextAt = Number(row.next_at);
+    if (nextAt <= 0) return MIN_EVENT_POLL_INTERVAL_S;
+    return Math.max(MIN_EVENT_POLL_INTERVAL_S, Math.ceil((nextAt - now) / 1000));
+  }
+
+  async pollEventWatches(
+    now = Date.now(),
+  ): Promise<Array<{ watch: McpEventWatch; events: unknown[] }>> {
     this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE expires_at <= ?`, now);
     const watches = this.listEventWatches();
     const deliveries: Array<{ watch: McpEventWatch; events: unknown[] }> = [];
     for (const watch of watches) {
+      if (watch.nextPollAt > now) continue;
       const server = this.getServer(watch.serverName);
       if (!server) continue;
       try {
@@ -744,20 +1057,36 @@ export class McpHub {
           { parse: (v: unknown) => v },
         )) ?? {};
         const nextCursor = typeof res.cursor === "string" ? res.cursor : watch.cursor;
+        const hasEvents = Array.isArray(res.events) && res.events.length > 0;
+        const nextIntervalS = nextEventPollIntervalSeconds(watch.pollIntervalS, hasEvents);
+        const nextPollAt = now + nextIntervalS * 1000;
         this.sql.exec(
-          `UPDATE tock_mcp_event_watches SET cursor = ?, failures = 0 WHERE id = ?`,
+          `UPDATE tock_mcp_event_watches SET cursor = ?, failures = 0, poll_interval_s = ?, next_poll_at = ? WHERE id = ?`,
           nextCursor,
+          nextIntervalS,
+          nextPollAt,
           watch.id,
         );
-        if (Array.isArray(res.events) && res.events.length > 0) {
-          deliveries.push({ watch: { ...watch, cursor: nextCursor }, events: res.events });
+        if (hasEvents) {
+          deliveries.push({
+            watch: { ...watch, cursor: nextCursor, failures: 0, pollIntervalS: nextIntervalS, nextPollAt },
+            events: res.events!,
+          });
         }
       } catch {
         const failures = watch.failures + 1;
         if (failures >= 5) {
           this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE id = ?`, watch.id);
         } else {
-          this.sql.exec(`UPDATE tock_mcp_event_watches SET failures = ? WHERE id = ?`, failures, watch.id);
+          const nextIntervalS = nextEventPollIntervalSeconds(watch.pollIntervalS, false);
+          const nextPollAt = now + nextIntervalS * 1000;
+          this.sql.exec(
+            `UPDATE tock_mcp_event_watches SET failures = ?, poll_interval_s = ?, next_poll_at = ? WHERE id = ?`,
+            failures,
+            nextIntervalS,
+            nextPollAt,
+            watch.id,
+          );
         }
       }
     }

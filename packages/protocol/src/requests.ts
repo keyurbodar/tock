@@ -39,6 +39,7 @@ export const RoutineInput = Schema.Struct({
   channelId: optional(Schema.NullOr(NonEmpty)),
   watchKind: optional(Schema.NullOr(Schema.Literals(["script", "url", "mcp"]))),
   watchTarget: optional(Schema.NullOr(NonEmpty)),
+  autoDeleteOnMatch: optional(Schema.Boolean),
 })
 export const PipelineStep = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("channel"), channelId: NonEmpty, instructions: NonEmpty }),
@@ -99,7 +100,14 @@ export const Requests = {
   "vault.update": { name: NonEmpty, rename: optional(SecretName), value: optional(NonEmpty), description: optional(Schema.String), origin: optional(Schema.String) },
   "vault.delete": { name: NonEmpty },
   "mcp.list": {},
-  "mcp.upsert": { name: NonEmpty, url: NonEmpty, headers: optional(Schema.Record(Schema.String, Schema.String)), authMode: optional(AuthMode) },
+  "mcp.upsert": {
+    name: NonEmpty,
+    url: NonEmpty,
+    headers: optional(Schema.Record(Schema.String, Schema.String)),
+    authMode: optional(AuthMode),
+    allowTools: optional(Schema.NullOr(Schema.Array(NonEmpty))),
+    denyTools: optional(Schema.NullOr(Schema.Array(NonEmpty))),
+  },
   "mcp.delete": { idOrName: NonEmpty },
   "mcp.test": { idOrName: NonEmpty },
   "mcp.enable": { idOrName: NonEmpty, enabled: Schema.Boolean },

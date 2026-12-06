@@ -432,6 +432,44 @@ const MIGRATIONS: readonly Migration[] = [
     )`);
     sql.exec(`CREATE INDEX IF NOT EXISTS idx_html_visuals_updated ON tock_html_visuals(updated_at DESC)`);
   },
+  (sql) => {
+    addColumnIfMissing(sql, "tock_mcp_servers", "allow_tools_json", "TEXT");
+    addColumnIfMissing(sql, "tock_mcp_servers", "deny_tools_json", "TEXT");
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_mcp_tools (
+      server_name TEXT NOT NULL,
+      tool_name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      input_schema_json TEXT NOT NULL DEFAULT '{}',
+      read_only INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (server_name, tool_name)
+    )`);
+    sql.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS tock_mcp_tools_fts USING fts5(
+      server_name UNINDEXED,
+      tool_name,
+      description,
+      tokenize='porter unicode61'
+    )`);
+    addColumnIfMissing(sql, "tock_routines", "auto_delete_on_match", "INTEGER NOT NULL DEFAULT 0");
+    addColumnIfMissing(sql, "tock_mcp_event_watches", "poll_interval_s", "INTEGER NOT NULL DEFAULT 300");
+    addColumnIfMissing(sql, "tock_mcp_event_watches", "next_poll_at", "INTEGER NOT NULL DEFAULT 0");
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_webhook_deliveries (
+      hook_id TEXT NOT NULL,
+      delivery_id TEXT NOT NULL,
+      received_at INTEGER NOT NULL,
+      PRIMARY KEY (hook_id, delivery_id)
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received ON tock_webhook_deliveries(received_at ASC)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_webhook_errors (
+      id TEXT PRIMARY KEY,
+      hook_id TEXT NOT NULL,
+      delivery_id TEXT NOT NULL,
+      filter_script TEXT,
+      error TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS idx_webhook_errors_hook ON tock_webhook_errors(hook_id, created_at DESC)`);
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
