@@ -17,14 +17,16 @@ export interface NoteRow {
 
 export type NoteInput = Omit<NoteRow, "read" | "at"> & { readonly at?: number };
 
-/** The centre keeps the newest notes only. */
 const KEEP = 300;
+const PRUNE_EVERY = 64;
 const TONES = new Set<NoteTone>(["needs", "done", "failed"]);
 
 type Row = { id: string; chat: string | null; tone: string; title: string; body: string; at: number; read: number };
 const toNote = (row: Row): NoteRow => ({ id: row.id, chat: row.chat, tone: TONES.has(row.tone as NoteTone) ? (row.tone as NoteTone) : "done", title: row.title, body: row.body, at: row.at, read: row.read === 1 });
 
 export class NoteStore {
+  private inserts = 0;
+
   constructor(private readonly sql: SqlStorage) {}
 
   list(): NoteRow[] {
@@ -45,7 +47,18 @@ export class NoteStore {
       );
       changed.push({ id: note.id, chat: note.chat, tone, title: note.title, body: note.body, at, read: false });
     }
-    if (changed.length) this.sql.exec("DELETE FROM tock_notes WHERE id NOT IN (SELECT id FROM tock_notes ORDER BY at DESC LIMIT ?)", KEEP);
+    if (changed.length) {
+      this.inserts += changed.length;
+      if (this.inserts >= PRUNE_EVERY) {
+        this.inserts = 0;
+        const cutoff = this.sql
+          .exec<{ at: number }>("SELECT at FROM tock_notes ORDER BY at DESC LIMIT 1 OFFSET ?", KEEP)
+          .toArray()[0];
+        if (cutoff !== undefined) {
+          this.sql.exec("DELETE FROM tock_notes WHERE at <= ?", cutoff.at);
+        }
+      }
+    }
     return changed;
   }
 

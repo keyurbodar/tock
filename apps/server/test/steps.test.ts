@@ -72,28 +72,20 @@ describe("step log", () => {
     });
   });
 
-  it("writes one row per step, when it ends", async () => {
+  it("writes one batched row per turn, when the turn ends", async () => {
     await inDO("steps-writes@test", (sql) => {
       let clock = 0;
       const log = new StepLog(sql, () => clock);
-      const rows = () => sql.exec<{ n: number }>("SELECT count(*) AS n FROM tock_steps").one().n;
+      const rows = () => sql.exec<{ n: number }>("SELECT count(*) AS n FROM tock_turn_steps").one().n;
       for (let i = 0; i < 20; i++) {
         clock += 10;
         log.observe("s", generating(7, { type: "thinking" }));
       }
       expect(rows()).toBe(0);
       log.observe("s", generating(7, { type: "thinking" }, { type: "text" }));
+      expect(rows()).toBe(0);
+      log.observe("s", undefined);
       expect(rows()).toBe(1);
-    });
-  });
-
-  it("carries finished thinking spans over from the old tock_thinking table", async () => {
-    await inDO("steps-legacy@test", (sql) => {
-      sql.exec("CREATE TABLE tock_thinking (session TEXT NOT NULL, msg INTEGER NOT NULL, block INTEGER NOT NULL, started INTEGER NOT NULL, ended INTEGER, PRIMARY KEY (session, msg, block))");
-      sql.exec("INSERT INTO tock_thinking VALUES ('s', 9, 1, 100, 400), ('s', 9, 3, 500, NULL)");
-      const log = new StepLog(sql);
-      expect(log.list("s")).toEqual({ "9:1": { id: "9:1", kind: "thinking", startedAt: 100, endedAt: 400, status: "done" } });
-      expect(new StepLog(sql).list("s")).toEqual(log.list("s"));
     });
   });
 });

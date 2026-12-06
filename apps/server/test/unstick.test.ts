@@ -62,9 +62,8 @@ describe("a send always takes over the chat", () => {
     await tock.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
     await until(() => tock.messages(sessionId).then(pendingAsk), "the pending ask");
     // The answer was marked delivered but the run never took it (the prod chat on "Thinking 11h" with "Waiting on you").
-    await runInDurableObject(tock.stub, (instance: TockDO) => {
-      const asks = (instance as unknown as { pendingAsks: Map<string, { answered?: boolean; answeredAt?: number }> }).pendingAsks;
-      for (const pending of asks.values()) Object.assign(pending, { answered: true, answeredAt: Date.now() - 60_000 });
+    await runInDurableObject(tock.stub, (_instance: TockDO, state) => {
+      state.storage.sql.exec("UPDATE pending_asks SET answered = 1, answered_at = ?", Date.now() - 60_000);
     });
     await tock.call("chat.send", { sessionId, text: "stop", operationId: "op-stop" });
     const list = await tock.reply(sessionId, "Unstuck.");
@@ -78,9 +77,9 @@ describe("a send always takes over the chat", () => {
     await tock.chat(sessionId);
     await tock.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
     await until(() => tock.messages(sessionId).then(pendingAsk), "the pending ask");
-    await runInDurableObject(tock.stub, async (instance: TockDO) => {
-      const inner = instance as unknown as { pendingAsks: Map<string, { answered?: boolean; answeredAt?: number }>; sweepStuck(): Promise<void> };
-      for (const pending of inner.pendingAsks.values()) Object.assign(pending, { answered: true, answeredAt: Date.now() - 120_000 });
+    await runInDurableObject(tock.stub, async (instance: TockDO, state) => {
+      state.storage.sql.exec("UPDATE pending_asks SET answered = 1, answered_at = ?", Date.now() - 120_000);
+      const inner = instance as unknown as { sweepStuck(): Promise<void> };
       await inner.sweepStuck();
     });
     await until(() => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");

@@ -54,41 +54,32 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+const SKILL_COLUMNS =
+  "name, description, source, commit_sha, body_md, files_json, enabled, updated_at, channels_json";
+
 export class SkillStore {
   private readonly sql: SqlStorage;
   private readonly guards: ExecutionGuards;
-  private cache: Map<string, SkillRecord> | null = null;
 
   constructor(sql: SqlStorage, guards: ExecutionGuards) {
     this.sql = sql;
     this.guards = guards;
   }
 
-  private ensureCache(): Map<string, SkillRecord> {
-    if (this.cache) return this.cache;
-    const rows = this.sql
-      .exec(
-        `SELECT name, description, source, commit_sha, body_md, files_json, enabled, updated_at, channels_json
-         FROM tock_skills ORDER BY name ASC`,
-      )
-      .toArray();
-    const map = new Map<string, SkillRecord>();
-    for (const r of rows) {
-      const rec = this.mapRow(r);
-      map.set(rec.name, rec);
-    }
-    this.cache = map;
-    return map;
-  }
-
   list(): SkillRecord[] {
-    return [...this.ensureCache().values()];
+    return this.sql
+      .exec(`SELECT ${SKILL_COLUMNS} FROM tock_skills ORDER BY name ASC`)
+      .toArray()
+      .map((r) => this.mapRow(r));
   }
 
   listForChannel(channelId?: string | null, allowedSkills?: readonly string[] | null): SkillRecord[] {
     const allowSet = allowedSkills ? new Set(allowedSkills) : null;
-    return this.list().filter((s) => {
-      if (!s.enabled) return false;
+    const rows = this.sql
+      .exec(`SELECT ${SKILL_COLUMNS} FROM tock_skills WHERE enabled = 1 ORDER BY name ASC`)
+      .toArray()
+      .map((r) => this.mapRow(r));
+    return rows.filter((s) => {
       if (allowSet && !allowSet.has(s.name)) return false;
       if (s.channels && s.channels.length > 0 && channelId && !s.channels.includes(channelId)) {
         return false;
@@ -98,7 +89,10 @@ export class SkillStore {
   }
 
   get(name: string): SkillRecord | undefined {
-    return this.ensureCache().get(name);
+    const row = this.sql
+      .exec(`SELECT ${SKILL_COLUMNS} FROM tock_skills WHERE name = ?`, name)
+      .toArray()[0];
+    return row ? this.mapRow(row) : undefined;
   }
 
   upsert(input: {
@@ -149,7 +143,6 @@ export class SkillStore {
       now,
       channelsJson,
     );
-    this.cache = null;
     return this.get(name)!;
   }
 
@@ -182,14 +175,12 @@ export class SkillStore {
         name,
       );
     }
-    this.cache = null;
     return this.get(name)!;
   }
 
   delete(name: string): boolean {
     if (!this.get(name)) return false;
     this.sql.exec(`DELETE FROM tock_skills WHERE name = ?`, name);
-    this.cache = null;
     return true;
   }
 

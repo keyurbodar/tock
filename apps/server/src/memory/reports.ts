@@ -7,45 +7,29 @@ export interface ReportedItem {
 }
 
 const MAX_REPORTED_ITEMS = 500;
+const PRUNE_EVERY = 64;
 
 export class ReportLedger {
   private readonly sql: SqlStorage;
-  private cache: Map<string, ReportedItem> | null = null;
+  private inserts = 0;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
   }
 
-  private ensureCache(): Map<string, ReportedItem> {
-    if (this.cache) return this.cache;
-    const now = Date.now();
-    this.sql.exec(`DELETE FROM tock_reported_items WHERE expires_at IS NOT NULL AND expires_at <= ?`, now);
-    const rows = this.sql
-      .exec(`SELECT key, channel_id, summary, reported_at, expires_at FROM tock_reported_items ORDER BY reported_at DESC`)
-      .toArray();
-    const map = new Map<string, ReportedItem>();
-    for (const r of rows) {
-      const item: ReportedItem = {
-        key: String(r.key),
-        channelId: r.channel_id ? String(r.channel_id) : null,
-        summary: String(r.summary ?? ""),
-        reportedAt: Number(r.reported_at),
-        expiresAt: r.expires_at === null ? null : Number(r.expires_at),
-      };
-      map.set(item.key, item);
-    }
-    this.cache = map;
-    return map;
-  }
-
   wasReported(key: string, now = Date.now()): ReportedItem | null {
     const normalized = key.trim();
     if (!normalized) return null;
-    const item = this.ensureCache().get(normalized);
-    if (!item) return null;
+    const r = this.sql
+      .exec<{ key: string; channel_id: string | null; summary: string; reported_at: number; expires_at: number | null }>(
+        `SELECT key, channel_id, summary, reported_at, expires_at FROM tock_reported_items WHERE key = ?`,
+        normalized,
+      )
+      .toArray()[0];
+    if (!r) return null;
+    const item = this.mapRow(r);
     if (item.expiresAt !== null && item.expiresAt <= now) {
       this.sql.exec(`DELETE FROM tock_reported_items WHERE key = ?`, normalized);
-      this.cache?.delete(normalized);
       return null;
     }
     return item;
@@ -80,30 +64,59 @@ export class ReportLedger {
       now,
       expiresAt,
     );
-    const item: ReportedItem = { key, channelId, summary, reportedAt: now, expiresAt };
-    const map = this.ensureCache();
-    map.set(key, item);
-    if (map.size > MAX_REPORTED_ITEMS) {
-      this.sql.exec(
-        `DELETE FROM tock_reported_items WHERE key NOT IN (
-           SELECT key FROM tock_reported_items ORDER BY reported_at DESC LIMIT ?
-         )`,
-        MAX_REPORTED_ITEMS,
-      );
-      this.cache = null;
+    this.inserts += 1;
+    if (this.inserts % PRUNE_EVERY === 0) {
+      this.sql.exec(`DELETE FROM tock_reported_items WHERE expires_at IS NOT NULL AND expires_at <= ?`, now);
+      const cutoff = this.sql
+        .exec<{ reported_at: number }>(
+          `SELECT reported_at FROM tock_reported_items ORDER BY reported_at DESC LIMIT 1 OFFSET ?`,
+          MAX_REPORTED_ITEMS,
+        )
+        .toArray()[0];
+      if (cutoff !== undefined) {
+        this.sql.exec(`DELETE FROM tock_reported_items WHERE reported_at <= ?`, cutoff.reported_at);
+      }
     }
-    return item;
+    return { key, channelId, summary, reportedAt: now, expiresAt };
   }
 
   list(channelId?: string | null, limit = 50): ReportedItem[] {
     const now = Date.now();
-    const out: ReportedItem[] = [];
-    for (const item of this.ensureCache().values()) {
-      if (item.expiresAt !== null && item.expiresAt <= now) continue;
-      if (channelId && item.channelId && item.channelId !== channelId) continue;
-      out.push(item);
-      if (out.length >= limit) break;
-    }
-    return out;
+    const rows = channelId
+      ? this.sql
+          .exec<{ key: string; channel_id: string | null; summary: string; reported_at: number; expires_at: number | null }>(
+            `SELECT key, channel_id, summary, reported_at, expires_at
+             FROM tock_reported_items
+             WHERE (expires_at IS NULL OR expires_at > ?)
+               AND (channel_id IS NULL OR channel_id = ?)
+             ORDER BY reported_at DESC
+             LIMIT ?`,
+            now,
+            channelId,
+            limit,
+          )
+          .toArray()
+      : this.sql
+          .exec<{ key: string; channel_id: string | null; summary: string; reported_at: number; expires_at: number | null }>(
+            `SELECT key, channel_id, summary, reported_at, expires_at
+             FROM tock_reported_items
+             WHERE expires_at IS NULL OR expires_at > ?
+             ORDER BY reported_at DESC
+             LIMIT ?`,
+            now,
+            limit,
+          )
+          .toArray();
+    return rows.map((r) => this.mapRow(r));
+  }
+
+  private mapRow(r: { key: string; channel_id: string | null; summary: string; reported_at: number; expires_at: number | null }): ReportedItem {
+    return {
+      key: String(r.key),
+      channelId: r.channel_id ? String(r.channel_id) : null,
+      summary: String(r.summary ?? ""),
+      reportedAt: Number(r.reported_at),
+      expiresAt: r.expires_at === null ? null : Number(r.expires_at),
+    };
   }
 }

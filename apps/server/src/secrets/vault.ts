@@ -167,6 +167,31 @@ export class Vault {
     }));
   }
 
+  private async decryptRow(r: Record<string, SqlStorageValue>, key: CryptoKey): Promise<CachedSecret> {
+    const pt = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: fromB64(String(r.iv_b64)) },
+      key,
+      fromB64(String(r.ciphertext_b64)),
+    );
+    return {
+      value: new TextDecoder().decode(pt),
+      origin: String(r.origin ?? ""),
+    };
+  }
+
+  private async resolveEntry(name: string): Promise<CachedSecret | undefined> {
+    const cached = this.plainCache?.get(name);
+    if (cached) return cached;
+    const row = this.sql
+      .exec(`SELECT origin, ciphertext_b64, iv_b64 FROM tock_secrets WHERE name = ?`, name)
+      .toArray()[0];
+    if (!row) return undefined;
+    const key = await this.getKey();
+    const decrypted = await this.decryptRow(row, key);
+    this.plainCache?.set(name, decrypted);
+    return decrypted;
+  }
+
   private async ensureCache(): Promise<Map<string, CachedSecret>> {
     if (this.plainCache) return this.plainCache;
     const key = await this.getKey();
@@ -176,15 +201,7 @@ export class Vault {
     const cache = new Map<string, CachedSecret>();
     for (const r of rows) {
       try {
-        const pt = await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: fromB64(String(r.iv_b64)) },
-          key,
-          fromB64(String(r.ciphertext_b64)),
-        );
-        cache.set(String(r.name), {
-          value: new TextDecoder().decode(pt),
-          origin: String(r.origin ?? ""),
-        });
+        cache.set(String(r.name), await this.decryptRow(r, key));
       } catch {
         continue;
       }
@@ -194,8 +211,7 @@ export class Vault {
   }
 
   async resolve(name: string): Promise<string | undefined> {
-    const cache = await this.ensureCache();
-    return cache.get(name)?.value;
+    return (await this.resolveEntry(name))?.value;
   }
 
   async injectForUrl(targetUrl: string, input: string): Promise<string> {
@@ -209,9 +225,16 @@ export class Vault {
     if (parsed.protocol !== "https:") {
       throw new Error("Secrets can only be injected into https:// requests");
     }
-    const cache = await this.ensureCache();
+    const matches = [...input.matchAll(SECRET_TEMPLATE_RE)];
+    const resolved = new Map<string, CachedSecret>();
+    for (const match of matches) {
+      const name = match[1];
+      if (!name || resolved.has(name)) continue;
+      const entry = await this.resolveEntry(name);
+      if (entry) resolved.set(name, entry);
+    }
     return input.replace(SECRET_TEMPLATE_RE, (match, name: string) => {
-      const entry = cache.get(name);
+      const entry = resolved.get(name);
       if (!entry) return match;
       if (!entry.origin) {
         throw new Error(

@@ -108,33 +108,25 @@ export function pipelineStepPrompt(input: {
 export class PipelineStore {
   private readonly sql: SqlStorage;
   private readonly scheduler: PipelineSchedulerLike;
-  private cache: Map<string, PipelineRecord> | null = null;
+  private runInserts = 0;
 
   constructor(sql: SqlStorage, scheduler: PipelineSchedulerLike) {
     this.sql = sql;
     this.scheduler = scheduler;
   }
 
-  private ensureCache(): Map<string, PipelineRecord> {
-    if (this.cache) return this.cache;
-    const rows = this.sql
-      .exec(`SELECT id, name, steps_json, cron, scheduler_job_id, enabled, updated_at FROM tock_pipelines ORDER BY name ASC`)
-      .toArray();
-    const map = new Map<string, PipelineRecord>();
-    for (const r of rows) {
-      const rec = this.mapRow(r);
-      map.set(rec.id, rec);
-    }
-    this.cache = map;
-    return map;
-  }
-
   list(): PipelineRecord[] {
-    return [...this.ensureCache().values()];
+    return this.sql
+      .exec(`SELECT id, name, steps_json, cron, scheduler_job_id, enabled, updated_at FROM tock_pipelines ORDER BY name ASC`)
+      .toArray()
+      .map((r) => this.mapRow(r));
   }
 
   get(id: string): PipelineRecord | undefined {
-    return this.ensureCache().get(id);
+    const row = this.sql
+      .exec(`SELECT id, name, steps_json, cron, scheduler_job_id, enabled, updated_at FROM tock_pipelines WHERE id = ?`, id)
+      .toArray()[0];
+    return row ? this.mapRow(row) : undefined;
   }
 
   async upsert(
@@ -171,7 +163,6 @@ export class PipelineStore {
       validated.enabled ? 1 : 0,
       now,
     );
-    this.cache = null;
     return this.get(id)!;
   }
 
@@ -183,7 +174,6 @@ export class PipelineStore {
     }
     this.sql.exec(`DELETE FROM tock_pipelines WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM tock_pipeline_runs WHERE pipeline_id = ?`, id);
-    this.cache = null;
     return true;
   }
 
@@ -208,13 +198,22 @@ export class PipelineStore {
       error: null,
     };
     this.saveRun(run);
-    this.sql.exec(
-      `DELETE FROM tock_pipeline_runs WHERE pipeline_id = ? AND id NOT IN (
-         SELECT id FROM tock_pipeline_runs WHERE pipeline_id = ? ORDER BY started_at DESC LIMIT 30
-       )`,
-      pipeline.id,
-      pipeline.id,
-    );
+    this.runInserts += 1;
+    if (this.runInserts % 64 === 0) {
+      const cutoff = this.sql
+        .exec<{ started_at: number }>(
+          `SELECT started_at FROM tock_pipeline_runs WHERE pipeline_id = ? ORDER BY started_at DESC LIMIT 1 OFFSET 30`,
+          pipeline.id,
+        )
+        .toArray()[0];
+      if (cutoff !== undefined) {
+        this.sql.exec(
+          `DELETE FROM tock_pipeline_runs WHERE pipeline_id = ? AND started_at <= ?`,
+          pipeline.id,
+          cutoff.started_at,
+        );
+      }
+    }
     return run;
   }
 
