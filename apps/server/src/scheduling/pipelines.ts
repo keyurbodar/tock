@@ -1,3 +1,5 @@
+import * as Cron from "effect/Cron";
+import * as Result from "effect/Result";
 import { pruneByCutoff } from "../lib/sql.js";
 
 export const MAX_PIPELINE_STEPS = 10;
@@ -81,7 +83,7 @@ export function validatePipeline(
     return { kind: "channel", channelId: step.channelId, instructions };
   });
   const cron = draft.cron?.trim() || null;
-  if (cron && !CRON_FIVE_FIELD_RE.test(cron)) {
+  if (cron && (!CRON_FIVE_FIELD_RE.test(cron) || Result.isFailure(Cron.parse(cron)))) {
     throw new Error(`pipeline_invalid_cron:${cron}`);
   }
   return { name, steps, cron, enabled: draft.enabled !== false };

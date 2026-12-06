@@ -34,12 +34,8 @@ function buildCachedSecret(value: string, origin: string): CachedSecret {
     needles.push(value);
     const urlEncoded = encodeURIComponent(value);
     if (urlEncoded !== value) needles.push(urlEncoded);
-    try {
-      const b64 = btoa(value);
-      if (b64.length >= 8 && b64 !== value) needles.push(b64);
-    } catch {
-      // Non-Latin1 secret value: raw + urlEncoded needles still cover redaction.
-    }
+    const b64 = bytesToBase64(utf8Encoder.encode(value));
+    if (b64.length >= 8 && b64 !== value) needles.push(b64);
   }
   return { value, origin, needles };
 }

@@ -1,4 +1,15 @@
 import { CLOCK_TIME_RE } from "@tock/protocol";
+import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Signature from "effect/crypto/Signature";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Jwk from "effect/jose/Jwk";
+import * as Jwt from "effect/jose/Jwt";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import { base64UrlToBytes, bytesToBase64Url, concatBytes } from "../lib/crypto.js";
 import { runSettledBounded } from "../lib/effect.js";
 import { deleteReturningChanged } from "../lib/sql.js";
@@ -106,20 +117,21 @@ function parseMinutes(hhmm: string): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+const VapidClaims = Schema.Struct({
+  aud: Schema.String,
+  exp: Schema.Number,
+  sub: Schema.String,
+});
+
+const vapidCryptoLayer = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto));
+
 function getLocalMinutes(now: Date, timezone: string): number {
-  try {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: timezone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(now);
-    const hour = Number(parts.find((p) => p.type === "hour")?.value ?? "0") % 24;
-    const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
-    return hour * 60 + minute;
-  } catch {
-    return now.getUTCHours() * 60 + now.getUTCMinutes();
+  const zoned = DateTime.makeZoned(now, { timeZone: timezone });
+  if (Option.isSome(zoned)) {
+    const parts = DateTime.toParts(zoned.value);
+    return parts.hour * 60 + parts.minute;
   }
+  return now.getUTCHours() * 60 + now.getUTCMinutes();
 }
 
 export function isWithinQuietHours(
@@ -254,32 +266,34 @@ export class PushNotifier {
 
   private async signVapidJwt(audience: string): Promise<string | null> {
     if (!this.vapid.publicKey || !this.vapid.privateKey) return null;
+    const privateKey = this.vapid.privateKey;
+    const subject = this.vapid.subject || "mailto:tock@local";
     try {
       const pubBytes = base64UrlToBytes(this.vapid.publicKey);
       if (pubBytes.length !== 65 || pubBytes[0] !== 4) return null;
       const x = bytesToBase64Url(pubBytes.slice(1, 33));
       const y = bytesToBase64Url(pubBytes.slice(33, 65));
-      const key = await crypto.subtle.importKey(
-        "jwk",
-        { kty: "EC", crv: "P-256", x, y, d: this.vapid.privateKey },
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["sign"],
+      const program = Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const key = yield* Jwk.importPrivate(
+          Redacted.make({ kty: "EC", crv: "P-256", x, y, d: privateKey } as const),
+          "ES256",
+        );
+        const token = yield* Jwt.sign(
+          VapidClaims,
+          {
+            aud: audience,
+            exp: Math.floor(nowMs / 1000) + 12 * 3600,
+            sub: subject,
+          },
+          key,
+          { typ: "JWT" },
+        );
+        return Redacted.value(token);
+      });
+      return await Effect.runPromise(
+        program.pipe(Effect.provide(vapidCryptoLayer), Effect.orElseSucceed(() => null)),
       );
-      const header = bytesToBase64Url(JSON.stringify({ typ: "JWT", alg: "ES256" }));
-      const payload = bytesToBase64Url(
-        JSON.stringify({
-          aud: audience,
-          exp: Math.floor(Date.now() / 1000) + 12 * 3600,
-          sub: this.vapid.subject || "mailto:tock@local",
-        }),
-      );
-      const sig = await crypto.subtle.sign(
-        { name: "ECDSA", hash: "SHA-256" },
-        key,
-        encoder.encode(`${header}.${payload}`),
-      );
-      return `${header}.${payload}.${bytesToBase64Url(new Uint8Array(sig))}`;
     } catch {
       return null;
     }

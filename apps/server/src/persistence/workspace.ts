@@ -1,4 +1,5 @@
 import * as Result from "effect/Result";
+import * as Glob from "effect/Glob";
 import * as TextDiff from "effect/TextDiff";
 import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
 
@@ -63,28 +64,12 @@ export function normalizeWorkspacePath(raw: string): string {
   return `/workspace/${parts.join("/")}`;
 }
 
-function globToRegExp(pattern: string): RegExp {
-  const normalized = pattern.trim().startsWith("/workspace/")
-    ? pattern.trim()
-    : `/workspace/${pattern.trim().replace(/^\/+/, "")}`;
-  let out = "^";
-  for (let i = 0; i < normalized.length; i++) {
-    const ch = normalized[i]!;
-    if (ch === "*" && normalized[i + 1] === "*") {
-      out += ".*";
-      i++;
-      if (normalized[i + 1] === "/") i++;
-    } else if (ch === "*") {
-      out += "[^/]*";
-    } else if (ch === "?") {
-      out += "[^/]";
-    } else if ("\\^$+?.()|[]{}".includes(ch)) {
-      out += `\\${ch}`;
-    } else {
-      out += ch;
-    }
-  }
-  return new RegExp(`${out}$`);
+function compileWorkspaceGlob(pattern: string): Glob.Glob {
+  const trimmed = pattern.trim();
+  const normalized = trimmed.startsWith("/workspace/")
+    ? trimmed
+    : `/workspace/${trimmed.replace(/^\/+/, "")}`;
+  return Glob.make(normalized, { dot: true });
 }
 
 function splitLineSpans(text: string): LineSpan[] {
@@ -317,8 +302,8 @@ export class WorkspaceStore {
   }
 
   glob(pattern: string): WorkspaceFileEntry[] {
-    const re = globToRegExp(pattern);
-    return this.list().filter((entry) => re.test(entry.path));
+    const matcher = compileWorkspaceGlob(pattern);
+    return this.list().filter((entry) => Glob.match(matcher, entry.path));
   }
 
   find(glob?: string): WorkspaceFileEntry[] {

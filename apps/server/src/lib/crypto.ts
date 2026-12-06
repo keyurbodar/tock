@@ -1,8 +1,10 @@
 import * as Bytes from "effect/Bytes";
+import * as Mac from "effect/crypto/Mac";
 import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Result from "effect/Result";
+import { createSingleFlightCache } from "./effect.js";
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
@@ -85,36 +87,24 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  let diff = 0;
-  for (let i = 0; i < a.byteLength; i++) {
-    diff |= a[i]! ^ b[i]!;
-  }
-  return diff === 0;
-}
+export const constantTimeEqualBytes = Mac.timingSafeEqual;
 
-const hmacKeyCache = new Map<string, Promise<CryptoKey>>();
+const hmacKeyCache = createSingleFlightCache<string, CryptoKey>({
+  capacity: 64,
+  lookup: async (cacheKey) => {
+    const sep = cacheKey.indexOf("\0");
+    const domain = cacheKey.slice(0, sep);
+    const secret = cacheKey.slice(sep + 1);
+    const material = await sha256Bytes(`${domain}:${secret}`);
+    return crypto.subtle.importKey("raw", material, { name: "HMAC", hash: "SHA-256" }, false, [
+      "sign",
+      "verify",
+    ]);
+  },
+});
 
 export function importDomainHmacKey(secret: string, domain: string): Promise<CryptoKey> {
-  const cacheKey = `${domain}\0${secret}`;
-  let pending = hmacKeyCache.get(cacheKey);
-  if (!pending) {
-    if (hmacKeyCache.size >= 64) {
-      const oldest = hmacKeyCache.keys().next().value;
-      if (oldest !== undefined) hmacKeyCache.delete(oldest);
-    }
-    pending = (async () => {
-      const material = await sha256Bytes(`${domain}:${secret}`);
-      return crypto.subtle.importKey("raw", material, { name: "HMAC", hash: "SHA-256" }, false, [
-        "sign",
-        "verify",
-      ]);
-    })();
-    pending.catch(() => hmacKeyCache.delete(cacheKey));
-    hmacKeyCache.set(cacheKey, pending);
-  }
-  return pending;
+  return hmacKeyCache.get(`${domain}\0${secret}`);
 }
 
 export interface HmacTokenCodec<T> {

@@ -1,5 +1,8 @@
 import { CLOCK_TIME_RE } from "@tock/protocol";
-import { Cron } from "croner";
+import * as Cron from "effect/Cron";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { pruneByCutoff } from "../lib/sql.js";
 import { clipOneLine } from "../lib/text.js";
 import type { EmailThreadRecord } from "../channels/email.js";
@@ -74,24 +77,18 @@ function localPartsInZone(date: Date, timezone: string): {
   minute: number;
   second: number;
 } {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
+  const zoned = DateTime.makeZoned(date, { timeZone: timezone });
+  if (Option.isNone(zoned)) {
+    throw new RangeError(`invalid_timezone:${timezone}`);
+  }
+  const p = DateTime.toParts(zoned.value);
   return {
-    year: get("year"),
-    month: get("month"),
-    day: get("day"),
-    hour: get("hour") % 24,
-    minute: get("minute"),
-    second: get("second"),
+    year: p.year,
+    month: p.month,
+    day: p.day,
+    hour: p.hour,
+    minute: p.minute,
+    second: p.second,
   };
 }
 
@@ -121,17 +118,22 @@ function wallClockToUtcMs(
   },
   timezone: string,
 ): number {
-  const second = parts.second ?? 0;
-  const job = new Cron(
-    `${second} ${parts.minute} ${parts.hour} ${parts.day} ${parts.month} * ${parts.year}`,
-    { timezone, paused: true },
+  const zoned = DateTime.makeZoned(
+    {
+      year: parts.year,
+      month: parts.month,
+      day: parts.day,
+      hour: parts.hour,
+      minute: parts.minute,
+      second: parts.second ?? 0,
+      millisecond: parts.ms ?? 0,
+    },
+    { timeZone: timezone, adjustForTimeZone: true },
   );
-  const searchStart = new Date(Date.UTC(parts.year, parts.month - 1, parts.day - 2, 0, 0, 0));
-  const hit = job.nextRun(searchStart);
-  if (!hit) {
+  if (Option.isNone(zoned)) {
     throw new Error(`invalid_wall_clock:${parts.year}-${parts.month}-${parts.day}`);
   }
-  return hit.getTime() + (parts.ms ?? 0);
+  return DateTime.toEpochMillis(zoned.value);
 }
 
 export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Date()): Date {
@@ -141,12 +143,11 @@ export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Da
   }
   const targetH = Number(m[1]);
   const targetM = Number(m[2]);
-  const job = new Cron(`${targetM} ${targetH} * * *`, { timezone, paused: true });
-  const next = job.nextRun(now);
-  if (!next) {
+  const parsed = Cron.parse(`${targetM} ${targetH} * * *`, timezone);
+  if (Result.isFailure(parsed)) {
     throw new Error(`invalid_daily_time:${hhmm}`);
   }
-  return next;
+  return Cron.next(parsed.success, now);
 }
 
 const DTSTART_LINE_RE = /^\s*DTSTART(?:;([^:\r\n]+))?:([^\r\n]+)/im;

@@ -1,4 +1,5 @@
 import { CHANNEL_ICONS, CHANNEL_TONES, isChannelIcon, isChannelTone, type ChannelIcon, type ChannelTone } from "@tock/protocol";
+import { withTimeoutOption } from "../lib/effect.js";
 import { plainMarkdown } from "./plain.js";
 
 export interface ChannelName {
@@ -128,19 +129,14 @@ export async function nameChannel(
 ): Promise<ChannelName & { source: "model" | "fallback" }> {
   const fallback = { ...classify(message), source: "fallback" as const };
   if (!complete) return fallback;
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), timeoutMs);
   try {
-    const raw = await Promise.race([
-      complete(NAMER_SYSTEM, message.slice(0, NAMER_INPUT_CHARS), abort.signal),
-      new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new Error("namer_timeout")))),
-    ]);
+    const raw = await withTimeoutOption(timeoutMs, (signal) =>
+      complete(NAMER_SYSTEM, message.slice(0, NAMER_INPUT_CHARS), signal),
+    );
+    if (raw === null) return fallback;
     const parsed = parseNaming(raw);
     return parsed ? { ...parsed, source: "model" } : fallback;
   } catch {
     return fallback;
-  } finally {
-    clearTimeout(timer);
-    abort.abort();
   }
 }

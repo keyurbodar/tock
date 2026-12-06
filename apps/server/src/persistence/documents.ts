@@ -1,9 +1,9 @@
 import type ICAL from "ical.js";
 import * as Effect from "effect/Effect";
 import * as Csv from "effect/encoding/Csv";
+import * as Xml from "effect/encoding/Xml";
 import * as Stream from "effect/Stream";
 import { runBounded } from "../lib/effect.js";
-import { decodeEntities } from "../lib/text.js";
 import { DOCX_MIME, extensionOf, isExplicitBinary, normalizeMime, XLSX_MIME } from "./mime.js";
 
 export type DocumentKind = "pdf" | "docx" | "xlsx" | "csv" | "ics" | "text" | "binary";
@@ -138,58 +138,100 @@ async function extractPdf(bytes: Uint8Array): Promise<ExtractedDocument> {
   }
 }
 
-function extractParagraphText(paragraphXml: string): string {
-  const normalized = paragraphXml
-    .replace(/<w:tab\b[^>]*\/>/g, "\t")
-    .replace(/<w:(?:br|cr)\b[^>]*\/>/g, "\n");
-  const parts: string[] = [];
-  for (const match of normalized.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>|\t|\n/g)) {
-    if (match[1] !== undefined) {
-      parts.push(decodeEntities(match[1]));
-    } else {
-      parts.push(match[0]);
-    }
-  }
-  return parts.join("").replace(/[ \t]+\n/g, "\n").trim();
+function xmlLocalName(name: string): string {
+  const idx = name.indexOf(":");
+  return idx >= 0 ? name.slice(idx + 1) : name;
 }
 
-function extractWordXmlBlocks(xml: string): { text: string; paragraphs: number; tables: number } {
+async function forEachXmlEvent(
+  xml: string,
+  onEvent: (event: Xml.Event) => void,
+): Promise<void> {
+  await Effect.runPromise(
+    Stream.make(xml).pipe(
+      Stream.pipeThroughChannel(Xml.decodeString({ maxDepth: 64, maxTokenSize: 512 * 1024 })),
+      Stream.runForEach((event) =>
+        Effect.sync(() => {
+          onEvent(event);
+        }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+}
+
+async function extractWordXmlBlocks(
+  xml: string,
+): Promise<{ text: string; paragraphs: number; tables: number }> {
   const blocks: string[] = [];
   let paragraphs = 0;
   let tables = 0;
 
-  const bodyMatch = xml.match(/<w:body\b[^>]*>([\s\S]*?)<\/w:body>/);
-  const content = bodyMatch ? bodyMatch[1]! : xml;
+  let tableDepth = 0;
+  let currentTableRows: string[][] = [];
+  let inRow = false;
+  let currentRowCells: string[] = [];
+  let inCell = false;
+  let currentCellParagraphs: string[] = [];
+  let inParagraph = false;
+  let paragraphParts: string[] = [];
+  let inText = false;
 
-  const tokenRe = /<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>|<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
-  for (const match of content.matchAll(tokenRe)) {
-    const token = match[0];
-    if (token.startsWith("<w:tbl")) {
-      const tableRows: string[][] = [];
-      for (const rowMatch of token.matchAll(/<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/g)) {
-        const cells: string[] = [];
-        for (const cellMatch of rowMatch[1]!.matchAll(/<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/g)) {
-          const cellParagraphs: string[] = [];
-          for (const pMatch of cellMatch[1]!.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)) {
-            const pText = extractParagraphText(pMatch[0]);
-            if (pText) cellParagraphs.push(pText);
+  await forEachXmlEvent(xml, (event) => {
+    if (event._tag === "StartElement") {
+      const local = xmlLocalName(event.name);
+      if (local === "tbl") {
+        if (tableDepth === 0) currentTableRows = [];
+        tableDepth += 1;
+      } else if (local === "tr" && tableDepth === 1) {
+        inRow = true;
+        currentRowCells = [];
+      } else if (local === "tc" && tableDepth === 1 && inRow) {
+        inCell = true;
+        currentCellParagraphs = [];
+      } else if (local === "p") {
+        inParagraph = true;
+        paragraphParts = [];
+      } else if (local === "t" && inParagraph) {
+        inText = true;
+      } else if (local === "tab" && inParagraph) {
+        paragraphParts.push("\t");
+      } else if ((local === "br" || local === "cr") && inParagraph) {
+        paragraphParts.push("\n");
+      }
+    } else if (event._tag === "Text") {
+      if (inText) paragraphParts.push(event.text);
+    } else if (event._tag === "EndElement") {
+      const local = xmlLocalName(event.name);
+      if (local === "t") {
+        inText = false;
+      } else if (local === "p" && inParagraph) {
+        inParagraph = false;
+        inText = false;
+        const pText = paragraphParts.join("").replace(/[ \t]+\n/g, "\n").trim();
+        if (pText) {
+          if (tableDepth > 0 && inCell) {
+            currentCellParagraphs.push(pText);
+          } else if (tableDepth === 0) {
+            paragraphs += 1;
+            blocks.push(pText);
           }
-          cells.push(cellParagraphs.join(" "));
         }
-        if (cells.length > 0) tableRows.push(cells);
-      }
-      if (tableRows.length > 0) {
-        tables += 1;
-        blocks.push(formatMarkdownTable(tableRows, MAX_SHEET_COLS));
-      }
-    } else {
-      const pText = extractParagraphText(token);
-      if (pText) {
-        paragraphs += 1;
-        blocks.push(pText);
+      } else if (local === "tc" && tableDepth === 1 && inCell) {
+        inCell = false;
+        currentRowCells.push(currentCellParagraphs.join(" "));
+      } else if (local === "tr" && tableDepth === 1 && inRow) {
+        inRow = false;
+        if (currentRowCells.length > 0) currentTableRows.push(currentRowCells);
+      } else if (local === "tbl" && tableDepth > 0) {
+        tableDepth -= 1;
+        if (tableDepth === 0 && currentTableRows.length > 0) {
+          tables += 1;
+          blocks.push(formatMarkdownTable(currentTableRows, MAX_SHEET_COLS));
+        }
       }
     }
-  }
+  });
 
   return { text: blocks.join("\n\n"), paragraphs, tables };
 }
@@ -218,15 +260,15 @@ async function extractDocx(bytes: Uint8Array): Promise<ExtractedDocument> {
 
   const sections: string[] = [];
   for (const name of headerNames) {
-    const header = extractWordXmlBlocks(utf8Decoder.decode(entries[name]!));
+    const header = await extractWordXmlBlocks(utf8Decoder.decode(entries[name]!));
     if (header.text) sections.push(header.text);
   }
 
-  const main = extractWordXmlBlocks(utf8Decoder.decode(docEntry));
+  const main = await extractWordXmlBlocks(utf8Decoder.decode(docEntry));
   if (main.text) sections.push(main.text);
 
   for (const name of footerNames) {
-    const footer = extractWordXmlBlocks(utf8Decoder.decode(entries[name]!));
+    const footer = await extractWordXmlBlocks(utf8Decoder.decode(entries[name]!));
     if (footer.text) sections.push(footer.text);
   }
 
@@ -242,23 +284,45 @@ async function extractDocx(bytes: Uint8Array): Promise<ExtractedDocument> {
   };
 }
 
-function parseSharedStrings(xml: string): string[] {
+async function parseSharedStrings(xml: string): Promise<string[]> {
   const strings: string[] = [];
-  for (const siMatch of xml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)) {
-    const parts: string[] = [];
-    for (const tMatch of siMatch[1]!.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)) {
-      parts.push(decodeEntities(tMatch[1]!));
+  let inSi = false;
+  let inT = false;
+  let parts: string[] = [];
+
+  await forEachXmlEvent(xml, (event) => {
+    if (event._tag === "StartElement") {
+      const local = xmlLocalName(event.name);
+      if (local === "si") {
+        inSi = true;
+        parts = [];
+      } else if (local === "t" && inSi) {
+        inT = true;
+      }
+    } else if (event._tag === "Text") {
+      if (inT) parts.push(event.text);
+    } else if (event._tag === "EndElement") {
+      const local = xmlLocalName(event.name);
+      if (local === "t") {
+        inT = false;
+      } else if (local === "si" && inSi) {
+        inSi = false;
+        inT = false;
+        strings.push(parts.join(""));
+      }
     }
-    strings.push(parts.join(""));
-  }
+  });
   return strings;
 }
 
-function parseWorkbookSheetNames(xml: string): string[] {
+async function parseWorkbookSheetNames(xml: string): Promise<string[]> {
   const names: string[] = [];
-  for (const match of xml.matchAll(/<sheet\b[^>]*\bname="([^"]*)"[^>]*\/?>/g)) {
-    names.push(decodeEntities(match[1]!));
-  }
+  await forEachXmlEvent(xml, (event) => {
+    if (event._tag === "StartElement" && xmlLocalName(event.name) === "sheet") {
+      const name = event.attributes["name"];
+      if (name !== undefined) names.push(name);
+    }
+  });
   return names;
 }
 
@@ -277,67 +341,95 @@ function sheetNumberOf(path: string): number {
   return m ? Number.parseInt(m[1]!, 10) : Number.MAX_SAFE_INTEGER;
 }
 
-function parseWorksheetRows(
+async function parseWorksheetRows(
   xml: string,
   sharedStrings: readonly string[],
-): { rows: string[][]; totalRows: number; truncated: boolean } {
+): Promise<{ rows: string[][]; totalRows: number; truncated: boolean }> {
   const rows: string[][] = [];
   let totalRows = 0;
   let truncated = false;
 
-  for (const rowMatch of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
-    totalRows += 1;
-    if (rows.length >= MAX_SHEET_ROWS) {
-      truncated = true;
-      continue;
-    }
+  let inRow = false;
+  let skipRow = false;
+  let rowCells: string[] = [];
+  let fallbackCol = 0;
+  let inCell = false;
+  let cellCol = -1;
+  let cellType = "";
+  let inV = false;
+  let inT = false;
+  let valueParts: string[] = [];
 
-    const rowCells: string[] = [];
-    let fallbackCol = 0;
-    for (const cellMatch of rowMatch[1]!.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
-      const attrs = cellMatch[1]!;
-      const body = cellMatch[2]!;
-      const refMatch = attrs.match(/\br="([^"]+)"/);
-      const typeMatch = attrs.match(/\bt="([^"]+)"/);
-      const colIdx = refMatch ? columnRefToIndex(refMatch[1]!) : fallbackCol;
-      const targetCol = colIdx >= 0 ? colIdx : fallbackCol;
-      fallbackCol = targetCol + 1;
-
-      if (targetCol >= MAX_SHEET_COLS) {
-        truncated = true;
-        continue;
-      }
-
-      const cellType = typeMatch?.[1] ?? "";
-      let value = "";
-      if (cellType === "s") {
-        const idxStr = body.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
-        const idx = idxStr !== undefined ? Number.parseInt(idxStr.trim(), 10) : -1;
-        value = Number.isFinite(idx) && idx >= 0 ? (sharedStrings[idx] ?? "") : "";
-      } else if (cellType === "inlineStr") {
-        const parts: string[] = [];
-        for (const tMatch of body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)) {
-          parts.push(decodeEntities(tMatch[1]!));
+  await forEachXmlEvent(xml, (event) => {
+    if (event._tag === "StartElement") {
+      const local = xmlLocalName(event.name);
+      if (local === "row") {
+        totalRows += 1;
+        inRow = true;
+        if (rows.length >= MAX_SHEET_ROWS) {
+          truncated = true;
+          skipRow = true;
+        } else {
+          skipRow = false;
+          rowCells = [];
+          fallbackCol = 0;
         }
-        value = parts.join("");
-      } else if (cellType === "b") {
-        const raw = body.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1]?.trim();
-        value = raw === "1" ? "TRUE" : "FALSE";
-      } else {
-        const raw = body.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
-        value = raw !== undefined ? decodeEntities(raw) : "";
+      } else if (local === "c" && inRow && !skipRow) {
+        const ref = event.attributes["r"];
+        const colIdx = ref ? columnRefToIndex(ref) : fallbackCol;
+        const targetCol = colIdx >= 0 ? colIdx : fallbackCol;
+        fallbackCol = targetCol + 1;
+        if (targetCol >= MAX_SHEET_COLS) {
+          truncated = true;
+          inCell = false;
+          cellCol = -1;
+        } else {
+          inCell = true;
+          cellCol = targetCol;
+          cellType = event.attributes["t"] ?? "";
+          valueParts = [];
+        }
+      } else if (inCell && local === "v") {
+        inV = true;
+      } else if (inCell && cellType === "inlineStr" && local === "t") {
+        inT = true;
       }
-
-      while (rowCells.length < targetCol) {
-        rowCells.push("");
+    } else if (event._tag === "Text") {
+      if (inV || inT) valueParts.push(event.text);
+    } else if (event._tag === "EndElement") {
+      const local = xmlLocalName(event.name);
+      if (local === "v") {
+        inV = false;
+      } else if (local === "t") {
+        inT = false;
+      } else if (local === "c" && inCell) {
+        inCell = false;
+        inV = false;
+        inT = false;
+        const raw = valueParts.join("");
+        let value = "";
+        if (cellType === "s") {
+          const idx = raw ? Number.parseInt(raw.trim(), 10) : -1;
+          value = Number.isFinite(idx) && idx >= 0 ? (sharedStrings[idx] ?? "") : "";
+        } else if (cellType === "inlineStr") {
+          value = raw;
+        } else if (cellType === "b") {
+          value = raw.trim() === "1" ? "TRUE" : "FALSE";
+        } else {
+          value = raw;
+        }
+        while (rowCells.length < cellCol) {
+          rowCells.push("");
+        }
+        rowCells[cellCol] = value;
+      } else if (local === "row" && inRow) {
+        inRow = false;
+        if (!skipRow && rowCells.some((cell) => cell.trim().length > 0)) {
+          rows.push(rowCells);
+        }
       }
-      rowCells[targetCol] = value;
     }
-
-    if (rowCells.some((cell) => cell.trim().length > 0)) {
-      rows.push(rowCells);
-    }
-  }
+  });
 
   return { rows, totalRows, truncated };
 }
@@ -363,12 +455,12 @@ async function extractXlsx(bytes: Uint8Array): Promise<ExtractedDocument> {
 
   const sharedStringsEntry = entries["xl/sharedStrings.xml"];
   const sharedStrings = sharedStringsEntry
-    ? parseSharedStrings(utf8Decoder.decode(sharedStringsEntry))
+    ? await parseSharedStrings(utf8Decoder.decode(sharedStringsEntry))
     : [];
 
   const workbookEntry = entries["xl/workbook.xml"];
   const declaredNames = workbookEntry
-    ? parseWorkbookSheetNames(utf8Decoder.decode(workbookEntry))
+    ? await parseWorkbookSheetNames(utf8Decoder.decode(workbookEntry))
     : [];
 
   const sections: string[] = [];
@@ -381,7 +473,7 @@ async function extractXlsx(bytes: Uint8Array): Promise<ExtractedDocument> {
     const path = sheetPaths[i]!;
     const sheetName = declaredNames[i] || `Sheet ${i + 1}`;
     sheetNames.push(sheetName);
-    const parsed = parseWorksheetRows(utf8Decoder.decode(entries[path]!), sharedStrings);
+    const parsed = await parseWorksheetRows(utf8Decoder.decode(entries[path]!), sharedStrings);
     totalRows += parsed.totalRows;
     if (parsed.truncated) truncated = true;
     const table = formatMarkdownTable(parsed.rows, MAX_SHEET_COLS);

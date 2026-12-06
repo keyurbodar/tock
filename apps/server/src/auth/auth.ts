@@ -1,48 +1,76 @@
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Signature from "effect/crypto/Signature";
+import * as Effect from "effect/Effect";
+import * as Cookies from "effect/http/Cookies";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as JoseError from "effect/jose/JoseError";
+import * as Jwks from "effect/jose/Jwks";
+import * as Jwt from "effect/jose/Jwt";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import type { Env } from "../env.js";
-import { base64UrlToBytes, constantTimeEqual, sha256Hex } from "../lib/crypto.js";
-import { runBounded } from "../lib/effect.js";
+import { constantTimeEqual, sha256Hex } from "../lib/crypto.js";
 
 export { constantTimeEqual };
 
-interface JwkKey extends JsonWebKey {
-  kid?: string;
+const AccessClaims = Schema.Struct({
+  email: Schema.optionalKey(Schema.String),
+});
+
+const accessCryptoLayer = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto));
+const accessHttpLayer = FetchHttpClient.layer.pipe(
+  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
+);
+
+type AccessRuntime = ManagedRuntime.ManagedRuntime<
+  Jwks.Jwks | Signature.Signature,
+  JoseError.JoseError
+>;
+
+let cachedRuntime: { readonly domain: string; readonly runtime: AccessRuntime } | null = null;
+
+function getAccessRuntime(teamDomain: string): AccessRuntime {
+  if (cachedRuntime && cachedRuntime.domain === teamDomain) {
+    return cachedRuntime.runtime;
+  }
+  if (cachedRuntime) {
+    void cachedRuntime.runtime.dispose();
+  }
+  const jwksLayer = Jwks.layerRemote({
+    url: `https://${teamDomain}/cdn-cgi/access/certs`,
+    timeToLive: "10 minutes",
+    cooldown: "30 seconds",
+    timeout: "5 seconds",
+  }).pipe(Layer.provide(accessHttpLayer));
+  const runtime = ManagedRuntime.make(Layer.mergeAll(jwksLayer, accessCryptoLayer));
+  cachedRuntime = { domain: teamDomain, runtime };
+  return runtime;
 }
 
-interface JwksCache {
-  domain: string;
-  expiresAt: number;
-  keys: Map<string, CryptoKey>;
-}
-
-let jwksCache: JwksCache | null = null;
-const utf8Decoder = new TextDecoder();
-const utf8Encoder = new TextEncoder();
-
-async function getAccessKeys(teamDomain: string): Promise<Map<string, CryptoKey>> {
-  const now = Date.now();
-  if (jwksCache && jwksCache.domain === teamDomain && jwksCache.expiresAt > now) {
-    return jwksCache.keys;
+function classifyJwtError(error: Jwt.JwtError): string {
+  if (!JoseError.isJoseError(error)) return "invalid_jwt_claims";
+  const reason = error.reason;
+  switch (reason._tag) {
+    case "InvalidToken":
+      return "malformed_jwt";
+    case "AlgorithmNotAllowed":
+      return "unsupported_jwt_alg";
+    case "KeyNotFound":
+    case "AmbiguousKey":
+      return "unknown_kid";
+    case "KeySetUnavailable":
+      return "access_certs_unavailable";
+    case "SignatureVerificationFailed":
+      return "invalid_signature";
+    case "ClaimValidationFailed":
+      if (reason.claim === "exp") return "jwt_expired";
+      if (reason.claim === "aud") return "invalid_audience";
+      return "invalid_jwt_claims";
+    default:
+      return "invalid_jwt";
   }
-  const url = `https://${teamDomain}/cdn-cgi/access/certs`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`access_certs_fetch_failed_${res.status}`);
-  }
-  const body = (await res.json()) as { keys?: JwkKey[] };
-  const jwks = (body.keys ?? []).filter((jwk): jwk is JwkKey & { kid: string } => Boolean(jwk.kid));
-  const entries = await runBounded(jwks, 8, async (jwk) => {
-    const key = await crypto.subtle.importKey(
-      "jwk",
-      jwk,
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["verify"],
-    );
-    return [jwk.kid, key] as const;
-  });
-  const keys = new Map<string, CryptoKey>(entries);
-  jwksCache = { domain: teamDomain, expiresAt: now + 10 * 60_000, keys };
-  return keys;
 }
 
 export interface AuthResult {
@@ -94,60 +122,20 @@ export async function authenticateRequest(
     return { ok: false, reason: "missing_access_jwt" };
   }
 
-  const parts = token.split(".");
-  if (parts.length !== 3) {
-    return { ok: false, reason: "malformed_jwt" };
-  }
-  const [headerB64, payloadB64, sigB64] = parts as [string, string, string];
-
-  let header: { kid?: string; alg?: string };
-  let payload: {
-    aud?: string[] | string;
-    email?: string;
-    sub?: string;
-    exp?: number;
-    iss?: string;
-  };
-  try {
-    header = JSON.parse(utf8Decoder.decode(base64UrlToBytes(headerB64)));
-    payload = JSON.parse(utf8Decoder.decode(base64UrlToBytes(payloadB64)));
-  } catch {
-    return { ok: false, reason: "invalid_jwt_json" };
+  const runtime = getAccessRuntime(teamDomain);
+  const outcome = await runtime.runPromise(
+    Effect.result(
+      Jwt.verifyWithKeySet(AccessClaims, token, {
+        algorithms: ["RS256"],
+        audience: aud,
+      }),
+    ),
+  );
+  if (Result.isFailure(outcome)) {
+    return { ok: false, reason: classifyJwtError(outcome.failure) };
   }
 
-  if (header.alg !== "RS256" || !header.kid) {
-    return { ok: false, reason: "unsupported_jwt_alg" };
-  }
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (typeof payload.exp === "number" && payload.exp < nowSec) {
-    return { ok: false, reason: "jwt_expired" };
-  }
-
-  const audiences = Array.isArray(payload.aud) ? payload.aud : payload.aud ? [payload.aud] : [];
-  if (!audiences.includes(aud)) {
-    return { ok: false, reason: "invalid_audience" };
-  }
-
-  const keys = await getAccessKeys(teamDomain);
-  const key = keys.get(header.kid);
-  if (!key) {
-    return { ok: false, reason: "unknown_kid" };
-  }
-
-  let sig: Uint8Array<ArrayBuffer>;
-  try {
-    sig = base64UrlToBytes(sigB64);
-  } catch {
-    return { ok: false, reason: "invalid_signature" };
-  }
-  const data = utf8Encoder.encode(`${headerB64}.${payloadB64}`);
-  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, data);
-  if (!valid) {
-    return { ok: false, reason: "invalid_signature" };
-  }
-
-  const owner = payload.email || payload.sub;
+  const owner = outcome.success.claims.email || outcome.success.registeredClaims.sub;
   if (!owner) {
     return { ok: false, reason: "missing_identity" };
   }
@@ -161,14 +149,20 @@ export async function accessKeyDigest(key: string): Promise<string> {
 }
 
 function presentedKeyDigest(request: Request): string | null {
-  const cookie = request.headers.get("cookie") ?? "";
-  for (const part of cookie.split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === ACCESS_COOKIE) return decodeURIComponent(rest.join("="));
-  }
-  return null;
+  const header = request.headers.get("cookie");
+  if (!header) return null;
+  const parsed = Cookies.parseHeader(header);
+  return parsed[ACCESS_COOKIE] ?? null;
 }
 
 export function accessCookie(digest: string, maxAgeSeconds: number): string {
-  return `${ACCESS_COOKIE}=${digest}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+  return Cookies.serializeCookie(
+    Cookies.makeCookieUnsafe(ACCESS_COOKIE, digest, {
+      path: "/",
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      maxAge: `${maxAgeSeconds} seconds`,
+    }),
+  );
 }
