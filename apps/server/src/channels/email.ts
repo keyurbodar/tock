@@ -3,10 +3,6 @@ import { bytesToBase64 } from "../lib/crypto.js";
 import { pruneByCutoff } from "../lib/sql.js";
 import { decodeEntities } from "../lib/text.js";
 
-export interface SendEmailBinding {
-  send(message: unknown): Promise<void>;
-}
-
 export interface EmailThreadRecord {
   readonly id: string;
   readonly channelId: string | null;
@@ -72,28 +68,6 @@ export function buildRawMime(input: RawMimeInput): { messageId: string; raw: str
     `Content-Transfer-Encoding: ${isAscii(normalizedBody) ? "7bit" : "8bit"}`,
   ];
   return { messageId, raw: `${headers.join("\r\n")}\r\n\r\n${normalizedBody}` };
-}
-
-export async function buildRawMimeAsync(input: RawMimeInput): Promise<{ messageId: string; raw: string }> {
-  const { from, to, messageId, normalizedBody } = validateMimeAddresses(input);
-  const { createMimeMessage } = await import("mimetext/browser");
-  const msg = createMimeMessage();
-  msg.setSender(from);
-  msg.setRecipient(to);
-  msg.setSubject(sanitizeHeader(input.subject));
-  msg.setHeader("Message-ID", messageId);
-  if (input.inReplyTo) {
-    msg.setHeader("In-Reply-To", sanitizeHeader(input.inReplyTo));
-  }
-  if (input.references) {
-    msg.setHeader("References", sanitizeHeader(input.references));
-  }
-  msg.addMessage({
-    contentType: "text/plain",
-    encoding: isAscii(normalizedBody) ? "7bit" : "8bit",
-    data: normalizedBody,
-  });
-  return { messageId, raw: msg.asRaw() };
 }
 
 export interface MimeAttachment {

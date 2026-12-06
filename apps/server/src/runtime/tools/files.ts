@@ -4,8 +4,8 @@ import {
   ARTIFACT_FORMATS,
   searchStoredFiles,
   toStoredFileSummary,
-} from "../../persistence/document-writer.js";
-import { normalizeWorkspacePath } from "../../persistence/workspace.js";
+} from "../../files/document-writer.js";
+import { normalizeWorkspacePath } from "../../files/workspace.js";
 import { createArtifacts, shareFile } from "../host-actions.js";
 import { errJson, okJson, okText, type TockToolsDeps } from "./helpers.js";
 

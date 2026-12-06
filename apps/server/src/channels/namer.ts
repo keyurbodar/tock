@@ -1,6 +1,6 @@
 import { CHANNEL_ICONS, CHANNEL_TONES, isChannelIcon, isChannelTone, type ChannelIcon, type ChannelTone } from "@tock/protocol";
 import { withTimeoutOption } from "../lib/effect.js";
-import { plainMarkdown } from "./plain.js";
+import { plainMarkdown } from "../lib/text.js";
 
 export interface ChannelName {
   readonly title: string;

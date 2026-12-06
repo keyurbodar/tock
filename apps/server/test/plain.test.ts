@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainMarkdown } from "../src/channels/plain.js";
+import { plainMarkdown } from "../src/lib/text.js";
 import { summarizeEntries } from "../src/channels/summary.js";
 
 describe("plain titles", () => {

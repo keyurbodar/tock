@@ -6,8 +6,6 @@ import {
 } from "../lib/crypto.js";
 import { deleteReturningChanged } from "../lib/sql.js";
 
-export { sha256Base64Url };
-
 export type McpScope = "read" | "write";
 export type OAuthEnvelopeKind = "client" | "code" | "token";
 

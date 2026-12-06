@@ -11,8 +11,8 @@ import {
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { commitWrites, registerStorageConformance } from "@earendil-works/pi-durable/testing";
-import { ConversationSqliteStorage } from "../src/db/conversation-storage.js";
-import type { TockDO } from "../src/do.js";
+import { ConversationSqliteStorage } from "../src/storage/conversation-storage.js";
+import type { TockDO } from "../src/do/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

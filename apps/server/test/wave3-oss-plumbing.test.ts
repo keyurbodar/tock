@@ -2,15 +2,15 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { describe, expect, it } from "vitest";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "../src/channels/email.js";
-import { parseHead, resolveLink, type Fetcher } from "../src/channels/links.js";
+import { parseHead, resolveLink, type Fetcher } from "../src/http/links.js";
 import { parseFrontmatter, type SkillStore } from "../src/memory/skills.js";
-import type { FileStore } from "../src/persistence/files.js";
+import type { FileStore } from "../src/files/store.js";
 import {
   nextLocalOccurrence,
   nextRruleOccurrence,
   resolveFollowupWhen,
   type RoutineStore,
-} from "../src/scheduling/routines.js";
+} from "../src/automation/routines.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

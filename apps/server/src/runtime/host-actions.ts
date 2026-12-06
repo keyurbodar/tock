@@ -1,6 +1,6 @@
 import type { MemoryTopic } from "@tock/protocol";
 import { SubrequestBudgetError } from "../lib/effect.js";
-import type { UnifiedMemory } from "../memory/memory.js";
+import type { UnifiedMemory } from "../memory/store.js";
 import {
   createArtifactResolvers,
   createStoredArtifacts,
@@ -8,12 +8,12 @@ import {
   parseArtifactInput,
   toStoredFileSummary,
   type StoredFileSummary,
-} from "../persistence/document-writer.js";
-import type { FileStore } from "../persistence/files.js";
-import { normalizeWorkspacePath, type WorkspaceStore } from "../persistence/workspace.js";
-import type { Vault } from "../secrets/vault.js";
+} from "../files/document-writer.js";
+import type { FileStore } from "../files/store.js";
+import { normalizeWorkspacePath, type WorkspaceStore } from "../files/workspace.js";
+import type { Vault } from "../security/vault.js";
 import type { MemoryItem } from "../types.js";
-import type { ExecutionGuards } from "./guards.js";
+import type { ExecutionGuards } from "../lib/guards.js";
 
 const utf8Encoder = new TextEncoder();
 

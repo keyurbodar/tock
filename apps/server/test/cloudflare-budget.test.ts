@@ -8,7 +8,7 @@ import * as Stream from "effect/Stream";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 import { RpcProtocol, type AppEvent, type ChatEvent } from "@tock/protocol";
-import type { TockDO } from "../src/do.js";
+import type { TockDO } from "../src/do/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

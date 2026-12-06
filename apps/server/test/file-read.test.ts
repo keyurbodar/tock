@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { extractDocumentText } from "../src/persistence/documents.js";
-import { sniffImageDimensions } from "../src/persistence/files.js";
+import { extractDocumentText } from "../src/files/extract.js";
+import { sniffImageDimensions } from "../src/files/store.js";
 
 describe("file_read on a stored file", () => {
   it("extracts UTF-8 text as text", async () => {

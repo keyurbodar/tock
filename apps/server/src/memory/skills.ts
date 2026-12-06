@@ -3,7 +3,7 @@ import * as Result from "effect/Result";
 import { sha256Hex } from "../lib/crypto.js";
 import { runBounded } from "../lib/effect.js";
 import { deleteReturningChanged, parseJsonStringList } from "../lib/sql.js";
-import type { ExecutionGuards } from "../runtime/guards.js";
+import type { ExecutionGuards } from "../lib/guards.js";
 import type { SkillRecord } from "../types.js";
 
 export interface ParsedSkillFrontmatter {

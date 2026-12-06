@@ -20,7 +20,6 @@
     "agents": "^0.34.0",
     "effect": "4.2.0",
     "ical.js": "^2.2.1",
-    "mimetext": "^3.0.28",
     "pdf-lib": "^1.17.1",
     "postal-mime": "^4.2.1",
     "rrule": "^2.8.1",

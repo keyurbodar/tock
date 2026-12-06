@@ -2,15 +2,15 @@ import { describe, expect, it } from "vitest";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import worker from "../src/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { isToolAllowed, type McpHub, type McpToolDef } from "../src/mcp/mcp.js";
+import { isToolAllowed, type McpHub, type McpToolDef } from "../src/mcp/hub.js";
 import {
   extractDeliveryId,
   signHmacSha256,
   verifyEdgeWebhookRequest,
   verifyWebhookAuth,
-} from "../src/webhooks/verify.js";
-import { WebhookStore } from "../src/webhooks/store.js";
-import { createTockExtension } from "../src/runtime/tools.js";
+} from "../src/security/webhook-auth.js";
+import { WebhookStore } from "../src/automation/webhooks.js";
+import { createTockExtension } from "../src/runtime/tools/index.js";
 
 const testEnv = env as unknown as Env;
 

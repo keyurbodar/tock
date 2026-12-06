@@ -1,7 +1,7 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import type { TockDO } from "../src/do.js";
+import type { TockDO } from "../src/do/index.js";
 import { connect, pendingAsk, until, type Message } from "./support/rpc.js";
 
 const ask = () => fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "question", question: "Which?" })], { stopReason: "toolUse" });

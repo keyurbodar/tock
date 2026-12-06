@@ -3,31 +3,31 @@ import { ROOT_SESSION } from "agents/harness/pi";
 import type { ThreadMeta } from "@tock/protocol";
 import type { EmailStore } from "../channels/email.js";
 import type { ThreadIds, ThreadRow } from "../channels/threads.js";
-import { ConversationSqliteStorage } from "../db/conversation-storage.js";
-import { DjsRuntime } from "../dev/djs.js";
-import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
-import type { TaskRecord, TaskStore } from "../duet/tasks.js";
+import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
+import { DjsRuntime } from "../runtime/djs.js";
+import type { DeliverableRecord, DeliverableStore } from "../storage/deliverables.js";
+import type { TaskRecord, TaskStore } from "../storage/tasks.js";
 import type { Env } from "../env.js";
-import type { McpHub } from "../mcp/mcp.js";
-import type { UnifiedMemory } from "../memory/memory.js";
+import type { McpHub } from "../mcp/hub.js";
+import type { UnifiedMemory } from "../memory/store.js";
 import type { NoteStore } from "../memory/notes.js";
 import type { ReportLedger } from "../memory/reports.js";
 import type { SkillStore } from "../memory/skills.js";
-import type { FileStore } from "../persistence/files.js";
-import type { SettingsStore } from "../persistence/settings.js";
-import type { SurfaceRecord, SurfaceStore } from "../persistence/surfaces.js";
-import type { HtmlVisualStore } from "../persistence/visuals.js";
-import type { WorkspaceStore } from "../persistence/workspace.js";
-import type { ExecutionGuards } from "../runtime/guards.js";
+import type { FileStore } from "../files/store.js";
+import type { SettingsStore } from "../storage/settings.js";
+import type { SurfaceRecord, SurfaceStore } from "../storage/surfaces.js";
+import type { HtmlVisualStore } from "../storage/visuals.js";
+import type { WorkspaceStore } from "../files/workspace.js";
+import type { ExecutionGuards } from "../lib/guards.js";
 import type { SubagentPool } from "../runtime/subagents.js";
-import { createTockExtension } from "../runtime/tools.js";
-import type { PipelineRunRecord, PipelineStore } from "../scheduling/pipelines.js";
-import type { PushNotifier } from "../scheduling/push.js";
-import type { FollowupRecord, FollowupWhenInput, RoutineStore } from "../scheduling/routines.js";
-import type { Vault } from "../secrets/vault.js";
-import type { RpcDispatcherDeps, WakeSessionOptions } from "../transport/rpc.js";
-import type { PendingAskRecord, RunStateStore } from "../transport/run-state.js";
-import type { SessionStreamHub } from "../transport/stream.js";
+import { createTockExtension } from "../runtime/tools/index.js";
+import type { PipelineRunRecord, PipelineStore } from "../automation/pipelines.js";
+import type { PushNotifier } from "../automation/push.js";
+import type { FollowupRecord, FollowupWhenInput, RoutineStore } from "../automation/routines.js";
+import type { Vault } from "../security/vault.js";
+import type { RpcDispatcherDeps, WakeSessionOptions } from "./rpc.js";
+import type { PendingAskRecord, RunStateStore } from "./run-state.js";
+import type { SessionStreamHub } from "./stream.js";
 import type {
   NotificationUrgency,
   OwnerSettings,
@@ -39,10 +39,10 @@ import type {
   WebhookRecord,
   WebhookStore,
   WebhookUpsertInput,
-} from "../webhooks/store.js";
-import { replyOutboundEmail, sendOutboundEmail, type EmailServiceDeps } from "./email-service.js";
+} from "../automation/webhooks.js";
+import { replyOutboundEmail, sendOutboundEmail, type EmailServiceDeps } from "../channels/email-service.js";
 import type { OpenUIToolDeps } from "./openui.js";
-import type { RoutineRunnerDeps } from "./routine-runner.js";
+import type { RoutineRunnerDeps } from "../automation/routine-runner.js";
 import * as ops from "./session-ops.js";
 
 export interface TockHost {
@@ -130,7 +130,6 @@ export function openPiStorage(doStorage: DurableObjectStorage, threads: ThreadId
 }
 
 export function createDjsForHost(
-  sql: SqlStorage,
   host: Pick<
     TockHost,
     | "vault"
@@ -147,7 +146,7 @@ export function createDjsForHost(
     | "settingsStore"
   >,
 ): DjsRuntime {
-  return new DjsRuntime(sql, {
+  return new DjsRuntime({
     vault: host.vault,
     memory: host.memory,
     guards: host.guards,

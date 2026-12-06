@@ -1,4 +1,4 @@
-import type { SettingsStore } from "../persistence/settings.js";
+import type { SettingsStore } from "../storage/settings.js";
 
 const STALE_SLOT_MS = 15 * 60_000;
 

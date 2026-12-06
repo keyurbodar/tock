@@ -2,9 +2,9 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { McpHub, type McpFailureEvent } from "../src/mcp/mcp.js";
-import { Vault } from "../src/secrets/vault.js";
-import { ExecutionGuards } from "../src/runtime/guards.js";
+import { McpHub, type McpFailureEvent } from "../src/mcp/hub.js";
+import { Vault } from "../src/security/vault.js";
+import { ExecutionGuards } from "../src/lib/guards.js";
 import { classifyProviderFailure } from "../src/runtime/resilience.js";
 
 const testEnv = env as unknown as Env;

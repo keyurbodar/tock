@@ -4,30 +4,30 @@ import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works
 import { describe, expect, it } from "vitest";
 import type { EmailStore } from "../src/channels/email.js";
 import type { ThreadIds } from "../src/channels/threads.js";
-import { DjsRuntime } from "../src/dev/djs.js";
-import type { DeliverableStore } from "../src/duet/deliverables.js";
-import type { TaskStore } from "../src/duet/tasks.js";
-import type { McpHub } from "../src/mcp/mcp.js";
-import type { UnifiedMemory } from "../src/memory/memory.js";
+import { DjsRuntime } from "../src/runtime/djs.js";
+import type { DeliverableStore } from "../src/storage/deliverables.js";
+import type { TaskStore } from "../src/storage/tasks.js";
+import type { McpHub } from "../src/mcp/hub.js";
+import type { UnifiedMemory } from "../src/memory/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
-import type { FileStore } from "../src/persistence/files.js";
-import type { SettingsStore } from "../src/persistence/settings.js";
-import type { SurfaceStore } from "../src/persistence/surfaces.js";
-import type { HtmlVisualStore } from "../src/persistence/visuals.js";
-import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/persistence/workspace.js";
+import type { FileStore } from "../src/files/store.js";
+import type { SettingsStore } from "../src/storage/settings.js";
+import type { SurfaceStore } from "../src/storage/surfaces.js";
+import type { HtmlVisualStore } from "../src/storage/visuals.js";
+import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
 import {
   STOP_AFTER_MS,
   UPDATE_AFTER_MS,
   WRAP_UP_AFTER_MS,
   type ExecutionGuards,
-} from "../src/runtime/guards.js";
+} from "../src/lib/guards.js";
 import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
-import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools.js";
-import type { PipelineRunRecord, PipelineStore } from "../src/scheduling/pipelines.js";
-import type { RoutineStore } from "../src/scheduling/routines.js";
-import type { Vault } from "../src/secrets/vault.js";
+import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools/index.js";
+import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
+import type { RoutineStore } from "../src/automation/routines.js";
+import type { Vault } from "../src/security/vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -140,11 +140,11 @@ function firstText(res: unknown): string {
 describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagents", () => {
   it("blocks write MCP tools in read-only djs scripts and OpenUI queries (awaited isToolReadOnly)", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-readonly-mcp@test"));
-    await runInDurableObject(stub, async (instance, state) => {
+    await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
       const called: Array<{ server: string; tool: string }> = [];
 
-      const djs = new DjsRuntime(state.storage.sql, {
+      const djs = new DjsRuntime({
         vault: doInst.vault,
         memory: doInst.memory,
         guards: doInst.guards,

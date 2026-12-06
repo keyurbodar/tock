@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { StepRecord } from "@tock/protocol";
-import type { TockDO } from "../src/do.js";
+import type { TockDO } from "../src/do/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { StepLog } from "../src/runtime/steps.js";
 

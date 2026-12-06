@@ -5,17 +5,17 @@ import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi"
 import { fileParts, MAIN_THREAD_ID, splitMentions, type Mention, type ThreadMeta } from "@tock/protocol";
 import { nameChannel } from "../channels/namer.js";
 import type { ThreadIds } from "../channels/threads.js";
-import type { ConversationSqliteStorage } from "../db/conversation-storage.js";
+import type { ConversationSqliteStorage } from "../storage/conversation-storage.js";
 import type { Env } from "../env.js";
 import { capUtf8Bytes } from "../lib/text.js";
-import type { McpHub, McpToolDef } from "../mcp/mcp.js";
-import type { UnifiedMemory } from "../memory/memory.js";
+import type { McpHub, McpToolDef } from "../mcp/hub.js";
+import type { UnifiedMemory } from "../memory/store.js";
 import type { NoteStore } from "../memory/notes.js";
 import type { SkillStore } from "../memory/skills.js";
-import { importPortableZip } from "../persistence/export.js";
-import type { FileStore } from "../persistence/files.js";
-import type { SettingsStore } from "../persistence/settings.js";
-import { signShareToken, type HtmlVisualStore } from "../persistence/visuals.js";
+import { importPortableZip } from "../files/export.js";
+import type { FileStore } from "../files/store.js";
+import type { SettingsStore } from "../storage/settings.js";
+import { signShareToken, type HtmlVisualStore } from "../storage/visuals.js";
 import {
   allowedSpec,
   chatModelSpec,
@@ -23,16 +23,16 @@ import {
   resolveModel,
   usesDemo,
 } from "../runtime/models.js";
-import { isWithinQuietHours, type PushNotifier } from "../scheduling/push.js";
+import { isWithinQuietHours, type PushNotifier } from "../automation/push.js";
 import {
   resolveFollowupWhen,
   type FollowupRecord,
   type FollowupWhenInput,
   type RoutineStore,
-} from "../scheduling/routines.js";
-import type { Vault } from "../secrets/vault.js";
-import type { WakeSessionOptions } from "../transport/rpc.js";
-import { inputText, type SessionStreamHub } from "../transport/stream.js";
+} from "../automation/routines.js";
+import type { Vault } from "../security/vault.js";
+import type { WakeSessionOptions } from "./rpc.js";
+import { inputText, type SessionStreamHub } from "./stream.js";
 import type {
   FileMeta,
   NotificationUrgency,

@@ -1,6 +1,6 @@
 import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol";
 import { parseJsonStringList } from "../lib/sql.js";
-import { isTriageSession } from "../scheduling/routines.js";
+import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";
 
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -1,9 +1,9 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { ThreadIds } from "../src/channels/threads";
+import { ThreadIds } from "../src/channels/threads.js";
 import { connect } from "./support/rpc.js";
-import type { TockDO } from "../src/do.js";
+import type { TockDO } from "../src/do/index.js";
 
 const replies = () => Array.from({ length: 5 }, (_, index) => fauxAssistantMessage(`reply ${index}`));
 

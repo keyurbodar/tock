@@ -248,23 +248,19 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
   const edges = new Map<string, string[]>()
   const LOCAL_IMPORT = /(?:from|import)\s+["'](\.[^"']+)["']/g
   const LINE_CAPS: Record<string, number> = {
-    "apps/server/src/db/conversation-storage.ts": 1400,
-    "apps/server/src/persistence/export.ts": 850,
-    "apps/server/src/scheduling/routines.ts": 820,
+    "apps/server/src/storage/conversation-storage.ts": 1400,
+    "apps/server/src/files/export.ts": 850,
+    "apps/server/src/automation/routines.ts": 820,
   }
   const DOMAIN_DIRS = [
-    "apps/server/src/auth/",
+    "apps/server/src/automation/",
     "apps/server/src/channels/",
-    "apps/server/src/db/",
-    "apps/server/src/dev/",
-    "apps/server/src/duet/",
+    "apps/server/src/files/",
     "apps/server/src/mcp/",
     "apps/server/src/memory/",
-    "apps/server/src/persistence/",
     "apps/server/src/runtime/",
-    "apps/server/src/scheduling/",
-    "apps/server/src/secrets/",
-    "apps/server/src/webhooks/",
+    "apps/server/src/security/",
+    "apps/server/src/storage/",
   ]
 
   for (const file of serverFiles) {

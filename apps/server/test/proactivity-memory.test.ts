@@ -13,25 +13,25 @@ import {
   cosineSimilarity,
   reciprocalRankFusion,
   type UnifiedMemory,
-} from "../src/memory/memory.js";
+} from "../src/memory/store.js";
 import {
   HEARTBEAT_ROUTINE_ID,
   HEARTBEAT_TRIAGE_SESSION,
   nextLocalOccurrence,
   type RoutineStore,
-} from "../src/scheduling/routines.js";
+} from "../src/automation/routines.js";
 import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
-import { signShareToken, verifyShareToken, type HtmlVisualStore } from "../src/persistence/visuals.js";
-import type { SurfaceStore } from "../src/persistence/surfaces.js";
-import type { PipelineStore } from "../src/scheduling/pipelines.js";
+import { signShareToken, verifyShareToken, type HtmlVisualStore } from "../src/storage/visuals.js";
+import type { SurfaceStore } from "../src/storage/surfaces.js";
+import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { ThreadIds } from "../src/channels/threads.js";
-import type { SettingsStore } from "../src/persistence/settings.js";
-import type { FileStore } from "../src/persistence/files.js";
+import type { SettingsStore } from "../src/storage/settings.js";
+import type { FileStore } from "../src/files/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
-import type { ExecutionGuards } from "../src/runtime/guards.js";
+import type { ExecutionGuards } from "../src/lib/guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
-import { createTockExtension } from "../src/runtime/tools.js";
-import { DEFAULT_OWNER, type TockDO } from "../src/do.js";
+import { createTockExtension } from "../src/runtime/tools/index.js";
+import { DEFAULT_OWNER, type TockDO } from "../src/do/index.js";
 
 const testEnv = env as unknown as Env;
 

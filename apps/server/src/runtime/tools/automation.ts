@@ -1,6 +1,6 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
-import { oneLineDescription } from "../../mcp/mcp.js";
+import { oneLineDescription } from "../../mcp/hub.js";
 import { spillToolResult } from "../spillover.js";
 import {
   channelIdOf,

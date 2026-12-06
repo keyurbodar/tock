@@ -1,10 +1,10 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { TockDO } from "../src/do.js";
-import { extractDocumentText } from "../src/persistence/documents.js";
-import { importPortableZip, InvalidBackupError } from "../src/persistence/export.js";
-import { FileStore } from "../src/persistence/files.js";
-import { isZipLimitError, unzipFiltered, zipEntries } from "../src/persistence/zip.js";
+import type { TockDO } from "../src/do/index.js";
+import { extractDocumentText } from "../src/files/extract.js";
+import { importPortableZip, InvalidBackupError } from "../src/files/export.js";
+import { FileStore } from "../src/files/store.js";
+import { isZipLimitError, unzipFiltered, zipEntries } from "../src/files/zip.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

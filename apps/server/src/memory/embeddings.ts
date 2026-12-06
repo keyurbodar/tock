@@ -126,7 +126,7 @@ export function encodeEmbedding(vec: Float32Array | readonly number[]): Uint8Arr
   return new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength).slice();
 }
 
-export function decodeEmbedding(blob: unknown): Float32Array | null {
+function decodeEmbedding(blob: unknown): Float32Array | null {
   if (blob instanceof ArrayBuffer) {
     if (blob.byteLength === 0 || blob.byteLength % 4 !== 0) return null;
     return new Float32Array(blob);

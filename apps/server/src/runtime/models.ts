@@ -9,7 +9,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Env } from "../env.js";
-import type { Vault } from "../secrets/vault.js";
+import type { Vault } from "../security/vault.js";
 /** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
 export const DEMO_MODEL = "tock/demo";
 

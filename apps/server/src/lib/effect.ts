@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 export class AsyncOpError extends Schema.TaggedError<AsyncOpError, { readonly brand: unique symbol }>()(
@@ -144,27 +143,6 @@ export function withTimeoutOption<T>(
     wrapPromise(fn).pipe(
       Effect.timeoutOption(duration),
       Effect.map((opt) => (Option.isSome(opt) ? opt.value : null)),
-    ),
-  );
-}
-
-/** Retries transient async failures with jittered exponential backoff via Effect v4 Schedule. */
-export function retryWithBackoff<T>(
-  fn: (signal: AbortSignal) => Promise<T>,
-  opts: {
-    readonly times: number;
-    readonly baseDelay: Duration.Input;
-    readonly shouldRetry?: (cause: unknown) => boolean;
-  },
-): Promise<T> {
-  const base = Schedule.exponential(opts.baseDelay).pipe(Schedule.jittered);
-  return unwrapAsyncOp(
-    wrapPromise(fn).pipe(
-      Effect.retry({
-        schedule: base,
-        times: opts.times,
-        ...(opts.shouldRetry ? { while: (err) => opts.shouldRetry!(err.cause) } : {}),
-      }),
     ),
   );
 }

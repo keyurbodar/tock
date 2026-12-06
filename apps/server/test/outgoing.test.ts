@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { env, runInDurableObject } from "cloudflare:test";
-import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/scheduling/routines.js";
+import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect, toolResult } from "./support/rpc.js";
 

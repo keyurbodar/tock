@@ -1,12 +1,12 @@
-import type { DeliverableStore } from "../duet/deliverables.js";
-import type { TaskRecord, TaskStore } from "../duet/tasks.js";
-import type { McpHub } from "../mcp/mcp.js";
-import type { UnifiedMemory } from "../memory/memory.js";
+import type { DeliverableStore } from "../storage/deliverables.js";
+import type { TaskRecord, TaskStore } from "../storage/tasks.js";
+import type { McpHub } from "../mcp/hub.js";
+import type { UnifiedMemory } from "../memory/store.js";
 import type { SkillStore } from "../memory/skills.js";
-import type { FileStore } from "../persistence/files.js";
-import type { SettingsStore } from "../persistence/settings.js";
+import type { FileStore } from "../files/store.js";
+import type { SettingsStore } from "../storage/settings.js";
 import type { SubagentPool } from "../runtime/subagents.js";
-import type { RoutineStore } from "../scheduling/routines.js";
+import type { RoutineStore } from "../automation/routines.js";
 
 const READ_ONLY_BUILTINS = new Set([
   "system_status",

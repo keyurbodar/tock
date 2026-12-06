@@ -1,8 +1,8 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { NoteStore } from "../src/memory/notes.js";
-import { ensureSchema } from "../src/db/schema.js";
-import type { TockDO } from "../src/do.js";
+import { ensureSchema } from "../src/storage/schema.js";
+import type { TockDO } from "../src/do/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

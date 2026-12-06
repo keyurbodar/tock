@@ -4,24 +4,24 @@ import {
   accessCookie,
   accessKeyDigest,
   authenticateRequest,
-  constantTimeEqual,
   DEFAULT_LOCAL_OWNER,
-} from "./auth/auth.js";
-import { handleLink } from "./channels/links.js";
-import { fixtureFetch } from "./dev/links.js";
+} from "./security/access.js";
+import { handleLink } from "./http/links.js";
+import { fixtureFetch } from "./http/link-fixtures.js";
+import { constantTimeEqual } from "./lib/crypto.js";
 import { decodePathId, parseJsonBody, readCappedOr413 } from "./lib/http.js";
-import { handleInboundMcpRequest } from "./mcp/server.js";
-import { isInvalidBackupError } from "./persistence/export.js";
-import { verifyShareToken } from "./persistence/visuals.js";
-import { handleFileDownload, handleFileUpload } from "./transport/files-http.js";
+import { handleInboundMcpRequest } from "./http/mcp.js";
+import { isInvalidBackupError } from "./files/export.js";
+import { verifyShareToken } from "./storage/visuals.js";
+import { handleFileDownload, handleFileUpload } from "./http/files.js";
 import {
   extractDeliveryId,
   normalizeHeaders,
   verifyEdgeWebhookRequest,
-} from "./webhooks/verify.js";
+} from "./security/webhook-auth.js";
 import type { WorkerEnv as Env } from "./worker-env.js";
 
-export { TockDO } from "./do.js";
+export { TockDO } from "./do/index.js";
 
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024;

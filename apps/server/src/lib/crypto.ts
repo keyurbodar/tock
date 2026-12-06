@@ -1,5 +1,4 @@
 import * as Bytes from "effect/Bytes";
-import * as Mac from "effect/crypto/Mac";
 import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
@@ -86,8 +85,6 @@ export function constantTimeEqual(a: string, b: string): boolean {
   }
   return diff === 0;
 }
-
-export const constantTimeEqualBytes = Mac.timingSafeEqual;
 
 const hmacKeyCache = createSingleFlightCache<string, CryptoKey>({
   capacity: 64,

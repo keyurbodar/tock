@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { classifyAppFailure, McpHub } from "../src/mcp/mcp.js";
-import { sha256Base64Url } from "../src/mcp/oauth-store.js";
-import { ExecutionGuards } from "../src/runtime/guards.js";
-import { Vault } from "../src/secrets/vault.js";
-import { signHmacSha256 } from "../src/webhooks/verify.js";
+import { classifyAppFailure, McpHub } from "../src/mcp/hub.js";
+import { sha256Base64Url } from "../src/lib/crypto.js";
+import { ExecutionGuards } from "../src/lib/guards.js";
+import { Vault } from "../src/security/vault.js";
+import { signHmacSha256 } from "../src/security/webhook-auth.js";
 
 const testEnv = env as unknown as Env;
 

@@ -1,9 +1,9 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { TaskStore } from "../src/duet/tasks.js";
-import type { DeliverableStore } from "../src/duet/deliverables.js";
-import type { UnifiedMemory } from "../src/memory/memory.js";
-import type { SettingsStore } from "../src/persistence/settings.js";
+import type { TaskStore } from "../src/storage/tasks.js";
+import type { DeliverableStore } from "../src/storage/deliverables.js";
+import type { UnifiedMemory } from "../src/memory/store.js";
+import type { SettingsStore } from "../src/storage/settings.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

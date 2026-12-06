@@ -11,7 +11,7 @@ import {
   type HookRegistration,
   type PromptSection,
 } from "@earendil-works/pi-durable";
-import { TOCK_CODEMODE_DTS } from "../../dev/djs.js";
+import { TOCK_CODEMODE_DTS } from "../djs.js";
 import { isBackgroundReadOnlyViolation } from "../resilience.js";
 import type { TockToolsDeps } from "./helpers.js";
 

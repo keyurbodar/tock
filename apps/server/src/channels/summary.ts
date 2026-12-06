@@ -1,5 +1,4 @@
-import { clipOneLine, extractMessageText } from "../lib/text.js";
-import { plainMarkdown } from "./plain.js";
+import { clipOneLine, extractMessageText, plainMarkdown } from "../lib/text.js";
 
 export interface SessionSummary {
   title: string;

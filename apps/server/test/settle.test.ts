@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { NEWEST_SETTLED_KEPT, resolveAutoSettlementAt } from "../src/channels/threads";
+import { NEWEST_SETTLED_KEPT, resolveAutoSettlementAt } from "../src/channels/threads.js";
 import { connect, until } from "./support/rpc.js";
 
 const DAY = 86_400_000;

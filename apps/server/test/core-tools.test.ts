@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildRawMime } from "../src/channels/email.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { ReportLedger } from "../src/memory/reports.js";
-import type { SurfaceStore } from "../src/persistence/surfaces.js";
+import type { SurfaceStore } from "../src/storage/surfaces.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { ThreadIds } from "../src/channels/threads.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { CHANNEL_ICONS, CHANNEL_TONES } from "@tock/protocol";
-import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/channels/namer";
+import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/channels/namer.js";
 import { connect, until } from "./support/rpc.js";
 
 const replies = () => Array.from({ length: 5 }, (_, index) => fauxAssistantMessage(`reply ${index}`));

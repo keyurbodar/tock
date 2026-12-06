@@ -12,7 +12,7 @@ import {
   validateSurface,
 } from "@tock/protocol/surface";
 import { auditHtmlRender, findViewportHeightUnit, htmlRenderPrompt, validateHtmlRender } from "@tock/protocol/html-render";
-import { wrapHtmlVisualDocument } from "../src/persistence/visuals.js";
+import { wrapHtmlVisualDocument } from "../src/storage/visuals.js";
 
 describe("surface protocol", () => {
   it("validates a nested interactive surface with bindings and actions", () => {

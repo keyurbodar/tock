@@ -8,22 +8,22 @@ import {
 } from "@earendil-works/pi-ai";
 import { ROOT_SESSION } from "agents/harness/pi";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { ensureSchema } from "../src/db/schema.js";
-import * as memoryModule from "../src/memory/memory.js";
-import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/memory.js";
+import { ensureSchema } from "../src/storage/schema.js";
+import * as memoryModule from "../src/memory/store.js";
+import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/store.js";
 import { createVaultCredentialStore } from "../src/runtime/models.js";
-import type { Vault } from "../src/secrets/vault.js";
+import type { Vault } from "../src/security/vault.js";
 import {
   assembleMorningBriefSnapshot,
   MORNING_BRIEF_ROUTINE_ID,
   resolveFollowupWhen,
   type RoutineStore,
-} from "../src/scheduling/routines.js";
-import type { PushNotifier } from "../src/scheduling/push.js";
-import type { TaskStore } from "../src/duet/tasks.js";
+} from "../src/automation/routines.js";
+import type { PushNotifier } from "../src/automation/push.js";
+import type { TaskStore } from "../src/storage/tasks.js";
 import type { EmailStore } from "../src/channels/email.js";
-import type { WebhookStore } from "../src/webhooks/store.js";
-import type { TockDO } from "../src/do.js";
+import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { TockDO } from "../src/do/index.js";
 
 const testEnv = env as unknown as Env;
 

@@ -12,8 +12,6 @@ import {
 } from "@earendil-works/pi-ai"
 import { extractMessageText } from "../lib/text.js"
 
-export { DEMO_MODEL } from "./models.js"
-
 const textOf = (message: Message | undefined): string =>
   message && message.role === "user" ? extractMessageText(message.content, " ") : ""
 
