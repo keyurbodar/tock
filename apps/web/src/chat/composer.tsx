@@ -1067,6 +1067,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     shell = undefined
     observer?.observe(editor.view.dom)
     // The saved draft comes back first; what was typed into the shell meanwhile joins it instead of replacing it.
+    const joinedDraft = typed !== "" && drafts.has(key)
     restore(key, typed)
     setShown(key)
     for (const item of untrack(() => props.attachments.items())) {
@@ -1080,7 +1081,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     // Positions are clamped to the document, so a chip made from the early text cannot put the caret out of range.
     if (focused) editor.commands.focus(typed ? Math.max(1, editor.state.doc.content.size - 1 - fromEnd) : "end")
     if (replay === "line") editor.commands.splitBlock()
-    if (replay === "send") submit()
+    // A send queued from the shell sends what the shell showed. Joined to a saved draft it would send words nobody
+    // saw there, so it waits for a second Enter instead.
+    if (replay === "send" && !joinedDraft) submit()
   }
 
   let observer: ResizeObserver | undefined
