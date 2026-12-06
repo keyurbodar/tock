@@ -1,5 +1,14 @@
 const SCHEMA_VERSION = "1";
 
+const CREATE_FILES_FTS_SQL = `CREATE VIRTUAL TABLE IF NOT EXISTS tock_files_fts USING fts5(
+  file_id UNINDEXED,
+  name,
+  mime UNINDEXED,
+  text,
+  created_at UNINDEXED,
+  tokenize='porter unicode61'
+)`;
+
 const V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -172,6 +181,7 @@ const V1_STATEMENTS: readonly string[] = [
     session_id TEXT,
     created_at INTEGER NOT NULL
   )`,
+  CREATE_FILES_FTS_SQL,
   `CREATE TABLE IF NOT EXISTS tock_skills (
     name TEXT PRIMARY KEY,
     description TEXT NOT NULL DEFAULT '',
@@ -438,6 +448,16 @@ function ensureMemoryKeywords(sql: SqlStorage): void {
   );
 }
 
+function ensureFilesFts(sql: SqlStorage): void {
+  const existing = sql
+    .exec<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tock_files_fts'`,
+    )
+    .toArray();
+  if (existing.length > 0) return;
+  sql.exec(CREATE_FILES_FTS_SQL);
+}
+
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS tock_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
   const rows = sql
@@ -445,6 +465,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     .toArray();
   if (rows[0]?.value === SCHEMA_VERSION) {
     ensureMemoryKeywords(sql);
+    ensureFilesFts(sql);
     return;
   }
 

@@ -60,7 +60,8 @@ import {
   type RoutineInput,
 } from "./scheduling/routines.js";
 import { isWithinQuietHours, PushNotifier } from "./scheduling/push.js";
-import { FileStore } from "./persistence/files.js";
+import { FileStore, type ExtractedFileResult, type FileSearchHit } from "./persistence/files.js";
+import { exportPortableZip, importPortableZip } from "./persistence/export.js";
 import { SkillStore } from "./memory/skills.js";
 import { WorkspaceStore } from "./persistence/workspace.js";
 import { PipelineStore, pipelineStepPrompt, type PipelineRunRecord } from "./scheduling/pipelines.js";
@@ -1770,6 +1771,28 @@ export class TockDO extends DurableObject<Env> {
   async listFiles(sessionId?: string): Promise<FileMeta[]> {
     await this.lifecycle.start();
     return this.files.list(sessionId);
+  }
+
+  async searchFiles(query: string, limit = 10): Promise<FileSearchHit[]> {
+    await this.lifecycle.start();
+    return this.files.search(query, limit);
+  }
+
+  async readExtractedFile(id: string): Promise<ExtractedFileResult | null> {
+    await this.lifecycle.start();
+    return this.files.readExtracted(id);
+  }
+
+  async exportBackup(): Promise<Uint8Array> {
+    await this.lifecycle.start();
+    return exportPortableZip(this.ctx.storage);
+  }
+
+  async importBackup(bytes: Uint8Array): Promise<{ restored: Record<string, number> }> {
+    await this.lifecycle.start();
+    const result = importPortableZip(this.ctx.storage, bytes);
+    this.memory.invalidateCache();
+    return result;
   }
 
   async upsertSkill(input: {

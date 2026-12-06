@@ -6,6 +6,7 @@ import { handleLink } from "./channels/links.js";
 import { fixtureFetch } from "./dev/links.js";
 import { handleInboundMcpRequest } from "./mcp/server.js";
 import { searchMcpRegistry } from "./mcp/mcp-catalog.js";
+import { isInvalidBackupError } from "./persistence/export.js";
 import { verifyShareToken } from "./persistence/visuals.js";
 import {
   extractDeliveryId,
@@ -36,6 +37,7 @@ function locationHintFor(request: Request): DurableObjectLocationHint | undefine
 }
 
 const MAX_WEBHOOK_BYTES = 256 * 1024;
+const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024;
 
 function inlineDisposition(name: string): string {
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
@@ -211,6 +213,49 @@ export default {
 
     if (url.pathname === "/api/status" && request.method === "GET") {
       return Response.json(await stub.getHealth());
+    }
+
+    if (url.pathname === "/api/export" && request.method === "GET") {
+      const zipBytes = await stub.exportBackup();
+      return new Response(zipBytes, {
+        status: 200,
+        headers: {
+          "content-type": "application/zip",
+          "content-length": String(zipBytes.byteLength),
+          "content-disposition": 'attachment; filename="tock-backup.zip"',
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+
+    if (url.pathname === "/api/import" && request.method === "POST") {
+      const declaredLen = Number(request.headers.get("content-length") ?? "0");
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_BACKUP_IMPORT_BYTES) {
+        return Response.json(
+          { ok: false, error: "payload_too_large", limit: MAX_BACKUP_IMPORT_BYTES },
+          { status: 413 },
+        );
+      }
+      const rawBytes = await readCapped(request, MAX_BACKUP_IMPORT_BYTES);
+      if (!rawBytes) {
+        return Response.json(
+          { ok: false, error: "payload_too_large", limit: MAX_BACKUP_IMPORT_BYTES },
+          { status: 413 },
+        );
+      }
+      if (rawBytes.byteLength === 0) {
+        return Response.json({ ok: false, error: "empty_backup" }, { status: 400 });
+      }
+      try {
+        const { restored } = await stub.importBackup(rawBytes);
+        return Response.json({ ok: true, restored });
+      } catch (error) {
+        if (isInvalidBackupError(error)) {
+          return Response.json({ ok: false, error: error.message }, { status: 400 });
+        }
+        throw error;
+      }
     }
 
     if (url.pathname === "/api/memory/revisions" && request.method === "GET") {
