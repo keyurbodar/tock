@@ -44,9 +44,15 @@ const KB = 1024
 // JS 425 -> 430 KB, CSS 42 -> 46 KB (Dec 3): opencode v2 global token system (3 layers, dark + light), agent/user bubble flow,
 // morphing status chips with lazy thinking-orbs/engine (5.3 KB lazy), airy streaming, and Muse hover actions + emoji reactions (1.5 KB lazy picker).
 // Relaxed ceilings while building out the unified card, visualization (echarts/mermaid), and streaming architecture.
-const BUDGET = { initialJs: 520 * KB, css: 64 * KB, lazyChunk: 120 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
+// JS 444.1 -> 276.5 KB, index.html 7.3 -> ~2.3 KB, duplicate heic-to 790 KB eliminated, markdownWords 136.8 -> 49.8 KB
+// (Dec 6, fe-eng-speed-storage): split icon sprite (critical ~10 inline + immutable hashed deferred SVG), L0 inline shell
+// + preload handoff, lazy route splitting, streaming @pierre/words WASM (-githubEmojiAliases), and shared HEIC worker.
+const BUDGET = { initialJs: 360 * KB, css: 64 * KB, html: 4 * KB, lazyChunk: 120 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
 
-const html = readFileSync(join(DIST, "index.html"), "utf8")
+const htmlPath = join(DIST, "index.html")
+const html = readFileSync(htmlPath, "utf8")
+const htmlRaw = Buffer.byteLength(html, "utf8")
+const htmlGz = gzipSync(Buffer.from(html, "utf8")).length
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))
 // The app's stylesheet travels with its chunk (t3code's shape), so it is not named by index.html; count it as initial.
 const appJs = [...initial].filter((file) => file.endsWith(".js")).map((file) => file.replace(/-[\w-]+\.js$/, ""))
@@ -69,10 +75,17 @@ const EDITOR = /^editor-kit/
 const fat = rows.filter((row) => !row.initial && row.file.endsWith(".js") && !ON_DEMAND.test(row.file) && row.gz > (EDITOR.test(row.file) ? BUDGET.editor : BUDGET.lazyChunk))
 const kb = (bytes: number) => (bytes / KB).toFixed(1).padStart(7) + " KB"
 
+const assetFiles = readdirSync(join(DIST, "assets"))
+const wasmFiles = assetFiles.filter((file) => file.endsWith(".wasm")).map((file) => ({ file, gz: gz(file) }))
+const spriteFiles = assetFiles.filter((file) => /^sprite-[\w-]+\.svg$/.test(file)).map((file) => ({ file, gz: gz(file) }))
+
 for (const row of rows) console.log(`${kb(row.gz)}  ${row.initial ? "initial " : ON_DEMAND.test(row.file) ? "on demand" : "lazy    "}  ${row.file}`)
+for (const asset of [...wasmFiles, ...spriteFiles]) console.log(`${kb(asset.gz)}  asset     ${asset.file}`)
+console.log(`index.html ${kb(htmlRaw)} raw / ${kb(htmlGz)} gz (budget ${kb(BUDGET.html)} gz)`)
 console.log(`initial JS ${kb(initialJs)} gz (budget ${kb(BUDGET.initialJs)}), CSS ${kb(css)} gz (budget ${kb(BUDGET.css)})`)
 
 const blown: string[] = [
+  htmlGz > BUDGET.html && `index.html is ${kb(htmlGz)} gz, over ${kb(BUDGET.html)}`,
   initialJs > BUDGET.initialJs && `initial JS is ${kb(initialJs)} gz, over ${kb(BUDGET.initialJs)}`,
   css > BUDGET.css && `CSS is ${kb(css)} gz, over ${kb(BUDGET.css)}`,
   ...fat.map((row) => `lazy chunk ${row.file} is ${kb(row.gz)} gz, over ${kb(EDITOR.test(row.file) ? BUDGET.editor : BUDGET.lazyChunk)}`),

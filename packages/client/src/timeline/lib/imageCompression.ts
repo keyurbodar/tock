@@ -514,6 +514,36 @@ async function readPixelsAsDisplayP3(
   return createImageBitmap(new ImageData(pixels.data, width, height, { colorSpace: "display-p3" }));
 }
 
+/**
+ * Decode HEIC off the main thread by reusing the shared `imageDecode.worker.ts` bundle (avoiding a duplicate ~790 KB gz
+ * `heic-to` chunk on the main thread).
+ */
+async function decodeHeicInWorker(file: File): Promise<ImageBitmap | undefined> {
+  if (typeof Worker !== "function" || typeof createImageBitmap !== "function") return undefined;
+  const worker = new Worker(new URL("../../lib/imageDecode.worker.ts", import.meta.url), {
+    type: "module",
+  });
+  try {
+    const bytes = await file.arrayBuffer();
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("HEIC decode timed out.")), 30_000);
+      worker.addEventListener("error", () => {
+        clearTimeout(timer);
+        reject(new Error("HEIC decoder worker failed."));
+      });
+      worker.addEventListener("message", (event: MessageEvent<{ blob?: Blob; message?: string }>) => {
+        clearTimeout(timer);
+        if (event.data.blob) resolve(event.data.blob);
+        else reject(new Error(event.data.message ?? "Could not decode HEIC image."));
+      });
+      worker.postMessage({ bytes, heif: true }, [bytes]);
+    });
+    return await createImageBitmap(blob);
+  } finally {
+    worker.terminate();
+  }
+}
+
 /** t3code:apps/web/src/lib/imageCompression.ts:566-621 (convertHeicImage). */
 async function convertHeicImage(
   file: File,
@@ -533,8 +563,8 @@ async function convertHeicImage(
         : undefined;
     const decodedNatively = bitmap !== undefined;
     if (!bitmap) {
-      const { heicTo } = await import("heic-to/csp");
-      bitmap = await heicTo({ blob: file, type: "bitmap" });
+      bitmap = await decodeHeicInWorker(file);
+      if (!bitmap) return { ok: false, reason: "unreadable" };
     }
     const imageSize = fitImageAttachmentSize(bitmap) ?? {
       width: bitmap.width,

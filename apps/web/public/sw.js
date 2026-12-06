@@ -1,18 +1,22 @@
-/* App shell for offline reloads: the HTML shell, hashed /assets/*, and versioned /vendor/* bundles. /api, /ws and /mcp
- * never touch a cache. Navigations fetch the shell network-first (updating the cached shell and its hashed assets in
- * the background) and fall back to the cached shell when offline or on a non-HTML/5xx response. Hashed assets are
- * immutable so they are served cache-first, and old builds' files age out after KEEP_DAYS. */
-const SHELL = "tock-shell-v6"
-const ASSETS = "tock-assets-v6"
+/* App shell for instant offline/repeat reloads:
+ * - Navigations use Stale-While-Revalidate (<2 ms cached HTML shell) and revalidate in the background; when a new deploy
+ *   changes the shell HTML, clients receive `{ type: "tock:shell-updated" }` to reload when idle.
+ * - Hashed `/assets/*` (including `.wasm` and split SVG sprites), same-origin `.wasm` binaries, and immutable `/api/visuals/*`
+ *   artifacts are served Cache-First with bounded retention.
+ * - Live `/api` (except `/api/visuals/`), `/ws`, `/mcp`, `/oauth`, and `/.well-known` never touch a cache. */
+const SHELL = "tock-shell-v7"
+const ASSETS = "tock-assets-v7"
+const VISUALS = "tock-visuals-v7"
 const KEEP_DAYS = 7
+const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
 
-const referenced = (html) => [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1])
+const referenced = (html) => [...html.matchAll(/(?:src|href|content)="(\/assets\/[^"]+)"/g)].map((match) => match[1])
 
 async function keepShell(response) {
   const html = await response.clone().text()
   await (await caches.open(SHELL)).put("/", response)
-  const urls = referenced(html)
+  const urls = [...new Set(referenced(html))]
   const assets = await caches.open(ASSETS)
   await Promise.all(urls.map(async (url) => (await assets.match(url)) || assets.add(url).catch(() => undefined)))
   const stale = Date.now() - KEEP_DAYS * 86400000
@@ -22,6 +26,22 @@ async function keepShell(response) {
     const cached = await assets.match(request)
     const at = Date.parse(cached?.headers.get("date") ?? "")
     if (!(at > stale)) await assets.delete(request)
+  }
+  return html
+}
+
+async function pruneVisuals(cache) {
+  const keys = await cache.keys()
+  if (keys.length <= MAX_VISUALS) return
+  for (const key of keys.slice(0, keys.length - MAX_VISUALS)) {
+    await cache.delete(key)
+  }
+}
+
+async function notifyShellUpdated() {
+  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
+  for (const client of clients) {
+    client.postMessage({ type: "tock:shell-updated" })
   }
 }
 
@@ -38,7 +58,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((names) => Promise.all(names.filter((name) => name.startsWith("tock-") && name !== SHELL && name !== ASSETS).map((name) => caches.delete(name))))
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((name) => name.startsWith("tock-") && name !== SHELL && name !== ASSETS && name !== VISUALS)
+            .map((name) => caches.delete(name)),
+        ),
+      )
       .then(() => self.clients.claim()),
   )
 })
@@ -47,25 +73,63 @@ self.addEventListener("fetch", (event) => {
   const request = event.request
   if (request.method !== "GET") return
   const url = new URL(request.url)
-  if (url.origin !== location.origin || live.test(url.pathname)) return
+  if (url.origin !== location.origin) return
+
+  // Immutable rendered visuals under /api/visuals/* are safe to cache-first.
+  if (url.pathname.startsWith("/api/visuals/")) {
+    event.respondWith(
+      caches.match(request, { cacheName: VISUALS }).then(
+        (cached) =>
+          cached ??
+          fetch(request, { credentials: "same-origin" }).then((response) => {
+            if (response.ok) {
+              event.waitUntil(
+                caches.open(VISUALS).then(async (cache) => {
+                  await cache.put(request, response.clone())
+                  await pruneVisuals(cache)
+                }),
+              )
+            }
+            return response
+          }),
+      ),
+    )
+    return
+  }
+
+  if (live.test(url.pathname)) return
+
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
-        try {
+        const cached = await caches.match("/", { cacheName: SHELL })
+        const revalidate = async () => {
           const response = await fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
           if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) {
-            event.waitUntil(keepShell(response.clone()))
+            const prevHtml = cached ? await cached.clone().text().catch(() => null) : null
+            const nextHtml = await keepShell(response.clone())
+            if (prevHtml !== null && prevHtml !== nextHtml) {
+              await notifyShellUpdated()
+            }
             return response
           }
-          return (await caches.match("/", { cacheName: SHELL })) ?? response
+          return cached ?? response
+        }
+        if (cached) {
+          event.waitUntil(revalidate().catch(() => undefined))
+          return cached
+        }
+        try {
+          return await revalidate()
         } catch {
-          return (await caches.match("/", { cacheName: SHELL })) ?? Response.error()
+          return Response.error()
         }
       })(),
     )
     return
   }
-  if (url.pathname.startsWith("/assets/")) {
+
+  if (url.pathname.startsWith("/assets/") || url.pathname.endsWith(".wasm")) {
     event.respondWith(
       caches.match(request, { cacheName: ASSETS }).then(
         (cached) =>
@@ -78,6 +142,7 @@ self.addEventListener("fetch", (event) => {
     )
     return
   }
+
   if (url.pathname.startsWith("/vendor/")) {
     event.respondWith(
       (async () => {
@@ -97,6 +162,7 @@ self.addEventListener("fetch", (event) => {
     )
     return
   }
+
   if (url.pathname.startsWith("/brand/")) {
     event.respondWith(
       fetch(request)

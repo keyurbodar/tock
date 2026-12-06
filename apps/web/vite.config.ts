@@ -3,53 +3,109 @@ import solid from "@solidjs/vite-plugin"
 import tailwind from "@tailwindcss/vite"
 import { join } from "node:path"
 import { defineConfig, type Plugin } from "vite"
-import { sprite } from "./scripts/sprite"
+import { criticalSprite, deferredSprite, spriteHash } from "./scripts/sprite.ts"
+
+const SPRITE_ASSET = `assets/sprite-${spriteHash}.svg`
+const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
 
 /**
- * The boot document's asset policy, and the icon sprite.
+ * Resolves `@pierre/words/wasm` to an emitted immutable `.wasm` asset URL instead of the base64-inlined
+ * `words.wasm.mjs` wrapper, enabling zero-blocking `WebAssembly.instantiateStreaming(fetch(url))`.
+ */
+function wordsWasmUrl(): Plugin {
+  const virtualId = "\0tock:words-wasm-url"
+  return {
+    name: "tock-words-wasm-url",
+    enforce: "pre",
+    resolveId(id) {
+      if (id === "@pierre/words/wasm") return virtualId
+    },
+    load(id) {
+      if (id === virtualId) return `import wasmUrl from ${JSON.stringify(`${WORDS_WASM_FILE}?url`)};\nexport default wasmUrl;\n`
+    },
+  }
+}
+
+/**
+ * The boot document's asset policy, and the split icon sprite.
  *
- * - The document carries no stylesheet. A render-blocking <link> in <head> holds the boot shell too: the audited build painted
- *   nothing until 1.6 s because the 41 KB gz CSS raced ten modulepreloads for one pipe (startup.md F1). The app's CSS now
- *   travels with the app chunk, as t3code's does, so only the inline critical CSS the shell needs is in front of the paint.
- * - The emitted Allo face is preloaded, so text does not reflow ~300 ms after paint when the font lands (caching.md F6).
- *   t3code bundles its Electron app's font locally, so this is the web equivalent of that, not a port.
- * - The icon sprite rides in the document, after #app: the app no longer parses 60 KB of path strings at boot, and the
- *   splash ahead of it paints first (scripts/sprite.ts).
+ * - Only ~10 critical chrome symbols stay inline in index.html (<1 KB gz); the full deferred sprite is emitted as an
+ *   immutable hashed asset (`/assets/sprite-<hash>.svg`) and fetched once off the critical path.
+ * - Preloads the active typography faces (Allo variable + Source Serif 4 latin variable) and `main.css` (`as="style"`)
+ *   so stylesheet bytes arrive in parallel with the JS graph without render-blocking the inline L0 boot shell.
+ * - Preloads `bootstrap.ts`'s dynamic app chunk graph while deduplicating every `modulepreload` against Vite's own links.
  */
 function bootDocument(): Plugin {
   return {
     name: "tock-boot-document",
+    configureServer(server) {
+      server.middlewares.use(`/${SPRITE_ASSET}`, (_req, res) => {
+        res.statusCode = 200
+        res.setHeader("Content-Type", "image/svg+xml; charset=utf-8")
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable")
+        res.end(deferredSprite)
+      })
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: SPRITE_ASSET,
+        source: deferredSprite,
+      })
+    },
     transformIndexHtml: {
       order: "post",
       handler(html, ctx) {
-        const chunks = Object.values(ctx.bundle ?? {}).filter((item) => item.type === "chunk")
-        // The app is bootstrap.ts's dynamic import; its static imports are the rest of the first frame's graph. Vite only
-        // preloads a static entry's imports, so name this graph here: the document is where the browser learns what the
-        // first frame needs, and the budget measures what the document names.
+        const bundle = ctx.bundle ?? {}
+        const chunks = Object.values(bundle).filter((item) => item.type === "chunk")
+        const bundleFiles = Object.keys(bundle)
+        const existingHrefs = new Set([...html.matchAll(/\bhref="\/([^"]+)"/g)].map((match) => match[1]!))
+
         const app = chunks.find((chunk) => chunk.isEntry)?.dynamicImports[0]
         const appChunk = chunks.find((chunk) => chunk.fileName === app)
-        const preloads = appChunk ? [appChunk.fileName, ...appChunk.imports] : []
-        const font = Object.keys(ctx.bundle ?? {}).find((file) => /AlloVariable-[\w-]+\.woff2$/.test(file))
+
+        const seenPreloads = new Set<string>(existingHrefs)
+        const preloads: string[] = []
+        for (const file of appChunk ? [appChunk.fileName, ...appChunk.imports] : []) {
+          if (seenPreloads.has(file)) continue
+          seenPreloads.add(file)
+          preloads.push(file)
+        }
+
+        const cssFiles = new Set<string>([
+          ...(appChunk?.viteMetadata?.importedCss ?? []),
+          ...bundleFiles.filter((file) => /^assets\/main-[\w-]+\.css$/.test(file)),
+        ])
+
+        const fontPatterns = [/AlloVariable-[\w-]+\.woff2$/, /source-serif-4-latin-wght-normal-[\w-]+\.woff2$/]
+        const fonts = fontPatterns
+          .map((pattern) => bundleFiles.find((file) => pattern.test(file)))
+          .filter((file): file is string => Boolean(file))
+
         const links = [
-          font ? `<link rel="preload" href="/${font}" as="font" type="font/woff2" crossorigin>` : "",
+          `<meta name="tock-sprite" content="/${SPRITE_ASSET}" />`,
+          ...fonts.map((file) => `<link rel="preload" href="/${file}" as="font" type="font/woff2" crossorigin>`),
+          ...[...cssFiles]
+            .filter((file) => !existingHrefs.has(file))
+            .map((file) => `<link rel="preload" href="/${file}" as="style">`),
           ...preloads.map((file) => `<link rel="modulepreload" crossorigin href="/${file}">`),
-        ].filter(Boolean)
+        ]
+
         const head = html.replace("</title>", `</title>\n    ${links.join("\n    ")}`)
-        return head.replace("</body>", `  ${sprite}\n  </body>`)
+        return head.replace("</body>", `  ${criticalSprite}\n  </body>`)
       },
     },
   }
 }
 
 export default defineConfig({
-  plugins: [solid(), tailwind(), bootDocument()],
+  plugins: [wordsWasmUrl(), solid(), tailwind(), bootDocument()],
   // t3code's ~ alias: imports read "~/components/ui/button", "~/lib/utils". t3code reaches @pierre/words' core build
-  // and its WASM module by path (t3code:apps/web/tsconfig.json paths).
+  // by path (t3code:apps/web/tsconfig.json paths); `@pierre/words/wasm` is routed to a streaming `.wasm` asset above.
   resolve: {
     alias: {
       "~": join(import.meta.dirname, "src"),
       "@pierre/words/core": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/core.js", import.meta.url)),
-      "@pierre/words/wasm": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm.mjs", import.meta.url)),
     },
   },
   optimizeDeps: { exclude: ["@ui-sdk/core"] },

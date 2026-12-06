@@ -1,0 +1,570 @@
+/**
+ * IndexedDB v3 persistence engine: runs inside a Dedicated Web Worker off the main thread when available, and is also
+ * directly callable on the main thread as a transparent fallback (Vitest/Bun tests, unsupported environments).
+ *
+ * Store layout (v3):
+ * - `sessions`: keyed by `id` (Session rows)
+ * - `thread_meta`: keyed by `sessionId` (`{ sessionId, stream, count, updatedAt, heights }`)
+ * - `thread_entries`: append-only composite keys `[sessionId, seq]` -> EntryRecord
+ * - `meta`: string keys (`schemaVersion`, `olderSettled`, etc.)
+ * - `drafts`: string keys -> composer JSON drafts
+ * - `outbox`: string keys -> pending sends (ALWAYS written with `{ durability: "strict" }`)
+ */
+export const DB_NAME = "tock"
+export const DB_VERSION = 3
+export const CACHE_SCHEMA_VERSION = 3
+
+export type StoreName = "sessions" | "threads" | "thread_meta" | "thread_entries" | "meta" | "drafts" | "outbox"
+
+export interface ThreadStreamCursor {
+  readonly streamId: string
+  readonly seq: number
+}
+
+export interface ThreadMetaRecord {
+  readonly sessionId: string
+  readonly stream: ThreadStreamCursor | null
+  readonly count: number
+  readonly updatedAt: number
+  readonly heights?: Readonly<Record<string, number>>
+}
+
+export interface BootSnapshotResult<TSession = unknown, TOutbox = unknown, TEntry = unknown> {
+  readonly schemaVersion: number | null
+  readonly cacheTrusted: boolean
+  readonly sessions: readonly TSession[]
+  readonly olderSettled: unknown | null
+  readonly outbox: readonly TOutbox[]
+  readonly activeThread: {
+    readonly sessionId: string
+    readonly meta: ThreadMetaRecord | null
+    readonly entries: readonly TEntry[]
+  } | null
+}
+
+export interface AppendEntriesOptions {
+  readonly stream?: ThreadStreamCursor | null
+  readonly heights?: Readonly<Record<string, number>>
+  readonly startSeq?: number
+  readonly replace?: boolean
+  readonly updatedAt?: number
+}
+
+export type StorageOp =
+  | { readonly kind: "get"; readonly store: StoreName; readonly key: string }
+  | { readonly kind: "put"; readonly store: StoreName; readonly key: string; readonly value: unknown }
+  | { readonly kind: "del"; readonly store: StoreName; readonly key: string }
+  | { readonly kind: "all"; readonly store: StoreName }
+  | { readonly kind: "entries"; readonly store: StoreName; readonly limit: number }
+  | { readonly kind: "bootSnapshot"; readonly activeThreadId?: string; readonly tailLimit?: number }
+  | { readonly kind: "appendEntries"; readonly sessionId: string; readonly entries: readonly unknown[]; readonly options?: AppendEntriesOptions }
+  | { readonly kind: "getThreadTail"; readonly sessionId: string; readonly limit?: number }
+  | { readonly kind: "putThreadHeights"; readonly sessionId: string; readonly heights: Readonly<Record<string, number>> }
+  | { readonly kind: "putSessions"; readonly sessions: readonly unknown[]; readonly olderSettled?: unknown }
+  | { readonly kind: "putOutbox"; readonly key: string; readonly value: unknown }
+  | { readonly kind: "getSchemaVersion" }
+  | { readonly kind: "clearThread"; readonly sessionId: string }
+
+export interface StorageWorkerMessage {
+  readonly id: number
+  readonly op: StorageOp
+}
+
+export type StorageWorkerResponse =
+  | { readonly id: number; readonly ok: true; readonly value: unknown }
+  | { readonly id: number; readonly ok: false; readonly error: string }
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
+
+let opening: Promise<IDBDatabase | null> | undefined
+
+export function resetIdbConnectionForTests(): void {
+  opening = undefined
+}
+
+function openDb(): Promise<IDBDatabase | null> {
+  opening ??= new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") return resolve(null)
+    const req = indexedDB.open(DB_NAME, DB_VERSION)
+    req.onupgradeneeded = (event) => {
+      const db = req.result
+      const oldVersion = event.oldVersion
+
+      // v1/v2 `sessions` used out-of-line string keys ("list", "olderSettled"); v3 keys rows by `id`.
+      if (oldVersion > 0 && oldVersion < 3 && db.objectStoreNames.contains("sessions")) {
+        db.deleteObjectStore("sessions")
+      }
+      // v1/v2 `threads` stored monolithic EntryRecord[] blobs; v3 splits into `thread_meta` + append-only `thread_entries`.
+      if (oldVersion > 0 && oldVersion < 3 && db.objectStoreNames.contains("threads")) {
+        db.deleteObjectStore("threads")
+      }
+
+      if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" })
+      if (!db.objectStoreNames.contains("thread_meta")) db.createObjectStore("thread_meta", { keyPath: "sessionId" })
+      if (!db.objectStoreNames.contains("thread_entries")) db.createObjectStore("thread_entries")
+      if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta")
+      if (!db.objectStoreNames.contains("drafts")) db.createObjectStore("drafts")
+      if (!db.objectStoreNames.contains("outbox")) db.createObjectStore("outbox")
+
+      req.transaction?.objectStore("meta").put(CACHE_SCHEMA_VERSION, "schemaVersion")
+    }
+    req.onsuccess = () => {
+      const db = req.result
+      db.onversionchange = () => {
+        db.close()
+        opening = undefined
+      }
+      resolve(db)
+    }
+    req.onerror = () => {
+      opening = undefined
+      resolve(null)
+    }
+    req.onblocked = () => resolve(null)
+  })
+  return opening
+}
+
+function createTx(
+  db: IDBDatabase,
+  stores: string | readonly string[],
+  mode: IDBTransactionMode,
+  durability?: IDBTransactionDurability,
+): IDBTransaction {
+  if (mode === "readwrite" && durability) {
+    try {
+      return db.transaction(stores as string | string[], mode, { durability })
+    } catch {
+      // Older engines / test shims without IDBTransactionOptions fall back cleanly.
+    }
+  }
+  return db.transaction(stores as string | string[], mode)
+}
+
+function reqPromise<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"))
+  })
+}
+
+function txDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"))
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"))
+  })
+}
+
+function threadKeyRange(sessionId: string, startSeq = 0): IDBKeyRange {
+  return IDBKeyRange.bound([sessionId, startSeq], [sessionId, Number.MAX_SAFE_INTEGER])
+}
+
+function sortSessionsDesc(sessions: readonly unknown[]): unknown[] {
+  return [...sessions].sort((a, b) => {
+    const at = isRecord(a) && typeof a.updatedAt === "number" ? a.updatedAt : 0
+    const bt = isRecord(b) && typeof b.updatedAt === "number" ? b.updatedAt : 0
+    return bt - at
+  })
+}
+
+async function readThreadTailFromStore(
+  entriesStore: IDBObjectStore,
+  sessionId: string,
+  limit?: number,
+): Promise<unknown[]> {
+  const range = threadKeyRange(sessionId)
+  if (limit === undefined) {
+    return reqPromise<unknown[]>(entriesStore.getAll(range))
+  }
+  if (limit <= 0) return []
+  return new Promise((resolve, reject) => {
+    const tail: unknown[] = []
+    const req = entriesStore.openCursor(range, "prev")
+    req.onsuccess = () => {
+      const cursor = req.result
+      if (!cursor || tail.length >= limit) {
+        tail.reverse()
+        return resolve(tail)
+      }
+      tail.push(cursor.value)
+      cursor.continue()
+    }
+    req.onerror = () => reject(req.error ?? new Error("Cursor failed"))
+  })
+}
+
+async function execBootSnapshot(db: IDBDatabase, activeThreadId?: string, tailLimit = 100): Promise<BootSnapshotResult> {
+  const stores = activeThreadId ? (["meta", "sessions", "outbox", "thread_meta", "thread_entries"] as const) : (["meta", "sessions", "outbox"] as const)
+  const tx = createTx(db, stores, "readonly")
+  const metaStore = tx.objectStore("meta")
+  const sessionsStore = tx.objectStore("sessions")
+  const outboxStore = tx.objectStore("outbox")
+
+  const schemaReq = reqPromise<unknown>(metaStore.get("schemaVersion"))
+  const olderReq = reqPromise<unknown>(metaStore.get("olderSettled"))
+  const sessionsReq = reqPromise<unknown[]>(sessionsStore.getAll())
+  const outboxReq = reqPromise<unknown[]>(outboxStore.getAll())
+
+  let activePromise: Promise<{ sessionId: string; meta: ThreadMetaRecord | null; entries: unknown[] }> | null = null
+  if (activeThreadId) {
+    const threadMetaStore = tx.objectStore("thread_meta")
+    const threadEntriesStore = tx.objectStore("thread_entries")
+    activePromise = Promise.all([
+      reqPromise<ThreadMetaRecord | undefined>(threadMetaStore.get(activeThreadId) as IDBRequest<ThreadMetaRecord | undefined>),
+      readThreadTailFromStore(threadEntriesStore, activeThreadId, tailLimit),
+    ]).then(([meta, entries]) => ({
+      sessionId: activeThreadId,
+      meta: meta ?? null,
+      entries,
+    }))
+  }
+
+  const [rawSchema, olderSettled, sessions, outbox, activeThread] = await Promise.all([
+    schemaReq,
+    olderReq,
+    sessionsReq,
+    outboxReq,
+    activePromise,
+  ])
+
+  const schemaVersion = typeof rawSchema === "number" ? rawSchema : null
+  return {
+    schemaVersion,
+    cacheTrusted: schemaVersion === CACHE_SCHEMA_VERSION,
+    sessions: sortSessionsDesc(sessions),
+    olderSettled: olderSettled ?? null,
+    outbox,
+    activeThread,
+  }
+}
+
+async function execAppendEntries(
+  db: IDBDatabase,
+  sessionId: string,
+  entries: readonly unknown[],
+  options?: AppendEntriesOptions,
+): Promise<ThreadMetaRecord> {
+  const tx = createTx(db, ["thread_meta", "thread_entries", "meta"], "readwrite", "relaxed")
+  const metaStore = tx.objectStore("thread_meta")
+  const entriesStore = tx.objectStore("thread_entries")
+  const rootMeta = tx.objectStore("meta")
+
+  const existing = await reqPromise<ThreadMetaRecord | undefined>(metaStore.get(sessionId) as IDBRequest<ThreadMetaRecord | undefined>)
+  const nextStream = options && "stream" in options ? (options.stream ?? null) : (existing?.stream ?? null)
+  const now = options?.updatedAt ?? Date.now()
+  let nextCount: number
+
+  if (typeof options?.startSeq === "number") {
+    // Explicit append-only slice starting at startSeq.
+    for (let i = 0; i < entries.length; i++) {
+      entriesStore.put(entries[i], [sessionId, options.startSeq + i])
+    }
+    nextCount = Math.max(existing?.count ?? 0, options.startSeq + entries.length)
+  } else if (
+    !options?.replace &&
+    existing &&
+    entries.length >= existing.count &&
+    (existing.stream?.streamId ?? null) === (nextStream?.streamId ?? null)
+  ) {
+    // Full snapshot supplied, stream matches and grew monotonically: write ONLY the newly appended tail (O(delta)),
+    // plus the previous tail entry if its stream seq moved (handles in-place streaming completion on the last entry).
+    const sameSeq = (existing.stream?.seq ?? null) === (nextStream?.seq ?? null)
+    const startSeq =
+      entries.length > existing.count
+        ? Math.max(0, existing.count - 1)
+        : !sameSeq && entries.length > 0
+          ? entries.length - 1
+          : entries.length
+    for (let seq = startSeq; seq < entries.length; seq++) {
+      entriesStore.put(entries[seq], [sessionId, seq])
+    }
+    nextCount = entries.length
+  } else {
+    // Stream reset, compaction, or explicit replace: clear prior entries for this thread and rewrite.
+    entriesStore.delete(threadKeyRange(sessionId))
+    for (let seq = 0; seq < entries.length; seq++) {
+      entriesStore.put(entries[seq], [sessionId, seq])
+    }
+    nextCount = entries.length
+  }
+
+  const nextMeta: ThreadMetaRecord = {
+    sessionId,
+    stream: nextStream,
+    count: nextCount,
+    updatedAt: now,
+    ...(options?.heights ? { heights: options.heights } : existing?.heights ? { heights: existing.heights } : {}),
+  }
+  metaStore.put(nextMeta)
+  rootMeta.put(CACHE_SCHEMA_VERSION, "schemaVersion")
+  await txDone(tx)
+  return nextMeta
+}
+
+async function execPutSessions(db: IDBDatabase, sessions: readonly unknown[], olderSettled?: unknown): Promise<void> {
+  const tx = createTx(db, ["sessions", "meta"], "readwrite", "relaxed")
+  const sessionsStore = tx.objectStore("sessions")
+  const metaStore = tx.objectStore("meta")
+  sessionsStore.clear()
+  for (const item of sessions) {
+    if (isRecord(item) && typeof item.id === "string") {
+      sessionsStore.put(item)
+    }
+  }
+  if (olderSettled !== undefined) {
+    metaStore.put(olderSettled, "olderSettled")
+  }
+  metaStore.put(CACHE_SCHEMA_VERSION, "schemaVersion")
+  await txDone(tx)
+}
+
+async function execClearThread(db: IDBDatabase, sessionId: string): Promise<void> {
+  const tx = createTx(db, ["thread_meta", "thread_entries"], "readwrite", "relaxed")
+  tx.objectStore("thread_meta").delete(sessionId)
+  tx.objectStore("thread_entries").delete(threadKeyRange(sessionId))
+  await txDone(tx)
+}
+
+async function execGetThreadTail(
+  db: IDBDatabase,
+  sessionId: string,
+  limit?: number,
+): Promise<{ readonly meta: ThreadMetaRecord | null; readonly entries: readonly unknown[] }> {
+  const tx = createTx(db, ["thread_meta", "thread_entries"], "readonly")
+  const [meta, entries] = await Promise.all([
+    reqPromise<ThreadMetaRecord | undefined>(tx.objectStore("thread_meta").get(sessionId) as IDBRequest<ThreadMetaRecord | undefined>),
+    readThreadTailFromStore(tx.objectStore("thread_entries"), sessionId, limit),
+  ])
+  return { meta: meta ?? null, entries }
+}
+
+async function execPutThreadHeights(
+  db: IDBDatabase,
+  sessionId: string,
+  heights: Readonly<Record<string, number>>,
+): Promise<void> {
+  const tx = createTx(db, "thread_meta", "readwrite", "relaxed")
+  const store = tx.objectStore("thread_meta")
+  const existing = await reqPromise<ThreadMetaRecord | undefined>(store.get(sessionId) as IDBRequest<ThreadMetaRecord | undefined>)
+  const merged: ThreadMetaRecord = existing
+    ? { ...existing, heights: { ...existing.heights, ...heights } }
+    : { sessionId, stream: null, count: 0, updatedAt: Date.now(), heights: { ...heights } }
+  store.put(merged)
+  await txDone(tx)
+}
+
+async function execLegacyThreadsEntries(
+  db: IDBDatabase,
+  limit: number,
+): Promise<Array<readonly [string, { readonly entries: readonly unknown[]; readonly stream: ThreadStreamCursor | null }]>> {
+  const tx = createTx(db, ["thread_meta", "thread_entries"], "readonly")
+  const metas = await reqPromise<ThreadMetaRecord[]>(tx.objectStore("thread_meta").getAll() as IDBRequest<ThreadMetaRecord[]>)
+  metas.sort((a, b) => b.updatedAt - a.updatedAt)
+  const slice = metas.slice(0, limit)
+  const entriesStore = tx.objectStore("thread_entries")
+  const rows = await Promise.all(
+    slice.map(async (meta) => {
+      const entries = await reqPromise<unknown[]>(entriesStore.getAll(threadKeyRange(meta.sessionId)))
+      return [meta.sessionId, { entries, stream: meta.stream }] as const
+    }),
+  )
+  return rows
+}
+
+function durabilityFor(store: StoreName): IDBTransactionDurability {
+  return store === "outbox" ? "strict" : "relaxed"
+}
+
+export async function executeStorageOp(op: StorageOp): Promise<unknown> {
+  const db = await openDb()
+  if (!db) {
+    switch (op.kind) {
+      case "all":
+      case "entries":
+        return []
+      case "bootSnapshot":
+        return {
+          schemaVersion: null,
+          cacheTrusted: false,
+          sessions: [],
+          olderSettled: null,
+          outbox: [],
+          activeThread: op.activeThreadId ? { sessionId: op.activeThreadId, meta: null, entries: [] } : null,
+        } satisfies BootSnapshotResult
+      case "getThreadTail":
+        return { meta: null, entries: [] }
+      case "getSchemaVersion":
+        return null
+      case "get":
+      case "put":
+      case "del":
+      case "appendEntries":
+      case "putThreadHeights":
+      case "putSessions":
+      case "putOutbox":
+      case "clearThread":
+        return undefined
+    }
+  }
+
+  switch (op.kind) {
+    case "bootSnapshot":
+      return execBootSnapshot(db, op.activeThreadId, op.tailLimit)
+
+    case "appendEntries":
+      return execAppendEntries(db, op.sessionId, op.entries, op.options)
+
+    case "getThreadTail":
+      return execGetThreadTail(db, op.sessionId, op.limit)
+
+    case "putThreadHeights":
+      return execPutThreadHeights(db, op.sessionId, op.heights)
+
+    case "putSessions":
+      return execPutSessions(db, op.sessions, op.olderSettled)
+
+    case "putOutbox": {
+      const tx = createTx(db, "outbox", "readwrite", "strict")
+      const res = await reqPromise(tx.objectStore("outbox").put(op.value, op.key))
+      await txDone(tx)
+      return res
+    }
+
+    case "getSchemaVersion": {
+      const tx = createTx(db, "meta", "readonly")
+      const raw = await reqPromise<unknown>(tx.objectStore("meta").get("schemaVersion"))
+      return typeof raw === "number" ? raw : null
+    }
+
+    case "clearThread":
+      return execClearThread(db, op.sessionId)
+
+    case "get": {
+      if (op.store === "sessions" && op.key === "list") {
+        const tx = createTx(db, "sessions", "readonly")
+        return sortSessionsDesc(await reqPromise<unknown[]>(tx.objectStore("sessions").getAll()))
+      }
+      if (op.store === "sessions" && op.key === "olderSettled") {
+        const tx = createTx(db, "meta", "readonly")
+        return reqPromise(tx.objectStore("meta").get("olderSettled"))
+      }
+      if (op.store === "threads") {
+        const { meta, entries } = await execGetThreadTail(db, op.key)
+        if (!meta && entries.length === 0) return undefined
+        return { entries, stream: meta?.stream ?? null }
+      }
+      const tx = createTx(db, op.store, "readonly")
+      return reqPromise(tx.objectStore(op.store).get(op.key))
+    }
+
+    case "put": {
+      if (op.store === "sessions" && op.key === "list" && Array.isArray(op.value)) {
+        return execPutSessions(db, op.value)
+      }
+      if (op.store === "sessions" && op.key === "olderSettled") {
+        const tx = createTx(db, "meta", "readwrite", "relaxed")
+        const res = await reqPromise(tx.objectStore("meta").put(op.value, "olderSettled"))
+        await txDone(tx)
+        return res
+      }
+      if (op.store === "sessions") {
+        if (!isRecord(op.value)) return undefined
+        const record = typeof op.value.id === "string" ? op.value : { ...op.value, id: op.key }
+        const tx = createTx(db, ["sessions", "meta"], "readwrite", "relaxed")
+        const res = await reqPromise(tx.objectStore("sessions").put(record))
+        tx.objectStore("meta").put(CACHE_SCHEMA_VERSION, "schemaVersion")
+        await txDone(tx)
+        return res
+      }
+      if (op.store === "threads") {
+        if (Array.isArray(op.value)) {
+          return execAppendEntries(db, op.key, op.value, { stream: null })
+        }
+        if (isRecord(op.value) && Array.isArray(op.value.entries)) {
+          const stream =
+            isRecord(op.value.stream) && typeof op.value.stream.streamId === "string" && typeof op.value.stream.seq === "number"
+              ? { streamId: op.value.stream.streamId, seq: op.value.stream.seq }
+              : null
+          return execAppendEntries(db, op.key, op.value.entries, { stream })
+        }
+        return undefined
+      }
+      if (op.store === "thread_meta") {
+        const tx = createTx(db, "thread_meta", "readwrite", "relaxed")
+        const res = await reqPromise(tx.objectStore("thread_meta").put(op.value))
+        await txDone(tx)
+        return res
+      }
+      const tx = createTx(db, op.store, "readwrite", durabilityFor(op.store))
+      const res = await reqPromise(tx.objectStore(op.store).put(op.value, op.key))
+      await txDone(tx)
+      return res
+    }
+
+    case "del": {
+      if (op.store === "threads") {
+        return execClearThread(db, op.key)
+      }
+      if (op.store === "sessions" && op.key === "olderSettled") {
+        const tx = createTx(db, "meta", "readwrite", "relaxed")
+        const res = await reqPromise(tx.objectStore("meta").delete("olderSettled"))
+        await txDone(tx)
+        return res
+      }
+      const tx = createTx(db, op.store, "readwrite", durabilityFor(op.store))
+      const res = await reqPromise(tx.objectStore(op.store).delete(op.key))
+      await txDone(tx)
+      return res
+    }
+
+    case "all": {
+      if (op.store === "threads") {
+        const rows = await execLegacyThreadsEntries(db, 64)
+        return rows.map(([, value]) => value)
+      }
+      const tx = createTx(db, op.store, "readonly")
+      const values = await reqPromise<unknown[]>(tx.objectStore(op.store).getAll())
+      return op.store === "sessions" ? sortSessionsDesc(values) : values
+    }
+
+    case "entries": {
+      if (op.store === "threads") {
+        return execLegacyThreadsEntries(db, op.limit)
+      }
+      const tx = createTx(db, op.store, "readonly")
+      return new Promise((resolve) => {
+        const out: Array<readonly [string, unknown]> = []
+        const req = tx.objectStore(op.store).openCursor()
+        req.onsuccess = () => {
+          const cursor = req.result
+          if (!cursor || out.length >= op.limit) return resolve(out)
+          if (typeof cursor.key === "string") out.push([cursor.key, cursor.value])
+          cursor.continue()
+        }
+        req.onerror = () => resolve(out)
+      })
+    }
+
+    default: {
+      const _exhaustive: never = op
+      return _exhaustive
+    }
+  }
+}
+
+// Register worker message handler ONLY when executing inside a Dedicated Web Worker.
+if ("DedicatedWorkerGlobalScope" in globalThis && typeof self !== "undefined" && typeof self.addEventListener === "function") {
+  self.addEventListener("message", (event: MessageEvent<StorageWorkerMessage>) => {
+    const { id, op } = event.data
+    void executeStorageOp(op).then(
+      (value) => self.postMessage({ id, ok: true, value } satisfies StorageWorkerResponse),
+      (cause: unknown) =>
+        self.postMessage({
+          id,
+          ok: false,
+          error: cause instanceof Error ? cause.message : String(cause),
+        } satisfies StorageWorkerResponse),
+    )
+  })
+}
