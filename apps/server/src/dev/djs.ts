@@ -1,23 +1,22 @@
 import { auditHtmlRender } from "@tock/protocol/html-render";
-import { Sandbox } from "@earendil-works/djs";
-import djsWasm from "@earendil-works/djs/wasm/djs.wasm";
-import type { NotificationUrgency, NotifyResult } from "../types.js";
-import type { Vault } from "../secrets/vault.js";
-import type { UnifiedMemory } from "../memory/memory.js";
-import type { ExecutionGuards } from "../runtime/guards.js";
-import type { FileStore } from "../persistence/files.js";
-import {
-  createArtifactResolvers,
-  createStoredArtifacts,
-  generateArtifact,
-  inferMimeFromName,
-  parseArtifactInput,
-  searchStoredFiles,
-  toStoredFileSummary,
-} from "../persistence/document-writer.js";
-import { normalizeWorkspacePath, type WorkspaceStore } from "../persistence/workspace.js";
-import type { ReportLedger } from "../memory/reports.js";
 import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
+import type { UnifiedMemory } from "../memory/memory.js";
+import type { ReportLedger } from "../memory/reports.js";
+import { searchStoredFiles, toStoredFileSummary } from "../persistence/document-writer.js";
+import type { FileStore } from "../persistence/files.js";
+import type { WorkspaceStore } from "../persistence/workspace.js";
+import type { ExecutionGuards } from "../runtime/guards.js";
+import {
+  createArtifacts,
+  isMemoryItemKind,
+  resolveHtmlSource,
+  saveRedactedMemory,
+  shareFile,
+  vaultFetch,
+} from "../runtime/host-actions.js";
+import type { Vault } from "../secrets/vault.js";
+import type { NotificationUrgency, NotifyResult } from "../types.js";
+import type { Sandbox } from "./djs-wasm.js";
 
 export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; ok: boolean; body: string }>;
@@ -69,18 +68,47 @@ export interface DjsRunResult {
   error?: string;
 }
 
-export type WebhookFilterResult =
-  | { readonly ok: true; readonly pass: boolean; readonly summary?: string }
-  | { readonly ok: false; readonly error: string };
-
 const DEFAULT_MEMORY_LIMIT = 32 << 20;
 const DEFAULT_MAX_FUEL = 2_000_000;
+const SYNTAX_MEMORY_LIMIT = 8 << 20;
+const SYNTAX_FUEL_PER_SCRIPT = 400_000;
 const utf8Encoder = new TextEncoder();
+
+const EMPTY_HTML_STATS: ReturnType<typeof auditHtmlRender>["stats"] = {
+  bytes: 0,
+  scripts: 0,
+  svgs: 0,
+  canvases: 0,
+  externalLinks: 0,
+  fileRefs: [],
+};
+
+async function checkScriptInSandbox(
+  sb: Sandbox,
+  jsSource: string,
+  isModule: boolean,
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+  const normalized = isModule
+    ? jsSource
+        .replace(/^\s*import\s+(?:[\s\S]*?\s+from\s+)?["'][^"']+["']\s*;?/gm, (m) =>
+          m.replace(/[^\n]/g, " "),
+        )
+        .replace(/^\s*export\s+(?:default\s+)?/gm, "")
+        .replace(/\bimport\.meta\b/g, "({url:location.href})")
+    : jsSource;
+  try {
+    const wrapper = isModule ? "async function" : "function";
+    await sb.runAsync(`${wrapper} __tock_syntax_check__() {\n${normalized}\n}\nreturn true;`, {});
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 export class DjsRuntime {
   private readonly bridge: DjsHostBridge;
 
-  constructor(_sql: SqlStorage, bridge: DjsHostBridge) {
+  constructor(_sql: SqlStorage | undefined, bridge: DjsHostBridge) {
     this.bridge = bridge;
   }
 
@@ -92,25 +120,15 @@ export class DjsRuntime {
     jsSource: string,
     isModule = false,
   ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
-    const normalized = isModule
-      ? jsSource
-          .replace(/^\s*import\s+(?:[\s\S]*?\s+from\s+)?["'][^"']+["']\s*;?/gm, (m) => m.replace(/[^\n]/g, " "))
-          .replace(/^\s*export\s+(?:default\s+)?/gm, "")
-          .replace(/\bimport\.meta\b/g, "({url:location.href})")
-      : jsSource;
-    const sb = await Sandbox.create({
-      module: djsWasm,
-      memoryLimit: 8 << 20,
-      maxFuel: 400_000,
+    const { createDjsSandbox } = await import("./djs-wasm.js");
+    const sb = await createDjsSandbox({
+      memoryLimit: SYNTAX_MEMORY_LIMIT,
+      maxFuel: SYNTAX_FUEL_PER_SCRIPT,
       jsonBoundary: true,
       typescript: false,
     });
     try {
-      const wrapper = isModule ? "async function" : "function";
-      await sb.runAsync(`${wrapper} __tock_syntax_check__() {\n${normalized}\n}\nreturn true;`, {});
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return await checkScriptInSandbox(sb, jsSource, isModule);
     } finally {
       sb.dispose();
     }
@@ -126,19 +144,31 @@ export class DjsRuntime {
     const problems = [...audit.problems];
     const warnings = [...audit.warnings];
 
-    for (const script of audit.inlineScripts) {
-      const check = await this.checkScriptSyntax(script.code, script.isModule);
-      if (!check.ok) {
-        problems.push(`Script #${script.index} (line ${script.line}) syntax error: ${check.error}`);
+    if (audit.inlineScripts.length > 0) {
+      const { createDjsSandbox } = await import("./djs-wasm.js");
+      const sb = await createDjsSandbox({
+        memoryLimit: SYNTAX_MEMORY_LIMIT,
+        maxFuel: SYNTAX_FUEL_PER_SCRIPT,
+        jsonBoundary: true,
+        typescript: false,
+      });
+      try {
+        for (const script of audit.inlineScripts) {
+          const check = await checkScriptInSandbox(sb, script.code, script.isModule);
+          if (!check.ok) {
+            problems.push(
+              `Script #${script.index} (line ${script.line}) syntax error: ${check.error}`,
+            );
+          }
+        }
+      } finally {
+        sb.dispose();
       }
     }
 
-    if (audit.stats.fileRefs.length > 0) {
-      const knownFileIds = new Set(this.bridge.files.list().map((f) => f.id));
-      for (const fileId of audit.stats.fileRefs) {
-        if (!knownFileIds.has(fileId)) {
-          problems.push(`Referenced attachment /api/files/${fileId} does not exist.`);
-        }
+    for (const fileId of audit.stats.fileRefs) {
+      if (!this.bridge.files.getMeta(fileId)) {
+        problems.push(`Referenced attachment /api/files/${fileId} does not exist.`);
       }
     }
 
@@ -218,8 +248,8 @@ export class DjsRuntime {
       logs.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
     };
 
-    const sb = await Sandbox.create({
-      module: djsWasm,
+    const { createDjsSandbox } = await import("./djs-wasm.js");
+    const sb = await createDjsSandbox({
       memoryLimit: opts?.memoryLimit ?? DEFAULT_MEMORY_LIMIT,
       maxFuel: opts?.maxFuel ?? DEFAULT_MAX_FUEL,
       jsonBoundary: true,
@@ -232,53 +262,36 @@ export class DjsRuntime {
         debug: pushLog,
       },
       asyncFunctions: {
-        "tock.fetch": async (url: unknown, init?: unknown) => {
-          const check = this.bridge.guards.recordSubrequest(1);
-          if (!check.allowed) {
-            throw new Error(`subrequest_budget_exceeded_${check.limit}`);
-          }
-          const rawUrl = String(url);
-          const resolvedUrl = await this.bridge.vault.injectForUrl(rawUrl, rawUrl);
+        "tock.fetch": (url: unknown, init?: unknown) => {
           const reqInit = (init && typeof init === "object" ? init : {}) as {
             method?: string;
             headers?: Record<string, string>;
             body?: string;
           };
-          const method = (reqInit.method ?? "GET").toUpperCase();
-          if (opts?.readOnly && method !== "GET") {
-            throw new Error(
-              `background_read_only: tock.fetch ${method} is blocked during background turns`,
-            );
-          }
-          const headers = reqInit.headers
-            ? await this.bridge.vault.injectRecordForUrl(resolvedUrl, reqInit.headers)
-            : undefined;
-          const body =
-            typeof reqInit.body === "string"
-              ? await this.bridge.vault.injectForUrl(resolvedUrl, reqInit.body)
-              : undefined;
-          const res = await fetch(resolvedUrl, {
-            method,
-            headers,
-            body,
-            redirect: "manual",
+          return vaultFetch(this.bridge, {
+            url: String(url),
+            method: reqInit.method,
+            headers: reqInit.headers,
+            body: typeof reqInit.body === "string" ? reqInit.body : undefined,
+            readOnly: opts?.readOnly,
           });
-          const rawText = await res.text();
-          const safeText = await this.bridge.vault.redact(rawText);
-          const rawLocation = res.headers.get("location");
-          const location = rawLocation ? await this.bridge.vault.redact(rawLocation) : undefined;
-          return { status: res.status, ok: res.ok, location, body: safeText };
         },
         "tock.memorySearch": (query: unknown, limit?: unknown) => {
-          return this.bridge.memory.searchHybrid(String(query), typeof limit === "number" ? limit : 6);
+          return this.bridge.memory.searchHybrid(
+            String(query),
+            typeof limit === "number" ? limit : 6,
+          );
         },
         "tock.memorySave": (kind: unknown, content: unknown) => {
-          if (this.bridge.isMemoryPaused?.()) {
-            return { paused: true, addedIds: [] };
+          const rawKind = String(kind);
+          if (!isMemoryItemKind(rawKind)) {
+            throw new Error(`invalid_memory_kind:${rawKind}`);
           }
-          const k = String(kind) as "fact" | "decision" | "summary" | "preference";
-          return this.bridge.memory.applyBatchWithEmbeddings({
-            addItems: [{ kind: k, content: String(content) }],
+          return saveRedactedMemory(this.bridge, {
+            kind: rawKind,
+            content: String(content),
+            channelId: opts?.channelId ?? null,
+            readOnly: opts?.readOnly,
           });
         },
         "tock.readFile": async (id: unknown) => {
@@ -297,9 +310,7 @@ export class DjsRuntime {
           return { id: meta.id, name: meta.name, size: meta.size };
         },
         "tock.listFiles": () => {
-          return this.bridge.files
-            .list()
-            .map((f) => toStoredFileSummary(f));
+          return this.bridge.files.list().map((f) => toStoredFileSummary(f));
         },
         "tock.searchFiles": (query: unknown, limit?: unknown) => {
           return searchStoredFiles(
@@ -309,40 +320,24 @@ export class DjsRuntime {
           );
         },
         "tock.createFile": async (spec: unknown) => {
-          if (opts?.readOnly) throw new Error("background_read_only: createFile blocked");
-          const resolvers = createArtifactResolvers(this.bridge.files, this.bridge.workspace);
-          const parsed = parseArtifactInput(spec);
-          const artifact = await generateArtifact(parsed, resolvers);
-          const meta = await this.bridge.files.put(artifact.name, artifact.mime, artifact.bytes);
-          return toStoredFileSummary(meta);
+          const [created] = await createArtifacts(this.bridge, [spec], {
+            readOnly: opts?.readOnly,
+          });
+          return created!;
         },
         "tock.createFiles": async (specs: unknown) => {
           if (opts?.readOnly) throw new Error("background_read_only: createFiles blocked");
           if (!Array.isArray(specs)) throw new Error("files_array_required");
-          const resolvers = createArtifactResolvers(this.bridge.files, this.bridge.workspace);
-          const parsed = specs.map((item) => parseArtifactInput(item));
-          return createStoredArtifacts(this.bridge.files, parsed, resolvers, null);
+          return createArtifacts(this.bridge, specs, { readOnly: opts?.readOnly });
         },
         "tock.shareFile": async (idOrWorkspacePath: unknown) => {
-          const target = String(idOrWorkspacePath).trim();
-          if (!target) throw new Error("share_file_target_required");
-          const existingMeta = this.bridge.files.getMeta(target);
-          if (existingMeta) {
-            return toStoredFileSummary(existingMeta);
-          }
-          if (opts?.readOnly) {
-            throw new Error("background_read_only: shareFile workspace copy blocked");
-          }
-          if (!this.bridge.workspace) throw new Error("workspace_not_available");
-          const norm = normalizeWorkspacePath(target);
-          const text = this.bridge.workspace.read(norm);
-          if (text === null) {
-            throw new Error(`workspace_file_not_found:${norm}`);
-          }
-          const fileName = norm.split("/").pop() || "workspace-file.txt";
-          const mime = inferMimeFromName(fileName);
-          const meta = await this.bridge.files.put(fileName, mime, utf8Encoder.encode(text));
-          return toStoredFileSummary(meta);
+          const shared = await shareFile(this.bridge, {
+            kind: "auto",
+            target: String(idOrWorkspacePath),
+            readOnly: opts?.readOnly,
+          });
+          if (!shared.ok) throw new Error(shared.message);
+          return shared.file;
         },
         "tock.fsRead": (path: unknown) => {
           if (!this.bridge.workspace) throw new Error("workspace_not_available");
@@ -356,7 +351,12 @@ export class DjsRuntime {
         "tock.fsEdit": (path: unknown, oldStr: unknown, newStr: unknown, replaceAll?: unknown) => {
           if (!this.bridge.workspace) throw new Error("workspace_not_available");
           if (opts?.readOnly) throw new Error("background_read_only: fsEdit blocked");
-          return this.bridge.workspace.edit(String(path), String(oldStr), String(newStr), Boolean(replaceAll));
+          return this.bridge.workspace.edit(
+            String(path),
+            String(oldStr),
+            String(newStr),
+            Boolean(replaceAll),
+          );
         },
         "tock.fsDelete": (path: unknown) => {
           if (!this.bridge.workspace) throw new Error("workspace_not_available");
@@ -372,17 +372,20 @@ export class DjsRuntime {
           return this.bridge.workspace.glob(String(pattern));
         },
         "tock.htmlPreview": async (input: unknown) => {
-          const obj = input && typeof input === "object" ? (input as { html?: unknown; path?: unknown }) : {};
-          const rawHtml = typeof obj.html === "string" ? obj.html : undefined;
-          const rawPath = typeof obj.path === "string" ? obj.path : undefined;
-          if ((rawHtml !== undefined && rawPath !== undefined) || (rawHtml === undefined && rawPath === undefined)) {
-            return { ok: false, problems: ["Pass exactly one of html or path."], warnings: [], stats: { bytes: 0, scripts: 0, svgs: 0, canvases: 0, externalLinks: 0, fileRefs: [] } };
+          const obj =
+            input && typeof input === "object"
+              ? (input as { html?: unknown; path?: unknown })
+              : {};
+          const source = resolveHtmlSource(this.bridge.workspace, obj);
+          if (!source.ok) {
+            return {
+              ok: false,
+              problems: [source.error],
+              warnings: [],
+              stats: EMPTY_HTML_STATS,
+            };
           }
-          const source = rawPath !== undefined ? this.bridge.workspace?.read(rawPath) : rawHtml;
-          if (source === null || source === undefined) {
-            return { ok: false, problems: [`Workspace file not found: ${rawPath}`], warnings: [], stats: { bytes: 0, scripts: 0, svgs: 0, canvases: 0, externalLinks: 0, fileRefs: [] } };
-          }
-          return this.previewHtml(source);
+          return this.previewHtml(source.html);
         },
         "tock.notify": async (title: unknown, body: unknown, urgency?: unknown) => {
           const u = urgency === "low" || urgency === "urgent" ? urgency : "normal";
@@ -406,12 +409,16 @@ export class DjsRuntime {
           if (!this.bridge.deliverables) throw new Error("deliverables_not_available");
           if (!input || typeof input !== "object") throw new Error("deliverable_input_required");
           const raw = input as Record<string, unknown>;
-          const kind = raw.kind === "workspace" || raw.kind === "file" || raw.kind === "surface" ? raw.kind : null;
+          const kind =
+            raw.kind === "workspace" || raw.kind === "file" || raw.kind === "surface"
+              ? raw.kind
+              : null;
           if (!kind) throw new Error("deliverable_invalid_kind");
           const deliverable = this.bridge.deliverables.publish({
             id: typeof raw.id === "string" ? raw.id : undefined,
             taskId: typeof raw.taskId === "string" ? raw.taskId : null,
-            channelId: typeof raw.channelId === "string" ? raw.channelId : (opts?.channelId ?? null),
+            channelId:
+              typeof raw.channelId === "string" ? raw.channelId : (opts?.channelId ?? null),
             kind,
             refId: String(raw.refId ?? ""),
             title: String(raw.title ?? ""),
@@ -449,12 +456,11 @@ export class DjsRuntime {
               `background_read_only: MCP tool "${String(tool)}" lacks readOnlyHint=true and is blocked during background turns`,
             );
           }
-          const res = await this.bridge.callMcpTool(
+          return this.bridge.callMcpTool(
             serverName,
             String(tool),
             (args && typeof args === "object" ? args : {}) as Record<string, unknown>,
           );
-          return this.bridge.vault.redact(typeof res === "string" ? res : JSON.stringify(res));
         },
       },
     });

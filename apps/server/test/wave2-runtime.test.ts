@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { CompactionTask, type HookRegistration } from "@earendil-works/pi-durable";
+import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import type { EmailStore } from "../src/channels/email.js";
 import type { ThreadIds } from "../src/channels/threads.js";
@@ -14,8 +14,14 @@ import type { FileStore } from "../src/persistence/files.js";
 import type { SettingsStore } from "../src/persistence/settings.js";
 import type { SurfaceStore } from "../src/persistence/surfaces.js";
 import type { HtmlVisualStore } from "../src/persistence/visuals.js";
-import type { WorkspaceStore } from "../src/persistence/workspace.js";
-import type { ExecutionGuards } from "../src/runtime/guards.js";
+import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/persistence/workspace.js";
+import {
+  STOP_AFTER_MS,
+  UPDATE_AFTER_MS,
+  WRAP_UP_AFTER_MS,
+  type ExecutionGuards,
+} from "../src/runtime/guards.js";
+import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
 import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools.js";
@@ -671,6 +677,127 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       } finally {
         doInst.models.completeSimple = origComplete;
         doInst.models.getModel = origGetModel;
+      }
+    });
+  });
+
+  it("delivers update and wrap_up nudges in afterTool without beforeTool consuming them, then stops on stop budget", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("p3-budget-split@test"));
+    await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as DOInternals;
+      const ext = createTockExtension(makeDeps(doInst));
+      const toolHook = ext.hooks!.find((h: HookRegistration) => h.task === ToolTask.definition.name)!;
+      const handlers = toolHook.handlers as {
+        beforeTool: (
+          call: { name: string; arguments: unknown },
+          api: { conversationId: string },
+        ) => Promise<{ block?: string } | undefined>;
+        afterTool: (
+          call: { name: string; arguments: unknown },
+          result: { output: Array<{ type: string; text: string }> },
+          api: { conversationId: string },
+        ) => { output: Array<{ type: string; text: string }> } | undefined;
+      };
+
+      const sessionId = "sess-budget-split";
+      const now = Date.now();
+
+      // Elapsed past UPDATE_AFTER_MS: beforeTool must NOT consume or block; afterTool must inject update nudge.
+      doInst.guards.startTurn(sessionId, now - UPDATE_AFTER_MS - 5_000);
+      const beforeUpdate = await handlers.beforeTool(
+        { name: "memory_search", arguments: { query: "q1" } },
+        { conversationId: sessionId },
+      );
+      expect(beforeUpdate).toBeUndefined();
+      const afterUpdate = handlers.afterTool(
+        { name: "memory_search", arguments: { query: "q1" } },
+        { output: [{ type: "text", text: "ok" }] },
+        { conversationId: sessionId },
+      );
+      expect(afterUpdate?.output.map((o) => o.text).join("")).toContain("turn_budget_update");
+
+      // Elapsed past WRAP_UP_AFTER_MS: beforeTool must NOT consume or block; afterTool must inject wrap_up nudge.
+      doInst.guards.startTurn(sessionId, now - WRAP_UP_AFTER_MS - 5_000);
+      const beforeWrapUp = await handlers.beforeTool(
+        { name: "memory_search", arguments: { query: "q2" } },
+        { conversationId: sessionId },
+      );
+      expect(beforeWrapUp).toBeUndefined();
+      const afterWrapUp = handlers.afterTool(
+        { name: "memory_search", arguments: { query: "q2" } },
+        { output: [{ type: "text", text: "ok" }] },
+        { conversationId: sessionId },
+      );
+      expect(afterWrapUp?.output.map((o) => o.text).join("")).toContain("turn_budget_wrap_up");
+
+      // Elapsed past STOP_AFTER_MS: beforeTool must block with turn_budget_stop.
+      doInst.guards.startTurn(sessionId, now - STOP_AFTER_MS - 5_000);
+      const beforeStop = await handlers.beforeTool(
+        { name: "memory_search", arguments: { query: "q3" } },
+        { conversationId: sessionId },
+      );
+      expect(beforeStop?.block).toContain("turn_budget_stop");
+    });
+  });
+
+  it("enforces readOnly and vault redaction in tock.memorySave, checks multi-script previewHtml, and marks truncated spills", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("p3-host-actions@test"));
+    await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as DOInternals;
+
+      // 1. tock.memorySave blocks readOnly and redacts vault secrets
+      await doInst.vault.set(
+        "STRIPE_KEY",
+        "sk_live_supersecret_999",
+        "Stripe",
+        "",
+        "https://api.stripe.com",
+      );
+      const roSave = await doInst.djs.runCode(
+        `return await tock.memorySave("fact", "should block");`,
+        {},
+        { readOnly: true },
+      );
+      expect(roSave.ok).toBe(false);
+      expect(roSave.error).toContain("background_read_only");
+
+      const redactedSave = await doInst.djs.runCode(
+        `return await tock.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
+      );
+      expect(redactedSave.ok).toBe(true);
+      const recent = doInst.memory.recent(5);
+      expect(recent[0]?.content).not.toContain("sk_live_supersecret_999");
+      expect(recent[0]?.content).toContain("[REDACTED");
+
+      // 2. previewHtml validates multiple inline scripts in one sandbox and checks attachments via getMeta
+      const existingFile = await doInst.files.put(
+        "chart.png",
+        "image/png",
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      );
+      const htmlWithIssues = `<!doctype html><html><body>
+        <img src="/api/files/${existingFile.id}" />
+        <img src="/api/files/missing-id-404" />
+        <script>const ok = 1 + 2;</script>
+        <script>const broken = (;</script>
+      </body></html>`;
+      const preview = await doInst.djs.previewHtml(htmlWithIssues);
+      expect(preview.ok).toBe(false);
+      expect(preview.problems.some((p) => p.includes("Script #2") && p.includes("syntax error"))).toBe(true);
+      expect(preview.problems.some((p) => p.includes("missing-id-404"))).toBe(true);
+      expect(preview.problems.some((p) => p.includes(existingFile.id))).toBe(false);
+
+      // 3. spillover marks truncated: true + storedBytes and honest hint when exceeding MAX_WORKSPACE_FILE_BYTES
+      const hugePayload = "😀".repeat(Math.ceil((MAX_WORKSPACE_FILE_BYTES + 2048) / 4));
+      const spilled = spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" });
+      expect(spilled.spilled).toBe(true);
+      if (spilled.spilled) {
+        expect(spilled.envelope.truncated).toBe(true);
+        expect(spilled.envelope.storedBytes).toBeDefined();
+        expect(spilled.envelope.storedBytes!).toBeLessThanOrEqual(MAX_WORKSPACE_FILE_BYTES);
+        expect(spilled.envelope.bytes).toBeGreaterThan(MAX_WORKSPACE_FILE_BYTES);
+        expect(spilled.envelope.hint).not.toContain("without data loss");
+        expect(spilled.envelope.hint).toContain("capped");
       }
     });
   });

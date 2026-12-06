@@ -2,6 +2,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type { ChatUpdate } from "@tock/protocol"
 import { ChatUpdate as ChatUpdateSchema } from "@tock/protocol"
+import { pruneByCutoff } from "../lib/sql.js"
 
 const KEEP = 512
 const PRUNE_EVERY = 64
@@ -127,8 +128,14 @@ export class ChatLog {
   }
 
   private prune(sessionId: string, seq: number): void {
+    pruneByCutoff(this.sql, {
+      table: "tock_chat_events",
+      orderColumn: "seq",
+      keep: KEEP,
+      where: "session_id = ?",
+      params: [sessionId],
+    })
     const floor = Math.max(0, seq - KEEP)
-    this.sql.exec(`DELETE FROM tock_chat_events WHERE session_id = ? AND seq <= ?`, sessionId, floor)
     this.sql.exec(`UPDATE tock_chat_streams SET floor = ? WHERE session_id = ?`, floor, sessionId)
     const row = this.rows.get(sessionId)
     if (row) this.rows.set(sessionId, { ...row, floor })

@@ -1,3 +1,4 @@
+import { capUtf8Bytes } from "../lib/text.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../persistence/workspace.js";
 
 export const SPILLOVER_THRESHOLD_BYTES = 8_192;
@@ -8,6 +9,7 @@ export const SPILLOVER_PRUNE_EVERY = 32;
 
 const SPILLOVER_HINT =
   "Full payload saved to path. Use codemode (djs) with tock.fsRead(path) to filter, slice, or aggregate without data loss.";
+const SPILLOVER_TRUNCATED_HINT = `Payload exceeded the workspace file limit; the saved file at path is capped to ${MAX_WORKSPACE_FILE_BYTES} UTF-8 bytes (trailing bytes omitted). Use codemode (djs) with tock.fsRead(path) to inspect the saved prefix or re-fetch with tighter filters.`;
 
 const MAX_PREVIEW_STRING_CHARS = 240;
 const MAX_PREVIEW_NESTED_ARRAY = 6;
@@ -16,10 +18,14 @@ const MAX_PREVIEW_DEPTH = 3;
 const MAX_PREVIEW_JSON_CHARS = 3_500;
 const MAX_SHAPE_KEYS = 20;
 
+const utf8Encoder = new TextEncoder();
+
 export interface SpilledToolEnvelope {
   readonly spilled: true;
   readonly path: string;
   readonly bytes: number;
+  readonly truncated?: true;
+  readonly storedBytes?: number;
   readonly format: "json" | "text";
   readonly shape: string;
   readonly totalItems?: number;
@@ -44,7 +50,12 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function clipPreviewValue(value: unknown, depth = 0): unknown {
-  if (value === null || value === undefined || typeof value === "boolean" || typeof value === "number") {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
     return value;
   }
   if (typeof value === "string") {
@@ -186,24 +197,11 @@ function summarizeJsonPayload(parsed: unknown): {
   };
 }
 
-function fitToMaxBytes(raw: string, maxBytes: number): string {
-  const encoder = new TextEncoder();
-  if (encoder.encode(raw).byteLength <= maxBytes) return raw;
-  let low = 0;
-  let high = raw.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (encoder.encode(raw.slice(0, mid)).byteLength <= maxBytes) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
-  }
-  return raw.slice(0, low);
-}
-
 function sanitizePrefix(prefix: string | undefined): string {
-  const cleaned = (prefix ?? "tool").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  const cleaned = (prefix ?? "tool")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
   return cleaned || "tool";
 }
 
@@ -213,7 +211,7 @@ export function spillToolResult(
   opts?: SpilloverOptions,
 ): SpilloverOutcome {
   const thresholdBytes = opts?.thresholdBytes ?? SPILLOVER_THRESHOLD_BYTES;
-  const bytes = new TextEncoder().encode(raw).byteLength;
+  const bytes = utf8Encoder.encode(raw).byteLength;
   if (bytes <= thresholdBytes) {
     return { spilled: false, text: raw };
   }
@@ -232,7 +230,9 @@ export function spillToolResult(
   const prefix = sanitizePrefix(opts?.prefix);
   const ext = isJson ? "json" : "txt";
   const path = `/workspace/.scratch/${prefix}-${id}.${ext}`;
-  const storedContent = bytes > MAX_WORKSPACE_FILE_BYTES ? fitToMaxBytes(raw, MAX_WORKSPACE_FILE_BYTES) : raw;
+  const truncated = bytes > MAX_WORKSPACE_FILE_BYTES;
+  const storedContent = truncated ? capUtf8Bytes(raw, MAX_WORKSPACE_FILE_BYTES) : raw;
+  const storedBytes = truncated ? utf8Encoder.encode(storedContent).byteLength : undefined;
 
   workspace.writeScratch(path, storedContent, {
     now,
@@ -259,11 +259,12 @@ export function spillToolResult(
     spilled: true,
     path,
     bytes,
+    ...(truncated ? { truncated: true as const, storedBytes } : {}),
     format: isJson ? "json" : "text",
     shape,
     ...(totalItems !== undefined ? { totalItems } : {}),
     preview,
-    hint: SPILLOVER_HINT,
+    hint: truncated ? SPILLOVER_TRUNCATED_HINT : SPILLOVER_HINT,
   };
 
   return {

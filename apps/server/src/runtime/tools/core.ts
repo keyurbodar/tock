@@ -1,0 +1,334 @@
+import * as Schema from "effect/Schema";
+import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-works/pi-durable";
+import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
+import { codeRunText } from "@tock/protocol";
+import { SubrequestBudgetError } from "../../lib/effect.js";
+import { saveRedactedMemory, vaultFetch } from "../host-actions.js";
+import { spillToolResult } from "../spillover.js";
+import {
+  channelIdOf,
+  errJson,
+  MemoryTopicParam,
+  okJson,
+  okText,
+  OwnerAnswer,
+  strEnum,
+  type TockToolsDeps,
+} from "./helpers.js";
+
+const TaskWriteParams = obj({
+  action: strEnum(["propose", "update", "suggest_done", "move"]),
+  taskId: opt(str({ minLength: 1 })),
+  title: opt(str({ minLength: 1 })),
+  description: opt(str()),
+  channelId: opt(str({ minLength: 1 })),
+  status: opt(strEnum(["proposed", "working", "needs_input", "suggested_done", "to_do", "dismissed"])),
+  summary: opt(str()),
+  dueAt: opt(num()),
+});
+const TaskListParams = obj({
+  channelId: opt(str({ minLength: 1 })),
+  status: opt(
+    strEnum(["active", "all", "proposed", "working", "needs_input", "suggested_done", "to_do", "completed"]),
+  ),
+});
+const HttpRequestParams = obj({
+  method: strEnum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  url: str(),
+  headers: opt(map(str())),
+  query: opt(map(str())),
+  body: opt(str()),
+});
+const AskOwnerParams = obj({
+  question: str(),
+  kind: opt(strEnum(["approval", "question"])),
+  summary: opt(str()),
+  options: opt(arr(str())),
+  multiple: opt(bool()),
+  questions: opt(arr(obj({ question: str(), options: arr(str()), multiple: opt(bool()) }))),
+});
+
+export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
+  return [
+    defineTool({
+      name: "memory_search",
+    description:
+      "Search unified long-term memory across all previous threads using hybrid FTS5 and semantic recall.",
+    parameters: obj({ query: str(), limit: opt(num()) }),
+    replay: "safe",
+    async execute(args, api) {
+      return okJson(await deps.memory.searchHybrid(args.query, args.limit ?? 8, channelIdOf(deps, api)));
+    },
+    }),
+    defineTool({
+      name: "memory_save",
+    description:
+      "Persist an atomic fact, decision, preference, or summary into unified memory under a topic.",
+    parameters: obj({
+      kind: strEnum(["fact", "decision", "summary", "preference"]),
+      topic: opt(MemoryTopicParam),
+      content: str(),
+      supersedesId: opt(str()),
+    }),
+    async execute(args, api) {
+      const res = await saveRedactedMemory(
+        { memory: deps.memory, vault: deps.vault, isMemoryPaused: () => deps.settings.get().memoryPaused },
+        {
+          kind: args.kind,
+          topic: args.topic ?? "other",
+          content: args.content,
+          sourceSessionId: String(api.conversationId),
+          channelId: channelIdOf(deps, api),
+          supersedesId: args.supersedesId,
+        },
+      );
+      return okJson(res);
+    },
+    }),
+    defineTool({
+      name: "memory_manage",
+    description:
+      "Manage unified memory: action 'topics' lists saved items by topic, 'delete_topic' deletes items under a topic, and 'reset' wipes core, channel, and item memory (optionally scoped to one channelId).",
+    parameters: obj({
+      action: strEnum(["topics", "delete_topic", "reset"]),
+      topic: opt(MemoryTopicParam),
+      channelId: opt(str({ minLength: 1 })),
+    }),
+    async execute(args, api) {
+      switch (args.action) {
+        case "topics":
+          return okJson({ topics: deps.memory.listTopics(channelIdOf(deps, api)) }, true);
+        case "delete_topic":
+          if (!args.topic) return errJson("topic_required");
+          if (args.channelId !== undefined) return errJson("channel_scope_unsupported_for_delete_topic");
+          return okJson({ deleted: deps.memory.deleteTopic(args.topic) });
+        case "reset":
+          return okJson(deps.memory.reset(args.channelId ?? null));
+        default: {
+          const _exhaustive: never = args.action;
+          throw new Error(`unsupported_memory_action:${String(_exhaustive)}`);
+        }
+      }
+    },
+    }),
+    defineTool({
+      name: "task_write",
+    description:
+      "Create or update a task: action 'propose' creates a task (proposed/working/to_do), 'update' changes status/summary/description (cannot set completed), 'suggest_done' marks suggested_done with a completion summary, and 'move' files a task into a topic channel.",
+    parameters: TaskWriteParams,
+    async execute(args, api) {
+      switch (args.action) {
+        case "propose": {
+          if (!args.title) return errJson("title_required");
+          if (args.status && args.status !== "proposed" && args.status !== "working" && args.status !== "to_do") {
+            return errJson("invalid_propose_status");
+          }
+          const task = deps.tasks.propose({
+            title: args.title,
+            description: args.description,
+            channelId: args.channelId ?? channelIdOf(deps, api),
+            status: args.status,
+            dueAt: args.dueAt,
+          });
+          deps.onTaskUpdated(task);
+          return okJson(task);
+        }
+        case "update": {
+          if (!args.taskId) return errJson("task_id_required");
+          if (args.title !== undefined) return errJson("title_update_not_supported");
+          const task = deps.tasks.updateByAgent(args.taskId, {
+            status: args.status,
+            summary: args.summary,
+            description: args.description,
+          });
+          deps.onTaskUpdated(task);
+          return okJson(task);
+        }
+        case "suggest_done": {
+          if (!args.taskId || !args.summary) return errJson("task_id_and_summary_required");
+          const task = deps.tasks.suggestDone(args.taskId, args.summary);
+          deps.onTaskUpdated(task);
+          return okJson(task);
+        }
+        case "move": {
+          if (!args.taskId || !args.channelId) return errJson("task_id_and_channel_id_required");
+          const task = deps.tasks.move(args.taskId, args.channelId);
+          deps.onTaskUpdated(task);
+          return okJson(task);
+        }
+        default: {
+          const _exhaustive: never = args.action;
+          throw new Error(`unsupported_task_action:${String(_exhaustive)}`);
+        }
+      }
+    },
+    }),
+    defineTool({
+      name: "task_list",
+    description: "List tasks across all channels or for one channel.",
+    parameters: TaskListParams,
+    replay: "safe",
+    async execute(args) {
+      return okJson({ tasks: deps.tasks.list({ channelId: args.channelId, status: args.status ?? "active" }) }, true);
+    },
+    }),
+    defineTool({
+      name: "http_request",
+    description:
+      "Call any external REST API directly. Supports origin-locked {{secret:name}} placeholders in https:// url, headers, and body with automatic secret redaction.",
+    parameters: HttpRequestParams,
+    async execute(args) {
+      try {
+        const res = await vaultFetch(deps, args);
+        const spilled = spillToolResult(deps.workspace, res.body, { prefix: "http" });
+        return okJson(
+          spilled.spilled
+            ? { status: res.status, ok: res.ok, ...(res.location !== undefined ? { location: res.location } : {}), ...spilled.envelope }
+            : { status: res.status, ok: res.ok, location: res.location, body: spilled.text },
+        );
+      } catch (err) {
+        if (Schema.is(SubrequestBudgetError)(err)) return okJson({ ok: false, error: err.message });
+        throw err;
+      }
+    },
+    }),
+    defineTool({
+      name: "ask_owner",
+    description:
+      'Pause and ask the owner before you continue. Use kind "approval" with a one-line summary for anything risky or irreversible (the owner answers Approve or Deny), or kind "question" with 2 to 4 short options when you need them to choose (multiple: true lets them pick several). They can always type their own answer instead of an option. To ask several questions at once, pass questions (each with its own 2 to 4 options and its own multiple); the answer then has one "question: choice" line per question. The run resumes with their answer as this tool\'s result.',
+    parameters: AskOwnerParams,
+    async execute(args, api, context) {
+      const sessionId = String(api.conversationId);
+      const state = await api.readSignal(OwnerAnswer, "answer", context);
+      if (state?.kind === "value") {
+        deps.onAsk(sessionId, api.taskId, null);
+        return okJson({ answer: state.value.answer });
+      }
+      const questions = args.questions
+        ?.filter((q) => q.options.length > 0)
+        .map((q) => ({ question: q.question, options: q.options.slice(0, 4), ...(q.multiple ? { multiple: true } : {}) }));
+      const kind = args.kind ?? (args.options?.length || questions?.length ? "question" : "approval");
+      const options = kind === "approval" ? ["Approve", "Deny"] : (args.options ?? questions?.[0]?.options ?? []).slice(0, 4);
+      deps.onAsk(sessionId, api.taskId, {
+        kind,
+        question: args.question,
+        summary: args.summary,
+        options,
+        ...(kind === "question" && questions?.length ? { questions } : {}),
+      });
+      return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
+    },
+    }),
+    defineTool({
+      name: "request_secret",
+    description:
+      "Ask the owner for a secret value (API key, token) through a masked field. The value is stored in the encrypted vault, bound to origin, and never shown to you; use it as {{secret:NAME}} in http_request to that origin. Pass name (UPPER_SNAKE), purpose (one line: what it unlocks) and origin (the https origin it will be sent to). Resumes with stored or declined.",
+    parameters: obj({ name: str(), purpose: str(), origin: str() }),
+    async execute(args, api, context) {
+      const sessionId = String(api.conversationId);
+      const state = await api.readSignal(OwnerAnswer, "answer", context);
+      if (state?.kind === "value") {
+        deps.onAsk(sessionId, api.taskId, null);
+        const stored = state.value.answer === "stored";
+        return okJson(
+          stored
+            ? { stored: true, use: `{{secret:${args.name}}}`, origin: args.origin }
+            : { stored: false, reason: "the owner declined" },
+        );
+      }
+      deps.onAsk(sessionId, api.taskId, { kind: "secret", question: args.purpose, summary: args.origin, options: [args.name] });
+      return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
+    },
+    }),
+    defineTool({
+      name: "notify_owner",
+    description:
+      "Send a proactive alert to the owner (live WebSocket + Web Push / webhook). Respects quiet hours: low/normal alerts queue for morning digest while urgent breaks through immediately.",
+    parameters: obj({ title: str(), body: str(), urgency: opt(strEnum(["low", "normal", "urgent"])) }),
+    async execute(args, api) {
+      return okJson(await deps.notifyOwner(args.title, args.body, args.urgency ?? "normal", String(api.conversationId)));
+    },
+    }),
+    defineTool({
+      name: "spawn_subagent",
+    description:
+      "Delegate an isolated subtask to a child subagent subject to the owner's max_subagents concurrency limit. Pass background=true to run on the configured backgroundModel when set.",
+    parameters: obj({ task: str(), background: opt(bool()) }),
+    async execute(args, api, context) {
+      const taskKey = String(api.taskId);
+      const settled = await api.readSignal(SubmissionSettled, "answered", context);
+      if (settled && "value" in settled) {
+        const val = settled.value as { status?: string; text?: string };
+        const text = val.status === "answered" ? (val.text ?? "") : `subagent_${val.status ?? "settled"}`;
+        const status =
+          val.status === "answered"
+            ? "completed"
+            : val.status === "aborted" || val.status === "cancelled"
+              ? "cancelled"
+              : "failed";
+        deps.subagents.release(taskKey, { status, summary: text.slice(0, 200) });
+        return okText(text);
+      }
+      const childId = await api.commit(async (tx) => {
+        const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
+        if (existing) return existing.id;
+        return (await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } })).id;
+      }, context);
+      await deps.subagents.acquire(taskKey, String(childId), context.abortSignal);
+      try {
+        if (args.background) await deps.configureSubagentBackgroundModel?.(String(childId));
+        const childConv = await api.conversation(childId, context);
+        await childConv?.submit(
+          { type: "input", content: args.task, requestId: `subagent:${taskKey}`, notify: { taskId: api.taskId, key: "answered" } },
+          context,
+        );
+      } catch (err) {
+        deps.subagents.release(taskKey, { status: "failed", summary: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
+      return { kind: "sleep", signals: [SubmissionSettled.key("answered")] };
+    },
+    async cancel(_args, api) {
+      const taskKey = String(api.taskId);
+      const slot = deps.subagents.getSlot(taskKey);
+      await deps.cancelSubagent?.(taskKey, slot?.conversationId);
+      deps.subagents.release(taskKey, { status: "cancelled" });
+    },
+    }),
+    defineTool({
+      name: "cancel_subagent",
+    description: "Cancel a running child subagent by its taskId and free its concurrency slot.",
+    parameters: obj({ taskId: str({ minLength: 1 }) }),
+    async execute(args) {
+      const slot = deps.subagents.getSlot(args.taskId);
+      const aborted = (await deps.cancelSubagent?.(args.taskId, slot?.conversationId)) ?? false;
+      const hadSlot = Boolean(slot);
+      if (hadSlot) deps.subagents.release(args.taskId, { status: "cancelled", summary: "cancelled" });
+      const cancelled = hadSlot || aborted;
+      const payload = {
+        cancelled,
+        taskId: args.taskId,
+        conversationId: slot?.conversationId ?? null,
+        ...(cancelled ? {} : { error: "subagent_not_found" }),
+      };
+      return cancelled ? okJson(payload) : { ...okJson(payload), isError: true as const };
+    },
+    }),
+    defineTool({
+      name: "codemode",
+    description:
+      'Execute TypeScript in the @earendil-works/djs WASM sandbox with tock.* APIs (fetch, callMcp, memory, files, scheduleFollowup, notify). Pass description: a few words on what this run does (for example "Fetch a month of stories"); the owner sees it in the work log.',
+    parameters: obj({ code: str(), params: opt(map(unknown())), description: opt(str()) }),
+    async execute(args, api) {
+      const convId = String(api.conversationId);
+      const channelInfo = deps.getChannelForSession(convId);
+      const res = await deps.djs.runCode(args.code, args.params ?? {}, {
+        readOnly: deps.isBackgroundSession(convId),
+        allowedMcp: channelInfo?.config.allowedMcp ?? null,
+        channelId: channelInfo?.threadId ?? null,
+      });
+      return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
+    },
+    }),
+  ];
+}

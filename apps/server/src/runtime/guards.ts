@@ -23,10 +23,11 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "html_preview",
 ]);
 
-export type BudgetAction =
+export type BudgetStopAction = { readonly kind: "stop"; readonly note: string };
+export type BudgetNudgeAction =
   | { readonly kind: "update"; readonly note: string }
-  | { readonly kind: "wrap_up"; readonly note: string }
-  | { readonly kind: "stop"; readonly note: string };
+  | { readonly kind: "wrap_up"; readonly note: string };
+export type BudgetAction = BudgetNudgeAction | BudgetStopAction;
 
 export function stableJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
@@ -69,18 +70,25 @@ export class TurnBudget {
     this.#given.clear();
   }
 
-  check(now = Date.now()): BudgetAction | null {
+  checkStop(now = Date.now()): BudgetStopAction | null {
     if (this.#startedAt === null) return null;
     const worked = now - this.#startedAt;
-    const minutes = Math.max(1, Math.round(worked / 60_000));
     if (worked >= STOP_AFTER_MS && !this.#given.has("stop")) {
+      const minutes = Math.max(1, Math.round(worked / 60_000));
       this.#given.add("stop");
       return {
         kind: "stop",
         note: `turn_budget_stop: You have worked ${minutes} minutes on this turn. Stop calling tools and reply now with what you have so far, what blocked you, and the next step.`,
       };
     }
+    return null;
+  }
+
+  checkNudge(now = Date.now()): BudgetNudgeAction | null {
+    if (this.#startedAt === null) return null;
+    const worked = now - this.#startedAt;
     if (worked >= WRAP_UP_AFTER_MS && !this.#given.has("wrap_up")) {
+      const minutes = Math.max(1, Math.round(worked / 60_000));
       this.#given.add("wrap_up");
       return {
         kind: "wrap_up",
@@ -95,6 +103,10 @@ export class TurnBudget {
       };
     }
     return null;
+  }
+
+  check(now = Date.now()): BudgetAction | null {
+    return this.checkStop(now) ?? this.checkNudge(now);
   }
 }
 
@@ -132,6 +144,14 @@ export class ExecutionGuards {
 
   noteSpoke(sessionId: string, now = Date.now()): void {
     this.turnBudgets.get(sessionId)?.spoke(now);
+  }
+
+  checkTurnStop(sessionId: string, now = Date.now()): BudgetStopAction | null {
+    return this.turnBudgets.get(sessionId)?.checkStop(now) ?? null;
+  }
+
+  checkTurnNudge(sessionId: string, now = Date.now()): BudgetNudgeAction | null {
+    return this.turnBudgets.get(sessionId)?.checkNudge(now) ?? null;
   }
 
   checkTurnBudget(sessionId: string, now = Date.now()): BudgetAction | null {

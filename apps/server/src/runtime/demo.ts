@@ -10,14 +10,12 @@ import {
   type Message,
   type MutableModels,
 } from "@earendil-works/pi-ai"
+import { extractMessageText } from "../lib/text.js"
 
 export { DEMO_MODEL } from "./models.js"
 
-const textOf = (message: Message | undefined): string => {
-  if (!message || message.role !== "user") return ""
-  if (typeof message.content === "string") return message.content
-  return message.content.map((block) => (block.type === "text" ? block.text : "")).join(" ")
-}
+const textOf = (message: Message | undefined): string =>
+  message && message.role === "user" ? extractMessageText(message.content, " ") : ""
 
 const REPLY = `Here's what I found, and the change is small.
 
@@ -180,7 +178,7 @@ const scripted: FauxResponseFactory = (context) => {
   const cards: [RegExp, string, Parameters<typeof fauxToolCall>[1], string][] = [
     [/propose a plan/i, "propose_plan", { title: "Fix the login loop", steps: ["Reproduce the loop on a fresh session", "Move the token read after the refresh resolves", "Add a test for the overlap", "Push fix/login-loop and open a draft PR"], notes: "About 20 minutes; nothing touches production." }, "Here's the plan. Say go and I'll start."],
     [/need my api key/i, "request_secret", { name: "WEATHER_API_KEY", purpose: "Your weather API key, so I can fetch forecasts", origin: "https://api.weather.example" }, "Thanks, I'll use it for forecasts from now on."],
-    [/rate my work/i, "request_feedback", { question: "Was the release note clear enough to send as is?" }, "Noted, thanks."],
+    [/rate my work/i, "ask_owner", { kind: "question", question: "Was the release note clear enough to send as is?", options: ["Clear as is", "Needs a tweak"] }, "Noted, thanks."],
     [/set up a routine/i, "routine_upsert", { name: "Morning forecast", schedule: "86400", scheduleType: "interval", prompt: "Check the Tokyo forecast and tell me if it will rain." }, "Done: every morning I'll check the forecast."],
     [/check back later/i, "schedule_followup", { delaySeconds: 7200, note: "see if the deploy finished" }, "I'll look again in two hours."],
   ]

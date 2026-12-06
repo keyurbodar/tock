@@ -1,0 +1,154 @@
+import { defineSignal, type TaskId } from "@earendil-works/pi-durable";
+import { lit, obj, str, union } from "@earendil-works/pi-schema";
+import { MEMORY_TOPICS, type Mention } from "@tock/protocol";
+import type { ChannelConfig, ThreadRow } from "../../channels/threads.js";
+import type { DjsRuntime } from "../../dev/djs.js";
+import type { TaskRecord, TaskStore } from "../../duet/tasks.js";
+import type { McpHub } from "../../mcp/mcp.js";
+import type { UnifiedMemory } from "../../memory/memory.js";
+import type { SkillStore } from "../../memory/skills.js";
+import type { FileStore } from "../../persistence/files.js";
+import type { SettingsStore } from "../../persistence/settings.js";
+import type { SurfaceRecord, SurfaceStore } from "../../persistence/surfaces.js";
+import type { HtmlVisualStore } from "../../persistence/visuals.js";
+import type { WorkspaceStore } from "../../persistence/workspace.js";
+import type { PipelineRecord, PipelineRunRecord } from "../../scheduling/pipelines.js";
+import type { FollowupRecord, FollowupWhenInput, RoutineStore } from "../../scheduling/routines.js";
+import type { Vault } from "../../secrets/vault.js";
+import type { NotificationUrgency, NotifyResult } from "../../types.js";
+import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../webhooks/store.js";
+import { clipToolResult, type ExecutionGuards } from "../guards.js";
+import type { SubagentPool } from "../subagents.js";
+
+export interface HistoryExcerpt {
+  readonly channelId: string;
+  readonly role: string;
+  readonly text: string;
+  readonly timestamp?: number;
+}
+
+export interface OwnerAsk {
+  kind: "approval" | "question" | "secret" | "feedback";
+  question: string;
+  summary?: string;
+  options: string[];
+  questions?: { question: string; options: string[]; multiple?: boolean }[];
+}
+
+export const OwnerAnswer = defineSignal({
+  name: "tock.owner-answer",
+  version: 1,
+  schema: obj({ answer: str() }),
+});
+
+export interface TockToolsDeps {
+  memory: UnifiedMemory;
+  vault: Vault;
+  guards: ExecutionGuards;
+  mcp: McpHub;
+  subagents: SubagentPool;
+  settings: SettingsStore;
+  routines: RoutineStore;
+  files: FileStore;
+  skills: SkillStore;
+  workspace: WorkspaceStore;
+  surfaces: SurfaceStore;
+  visuals: HtmlVisualStore;
+  tasks: TaskStore;
+  djs: DjsRuntime;
+  getLastUserQuery: (conversationId: string) => string;
+  getVisualContext?: (conversationId: string) => string;
+  isBackgroundSession: (conversationId: string) => boolean;
+  getChannelForSession: (
+    conversationId: string,
+  ) => { threadId: string; config: ChannelConfig } | undefined;
+  listChannels: () => ThreadRow[];
+  createChannel: (input: {
+    title: string;
+    folder?: string | null;
+    brief?: string | null;
+    emailAlias?: string | null;
+  }) => Promise<{ channelId: string; title: string }>;
+  postToChannel: (channelId: string, text: string) => Promise<{ ok: boolean; channelId: string }>;
+  readChannelHistory: (channelId: string, limit?: number) => Promise<HistoryExcerpt[]>;
+  searchHistory: (query: string, channelId?: string, limit?: number) => Promise<HistoryExcerpt[]>;
+  sendEmail: (input: {
+    channelId?: string | null;
+    to: string;
+    subject: string;
+    body: string;
+    inReplyTo?: string | null;
+    references?: string | null;
+  }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
+  replyEmail: (input: {
+    channelId?: string | null;
+    emailId?: string;
+    body: string;
+  }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
+  listPipelines: () => PipelineRecord[];
+  runPipeline: (pipelineId: string, input?: string) => Promise<PipelineRunRecord>;
+  resumePipeline?: (runId: string, approved?: boolean, note?: string) => Promise<PipelineRunRecord>;
+  onSurfaceUpdated: (surface: SurfaceRecord) => void;
+  onTaskUpdated: (task: TaskRecord) => void;
+  notifyOwner: (
+    title: string,
+    body: string,
+    urgency?: NotificationUrgency,
+    sessionId?: string,
+  ) => Promise<NotifyResult>;
+  scheduleFollowup: (
+    when: FollowupWhenInput,
+    note: string,
+    sessionId?: string,
+  ) => Promise<string>;
+  listFollowups: (sessionId?: string) => Promise<FollowupRecord[]>;
+  cancelFollowup: (scheduleId: string) => Promise<boolean>;
+  listWebhooks: () => Promise<WebhookRecord[]>;
+  upsertWebhook: (input: WebhookUpsertInput) => Promise<WebhookRecord>;
+  deleteWebhook: (id: string) => Promise<boolean>;
+  listWebhookErrors: (hookId?: string, limit?: number) => Promise<WebhookErrorRecord[]>;
+  onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
+  describeMention: (mention: Mention) => string | null;
+  onBeforeCompact?: (sessionId: string) => Promise<void>;
+  cancelSubagent?: (taskId: string, conversationId?: string) => Promise<boolean>;
+  configureSubagentBackgroundModel?: (conversationId: string) => Promise<void>;
+}
+
+export function strEnum<const T extends readonly string[]>(values: T) {
+  return union(values.map((v: T[number]) => lit<T[number]>(v)));
+}
+
+export const MemoryTopicParam = strEnum(MEMORY_TOPICS);
+
+export function channelIdOf(
+  deps: Pick<TockToolsDeps, "getChannelForSession">,
+  api: { readonly conversationId: unknown },
+): string | null {
+  return deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+}
+
+export function okText(text: string, clip = false) {
+  return { output: [{ type: "text" as const, text: clip ? clipToolResult(text) : text }] };
+}
+
+export function errText(text: string) {
+  return { output: [{ type: "text" as const, text }], isError: true as const };
+}
+
+export function okJson(data: unknown, clip = false) {
+  const serialized = JSON.stringify(data);
+  return {
+    output: [{ type: "text" as const, text: clip ? clipToolResult(serialized) : serialized }],
+  };
+}
+
+export function errJson(error: string, extra?: Record<string, unknown>) {
+  return {
+    output: [{ type: "text" as const, text: JSON.stringify({ error, ...extra }) }],
+    isError: true as const,
+  };
+}
+
+export function resultJson<T extends { readonly ok: boolean }>(res: T) {
+  return res.ok ? okJson(res) : { ...okJson(res), isError: true as const };
+}

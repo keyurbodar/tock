@@ -44,10 +44,14 @@ export class SubagentPool {
     this.sql.exec(`DELETE FROM tock_subagents WHERE started_at < ?`, cutoff);
   }
 
-  get runningCount(): number {
-    this.pruneStale();
+  private countActive(): number {
     const row = this.sql.exec<{ c: number }>(`SELECT COUNT(*) AS c FROM tock_subagents`).one();
     return Number(row.c ?? 0);
+  }
+
+  get runningCount(): number {
+    this.pruneStale();
+    return this.countActive();
   }
 
   get queuedCount(): number {
@@ -101,7 +105,8 @@ export class SubagentPool {
       .toArray();
     if (existing.length > 0) return;
 
-    while (this.runningCount >= this.limit) {
+    let running = this.countActive();
+    while (running >= this.limit) {
       if (signal?.aborted) {
         throw new Error("subagent_acquire_aborted");
       }
@@ -118,6 +123,7 @@ export class SubagentPool {
         this.waiters.push(onRelease);
         signal?.addEventListener("abort", onAbort, { once: true });
       });
+      running = this.runningCount;
     }
 
     this.sql.exec(
@@ -147,7 +153,10 @@ export class SubagentPool {
       status: outcome?.status ?? "completed",
       ...(outcome?.summary !== undefined ? { summary: outcome.summary } : {}),
     });
-    while (this.runningCount < this.limit && this.waiters.length > 0) {
+    if (this.waiters.length === 0) return;
+    let available = this.limit - this.runningCount;
+    while (available > 0 && this.waiters.length > 0) {
+      available -= 1;
       const next = this.waiters.shift();
       next?.();
     }
