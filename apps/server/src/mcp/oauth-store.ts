@@ -1,13 +1,15 @@
-import { constantTimeEqual } from "../auth/auth.js";
+import {
+  bytesToBase64Url,
+  createHmacTokenCodec,
+  sha256Base64Url,
+  type HmacTokenCodec,
+} from "../lib/crypto.js";
+import { deleteReturningChanged } from "../lib/sql.js";
+
+export { sha256Base64Url };
 
 export type McpScope = "read" | "write";
 export type OAuthEnvelopeKind = "client" | "code" | "token";
-
-const ENVELOPE_TAG: Record<OAuthEnvelopeKind, string> = {
-  client: "k",
-  code: "c",
-  token: "t",
-};
 
 export interface OAuthClientRecord {
   readonly clientId: string;
@@ -38,35 +40,36 @@ export type OAuthExchangeResult =
     }
   | { readonly ok: false; readonly error: string };
 
-const OAUTH_ROUTE_KEY_DOMAIN = "tock-oauth-route-v1:";
+const OAUTH_ROUTE_KEY_DOMAIN = "tock-oauth-route-v1";
 
-function base64UrlEncode(bytes: Uint8Array): string {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function base64UrlDecode(str: string): Uint8Array | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(str)) return null;
-  try {
-    const padded =
-      str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (str.length % 4)) % 4);
-    const bin = atob(padded);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  } catch {
+function validateEnvelopePair(parsed: unknown): readonly [string, string] | null {
+  if (
+    !Array.isArray(parsed) ||
+    parsed.length !== 2 ||
+    typeof parsed[0] !== "string" ||
+    typeof parsed[1] !== "string" ||
+    !parsed[0] ||
+    !parsed[1]
+  ) {
     return null;
   }
+  return [parsed[0], parsed[1]];
 }
 
-async function importRouteKey(secret: string): Promise<CryptoKey> {
-  if (!secret.trim()) {
-    throw new Error("oauth_signing_key_required");
-  }
-  const raw = new TextEncoder().encode(`${OAUTH_ROUTE_KEY_DOMAIN}${secret}`);
-  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+function makeEnvelopeCodec(tag: string): HmacTokenCodec<readonly [string, string]> {
+  return createHmacTokenCodec({
+    domain: OAUTH_ROUTE_KEY_DOMAIN,
+    tokenPrefix: `tock_${tag}_`,
+    signingPrefix: `${tag}:`,
+    validate: validateEnvelopePair,
+  });
 }
+
+const ENVELOPE_CODECS: Record<OAuthEnvelopeKind, HmacTokenCodec<readonly [string, string]>> = {
+  client: makeEnvelopeCodec("k"),
+  code: makeEnvelopeCodec("c"),
+  token: makeEnvelopeCodec("t"),
+};
 
 export async function signOAuthEnvelope(
   kind: OAuthEnvelopeKind,
@@ -74,15 +77,10 @@ export async function signOAuthEnvelope(
   value: string,
   secret: string,
 ): Promise<string> {
-  const tag = ENVELOPE_TAG[kind];
-  const key = await importRouteKey(secret);
-  const bodyB64 = base64UrlEncode(new TextEncoder().encode(JSON.stringify([owner, value])));
-  const sig = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${tag}:${bodyB64}`),
-  );
-  return `tock_${tag}_${bodyB64}.${base64UrlEncode(new Uint8Array(sig))}`;
+  if (!secret.trim()) {
+    throw new Error("oauth_signing_key_required");
+  }
+  return ENVELOPE_CODECS[kind].sign([owner, value], secret);
 }
 
 export async function verifyOAuthEnvelope(
@@ -91,51 +89,12 @@ export async function verifyOAuthEnvelope(
   secret: string,
 ): Promise<{ readonly owner: string; readonly value: string } | null> {
   if (!secret.trim()) return null;
-  const tag = ENVELOPE_TAG[expectedKind];
-  const prefix = `tock_${tag}_`;
-  if (!token.startsWith(prefix)) return null;
-  const rest = token.slice(prefix.length);
-  const dot = rest.indexOf(".");
-  if (dot <= 0 || dot !== rest.lastIndexOf(".")) return null;
-  const bodyB64 = rest.slice(0, dot);
-  const sigB64 = rest.slice(dot + 1);
-  if (!bodyB64 || !sigB64) return null;
-  const key = await importRouteKey(secret);
-  const expectedSig = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${tag}:${bodyB64}`),
-  );
-  if (!constantTimeEqual(sigB64, base64UrlEncode(new Uint8Array(expectedSig)))) return null;
-  const bytes = base64UrlDecode(bodyB64);
-  if (!bytes) return null;
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length !== 2 ||
-      typeof parsed[0] !== "string" ||
-      typeof parsed[1] !== "string" ||
-      !parsed[0] ||
-      !parsed[1]
-    ) {
-      return null;
-    }
-    return { owner: parsed[0], value: parsed[1] };
-  } catch {
-    return null;
-  }
-}
-
-export async function sha256Base64Url(input: string): Promise<string> {
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input)),
-  );
-  return base64UrlEncode(bytes);
+  const pair = await ENVELOPE_CODECS[expectedKind].verify(token, secret);
+  return pair ? { owner: pair[0], value: pair[1] } : null;
 }
 
 function randomToken(bytes = 32): string {
-  return base64UrlEncode(crypto.getRandomValues(new Uint8Array(bytes)));
+  return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
 export class McpOAuthStore {
@@ -328,12 +287,11 @@ export class McpOAuthStore {
   revokeGrant(owner: string, grantId: string): boolean {
     const trimmed = grantId.trim();
     if (trimmed.length !== 16) return false;
-    return (
-      this.sql.exec(
-        `DELETE FROM oauth_tokens WHERE owner = ? AND substr(token_hash, 1, 16) = ?`,
-        owner,
-        trimmed,
-      ).rowsWritten > 0
+    return deleteReturningChanged(
+      this.sql,
+      `DELETE FROM oauth_tokens WHERE owner = ? AND substr(token_hash, 1, 16) = ?`,
+      owner,
+      trimmed,
     );
   }
 }

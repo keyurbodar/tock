@@ -1,4 +1,8 @@
 import type { Env } from "../env.js";
+import { base64UrlToBytes, constantTimeEqual, sha256Hex } from "../lib/crypto.js";
+import { runBounded } from "../lib/effect.js";
+
+export { constantTimeEqual };
 
 interface JwkKey extends JsonWebKey {
   kid?: string;
@@ -11,17 +15,8 @@ interface JwksCache {
 }
 
 let jwksCache: JwksCache | null = null;
-
-function base64UrlToBytes(input: string): Uint8Array {
-  const padded =
-    input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
-  const binary = atob(padded);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    out[i] = binary.charCodeAt(i);
-  }
-  return out;
-}
+const utf8Decoder = new TextDecoder();
+const utf8Encoder = new TextEncoder();
 
 async function getAccessKeys(teamDomain: string): Promise<Map<string, CryptoKey>> {
   const now = Date.now();
@@ -34,9 +29,8 @@ async function getAccessKeys(teamDomain: string): Promise<Map<string, CryptoKey>
     throw new Error(`access_certs_fetch_failed_${res.status}`);
   }
   const body = (await res.json()) as { keys?: JwkKey[] };
-  const keys = new Map<string, CryptoKey>();
-  for (const jwk of body.keys ?? []) {
-    if (!jwk.kid) continue;
+  const jwks = (body.keys ?? []).filter((jwk): jwk is JwkKey & { kid: string } => Boolean(jwk.kid));
+  const entries = await runBounded(jwks, 8, async (jwk) => {
     const key = await crypto.subtle.importKey(
       "jwk",
       jwk,
@@ -44,8 +38,9 @@ async function getAccessKeys(teamDomain: string): Promise<Map<string, CryptoKey>
       false,
       ["verify"],
     );
-    keys.set(jwk.kid, key);
-  }
+    return [jwk.kid, key] as const;
+  });
+  const keys = new Map<string, CryptoKey>(entries);
   jwksCache = { domain: teamDomain, expiresAt: now + 10 * 60_000, keys };
   return keys;
 }
@@ -114,8 +109,8 @@ export async function authenticateRequest(
     iss?: string;
   };
   try {
-    header = JSON.parse(new TextDecoder().decode(base64UrlToBytes(headerB64)));
-    payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(payloadB64)));
+    header = JSON.parse(utf8Decoder.decode(base64UrlToBytes(headerB64)));
+    payload = JSON.parse(utf8Decoder.decode(base64UrlToBytes(payloadB64)));
   } catch {
     return { ok: false, reason: "invalid_jwt_json" };
   }
@@ -140,8 +135,13 @@ export async function authenticateRequest(
     return { ok: false, reason: "unknown_kid" };
   }
 
-  const data = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
-  const sig = base64UrlToBytes(sigB64);
+  let sig: Uint8Array<ArrayBuffer>;
+  try {
+    sig = base64UrlToBytes(sigB64);
+  } catch {
+    return { ok: false, reason: "invalid_signature" };
+  }
+  const data = utf8Encoder.encode(`${headerB64}.${payloadB64}`);
   const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, data);
   if (!valid) {
     return { ok: false, reason: "invalid_signature" };
@@ -157,8 +157,7 @@ export async function authenticateRequest(
 export const ACCESS_COOKIE = "tock_key";
 
 export async function accessKeyDigest(key: string): Promise<string> {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`tock-access:${key}`));
-  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return sha256Hex(`tock-access:${key}`);
 }
 
 function presentedKeyDigest(request: Request): string | null {
@@ -172,16 +171,4 @@ function presentedKeyDigest(request: Request): string | null {
 
 export function accessCookie(digest: string, maxAgeSeconds: number): string {
   return `${ACCESS_COOKIE}=${digest}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
-}
-
-export function constantTimeEqual(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const ab = enc.encode(a);
-  const bb = enc.encode(b);
-  if (ab.length !== bb.length) return false;
-  let diff = 0;
-  for (let i = 0; i < ab.length; i++) {
-    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
-  }
-  return diff === 0;
 }

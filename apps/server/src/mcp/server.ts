@@ -1,4 +1,5 @@
 import { authenticateRequest, resolveRequestOwner } from "../auth/auth.js";
+import { escapeHtml } from "../lib/text.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
 import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "./oauth-store.js";
 
@@ -74,14 +75,6 @@ const MCP_TOOLS: readonly ToolDef[] = [
 
 function tockStub(env: Env, owner: string) {
   return env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function rpcOk(id: string | number | null | undefined, result: unknown): Response {

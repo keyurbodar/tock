@@ -1,5 +1,13 @@
-import { constantTimeEqual } from "../auth/auth.js";
 import type { Env } from "../env.js";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  bytesToHex,
+  constantTimeEqual,
+  hexToBytes,
+  sha256Hex,
+  toBytes,
+} from "../lib/crypto.js";
 
 export type SignatureEncoding = "hex" | "base64";
 
@@ -29,71 +37,59 @@ const DELIVERY_ID_HEADERS = [
   "idempotency-key",
 ] as const;
 
-function toBytes(data: Uint8Array | string): Uint8Array {
-  return typeof data === "string" ? new TextEncoder().encode(data) : data;
-}
+const utf8Decoder = new TextDecoder();
 
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function hexToBytes(hex: string): Uint8Array | null {
-  const clean = hex.trim();
-  if (clean.length === 0 || clean.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(clean)) {
-    return null;
-  }
-  const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(binary);
-}
-
-function base64ToBytes(b64: string): Uint8Array | null {
-  const clean = b64.trim();
-  if (clean.length === 0) return null;
+function tryBase64ToBytes(raw: string): Uint8Array<ArrayBuffer> | null {
+  if (!raw.trim()) return null;
   try {
-    const binary = atob(clean);
-    const out = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      out[i] = binary.charCodeAt(i);
-    }
-    return out;
+    return base64ToBytes(raw);
   } catch {
     return null;
   }
 }
 
-function decodeSecretBytes(secret: string | Uint8Array): Uint8Array {
-  if (secret instanceof Uint8Array) return secret;
-  return new TextEncoder().encode(secret);
-}
-
-function decodeStandardWebhookSecret(secret: string): Uint8Array | null {
+function decodeStandardWebhookSecret(secret: string): Uint8Array<ArrayBuffer> | null {
   if (secret.startsWith("whsec_")) {
-    return base64ToBytes(secret.slice("whsec_".length));
+    return tryBase64ToBytes(secret.slice("whsec_".length));
   }
-  return new TextEncoder().encode(secret);
+  return toBytes(secret);
 }
 
 async function importHmacKey(secret: string | Uint8Array, usage: "sign" | "verify"): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",
-    decodeSecretBytes(secret),
+    toBytes(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     [usage],
   );
+}
+
+function decodeSignature(
+  signature: string,
+  opts?: { prefix?: string; encoding?: SignatureEncoding },
+): Uint8Array<ArrayBuffer> | null {
+  if (!signature) return null;
+  const prefix = opts?.prefix ?? "";
+  let rawSig = signature.trim();
+  if (prefix) {
+    if (!rawSig.startsWith(prefix)) return null;
+    rawSig = rawSig.slice(prefix.length);
+  }
+  const encoding = opts?.encoding ?? "hex";
+  const sigBytes = encoding === "base64" ? tryBase64ToBytes(rawSig) : hexToBytes(rawSig);
+  return sigBytes && sigBytes.byteLength > 0 ? sigBytes : null;
+}
+
+async function verifyHmacWithKey(
+  key: CryptoKey,
+  dataBytes: Uint8Array<ArrayBuffer>,
+  signature: string,
+  opts?: { prefix?: string; encoding?: SignatureEncoding },
+): Promise<boolean> {
+  const sigBytes = decodeSignature(signature, opts);
+  if (!sigBytes) return false;
+  return crypto.subtle.verify("HMAC", key, sigBytes, dataBytes);
 }
 
 export async function signHmacSha256(
@@ -113,15 +109,8 @@ export async function verifyHmacSha256(
   opts?: { prefix?: string; encoding?: SignatureEncoding },
 ): Promise<boolean> {
   if ((typeof secret === "string" ? !secret : secret.byteLength === 0) || !signature) return false;
-  const prefix = opts?.prefix ?? "";
-  let rawSig = signature.trim();
-  if (prefix) {
-    if (!rawSig.startsWith(prefix)) return false;
-    rawSig = rawSig.slice(prefix.length);
-  }
-  const encoding = opts?.encoding ?? "hex";
-  const sigBytes = encoding === "base64" ? base64ToBytes(rawSig) : hexToBytes(rawSig);
-  if (!sigBytes || sigBytes.byteLength === 0) return false;
+  const sigBytes = decodeSignature(signature, opts);
+  if (!sigBytes) return false;
   const key = await importHmacKey(secret, "verify");
   return crypto.subtle.verify("HMAC", key, sigBytes, toBytes(data));
 }
@@ -149,8 +138,7 @@ export async function extractDeliveryId(
     const val = normalized[name]?.trim();
     if (val) return val;
   }
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", toBytes(rawBody)));
-  return `sha256:${bytesToHex(digest)}`;
+  return `sha256:${await sha256Hex(rawBody)}`;
 }
 
 async function verifyStripeHeader(
@@ -169,9 +157,10 @@ async function verifyStripeHeader(
     if (k === "v1" && v) signatures.push(v);
   }
   if (!timestamp || signatures.length === 0) return false;
-  const signedPayload = `${timestamp}.${new TextDecoder().decode(rawBody)}`;
+  const key = await importHmacKey(secret, "verify");
+  const payloadBytes = toBytes(`${timestamp}.${utf8Decoder.decode(rawBody)}`);
   for (const sig of signatures) {
-    if (await verifyHmacSha256(secret, signedPayload, sig, { encoding: "hex" })) {
+    if (await verifyHmacWithKey(key, payloadBytes, sig, { encoding: "hex" })) {
       return true;
     }
   }
@@ -188,20 +177,19 @@ async function verifyStandardWebhookHeader(
   if (!keyBytes || keyBytes.byteLength === 0) return false;
   const webhookId = headers["webhook-id"]?.trim();
   const webhookTimestamp = headers["webhook-timestamp"]?.trim();
-  const signedPayload: Uint8Array | string =
+  const payloadBytes = toBytes(
     webhookId && webhookTimestamp
-      ? `${webhookId}.${webhookTimestamp}.${new TextDecoder().decode(rawBody)}`
-      : rawBody;
+      ? `${webhookId}.${webhookTimestamp}.${utf8Decoder.decode(rawBody)}`
+      : rawBody,
+  );
+  const key = await importHmacKey(keyBytes, "verify");
   for (const candidate of headerValue.trim().split(/\s+/)) {
-    if (candidate.startsWith("v1,")) {
-      if (await verifyHmacSha256(keyBytes, signedPayload, candidate, { prefix: "v1,", encoding: "base64" })) {
-        return true;
-      }
-    } else if (candidate.startsWith("sha256=")) {
-      if (await verifyHmacSha256(keyBytes, signedPayload, candidate, { prefix: "sha256=", encoding: "hex" })) {
-        return true;
-      }
-    } else if (await verifyHmacSha256(keyBytes, signedPayload, candidate, { encoding: "hex" })) {
+    const opts = candidate.startsWith("v1,")
+      ? ({ prefix: "v1,", encoding: "base64" } as const)
+      : candidate.startsWith("sha256=")
+        ? ({ prefix: "sha256=", encoding: "hex" } as const)
+        : ({ encoding: "hex" } as const);
+    if (await verifyHmacWithKey(key, payloadBytes, candidate, opts)) {
       return true;
     }
   }

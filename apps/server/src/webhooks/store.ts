@@ -1,3 +1,5 @@
+import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
+
 export const DEFAULT_WEBHOOK_DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ERRORS_PER_HOOK = 50;
 const PRUNE_EVERY = 64;
@@ -156,7 +158,7 @@ export class WebhookStore {
   }
 
   deleteHook(id: string): boolean {
-    return this.sql.exec(`DELETE FROM tock_webhooks WHERE id = ?`, id).rowsWritten > 0;
+    return deleteReturningChanged(this.sql, `DELETE FROM tock_webhooks WHERE id = ?`, id);
   }
 
   recordDelivery(
@@ -218,23 +220,13 @@ export class WebhookStore {
     );
     this.errorWrites++;
     if (this.errorWrites % PRUNE_EVERY === 0) {
-      const cutoff = this.sql
-        .exec<{ created_at: number }>(
-          `SELECT created_at FROM tock_webhook_errors
-           WHERE hook_id = ?
-           ORDER BY created_at DESC
-           LIMIT 1 OFFSET ?`,
-          input.hookId,
-          MAX_ERRORS_PER_HOOK - 1,
-        )
-        .toArray()[0]?.created_at;
-      if (cutoff !== undefined) {
-        this.sql.exec(
-          `DELETE FROM tock_webhook_errors WHERE hook_id = ? AND created_at < ?`,
-          input.hookId,
-          cutoff,
-        );
-      }
+      pruneByCutoff(this.sql, {
+        table: "tock_webhook_errors",
+        orderColumn: "created_at",
+        keep: MAX_ERRORS_PER_HOOK,
+        where: "hook_id = ?",
+        params: [input.hookId],
+      });
     }
     return {
       id,

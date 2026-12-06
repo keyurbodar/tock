@@ -108,4 +108,138 @@ describe("MCP and provider error resilience", () => {
       expect(failureEvents.at(-1)).toMatchObject({ serverName: "demo", kind: "auth" });
     });
   });
+
+  it("preserves OAuth tokens via closeConnection, restores idle OAuth, skips waitForConnections when ready, and serves warm SQLite discoverTools", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-oauth-perf-regression@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const removedIds: string[] = [];
+      const closedIds: string[] = [];
+      let waitCalls = 0;
+      let restoreCalls = 0;
+      let connectCalls = 0;
+      let discoverCalls = 0;
+      let listToolsCalls = 0;
+      let oauthToolAttempts = 0;
+
+      const mcpConnections: Record<string, { connectionState: string }> = {};
+
+      const fakeManager = {
+        mcpConnections,
+        listServers: () => [],
+        waitForConnections: async () => {
+          waitCalls++;
+        },
+        restoreConnectionsFromStorage: async () => {
+          restoreCalls++;
+          for (const rec of hub.listServers()) {
+            if (rec.authMode === "oauth") {
+              const sid = rec.managerServerId ?? rec.id;
+              mcpConnections[sid] = { connectionState: "ready" };
+            }
+          }
+        },
+        registerServer: async () => {},
+        connectToServer: async (id: string) => {
+          connectCalls++;
+          await Promise.resolve();
+          mcpConnections[id] = { connectionState: "ready" };
+          return { state: "connected" };
+        },
+        discoverIfConnected: async () => {
+          discoverCalls++;
+          return { success: true };
+        },
+        listTools: () => {
+          listToolsCalls++;
+          return [
+            {
+              serverId: oauthServerId,
+              name: "list_calendar",
+              description: "List calendar events",
+              annotations: { readOnlyHint: true },
+            },
+          ];
+        },
+        closeConnection: async (id: string) => {
+          closedIds.push(id);
+          delete mcpConnections[id];
+        },
+        removeServer: async (id: string) => {
+          removedIds.push(id);
+          delete mcpConnections[id];
+        },
+        callTool: async (req: { serverId: string; name: string }) => {
+          if (req.serverId === oauthServerId) {
+            oauthToolAttempts++;
+            if (oauthToolAttempts === 1) {
+              throw new Error("HTTP 401 Unauthorized: token expired");
+            }
+            return { events: ["standup"] };
+          }
+          return { ok: true, tool: req.name };
+        },
+      } as unknown as MCPClientManager;
+
+      const vault = new Vault(state.storage.sql, "test-master-key");
+      const guards = new ExecutionGuards();
+      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+
+      const oauthServer = await hub.upsertServer("gcal", "https://gcal.example/mcp", {}, "oauth");
+      const oauthServerId = oauthServer.managerServerId ?? oauthServer.id;
+      hub.indexTools("gcal", [
+        {
+          serverName: "gcal",
+          name: "list_calendar",
+          description: "List calendar events",
+          inputSchema: { type: "object", properties: {} },
+          readOnly: true,
+        },
+      ]);
+
+      // 1. Ready MCP server skips waitForConnections(5000) completely
+      mcpConnections[oauthServerId] = { connectionState: "ready" };
+      await expect(hub.callTool("gcal", "list_calendar", {})).rejects.toThrow(
+        "mcp_auth_expired:gcal:reconnect_required",
+      );
+      expect(waitCalls).toBe(0);
+
+      // 2. OAuth evictConnection uses closeConnection and NEVER calls removeServer (tokens preserved)
+      expect(closedIds).toEqual([oauthServerId]);
+      expect(removedIds).toEqual([]);
+      expect(mcpConnections[oauthServerId]).toBeUndefined();
+
+      // 3. After closeConnection / idle closeAllConnections, ensureConnected restores OAuth from storage
+      const restoredResult = await hub.callTool("gcal", "list_calendar", {});
+      expect(restoredResult).toEqual({ events: ["standup"] });
+      expect(restoreCalls).toBe(1);
+
+      // 4. Warm SQLite discoverTools(serverName, false) skips network discovery when toolCache is cold
+      const coldHub = new McpHub(state.storage, vault, guards, fakeManager);
+      const waitBeforeWarm = waitCalls;
+      const discoverBeforeWarm = discoverCalls;
+      const listToolsBeforeWarm = listToolsCalls;
+      const warmTools = await coldHub.discoverTools("gcal", false);
+      expect(warmTools.map((t) => t.name)).toEqual(["list_calendar"]);
+      expect(waitCalls).toBe(waitBeforeWarm);
+      expect(discoverCalls).toBe(discoverBeforeWarm);
+      expect(listToolsCalls).toBe(listToolsBeforeWarm);
+
+      // 5. Parallel cold connects share a single in-flight handshake
+      const fastServer = await hub.upsertServer("fast", "https://fast.example/mcp", {}, "headers");
+      const fastId = fastServer.managerServerId ?? fastServer.id;
+      delete mcpConnections[fastId];
+      const connectsBefore = connectCalls;
+      const [r1, r2, r3] = await Promise.all([
+        hub.callTool("fast", "ping_1", {}),
+        hub.callTool("fast", "ping_2", {}),
+        hub.callTool("fast", "ping_3", {}),
+      ]);
+      expect([r1, r2, r3]).toEqual([
+        { ok: true, tool: "ping_1" },
+        { ok: true, tool: "ping_2" },
+        { ok: true, tool: "ping_3" },
+      ]);
+      expect(connectCalls - connectsBefore).toBe(1);
+    });
+  });
 });
