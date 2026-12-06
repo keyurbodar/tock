@@ -171,6 +171,13 @@ export class ThreadIds {
     }
   }
 
+  rebind(threadId: string, session: string): void {
+    const prev = this.session(threadId);
+    if (prev && prev !== session) this.#sessionToThread.delete(prev);
+    this.#sql.exec("UPDATE tock_threads SET session = ? WHERE id = ?", session, threadId);
+    this.#sessionToThread.set(session, threadId);
+  }
+
   meta(threadId: string): ThreadMeta | undefined {
     const row = this.#byId(threadId);
     return row && !row.deleted ? toMeta(row) : undefined;

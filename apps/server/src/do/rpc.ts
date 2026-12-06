@@ -26,7 +26,22 @@ async function resolveThread(
     return { frame };
   }
   const known = ctx.threads.session(frame.sessionId);
-  if (known) return { frame: { ...frame, sessionId: known } as ClientFrame };
+  if (known) {
+    // Rebind orphaned legacy sessions (e.g. from pre-SQLite storage upgrades) before sending.
+    if (known !== ROOT_SESSION && frame.type === "chat.send") {
+      try {
+        await ctx.harness.session(known).messages();
+      } catch (err) {
+        if (err instanceof Error && err.message.includes("Unknown conversation")) {
+          const fresh = await ctx.harness.sessions.create();
+          await ctx.syncSessionModel(String(fresh.id));
+          ctx.threads.rebind(frame.sessionId, String(fresh.id));
+          return { frame: { ...frame, sessionId: String(fresh.id) } as ClientFrame };
+        }
+      }
+    }
+    return { frame: { ...frame, sessionId: known } as ClientFrame };
+  }
   if (frame.type !== "chat.send") return { frame, draft: frame.sessionId };
   const session = await ctx.harness.sessions.create();
   await ctx.syncSessionModel(String(session.id));

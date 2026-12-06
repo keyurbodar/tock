@@ -602,9 +602,9 @@ export class SessionStreamHub {
       session === undefined
         ? [null, [] as readonly { readonly id: unknown }[], [] as QueuedSend[]]
         : await Promise.all([
-            this.conversationDoc(session, "pi.live").then((doc) => (doc as LiveState | undefined) ?? null),
-            this.deps.harness.session(session).messages(),
-            this.queuedSends(session),
+            this.conversationDoc(session, "pi.live").then((doc) => (doc as LiveState | undefined) ?? null).catch(() => null),
+            this.deps.harness.session(session).messages().catch(() => [] as readonly { readonly id: unknown }[]),
+            this.queuedSends(session).catch(() => [] as QueuedSend[]),
           ]);
     this.flushStreaming(threadId);
     const entries = publicEntries(rawEntries);

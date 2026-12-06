@@ -97,6 +97,11 @@ const isDecodeDefect = (cause: Cause.Cause<unknown>): boolean =>
 
 const RETRY_STREAM = Symbol("retry-stream")
 
+const probeUnauthorized = (): Promise<boolean> =>
+  fetch("/api/sessions", { credentials: "same-origin", signal: AbortSignal.timeout(5_000) })
+    .then((res) => res.status === 401)
+    .catch(() => false)
+
 /**
  * Time the tab has been visible since a mark. Background tabs throttle or freeze timers (Chrome to about once a minute,
  * Safari entirely), so a deadline measured in wall time expires while a healthy socket waits for the tab to come back.
@@ -211,7 +216,8 @@ class Connection implements RpcTransport {
   }
 
   start(): void {
-    Effect.runFork(FiberHandle.run(this.supervisorHandle, this.supervise(), { onlyIfMissing: true }))
+    const resumingAuth = this.state === "unauthorized"
+    Effect.runFork(FiberHandle.run(this.supervisorHandle, this.supervise(), resumingAuth ? undefined : { onlyIfMissing: true }))
     Effect.runFork(
       FiberMap.run(this.subscriptionFibers, "__events_hub__", this.watchAppEvents(), { onlyIfMissing: true }),
     )
@@ -341,11 +347,26 @@ class Connection implements RpcTransport {
         )
       yield* SubscriptionRef.set(this.session, Option.none())
       this.client = null
+      if (!opened) {
+        const unauth = yield* Effect.tryPromise({
+          try: probeUnauthorized,
+          catch: () => false,
+        }).pipe(Effect.orElseSucceed(() => false))
+        if (unauth) {
+          yield* SubscriptionRef.set(this.stateRef, "unauthorized")
+          return yield* Effect.fail("unauthorized" as const)
+        }
+        yield* SubscriptionRef.set(this.stateRef, "closed")
+        return yield* Effect.fail("disconnected" as const)
+      }
       yield* SubscriptionRef.set(this.stateRef, "closed")
-      if (!opened) return yield* Effect.fail("disconnected" as const)
       yield* Effect.sleep("400 millis")
     })
-    return oneCycle.pipe(Effect.retry(RECONNECT_SCHEDULE), Effect.ignore, Effect.forever)
+    return oneCycle.pipe(
+      Effect.retry({ schedule: RECONNECT_SCHEDULE, while: (err) => err === "disconnected" }),
+      Effect.repeat({ while: () => this.state !== "unauthorized" }),
+      Effect.ignore,
+    )
   }
 
   /** One socket, its protocol and its client, published until its transport ends. */

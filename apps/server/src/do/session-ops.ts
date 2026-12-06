@@ -9,6 +9,7 @@ import { importPortableZip } from "../files/backup-import.js";
 import {
   allowedSpec,
   chatModelSpec,
+  defaultModelSpec,
   parseModelSpec,
   resolveModel,
   usesDemo,
@@ -25,8 +26,11 @@ import type { TockContext } from "./context.js";
 const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 export async function syncSessionModel(ctx: TockContext, sessionId: string): Promise<void> {
+  await ctx.modelsReadyNow();
   const chCfg = ctx.threads.channelConfigBySession(sessionId)?.config;
-  const parsed = parseModelSpec(chatModelSpec(ctx.env, chCfg?.model ?? ctx.settingsStore.get().model));
+  const candidate = chatModelSpec(ctx.env, chCfg?.model ?? ctx.settingsStore.get().model);
+  const spec = resolveModel(ctx.models, candidate, ctx.env) ? candidate : defaultModelSpec(ctx.env);
+  const parsed = parseModelSpec(spec);
   const thinking =
     chCfg?.thinkingLevel && VALID_THINKING_LEVELS.has(chCfg.thinkingLevel as ThinkingLevelOption)
       ? (chCfg.thinkingLevel as ThinkingLevelOption)

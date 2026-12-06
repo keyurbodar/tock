@@ -267,7 +267,6 @@ export class TockDO extends DurableObject<Env> {
   private async seedCredentials(): Promise<void> {
     const key = this.env.OPENCODE_API_KEY?.trim();
     if (!key) return;
-    if (this.vault.listMeta().some((m) => m.name === `llm:${OPENCODE_PROVIDER}`)) return;
     if (await this.credentials.read(OPENCODE_PROVIDER)) return;
     await this.credentials.modify(OPENCODE_PROVIDER, async () => ({ type: "api_key", key }));
   }
