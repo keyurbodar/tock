@@ -102,7 +102,7 @@ export async function signHmacSha256(
   return encoding === "base64" ? bytesToBase64(sig) : bytesToHex(sig);
 }
 
-export async function verifyHmacSha256(
+async function verifyHmacSha256(
   secret: string | Uint8Array,
   data: Uint8Array | string,
   signature: string,
@@ -273,7 +273,7 @@ export async function verifyWebhookAuth(input: {
   return { ok: false, reason: "invalid_webhook_token" };
 }
 
-export function resolveEdgeWebhookConfig(env: Env, hookId: string): WebhookSignatureConfig | null {
+function resolveEdgeWebhookConfig(env: Env, hookId: string): WebhookSignatureConfig | null {
   if (env.WEBHOOK_SECRETS_JSON) {
     let parsed: unknown;
     try {

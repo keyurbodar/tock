@@ -28,7 +28,7 @@ export function isArtifactFormat(value: unknown): value is ArtifactFormat {
   return typeof value === "string" && ARTIFACT_FORMAT_SET.has(value);
 }
 
-export const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
+const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -88,7 +88,7 @@ export const FORMAT_BY_EXTENSION: Readonly<Record<string, ArtifactFormat>> = {
   docx: "docx",
 };
 
-export const BINARY_EXTENSIONS = new Set([
+const BINARY_EXTENSIONS = new Set([
   "png",
   "jpg",
   "jpeg",
@@ -135,7 +135,7 @@ export const BINARY_EXTENSIONS = new Set([
   "eot",
 ]);
 
-export const BINARY_MIMES = new Set([
+const BINARY_MIMES = new Set([
   "application/zip",
   "application/gzip",
   "application/x-gzip",

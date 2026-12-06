@@ -8,10 +8,10 @@
  * A value with whitespace or a quote is quoted: @file:"<id>/March numbers.pdf". A mention ends at whitespace, the end
  * of the text, or trailing punctuation (which stays text).
  */
-export const MENTION_KINDS = ["helper", "person", "file", "folder", "app", "date", "channel", "task", "skill"] as const
+const MENTION_KINDS = ["helper", "person", "file", "folder", "app", "date", "channel", "task", "skill"] as const
 export type MentionKind = (typeof MENTION_KINDS)[number]
 
-export const SIGIL: Record<MentionKind, "@" | "#" | "/"> = { helper: "@", person: "@", file: "@", folder: "@", app: "@", date: "@", channel: "#", task: "#", skill: "/" }
+const SIGIL: Record<MentionKind, "@" | "#" | "/"> = { helper: "@", person: "@", file: "@", folder: "@", app: "@", date: "@", channel: "#", task: "#", skill: "/" }
 
 export interface Mention {
   readonly kind: MentionKind

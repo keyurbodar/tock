@@ -160,7 +160,7 @@ function pairCoords(raw: unknown): readonly [number, number] | undefined {
   return undefined
 }
 
-export function normalizeSketchElement(raw: unknown): SketchElement | undefined {
+function normalizeSketchElement(raw: unknown): SketchElement | undefined {
   if (!isRecord(raw) || typeof raw.kind !== "string") return undefined
   const stroke = sketchColor(raw.stroke)
   const fill = sketchColor(raw.fill)

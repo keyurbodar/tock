@@ -7,7 +7,7 @@ const SECRET_TEMPLATE_RE = /\{\{secret:([a-zA-Z0-9_.-]+)\}\}/g;
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
-export function normalizeSecretOrigin(origin: string): string {
+function normalizeSecretOrigin(origin: string): string {
   const trimmed = origin.trim();
   if (!trimmed) return "";
   let parsed: URL;

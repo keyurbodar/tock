@@ -1,9 +1,9 @@
 import { capUtf8Bytes } from "../lib/text.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../files/workspace.js";
 
-export const SPILLOVER_THRESHOLD_BYTES = 8_192;
-export const SPILLOVER_PREVIEW_ITEMS = 8;
-export const SPILLOVER_TEXT_PREVIEW_CHARS = 2_000;
+const SPILLOVER_THRESHOLD_BYTES = 8_192;
+const SPILLOVER_PREVIEW_ITEMS = 8;
+const SPILLOVER_TEXT_PREVIEW_CHARS = 2_000;
 export const SPILLOVER_SCRATCH_TTL_MS = 24 * 60 * 60 * 1000;
 export const SPILLOVER_PRUNE_EVERY = 32;
 

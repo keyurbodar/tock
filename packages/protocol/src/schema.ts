@@ -5,16 +5,16 @@ import { Fallback, LenientArray, Open } from "./lenient"
 export const ThinkingLevel = Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
 export type ThinkingLevel = typeof ThinkingLevel.Type
 
-export const TextBlock = Open({ type: Schema.Literal("text"), text: Schema.String })
+const TextBlock = Open({ type: Schema.Literal("text"), text: Schema.String })
 export type TextBlock = typeof TextBlock.Type
-export const ThinkingBlock = Open({ type: Schema.Literal("thinking"), thinking: Schema.String })
+const ThinkingBlock = Open({ type: Schema.Literal("thinking"), thinking: Schema.String })
 export type ThinkingBlock = typeof ThinkingBlock.Type
 export const ImageBlock = Open({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String })
 export type ImageBlock = typeof ImageBlock.Type
-export const ToolCallBlock = Open({ type: Schema.Literal("toolCall"), id: Schema.String, name: Schema.String, arguments: Schema.Record(Schema.String, Schema.Unknown) })
+const ToolCallBlock = Open({ type: Schema.Literal("toolCall"), id: Schema.String, name: Schema.String, arguments: Schema.Record(Schema.String, Schema.Unknown) })
 export type ToolCallBlock = typeof ToolCallBlock.Type
 
-export const UserMessage = Open({
+const UserMessage = Open({
   role: Schema.Literal("user"),
   content: Schema.Union([Schema.String, LenientArray(Schema.Union([TextBlock, ImageBlock]))]),
   timestamp: Schema.optional(Schema.Number),
@@ -77,7 +77,7 @@ export const StepRecord = Schema.Struct({
 export type StepRecord = typeof StepRecord.Type
 export type StepsById = Readonly<Record<string, StepRecord>>
 
-export const RunFailure = Schema.Struct({ reason: Schema.String, detail: Schema.optional(Schema.String) })
+const RunFailure = Schema.Struct({ reason: Schema.String, detail: Schema.optional(Schema.String) })
 export type RunFailure = typeof RunFailure.Type
 
 /** pi's live document for a chat: the run, the answer being generated, running tools, and how the last run failed. */
@@ -104,9 +104,9 @@ export type ChannelIcon = typeof ChannelIcon.Type
 export const ChannelTone = Schema.Literals(CHANNEL_TONES)
 export type ChannelTone = typeof ChannelTone.Type
 /** Who set a chat's title: the namer from the first message, or the owner (whose rename always wins). */
-export const TitleSource = Schema.Literals(["auto", "user"])
+const TitleSource = Schema.Literals(["auto", "user"])
 export type TitleSource = typeof TitleSource.Type
-export const NeedsKind = Schema.Literals(["approval", "question", "secret", "feedback"])
+const NeedsKind = Schema.Literals(["approval", "question", "secret", "feedback"])
 export type NeedsKind = typeof NeedsKind.Type
 
 /** A chat's metadata. Every field falls back to its default, so a row stored by an older build still lists. */
@@ -132,7 +132,7 @@ export const ThreadMeta = Schema.Struct({
 })
 export type ThreadMeta = typeof ThreadMeta.Type
 
-export const emptyMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null }
+const emptyMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null }
 
 /** One chat as the sidebar lists it: its summary row, metadata and whether a run or a question holds it. Only the id is required. */
 export const ThreadRow = Schema.Struct({
@@ -151,7 +151,7 @@ export const ThreadRow = Schema.Struct({
   meta: Fallback(ThreadMeta, emptyMeta),
 })
 export type ThreadRow = typeof ThreadRow.Type
-export const ThreadRows = LenientArray(ThreadRow)
+const ThreadRows = LenientArray(ThreadRow)
 
 /** t3code's OrchestrationV2OlderSettledThreads: where session.list cut settled chats, and how many are older. */
 export const OlderSettled = Schema.Struct({
@@ -170,7 +170,7 @@ export const SessionList = Schema.Struct({ threads: ThreadRows, olderSettled: Fa
 export type SessionList = typeof SessionList.Type
 
 /** A file the owner has, as the server lists it. */
-export const FileRow = Schema.Struct({
+const FileRow = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   mime: Schema.optional(Schema.String),

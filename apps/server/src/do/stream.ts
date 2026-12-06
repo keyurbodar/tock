@@ -31,14 +31,14 @@ import {
 } from "./ws-codec.js";
 
 /** Coalesce streaming text deltas so bursts emit at most one frame per window with the newest text. */
-export const STREAMING_WINDOW_MS = 50;
+const STREAMING_WINDOW_MS = 50;
 
 export const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly EntryRecord[] =>
   entries
     .filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]))
     .map((entry) => ({ ...entry, id: String(entry.id) }) as EntryRecord);
 
-export const loggedLive = (live: LiveState | null): LiveState | null => {
+const loggedLive = (live: LiveState | null): LiveState | null => {
   if (live === null) return null;
   const run = live.run === undefined ? undefined : { ...live.run, taskId: String(live.run.taskId) };
   const withRun = run === undefined ? live : { ...live, run };
@@ -56,7 +56,7 @@ export const inputText = (content: unknown): string =>
           .join("")
       : "";
 
-export const liveMarker = (logged: LiveState | null): string => {
+const liveMarker = (logged: LiveState | null): string => {
   const toolSig = (logged?.tools ?? []).map((slot) => `${slot.callId}:${slot.status}`).join(",");
   const retrySig = logged?.generation?.retry?.error ?? null;
   return JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null, toolSig, retrySig]);

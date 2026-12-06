@@ -24,14 +24,14 @@ export const SettingsPatch = Schema.Struct({
 })
 export type SettingsPatch = typeof SettingsPatch.Type
 
-export const AuthMode = Schema.Literals(["headers", "oauth", "sse"])
+const AuthMode = Schema.Literals(["headers", "oauth", "sse"])
 export const MEMORY_TOPICS = ["role", "people", "preferences", "projects", "channel_rules", "other"] as const
 export const MemoryTopic = Schema.Literals(MEMORY_TOPICS)
 export type MemoryTopic = typeof MemoryTopic.Type
 export const TASK_STATUSES = ["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed"] as const
 export const TaskStatus = Schema.Literals(TASK_STATUSES)
 export type TaskStatus = typeof TaskStatus.Type
-export const RoutineInput = Schema.Struct({
+const RoutineInput = Schema.Struct({
   id: optional(NonEmpty),
   name: NonEmpty,
   schedule: NonEmpty,
@@ -46,18 +46,18 @@ export const RoutineInput = Schema.Struct({
   autoDeleteOnMatch: optional(Schema.Boolean),
   surfaceId: optional(Schema.NullOr(NonEmpty)),
 })
-export const PipelineStep = Schema.Union([
+const PipelineStep = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("channel"), channelId: NonEmpty, instructions: NonEmpty }),
   Schema.Struct({ kind: Schema.Literal("approval"), note: Schema.String }),
 ])
-export const PipelineInput = Schema.Struct({
+const PipelineInput = Schema.Struct({
   id: optional(NonEmpty),
   name: NonEmptyText(60),
   steps: Schema.Array(PipelineStep).check(Schema.isMaxLength(10)),
   cron: optional(Schema.NullOr(Schema.String)),
   enabled: optional(Schema.Boolean),
 })
-export const NoteInput = Schema.Struct({
+const NoteInput = Schema.Struct({
   id: NonEmptyText(200),
   chat: Schema.NullOr(Text(80)),
   tone: Schema.Literals(["needs", "done", "failed"]),

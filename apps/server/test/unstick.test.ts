@@ -79,8 +79,8 @@ describe("a send always takes over the chat", () => {
     await until(() => tock.messages(sessionId).then(pendingAsk), "the pending ask");
     await runInDurableObject(tock.stub, async (instance: TockDO, state) => {
       state.storage.sql.exec("UPDATE pending_asks SET answered = 1, answered_at = ?", Date.now() - 120_000);
-      const inner = instance as unknown as { sweepStuck(): Promise<void> };
-      await inner.sweepStuck();
+      const inner = instance as unknown as { runState: { sweepStuck(): Promise<void> } };
+      await inner.runState.sweepStuck();
     });
     await until(() => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
     await until(async () => ((await tock.call("session.list")).threads.find((row) => row.id === sessionId)?.busy === false ? true : undefined), "the chat idle");

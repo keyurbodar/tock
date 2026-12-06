@@ -58,7 +58,7 @@ const COLUMNS =
   "id, session, created_at, title, pinned, archived, unread, deleted, folder, snoozed_until, icon, tone, title_source, read_at, reply_at, settled_at, unsettled_at, summary_title, preview, message_count, updated_at, mine, summary_at, brief, model, thinking_level, allowed_mcp_json, allowed_skills_json, email_alias";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-export const AUTO_SETTLE_AFTER_DAYS = 7;
+const AUTO_SETTLE_AFTER_DAYS = 7;
 export const NEWEST_SETTLED_KEPT = 25;
 
 const toMeta = (row: Row): ThreadMeta => ({

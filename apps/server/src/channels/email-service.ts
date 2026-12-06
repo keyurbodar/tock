@@ -2,9 +2,8 @@ import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "./email.js";
 import type { ThreadIds } from "./threads.js";
 import type { Env } from "../env.js";
-import { formatFileRef } from "../files/document-writer.js";
-import type { FileStore } from "../files/store.js";
-import type { WakeSessionOptions } from "../do/rpc.js";
+import { formatFileRef, type FileStore } from "../files/store.js";
+import type { WakeSessionOptions } from "../types.js";
 
 export interface EmailServiceDeps {
   readonly env: Env;
@@ -95,7 +94,7 @@ export async function handleInboundEmail(
   };
 }
 
-export function resolveFromAddress(
+function resolveFromAddress(
   env: Pick<Env, "EMAIL_DOMAIN" | "EMAIL_OWNER">,
   threads: ThreadIds,
   channelId?: string | null,

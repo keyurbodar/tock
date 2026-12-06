@@ -1,93 +1,15 @@
-import type { InputEntry } from "@earendil-works/pi-durable";
-import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import type { RequestTag, ThreadMeta } from "@tock/protocol";
+import { ROOT_SESSION } from "agents/harness/pi";
+import type { RequestTag } from "@tock/protocol";
+import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { summarizeSend } from "../channels/summary.js";
-import { isThreadId, type SettledCursor, type ThreadIds, type ThreadRow } from "../channels/threads.js";
-import type { DeliverableStore } from "../storage/deliverables.js";
-import type { TaskStore } from "../storage/tasks.js";
-import { mcpServerView, type McpHub } from "../mcp/hub.js";
+import { isThreadId, type SettledCursor, type ThreadIds } from "../channels/threads.js";
 import { searchMcpRegistry } from "../mcp/catalog.js";
-import type { UnifiedMemory } from "../memory/store.js";
-import type { NoteStore } from "../memory/notes.js";
-import type { SkillStore } from "../memory/skills.js";
-import type { FileStore } from "../files/store.js";
-import type { SettingsStore } from "../storage/settings.js";
-import type { SurfaceStore } from "../storage/surfaces.js";
-import type { WorkspaceStore } from "../files/workspace.js";
-import type { PipelineRunRecord, PipelineStore } from "../automation/pipelines.js";
-import type { PushNotifier } from "../automation/push.js";
-import type { RoutineStore } from "../automation/routines.js";
-import type { Vault } from "../security/vault.js";
-import type { ClientFrame, OwnerSettings, QueuedNotificationRecord, ThinkingLevelOption } from "../types.js";
-import { ANSWER_SEND_WINDOW_MS, type PendingAskRecord, type RunStateStore } from "./run-state.js";
-import { publicEntries, type SessionStreamHub } from "./stream.js";
-
-export interface WakeSessionOptions {
-  readonly sessionId: string;
-  readonly text: string;
-  readonly runContextQuery?: string;
-  readonly visualContext?: string;
-  readonly background?: boolean;
-  readonly useBackgroundModel?: boolean;
-  readonly model?: string;
-  readonly thinkingLevel?: ThinkingLevelOption;
-  readonly operationId?: string;
-  readonly onAbort?: "withdraw" | "keep";
-  readonly entry?: InputEntry;
-  readonly skipModelSync?: boolean;
-}
-
-export interface RpcDispatcherDeps {
-  readonly ctx: DurableObjectState;
-  readonly harness: PiHarness;
-  readonly threads: ThreadIds;
-  readonly stream: SessionStreamHub;
-  readonly runState: RunStateStore;
-  readonly settingsStore: SettingsStore;
-  readonly vault: Vault;
-  readonly memory: UnifiedMemory;
-  readonly mcp: McpHub;
-  readonly routines: RoutineStore;
-  readonly pipelines: PipelineStore;
-  readonly workspace: WorkspaceStore;
-  readonly surfaces: SurfaceStore;
-  readonly tasks: TaskStore;
-  readonly deliverables: DeliverableStore;
-  readonly skills: SkillStore;
-  readonly files: FileStore;
-  readonly push: PushNotifier;
-  readonly notes: NoteStore;
-  readonly runningSessions: Set<string>;
-  readonly getOwner: () => string;
-  readonly broadcastMeta: (threadId: string, meta: ThreadMeta) => void;
-  readonly syncSessionModel: (sessionId: string) => Promise<void>;
-  readonly configureSession: (
-    sessionId: string,
-    opts: { model?: string; thinkingLevel?: ThinkingLevelOption },
-  ) => Promise<unknown>;
-  readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
-  readonly endRun: (sessionId: string) => Promise<void>;
-  readonly nameThread: (sessionId: string, text: string, preferredModel?: string) => Promise<void>;
-  readonly listSessionSummaries: () => Promise<unknown>;
-  readonly busySessions: () => Promise<ReadonlySet<string>>;
-  readonly listed: (
-    rows: readonly ThreadRow[],
-    busy: ReadonlySet<string>,
-    asks?: ReadonlyMap<string, PendingAskRecord>,
-  ) => unknown[];
-  readonly updateSettings: (patch: Partial<Omit<OwnerSettings, "updatedAt">>) => Promise<OwnerSettings>;
-  readonly listAvailableModels: (provider?: string) => Promise<unknown>;
-  readonly refreshModels: (providers?: readonly string[]) => Promise<{ refreshed: boolean; errorCount: number }>;
-  readonly executePipeline: (pipelineId: string, inputText: string) => Promise<PipelineRunRecord>;
-  readonly resumePipeline: (runId: string, approved?: boolean, note?: string) => Promise<PipelineRunRecord>;
-  readonly createVisualShareToken: (
-    visualId: string,
-    ttlSeconds?: number,
-  ) => Promise<{ readonly token: string; readonly urlPath: string; readonly exp?: number }>;
-  readonly revokeVisualShareToken: (visualId: string) => boolean;
-  readonly syncProactiveRoutines: () => Promise<unknown>;
-  readonly flushQueuedNotifications: () => Promise<{ flushed: number; items: QueuedNotificationRecord[] }>;
-}
+import { mcpServerView } from "../mcp/hub.js";
+import type { ClientFrame } from "../types.js";
+import type { TockContext } from "./context.js";
+import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
+import * as ops from "./session-ops.js";
+import { publicEntries } from "./stream.js";
 
 export function publicPayload(threads: ThreadIds, payload: unknown): unknown {
   if (!payload || typeof payload !== "object" || !("sessionId" in payload)) return payload;
@@ -96,24 +18,24 @@ export function publicPayload(threads: ThreadIds, payload: unknown): unknown {
   return { ...payload, sessionId: threads.thread(sessionId) };
 }
 
-export async function resolveThread(
-  deps: Pick<RpcDispatcherDeps, "threads" | "harness" | "syncSessionModel">,
+async function resolveThread(
+  ctx: TockContext,
   frame: ClientFrame,
 ): Promise<{ frame: ClientFrame; draft?: string }> {
   if (!("sessionId" in frame) || typeof frame.sessionId !== "string" || !isThreadId(frame.sessionId)) {
     return { frame };
   }
-  const known = deps.threads.session(frame.sessionId);
+  const known = ctx.threads.session(frame.sessionId);
   if (known) return { frame: { ...frame, sessionId: known } as ClientFrame };
   if (frame.type !== "chat.send") return { frame, draft: frame.sessionId };
-  const session = await deps.harness.sessions.create();
-  await deps.syncSessionModel(String(session.id));
-  deps.threads.bind(frame.sessionId, String(session.id));
+  const session = await ctx.harness.sessions.create();
+  await ctx.syncSessionModel(String(session.id));
+  ctx.threads.bind(frame.sessionId, String(session.id));
   return { frame: { ...frame, sessionId: String(session.id) } as ClientFrame };
 }
 
 /** A chat the server does not have yet (the client minted its id): it holds nothing until the first send binds it. */
-export function draftFrame(frame: ClientFrame): unknown {
+function draftFrame(frame: ClientFrame): unknown {
   switch (frame.type) {
     case "session.messages":
     case "file.list":
@@ -126,32 +48,32 @@ export function draftFrame(frame: ClientFrame): unknown {
 }
 
 async function takeOverAndFoldBacklog(
-  deps: Pick<RpcDispatcherDeps, "stream" | "runState" | "runningSessions" | "endRun" | "harness">,
+  ctx: TockContext,
   sessionId: string,
   text: string,
   opts: { readonly answeredAsk: boolean },
 ): Promise<string> {
   const [live, inbox] = await Promise.all([
-    deps.stream.conversationDoc(sessionId, "pi.live").catch((err) => {
+    ctx.stream.conversationDoc(sessionId, "pi.live").catch((err) => {
       console.warn(`takeOverAndFoldBacklog conversationDoc(${sessionId}, pi.live) failed:`, err);
       return undefined;
     }) as Promise<{ run?: unknown } | undefined>,
-    deps.stream.conversationDoc(sessionId, "pi.inbox").catch(() => undefined),
+    ctx.stream.conversationDoc(sessionId, "pi.inbox").catch(() => undefined),
   ]);
   const shouldEnd =
     !opts.answeredAsk &&
     (live?.run !== undefined ||
-      deps.runState.getPendingAsk(sessionId) !== undefined ||
-      deps.runningSessions.has(sessionId));
+      ctx.runState.getPendingAsk(sessionId) !== undefined ||
+      ctx.runningSessions.has(sessionId));
   if (shouldEnd) {
-    await deps.endRun(sessionId);
+    await ctx.endRun(sessionId);
   }
   const hasInboxItems = Boolean((inbox as { items?: readonly unknown[] } | undefined)?.items?.length);
   if (!hasInboxItems) return text;
-  const backlog = await deps.stream.queuedSends(sessionId, shouldEnd ? undefined : inbox);
+  const backlog = await ctx.stream.queuedSends(sessionId, shouldEnd ? undefined : inbox);
   if (backlog.length === 0) return text;
   await Promise.all(
-    backlog.map((send) => deps.harness.abort({ session: sessionId, operationId: send.operationId })),
+    backlog.map((send) => ctx.harness.abort({ session: sessionId, operationId: send.operationId })),
   );
   return [...backlog.map((send) => send.text), text].join("\n\n");
 }
@@ -173,33 +95,33 @@ function sanitizeVisualContext(visualContext: string | undefined): string {
  * so the tag picks the work and nothing is re-validated here.
  */
 export async function dispatchRpcRequest(
-  deps: RpcDispatcherDeps,
+  ctx: TockContext,
   tag: RequestTag,
   body: Record<string, unknown>,
 ): Promise<unknown> {
-  const { frame, draft } = await resolveThread(deps, { ...body, type: tag } as ClientFrame);
+  const { frame, draft } = await resolveThread(ctx, { ...body, type: tag } as ClientFrame);
   if (draft !== undefined) return draftFrame(frame);
   switch (frame.type) {
     case "chat.subscribe":
     case "events.subscribe":
       throw new Error("streamed_method");
     case "ask.answer":
-      return await deps.runState.answerAsk(frame.sessionId ?? ROOT_SESSION, frame.answer);
+      return await ctx.runState.answerAsk(frame.sessionId ?? ROOT_SESSION, frame.answer);
     case "session.configure":
-      return await deps.configureSession(frame.sessionId ?? ROOT_SESSION, {
+      return await ops.configureSession(ctx, frame.sessionId ?? ROOT_SESSION, {
         model: frame.model,
         thinkingLevel: frame.thinkingLevel,
       });
     case "chat.send": {
       const sessionId = frame.sessionId ?? ROOT_SESSION;
       const cleanCtx = sanitizeVisualContext(frame.visualContext);
-      const threadId = deps.threads.thread(sessionId);
-      const resumed = deps.threads.sent(threadId, summarizeSend(frame.text), Date.now());
-      if (resumed) deps.broadcastMeta(threadId, resumed);
-      const ask = deps.runState.getPendingAsk(sessionId);
+      const threadId = ctx.threads.thread(sessionId);
+      const resumed = ctx.threads.sent(threadId, summarizeSend(frame.text), Date.now());
+      if (resumed) ctx.broadcastMeta(threadId, resumed);
+      const ask = ctx.runState.getPendingAsk(sessionId);
       const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
-      const text = await takeOverAndFoldBacklog(deps, sessionId, frame.text, { answeredAsk: justAnswered });
-      const receipt = await deps.wakeSession({
+      const text = await takeOverAndFoldBacklog(ctx, sessionId, frame.text, { answeredAsk: justAnswered });
+      const receipt = await ctx.wakeSession({
         sessionId,
         text,
         runContextQuery: frame.text,
@@ -209,184 +131,184 @@ export async function dispatchRpcRequest(
         operationId: frame.operationId,
         onAbort: "keep",
       });
-      deps.ctx.waitUntil(
-        deps.nameThread(sessionId, frame.text, frame.model).catch((err) => {
+      ctx.ctx.waitUntil(
+        ops.nameThread(ctx, sessionId, frame.text, frame.model).catch((err) => {
           console.warn(`nameThread(${sessionId}) failed:`, err);
         }),
       );
-      return { ...receipt, queued: await deps.stream.announceQueue(sessionId) };
+      return { ...receipt, queued: await ctx.stream.announceQueue(sessionId) };
     }
     case "chat.abort": {
       const sessionId = frame.sessionId ?? ROOT_SESSION;
-      const aborted = await deps.harness.abort({ session: sessionId, operationId: frame.operationId });
-      const ask = deps.runState.getPendingAsk(sessionId);
-      if (ask && frame.operationId === undefined) deps.runState.trackAsk(sessionId, ask.taskId, null);
-      if (frame.operationId === undefined && (await deps.stream.queuedSends(sessionId)).length > 0) {
-        await deps.harness.session(sessionId).continue();
+      const aborted = await ctx.harness.abort({ session: sessionId, operationId: frame.operationId });
+      const ask = ctx.runState.getPendingAsk(sessionId);
+      if (ask && frame.operationId === undefined) ctx.runState.trackAsk(sessionId, ask.taskId, null);
+      if (frame.operationId === undefined && (await ctx.stream.queuedSends(sessionId)).length > 0) {
+        await ctx.harness.session(sessionId).continue();
       }
       if (frame.operationId === undefined && !aborted) {
-        deps.runningSessions.delete(sessionId);
-        deps.stream.clearLiveSent(deps.threads.thread(sessionId));
-        deps.stream.announce("session.status", { sessionId, busy: false });
+        ctx.runningSessions.delete(sessionId);
+        ctx.stream.clearLiveSent(ctx.threads.thread(sessionId));
+        ctx.announce("session.status", { sessionId, busy: false });
       }
-      return { aborted, queued: await deps.stream.announceQueue(sessionId) };
+      return { aborted, queued: await ctx.stream.announceQueue(sessionId) };
     }
     case "chat.steer": {
       const sessionId = frame.sessionId ?? ROOT_SESSION;
-      const queued = await deps.stream.queuedSends(sessionId);
+      const queued = await ctx.stream.queuedSends(sessionId);
       const target = queued.find((q) => q.operationId === frame.operationId);
       if (!target) return { accepted: false, queued };
-      await deps.harness.abort({ session: sessionId, operationId: frame.operationId });
-      await deps.harness.abort({ session: sessionId });
+      await ctx.harness.abort({ session: sessionId, operationId: frame.operationId });
+      await ctx.harness.abort({ session: sessionId });
       const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
-      const receipt = await deps.wakeSession({
+      const receipt = await ctx.wakeSession({
         sessionId,
         text: target.text,
         operationId: steeredOpId,
         onAbort: "keep",
       });
-      return { ...receipt, queued: await deps.stream.announceQueue(sessionId) };
+      return { ...receipt, queued: await ctx.stream.announceQueue(sessionId) };
     }
     case "session.list":
-      return await deps.listSessionSummaries();
+      return await ctx.listSessionSummaries();
     case "session.settled":
       return {
-        threads: deps.listed(
-          deps.threads.settledPage(frame.before satisfies SettledCursor, frame.limit),
-          await deps.busySessions(),
+        threads: ctx.listed(
+          ctx.threads.settledPage(frame.before satisfies SettledCursor, frame.limit),
+          await ctx.busySessions(),
         ),
       };
     case "session.search":
-      return { threads: deps.listed(deps.threads.search(frame.query, frame.limit ?? 20), await deps.busySessions()) };
+      return { threads: ctx.listed(ctx.threads.search(frame.query, frame.limit ?? 20), await ctx.busySessions()) };
     case "owner.get": {
-      const email = deps.getOwner();
+      const email = ctx.getOwner();
       const local = email.split("@")[0] || email;
       return { email, name: local.charAt(0).toUpperCase() + local.slice(1) };
     }
     case "session.create": {
-      const session = await deps.harness.sessions.create();
-      await deps.syncSessionModel(session.id);
-      return { id: deps.threads.thread(String(session.id)) };
+      const session = await ctx.harness.sessions.create();
+      await ctx.syncSessionModel(session.id);
+      return { id: ctx.threads.thread(String(session.id)) };
     }
     case "thread.update": {
       const { type: _type, threadId, ...patch } = frame;
-      const meta = deps.threads.update(threadId, patch);
-      deps.broadcastMeta(threadId, meta);
+      const meta = ctx.threads.update(threadId, patch);
+      ctx.broadcastMeta(threadId, meta);
       return { threadId, meta };
     }
     case "thread.read": {
-      const meta = deps.threads.read(frame.threadId, frame.at);
-      if (meta) deps.broadcastMeta(frame.threadId, meta);
-      return { threadId: frame.threadId, meta: meta ?? deps.threads.meta(frame.threadId) ?? null };
+      const meta = ctx.threads.read(frame.threadId, frame.at);
+      if (meta) ctx.broadcastMeta(frame.threadId, meta);
+      return { threadId: frame.threadId, meta: meta ?? ctx.threads.meta(frame.threadId) ?? null };
     }
     case "thread.delete": {
-      const sessionId = deps.threads.session(frame.threadId);
-      deps.runState.clearRunContext(frame.threadId);
-      if (sessionId) deps.runState.clearRunContext(sessionId);
-      return { deleted: deps.threads.remove(frame.threadId) };
+      const sessionId = ctx.threads.session(frame.threadId);
+      ctx.runState.clearRunContext(frame.threadId);
+      if (sessionId) ctx.runState.clearRunContext(sessionId);
+      return { deleted: ctx.threads.remove(frame.threadId) };
     }
     case "session.messages":
-      return publicEntries(await deps.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
+      return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
     case "settings.get":
-      return deps.settingsStore.get();
+      return ctx.settingsStore.get();
     case "settings.update":
-      return await deps.updateSettings(frame.patch);
+      return await ops.updateSettings(ctx, frame.patch);
     case "models.list":
-      return deps.listAvailableModels(frame.provider);
+      return ops.listAvailableModels(ctx, frame.provider);
     case "models.refresh":
-      return await deps.refreshModels(frame.providers);
+      return await ctx.refreshModels(frame.providers);
     case "vault.list":
-      return deps.vault.listMeta().filter((meta) => meta.scopes !== "llm");
+      return ctx.vault.listMeta().filter((meta) => meta.scopes !== "llm");
     case "vault.set":
-      if (deps.vault.listMeta().some((meta) => meta.name === frame.name && meta.scopes === "llm")) {
+      if (ctx.vault.listMeta().some((meta) => meta.name === frame.name && meta.scopes === "llm")) {
         throw new Error(`secret_exists:${frame.name}`);
       }
-      await deps.vault.set(frame.name, frame.value, frame.description, frame.scopes, frame.origin);
-      await deps.mcp.invalidateSecret(frame.name);
+      await ctx.vault.set(frame.name, frame.value, frame.description, frame.scopes, frame.origin);
+      await ctx.mcp.invalidateSecret(frame.name);
       return { name: frame.name, saved: true };
     case "vault.update":
-      await deps.vault.update(frame.name, {
+      await ctx.vault.update(frame.name, {
         rename: frame.rename,
         value: frame.value,
         description: frame.description,
         origin: frame.origin,
       });
-      await deps.mcp.invalidateSecret(frame.name);
-      if (frame.rename) await deps.mcp.invalidateSecret(frame.rename);
+      await ctx.mcp.invalidateSecret(frame.name);
+      if (frame.rename) await ctx.mcp.invalidateSecret(frame.rename);
       return { name: frame.rename ?? frame.name, saved: true };
     case "vault.delete": {
-      const deleted = deps.vault.delete(frame.name);
-      if (deleted) await deps.mcp.invalidateSecret(frame.name);
+      const deleted = ctx.vault.delete(frame.name);
+      if (deleted) await ctx.mcp.invalidateSecret(frame.name);
       return { deleted };
     }
     case "thread.configure": {
-      const config = deps.threads.configureChannel(frame.threadId, frame.patch);
-      deps.stream.announce("thread.configured", { threadId: frame.threadId, config });
+      const config = ctx.threads.configureChannel(frame.threadId, frame.patch);
+      ctx.announce("thread.configured", { threadId: frame.threadId, config });
       return config;
     }
     case "mcp.list":
-      return deps.mcp.listServerViews();
+      return ctx.mcp.listServerViews();
     case "mcp.upsert":
       return mcpServerView(
-        await deps.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode, {
+        await ctx.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode, {
           allowTools: frame.allowTools,
           denyTools: frame.denyTools,
         }),
       );
     case "mcp.test":
-      return mcpServerView(await deps.mcp.checkServer(frame.idOrName));
+      return mcpServerView(await ctx.mcp.checkServer(frame.idOrName));
     case "mcp.enable":
-      return mcpServerView(await deps.mcp.setEnabled(frame.idOrName, frame.enabled));
+      return mcpServerView(await ctx.mcp.setEnabled(frame.idOrName, frame.enabled));
     case "mcp.delete":
-      return { deleted: await deps.mcp.deleteServer(frame.idOrName) };
+      return { deleted: await ctx.mcp.deleteServer(frame.idOrName) };
     case "mcp.connectOAuth":
-      return await deps.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost);
+      return await ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost);
     case "mcp.freshSignIn":
-      return await deps.mcp.freshSignIn(frame.idOrName, frame.callbackHost);
+      return await ctx.mcp.freshSignIn(frame.idOrName, frame.callbackHost);
     case "mcp.reconnect":
-      return await deps.mcp.reconnect(frame.idOrName, frame.callbackHost);
+      return await ctx.mcp.reconnect(frame.idOrName, frame.callbackHost);
     case "mcp.tools":
-      return { tools: await deps.mcp.discoverTools(frame.serverName, frame.force ?? false) };
+      return { tools: await ctx.mcp.discoverTools(frame.serverName, frame.force ?? false) };
     case "mcp.registrySearch":
       return await searchMcpRegistry(frame.query, frame.cursor);
     case "routine.list":
-      return deps.routines.list();
+      return ctx.routines.list();
     case "routine.runs":
-      return deps.routines.listRuns(frame.routineId, frame.limit ?? 25);
+      return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25);
     case "routine.upsert":
-      return await deps.routines.upsert(frame.routine, deps.settingsStore.get().timezone);
+      return await ctx.routines.upsert(frame.routine, ctx.settingsStore.get().timezone);
     case "routine.delete":
-      return { deleted: await deps.routines.delete(frame.routineId) };
+      return { deleted: await ctx.routines.delete(frame.routineId) };
     case "pipeline.list":
-      return deps.pipelines.list();
+      return ctx.pipelines.list();
     case "pipeline.upsert":
-      return await deps.pipelines.upsert(frame.pipeline, (channelId) => Boolean(deps.threads.session(channelId)));
+      return await ctx.pipelines.upsert(frame.pipeline, (channelId) => Boolean(ctx.threads.session(channelId)));
     case "pipeline.delete":
-      return { deleted: await deps.pipelines.delete(frame.pipelineId) };
+      return { deleted: await ctx.pipelines.delete(frame.pipelineId) };
     case "pipeline.run":
-      return await deps.executePipeline(frame.pipelineId, frame.input ?? "");
+      return await executePipeline(ctx, frame.pipelineId, frame.input ?? "");
     case "pipeline.resume":
-      return await deps.resumePipeline(frame.runId, frame.approved ?? true, frame.note);
+      return await resumePipeline(ctx, frame.runId, frame.approved ?? true, frame.note);
     case "pipeline.runs":
-      return deps.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
+      return ctx.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
     case "workspace.list":
-      return { files: deps.workspace.list(frame.prefix) };
+      return { files: ctx.workspace.list(frame.prefix) };
     case "workspace.read":
-      return { path: frame.path, content: deps.workspace.read(frame.path) };
+      return { path: frame.path, content: ctx.workspace.read(frame.path) };
     case "workspace.write":
-      return deps.workspace.write(frame.path, frame.content);
+      return ctx.workspace.write(frame.path, frame.content);
     case "workspace.delete":
-      return { deleted: deps.workspace.delete(frame.path) };
+      return { deleted: ctx.workspace.delete(frame.path) };
     case "surface.list":
-      return { surfaces: deps.surfaces.list({ channelId: frame.channelId, status: frame.status }) };
+      return { surfaces: ctx.surfaces.list({ channelId: frame.channelId, status: frame.status }) };
     case "surface.get":
-      return { surface: deps.surfaces.get(frame.surfaceId) ?? null };
+      return { surface: ctx.surfaces.get(frame.surfaceId) ?? null };
     case "surface.action": {
       const sessionId = frame.sessionId;
-      const channelId = deps.threads.channelConfigBySession(sessionId)?.threadId ?? null;
-      const checked = deps.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId);
+      const channelId = ctx.threads.channelConfigBySession(sessionId)?.threadId ?? null;
+      const checked = ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId);
       if (!checked.ok) return { ok: false, error: checked.error };
-      deps.stream.announce("surface.updated", checked.surface);
+      ctx.announce("surface.updated", checked.surface);
       const payload = JSON.stringify({
         surfaceId: checked.surface.id,
         title: checked.surface.title ?? checked.surface.id,
@@ -394,100 +316,105 @@ export async function dispatchRpcRequest(
         values: checked.values,
       });
       const message = `[surface-action] ${payload}`;
-      const text = await takeOverAndFoldBacklog(deps, sessionId, message, { answeredAsk: false });
-      await deps.wakeSession({ sessionId, text, onAbort: "keep" });
-      await deps.stream.announceQueue(sessionId);
+      const text = await takeOverAndFoldBacklog(ctx, sessionId, message, { answeredAsk: false });
+      await ctx.wakeSession({ sessionId, text, onAbort: "keep" });
+      await ctx.stream.announceQueue(sessionId);
       return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }
     case "surface.close": {
-      const closed = deps.surfaces.close(frame.surfaceId);
-      if (closed) deps.stream.announce("surface.updated", closed);
+      const closed = ctx.surfaces.close(frame.surfaceId);
+      if (closed) ctx.announce("surface.updated", closed);
       return { surface: closed };
     }
     case "surface.delete":
-      return { deleted: deps.surfaces.delete(frame.surfaceId) };
+      return { deleted: ctx.surfaces.delete(frame.surfaceId) };
     case "visual.share":
-      return await deps.createVisualShareToken(frame.visualId, frame.ttlSeconds);
+      return await ctx.visuals.createShareToken(
+        frame.visualId,
+        ctx.getOwner(),
+        ctx.env.VAULT_MASTER_KEY ?? "",
+        frame.ttlSeconds,
+      );
     case "visual.unshare":
-      return { revoked: deps.revokeVisualShareToken(frame.visualId) };
+      return { revoked: ctx.visuals.setShareToken(frame.visualId, null) !== null };
     case "proactive.sync":
-      return await deps.syncProactiveRoutines();
+      return await ctx.routines.syncBuiltins(ctx.settingsStore.get());
     case "notifications.list":
-      return deps.push.listQueued();
+      return ctx.push.listQueued();
     case "notifications.flush":
-      return await deps.flushQueuedNotifications();
+      return await ops.flushQueuedNotifications(ctx);
     case "task.list":
-      return { tasks: deps.tasks.list({ channelId: frame.channelId, status: frame.status, limit: frame.limit }) };
+      return { tasks: ctx.tasks.list({ channelId: frame.channelId, status: frame.status, limit: frame.limit }) };
     case "task.decide": {
-      const task = deps.tasks.decideByOwner(frame.taskId, frame.status);
-      deps.stream.announce("task.updated", task);
+      const task = ctx.tasks.decideByOwner(frame.taskId, frame.status);
+      ctx.announce("task.updated", task);
       return task;
     }
     case "task.delete":
-      return { deleted: deps.tasks.delete(frame.taskId) };
+      return { deleted: ctx.tasks.delete(frame.taskId) };
     case "deliverable.list":
       return {
-        deliverables: deps.deliverables.list({
+        deliverables: ctx.deliverables.list({
           channelId: frame.channelId,
           taskId: frame.taskId,
           limit: frame.limit,
         }),
       };
     case "deliverable.delete":
-      return { deleted: deps.deliverables.delete(frame.deliverableId) };
+      return { deleted: ctx.deliverables.delete(frame.deliverableId) };
     case "memory.topics":
-      return { topics: deps.memory.listTopics(frame.channelId) };
+      return { topics: ctx.memory.listTopics(frame.channelId) };
     case "memory.deleteTopic":
-      return { deleted: deps.memory.deleteTopic(frame.topic, frame.channelId) };
+      return { deleted: ctx.memory.deleteTopic(frame.topic, frame.channelId) };
     case "memory.reset":
-      return deps.memory.reset(frame.channelId ?? null);
+      return ctx.memory.reset(frame.channelId ?? null);
     case "skill.list":
-      return deps.skills.list();
+      return ctx.skills.list();
     case "skill.upsert":
-      return deps.skills.upsert({
+      return ctx.skills.upsert({
         name: frame.name,
         description: frame.description,
         bodyMd: frame.bodyMd,
         files: frame.files,
       });
     case "skill.update":
-      return deps.skills.update(frame.name, { description: frame.description, bodyMd: frame.bodyMd });
+      return ctx.skills.update(frame.name, { description: frame.description, bodyMd: frame.bodyMd });
     case "skill.import":
-      return await deps.skills.importSource(frame.source);
+      return await ctx.skills.importSource(frame.source);
     case "skill.delete":
-      return { deleted: deps.skills.delete(frame.name) };
+      return { deleted: ctx.skills.delete(frame.name) };
     case "file.list":
-      return deps.files.list(frame.sessionId);
+      return ctx.files.list(frame.sessionId);
     case "file.delete":
-      return { deleted: await deps.files.delete(frame.fileId) };
+      return { deleted: await ctx.files.delete(frame.fileId) };
     case "push.subscribe":
-      return deps.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
+      return ctx.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
     case "push.list":
-      return { devices: deps.push.listDevices(frame.endpoint) };
+      return { devices: ctx.push.listDevices(frame.endpoint) };
     case "notes.list":
-      return deps.notes.list();
+      return ctx.notes.list();
     case "notes.put": {
-      const changed = deps.notes.put(frame.notes);
-      if (changed.length) deps.stream.announce("notes.sync", { put: changed });
+      const changed = ctx.notes.put(frame.notes);
+      if (changed.length) ctx.announce("notes.sync", { put: changed });
       return { changed: changed.length };
     }
     case "notes.read":
-      deps.notes.read(frame);
-      deps.stream.announce("notes.sync", { read: { chat: frame.chat ?? null, all: frame.all === true } });
+      ctx.notes.read(frame);
+      ctx.announce("notes.sync", { read: { chat: frame.chat ?? null, all: frame.all === true } });
       return { ok: true };
     case "notes.drop":
-      deps.notes.drop(frame.ids);
-      deps.stream.announce("notes.sync", { drop: frame.ids });
+      ctx.notes.drop(frame.ids);
+      ctx.announce("notes.sync", { drop: frame.ids });
       return { ok: true };
     case "push.unsubscribe":
-      return { deleted: deps.push.unsubscribe(frame.endpoint) };
+      return { deleted: ctx.push.unsubscribe(frame.endpoint) };
     case "memory.get":
       return {
-        core: deps.memory.getCore(),
-        ...(frame.channelId ? { channel: deps.memory.getChannelMemory(frame.channelId) } : {}),
-        recent: deps.memory.recent(10, frame.channelId),
+        core: ctx.memory.getCore(),
+        ...(frame.channelId ? { channel: ctx.memory.getChannelMemory(frame.channelId) } : {}),
+        recent: ctx.memory.recent(10, frame.channelId),
       };
     case "memory.search":
-      return await deps.memory.searchHybrid(frame.query, frame.limit ?? 8, frame.channelId);
+      return await ctx.memory.searchHybrid(frame.query, frame.limit ?? 8, frame.channelId);
   }
 }

@@ -116,7 +116,7 @@ export const tockOpenUIFunctions = [
 
 // ── Custom Library Actions (usable in buttons as @Copy("...")) ──
 
-export const copyAction = defineAction({
+const copyAction = defineAction({
   name: "Copy",
   description: "Copies text to the user's clipboard in 0ms",
   params: z.object({
@@ -124,7 +124,7 @@ export const copyAction = defineAction({
   }),
 })
 
-export const tockOpenUIActions = [copyAction]
+const tockOpenUIActions = [copyAction]
 
 // ── Leaf / Sub-item Components ──
 
@@ -821,7 +821,7 @@ const Card = defineComponent({
   component: noop,
 })
 
-export const tockOpenUIComponentGroups: ComponentGroup[] = [
+const tockOpenUIComponentGroups: ComponentGroup[] = [
   {
     name: "Root & Layout",
     components: ["Card", "Stack", "Grid", "Carousel", "Tabs", "TabItem", "SectionBlock", "SectionItem", "Disclosure", "Modal", "Separator"],

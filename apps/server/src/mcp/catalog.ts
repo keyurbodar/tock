@@ -29,7 +29,7 @@ export interface IntegrationEntry {
   };
 }
 
-export const REGISTRY_API = "https://registry.modelcontextprotocol.io/v0";
+const REGISTRY_API = "https://registry.modelcontextprotocol.io/v0";
 
 export function sameEndpoint(a: string, b: string): boolean {
   try {
@@ -44,7 +44,7 @@ export function sameEndpoint(a: string, b: string): boolean {
   }
 }
 
-export function publisherOf(name: string): string {
+function publisherOf(name: string): string {
   return (name.split("/")[0] ?? "").split(".").reverse().join(".").toLowerCase();
 }
 

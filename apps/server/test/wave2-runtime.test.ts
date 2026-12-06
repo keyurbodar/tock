@@ -28,6 +28,8 @@ import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools/in
 import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/security/vault.js";
+import type { TockContext } from "../src/do/context.js";
+import { nameThread } from "../src/do/session-ops.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -647,11 +649,11 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-namethread@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals & {
+        tockCtx: TockContext;
         models: {
           getModel(provider: string, id: string): unknown;
           completeSimple(model: { provider: string; id: string }): Promise<{ content: Array<{ type: "text"; text: string }> }>;
         };
-        nameThread(sessionId: string, text: string, fallbackSpec?: string): Promise<void>;
       };
       const usedModels: string[] = [];
       const origComplete = doInst.models.completeSimple.bind(doInst.models);
@@ -672,7 +674,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
           model: "anthropic/claude-sonnet-4-5",
           backgroundModel: "opencode-go/deepseek-v4.1-flash",
         });
-        await doInst.nameThread("sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
+        await nameThread(doInst.tockCtx, "sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
         expect(usedModels).toEqual(["opencode-go/deepseek-v4.1-flash"]);
       } finally {
         doInst.models.completeSimple = origComplete;

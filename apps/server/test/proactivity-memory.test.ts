@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry } from "@earendil-works/pi-durable";
+import { searchHistory, type TockContext } from "../src/do/context.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
   cosineSimilarity,
@@ -17,9 +18,9 @@ import {
 import {
   HEARTBEAT_ROUTINE_ID,
   HEARTBEAT_TRIAGE_SESSION,
-  nextLocalOccurrence,
   type RoutineStore,
 } from "../src/automation/routines.js";
+import { nextLocalOccurrence } from "../src/automation/schedule.js";
 import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
 import { signShareToken, verifyShareToken, type HtmlVisualStore } from "../src/storage/visuals.js";
 import type { SurfaceStore } from "../src/storage/surfaces.js";
@@ -197,15 +198,13 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     await stub.chatPrompt("PagerDuty escalation policy updated for weekend shifts.", opsSession);
 
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as {
-        searchHistory: (q: string, ch?: string, limit?: number) => Promise<Array<{ channelId: string; role: string; text: string }>>;
-      };
-      const hits = await doInst.searchHistory("billing queues");
+      const doInst = instance as unknown as { tockCtx: TockContext };
+      const hits = searchHistory(doInst.tockCtx, "billing queues");
       expect(hits.length).toBeGreaterThanOrEqual(1);
       expect(hits[0]?.channelId).toBe(engId);
       expect(hits[0]?.text).toContain("durable queues");
 
-      const scoped = await doInst.searchHistory("billing", opsId);
+      const scoped = searchHistory(doInst.tockCtx, "billing", opsId);
       expect(scoped).toHaveLength(0);
     });
   });

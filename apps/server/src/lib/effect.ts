@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-export class AsyncOpError extends Schema.TaggedError<AsyncOpError, { readonly brand: unique symbol }>()(
+class AsyncOpError extends Schema.TaggedError<AsyncOpError, { readonly brand: unique symbol }>()(
   "AsyncOpError",
   {
     cause: Schema.Unknown,

@@ -1,3 +1,4 @@
+import { formatMention } from "@tock/protocol";
 import { FileTooLargeError } from "../lib/effect.js";
 import { sanitizeFtsQuery } from "../lib/sql.js";
 import { capUtf8Bytes } from "../lib/text.js";
@@ -52,6 +53,78 @@ export interface FilePutOptions {
 export interface FileMetaWithLocator {
   readonly meta: FileMeta;
   readonly r2Key: string | null;
+}
+
+export interface StoredFileSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly url: string;
+  readonly ref: string;
+}
+
+export interface StoredFileSearchItem extends StoredFileSummary {
+  readonly createdAt: number;
+  readonly snippet?: string;
+}
+
+export function formatFileRef(id: string, name: string): string {
+  return formatMention("file", `${id}/${name}`);
+}
+
+export function toStoredFileSummary(meta: {
+  readonly id: string;
+  readonly name: string;
+  readonly mime: string;
+  readonly size: number;
+}): StoredFileSummary {
+  return {
+    id: meta.id,
+    name: meta.name,
+    mime: meta.mime,
+    size: meta.size,
+    url: `/api/files/${meta.id}`,
+    ref: formatFileRef(meta.id, meta.name),
+  };
+}
+
+export function searchStoredFiles(
+  files: {
+    searchWithMeta(query: string, limit?: number): readonly FileSearchWithMetaHit[];
+    findByNameOrMime(query: string, limit?: number): readonly FileMeta[];
+  },
+  query: string,
+  limit = 20,
+): StoredFileSearchItem[] {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const safeLimit = Math.min(50, Math.max(1, Math.trunc(limit)));
+  const seen = new Set<string>();
+  const results: StoredFileSearchItem[] = [];
+
+  for (const hit of files.searchWithMeta(trimmed, safeLimit)) {
+    if (seen.has(hit.meta.id)) continue;
+    seen.add(hit.meta.id);
+    results.push({
+      ...toStoredFileSummary(hit.meta),
+      createdAt: hit.meta.createdAt,
+      ...(hit.snippet ? { snippet: hit.snippet } : {}),
+    });
+    if (results.length >= safeLimit) return results;
+  }
+
+  for (const meta of files.findByNameOrMime(trimmed, safeLimit)) {
+    if (seen.has(meta.id)) continue;
+    seen.add(meta.id);
+    results.push({
+      ...toStoredFileSummary(meta),
+      createdAt: meta.createdAt,
+    });
+    if (results.length >= safeLimit) break;
+  }
+
+  return results;
 }
 
 export function sniffImageDimensions(bytes: Uint8Array): ImageDimensions | undefined {
@@ -564,5 +637,55 @@ export class FileStore {
     this.sql.exec(`DELETE FROM tock_files WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM tock_files_fts WHERE file_id = ?`, id);
     return true;
+  }
+
+  registerR2(
+    input: { id: string; name: string; mime: string; size: number; r2Key: string; sessionId?: string | null },
+    opts?: {
+      readonly waitUntil?: (promise: Promise<void>) => void;
+      readonly onExtractError?: (error: unknown) => void;
+    },
+  ): FileMeta {
+    const now = Date.now();
+    const sessionId = input.sessionId ?? null;
+    this.sql.exec(
+      `INSERT INTO tock_files (id, name, mime, size, storage_kind, r2_key, blob_data, extracted_json, session_id, created_at)
+       VALUES (?, ?, ?, ?, 'r2', ?, NULL, NULL, ?, ?)`,
+      input.id,
+      input.name,
+      input.mime,
+      input.size,
+      input.r2Key,
+      sessionId,
+      now,
+    );
+    const work = this.readExtracted(input.id)
+      .then((extracted) => {
+        const text = extracted?.text?.trim();
+        if (!text || !this.getMeta(input.id)) return;
+        this.sql.exec(
+          `INSERT INTO tock_files_fts (file_id, name, mime, text, created_at) VALUES (?, ?, ?, ?, ?)`,
+          input.id,
+          input.name,
+          input.mime,
+          capUtf8Bytes(text, MAX_INDEXED_TEXT_BYTES),
+          String(now),
+        );
+      })
+      .catch((err) => opts?.onExtractError?.(err));
+    if (opts?.waitUntil) {
+      opts.waitUntil(work);
+    } else {
+      void work;
+    }
+    return {
+      id: input.id,
+      name: input.name,
+      mime: input.mime,
+      size: input.size,
+      storageKind: "r2",
+      sessionId,
+      createdAt: now,
+    };
   }
 }

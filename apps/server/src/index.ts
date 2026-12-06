@@ -11,7 +11,7 @@ import { fixtureFetch } from "./http/link-fixtures.js";
 import { constantTimeEqual } from "./lib/crypto.js";
 import { decodePathId, parseJsonBody, readCappedOr413 } from "./lib/http.js";
 import { handleInboundMcpRequest } from "./http/mcp.js";
-import { isInvalidBackupError } from "./files/export.js";
+import { isInvalidBackupError } from "./files/backup-shared.js";
 import { verifyShareToken } from "./storage/visuals.js";
 import { handleFileDownload, handleFileUpload } from "./http/files.js";
 import {

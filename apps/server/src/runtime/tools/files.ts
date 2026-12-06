@@ -1,10 +1,7 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
-import {
-  ARTIFACT_FORMATS,
-  searchStoredFiles,
-  toStoredFileSummary,
-} from "../../files/document-writer.js";
+import { ARTIFACT_FORMATS } from "../../files/mime.js";
+import { searchStoredFiles, toStoredFileSummary } from "../../files/store.js";
 import { normalizeWorkspacePath } from "../../files/workspace.js";
 import { createArtifacts, shareFile } from "../host-actions.js";
 import { errJson, okJson, okText, type TockToolsDeps } from "./helpers.js";

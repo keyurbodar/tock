@@ -256,7 +256,7 @@ async function fetchPublic(start: URL, fetcher: Fetcher, accept: string, parentS
   return null;
 }
 
-export const fallbackPreview = (url: URL): LinkPreview => ({
+const fallbackPreview = (url: URL): LinkPreview => ({
   url: url.href,
   title: null,
   site: url.hostname.replace(/^www\./, ""),

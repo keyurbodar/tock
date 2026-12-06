@@ -31,12 +31,12 @@ type RuntimeFunctionsMap = NonNullable<EvaluationContext["functions"]>
 let cachedSchema: ReturnType<ReturnType<typeof getTockOpenUILibrary>["toJSONSchema"]> | undefined
 let cachedRuntimeFns: RuntimeFunctionsMap | undefined
 
-export function getTockOpenUISchema() {
+function getTockOpenUISchema() {
   if (!cachedSchema) cachedSchema = getTockOpenUILibrary().toJSONSchema()
   return cachedSchema
 }
 
-export function getTockOpenUIRuntimeFunctions(): RuntimeFunctionsMap {
+function getTockOpenUIRuntimeFunctions(): RuntimeFunctionsMap {
   if (!cachedRuntimeFns) {
     const schema = getTockOpenUISchema()
     cachedRuntimeFns = Object.fromEntries(

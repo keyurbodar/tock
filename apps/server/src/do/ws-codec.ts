@@ -63,14 +63,14 @@ const frameProblem = (frame: unknown): { readonly id: RpcRequestId } | null => {
 }
 
 // Wire frames match effect/rpc's FromServerEncoded JSON codec (RpcSerialization.layerJson) so RpcClient decodes them unchanged.
-export const encodeSuccess = (requestId: RpcRequestId, value: unknown): string =>
+const encodeSuccess = (requestId: RpcRequestId, value: unknown): string =>
   JSON.stringify({
     _tag: "Exit",
     requestId,
     exit: { _tag: "Success", value },
   })
 
-export const encodeFailure = (requestId: RpcRequestId, code: string, message: string): string =>
+const encodeFailure = (requestId: RpcRequestId, code: string, message: string): string =>
   JSON.stringify({
     _tag: "Exit",
     requestId,
@@ -80,7 +80,7 @@ export const encodeFailure = (requestId: RpcRequestId, code: string, message: st
     },
   })
 
-export const encodeInterruptExit = (requestId: RpcRequestId): string =>
+const encodeInterruptExit = (requestId: RpcRequestId): string =>
   JSON.stringify({
     _tag: "Exit",
     requestId,
@@ -100,9 +100,9 @@ export const encodeChunk = (requestId: RpcRequestId, values: readonly (ChatEvent
 export const encodeChunkPreSerialized = (requestId: RpcRequestId, valuesJson: string): string =>
   `{"_tag":"Chunk","requestId":${JSON.stringify(requestId)},"values":${valuesJson}}`
 
-export const encodePong = (): string => JSON.stringify({ _tag: "Pong" })
+const encodePong = (): string => JSON.stringify({ _tag: "Pong" })
 
-export const encodeRefused = (requestId: RpcRequestId): string =>
+const encodeRefused = (requestId: RpcRequestId): string =>
   encodeFailure(requestId, "invalid_frame", "Not a Tock RPC frame")
 
 export const safeSend = (ws: WebSocket, data: string): boolean => {

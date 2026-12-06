@@ -1,11 +1,4 @@
-export {
-  copyAction,
-  describeOpenUICatalog,
-  getTockOpenUILibrary,
-  tockOpenUIActions,
-  tockOpenUIComponentGroups,
-  tockOpenUIFunctions,
-} from "./library.js"
+export { describeOpenUICatalog } from "./library.js"
 
 export {
   createTockEvalContext,
@@ -16,8 +9,6 @@ export {
   evaluateTockOpenUIRoot,
   executeOpenUIAction,
   extractToolResult,
-  getTockOpenUIRuntimeFunctions,
-  getTockOpenUISchema,
   isElementNode,
   resolveStateField,
   type ASTNode,

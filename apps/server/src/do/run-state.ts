@@ -7,7 +7,7 @@ import type { NotificationUrgency, NotifyResult, QueuedSend } from "../types.js"
 /** How close a send must follow an ask answer to count as the same gesture (picks plus a message), in ms. */
 export const ANSWER_SEND_WINDOW_MS = 10_000;
 /** How long an answered ask may sit with its run not resuming before the sweep treats the run as wedged and ends it. */
-export const ANSWER_WEDGE_MS = 60_000;
+const ANSWER_WEDGE_MS = 60_000;
 
 const FOUR_HOURS_MS = 4 * 3_600_000;
 const TWENTY_FOUR_HOURS_MS = 24 * 3_600_000;

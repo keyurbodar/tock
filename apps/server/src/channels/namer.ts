@@ -110,7 +110,7 @@ export function parseNaming(raw: string): ChannelName | null {
   return { title: clamped, icon, tone: isChannelTone(tone) ? tone : toneFor(icon, clamped) };
 }
 
-export const NAMER_SYSTEM = [
+const NAMER_SYSTEM = [
   "You name a new chat from its first message. Reply with one JSON object and nothing else:",
   `{"title": "at most ${WORDS} words and ${CHARS} characters, plain words, no quotes or trailing punctuation", "icon": "one of the icons", "tone": "one of the tones"}`,
   `Icons: ${CHANNEL_ICONS.join(", ")}.`,

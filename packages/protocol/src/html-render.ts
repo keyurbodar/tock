@@ -1,12 +1,12 @@
 export const HTML_RENDER_TOOL_NAME = "html_render"
 export const HTML_PREVIEW_TOOL_NAME = "html_preview"
-export const HTML_RENDER_MAX_BYTES = 160_000
+const HTML_RENDER_MAX_BYTES = 160_000
 export const HTML_RENDER_MIN_HEIGHT = 80
 export const HTML_RENDER_MAX_HEIGHT = 2000
 export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000
 export const HTML_RENDER_DEFAULT_HEIGHT = 360
-export const HTML_RENDER_COLUMN_WIDTH = 728
-export const HTML_RENDER_MAX_TITLE_LENGTH = 120
+const HTML_RENDER_COLUMN_WIDTH = 728
+const HTML_RENDER_MAX_TITLE_LENGTH = 120
 
 export interface HtmlRenderMeta {
   readonly id: string

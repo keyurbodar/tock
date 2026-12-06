@@ -541,6 +541,28 @@ export class McpHub {
     return this.index.search(query, (name) => this.getServer(name), opts);
   }
 
+  indexMcpTools(
+    serverName: string,
+    tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>,
+  ): { indexed: string[] } {
+    const defs: McpToolDef[] = tools.map((t) => ({
+      serverName, name: t.name, description: t.description,
+      inputSchema: JSON.parse(t.inputSchemaJson || "{}") as Record<string, unknown>, readOnly: t.readOnly,
+    }));
+    return { indexed: this.indexTools(serverName, defs).map((t) => t.name) };
+  }
+
+  searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) {
+    const res = this.searchTools(query, opts);
+    return {
+      matches: res.matches,
+      tools: res.tools.map((t) => ({
+        serverName: t.serverName, name: t.name, description: t.description,
+        inputSchemaJson: JSON.stringify(t.inputSchema), readOnly: t.readOnly,
+      })),
+    };
+  }
+
   async discoverTools(serverName: string, force = false): Promise<McpToolDef[]> {
     if (!force) {
       const cached = this.toolCache.get(serverName);

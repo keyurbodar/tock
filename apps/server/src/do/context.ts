@@ -1,0 +1,353 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
+import {
+  ROOT_CONVERSATION_ID,
+  type ConversationId,
+  type EntryRecord,
+  type TaskId,
+} from "@earendil-works/pi-durable";
+import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
+import { fileParts, type Mention, type ThreadMeta } from "@tock/protocol";
+import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
+import type { PipelineStore } from "../automation/pipelines.js";
+import type { PushNotifier } from "../automation/push.js";
+import type { RoutineStore } from "../automation/routines.js";
+import {
+  cancelFollowup,
+  listFollowups,
+  scheduleFollowup,
+  type FollowupSchedulerLike,
+} from "../automation/schedule.js";
+import type { WebhookDeliveryPayload } from "../automation/webhook-ingress.js";
+import type { WebhookStore } from "../automation/webhooks.js";
+import type { EmailStore } from "../channels/email.js";
+import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
+import type { ThreadIds, ThreadRow } from "../channels/threads.js";
+import type { Env } from "../env.js";
+import type { FileStore } from "../files/store.js";
+import type { WorkspaceStore } from "../files/workspace.js";
+import type { ExecutionGuards } from "../lib/guards.js";
+import type { McpHub } from "../mcp/hub.js";
+import type { NoteStore } from "../memory/notes.js";
+import type { ReportLedger } from "../memory/reports.js";
+import type { SkillStore } from "../memory/skills.js";
+import type { UnifiedMemory } from "../memory/store.js";
+import { DjsRuntime } from "../runtime/djs.js";
+import { allowedSpec, parseModelSpec } from "../runtime/models.js";
+import type { SubagentPool } from "../runtime/subagents.js";
+import { createTockExtension } from "../runtime/tools/index.js";
+import type { Vault } from "../security/vault.js";
+import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
+import type { DeliverableRecord, DeliverableStore } from "../storage/deliverables.js";
+import type { SettingsStore } from "../storage/settings.js";
+import type { SurfaceRecord, SurfaceStore } from "../storage/surfaces.js";
+import type { TaskRecord, TaskStore } from "../storage/tasks.js";
+import type { HtmlVisualStore } from "../storage/visuals.js";
+import type { NotificationUrgency, NotifyResult, WakeSessionOptions } from "../types.js";
+import type { PendingAskRecord, RunStateStore } from "./run-state.js";
+import { inputText, type SessionStreamHub } from "./stream.js";
+
+export interface TockScheduler extends FollowupSchedulerLike {
+  set(
+    when: Date | string | number,
+    callback: "runFollowup",
+    payload: { sessionId: string; note: string },
+  ): Promise<{ id: string }>;
+  set(
+    when: Date | string | number,
+    callback: "retryRoutine",
+    payload: { routineId: string },
+  ): Promise<unknown>;
+  set(
+    when: Date | string | number,
+    callback: "processWebhook",
+    payload: WebhookDeliveryPayload,
+  ): Promise<unknown>;
+}
+
+/** Single immutable dependency context constructed once per TockDO instance. */
+export interface TockContext {
+  readonly ctx: DurableObjectState;
+  readonly env: Env;
+  readonly harness: PiHarness;
+  readonly scheduler: TockScheduler;
+  readonly settingsStore: SettingsStore;
+  readonly vault: Vault;
+  readonly memory: UnifiedMemory;
+  readonly guards: ExecutionGuards;
+  readonly mcp: McpHub;
+  readonly subagents: SubagentPool;
+  readonly files: FileStore;
+  readonly skills: SkillStore;
+  readonly workspace: WorkspaceStore;
+  readonly routines: RoutineStore;
+  readonly pipelines: PipelineStore;
+  readonly reports: ReportLedger;
+  readonly surfaces: SurfaceStore;
+  readonly visuals: HtmlVisualStore;
+  readonly emails: EmailStore;
+  readonly webhooks: WebhookStore;
+  readonly tasks: TaskStore;
+  readonly deliverables: DeliverableStore;
+  readonly push: PushNotifier;
+  readonly notes: NoteStore;
+  readonly djs: DjsRuntime;
+  readonly models: MutableModels;
+  readonly credentials: CredentialStore;
+  readonly threads: ThreadIds;
+  readonly stream: SessionStreamHub;
+  readonly runState: RunStateStore;
+  readonly runningSessions: Set<string>;
+  readonly backgroundSessions: Set<string>;
+  readonly syncedModels: Map<string, string>;
+  readonly naming: Set<string>;
+  readonly getOwner: () => string;
+  readonly getPiStorage: () => ConversationSqliteStorage | null;
+  readonly startLifecycle: () => Promise<void>;
+  readonly modelsReadyNow: () => Promise<void>;
+  readonly announce: (event: string, payload: unknown) => void;
+  readonly broadcastMeta: (threadId: string, meta: ThreadMeta) => void;
+  readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
+  readonly chatPrompt: (
+    text: string,
+    sessionId: string,
+  ) => Promise<{ status: string; text?: string; reason?: string }>;
+  readonly endRun: (sessionId: string) => Promise<void>;
+  readonly listSessionSummaries: () => Promise<unknown>;
+  readonly busySessions: () => Promise<ReadonlySet<string>>;
+  readonly listed: (
+    rows: readonly ThreadRow[],
+    busy: ReadonlySet<string>,
+    asks?: ReadonlyMap<string, PendingAskRecord>,
+  ) => unknown[];
+  readonly refreshModels: (
+    providers?: readonly string[],
+  ) => Promise<{ refreshed: boolean; errorCount: number }>;
+  readonly syncSessionModel: (sessionId: string) => Promise<void>;
+  readonly notifyOwner: (
+    title: string,
+    body: string,
+    urgency?: NotificationUrgency,
+    sessionId?: string,
+  ) => Promise<NotifyResult>;
+  readonly consolidateSessionMemory: (
+    sessionId: string,
+    preloadedEntries?: readonly EntryRecord[],
+  ) => Promise<void>;
+  readonly warn: (key: string, message: string, cause: unknown) => void;
+}
+
+export function openPiStorage(
+  doStorage: DurableObjectStorage,
+  threads: ThreadIds,
+): ConversationSqliteStorage {
+  return ConversationSqliteStorage.open(doStorage, {
+    resolveChannelId: (cid) =>
+      threads.threadOfSession(cid === ROOT_CONVERSATION_ID ? ROOT_SESSION : String(cid)) ?? ROOT_SESSION,
+    resolveConversationId: (ch) => {
+      const s = ch === ROOT_SESSION ? ROOT_SESSION : threads.session(ch);
+      if (!s) return undefined;
+      if (s === ROOT_SESSION) return ROOT_CONVERSATION_ID;
+      const n = Number(s);
+      return Number.isSafeInteger(n) && n >= 1 ? (n as ConversationId) : undefined;
+    },
+  });
+}
+
+export function createDjsRuntime(
+  stores: Pick<
+    TockContext,
+    "vault" | "memory" | "guards" | "files" | "workspace" | "reports" | "deliverables" | "stream" | "mcp" | "settingsStore"
+  >,
+  callbacks: {
+    readonly notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
+    readonly scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
+  },
+): DjsRuntime {
+  return new DjsRuntime({
+    vault: stores.vault,
+    memory: stores.memory,
+    guards: stores.guards,
+    files: stores.files,
+    workspace: stores.workspace,
+    reports: stores.reports,
+    deliverables: stores.deliverables,
+    onDeliverablePublished: (d: DeliverableRecord) => stores.stream.announce("deliverable.published", d),
+    notifyOwner: callbacks.notifyOwner,
+    scheduleFollowup: callbacks.scheduleFollowup,
+    callMcpTool: (s, t, a) => stores.mcp.callTool(s, t, a),
+    isMcpToolReadOnly: (s, t) => stores.mcp.isToolReadOnly(s, t),
+    isMemoryPaused: () => stores.settingsStore.get().memoryPaused,
+  });
+}
+
+async function createChannelByAgent(
+  ctx: TockContext,
+  input: { title: string; folder?: string | null; brief?: string | null; emailAlias?: string | null },
+) {
+  const session = await ctx.harness.sessions.create();
+  await ctx.syncSessionModel(session.id);
+  const channelId = ctx.threads.thread(String(session.id));
+  ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null });
+  if (input.brief || input.emailAlias) {
+    ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null });
+  }
+  ctx.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null });
+  return { channelId, title: input.title };
+}
+
+async function postToChannel(ctx: TockContext, channelId: string, text: string) {
+  const targetSession = ctx.threads.session(channelId);
+  if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
+  await ctx.wakeSession({
+    sessionId: targetSession,
+    text: `[channel-handoff] ${text}`,
+    runContextQuery: text,
+    background: true,
+    entry: { kind: "tock.handoff", data: { channelId } },
+  });
+  return { ok: true, channelId };
+}
+
+async function readChannelHistory(ctx: TockContext, channelId: string, limit = 15) {
+  const session = channelId ? ctx.threads.session(channelId) : ROOT_SESSION;
+  if (!session) return [];
+  const clamped = Math.max(1, Math.min(50, limit));
+  const page = await ctx.harness.session(session).entries({ order: "descending" }, Math.min(150, clamped * 3));
+  const out: Array<{ channelId: string; role: string; text: string; timestamp?: number }> = [];
+  for (const entry of [...page.items].reverse()) {
+    const rec = entry as unknown as {
+      role?: string;
+      content?: unknown;
+      timestamp?: number;
+      model?: readonly { role?: string; content?: unknown; timestamp?: number }[];
+      data?: { role?: string; content?: unknown; timestamp?: number };
+    };
+    const items = rec.model?.length
+      ? rec.model
+      : [{ role: rec.role ?? rec.data?.role, content: rec.content ?? rec.data?.content, timestamp: rec.timestamp ?? rec.data?.timestamp }];
+    for (const m of items) {
+      if (m.role !== "user" && m.role !== "assistant") continue;
+      const text = inputText(m.content).trim();
+      if (!text) continue;
+      out.push({ channelId: channelId || ROOT_SESSION, role: m.role, text: text.slice(0, 1200), timestamp: m.timestamp });
+    }
+  }
+  return out.slice(-clamped);
+}
+
+export function searchHistory(ctx: TockContext, query: string, channelId?: string, limit = 10) {
+  const needle = query.trim();
+  if (!needle) return [];
+  const piStorage = ctx.getPiStorage();
+  if (!piStorage) throw new Error("pi_storage_not_initialized");
+  return piStorage.searchTranscript(needle, channelId, limit).map((hit) => ({
+    channelId: hit.channelId,
+    role: hit.role,
+    text: hit.text.slice(0, 1200),
+    ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
+  }));
+}
+
+function describeMention(ctx: Pick<TockContext, "threads" | "skills">, mention: Mention): string | null {
+  switch (mention.kind) {
+    case "channel": {
+      const meta = ctx.threads.meta(mention.value);
+      return meta ? `the chat "${meta.title || "untitled"}" (id ${mention.value})` : null;
+    }
+    case "file": {
+      const { id, name } = fileParts(mention.value);
+      return `the file "${name}" (file id ${id}; read it with your file tools)`;
+    }
+    case "skill": {
+      const skill = ctx.skills.get(mention.value);
+      return skill ? `the skill ${skill.name}: ${skill.description} (call skill_read to load it)` : null;
+    }
+    case "helper":
+      return mention.value === "toast" ? "you, toast" : null;
+    case "app":
+      return `the connected app ${mention.value}`;
+    case "date":
+      return `the time ${mention.value}`;
+    default:
+      return `a ${mention.kind} named ${mention.value}`;
+  }
+}
+
+async function cancelSubagentTask(ctx: TockContext, taskId: string, conversationId?: string): Promise<boolean> {
+  const pi = await ctx.harness.pi();
+  let cancelled = false;
+  const numericConv = conversationId ? Number(conversationId) : NaN;
+  if (Number.isSafeInteger(numericConv) && numericConv >= 1) {
+    const conv = await pi.conversation(numericConv as ConversationId, BACKGROUND_CONTEXT);
+    if (conv) {
+      await conv.abort(BACKGROUND_CONTEXT, { background: true });
+      cancelled = true;
+    }
+  }
+  const numericTask = Number(taskId);
+  if (Number.isSafeInteger(numericTask) && numericTask >= 1) {
+    if ((await pi.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT)) === "marked") cancelled = true;
+  }
+  return cancelled;
+}
+
+async function configureSubagentBackgroundModel(ctx: TockContext, conversationId: string): Promise<void> {
+  const parsed = parseModelSpec(allowedSpec(ctx.env, ctx.settingsStore.get().backgroundModel || ctx.env.BACKGROUND_MODEL));
+  if (parsed) await ctx.harness.session(conversationId).setModel(parsed);
+}
+
+export function buildTockExtension(ctx: TockContext) {
+  return createTockExtension({
+    memory: ctx.memory,
+    vault: ctx.vault,
+    guards: ctx.guards,
+    mcp: ctx.mcp,
+    subagents: ctx.subagents,
+    settings: ctx.settingsStore,
+    routines: ctx.routines,
+    files: ctx.files,
+    skills: ctx.skills,
+    workspace: ctx.workspace,
+    surfaces: ctx.surfaces,
+    visuals: ctx.visuals,
+    tasks: ctx.tasks,
+    djs: ctx.djs,
+    getLastUserQuery: (cid) => ctx.runState.readRunContext(cid).lastUserQuery,
+    getVisualContext: (cid) => ctx.runState.readRunContext(cid).lastVisualContext,
+    isBackgroundSession: (cid) => ctx.backgroundSessions.has(cid),
+    getChannelForSession: (cid) => ctx.threads.channelConfigBySession(cid),
+    listChannels: () => ctx.threads.list(),
+    createChannel: (input) => createChannelByAgent(ctx, input),
+    postToChannel: (ch, text) => postToChannel(ctx, ch, text),
+    readChannelHistory: (ch, limit) => readChannelHistory(ctx, ch, limit),
+    searchHistory: async (q, ch, limit) => {
+      await ctx.startLifecycle();
+      return searchHistory(ctx, q, ch, limit);
+    },
+    sendEmail: (input) => sendOutboundEmail(ctx, input),
+    replyEmail: (input) => replyOutboundEmail(ctx, input),
+    listPipelines: () => ctx.pipelines.list(),
+    runPipeline: (id, input) => executePipeline(ctx, id, input ?? ""),
+    resumePipeline: (id, ok, note) => resumePipeline(ctx, id, ok, note),
+    onSurfaceUpdated: (s: SurfaceRecord) => ctx.announce("surface.updated", s),
+    onTaskUpdated: (t: TaskRecord) => ctx.announce("task.updated", t),
+    notifyOwner: (t, b, u, sid) => ctx.notifyOwner(t, b, u, sid),
+    scheduleFollowup: (w, n, sid) => scheduleFollowup(ctx.scheduler, ctx.settingsStore.get().timezone, w, n, sid),
+    listFollowups: (sid) => listFollowups(ctx.scheduler, sid),
+    cancelFollowup: (id) => cancelFollowup(ctx.scheduler, id),
+    listWebhooks: async () => { await ctx.startLifecycle(); return ctx.webhooks.listHooks(); },
+    upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.webhooks.upsertHook(i); },
+    deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.webhooks.deleteHook(id); },
+    listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.webhooks.listErrors(id, limit); },
+    onAsk: (sid, tid, ask) => ctx.runState.trackAsk(sid, tid, ask),
+    describeMention: (m) => describeMention(ctx, m),
+    onBeforeCompact: async (sid) => {
+      await ctx
+        .consolidateSessionMemory(sid)
+        .catch((c) => ctx.warn(`beforeCompact:${sid}`, "consolidateSessionMemory failed", c));
+    },
+    cancelSubagent: (tid, cid) => cancelSubagentTask(ctx, tid, cid),
+    configureSubagentBackgroundModel: (cid) => configureSubagentBackgroundModel(ctx, cid),
+  });
+}

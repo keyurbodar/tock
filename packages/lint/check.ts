@@ -240,28 +240,37 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
   }
 }
 
-// Server architecture invariants: zero local import cycles, strict layer direction, file size ceiling,
-// and no copy-pasted lib/sql.ts helpers.
+// Server architecture invariants: zero local import cycles, strict 6-tier layer direction,
+// resolved relative imports (static + dynamic), 700-line ceiling, and no copy-pasted lib/sql.ts helpers.
 {
   const serverFiles = walk("apps/server/src").filter((file) => file.endsWith(".ts"))
   const serverSet = new Set(serverFiles)
   const edges = new Map<string, string[]>()
-  const LOCAL_IMPORT = /(?:from|import)\s+["'](\.[^"']+)["']/g
+  const LOCAL_IMPORT = /(?:from|import\s*\(|import)\s*["'](\.[^"']+)["']/g
+  const stripComments = (source: string) =>
+    source
+      .replace(/(?<!\\)\/\*[\s\S]*?\*\//g, "")
+      .replace(/(?<![:\\])\/\/[^\n]*/g, "")
   const LINE_CAPS: Record<string, number> = {
     "apps/server/src/storage/conversation-storage.ts": 1400,
-    "apps/server/src/files/export.ts": 850,
-    "apps/server/src/automation/routines.ts": 820,
   }
+  const TIER0_ZERO_LOCAL = new Set(["apps/server/src/env.ts", "apps/server/src/types.ts"])
+  const TIER2_DIRS = ["apps/server/src/security/", "apps/server/src/storage/"]
   const DOMAIN_DIRS = [
-    "apps/server/src/automation/",
-    "apps/server/src/channels/",
     "apps/server/src/files/",
-    "apps/server/src/mcp/",
     "apps/server/src/memory/",
+    "apps/server/src/channels/",
+    "apps/server/src/mcp/",
+    "apps/server/src/automation/",
     "apps/server/src/runtime/",
-    "apps/server/src/security/",
-    "apps/server/src/storage/",
   ]
+  const resolveServerTarget = (fromFile: string, spec: string): string | null => {
+    const base = normalize(join(dirname(fromFile), spec.replace(/\.(?:js|ts)$/, "")))
+    for (const candidate of [base, `${base}.ts`, `${base}/index.ts`]) {
+      if (serverSet.has(candidate)) return candidate
+    }
+    return null
+  }
 
   for (const file of serverFiles) {
     const text = read(file)
@@ -278,23 +287,62 @@ if (versions.size > 1) problems.push("ui-sdk packages disagree on version (" + [
     }
 
     const targets: string[] = []
-    for (const match of text.matchAll(LOCAL_IMPORT)) {
-      const spec = match[1]!.replace(/\.js$/, ".ts")
-      const resolved = normalize(join(dirname(file), spec))
-      if (!serverSet.has(resolved)) continue
+    const cleaned = stripComments(text)
+    for (const match of cleaned.matchAll(LOCAL_IMPORT)) {
+      const spec = match[1]!
+      const resolved = resolveServerTarget(file, spec)
+      if (!resolved) {
+        if (/\.(?:js|ts)$/.test(spec) || !/\.[a-z0-9]+$/i.test(spec)) {
+          problems.push(`${file}: unresolved relative server import "${spec}".`)
+        }
+        continue
+      }
       targets.push(resolved)
 
-      if (file === "apps/server/src/env.ts") {
-        problems.push(`${file}: env.ts must have zero local imports (found ${resolved}). Put TockDO-typed env in worker-env.ts.`)
+      // Tier 0: env.ts, types.ts — zero local imports.
+      if (TIER0_ZERO_LOCAL.has(file)) {
+        problems.push(`${file}: must have zero local imports (found ${resolved}).`)
       }
+      // Tier 1: lib/* — may only import lib/*.
       if (file.startsWith("apps/server/src/lib/") && !resolved.startsWith("apps/server/src/lib/")) {
         problems.push(`${file}: lib/ must only import lib/ (found ${resolved}).`)
       }
+      // Tier 2: security/*, storage/* — may only import env.ts, types.ts, lib/*, or own directory.
+      const tier2Dir = TIER2_DIRS.find((dir) => file.startsWith(dir))
+      if (
+        tier2Dir &&
+        !TIER0_ZERO_LOCAL.has(resolved) &&
+        !resolved.startsWith("apps/server/src/lib/") &&
+        !resolved.startsWith(tier2Dir)
+      ) {
+        problems.push(`${file}: ${tier2Dir.replace("apps/server/src/", "")} may only import env.ts, types.ts, lib/*, or own directory (found ${resolved}).`)
+      }
+      // Tier 3: Domain dirs — must not import do/*, http/*, worker-env.ts, or index.ts.
       if (
         DOMAIN_DIRS.some((dir) => file.startsWith(dir)) &&
-        (resolved === "apps/server/src/do.ts" || resolved === "apps/server/src/index.ts")
+        (resolved.startsWith("apps/server/src/do/") ||
+          resolved.startsWith("apps/server/src/http/") ||
+          resolved === "apps/server/src/worker-env.ts" ||
+          resolved === "apps/server/src/index.ts")
       ) {
-        problems.push(`${file}: domain modules must not import ${resolved}. Inject callbacks or depend on env.ts.`)
+        problems.push(`${file}: domain modules must not import ${resolved}. Inject callbacks or depend on env.ts/types.ts.`)
+      }
+      // Tier 4: do/* — must not import http/*, worker-env.ts, or index.ts.
+      if (
+        file.startsWith("apps/server/src/do/") &&
+        (resolved.startsWith("apps/server/src/http/") ||
+          resolved === "apps/server/src/worker-env.ts" ||
+          resolved === "apps/server/src/index.ts")
+      ) {
+        problems.push(`${file}: do/ must not import ${resolved}.`)
+      }
+      // Tier 5: http/* — only index.ts and sibling http/* may import http/*.
+      if (
+        resolved.startsWith("apps/server/src/http/") &&
+        file !== "apps/server/src/index.ts" &&
+        !file.startsWith("apps/server/src/http/")
+      ) {
+        problems.push(`${file}: only index.ts and http/* may import ${resolved}.`)
       }
     }
     edges.set(file, targets)

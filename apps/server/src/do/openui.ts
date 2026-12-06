@@ -1,12 +1,5 @@
-import type { DeliverableStore } from "../storage/deliverables.js";
-import type { TaskRecord, TaskStore } from "../storage/tasks.js";
-import type { McpHub } from "../mcp/hub.js";
-import type { UnifiedMemory } from "../memory/store.js";
-import type { SkillStore } from "../memory/skills.js";
-import type { FileStore } from "../files/store.js";
-import type { SettingsStore } from "../storage/settings.js";
-import type { SubagentPool } from "../runtime/subagents.js";
-import type { RoutineStore } from "../automation/routines.js";
+import type { TaskRecord } from "../storage/tasks.js";
+import type { TockContext } from "./context.js";
 
 const READ_ONLY_BUILTINS = new Set([
   "system_status",
@@ -42,23 +35,9 @@ const ALLOWED_TASK_UPDATE_STATUSES = new Set([
   "dismissed",
 ]);
 
-export interface OpenUIToolDeps {
-  readonly settingsStore: SettingsStore;
-  readonly subagents: SubagentPool;
-  readonly mcp: McpHub;
-  readonly skills: SkillStore;
-  readonly files: FileStore;
-  readonly tasks: TaskStore;
-  readonly routines: RoutineStore;
-  readonly memory: UnifiedMemory;
-  readonly deliverables: DeliverableStore;
-  readonly listSessions: () => Promise<unknown>;
-  readonly announce: (event: string, payload: unknown) => void;
-}
-
 /** Executes an authenticated OpenUI Query() or Mutation() tool call inside this owner's DO. */
 export async function callOpenUITool(
-  deps: OpenUIToolDeps,
+  ctx: TockContext,
   toolName: string,
   args: Record<string, unknown> = {},
   readOnly = false,
@@ -79,18 +58,18 @@ export async function callOpenUITool(
   try {
     switch (toolName) {
       case "system_status": {
-        const settings = deps.settingsStore.get();
+        const settings = ctx.settingsStore.get();
         const now = Date.now();
         return ok({
           ok: true,
           timestamp: now,
           isoTime: new Date(now).toISOString(),
-          activeSubagents: deps.subagents.runningCount,
-          mcpServers: deps.mcp.listServers().length,
-          skills: deps.skills.list().length,
-          files: deps.files.list().length,
-          tasksOpen: deps.tasks.list({ status: "active", limit: 200 }).length,
-          routinesEnabled: deps.routines.list().filter((r) => r.enabled).length,
+          activeSubagents: ctx.subagents.runningCount,
+          mcpServers: ctx.mcp.listServers().length,
+          skills: ctx.skills.list().length,
+          files: ctx.files.list().length,
+          tasksOpen: ctx.tasks.list({ status: "active", limit: 200 }).length,
+          routinesEnabled: ctx.routines.list().filter((r) => r.enabled).length,
           model: settings.model,
           timezone: settings.timezone,
         });
@@ -98,14 +77,14 @@ export async function callOpenUITool(
       case "tasks_list": {
         const rawStatus = str("status") || "all";
         const status = (ALLOWED_TASK_FILTER_STATUSES.has(rawStatus) ? rawStatus : "all") as Parameters<
-          typeof deps.tasks.list
+          typeof ctx.tasks.list
         >[0] extends infer P
           ? P extends { status?: infer S }
             ? S
             : never
           : never;
         const limit = num("limit", 50, 1, 100);
-        const tasks = deps.tasks.list({ status, limit });
+        const tasks = ctx.tasks.list({ status, limit });
         const openCount = tasks.filter((t) => t.status !== "completed" && t.status !== "dismissed").length;
         const doneCount = tasks.filter((t) => t.status === "completed").length;
         return ok({ tasks, total: tasks.length, openCount, doneCount });
@@ -116,8 +95,8 @@ export async function callOpenUITool(
         const description = str("description") || undefined;
         const rawStatus = str("status");
         const status = rawStatus === "proposed" || rawStatus === "working" || rawStatus === "to_do" ? rawStatus : "to_do";
-        const task = deps.tasks.propose({ title, description, status, source: "openui" });
-        deps.announce("task.updated", task);
+        const task = ctx.tasks.propose({ title, description, status, source: "openui" });
+        ctx.announce("task.updated", task);
         return ok({ task });
       }
       case "task_update": {
@@ -126,12 +105,12 @@ export async function callOpenUITool(
         if (!id || !ALLOWED_TASK_UPDATE_STATUSES.has(rawStatus)) {
           return fail(400, "invalid_task_update");
         }
-        const task = deps.tasks.decideByOwner(id, rawStatus as TaskRecord["status"]);
-        deps.announce("task.updated", task);
+        const task = ctx.tasks.decideByOwner(id, rawStatus as TaskRecord["status"]);
+        ctx.announce("task.updated", task);
         return ok({ task });
       }
       case "routines_list": {
-        const routines = deps.routines.list();
+        const routines = ctx.routines.list();
         return ok({
           routines,
           total: routines.length,
@@ -140,37 +119,20 @@ export async function callOpenUITool(
       }
       case "routine_toggle": {
         const id = str("id");
-        const existing = id ? deps.routines.get(id) : undefined;
+        const existing = id ? ctx.routines.get(id) : undefined;
         if (!existing) return fail(404, "routine_not_found");
         const nextEnabled = typeof safeArgs.enabled === "boolean" ? safeArgs.enabled : !existing.enabled;
-        const routine = await deps.routines.upsert(
-          {
-            id: existing.id,
-            name: existing.name,
-            schedule: existing.schedule,
-            scheduleType: existing.scheduleType,
-            prompt: existing.prompt,
-            checkScript: existing.checkScript ?? null,
-            quietIfUnchanged: existing.quietIfUnchanged,
-            enabled: nextEnabled,
-            channelId: existing.channelId,
-            watchKind: existing.watchKind,
-            watchTarget: existing.watchTarget,
-            autoDeleteOnMatch: existing.autoDeleteOnMatch,
-            surfaceId: existing.surfaceId,
-          },
-          deps.settingsStore.get().timezone,
-        );
+        const routine = await ctx.routines.setEnabled(existing.id, nextEnabled, ctx.settingsStore.get().timezone);
         return ok({ routine });
       }
       case "memory_search": {
         const query = str("query");
         const limit = num("limit", 10, 1, 30);
-        const items = query ? deps.memory.search(query, limit) : [];
+        const items = query ? ctx.memory.search(query, limit) : [];
         return ok({ items, total: items.length });
       }
       case "sessions_list": {
-        const res = await deps.listSessions();
+        const res = await ctx.listSessionSummaries();
         const sessions = Array.isArray(res)
           ? res
           : ((res as { threads?: unknown[]; sessions?: unknown[] }).threads ??
@@ -180,20 +142,20 @@ export async function callOpenUITool(
       }
       case "files_list": {
         const sessionId = str("sessionId") || undefined;
-        const files = deps.files.list(sessionId);
+        const files = ctx.files.list(sessionId);
         return ok({ files, total: files.length });
       }
       case "deliverables_list": {
         const limit = num("limit", 30, 1, 100);
-        const deliverables = deps.deliverables.list({ limit });
+        const deliverables = ctx.deliverables.list({ limit });
         return ok({ deliverables, total: deliverables.length });
       }
       case "skills_list": {
-        const skills = deps.skills.list();
+        const skills = ctx.skills.list();
         return ok({ skills, total: skills.length });
       }
       case "mcp_servers_list": {
-        const servers = deps.mcp.listServerViews();
+        const servers = ctx.mcp.listServerViews();
         return ok({ servers, total: servers.length });
       }
       case "mcp_call": {
@@ -204,7 +166,7 @@ export async function callOpenUITool(
             ? (safeArgs.args as Record<string, unknown>)
             : {};
         if (!server || !tool) return fail(400, "mcp_server_and_tool_required");
-        const data = await deps.mcp.callTool(server, tool, callArgs);
+        const data = await ctx.mcp.callTool(server, tool, callArgs);
         return ok(data);
       }
       default: {
@@ -213,10 +175,10 @@ export async function callOpenUITool(
           const server = parts[1]?.trim() ?? "";
           const tool = parts.slice(2).join(":").trim();
           if (server && tool) {
-            if (readOnly && !(await deps.mcp.isToolReadOnly(server, tool))) {
+            if (readOnly && !(await ctx.mcp.isToolReadOnly(server, tool))) {
               return fail(403, `openui_query_mcp_not_readonly:${server}:${tool}`);
             }
-            const data = await deps.mcp.callTool(server, tool, safeArgs);
+            const data = await ctx.mcp.callTool(server, tool, safeArgs);
             return ok(data);
           }
         }

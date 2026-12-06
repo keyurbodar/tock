@@ -5,12 +5,12 @@ import { buildRawMime, parseMimeEmail, type EmailStore } from "../src/channels/e
 import { parseHead, resolveLink, type Fetcher } from "../src/http/links.js";
 import { parseFrontmatter, type SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
+import type { RoutineStore } from "../src/automation/routines.js";
 import {
   nextLocalOccurrence,
   nextRruleOccurrence,
   resolveFollowupWhen,
-  type RoutineStore,
-} from "../src/automation/routines.js";
+} from "../src/automation/schedule.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

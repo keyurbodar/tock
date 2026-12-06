@@ -1,9 +1,10 @@
 import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import type { SurfaceDataPatch } from "@tock/protocol/surface";
-import type { EmailStore } from "../channels/email.js";
+import { clipOneLine } from "../lib/text.js";
+import type { EmailThreadRecord, EmailStore } from "../channels/email.js";
 import type { ThreadIds } from "../channels/threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
-import type { TaskStore } from "../storage/tasks.js";
+import type { TaskRecord, TaskStore } from "../storage/tasks.js";
 import type { McpHub } from "../mcp/hub.js";
 import type { SettingsStore } from "../storage/settings.js";
 import type { SurfaceStore } from "../storage/surfaces.js";
@@ -12,17 +13,94 @@ import type { ExecutionGuards } from "../lib/guards.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { isWithinQuietHours, type PushNotifier } from "./push.js";
 import {
-  assembleMorningBriefSnapshot,
   HEARTBEAT_ROUTINE_ID,
   HEARTBEAT_TRIAGE_SESSION,
   MORNING_BRIEF_ROUTINE_ID,
   ROUTINE_RETRY_DELAY_S,
-  type MorningBriefSnapshot,
   type RoutineStore,
 } from "./routines.js";
-import type { WakeSessionOptions } from "../do/rpc.js";
-import type { RoutineRecord } from "../types.js";
-import type { WebhookStore } from "./webhooks.js";
+import type { QueuedNotificationRecord, RoutineRecord, WakeSessionOptions } from "../types.js";
+import type { WebhookErrorRecord, WebhookStore } from "./webhooks.js";
+
+export interface MorningBriefSnapshotInput {
+  readonly queuedNotifications: readonly Pick<QueuedNotificationRecord, "title" | "body" | "urgency">[];
+  readonly dueTasks: readonly Pick<TaskRecord, "id" | "title" | "status" | "dueAt">[];
+  readonly recentEmails: readonly Pick<EmailThreadRecord, "fromAddr" | "subject" | "receivedAt">[];
+  readonly webhookErrors: readonly Pick<WebhookErrorRecord, "hookId" | "error" | "createdAt">[];
+}
+
+export interface MorningBriefSnapshot {
+  readonly isEmpty: boolean;
+  readonly counts: {
+    readonly queuedNotifications: number;
+    readonly dueTasks: number;
+    readonly recentEmails: number;
+    readonly webhookErrors: number;
+  };
+  readonly text: string;
+}
+
+const BRIEF_BUCKET_LIMIT = 10;
+
+function formatBriefBucket<T>(
+  heading: string,
+  items: readonly T[],
+  formatItem: (item: T) => string,
+): string | null {
+  if (items.length === 0) return null;
+  const shown = items.slice(0, BRIEF_BUCKET_LIMIT).map(formatItem);
+  if (items.length > BRIEF_BUCKET_LIMIT) {
+    shown.push(`- ...and ${items.length - BRIEF_BUCKET_LIMIT} more`);
+  }
+  return `${heading} (${items.length}):\n${shown.join("\n")}`;
+}
+
+export function assembleMorningBriefSnapshot(
+  input: MorningBriefSnapshotInput,
+): MorningBriefSnapshot {
+  const counts = {
+    queuedNotifications: input.queuedNotifications.length,
+    dueTasks: input.dueTasks.length,
+    recentEmails: input.recentEmails.length,
+    webhookErrors: input.webhookErrors.length,
+  };
+  const isEmpty =
+    counts.queuedNotifications === 0 &&
+    counts.dueTasks === 0 &&
+    counts.recentEmails === 0 &&
+    counts.webhookErrors === 0;
+  if (isEmpty) {
+    return { isEmpty: true, counts, text: "" };
+  }
+
+  const sections = [
+    formatBriefBucket(
+      "Overnight queued notifications",
+      input.queuedNotifications,
+      (n) => `- [${n.urgency}] ${clipOneLine(n.title, 80)}: ${clipOneLine(n.body, 160)}`,
+    ),
+    formatBriefBucket("Due tasks", input.dueTasks, (t) => {
+      const due = t.dueAt !== null ? ` (due ${new Date(t.dueAt).toISOString()})` : "";
+      return `- [${t.status}] ${clipOneLine(t.title, 120)}${due}`;
+    }),
+    formatBriefBucket(
+      "Recent emails",
+      input.recentEmails,
+      (e) => `- ${clipOneLine(e.fromAddr, 80)}: ${clipOneLine(e.subject, 120)}`,
+    ),
+    formatBriefBucket(
+      "Webhook errors",
+      input.webhookErrors,
+      (w) => `- [${w.hookId}] ${clipOneLine(w.error, 160)}`,
+    ),
+  ].filter((section): section is string => section !== null);
+
+  return {
+    isEmpty: false,
+    counts,
+    text: `Morning brief snapshot:\n${sections.join("\n\n")}`,
+  };
+}
 
 export interface RoutineRunnerDeps {
   readonly guards: ExecutionGuards;

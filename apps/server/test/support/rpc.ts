@@ -56,7 +56,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Block = { type: string; id?: string; name?: string; arguments?: Record<string, unknown> };
 
 /** The tool calls a transcript holds, in order. */
-export const toolCalls = (list: readonly Message[]): Block[] =>
+const toolCalls = (list: readonly Message[]): Block[] =>
   list.flatMap((message) => (message.role === "assistant" && Array.isArray(message.content) ? (message.content as Block[]) : [])).filter((block) => block.type === "toolCall");
 
 /** The one tool result a transcript holds for `name`, if the call has been answered. */
@@ -79,7 +79,7 @@ export const until = async <T>(read: () => T | undefined | Promise<T | undefined
 };
 
 /** Installs the scripted provider and its replies on a fresh chat's durable object. */
-export async function script(owner: string, responses: ReturnType<typeof fauxAssistantMessage>[]): Promise<DurableObjectStub<TockDO>> {
+async function script(owner: string, responses: ReturnType<typeof fauxAssistantMessage>[]): Promise<DurableObjectStub<TockDO>> {
   const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
   await runInDurableObject(stub, async (instance) => {
     const faux = fauxProvider();

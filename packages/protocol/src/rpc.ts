@@ -10,13 +10,13 @@ import { Entries, FileRows, QueuedSend, SessionList, ThreadMeta, ThreadPage } fr
  * A request the server refused, with the code it used to answer a socket frame and the sentence the UI shows
  * (t3code's per-method error schemas, one error for the methods that fail the same way).
  */
-export class RpcFailure extends Schema.TaggedError<RpcFailure, { readonly brand: unique symbol }>()("RpcFailure", {
+class RpcFailure extends Schema.TaggedError<RpcFailure, { readonly brand: unique symbol }>()("RpcFailure", {
   code: Schema.String,
   message: Schema.String,
 }) {}
 
 /** What this client's asks can answer: the response schema per tag, and `unknown` where one is not written yet. */
-export const ResponseSchemas = {
+const ResponseSchemas = {
   "chat.send": Open({
     accepted: Schema.optional(Schema.Boolean),
     operationId: Schema.optional(Schema.String),

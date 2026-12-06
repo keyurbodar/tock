@@ -3,7 +3,12 @@ import * as Csv from "effect/encoding/Csv";
 import * as Stream from "effect/Stream";
 import { zipEntries } from "../zip.js";
 import { base64ToBytes } from "../../lib/crypto.js";
-import { runBounded } from "../../lib/effect.js";
+import { runBounded, runSettledBounded } from "../../lib/effect.js";
+import {
+  toStoredFileSummary,
+  type FilePutOptions,
+  type StoredFileSummary,
+} from "../store.js";
 import {
   extensionOf,
   FORMAT_BY_EXTENSION,
@@ -387,4 +392,78 @@ export async function generateArtifact(
       throw new Error(`unsupported_artifact_format:${String(_exhaustive)}`);
     }
   }
+}
+
+const ARTIFACT_CONCURRENCY = 4;
+
+export function createArtifactResolvers(
+  files: {
+    get(
+      id: string,
+    ): Promise<{ readonly meta: { readonly name: string }; readonly bytes: Uint8Array } | null>;
+  },
+  workspace?: { read(path: string): string | null },
+): ArtifactResolvers {
+  return {
+    readFileBytes: async (fileId) => {
+      const found = await files.get(fileId);
+      return found ? { name: found.meta.name, bytes: found.bytes } : null;
+    },
+    readWorkspaceText: (path) => workspace?.read(path) ?? null,
+  };
+}
+
+function buildPutOptions(artifact: GeneratedArtifact): FilePutOptions | undefined {
+  if (artifact.preExtracted) {
+    return { preExtracted: artifact.preExtracted };
+  }
+  if (artifact.format === "binary" || artifact.format === "zip") {
+    return { skipExtract: true };
+  }
+  return undefined;
+}
+
+export async function createStoredArtifacts(
+  files: {
+    put(
+      name: string,
+      mime: string,
+      bytes: Uint8Array,
+      sessionId?: string | null,
+      opts?: FilePutOptions,
+    ): Promise<{ readonly id: string; readonly name: string; readonly mime: string; readonly size: number }>;
+    delete(id: string): Promise<boolean>;
+  },
+  specs: readonly ArtifactInput[],
+  resolvers: ArtifactResolvers,
+  sessionId: string | null = null,
+): Promise<StoredFileSummary[]> {
+  if (specs.length === 0) {
+    throw new Error("files_array_empty");
+  }
+
+  const settled = await runSettledBounded(specs, ARTIFACT_CONCURRENCY, async (spec) => {
+    const item = await generateArtifact(spec, resolvers);
+    return files.put(item.name, item.mime, item.bytes, sessionId, buildPutOptions(item));
+  });
+
+  const created: Array<{ readonly id: string; readonly name: string; readonly mime: string; readonly size: number }> = [];
+  let firstError: unknown;
+  let hasError = false;
+
+  for (const result of settled) {
+    if (result.ok) {
+      created.push(result.value);
+    } else if (!hasError) {
+      hasError = true;
+      firstError = result.error;
+    }
+  }
+
+  if (hasError) {
+    await runSettledBounded(created, ARTIFACT_CONCURRENCY, (item) => files.delete(item.id));
+    throw firstError;
+  }
+
+  return created.map(toStoredFileSummary);
 }

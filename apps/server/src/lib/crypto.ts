@@ -100,7 +100,7 @@ const hmacKeyCache = createSingleFlightCache<string, CryptoKey>({
   },
 });
 
-export function importDomainHmacKey(secret: string, domain: string): Promise<CryptoKey> {
+function importDomainHmacKey(secret: string, domain: string): Promise<CryptoKey> {
   return hmacKeyCache.get(`${domain}\0${secret}`);
 }
 

@@ -164,7 +164,7 @@ export function decodeBlob<T>(buffer: ArrayBuffer): T {
   return JSON.parse(decoder.decode(new Uint8Array(buffer))) as T;
 }
 
-export function lowerBound(ids: readonly number[], target: number): number {
+function lowerBound(ids: readonly number[], target: number): number {
   let low = 0;
   let high = ids.length;
   while (low < high) {

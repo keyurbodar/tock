@@ -30,7 +30,7 @@ const TRANSIENT = new RegExp(
 const FINAL =
   /^\s*4(?!08|25|29)\d\d\b|(?:http|status|code)\D{0,3}4(?!08|25|29)\d\d\b|credit.?balance/i;
 
-export const TRANSIENT_PREFIX = "Provider returned an error: ";
+const TRANSIENT_PREFIX = "Provider returned an error: ";
 
 export function needsRetry(message: AssistantMessage): boolean {
   if (message.stopReason !== "error" || message.errorMessage === undefined) return false;

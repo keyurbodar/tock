@@ -13,12 +13,9 @@ import * as memoryModule from "../src/memory/store.js";
 import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/store.js";
 import { createVaultCredentialStore } from "../src/runtime/models.js";
 import type { Vault } from "../src/security/vault.js";
-import {
-  assembleMorningBriefSnapshot,
-  MORNING_BRIEF_ROUTINE_ID,
-  resolveFollowupWhen,
-  type RoutineStore,
-} from "../src/automation/routines.js";
+import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.js";
+import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
+import { resolveFollowupWhen } from "../src/automation/schedule.js";
 import type { PushNotifier } from "../src/automation/push.js";
 import type { TaskStore } from "../src/storage/tasks.js";
 import type { EmailStore } from "../src/channels/email.js";

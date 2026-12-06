@@ -3,7 +3,7 @@ import { Fallback, LenientArray } from "./lenient"
 import { AssistantMessage, Entries, LiveState, QueuedSend, StepRecord } from "./schema"
 
 /** A send the server placed into the transcript: the operationId the client minted, and the entry that carries it. */
-export const Placed = Schema.Struct({ operationId: Schema.String, entryId: Schema.String })
+const Placed = Schema.Struct({ operationId: Schema.String, entryId: Schema.String })
 export type Placed = typeof Placed.Type
 
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -50,7 +50,7 @@ export type ChatUpdate = typeof ChatUpdate.Type
  * carries the stream's current sequence and applies only on it; `rev` orders these within it. `message` replaces the
  * answer, `append` adds text to its blocks, `outputs` replaces running tool output by call id.
  */
-export const ChatStreaming = Schema.Struct({
+const ChatStreaming = Schema.Struct({
   type: Schema.Literal("streaming"),
   seq: Seq,
   rev: Seq,
@@ -61,7 +61,7 @@ export const ChatStreaming = Schema.Struct({
 export type ChatStreaming = typeof ChatStreaming.Type
 
 /** The stored events after the client's cursor have all been sent: from here on the stream is live. */
-export const ChatSynced = Schema.Struct({ type: Schema.Literal("synced"), seq: Seq })
+const ChatSynced = Schema.Struct({ type: Schema.Literal("synced"), seq: Seq })
 export type ChatSynced = typeof ChatSynced.Type
 
 export const ChatEvent = Schema.Union([ChatSnapshot, ChatUpdate, ChatStreaming, ChatSynced])

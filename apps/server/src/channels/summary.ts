@@ -32,7 +32,7 @@ export function summarizeEntries(entries: readonly SummaryEntry[]): SessionSumma
 }
 
 /** Fast O(1) incremental turn settlement from just the trailing entries of a turn. */
-export function summarizeTailReply(
+function summarizeTailReply(
   tailEntries: readonly SummaryEntry[],
   prevCount: number,
   prevTitle: string,

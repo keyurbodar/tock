@@ -11,7 +11,7 @@ import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Env } from "../env.js";
 import type { Vault } from "../security/vault.js";
 /** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
-export const DEMO_MODEL = "tock/demo";
+const DEMO_MODEL = "tock/demo";
 
 /** The real model a chat runs on when neither TOCK_MODEL nor the owner's settings name one. */
 export const DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash";
@@ -22,7 +22,7 @@ export const OPENCODE_PROVIDER = "opencode-go";
 type ModelEnv = Pick<Env, "DEV_ALLOW_ANON" | "TOCK_MODEL">;
 
 /** The dev flag (apps/server/.dev.vars, never deployed) is the only thing that unlocks the demo model and fixtures. */
-export const isDev = (env: Pick<Env, "DEV_ALLOW_ANON">): boolean => env.DEV_ALLOW_ANON === "1";
+const isDev = (env: Pick<Env, "DEV_ALLOW_ANON">): boolean => env.DEV_ALLOW_ANON === "1";
 
 const isDemoSpec = (spec: string): boolean => parseModelSpec(spec)?.provider === parseModelSpec(DEMO_MODEL)!.provider;
 

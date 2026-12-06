@@ -13,7 +13,7 @@ export function normalizePointer(raw: string): string {
   return "/" + trimmed.replaceAll(".", "/")
 }
 
-export function splitPointer(pointer: string): string[] {
+function splitPointer(pointer: string): string[] {
   const normalized = normalizePointer(pointer)
   if (!normalized || normalized === "/") return []
   return normalized
@@ -42,7 +42,7 @@ export function getPointer(data: Readonly<Record<string, unknown>>, pointer: str
   return current
 }
 
-export function setPointer(data: Readonly<Record<string, unknown>>, pointer: string, value: unknown): Record<string, unknown> {
+function setPointer(data: Readonly<Record<string, unknown>>, pointer: string, value: unknown): Record<string, unknown> {
   const parts = splitPointer(pointer)
   if (parts.length === 0) return { ...data }
   const root: Record<string, unknown> = { ...data }

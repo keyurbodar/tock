@@ -1,14 +1,11 @@
-import { CLOCK_TIME_RE } from "@tock/protocol";
-import * as Cron from "effect/Cron";
-import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import { pruneByCutoff } from "../lib/sql.js";
-import { clipOneLine } from "../lib/text.js";
-import type { EmailThreadRecord } from "../channels/email.js";
-import type { TaskRecord } from "../storage/tasks.js";
-import type { OwnerSettings, QueuedNotificationRecord, RoutineRecord } from "../types.js";
-import type { WebhookErrorRecord } from "./webhooks.js";
+import type { OwnerSettings, RoutineRecord } from "../types.js";
+import {
+  DTSTART_LINE_RE,
+  formatDtstart,
+  nextLocalOccurrence,
+  nextRruleOccurrence,
+} from "./schedule.js";
 
 const TRIAGE_SESSION_PREFIX = "triage:";
 export const HEARTBEAT_ROUTINE_ID = "builtin:heartbeat";
@@ -66,291 +63,22 @@ export interface RoutineSchedulerLike {
   cancel(id: string): Promise<boolean>;
 }
 
-function localPartsInZone(date: Date, timezone: string): {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  second: number;
-} {
-  const zoned = DateTime.makeZoned(date, { timeZone: timezone });
-  if (Option.isNone(zoned)) {
-    throw new RangeError(`invalid_timezone:${timezone}`);
-  }
-  const p = DateTime.toParts(zoned.value);
+function toRoutineInput(routine: RoutineRecord, overrides?: Partial<RoutineInput>): RoutineInput {
   return {
-    year: p.year,
-    month: p.month,
-    day: p.day,
-    hour: p.hour,
-    minute: p.minute,
-    second: p.second,
-  };
-}
-
-function localFloatingDate(date: Date, timezone: string): Date {
-  const p = localPartsInZone(date, timezone);
-  return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
-}
-
-function formatDtstart(date: Date, timezone: string): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  if (timezone.toUpperCase() === "UTC") {
-    return `DTSTART:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
-  }
-  const p = localPartsInZone(date, timezone);
-  return `DTSTART;TZID=${timezone}:${p.year}${pad(p.month)}${pad(p.day)}T${pad(p.hour)}${pad(p.minute)}${pad(p.second)}`;
-}
-
-function wallClockToUtcMs(
-  parts: {
-    year: number;
-    month: number;
-    day: number;
-    hour: number;
-    minute: number;
-    second?: number;
-    ms?: number;
-  },
-  timezone: string,
-): number {
-  const zoned = DateTime.makeZoned(
-    {
-      year: parts.year,
-      month: parts.month,
-      day: parts.day,
-      hour: parts.hour,
-      minute: parts.minute,
-      second: parts.second ?? 0,
-      millisecond: parts.ms ?? 0,
-    },
-    { timeZone: timezone, adjustForTimeZone: true },
-  );
-  if (Option.isNone(zoned)) {
-    throw new Error(`invalid_wall_clock:${parts.year}-${parts.month}-${parts.day}`);
-  }
-  return DateTime.toEpochMillis(zoned.value);
-}
-
-export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Date()): Date {
-  const m = CLOCK_TIME_RE.exec(hhmm.trim());
-  if (!m) {
-    throw new Error(`invalid_daily_time:${hhmm}`);
-  }
-  const zone = DateTime.zoneFromString(timezone);
-  if (Option.isNone(zone)) {
-    throw new RangeError(`invalid_timezone:${timezone}`);
-  }
-  const targetH = Number(m[1]);
-  const targetM = Number(m[2]);
-  const parsed = Cron.parse(`${targetM} ${targetH} * * *`, zone.value);
-  if (Result.isFailure(parsed)) {
-    throw new Error(`invalid_daily_time:${hhmm}`);
-  }
-  return Cron.next(parsed.success, now);
-}
-
-const DTSTART_LINE_RE = /^\s*DTSTART(?:;([^:\r\n]+))?:([^\r\n]+)/im;
-
-export async function nextRruleOccurrence(
-  rruleStr: string,
-  timezone: string,
-  now = new Date(),
-): Promise<Date | null> {
-  const trimmed = rruleStr.trim();
-  if (!trimmed) {
-    throw new Error("invalid_rrule:empty");
-  }
-  const { RRule, rrulestr } = await import("rrule");
-  const dtstartMatch = DTSTART_LINE_RE.exec(trimmed);
-  let rule;
-  try {
-    if (dtstartMatch) {
-      const parsed = rrulestr(trimmed);
-      const hasTzid = Boolean(dtstartMatch[1] && /TZID=/i.test(dtstartMatch[1]));
-      const hasUtcZ = dtstartMatch[2]!.trim().toUpperCase().endsWith("Z");
-      rule =
-        !hasTzid && !hasUtcZ && timezone.toUpperCase() !== "UTC" && parsed instanceof RRule
-          ? new RRule({ ...parsed.origOptions, tzid: timezone })
-          : parsed;
-    } else {
-      const dtstart = localFloatingDate(now, timezone);
-      const parsed = rrulestr(trimmed, { dtstart });
-      rule =
-        parsed instanceof RRule && !parsed.origOptions.tzid
-          ? new RRule({ ...parsed.origOptions, tzid: timezone })
-          : parsed;
-    }
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(`invalid_rrule:${detail}`);
-  }
-  return rule.after(now, false);
-}
-
-export interface FollowupWhenInput {
-  readonly delaySeconds?: number;
-  readonly runAt?: string;
-}
-
-export interface FollowupRecord {
-  readonly id: string;
-  readonly sessionId: string;
-  readonly note: string;
-  readonly runAt: number;
-  readonly type: "scheduled" | "delayed";
-}
-
-const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
-const EXPLICIT_OFFSET_RE = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
-
-export function resolveFollowupWhen(
-  input: FollowupWhenInput,
-  timezone: string,
-  now = new Date(),
-): Date | number {
-  const rawRunAt = input.runAt?.trim() ?? "";
-  const hasRunAt = rawRunAt.length > 0;
-  const hasDelay = input.delaySeconds !== undefined;
-
-  if (!hasRunAt && !hasDelay) {
-    throw new Error("followup_schedule_required");
-  }
-  if (hasRunAt && hasDelay) {
-    throw new Error("followup_schedule_ambiguous");
-  }
-  if (hasDelay) {
-    const secs = input.delaySeconds!;
-    if (!Number.isFinite(secs) || secs <= 0) {
-      throw new Error(`invalid_followup_delay:${secs}`);
-    }
-    return Math.max(5, Math.min(86_400, Math.floor(secs)));
-  }
-
-  let target: Date;
-  if (EXPLICIT_OFFSET_RE.test(rawRunAt)) {
-    const normalized = rawRunAt.includes(" ") ? rawRunAt.replace(" ", "T") : rawRunAt;
-    target = new Date(normalized);
-    if (Number.isNaN(target.getTime())) {
-      throw new Error(`invalid_followup_run_at:${rawRunAt}`);
-    }
-  } else if (WALL_CLOCK_RE.test(rawRunAt)) {
-    const m = WALL_CLOCK_RE.exec(rawRunAt)!;
-    const year = Number(m[1]);
-    const month = Number(m[2]);
-    const day = Number(m[3]);
-    const hour = Number(m[4]);
-    const minute = Number(m[5]);
-    const second = m[6] ? Number(m[6]) : 0;
-    const ms = m[7] ? Number(m[7].padEnd(3, "0")) : 0;
-    const calendarCheck = new Date(Date.UTC(year, month - 1, day));
-    if (
-      month < 1 ||
-      month > 12 ||
-      day < 1 ||
-      day > 31 ||
-      hour > 23 ||
-      minute > 59 ||
-      second > 59 ||
-      calendarCheck.getUTCFullYear() !== year ||
-      calendarCheck.getUTCMonth() !== month - 1 ||
-      calendarCheck.getUTCDate() !== day
-    ) {
-      throw new Error(`invalid_followup_run_at:${rawRunAt}`);
-    }
-    target = new Date(
-      wallClockToUtcMs({ year, month, day, hour, minute, second, ms }, timezone),
-    );
-  } else if (CLOCK_TIME_RE.test(rawRunAt)) {
-    target = nextLocalOccurrence(rawRunAt, timezone, now);
-  } else {
-    throw new Error(`invalid_followup_run_at:${rawRunAt}`);
-  }
-
-  if (target.getTime() <= now.getTime()) {
-    throw new Error(`followup_run_at_in_past:${rawRunAt}`);
-  }
-  return target;
-}
-
-export interface MorningBriefSnapshotInput {
-  readonly queuedNotifications: readonly Pick<QueuedNotificationRecord, "title" | "body" | "urgency">[];
-  readonly dueTasks: readonly Pick<TaskRecord, "id" | "title" | "status" | "dueAt">[];
-  readonly recentEmails: readonly Pick<EmailThreadRecord, "fromAddr" | "subject" | "receivedAt">[];
-  readonly webhookErrors: readonly Pick<WebhookErrorRecord, "hookId" | "error" | "createdAt">[];
-}
-
-export interface MorningBriefSnapshot {
-  readonly isEmpty: boolean;
-  readonly counts: {
-    readonly queuedNotifications: number;
-    readonly dueTasks: number;
-    readonly recentEmails: number;
-    readonly webhookErrors: number;
-  };
-  readonly text: string;
-}
-
-const BRIEF_BUCKET_LIMIT = 10;
-
-function formatBriefBucket<T>(
-  heading: string,
-  items: readonly T[],
-  formatItem: (item: T) => string,
-): string | null {
-  if (items.length === 0) return null;
-  const shown = items.slice(0, BRIEF_BUCKET_LIMIT).map(formatItem);
-  if (items.length > BRIEF_BUCKET_LIMIT) {
-    shown.push(`- ...and ${items.length - BRIEF_BUCKET_LIMIT} more`);
-  }
-  return `${heading} (${items.length}):\n${shown.join("\n")}`;
-}
-
-export function assembleMorningBriefSnapshot(
-  input: MorningBriefSnapshotInput,
-): MorningBriefSnapshot {
-  const counts = {
-    queuedNotifications: input.queuedNotifications.length,
-    dueTasks: input.dueTasks.length,
-    recentEmails: input.recentEmails.length,
-    webhookErrors: input.webhookErrors.length,
-  };
-  const isEmpty =
-    counts.queuedNotifications === 0 &&
-    counts.dueTasks === 0 &&
-    counts.recentEmails === 0 &&
-    counts.webhookErrors === 0;
-  if (isEmpty) {
-    return { isEmpty: true, counts, text: "" };
-  }
-
-  const sections = [
-    formatBriefBucket(
-      "Overnight queued notifications",
-      input.queuedNotifications,
-      (n) => `- [${n.urgency}] ${clipOneLine(n.title, 80)}: ${clipOneLine(n.body, 160)}`,
-    ),
-    formatBriefBucket("Due tasks", input.dueTasks, (t) => {
-      const due = t.dueAt !== null ? ` (due ${new Date(t.dueAt).toISOString()})` : "";
-      return `- [${t.status}] ${clipOneLine(t.title, 120)}${due}`;
-    }),
-    formatBriefBucket(
-      "Recent emails",
-      input.recentEmails,
-      (e) => `- ${clipOneLine(e.fromAddr, 80)}: ${clipOneLine(e.subject, 120)}`,
-    ),
-    formatBriefBucket(
-      "Webhook errors",
-      input.webhookErrors,
-      (w) => `- [${w.hookId}] ${clipOneLine(w.error, 160)}`,
-    ),
-  ].filter((section): section is string => section !== null);
-
-  return {
-    isEmpty: false,
-    counts,
-    text: `Morning brief snapshot:\n${sections.join("\n\n")}`,
+    id: routine.id,
+    name: routine.name,
+    schedule: routine.schedule,
+    scheduleType: routine.scheduleType,
+    prompt: routine.prompt,
+    checkScript: routine.checkScript ?? null,
+    quietIfUnchanged: routine.quietIfUnchanged,
+    enabled: routine.enabled,
+    channelId: routine.channelId,
+    watchKind: routine.watchKind,
+    watchTarget: routine.watchTarget,
+    autoDeleteOnMatch: routine.autoDeleteOnMatch,
+    surfaceId: routine.surfaceId,
+    ...overrides,
   };
 }
 
@@ -478,6 +206,19 @@ export class RoutineStore {
     );
 
     return this.get(id)!;
+  }
+
+  async setEnabled(id: string, enabled: boolean, timezone: string): Promise<RoutineRecord | undefined> {
+    const existing = this.get(id);
+    if (!existing) return undefined;
+    return this.upsert(toRoutineInput(existing, { enabled }), timezone);
+  }
+
+  async resyncAll(timezone: string): Promise<void> {
+    for (const routine of this.list()) {
+      if (!routine.enabled && !routine.schedulerJobId) continue;
+      await this.upsert(toRoutineInput(routine), timezone);
+    }
   }
 
   async reschedule(

@@ -3,8 +3,7 @@ import { sha256Hex } from "../lib/crypto.js";
 import type { DeliverableRecord, DeliverableStore } from "../storage/deliverables.js";
 import type { UnifiedMemory } from "../memory/store.js";
 import type { ReportLedger } from "../memory/reports.js";
-import { searchStoredFiles, toStoredFileSummary } from "../files/document-writer.js";
-import type { FileStore } from "../files/store.js";
+import { searchStoredFiles, toStoredFileSummary, type FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { ExecutionGuards } from "../lib/guards.js";
 import {

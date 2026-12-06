@@ -1,16 +1,14 @@
 import type { MemoryTopic } from "@tock/protocol";
 import { SubrequestBudgetError } from "../lib/effect.js";
 import type { UnifiedMemory } from "../memory/store.js";
+import { inferMimeFromName } from "../files/mime.js";
+import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "../files/store.js";
+import { normalizeWorkspacePath, type WorkspaceStore } from "../files/workspace.js";
 import {
   createArtifactResolvers,
   createStoredArtifacts,
-  inferMimeFromName,
   parseArtifactInput,
-  toStoredFileSummary,
-  type StoredFileSummary,
-} from "../files/document-writer.js";
-import type { FileStore } from "../files/store.js";
-import { normalizeWorkspacePath, type WorkspaceStore } from "../files/workspace.js";
+} from "../files/writers/index.js";
 import type { Vault } from "../security/vault.js";
 import type { MemoryItem } from "../types.js";
 import type { ExecutionGuards } from "../lib/guards.js";

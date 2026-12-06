@@ -2,7 +2,7 @@ import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import type { ThreadIds } from "../channels/threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
 import type { Vault } from "../security/vault.js";
-import type { WakeSessionOptions } from "../do/rpc.js";
+import type { WakeSessionOptions } from "../types.js";
 import {
   defaultWebhookSecretName,
   type WebhookRecord,
@@ -66,7 +66,7 @@ export interface WebhookInlineResult {
   readonly reason?: string;
 }
 
-export async function authenticateWebhook(
+async function authenticateWebhook(
   vault: Vault,
   input: {
     readonly hookId: string;
@@ -98,7 +98,7 @@ export async function authenticateWebhook(
   return res.ok ? { ok: true } : { ok: false, code: "unauthorized", reason: res.reason };
 }
 
-export async function acceptWebhookDelivery(
+async function acceptWebhookDelivery(
   deps: Pick<WebhookIngressDeps, "webhooks" | "vault">,
   input: Omit<WebhookIngestInput, "payload">,
 ): Promise<

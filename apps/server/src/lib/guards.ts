@@ -3,7 +3,7 @@ export interface GuardBudget {
   readonly maxSubrequestsPerSlice: number;
 }
 
-export const DEFAULT_GUARD_BUDGET: GuardBudget = {
+const DEFAULT_GUARD_BUDGET: GuardBudget = {
   maxConsecutiveIdentical: 3,
   maxSubrequestsPerSlice: 35,
 };
@@ -11,7 +11,7 @@ export const DEFAULT_GUARD_BUDGET: GuardBudget = {
 export const UPDATE_AFTER_MS = 60_000;
 export const WRAP_UP_AFTER_MS = 3 * 60_000;
 export const STOP_AFTER_MS = 5 * 60_000;
-export const MAX_TOOL_RESULT_CHARS = 12_000;
+const MAX_TOOL_RESULT_CHARS = 12_000;
 
 export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "memory_search",

@@ -34,7 +34,7 @@ export type SessionSummary = Omit<ThreadRow, "meta">
 
 /** TDS KbSugg: up to three next steps the agent proposes for its turn, through the suggest_followups tool. The call is part of the turn's transcript, so they survive a reload. */
 export const FOLLOWUPS_TOOL = "suggest_followups"
-export const FOLLOWUPS_MAX = 3
+const FOLLOWUPS_MAX = 3
 
 export interface Followup {
   /** One emoji shown before the label. */

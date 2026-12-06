@@ -2,8 +2,8 @@ import * as Cron from "effect/Cron";
 import * as Result from "effect/Result";
 import { pruneByCutoff } from "../lib/sql.js";
 
-export const MAX_PIPELINE_STEPS = 10;
-export const MAX_PIPELINE_INPUT_CHARS = 20_000;
+const MAX_PIPELINE_STEPS = 10;
+const MAX_PIPELINE_INPUT_CHARS = 20_000;
 const MAX_INSTRUCTIONS_CHARS = 4_000;
 const MAX_NAME_CHARS = 60;
 const CRON_FIVE_FIELD_RE = /^\S+\s+\S+\s+\S+\s+\S+\s+\S+$/;
