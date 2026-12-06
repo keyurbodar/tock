@@ -32,6 +32,7 @@ const V1_STATEMENTS: readonly string[] = [
     kind TEXT NOT NULL,
     topic TEXT NOT NULL DEFAULT 'other',
     content TEXT NOT NULL,
+    keywords TEXT NOT NULL DEFAULT '',
     source_session_id TEXT,
     channel_id TEXT,
     superseded_by TEXT,
@@ -47,6 +48,7 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE VIRTUAL TABLE IF NOT EXISTS tock_memory_fts USING fts5(
     id UNINDEXED,
     content,
+    keywords,
     tokenize='porter unicode61'
   )`,
   `CREATE TABLE IF NOT EXISTS tock_channel_memory (
@@ -391,12 +393,36 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_share_token ON tock_html_visuals(share_token)`,
 ];
 
+function ensureMemoryKeywords(sql: SqlStorage): void {
+  const memoryColumns = sql
+    .exec<{ name: string }>(`PRAGMA table_info(tock_memory_items)`)
+    .toArray();
+  if (memoryColumns.some((col) => col.name === "keywords")) return;
+  sql.exec(`ALTER TABLE tock_memory_items ADD COLUMN keywords TEXT NOT NULL DEFAULT ''`);
+  sql.exec(`DROP TABLE IF EXISTS tock_memory_fts`);
+  sql.exec(
+    `CREATE VIRTUAL TABLE tock_memory_fts USING fts5(
+      id UNINDEXED,
+      content,
+      keywords,
+      tokenize='porter unicode61'
+    )`,
+  );
+  sql.exec(
+    `INSERT INTO tock_memory_fts (id, content, keywords)
+     SELECT id, content, keywords FROM tock_memory_items WHERE superseded_by IS NULL`,
+  );
+}
+
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS tock_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
   const rows = sql
     .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`)
     .toArray();
-  if (rows[0]?.value === SCHEMA_VERSION) return;
+  if (rows[0]?.value === SCHEMA_VERSION) {
+    ensureMemoryKeywords(sql);
+    return;
+  }
 
   for (const stmt of V1_STATEMENTS) {
     sql.exec(stmt);

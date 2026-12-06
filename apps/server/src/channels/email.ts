@@ -368,6 +368,18 @@ export class EmailStore {
     return row ? this.mapRow(row) : undefined;
   }
 
+  listRecent(sinceMs: number, limit = 15): EmailThreadRecord[] {
+    const clamped = Math.max(1, Math.min(100, Math.floor(limit)));
+    return this.sql
+      .exec(
+        `SELECT * FROM tock_email_threads WHERE received_at >= ? ORDER BY received_at DESC LIMIT ?`,
+        sinceMs,
+        clamped,
+      )
+      .toArray()
+      .map((r) => this.mapRow(r));
+  }
+
   private mapRow(r: Record<string, SqlStorageValue>): EmailThreadRecord {
     return {
       id: String(r.id),

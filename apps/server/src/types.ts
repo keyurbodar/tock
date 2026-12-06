@@ -4,17 +4,13 @@ import type { MemoryTopic } from "./memory/memory.js";
 import type { TockDO } from "./do.js";
 import type { OAuthStore } from "./mcp/oauth-store.js";
 
-export interface WorkersAiBinding {
-  run(model: string, input: { text: string[] }): Promise<{ data?: number[][] }>;
-}
-
 export interface Env {
   TOCK_DO: DurableObjectNamespace<TockDO>;
   OAUTH_STORE?: DurableObjectNamespace<OAuthStore>;
   SEND_EMAIL?: SendEmailBinding;
   FILES?: R2Bucket;
-  AI?: WorkersAiBinding;
   EMBEDDING_MODEL?: string;
+  EMBEDDING_URL?: string;
   VAULT_MASTER_KEY: string;
   TOCK_ACCESS_KEY?: string;
   ASSETS?: Fetcher;
@@ -79,6 +75,7 @@ export interface MemoryItem {
   kind: "fact" | "decision" | "summary" | "preference";
   topic?: MemoryTopic;
   content: string;
+  keywords?: string;
   sourceSessionId: string | null;
   channelId?: string | null;
   supersededBy: string | null;
