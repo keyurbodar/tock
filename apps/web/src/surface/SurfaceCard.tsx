@@ -5,6 +5,7 @@ import { Skeleton } from "~/components/ui/skeleton"
 import { toast } from "~/components/ui/toast"
 import { behavior } from "~/lib/behavior"
 import { rpc } from "~/lib/rpc"
+import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { SurfaceNodeView, type SurfaceRenderContext } from "./nodes"
 import { readSurfaceThemeTokens, useVizThemeTick } from "./rough-svg"
@@ -128,8 +129,8 @@ export function SurfaceCard(props: {
   onSettled(() => {
     if (!sectionEl) return
     const record = () => {
-      const h = sectionEl?.getBoundingClientRect().height ?? 0
-      if (h > 32) writeCachedHeight(`surface:${current().id}`, h)
+      const box = sectionEl?.getBoundingClientRect()
+      if (box && box.height > 32) writeCachedHeight(`surface:${current().id}`, box.height, box.width)
     }
     record()
     const ro = new ResizeObserver(record)
@@ -189,7 +190,10 @@ export function SurfaceCard(props: {
       return
     }
     if (action.kind === "link") {
-      window.open(action.url, "_blank", "noopener,noreferrer")
+      // The URL is the model's: only a web address or one of Tock's own files opens, never javascript: or data:.
+      const safe = safeHref(action.url)
+      if (safe) window.open(safe, "_blank", "noopener,noreferrer")
+      else toast.error("That link can’t be opened.")
       return
     }
     if (current().status === "closed") return

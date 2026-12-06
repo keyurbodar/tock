@@ -19,10 +19,12 @@ import {
   DialogTrigger,
 } from "~/components/ui/dialog"
 import { Icon } from "~/components/ui/icon"
+import { ProgressBar } from "~/components/ui/progress"
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "~/components/ui/tabs"
 import { toast } from "~/components/ui/toast"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { openLightbox } from "~/chat/lightbox-state"
+import { readAspectRatio, rememberAspectRatio } from "~/chat/visual-heights"
 import { behavior } from "~/lib/behavior"
 import { prefersReducedMotion, speed } from "~/lib/motion"
 import { cn } from "~/lib/utils"
@@ -75,24 +77,25 @@ function parseInlineRich(raw: string): readonly RichRun[] {
   return out
 }
 
+/** One run of inline rich text. A run's kind can change in place while the text streams, so this is called from JSX, where it runs again. */
+function renderRichRun(r: RichRun): JSX.Element {
+  if (r.kind === "bold") return <strong class="font-semibold text-primary">{r.value}</strong>
+  if (r.kind === "italic") return <em class="italic">{r.value}</em>
+  if (r.kind === "code") return <code class="rounded-sm bg-fill-ghost-hover px-1 py-0.5 font-mono text-caption text-primary">{r.value}</code>
+  if (r.kind === "link") {
+    return (
+      <a href={r.href} target="_blank" rel="noopener noreferrer" class="text-accent underline-offset-2 hover:underline">
+        {r.label}
+      </a>
+    )
+  }
+  return <>{r.value}</>
+}
+
 function InlineRichText(props: { text: string }) {
   const runs = createMemo(() => parseInlineRich(props.text))
   return (
-    <For each={runs()}>
-      {(r) => {
-        if (r.kind === "bold") return <strong class="font-semibold text-primary">{r.value}</strong>
-        if (r.kind === "italic") return <em class="italic">{r.value}</em>
-        if (r.kind === "code") return <code class="rounded-sm bg-fill-ghost-hover px-1 py-0.5 font-mono text-caption text-primary">{r.value}</code>
-        if (r.kind === "link") {
-          return (
-            <a href={r.href} target="_blank" rel="noopener noreferrer" class="text-accent underline-offset-2 hover:underline">
-              {r.label}
-            </a>
-          )
-        }
-        return <>{r.value}</>
-      }}
-    </For>
+    <For each={runs()} keyed={false}>{(run) => <>{renderRichRun(run())}</>}</For>
   )
 }
 
@@ -414,7 +417,7 @@ function StatsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
           : statGrid(items().length)
       }
     >
-      <For each={items()}>{(item) => <StatTile node={item} inCard={props.ctx.inCard()} />}</For>
+      <For each={items()} keyed={false}>{(item) => <StatTile node={item()} inCard={props.ctx.inCard()} />}</For>
     </div>
   )
 }
@@ -448,7 +451,7 @@ function SnippetCardBlockView(props: { node: ElementNode; ctx: OpenUIRenderConte
   const items = () => asElements(props.node.props.items)
   return (
     <div class={factsGrid(items().length)}>
-      <For each={items()}>{(item) => <SnippetCard node={item} inCard={props.ctx.inCard()} />}</For>
+      <For each={items()} keyed={false}>{(item) => <SnippetCard node={item()} inCard={props.ctx.inCard()} />}</For>
     </div>
   )
 }
@@ -491,7 +494,7 @@ function OverviewCardBlockView(props: { node: ElementNode; ctx: OpenUIRenderCont
   const items = () => asElements(props.node.props.items)
   return (
     <div class={overviewGrid(items().length)}>
-      <For each={items()}>{(item) => <OverviewCard node={item} inCard={props.ctx.inCard()} />}</For>
+      <For each={items()} keyed={false}>{(item) => <OverviewCard node={item()} inCard={props.ctx.inCard()} />}</For>
     </div>
   )
 }
@@ -553,7 +556,7 @@ function CompositeCardBlockView(props: { node: ElementNode; ctx: OpenUIRenderCon
   const items = () => asElements(props.node.props.items)
   return (
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <For each={items()}>{(item) => <CompositeCard node={item} ctx={props.ctx} />}</For>
+      <For each={items()} keyed={false}>{(item) => <CompositeCard node={item()} ctx={props.ctx} />}</For>
     </div>
   )
 }
@@ -625,7 +628,7 @@ function VisualCardBlockView(props: { node: ElementNode }) {
   const items = () => asElements(props.node.props.items)
   return (
     <div class={columnGrid(items().length)}>
-      <For each={items()}>{(item) => <VisualCard node={item} />}</For>
+      <For each={items()} keyed={false}>{(item) => <VisualCard node={item()} />}</For>
     </div>
   )
 }
@@ -677,7 +680,7 @@ function EntityListView(props: { node: ElementNode; ctx: OpenUIRenderContext }) 
         {(value) => <span class="text-caption font-medium text-secondary">{value()}</span>}
       </Show>
       <div class={cn("flex flex-col", !props.ctx.inCard() && "gap-0.5 rounded-xl bg-surface-panel p-1.5 shadow-sm")}>
-        <For each={items()}>{(item) => <EntityRowView node={item} inCard={props.ctx.inCard()} />}</For>
+        <For each={items()} keyed={false}>{(item) => <EntityRowView node={item()} inCard={props.ctx.inCard()} />}</For>
       </div>
       <Show when={footer()}>
         {(value) => <span class="text-caption text-secondary">{value()}</span>}
@@ -754,7 +757,7 @@ function CalloutView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
 function TagBlockView(props: { node: ElementNode }) {
   return (
     <div class="flex flex-wrap items-center gap-1.5">
-      <For each={asElements(props.node.props.tags)}>{(tag) => <TagPill node={tag} />}</For>
+      <For each={asElements(props.node.props.tags)} keyed={false}>{(tag) => <TagPill node={tag()} />}</For>
     </div>
   )
 }
@@ -813,10 +816,13 @@ function ImageView(props: { node: ElementNode }) {
             class="group/image block w-full cursor-zoom-in overflow-hidden rounded-xl bg-neutral"
             onClick={(event) => open(event.currentTarget)}
           >
+            {/* The box takes the picture's shape before the picture loads, so nothing below it moves when it does. */}
             <img
               src={href()}
               alt={alt()}
               loading="lazy"
+              style={{ "aspect-ratio": String(untrack(() => readAspectRatio(href()))) }}
+              onLoad={(event) => rememberAspectRatio(href(), event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
               class="max-h-80 w-full object-contain transition-opacity duration-snap ease-out group-hover/image:opacity-90"
             />
           </Pressable>
@@ -843,17 +849,17 @@ function ImageGalleryView(props: { node: ElementNode }) {
   }
   return (
     <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-      <For each={tiles()}>
+      <For each={tiles()} keyed={false}>
         {(tile, index) => (
           <Pressable
             type="button"
-            aria-label={`Expand ${text(tile.node.props.alt) || "image"}`}
+            aria-label={`Expand ${text(tile().node.props.alt) || "image"}`}
             class="group/gallery block w-full cursor-zoom-in overflow-hidden rounded-lg bg-neutral"
-            onClick={(event) => open(index(), event.currentTarget)}
+            onClick={(event) => open(index, event.currentTarget)}
           >
             <img
-              src={tile.src}
-              alt={text(tile.node.props.alt)}
+              src={tile().src}
+              alt={text(tile().node.props.alt)}
               loading="lazy"
               class="aspect-square w-full object-cover transition-opacity duration-snap ease-out group-hover/gallery:opacity-90"
             />
@@ -892,27 +898,7 @@ function ProgressView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
           </Show>
         </span>
       </div>
-      <div
-        role="progressbar"
-        aria-label={text(props.node.props.label) || "Progress"}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct()}
-        class="h-1.5 w-full overflow-hidden rounded-full bg-fill-ghost-hover"
-      >
-        <div
-          class={cn(
-            "h-full rounded-full transition-[width] duration-snap ease-out",
-            state() === "done"
-              ? "bg-success"
-              : state() === "failed"
-                ? "bg-danger"
-                : "bg-(--surface-accent,var(--cds-fill-accent))",
-            pct() === undefined && "w-full animate-pulse",
-          )}
-          style={pct() !== undefined ? { width: `${pct()}%` } : undefined}
-        />
-      </div>
+      <ProgressBar value={value() ?? null} label={text(props.node.props.label) || "Progress"} tone={state() === "done" ? "done" : state() === "failed" ? "failed" : "active"} />
       <Show when={detail() && pct() !== undefined}>
         {(value) => <span class="text-caption text-secondary">{value()}</span>}
       </Show>
@@ -1138,10 +1124,10 @@ function ModalView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
 function FollowUpButtons(props: { items: readonly Record<string, unknown>[]; ctx: OpenUIRenderContext }) {
   return (
     <div class="flex flex-wrap items-center gap-1.5">
-      <For each={props.items}>
+      <For each={props.items} keyed={false}>
         {(item) => {
-          const label = () => text(item.label)
-          const prompt = () => text(item.prompt) || label()
+          const label = () => text(item().label)
+          const prompt = () => text(item().prompt) || label()
           return (
             <Show when={label()}>
               {(value) => (

@@ -26,6 +26,7 @@ import { Icon } from "~/components/ui/icon"
 import { APPS, GROUP_NAMES, HELPERS, rememberFileSize, skillList, viewOf } from "./mention"
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
+import { pressable } from "../lib/keys"
 import { app, fileList, newThreadId, titleOf } from "../state/app"
 import { announce } from "../shell/announce"
 import { setShortcutsOpen } from "../shell/shortcuts"
@@ -313,6 +314,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     if (!shouldTypeToFocusComposer(event) || event.keyCode === 229 || !wrap.isConnected) return
     // "?" opens the shortcuts sheet, and an open dialog, menu or listbox owns the keyboard.
     if (event.key === "?" || overlayOpen()) return
+    // Space on a focused button or link presses it; it is not typed.
+    if (event.key === " " && pressable(document.activeElement)) return
     // A docked question takes 1-9 as picks (QuestionDock), so they are not typed.
     if (pendingQuestion(props.draftKey) && /^[1-9]$/.test(event.key)) return
     event.preventDefault()

@@ -27,7 +27,7 @@ import { renderDisplayNode } from "./components-display"
 import { renderInteractiveNode } from "./components-interactive"
 import { asString, safeHref, type OpenUIRenderContext } from "./context"
 import { loadPersistedOpenUIState, openuiStateStorageKey, savePersistedOpenUIState } from "./persistence"
-import { OpenUICardSkeleton } from "./skeletons"
+import { OpenUICardSkeleton, openuiWidthClass, readOpenUIWide, rememberOpenUIWide } from "./skeletons"
 import { createTockOpenUIToolProvider } from "./tool-provider"
 import { deleteVisualState, reportVisualStateDelta, reportVisualStepsDelta } from "./visual-context"
 
@@ -142,6 +142,8 @@ export function OpenUIRenderer(props: {
   code: string
   streaming?: boolean
   cacheId?: string
+  /** The host's stable key for this card's place in the chat (message and segment), for its cached height and width. */
+  layoutKey?: string
   sessionId?: string
   onSend?: (text: string) => void
 }) {
@@ -426,17 +428,38 @@ export function OpenUIRenderer(props: {
     return p ? readSurfaceThemeTokens(p).palette : undefined
   })
 
-  const isWide = createMemo(() => needsWideCanvas(evaluatedRoot()))
-
   const heightKey = () => props.cacheId ?? `openui:${cacheHash(props.code.slice(0, 120))}`
+  /** Where this card's measured height and width live: the host's stable layout key when it gives one. */
+  const layoutKey = () => props.layoutKey ?? heightKey()
+
+  /**
+   * The card's column, decided once and kept: a card that streams in takes the wide column from its first frame (what
+   * it will hold is not known yet, and widening mid-stream re-wraps everything under the reader), and a settled card
+   * takes the column its content needs. The choice is remembered under the layout key, so the skeleton, a remount and
+   * a reload all lay out at the same width.
+   */
+  const wide = createMemo<boolean | undefined>((prev) => {
+    if (prev !== undefined) return prev
+    const known = readOpenUIWide(layoutKey())
+    if (known !== undefined) return known
+    if (wasStreamingAtMount) return true
+    const root = evaluatedRoot()
+    return root ? needsWideCanvas(root) : undefined
+  })
+  createEffect(
+    () => [layoutKey(), wide()] as const,
+    ([key, isWide]) => {
+      if (isWide !== undefined) rememberOpenUIWide(key, isWide)
+    },
+  )
 
   createEffect(
-    () => [sectionEl(), heightKey(), Boolean(props.streaming), props.code.trim().length > 0] as const,
+    () => [sectionEl(), layoutKey(), Boolean(props.streaming), props.code.trim().length > 0] as const,
     ([el, key, streaming, hasCode]) => {
       if (!el || streaming || !hasCode) return
       const record = () => {
-        const h = el.getBoundingClientRect().height
-        if (h > 40) writeCachedHeight(key, h)
+        const box = el.getBoundingClientRect()
+        if (box.height > 40) writeCachedHeight(key, box.height, box.width)
       }
       record()
       const ro = new ResizeObserver(record)
@@ -697,7 +720,8 @@ export function OpenUIRenderer(props: {
           )}
         </Show>
 
-        <For each={cardChildIds()}>
+        {/* Keyed by the id itself: a slot keeps its node, its memo and its entrance for as long as its id is in the card. */}
+        <For each={cardChildIds()} keyed>
           {(slotId) => {
             const animate = shouldAnimateSlot(slotId)
             const child = createMemo(() => cardChildrenById().get(slotId), { equals: rendersSame })
@@ -716,14 +740,14 @@ export function OpenUIRenderer(props: {
         <Show when={sources().length > 0}>
           <footer class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-caption text-secondary">
             <span class="font-medium text-secondary">Sources</span>
-            <For each={sources()}>
+            <For each={sources()} keyed={false}>
               {(src, idx) => (
                 <Show
-                  when={src.url}
+                  when={src().url}
                   fallback={
                     <span class="inline-flex items-center gap-1">
-                      <span class="font-mono text-2xs opacity-70">[{idx() + 1}]</span>
-                      <span>{src.sourceName ? `${src.sourceName} · ${src.title}` : src.title}</span>
+                      <span class="font-mono text-2xs opacity-70">[{idx + 1}]</span>
+                      <span>{src().sourceName ? `${src().sourceName} · ${src().title}` : src().title}</span>
                     </span>
                   }
                 >
@@ -734,8 +758,8 @@ export function OpenUIRenderer(props: {
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 text-secondary transition-colors duration-snap hover:text-primary"
                     >
-                      <span class="font-mono text-2xs opacity-70">[{idx() + 1}]</span>
-                      <span>{src.sourceName ?? src.title}</span>
+                      <span class="font-mono text-2xs opacity-70">[{idx + 1}]</span>
+                      <span>{src().sourceName ?? src().title}</span>
                       <Icon name="arrow-square-out" class="size-3 opacity-60" />
                     </a>
                   )}
@@ -810,7 +834,7 @@ export function OpenUIRenderer(props: {
       fallback={
         <Show
           when={!props.streaming && props.code.trim().length > 0}
-          fallback={<OpenUICardSkeleton id={heightKey()} height={readCachedHeight(heightKey())} />}
+          fallback={<OpenUICardSkeleton id={layoutKey()} height={readCachedHeight(layoutKey())} wide={wide()} />}
         >
           <div
             data-openui-error=""
@@ -849,7 +873,7 @@ export function OpenUIRenderer(props: {
           data-openui-streaming={props.streaming ? "true" : undefined}
           class={cn(
             "flex w-full min-w-0 flex-col gap-3 overflow-x-clip [contain:layout_style]",
-            isWide() ? "max-w-172" : "max-w-136",
+            openuiWidthClass(wide()),
             wasStreamingAtMount && "tk-viz-in",
           )}
           style={

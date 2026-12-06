@@ -17,8 +17,10 @@ import {
   type SurfacePalette,
 } from "@tock/protocol/surface"
 import { PeleDiagram } from "~/chat/diagram"
-import { Button } from "~/components/ui/button"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Choice, ChoiceGroup, Toggle } from "~/components/ui/choice"
 import { createCopy } from "~/components/ui/copy"
+import { DateInput } from "~/components/ui/date-input"
 import { Input, Textarea } from "~/components/ui/field"
 import { Icon } from "~/components/ui/icon"
 import { Select } from "~/components/ui/select"
@@ -99,18 +101,10 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
     return typeof val === "string" && val ? new Set([val]) : new Set<string>()
   })
 
-  const toggle = (val: string) => {
-    if (!val) return
-    const f = field()
-    if (multiple()) {
-      const cur = Array.isArray(f.value) ? f.value.map(String) : typeof f.value === "string" && f.value ? [f.value] : []
-      const next = new Set(cur)
-      if (next.has(val)) next.delete(val)
-      else next.add(val)
-      f.setValue([...next])
-    } else {
-      f.setValue(val)
-    }
+  /** ChoiceGroup reports the chosen values: several of them, or the one (a pick-one group never goes back to none). */
+  const choose = (values: string[]) => {
+    if (multiple()) field().setValue(values)
+    else if (values[0]) field().setValue(values[0])
   }
 
   const listStyle = () => columns() === 1 && props.ctx.inCard()
@@ -122,55 +116,32 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
     return "grid grid-cols-1 gap-2 sm:grid-cols-2"
   }
 
-  const moveRadioFocus = (currentIdx: number, delta: number, container: HTMLElement | null) => {
-    const list = items()
-    if (list.length === 0 || multiple()) return
-    const nextIdx = (currentIdx + delta + list.length) % list.length
-    const nextVal = asString(list[nextIdx]?.value)
-    if (nextVal) toggle(nextVal)
-    const buttons = container?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-    buttons?.[nextIdx]?.focus()
-  }
-
   return (
-    <div class={gridClass()} role={multiple() ? "group" : "radiogroup"}>
+    <ChoiceGroup multiple={multiple()} value={[...selectedSet()]} onValueChange={choose} class={gridClass()} aria-label={asString(props.node.props.label) || "Options"}>
       <For each={items()} keyed={false}>
-        {(item, idx) => {
+        {(item) => {
           const val = () => asString(item().value)
           const title = () => asString(item().title) || asString(item().label) || val()
           const subtitle = () => asString(item().subtitle)
           const badge = () => asString(item().badge)
           const active = () => selectedSet().has(val())
-          const onKeyDown = (e: KeyboardEvent & { currentTarget: HTMLButtonElement }) => {
-            if (multiple()) return
-            if (e.key === "ArrowDown" || e.key === "ArrowRight") {
-              e.preventDefault()
-              moveRadioFocus(idx, 1, e.currentTarget.closest('[role="radiogroup"]'))
-            } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
-              e.preventDefault()
-              moveRadioFocus(idx, -1, e.currentTarget.closest('[role="radiogroup"]'))
-            }
-          }
           return (
             <Show
               when={listStyle()}
               fallback={
-                <Button
-                  type="button"
-                  size="block"
-                  variant="ghost"
-                  role={multiple() ? undefined : "radio"}
-                  aria-checked={multiple() ? undefined : active() ? "true" : "false"}
-                  aria-pressed={multiple() ? (active() ? "true" : "false") : undefined}
-                  onKeyDown={onKeyDown}
-                  onClick={() => toggle(val())}
-                  class={cn(
-                    "flex-col items-stretch gap-1 rounded-lg p-3 font-normal transition-colors duration-snap ease-out",
-                    active()
-                      ? "bg-fill-ghost-hover ring-1 ring-inset ring-(--surface-accent,var(--cds-fill-accent))"
-                      : props.ctx.inCard()
-                        ? "bg-neutral hover:bg-fill-ghost-hover"
-                        : "bg-surface-panel shadow-sm hover:bg-fill-ghost-hover",
+                <Choice
+                  value={val()}
+                  class={buttonClass(
+                    "ghost",
+                    "block",
+                    cn(
+                      "flex-col items-stretch gap-1 rounded-lg p-3 font-normal transition-colors duration-snap ease-out",
+                      active()
+                        ? "bg-fill-ghost-hover ring-1 ring-inset ring-(--surface-accent,var(--cds-fill-accent))"
+                        : props.ctx.inCard()
+                          ? "bg-neutral hover:bg-fill-ghost-hover"
+                          : "bg-surface-panel shadow-sm hover:bg-fill-ghost-hover",
+                    ),
                   )}
                 >
                   <div class="flex w-full min-w-0 items-center justify-between gap-2">
@@ -201,19 +172,14 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
                   <Show when={subtitle()}>
                     {(sub) => <span class="wrap-anywhere text-caption leading-snug text-secondary">{sub()}</span>}
                   </Show>
-                </Button>
+                </Choice>
               }
             >
-              <Button
-                type="button"
-                size="block"
-                variant="ghost"
-                role={multiple() ? undefined : "radio"}
-                aria-checked={multiple() ? undefined : active() ? "true" : "false"}
-                aria-pressed={multiple() ? (active() ? "true" : "false") : undefined}
-                onKeyDown={onKeyDown}
-                onClick={() => toggle(val())}
-                class={cn(
+              <Choice
+                value={val()}
+                class={buttonClass(
+                  "ghost",
+                  "block",
                   "items-center justify-between gap-3 rounded-none border-b border-hairline px-0 py-2.5 font-normal last:border-b-0 hover:bg-neutral" /* lint-border-ok: row separators inside an option list */,
                 )}
               >
@@ -245,12 +211,12 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
                     </span>
                   )}
                 </Show>
-              </Button>
+              </Choice>
             </Show>
           )
         }}
       </For>
-    </div>
+    </ChoiceGroup>
   )
 }
 
@@ -273,71 +239,41 @@ function ChipsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     return typeof val === "string" && val ? new Set([val]) : new Set<string>()
   })
 
-  const toggle = (val: string) => {
-    if (!val) return
-    const f = field()
-    if (multiple()) {
-      const cur = Array.isArray(f.value) ? f.value.map(String) : typeof f.value === "string" && f.value ? [f.value] : []
-      const next = new Set(cur)
-      if (next.has(val)) next.delete(val)
-      else next.add(val)
-      f.setValue([...next])
-    } else {
-      f.setValue(val)
-    }
-  }
-
-  const moveChipFocus = (currentIdx: number, delta: number, container: HTMLElement | null) => {
-    const list = items()
-    if (list.length === 0 || multiple()) return
-    const nextIdx = (currentIdx + delta + list.length) % list.length
-    const nextVal = asString(list[nextIdx]?.value)
-    if (nextVal) toggle(nextVal)
-    const buttons = container?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-    buttons?.[nextIdx]?.focus()
+  /** ChoiceGroup reports the chosen values: several of them, or the one (a pick-one group never goes back to none). */
+  const choose = (values: string[]) => {
+    if (multiple()) field().setValue(values)
+    else if (values[0]) field().setValue(values[0])
   }
 
   return (
-    <div class="flex flex-wrap items-center gap-1.5" role={multiple() ? "group" : "radiogroup"}>
+    <ChoiceGroup multiple={multiple()} value={[...selectedSet()]} onValueChange={choose} class="flex flex-wrap items-center gap-1.5" aria-label={asString(props.node.props.label) || "Filters"}>
       <For each={items()} keyed={false}>
-        {(item, idx) => {
+        {(item) => {
           const val = () => asString(item().value)
           const label = () => asString(item().label) || val()
           const active = () => selectedSet().has(val())
           return (
-            <Button
-              type="button"
-              size="sm-multiline"
-              variant="ghost"
-              role={multiple() ? undefined : "radio"}
-              aria-checked={multiple() ? undefined : active() ? "true" : "false"}
-              aria-pressed={multiple() ? (active() ? "true" : "false") : undefined}
-              onKeyDown={(e) => {
-                if (multiple()) return
-                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-                  e.preventDefault()
-                  moveChipFocus(idx, 1, e.currentTarget.closest('[role="radiogroup"]'))
-                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-                  e.preventDefault()
-                  moveChipFocus(idx, -1, e.currentTarget.closest('[role="radiogroup"]'))
-                }
-              }}
-              onClick={() => toggle(val())}
-              class={cn(
-                "min-h-6 rounded-full px-2.5 py-0.5 text-caption font-medium transition-colors duration-snap ease-out",
-                active()
-                  ? "bg-fill-accent text-on-accent hover:bg-fill-accent-hover"
-                  : props.ctx.inCard()
-                    ? "bg-neutral text-secondary hover:bg-fill-ghost-hover hover:text-primary"
-                    : "bg-surface-panel text-secondary shadow-sm hover:bg-fill-ghost-hover hover:text-primary",
+            <Choice
+              value={val()}
+              class={buttonClass(
+                "ghost",
+                "sm-multiline",
+                cn(
+                  "min-h-6 rounded-full px-2.5 py-0.5 text-caption font-medium transition-colors duration-snap ease-out",
+                  active()
+                    ? "bg-fill-accent text-on-accent hover:bg-fill-accent-hover"
+                    : props.ctx.inCard()
+                      ? "bg-neutral text-secondary hover:bg-fill-ghost-hover hover:text-primary"
+                      : "bg-surface-panel text-secondary shadow-sm hover:bg-fill-ghost-hover hover:text-primary",
+                ),
               )}
             >
               {label()}
-            </Button>
+            </Choice>
           )
         }}
       </For>
-    </div>
+    </ChoiceGroup>
   )
 }
 
@@ -386,7 +322,7 @@ function ButtonsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   const hasPrimary = createMemo(() => items().some((item) => asString(item.props.emphasis) === "primary"))
   return (
     <div class={cn("flex flex-wrap items-center gap-2", props.ctx.inCard() && hasPrimary() && "justify-end")}>
-      <For each={items()}>{(item) => <ActionButtonView node={item} ctx={props.ctx} />}</For>
+      <For each={items()} keyed={false}>{(item) => <ActionButtonView node={item()} ctx={props.ctx} />}</For>
     </div>
   )
 }
@@ -613,12 +549,7 @@ function DatePickerView(props: { node: ElementNode; ctx: OpenUIRenderContext }) 
       <Show when={label()}>
         <span class="text-caption font-medium text-secondary">{label()}</span>
       </Show>
-      <Input
-        type="date"
-        value={dateValue()}
-        aria-label={label() || "Date"}
-        onValueChange={(val) => field().setValue(val)}
-      />
+      <DateInput value={dateValue()} aria-label={label() || "Date"} onValueChange={(val) => field().setValue(val)} />
     </div>
   )
 }
@@ -935,22 +866,22 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
         <table class="w-full border-collapse text-left text-caption">
           <thead>
             <tr /* lint-border-ok: header rule inside a data table */ class="border-b border-hairline text-secondary">
-              <For each={columns()}>
+              <For each={columns()} keyed={false}>
                 {(col, ci) => {
-                  const sorted = () => sortCol() === ci()
+                  const sorted = () => sortCol() === ci
                   return (
                     <th
                       aria-sort={sorted() ? (sortDir() === "asc" ? "ascending" : "descending") : "none"}
-                      class={cn("px-3 py-2 font-medium first:pl-0 last:pr-0", col.align === "end" && "text-right")}
+                      class={cn("px-3 py-2 font-medium first:pl-0 last:pr-0", col().align === "end" && "text-right")}
                     >
                       <Button
                         type="button"
                         size="xs"
                         variant="ghost-muted"
-                        onClick={() => toggleSort(ci())}
-                        class={cn("h-5 gap-1 px-0 text-caption font-medium hover:bg-transparent hover:text-primary", col.align === "end" && "ml-auto")}
+                        onClick={() => toggleSort(ci)}
+                        class={cn("h-5 gap-1 px-0 text-caption font-medium hover:bg-transparent hover:text-primary", col().align === "end" && "ml-auto")}
                       >
-                        <span>{col.label}</span>
+                        <span>{col().label}</span>
                         <Show when={sorted()}>
                           <Icon name={sortDir() === "asc" ? "caret-up" : "caret-down"} class="size-3" />
                         </Show>
@@ -962,14 +893,14 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
             </tr>
           </thead>
           <tbody>
-            <For each={rows()}>
+            <For each={rows()} keyed={false}>
               {(row) => (
                 <tr /* lint-border-ok: row separators inside a data table */ class="border-b border-hairline transition-colors duration-snap last:border-b-0 hover:bg-neutral">
-                  <For each={row}>
+                  <For each={row()} keyed={false}>
                     {(cell, ci) => {
-                      const col = () => columns()[ci()]
-                      const rec = () => (typeof cell === "object" && cell !== null ? (cell as Record<string, unknown>) : null)
-                      const text = () => cellText(cell)
+                      const col = () => columns()[ci]
+                      const rec = () => (typeof cell() === "object" && cell() !== null ? (cell() as Record<string, unknown>) : null)
+                      const text = () => cellText(cell())
                       const tone = () => (rec() ? normalizeTone(rec()!.tone) : undefined)
                       const href = () => (rec() ? safeHref(rec()!.url) : undefined)
                       return (
@@ -1199,13 +1130,10 @@ function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
             const failed = () => !done() && state() === "failed"
             const detail = () => asString(row().item.detail)
             return (
-              <Button
-                type="button"
-                size="block"
-                variant="ghost"
-                aria-pressed={done() ? "true" : "false"}
-                onClick={() => toggleStep(row().key, !done(), state())}
-                class="hit-coarse relative items-start gap-2.5 rounded-none border-b border-hairline px-0 py-2.5 text-body font-normal transition-colors duration-snap ease-out last:border-b-0 hover:bg-neutral" /* lint-border-ok: row separators inside a unified checklist */
+              <Toggle
+                pressed={done()}
+                onPressedChange={(next) => toggleStep(row().key, next, state())}
+                class={buttonClass("ghost", "block", "hit-coarse relative items-start gap-2.5 rounded-none border-b border-hairline px-0 py-2.5 text-body font-normal transition-colors duration-snap ease-out last:border-b-0 hover:bg-neutral" /* lint-border-ok: row separators inside a unified checklist */)}
               >
                 <span
                   aria-hidden="true"
@@ -1236,7 +1164,7 @@ function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                     <span class="wrap-anywhere text-caption leading-snug text-secondary">{detail()}</span>
                   </Show>
                 </div>
-              </Button>
+              </Toggle>
             )
           }}
         </For>
