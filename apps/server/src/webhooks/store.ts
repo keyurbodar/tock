@@ -1,5 +1,6 @@
 export const DEFAULT_WEBHOOK_DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ERRORS_PER_HOOK = 50;
+const PRUNE_EVERY = 64;
 
 export interface WebhookErrorRecord {
   readonly id: string;
@@ -12,6 +13,8 @@ export interface WebhookErrorRecord {
 
 export class WebhookStore {
   private readonly sql: SqlStorage;
+  private deliveryWrites = 0;
+  private errorWrites = 0;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
@@ -24,23 +27,27 @@ export class WebhookStore {
     ttlMs = DEFAULT_WEBHOOK_DELIVERY_TTL_MS,
   ): boolean {
     const cutoff = now - Math.max(1_000, ttlMs);
-    this.sql.exec(`DELETE FROM tock_webhook_deliveries WHERE received_at < ?`, cutoff);
     const existing = this.sql
-      .exec<{ delivery_id: string }>(
-        `SELECT delivery_id FROM tock_webhook_deliveries WHERE hook_id = ? AND delivery_id = ? LIMIT 1`,
+      .exec<{ received_at: number }>(
+        `SELECT received_at FROM tock_webhook_deliveries WHERE hook_id = ? AND delivery_id = ? LIMIT 1`,
         hookId,
         deliveryId,
       )
       .toArray();
-    if (existing.length > 0) {
+    if (existing.length > 0 && Number(existing[0]!.received_at) >= cutoff) {
       return false;
     }
     this.sql.exec(
-      `INSERT INTO tock_webhook_deliveries (hook_id, delivery_id, received_at) VALUES (?, ?, ?)`,
+      `INSERT INTO tock_webhook_deliveries (hook_id, delivery_id, received_at) VALUES (?, ?, ?)
+       ON CONFLICT(hook_id, delivery_id) DO UPDATE SET received_at = excluded.received_at`,
       hookId,
       deliveryId,
       now,
     );
+    this.deliveryWrites++;
+    if (this.deliveryWrites % PRUNE_EVERY === 0) {
+      this.sql.exec(`DELETE FROM tock_webhook_deliveries WHERE received_at < ?`, cutoff);
+    }
     return true;
   }
 
@@ -70,15 +77,26 @@ export class WebhookStore {
       errorText,
       createdAt,
     );
-    this.sql.exec(
-      `DELETE FROM tock_webhook_errors
-       WHERE hook_id = ? AND id NOT IN (
-         SELECT id FROM tock_webhook_errors WHERE hook_id = ? ORDER BY created_at DESC LIMIT ?
-       )`,
-      input.hookId,
-      input.hookId,
-      MAX_ERRORS_PER_HOOK,
-    );
+    this.errorWrites++;
+    if (this.errorWrites % PRUNE_EVERY === 0) {
+      const cutoff = this.sql
+        .exec<{ created_at: number }>(
+          `SELECT created_at FROM tock_webhook_errors
+           WHERE hook_id = ?
+           ORDER BY created_at DESC
+           LIMIT 1 OFFSET ?`,
+          input.hookId,
+          MAX_ERRORS_PER_HOOK - 1,
+        )
+        .toArray()[0]?.created_at;
+      if (cutoff !== undefined) {
+        this.sql.exec(
+          `DELETE FROM tock_webhook_errors WHERE hook_id = ? AND created_at < ?`,
+          input.hookId,
+          cutoff,
+        );
+      }
+    }
     return {
       id,
       hookId: input.hookId,

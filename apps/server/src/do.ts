@@ -1,3 +1,4 @@
+import { constantTimeEqual } from "./auth/auth.js";
 import { NoteStore } from "./memory/notes.js";
 import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
@@ -253,6 +254,27 @@ export class TockDO extends DurableObject<Env> {
       },
       consolidateMemory: async (payload: { sessionId: string }) => {
         await this.consolidateSessionMemory(payload.sessionId);
+      },
+      processWebhook: async (payload: {
+        hookId: string;
+        deliveryId: string;
+        headers: Record<string, string>;
+        payload: unknown;
+        filterPlugin?: string;
+        channelId?: string;
+      }) => {
+        try {
+          await this.processWebhookDelivery(payload);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          this.webhooks.recordError({
+            hookId: payload.hookId,
+            deliveryId: payload.deliveryId,
+            filterScript: payload.filterPlugin ?? null,
+            error: `webhook_delivery_failed:${message}`,
+          });
+          console.warn(`processWebhook(${payload.hookId}/${payload.deliveryId}) failed:`, message);
+        }
       },
     },
   });
@@ -2034,16 +2056,14 @@ export class TockDO extends DurableObject<Env> {
     if (gate.status === "duplicate") {
       return { accepted: true, duplicate: true, deliveryId: gate.deliveryId };
     }
-    this.ctx.waitUntil(
-      this.processWebhookDelivery({
-        hookId: input.hookId,
-        deliveryId: gate.deliveryId,
-        headers: input.headers,
-        payload: input.payload,
-        filterPlugin: input.filterPlugin,
-        channelId: input.channelId,
-      }),
-    );
+    await this.scheduler.set(0, "processWebhook", {
+      hookId: input.hookId,
+      deliveryId: gate.deliveryId,
+      headers: input.headers,
+      payload: input.payload,
+      filterPlugin: input.filterPlugin,
+      channelId: input.channelId,
+    });
     return { accepted: true, queued: true, deliveryId: gate.deliveryId };
   }
 

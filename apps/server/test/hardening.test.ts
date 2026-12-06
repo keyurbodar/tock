@@ -59,7 +59,7 @@ describe("tock production hardening", () => {
           .toArray()
           .map((row) => row.name),
       );
-      for (const required of ["pending_asks", "tock_chat_streams", "tock_chat_events", "tock_steps"]) {
+      for (const required of ["pending_asks", "tock_chat_streams", "tock_chat_events", "tock_turn_steps", "tock_run_context"]) {
         expect(tables.has(required)).toBe(true);
       }
       for (const dead of ["tock_dev_plugins", "tock_events", "tock_open_items"]) {

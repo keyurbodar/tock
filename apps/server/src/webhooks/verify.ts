@@ -17,7 +17,7 @@ export type WebhookAuthResult =
 
 export type EdgeWebhookVerifyResult =
   | { readonly ok: true; readonly verifiedAtEdge: boolean; readonly method?: "hmac" | "bearer" }
-  | { readonly ok: false; readonly status: 401; readonly error: string };
+  | { readonly ok: false; readonly status: 401 | 500; readonly error: string };
 
 const DELIVERY_ID_HEADERS = [
   "x-github-delivery",
@@ -74,10 +74,22 @@ function base64ToBytes(b64: string): Uint8Array | null {
   }
 }
 
-async function importHmacKey(secret: string, usage: "sign" | "verify"): Promise<CryptoKey> {
+function decodeSecretBytes(secret: string | Uint8Array): Uint8Array {
+  if (secret instanceof Uint8Array) return secret;
+  return new TextEncoder().encode(secret);
+}
+
+function decodeStandardWebhookSecret(secret: string): Uint8Array | null {
+  if (secret.startsWith("whsec_")) {
+    return base64ToBytes(secret.slice("whsec_".length));
+  }
+  return new TextEncoder().encode(secret);
+}
+
+async function importHmacKey(secret: string | Uint8Array, usage: "sign" | "verify"): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(secret),
+    decodeSecretBytes(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     [usage],
@@ -85,7 +97,7 @@ async function importHmacKey(secret: string, usage: "sign" | "verify"): Promise<
 }
 
 export async function signHmacSha256(
-  secret: string,
+  secret: string | Uint8Array,
   data: Uint8Array | string,
   encoding: SignatureEncoding = "hex",
 ): Promise<string> {
@@ -95,12 +107,12 @@ export async function signHmacSha256(
 }
 
 export async function verifyHmacSha256(
-  secret: string,
+  secret: string | Uint8Array,
   data: Uint8Array | string,
   signature: string,
   opts?: { prefix?: string; encoding?: SignatureEncoding },
 ): Promise<boolean> {
-  if (!secret || !signature) return false;
+  if ((typeof secret === "string" ? !secret : secret.byteLength === 0) || !signature) return false;
   const prefix = opts?.prefix ?? "";
   let rawSig = signature.trim();
   if (prefix) {
@@ -172,6 +184,8 @@ async function verifyStandardWebhookHeader(
   headers: Record<string, string>,
   headerValue: string,
 ): Promise<boolean> {
+  const keyBytes = decodeStandardWebhookSecret(secret);
+  if (!keyBytes || keyBytes.byteLength === 0) return false;
   const webhookId = headers["webhook-id"]?.trim();
   const webhookTimestamp = headers["webhook-timestamp"]?.trim();
   const signedPayload: Uint8Array | string =
@@ -180,14 +194,14 @@ async function verifyStandardWebhookHeader(
       : rawBody;
   for (const candidate of headerValue.trim().split(/\s+/)) {
     if (candidate.startsWith("v1,")) {
-      if (await verifyHmacSha256(secret, signedPayload, candidate, { prefix: "v1,", encoding: "base64" })) {
+      if (await verifyHmacSha256(keyBytes, signedPayload, candidate, { prefix: "v1,", encoding: "base64" })) {
         return true;
       }
     } else if (candidate.startsWith("sha256=")) {
-      if (await verifyHmacSha256(secret, signedPayload, candidate, { prefix: "sha256=", encoding: "hex" })) {
+      if (await verifyHmacSha256(keyBytes, signedPayload, candidate, { prefix: "sha256=", encoding: "hex" })) {
         return true;
       }
-    } else if (await verifyHmacSha256(secret, signedPayload, candidate, { encoding: "hex" })) {
+    } else if (await verifyHmacSha256(keyBytes, signedPayload, candidate, { encoding: "hex" })) {
       return true;
     }
   }
@@ -273,20 +287,29 @@ export async function verifyWebhookAuth(input: {
 
 export function resolveEdgeWebhookConfig(env: Env, hookId: string): WebhookSignatureConfig | null {
   if (env.WEBHOOK_SECRETS_JSON) {
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(env.WEBHOOK_SECRETS_JSON) as Record<
-        string,
-        string | WebhookSignatureConfig | undefined
-      >;
-      const entry = parsed[hookId];
-      if (typeof entry === "string" && entry.trim().length > 0) {
-        return { secret: entry.trim() };
-      }
-      if (entry && typeof entry === "object" && typeof entry.secret === "string" && entry.secret.trim().length > 0) {
-        return { ...entry, secret: entry.secret.trim() };
-      }
-    } catch {
-      return null;
+      parsed = JSON.parse(env.WEBHOOK_SECRETS_JSON);
+    } catch (err) {
+      throw new Error(
+        `invalid_webhook_secrets_json:${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("invalid_webhook_secrets_json:expected_object");
+    }
+    const entry = (parsed as Record<string, unknown>)[hookId];
+    if (typeof entry === "string" && entry.trim().length > 0) {
+      return { secret: entry.trim() };
+    }
+    if (
+      entry &&
+      typeof entry === "object" &&
+      typeof (entry as WebhookSignatureConfig).secret === "string" &&
+      (entry as WebhookSignatureConfig).secret.trim().length > 0
+    ) {
+      const cfg = entry as WebhookSignatureConfig;
+      return { ...cfg, secret: cfg.secret.trim() };
     }
   }
   const fallback = env.WEBHOOK_EDGE_SECRET?.trim();
@@ -303,7 +326,16 @@ export async function verifyEdgeWebhookRequest(
   hookId: string,
   token: string,
 ): Promise<EdgeWebhookVerifyResult> {
-  const config = resolveEdgeWebhookConfig(env, hookId);
+  let config: WebhookSignatureConfig | null;
+  try {
+    config = resolveEdgeWebhookConfig(env, hookId);
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: err instanceof Error ? err.message : "invalid_webhook_secrets_json",
+    };
+  }
   if (!config) {
     return { ok: true, verifiedAtEdge: false };
   }

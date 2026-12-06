@@ -167,10 +167,34 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
   it("indexes cross-chat transcripts in tock_transcript_fts for searchHistory", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-transcript-fts@test"));
-    const eng = await stub.createThread("Engineering");
-    const ops = await stub.createThread("Ops");
-    await stub.promptSession("We decided to migrate the billing worker to durable queues.", eng.session);
-    await stub.promptSession("PagerDuty escalation policy updated for weekend shifts.", ops.session);
+    const { engId, engSession, opsId, opsSession } = await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as {
+        lifecycle: { start: () => Promise<void> };
+        harness: { sessions: { create: () => Promise<{ id: unknown }> } };
+        threads: ThreadIds;
+        models: MutableModels;
+        updateSettings: (patch: { model: string }) => Promise<unknown>;
+      };
+      await doInst.lifecycle.start();
+      const faux = fauxProvider();
+      doInst.models.setProvider(faux.provider);
+      faux.setResponses([
+        fauxAssistantMessage("Logged the billing worker migration to durable queues."),
+        fauxAssistantMessage("Noted the PagerDuty weekend shift escalation update."),
+      ]);
+      const model = faux.getModel();
+      await doInst.updateSettings({ model: `${model.provider}/${model.id}` });
+      const s1 = String((await doInst.harness.sessions.create()).id);
+      const s2 = String((await doInst.harness.sessions.create()).id);
+      const id1 = crypto.randomUUID();
+      const id2 = crypto.randomUUID();
+      doInst.threads.bind(id1, s1);
+      doInst.threads.bind(id2, s2);
+      return { engId: id1, engSession: s1, opsId: id2, opsSession: s2 };
+    });
+
+    await stub.chatPrompt("We decided to migrate the billing worker to durable queues.", engSession);
+    await stub.chatPrompt("PagerDuty escalation policy updated for weekend shifts.", opsSession);
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {
@@ -178,10 +202,10 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       };
       const hits = await doInst.searchHistory("billing queues");
       expect(hits.length).toBeGreaterThanOrEqual(1);
-      expect(hits[0]?.channelId).toBe(eng.id);
+      expect(hits[0]?.channelId).toBe(engId);
       expect(hits[0]?.text).toContain("durable queues");
 
-      const scoped = await doInst.searchHistory("billing", ops.id);
+      const scoped = await doInst.searchHistory("billing", opsId);
       expect(scoped).toHaveLength(0);
     });
   });

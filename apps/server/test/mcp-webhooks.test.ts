@@ -240,7 +240,8 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
 
     const ext = createTockExtension({
       mcp: fakeMcp as unknown as McpHub,
-    } as Parameters<typeof createTockExtension>[0]);
+      getChannelForSession: () => undefined,
+    } as unknown as Parameters<typeof createTockExtension>[0]);
 
     const discover = ext.tools?.find((t) => t.name === "mcp_discover");
     expect(discover).toBeDefined();
@@ -466,6 +467,30 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
       ).ok,
     ).toBe(true);
 
+    // Standard Webhooks whsec_<base64> key decoding (Composio / Svix / Clerk)
+    const rawKeyBytes = new Uint8Array([11, 22, 33, 44, 55, 66, 77, 88, 99, 101, 112, 123, 134, 145, 156, 167]);
+    const whsecSecret = `whsec_${btoa(String.fromCharCode(...rawKeyBytes))}`;
+    const whsecSig = `v1,${await signHmacSha256(rawKeyBytes, `${whId}.${whTs}.${bodyStr}`, "base64")}`;
+    expect(
+      (
+        await verifyWebhookAuth({
+          secret: whsecSecret,
+          rawBody: bodyBytes,
+          headers: { "webhook-id": whId, "webhook-timestamp": whTs, "webhook-signature": whsecSig },
+        })
+      ).ok,
+    ).toBe(true);
+    const badWhsecSig = `v1,${await signHmacSha256(whsecSecret, `${whId}.${whTs}.${bodyStr}`, "base64")}`;
+    expect(
+      (
+        await verifyWebhookAuth({
+          secret: whsecSecret,
+          rawBody: bodyBytes,
+          headers: { "webhook-id": whId, "webhook-timestamp": whTs, "webhook-signature": badWhsecSig },
+        })
+      ).ok,
+    ).toBe(false);
+
     // Stripe stripe-signature (t=<ts>,v1=<hex>)
     const stripeSig = `t=1700000000,v1=${await signHmacSha256(secret, `1700000000.${bodyStr}`, "hex")}`;
     expect(
@@ -516,6 +541,14 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     });
     const edgeCheck = await verifyEdgeWebhookRequest(goodEdgeReq, bodyBytes, spyEnv, "github", "");
     expect(edgeCheck).toEqual({ ok: true, verifiedAtEdge: true, method: "hmac" });
+
+    const brokenSecretsEnv: Env = {
+      ...spyEnv,
+      WEBHOOK_SECRETS_JSON: "{not-valid-json",
+    };
+    const brokenEdgeRes = await worker.fetch(goodEdgeReq.clone(), brokenSecretsEnv);
+    expect(brokenEdgeRes.status).toBe(500);
+    expect(doGetCalls).toBe(0);
 
     expect(await extractDeliveryId(new Headers({ "x-github-delivery": "deliv-1" }), bodyBytes)).toBe("deliv-1");
     expect(await extractDeliveryId(new Headers(), bodyBytes)).toMatch(/^sha256:[0-9a-f]{64}$/);

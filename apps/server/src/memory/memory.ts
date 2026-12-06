@@ -447,12 +447,15 @@ export class UnifiedMemory {
       error.slice(0, 1000),
       now,
     );
-    this.sql.exec(
-      `DELETE FROM tock_memory_failures WHERE id NOT IN (
-         SELECT id FROM tock_memory_failures ORDER BY id DESC LIMIT ?
-       )`,
-      MAX_CONSOLIDATION_FAILURES,
-    );
+    const cutoff = this.sql
+      .exec<{ id: number }>(
+        `SELECT id FROM tock_memory_failures ORDER BY id DESC LIMIT 1 OFFSET ?`,
+        MAX_CONSOLIDATION_FAILURES - 1,
+      )
+      .toArray()[0]?.id;
+    if (cutoff !== undefined) {
+      this.sql.exec(`DELETE FROM tock_memory_failures WHERE id < ?`, cutoff);
+    }
   }
 
   listConsolidationFailures(limit = 20): MemoryConsolidationFailure[] {
@@ -472,7 +475,7 @@ export class UnifiedMemory {
 
   async applyBatchWithEmbeddings(
     batch: MemoryBatchInput,
-  ): Promise<{ addedIds: string[]; openIds: string[] }> {
+  ): Promise<{ addedIds: string[] }> {
     const items = batch.addItems ?? [];
     if (!this.embed || items.length === 0) {
       return this.applyBatch(batch);

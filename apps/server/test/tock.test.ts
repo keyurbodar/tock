@@ -210,8 +210,9 @@ describe("tock backend", () => {
       "channel-finance",
     );
     expect(missingFilterRes).toEqual({
-      accepted: false,
-      reason: "webhook_filter_not_found:nonexistent-filter",
+      accepted: true,
+      filtered: true,
+      error: "webhook_filter_not_found:nonexistent-filter",
     });
   });
 

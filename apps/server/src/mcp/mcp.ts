@@ -830,11 +830,13 @@ export class McpHub {
         readOnly,
       });
       if (tools.length < topSchemaLimit) {
-        let inputSchema: Record<string, unknown> = { type: "object", properties: {} };
+        let inputSchema: Record<string, unknown>;
         try {
           inputSchema = JSON.parse(String(r.input_schema_json ?? "{}")) as Record<string, unknown>;
-        } catch {
-          inputSchema = { type: "object", properties: {} };
+        } catch (err) {
+          throw new Error(
+            `corrupt_mcp_tool_schema:${serverName}/${name}:${err instanceof Error ? err.message : String(err)}`,
+          );
         }
         tools.push({ serverName, name, description, inputSchema, readOnly });
       }

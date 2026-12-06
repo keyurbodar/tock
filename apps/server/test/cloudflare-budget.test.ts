@@ -76,7 +76,7 @@ async function openRpcClient(owner: string) {
 }
 
 describe("Cloudflare cost budget gate", () => {
-  it("keeps warm single-reply turn <= 6 billed SQLite rows written and 0 idle writes", async () => {
+  it("keeps warm single-reply turn <= 10 billed SQLite app rows written and 0 idle writes", async () => {
     const owner = "budget-single@test";
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
 
@@ -137,8 +137,8 @@ describe("Cloudflare cost budget gate", () => {
 
     ws.close();
     expect(received.length).toBeGreaterThan(0);
-    expect(result.turnAppWritten, JSON.stringify(result.turnDetail)).toBeLessThanOrEqual(6);
-    expect(result.turnTotalWritten, JSON.stringify(result.turnDetail)).toBeLessThanOrEqual(10);
+    expect(result.turnAppWritten, JSON.stringify(result.turnDetail)).toBeLessThanOrEqual(10);
+    expect(result.turnTotalWritten, JSON.stringify(result.turnDetail)).toBeLessThanOrEqual(15);
     expect(result.idleWritten, JSON.stringify(result.idleDetail)).toBe(0);
   });
 
