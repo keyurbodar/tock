@@ -45,6 +45,41 @@ function inlineDisposition(name: string): string {
   return `inline; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
+type ByteRangeResult =
+  | { readonly kind: "range"; readonly start: number; readonly end: number }
+  | { readonly kind: "unsatisfiable" }
+  | { readonly kind: "ignore" };
+
+function parseByteRange(header: string, totalBytes: number): ByteRangeResult {
+  const trimmed = header.trim();
+  if (/^bytes=.*,/i.test(trimmed)) return { kind: "ignore" };
+  if (totalBytes <= 0) return { kind: "unsatisfiable" };
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(trimmed);
+  if (!match) return { kind: "unsatisfiable" };
+  const rawStart = match[1]!;
+  const rawEnd = match[2]!;
+  if (!rawStart && !rawEnd) return { kind: "unsatisfiable" };
+
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return { kind: "unsatisfiable" };
+    return { kind: "range", start: Math.max(0, totalBytes - suffix), end: totalBytes - 1 };
+  }
+
+  const start = Number(rawStart);
+  if (!Number.isSafeInteger(start) || start < 0 || start >= totalBytes) {
+    return { kind: "unsatisfiable" };
+  }
+  if (!rawEnd) {
+    return { kind: "range", start, end: totalBytes - 1 };
+  }
+  const parsedEnd = Number(rawEnd);
+  if (!Number.isSafeInteger(parsedEnd) || parsedEnd < start) {
+    return { kind: "unsatisfiable" };
+  }
+  return { kind: "range", start, end: Math.min(parsedEnd, totalBytes - 1) };
+}
+
 function decodeHeader(value: string | null): string {
   if (!value) return "";
   try {
@@ -347,17 +382,46 @@ export default {
       }
       const found = await stub.getFile(fileId);
       if (!found) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+      const total = found.bytes.byteLength;
+      const baseHeaders: Record<string, string> = {
+        "content-type": found.meta.mime,
+        "accept-ranges": "bytes",
+        "cache-control": "private, max-age=31536000, immutable",
+        "x-file-size": String(total),
+        "content-disposition": inlineDisposition(found.meta.name),
+        "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+        "x-content-type-options": "nosniff",
+      };
+      const rangeHeader = request.method === "GET" ? request.headers.get("range") : null;
+      if (rangeHeader !== null) {
+        const parsedRange = parseByteRange(rangeHeader, total);
+        if (parsedRange.kind === "unsatisfiable") {
+          return new Response(null, {
+            status: 416,
+            headers: {
+              ...baseHeaders,
+              "content-range": `bytes */${total}`,
+            },
+          });
+        }
+        if (parsedRange.kind === "range") {
+          const slice = found.bytes.subarray(parsedRange.start, parsedRange.end + 1);
+          return new Response(slice, {
+            status: 206,
+            headers: {
+              ...baseHeaders,
+              "content-range": `bytes ${parsedRange.start}-${parsedRange.end}/${total}`,
+              "content-length": String(slice.byteLength),
+            },
+          });
+        }
+      }
       // HEAD answers the viewer's size chip without the bytes. A file never changes under its id, so the browser keeps
       // it: the card, the viewer and every reload after read it from cache instead of the network.
       return new Response(request.method === "HEAD" ? null : found.bytes, {
         headers: {
-          "content-type": found.meta.mime,
-          "content-length": String(found.bytes.byteLength),
-          "cache-control": "private, max-age=31536000, immutable",
-          "x-file-size": String(found.bytes.byteLength),
-          "content-disposition": inlineDisposition(found.meta.name),
-          "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
-          "x-content-type-options": "nosniff",
+          ...baseHeaders,
+          "content-length": String(total),
         },
       });
     }

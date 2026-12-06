@@ -33,7 +33,17 @@ import { oneLineDescription, type McpHub } from "../mcp/mcp.js";
 import type { SubagentPool } from "./subagents.js";
 import type { SettingsStore } from "../persistence/settings.js";
 import type { FollowupRecord, FollowupWhenInput, RoutineStore } from "../scheduling/routines.js";
-import type { FileStore } from "../persistence/files.js";
+import { sniffImageDimensions, type FileStore } from "../persistence/files.js";
+import {
+  ARTIFACT_FORMATS,
+  createArtifactResolvers,
+  createStoredArtifacts,
+  generateArtifact,
+  inferMimeFromName,
+  parseArtifactInput,
+  searchStoredFiles,
+  toStoredFileSummary,
+} from "../persistence/document-writer.js";
 import type { SkillStore } from "../memory/skills.js";
 import { normalizeWorkspacePath, type WorkspaceStore } from "../persistence/workspace.js";
 import type { SurfaceRecord, SurfaceStore } from "../persistence/surfaces.js";
@@ -214,8 +224,44 @@ const HttpRequestParams = obj({
   query: opt(map(str())),
   body: opt(str()),
 });
+const ArtifactFormatParam = union(ARTIFACT_FORMATS.map((f) => lit(f)));
+const ArtifactTableParam = obj({
+  headers: opt(arr(str())),
+  rows: arr(arr(unknown())),
+});
+const ArtifactSheetParam = obj({
+  name: str({ minLength: 1 }),
+  headers: opt(arr(str())),
+  rows: arr(arr(unknown())),
+});
+const ZipEntryParam = obj({
+  name: opt(str({ minLength: 1 })),
+  fileId: opt(str({ minLength: 1 })),
+  workspacePath: opt(str({ minLength: 1 })),
+  content: opt(str()),
+  base64: opt(str()),
+});
+const FILE_CREATE_OPTIONAL_FIELDS = {
+  format: opt(ArtifactFormatParam),
+  mime: opt(str()),
+  content: opt(str()),
+  markdown: opt(str()),
+  title: opt(str()),
+  data: opt(unknown()),
+  rows: opt(arr(unknown())),
+  sheets: opt(arr(ArtifactSheetParam)),
+  tables: opt(arr(ArtifactTableParam)),
+  entries: opt(arr(ZipEntryParam)),
+  base64: opt(str()),
+};
+const FileCreateSpecParam = obj({
+  name: str({ minLength: 1 }),
+  ...FILE_CREATE_OPTIONAL_FIELDS,
+});
 const FileReadParams = obj({
   id: opt(str({ minLength: 1 })),
+  query: opt(str({ minLength: 1 })),
+  limit: opt(num({ minimum: 1, maximum: 50 })),
   path: opt(str({ minLength: 1 })),
   prefix: opt(str()),
   glob: opt(str()),
@@ -225,14 +271,18 @@ const FileReadParams = obj({
 });
 const FileWriteParams = obj({
   name: opt(str({ minLength: 1 })),
-  content: opt(str()),
-  mime: opt(str()),
+  ...FILE_CREATE_OPTIONAL_FIELDS,
+  files: opt(arr(FileCreateSpecParam)),
+  shareFileId: opt(str({ minLength: 1 })),
+  shareWorkspacePath: opt(str({ minLength: 1 })),
   path: opt(str({ minLength: 1 })),
   oldString: opt(str({ minLength: 1 })),
   newString: opt(str()),
   replaceAll: opt(bool()),
   rollbackRevisionId: opt(num()),
 });
+
+const utf8Encoder = new TextEncoder();
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
 const SuggestFollowupsParams = obj({
   suggestions: arr(obj({ emoji: str(), label: str(), prompt: str() })),
@@ -485,21 +535,60 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
+  const artifactResolvers = createArtifactResolvers(deps.files, deps.workspace);
+
   const fileReadTool = defineTool({
     name: "file_read",
     description:
-      "Read a stored file by id, read a durable /workspace file by path (pass history=true for revision history), grep /workspace files by regex (grep + optional prefix), find/glob/list /workspace files (find, glob, or prefix), or omit arguments to list stored and /workspace files.",
+      "Read a stored file by id (extracts PDF/DOCX/XLSX/CSV/ICS text and returns url + @file: ref for all files including PNG/MP4), search stored files by query (FTS5 content + filename/MIME like 'png' or 'mp4'), read/grep/find/glob /workspace files (pass history=true for revision history), or omit arguments to list stored files (with url + @file: ref) and /workspace files.",
     parameters: FileReadParams,
     replay: "safe",
     async execute(args) {
       if (args.id) {
-        const found = await deps.files.get(args.id);
-        if (!found)
+        const extracted = await deps.files.readExtracted(args.id);
+        if (!extracted) {
           return { output: [{ type: "text", text: JSON.stringify({ error: "file_not_found" }) }] };
-        const read = readStoredFile(found.bytes);
-        if (read.binary) return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, binary: true, ...read.dimensions }) }] };
-        const safe = await deps.vault.redact(read.text.slice(0, 24_000));
-        return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, text: safe }) }] };
+        }
+        const summary = toStoredFileSummary(extracted.meta);
+        if (extracted.text === null) {
+          return {
+            output: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  ...summary,
+                  binary: true,
+                  ...(extracted.dimensions ? { dimensions: extracted.dimensions } : {}),
+                }),
+              },
+            ],
+          };
+        }
+        const safe = await deps.vault.redact(extracted.text.slice(0, 24_000));
+        return {
+          output: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                ...summary,
+                kind: extracted.kind,
+                text: safe,
+                ...(extracted.metadata ? { metadata: extracted.metadata } : {}),
+              }),
+            },
+          ],
+        };
+      }
+      if (args.query) {
+        const files = searchStoredFiles(deps.files, args.query, args.limit ?? 20);
+        return {
+          output: [
+            {
+              type: "text",
+              text: clipToolResult(JSON.stringify({ query: args.query, files })),
+            },
+          ],
+        };
       }
       if (args.grep) {
         const matches = deps.workspace.grep(args.grep, args.prefix);
@@ -539,11 +628,12 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         const entries = args.glob ? deps.workspace.glob(args.glob) : deps.workspace.list(args.prefix);
         return { output: [{ type: "text", text: JSON.stringify({ workspace: entries }) }] };
       }
+      const files = deps.files.list().map((f) => ({ ...f, ...toStoredFileSummary(f) }));
       return {
         output: [
           {
             type: "text",
-            text: JSON.stringify({ files: deps.files.list(), workspace: deps.workspace.list() }),
+            text: JSON.stringify({ files, workspace: deps.workspace.list() }),
           },
         ],
       };
@@ -553,9 +643,21 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const fileWriteTool = defineTool({
     name: "file_write",
     description:
-      "Save a stored file by name+content, write a /workspace text file by path+content, edit an existing /workspace file by path+oldString+newString, or roll back a /workspace file by path+rollbackRevisionId.",
+      "Create one or more downloadable files (json, md, text, html, xml, svg, ics, csv, tsv, zip, xlsx, pdf, docx, binary) via single spec or parallel files:[...] batch returning { id, name, mime, size, url, ref }; share an existing backend file via shareFileId (0 bytes copied) or copy a /workspace file via shareWorkspacePath; or write/edit/rollback a /workspace text file via path.",
     parameters: FileWriteParams,
     async execute(args, api) {
+      const modeCount =
+        Number(Boolean(args.path)) +
+        Number(Boolean(args.shareFileId)) +
+        Number(Boolean(args.shareWorkspacePath)) +
+        Number(Boolean(args.files)) +
+        Number(Boolean(args.name) && !args.shareWorkspacePath);
+      if (modeCount > 1) {
+        return {
+          output: [{ type: "text", text: JSON.stringify({ error: "ambiguous_file_write_mode" }) }],
+          isError: true,
+        };
+      }
       if (args.path) {
         if (args.rollbackRevisionId !== undefined) {
           const entry = deps.workspace.rollback(args.path, args.rollbackRevisionId);
@@ -578,16 +680,81 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         const entry = deps.workspace.write(args.path, args.content);
         return { output: [{ type: "text", text: JSON.stringify(entry) }] };
       }
-      if (!args.name || args.content === undefined) {
-        return { output: [{ type: "text", text: JSON.stringify({ error: "name_and_content_or_path_required" }) }], isError: true };
+      if (args.shareFileId) {
+        const meta = deps.files.getMeta(args.shareFileId);
+        if (!meta) {
+          return {
+            output: [{ type: "text", text: JSON.stringify({ error: "file_not_found", fileId: args.shareFileId }) }],
+            isError: true,
+          };
+        }
+        return { output: [{ type: "text", text: JSON.stringify(toStoredFileSummary(meta)) }] };
       }
-      const meta = await deps.files.put(
-        args.name,
-        args.mime ?? "text/plain",
-        new TextEncoder().encode(args.content),
-        String(api.conversationId),
-      );
-      return { output: [{ type: "text", text: JSON.stringify(meta) }] };
+      if (args.shareWorkspacePath) {
+        const norm = normalizeWorkspacePath(args.shareWorkspacePath);
+        const text = deps.workspace.read(norm);
+        if (text === null) {
+          return {
+            output: [{ type: "text", text: JSON.stringify({ error: "workspace_file_not_found", path: norm }) }],
+            isError: true,
+          };
+        }
+        const fileName = args.name?.trim() || norm.split("/").pop() || "workspace-file.txt";
+        const mime = args.mime?.trim() || inferMimeFromName(fileName);
+        const meta = await deps.files.put(
+          fileName,
+          mime,
+          utf8Encoder.encode(text),
+          String(api.conversationId),
+        );
+        return { output: [{ type: "text", text: JSON.stringify(toStoredFileSummary(meta)) }] };
+      }
+      if (args.files) {
+        try {
+          const specs = args.files.map((item) => parseArtifactInput(item));
+          const created = await createStoredArtifacts(
+            deps.files,
+            specs,
+            artifactResolvers,
+            String(api.conversationId),
+          );
+          return { output: [{ type: "text", text: JSON.stringify({ files: created }) }] };
+        } catch (error) {
+          return {
+            output: [
+              {
+                type: "text",
+                text: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+              },
+            ],
+            isError: true,
+          };
+        }
+      }
+      if (!args.name) {
+        return { output: [{ type: "text", text: JSON.stringify({ error: "name_files_share_or_path_required" }) }], isError: true };
+      }
+      try {
+        const spec = parseArtifactInput(args);
+        const artifact = await generateArtifact(spec, artifactResolvers);
+        const meta = await deps.files.put(
+          artifact.name,
+          artifact.mime,
+          artifact.bytes,
+          String(api.conversationId),
+        );
+        return { output: [{ type: "text", text: JSON.stringify(toStoredFileSummary(meta)) }] };
+      } catch (error) {
+        return {
+          output: [
+            {
+              type: "text",
+              text: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+            },
+          ],
+          isError: true,
+        };
+      }
     },
   });
 
@@ -1500,7 +1667,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
 
   const staticSection = section("tock_static", (api) => {
     const sections: string[] = [
-      "## Mentions\nThe owner's messages carry chips as plain text: @helper:<name>, @person:<name>, @file:<file id>/<name>, @folder:<path>, @app:<github|notion|drive>, @date:<ISO time>, #channel:<chat id>, #task:<id> and /<skill>. A value with spaces is quoted, as @file:\"<id>/March numbers.pdf\". When your reply names one of these, write it the same way so it shows as a chip: a chat as #channel:<id>, a file you were given as @file:<id>/<name>, a skill as /<name>, toast as @helper:toast. Only use ids you were given; never invent one. Wrap code symbols in backticks.",
+      "## Mentions\nThe owner's messages carry chips as plain text: @helper:<name>, @person:<name>, @file:<file id>/<name>, @folder:<path>, @app:<github|notion|drive>, @date:<ISO time>, #channel:<chat id>, #task:<id> and /<skill>. A value with spaces is quoted, as @file:\"<id>/March numbers.pdf\". When your reply names one of these, write it the same way so it shows as a chip: a chat as #channel:<id>, a file you were given as @file:<id>/<name>, a skill as /<name>, toast as @helper:toast. Only use ids you were given; never invent one. Whenever you create or return any downloadable or media file (JSON, CSV, MD, PDF, DOCX, XLSX, ZIP, PNG, MP4), include the returned @file:<id>/<name> ref in your reply so the owner gets a direct preview/download card. Wrap code symbols in backticks.",
       "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
     ];
     const convId = String(api.conversationId);
@@ -1691,36 +1858,19 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   });
 }
 
-/**
- * A stored file as file_read returns it: its text when it is UTF-8 text, or that it is binary (with an image's pixel size
- * when its header gives it cheaply) so raw bytes never reach the model or the work log as escaped text.
- */
-export function readStoredFile(bytes: Uint8Array): { readonly binary: false; readonly text: string } | { readonly binary: true; readonly dimensions: { readonly width: number; readonly height: number } | Record<string, never> } {
+export function readStoredFile(
+  bytes: Uint8Array,
+):
+  | { readonly binary: false; readonly text: string }
+  | { readonly binary: true; readonly dimensions: { readonly width: number; readonly height: number } | Record<string, never> } {
   const head = bytes.subarray(0, 8192);
   if (!head.includes(0)) {
     try {
       return { binary: false, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes) };
     } catch {
-      // not UTF-8: binary
+      return { binary: true, dimensions: sniffImageDimensions(bytes) ?? {} };
     }
   }
-  return { binary: true, dimensions: imageDimensions(bytes) ?? {} };
-}
-
-function imageDimensions(bytes: Uint8Array): { readonly width: number; readonly height: number } | undefined {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const at = (index: number, ...signature: number[]) => signature.every((value, offset) => bytes[index + offset] === value);
-  if (bytes.length >= 24 && at(0, 0x89, 0x50, 0x4e, 0x47)) return { width: view.getUint32(16), height: view.getUint32(20) };
-  if (bytes.length >= 10 && at(0, 0x47, 0x49, 0x46)) return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
-  if (bytes.length >= 4 && at(0, 0xff, 0xd8)) {
-    for (let offset = 2; offset + 9 < bytes.length; ) {
-      if (bytes[offset] !== 0xff) return undefined;
-      const marker = bytes[offset + 1]!;
-      const length = view.getUint16(offset + 2);
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { width: view.getUint16(offset + 7), height: view.getUint16(offset + 5) };
-      offset += 2 + length;
-    }
-  }
-  return undefined;
+  return { binary: true, dimensions: sniffImageDimensions(bytes) ?? {} };
 }
 

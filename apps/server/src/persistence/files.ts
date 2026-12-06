@@ -21,11 +21,41 @@ export interface FileSearchHit {
   readonly rank: number;
 }
 
+export interface ImageDimensions {
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface ExtractedFileResult {
   readonly meta: FileMeta;
   readonly kind: DocumentKind;
   readonly text: string | null;
   readonly metadata?: DocumentMetadata;
+  readonly dimensions?: ImageDimensions;
+}
+
+export function sniffImageDimensions(bytes: Uint8Array): ImageDimensions | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const at = (index: number, ...signature: number[]) =>
+    signature.every((value, offset) => bytes[index + offset] === value);
+  if (bytes.length >= 24 && at(0, 0x89, 0x50, 0x4e, 0x47)) {
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  }
+  if (bytes.length >= 10 && at(0, 0x47, 0x49, 0x46)) {
+    return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+  }
+  if (bytes.length >= 4 && at(0, 0xff, 0xd8)) {
+    for (let offset = 2; offset + 9 < bytes.length; ) {
+      if (bytes[offset] !== 0xff) return undefined;
+      const marker = bytes[offset + 1]!;
+      const length = view.getUint16(offset + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { width: view.getUint16(offset + 7), height: view.getUint16(offset + 5) };
+      }
+      offset += 2 + length;
+    }
+  }
+  return undefined;
 }
 
 function capUtf8Bytes(text: string, maxBytes: number): string {
@@ -201,11 +231,16 @@ export class FileStore {
         metadata: { extractionError: extracted.error },
       };
     }
+    const dimensions =
+      extracted.doc.text === null && found.meta.mime.startsWith("image/")
+        ? sniffImageDimensions(found.bytes)
+        : undefined;
     return {
       meta: found.meta,
       kind: extracted.doc.kind,
       text: extracted.doc.text,
       ...(extracted.doc.metadata ? { metadata: extracted.doc.metadata } : {}),
+      ...(dimensions ? { dimensions } : {}),
     };
   }
 
@@ -241,6 +276,66 @@ export class FileStore {
       snippet: String(r.snippet ?? ""),
       createdAt: Number(r.created_at),
       rank: Number(r.rank),
+    }));
+  }
+
+  getMeta(id: string): FileMeta | null {
+    const rows = this.sql
+      .exec(
+        `SELECT id, name, mime, size, storage_kind, session_id, created_at
+         FROM tock_files WHERE id = ?`,
+        id,
+      )
+      .toArray();
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      name: String(r.name),
+      mime: String(r.mime),
+      size: Number(r.size),
+      storageKind: r.storage_kind === "r2" ? "r2" : "sqlite",
+      sessionId: r.session_id ? String(r.session_id) : null,
+      createdAt: Number(r.created_at),
+    };
+  }
+
+  findByNameOrMime(query: string, limit = 20): FileMeta[] {
+    const tokens = query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((token) => token.length > 0);
+    if (tokens.length === 0) return [];
+    const safeLimit = Math.min(50, Math.max(1, Math.trunc(limit)));
+    const escapeLike = (token: string) => token.replace(/[\\%_]/g, "\\$&");
+    const whereClause = tokens
+      .map(() => `(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(mime) LIKE ? ESCAPE '\\')`)
+      .join(" AND ");
+    const bindings: (string | number)[] = [];
+    for (const token of tokens) {
+      const pattern = `%${escapeLike(token)}%`;
+      bindings.push(pattern, pattern);
+    }
+    bindings.push(safeLimit);
+    const rows = this.sql
+      .exec(
+        `SELECT id, name, mime, size, storage_kind, session_id, created_at
+         FROM tock_files
+         WHERE ${whereClause}
+         ORDER BY created_at DESC
+         LIMIT ?`,
+        ...bindings,
+      )
+      .toArray();
+    return rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      mime: String(r.mime),
+      size: Number(r.size),
+      storageKind: r.storage_kind === "r2" ? "r2" : "sqlite",
+      sessionId: r.session_id ? String(r.session_id) : null,
+      createdAt: Number(r.created_at),
     }));
   }
 

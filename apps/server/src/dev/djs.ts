@@ -6,7 +6,16 @@ import type { Vault } from "../secrets/vault.js";
 import type { UnifiedMemory } from "../memory/memory.js";
 import type { ExecutionGuards } from "../runtime/guards.js";
 import type { FileStore } from "../persistence/files.js";
-import type { WorkspaceStore } from "../persistence/workspace.js";
+import {
+  createArtifactResolvers,
+  createStoredArtifacts,
+  generateArtifact,
+  inferMimeFromName,
+  parseArtifactInput,
+  searchStoredFiles,
+  toStoredFileSummary,
+} from "../persistence/document-writer.js";
+import { normalizeWorkspacePath, type WorkspaceStore } from "../persistence/workspace.js";
 import type { ReportLedger } from "../memory/reports.js";
 import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
 
@@ -17,7 +26,11 @@ export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function memorySave(kind: "fact" | "decision" | "summary" | "preference", content: string): Promise<{ addedIds: string[] }>;
   function readFile(id: string): Promise<{ name: string; mime: string; text: string } | null>;
   function writeFile(name: string, content: string, mime?: string): Promise<{ id: string; name: string; size: number }>;
-  function listFiles(): Promise<Array<{ id: string; name: string; mime: string; size: number }>>;
+  function listFiles(): Promise<Array<{ id: string; name: string; mime: string; size: number; url: string; ref: string }>>;
+  function searchFiles(query: string, limit?: number): Promise<Array<{ id: string; name: string; mime: string; size: number; createdAt: number; url: string; ref: string; snippet?: string }>>;
+  function createFile(spec: { name: string; format?: "json" | "md" | "text" | "html" | "xml" | "svg" | "ics" | "csv" | "tsv" | "zip" | "xlsx" | "pdf" | "docx" | "binary"; mime?: string; content?: string; markdown?: string; title?: string; data?: unknown; rows?: unknown[]; sheets?: Array<{ name: string; headers?: string[]; rows: Array<Array<string | number | boolean | null>> }>; tables?: Array<{ headers?: string[]; rows: Array<Array<string | number | boolean | null>> }>; entries?: Array<{ name?: string; fileId?: string; workspacePath?: string; content?: string; base64?: string }>; base64?: string }): Promise<{ id: string; name: string; mime: string; size: number; url: string; ref: string }>;
+  function createFiles(specs: Array<{ name: string; format?: "json" | "md" | "text" | "html" | "xml" | "svg" | "ics" | "csv" | "tsv" | "zip" | "xlsx" | "pdf" | "docx" | "binary"; mime?: string; content?: string; markdown?: string; title?: string; data?: unknown; rows?: unknown[]; sheets?: Array<{ name: string; headers?: string[]; rows: Array<Array<string | number | boolean | null>> }>; tables?: Array<{ headers?: string[]; rows: Array<Array<string | number | boolean | null>> }>; entries?: Array<{ name?: string; fileId?: string; workspacePath?: string; content?: string; base64?: string }>; base64?: string }>): Promise<Array<{ id: string; name: string; mime: string; size: number; url: string; ref: string }>>;
+  function shareFile(idOrWorkspacePath: string): Promise<{ id: string; name: string; mime: string; size: number; url: string; ref: string }>;
   function fsRead(path: string): Promise<string | null>;
   function fsWrite(path: string, content: string): Promise<{ path: string; size: number; updatedAt: number }>;
   function fsEdit(path: string, oldString: string, newString: string, replaceAll?: boolean): Promise<{ path: string; size: number; updatedAt: number }>;
@@ -62,6 +75,7 @@ export type WebhookFilterResult =
 
 const DEFAULT_MEMORY_LIMIT = 32 << 20;
 const DEFAULT_MAX_FUEL = 2_000_000;
+const utf8Encoder = new TextEncoder();
 
 export class DjsRuntime {
   private readonly bridge: DjsHostBridge;
@@ -273,7 +287,8 @@ export class DjsRuntime {
           return { name: found.meta.name, mime: found.meta.mime, text: found.text };
         },
         "tock.writeFile": async (name: unknown, content: unknown, mime?: unknown) => {
-          const bytes = new TextEncoder().encode(String(content));
+          if (opts?.readOnly) throw new Error("background_read_only: writeFile blocked");
+          const bytes = utf8Encoder.encode(String(content));
           const meta = await this.bridge.files.put(
             String(name),
             String(mime ?? "text/plain"),
@@ -284,7 +299,50 @@ export class DjsRuntime {
         "tock.listFiles": () => {
           return this.bridge.files
             .list()
-            .map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size }));
+            .map((f) => toStoredFileSummary(f));
+        },
+        "tock.searchFiles": (query: unknown, limit?: unknown) => {
+          return searchStoredFiles(
+            this.bridge.files,
+            String(query),
+            typeof limit === "number" ? limit : 20,
+          );
+        },
+        "tock.createFile": async (spec: unknown) => {
+          if (opts?.readOnly) throw new Error("background_read_only: createFile blocked");
+          const resolvers = createArtifactResolvers(this.bridge.files, this.bridge.workspace);
+          const parsed = parseArtifactInput(spec);
+          const artifact = await generateArtifact(parsed, resolvers);
+          const meta = await this.bridge.files.put(artifact.name, artifact.mime, artifact.bytes);
+          return toStoredFileSummary(meta);
+        },
+        "tock.createFiles": async (specs: unknown) => {
+          if (opts?.readOnly) throw new Error("background_read_only: createFiles blocked");
+          if (!Array.isArray(specs)) throw new Error("files_array_required");
+          const resolvers = createArtifactResolvers(this.bridge.files, this.bridge.workspace);
+          const parsed = specs.map((item) => parseArtifactInput(item));
+          return createStoredArtifacts(this.bridge.files, parsed, resolvers, null);
+        },
+        "tock.shareFile": async (idOrWorkspacePath: unknown) => {
+          const target = String(idOrWorkspacePath).trim();
+          if (!target) throw new Error("share_file_target_required");
+          const existingMeta = this.bridge.files.getMeta(target);
+          if (existingMeta) {
+            return toStoredFileSummary(existingMeta);
+          }
+          if (opts?.readOnly) {
+            throw new Error("background_read_only: shareFile workspace copy blocked");
+          }
+          if (!this.bridge.workspace) throw new Error("workspace_not_available");
+          const norm = normalizeWorkspacePath(target);
+          const text = this.bridge.workspace.read(norm);
+          if (text === null) {
+            throw new Error(`workspace_file_not_found:${norm}`);
+          }
+          const fileName = norm.split("/").pop() || "workspace-file.txt";
+          const mime = inferMimeFromName(fileName);
+          const meta = await this.bridge.files.put(fileName, mime, utf8Encoder.encode(text));
+          return toStoredFileSummary(meta);
         },
         "tock.fsRead": (path: unknown) => {
           if (!this.bridge.workspace) throw new Error("workspace_not_available");
