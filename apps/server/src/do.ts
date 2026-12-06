@@ -6,7 +6,7 @@ import { PiHarness, ROOT_SESSION } from "agents/harness/pi";
 import { isThreadId, ThreadIds, type SettledCursor, type ThreadRow } from "./channels/threads.js";
 import { summarizeEntries, summarizeSend } from "./channels/summary.js";
 import { MCPClientManager } from "agents/mcp/client";
-import { createRegistry, Harness, SystemEntry, type ConversationView, type ConversationWatch, type InboxItem, type TaskId } from "@earendil-works/pi-durable";
+import { createRegistry, Harness, ROOT_CONVERSATION_ID, SystemEntry, type ConversationId, type ConversationView, type ConversationWatch, type InboxItem, type TaskId } from "@earendil-works/pi-durable";
 import {
   getSupportedThinkingLevels,
   type CredentialStore,
@@ -15,7 +15,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ensureSchema } from "./db/schema.js";
-import { JournalStorage } from "./db/journal.js";
+import { ConversationSqliteStorage } from "./db/conversation-storage.js";
 import { SettingsStore } from "./persistence/settings.js";
 import { Vault } from "./secrets/vault.js";
 import { UnifiedMemory } from "./memory/memory.js";
@@ -199,8 +199,28 @@ export class TockDO extends DurableObject<Env> {
     },
   });
 
+  private piStorage: ConversationSqliteStorage | null = null;
+
   readonly harness = new PiHarness({
-    storage: (doStorage) => JournalStorage.open(doStorage, BACKGROUND_CONTEXT),
+    storage: async (doStorage) => {
+      this.piStorage = ConversationSqliteStorage.open(doStorage, {
+        resolveChannelId: (conversationId) => {
+          const sessionId =
+            conversationId === ROOT_CONVERSATION_ID ? ROOT_SESSION : String(conversationId);
+          return this.threads.threadOfSession(sessionId) ?? ROOT_SESSION;
+        },
+        resolveConversationId: (channelId) => {
+          const session = channelId === ROOT_SESSION ? ROOT_SESSION : this.threads.session(channelId);
+          if (!session) return undefined;
+          if (session === ROOT_SESSION) return ROOT_CONVERSATION_ID;
+          const numeric = Number(session);
+          return Number.isSafeInteger(numeric) && numeric >= 1
+            ? (numeric as ConversationId)
+            : undefined;
+        },
+      });
+      return this.piStorage;
+    },
     harness: async ({ storage, context, onWake }) => {
       const registry = createRegistry();
       const ext = createTockExtension({
@@ -1687,23 +1707,16 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private async searchHistory(query: string, channelId?: string, limit = 10) {
-    const needle = query.trim().toLowerCase();
+    const needle = query.trim();
     if (!needle) return [];
-    const targets = channelId
-      ? [channelId]
-      : [ROOT_SESSION, ...this.threads.list().map((t) => t.id)];
-    const hits: Array<{ channelId: string; role: string; text: string; timestamp?: number }> = [];
-    for (const ch of targets) {
-      const msgs = await this.readChannelHistory(ch, 50);
-      for (let i = msgs.length - 1; i >= 0; i--) {
-        const m = msgs[i]!;
-        if (m.text.toLowerCase().includes(needle)) {
-          hits.push(m);
-          if (hits.length >= limit) return hits;
-        }
-      }
-    }
-    return hits;
+    await this.lifecycle.start();
+    if (!this.piStorage) throw new Error("pi_storage_not_initialized");
+    return this.piStorage.searchTranscript(needle, channelId, limit).map((hit) => ({
+      channelId: hit.channelId,
+      role: hit.role,
+      text: hit.text.slice(0, 1200),
+      ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
+    }));
   }
 
   private resolveFromAddress(channelId?: string | null): string {
