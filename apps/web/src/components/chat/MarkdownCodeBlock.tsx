@@ -99,12 +99,13 @@ function createIncrementalHighlightedLines() {
 }
 
 export function MarkdownCodeBlock(props: { code: string; language: string; fenceTitle: string | null; isStreaming: boolean }) {
-  // t3code's SuspenseShikiCodeBlock: a block that streamed keeps its line renderer after the stream ends, so swapping to
-  // cached HTML cannot clear a selection; a finished block that never streamed takes the cached HTML.
+  // t3code's SuspenseShikiCodeBlock: a block that streamed keeps its line renderer after the stream ends, so the closing
+  // fence neither swaps the lines for one cached HTML string (which cleared a selection) nor highlights the whole block
+  // again; a finished block that never streamed takes the cached HTML.
   let streamed = false
   const hasStreamed = createMemo(() => (streamed = streamed || props.isStreaming))
   const incremental = createIncrementalHighlightedLines()
-  const lines = () => (props.isStreaming ? incremental(props.code, props.language) : highlightCode(props.code, props.language).split("\n"))
+  const lines = createMemo(() => (hasStreamed() ? incremental(props.code, props.language) : []))
   const { copied, copy } = createCopy({ timeout: 1200, target: { target: "the code", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy the code." } })
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null)
   // A narrow window scrolls code sideways instead of wrapping it into a ribbon.

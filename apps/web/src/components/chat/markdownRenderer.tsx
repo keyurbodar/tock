@@ -1,6 +1,6 @@
 import { lazyModule } from "~/lib/lazy"
-import type { Element, Root, RootContent } from "hast"
-import { createSignal, For, Match, Show, Switch } from "solid-js"
+import type { Element, Root, RootContent, Text } from "hast"
+import { createContext, createMemo, createSignal, For, getOwner, Match, runWithOwner, Show, Switch, useContext } from "solid-js"
 import { Dynamic, type JSX } from "@solidjs/web"
 import type { WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
 
@@ -11,8 +11,17 @@ import type { WordsHastOptions } from "@tock/client/timeline/markdown/wordsHast"
  */
 export type HastComponent = (props: { node: Element; children: JSX.Element }) => JSX.Element
 export type HastComponents = Readonly<Record<string, HastComponent | undefined>>
-/** Renders a text run in place of its string (chips in prose, airy streaming words); mounted once per text slot so deltas never rebuild DOM. */
-export type HastTextComponent = (props: { value: string }) => JSX.Element
+/**
+ * Renders a text run in place of its string (chips in prose, the streaming reveal); mounted once per text slot so deltas
+ * never rebuild DOM. `raw` marks text inside code or a link, which is never parsed for chips.
+ */
+export type HastTextComponent = (props: { value: string; node: Text; raw: boolean }) => JSX.Element
+
+/** Which elements a streaming reveal has reached: one the front has not reached yet is left out, so no room is held ahead of the text. */
+export interface HastReveal {
+  readonly started: (node: Element) => boolean
+}
+export const HastRevealContext = createContext<HastReveal>({ started: () => true })
 
 const MAX_CACHED_CHARS = 500_000
 const ENTRY_OVERHEAD_CHARS = 200
@@ -88,9 +97,6 @@ export function createMarkdownRenderer(markdown: WordsHastOptions) {
   }
 }
 
-/** Splits streamed text into blocks once Words is here; before that a message renders as one block of source text. */
-export const splitStreamedBlocks = (text: string): string[] | null => words()?.splitMarkdownBlocks(text) ?? null
-
 /** An element's properties as DOM attributes, named by property-information (loaded with Words: no tree exists before it). */
 export function hastAttributes(node: Element, inSvg = false): Record<string, string> {
   const { find, html, svg } = words()!
@@ -103,20 +109,21 @@ export function hastAttributes(node: Element, inSvg = false): Record<string, str
   return out
 }
 
-export function HastChildren(props: { nodes: readonly RootContent[]; components: HastComponents; svg?: boolean; textComponent?: HastTextComponent }) {
+export function HastChildren(props: { nodes: readonly RootContent[]; components: HastComponents; svg?: boolean; textComponent?: HastTextComponent; rawText?: boolean }) {
+  const reveal = useContext(HastRevealContext)
   return (
     <For each={props.nodes} keyed={false}>
       {(node) => (
         <Switch>
-          <Match when={node().type === "text" && (node() as { value: string })}>
+          <Match when={node().type === "text" && (node() as Text)}>
             {(text) => (
               <Show when={props.textComponent} fallback={text().value}>
-                {(Comp) => <Dynamic component={Comp()} value={text().value} />}
+                {(Comp) => <Dynamic component={Comp()} value={text().value} node={text()} raw={props.rawText === true} />}
               </Show>
             )}
           </Match>
-          <Match when={node().type === "element" && (node() as Element)}>
-            {(element) => <HastElement node={element()} components={props.components} svg={props.svg} textComponent={props.textComponent} />}
+          <Match when={node().type === "element" && reveal.started(node() as Element) && (node() as Element)}>
+            {(element) => <HastElement node={element()} components={props.components} svg={props.svg} textComponent={props.textComponent} rawText={props.rawText} />}
           </Match>
         </Switch>
       )}
@@ -124,10 +131,22 @@ export function HastChildren(props: { nodes: readonly RootContent[]; components:
   )
 }
 
-function HastElement(props: { node: Element; components: HastComponents; svg?: boolean; textComponent?: HastTextComponent }) {
+function HastElement(props: { node: Element; components: HastComponents; svg?: boolean; textComponent?: HastTextComponent; rawText?: boolean }) {
   const inSvg = () => props.svg === true || props.node.tagName === "svg"
-  const textComponent = () => (props.node.tagName === "code" || props.node.tagName === "a" ? undefined : props.textComponent)
-  const children = () => (props.node.children.length > 0 ? <HastChildren nodes={props.node.children} components={props.components} svg={inSvg()} textComponent={textComponent()} /> : undefined)
+  const rawText = () => props.rawText === true || props.node.tagName === "code" || props.node.tagName === "a"
+  const hasChildren = createMemo(() => props.node.children.length > 0)
+  // The children mount once, under this element, however often a component reads them: every streamed delta hands this
+  // element a new node, and building the children where they are read tore the subtree down and mounted it again.
+  const owner = getOwner()
+  let mounted: { readonly children: JSX.Element } | undefined
+  const children = () =>
+    (mounted ??= runWithOwner(owner, () => ({
+      children: (
+        <Show when={hasChildren()}>
+          <HastChildren nodes={props.node.children} components={props.components} svg={inSvg()} textComponent={props.textComponent} rawText={rawText()} />
+        </Show>
+      ),
+    }))).children
   return (
     <Show when={props.components[props.node.tagName]} fallback={<Dynamic component={props.node.tagName} {...hastAttributes(props.node, inSvg())}>{children()}</Dynamic>}>
       {(component) => <Dynamic component={component()} node={props.node}>{children()}</Dynamic>}
