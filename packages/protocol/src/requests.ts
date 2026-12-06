@@ -30,7 +30,7 @@ export const RoutineInput = Schema.Struct({
   id: optional(NonEmpty),
   name: NonEmpty,
   schedule: NonEmpty,
-  scheduleType: Schema.Literals(["cron", "interval", "delayed", "daily"]),
+  scheduleType: Schema.Literals(["cron", "interval", "delayed", "daily", "rrule"]),
   prompt: NonEmpty,
   checkScript: Schema.NullOr(Schema.String),
   quietIfUnchanged: Schema.Boolean,
@@ -62,7 +62,7 @@ export const NoteInput = Schema.Struct({
 })
 export type NoteInput = typeof NoteInput.Type
 
-/** Every request a client sends, by tag: its payload. The socket frame and (later) the RPC group are built from this one table. */
+/** Every request a client sends, by tag: its payload. */
 export const Requests = {
   "chat.send": { sessionId: optional(NonEmpty), text: NonEmpty, operationId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel), visualContext: optional(Text(2000)) },
   "session.configure": { sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },

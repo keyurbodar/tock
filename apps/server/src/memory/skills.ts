@@ -1,20 +1,47 @@
+import { parse as parseYaml } from "yaml";
 import type { SkillRecord } from "../types.js";
 import type { ExecutionGuards } from "../runtime/guards.js";
 
-function parseFrontmatter(md: string): { name?: string; description?: string; body: string } {
-  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (!m) return { body: md };
-  const yaml = m[1] ?? "";
+export interface ParsedSkillFrontmatter {
+  readonly name?: string;
+  readonly description?: string;
+  readonly fields: Record<string, unknown>;
+  readonly body: string;
+}
+
+const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+const EMPTY_FRONTMATTER_RE = /^---[ \t]*\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseFrontmatter(md: string): ParsedSkillFrontmatter {
+  const emptyMatch = EMPTY_FRONTMATTER_RE.exec(md);
+  if (emptyMatch) {
+    return { fields: {}, body: emptyMatch[1] ?? "" };
+  }
+  const m = FRONTMATTER_RE.exec(md);
+  if (!m) return { fields: {}, body: md };
+  const rawYaml = m[1] ?? "";
   const body = m[2] ?? "";
-  const name = yaml
-    .match(/^name:\s*(.+)$/m)?.[1]
-    ?.trim()
-    .replace(/^["']|["']$/g, "");
-  const description = yaml
-    .match(/^description:\s*(.+)$/m)?.[1]
-    ?.trim()
-    .replace(/^["']|["']$/g, "");
-  return { name, description, body };
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(rawYaml);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`invalid_skill_frontmatter:${detail}`);
+  }
+  if (parsed === null || parsed === undefined) {
+    return { fields: {}, body };
+  }
+  if (!isRecord(parsed)) {
+    throw new Error("invalid_skill_frontmatter:expected_mapping");
+  }
+  const name = typeof parsed.name === "string" ? parsed.name.trim() || undefined : undefined;
+  const description =
+    typeof parsed.description === "string" ? parsed.description.trim() || undefined : undefined;
+  return { name, description, fields: parsed, body };
 }
 
 function parseGitHubSkillTarget(

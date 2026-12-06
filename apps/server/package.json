@@ -15,10 +15,15 @@
     "@earendil-works/pi-ai": "~1.6.0",
     "@earendil-works/pi-durable": "~1.6.0",
     "@earendil-works/pi-schema": "~1.6.0",
-    "agents": "^0.34.0",
-    "@tock/protocol": "workspace:*",
     "@tock/client": "workspace:*",
-    "effect": "4.1.5"
+    "@tock/protocol": "workspace:*",
+    "agents": "^0.34.0",
+    "croner": "^11.1.0",
+    "effect": "4.1.5",
+    "mimetext": "^3.0.28",
+    "postal-mime": "^4.2.1",
+    "rrule": "^2.8.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.1",

@@ -17,7 +17,6 @@ export interface Env {
   DEV_ALLOW_ANON?: string;
   /** Default chat model as provider/id; unset means opencode-go/deepseek-v4.1-flash (tock/demo only under DEV_ALLOW_ANON). */
   TOCK_MODEL?: string;
-  /** Default model for background turns (routines, webhooks, email). */
   BACKGROUND_MODEL?: string;
   /** Seeded on boot into the vault as llm:opencode-go when that credential is absent. */
   OPENCODE_API_KEY?: string;
@@ -56,7 +55,6 @@ export interface QueuedNotificationRecord {
   createdAt: number;
 }
 
-/** A send pi holds queued behind the running work, keyed by the client's operationId. */
 export interface QueuedSend {
   operationId: string;
   text: string;
@@ -92,7 +90,7 @@ export interface RoutineRecord {
   id: string;
   name: string;
   schedule: string;
-  scheduleType: "cron" | "interval" | "delayed" | "daily";
+  scheduleType: "cron" | "interval" | "delayed" | "daily" | "rrule";
   prompt: string;
   checkScript: string | null;
   quietIfUnchanged: boolean;

@@ -21,7 +21,7 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       references: "<msg-42@acme.example>",
     });
     expect(built.messageId).toMatch(/^<.+@tock\.example>$/);
-    expect(built.raw).toContain("From: finance@tock.example\r\n");
+    expect(built.raw).toContain("From: <finance@tock.example>\r\n");
     expect(built.raw).toContain("In-Reply-To: <msg-42@acme.example>\r\n");
     expect(built.raw).toContain("References: <msg-42@acme.example>\r\n");
     expect(built.raw).toContain("\r\n\r\nPaid today.\r\nThanks!");

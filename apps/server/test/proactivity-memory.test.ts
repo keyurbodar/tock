@@ -302,7 +302,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       "--outer-bound--",
     ].join("\r\n");
 
-    const parsed = parseMimeEmail(rawMultipart);
+    const parsed = await parseMimeEmail(rawMultipart);
     expect(parsed.subject).toBe("Q4 Report");
     expect(parsed.text).toContain("Hello team,");
     expect(parsed.text).toContain("Here is the Q4 summary.");
@@ -317,7 +317,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       "",
       btoa("<html><head><style>p{color:red}</style></head><body><h1>Invoice &amp; Receipt</h1><p>Total: $42</p></body></html>"),
     ].join("\r\n");
-    const htmlParsed = parseMimeEmail(htmlOnlyRaw);
+    const htmlParsed = await parseMimeEmail(htmlOnlyRaw);
     expect(htmlParsed.text).toContain("Invoice & Receipt");
     expect(htmlParsed.text).toContain("Total: $42");
     expect(stripHtmlToText("<script>alert(1)</script><p>Safe</p>")).toBe("Safe");

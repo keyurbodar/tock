@@ -1,3 +1,5 @@
+import { Cron } from "croner";
+import { RRule, rrulestr } from "rrule";
 import type { OwnerSettings, QueuedNotificationRecord, RoutineRecord } from "../types.js";
 import type { TaskRecord } from "../duet/tasks.js";
 import type { EmailThreadRecord } from "../channels/email.js";
@@ -66,6 +68,7 @@ function localPartsInZone(date: Date, timezone: string): {
   day: number;
   hour: number;
   minute: number;
+  second: number;
 } {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: timezone,
@@ -74,6 +77,7 @@ function localPartsInZone(date: Date, timezone: string): {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hourCycle: "h23",
   }).formatToParts(date);
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
@@ -83,21 +87,22 @@ function localPartsInZone(date: Date, timezone: string): {
     day: get("day"),
     hour: get("hour") % 24,
     minute: get("minute"),
+    second: get("second"),
   };
 }
 
-function timezoneOffsetMs(instantMs: number, timezone: string): number {
-  const d = new Date(instantMs);
-  const p = localPartsInZone(d, timezone);
-  const localAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
-  const actualUtc = Date.UTC(
-    d.getUTCFullYear(),
-    d.getUTCMonth(),
-    d.getUTCDate(),
-    d.getUTCHours(),
-    d.getUTCMinutes(),
-  );
-  return localAsUtc - actualUtc;
+function localFloatingDate(date: Date, timezone: string): Date {
+  const p = localPartsInZone(date, timezone);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
+}
+
+function formatDtstart(date: Date, timezone: string): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (timezone.toUpperCase() === "UTC") {
+    return `DTSTART:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+  }
+  const p = localPartsInZone(date, timezone);
+  return `DTSTART;TZID=${timezone}:${p.year}${pad(p.month)}${pad(p.day)}T${pad(p.hour)}${pad(p.minute)}${pad(p.second)}`;
 }
 
 function wallClockToUtcMs(
@@ -112,43 +117,69 @@ function wallClockToUtcMs(
   },
   timezone: string,
 ): number {
-  const guessUtc = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second ?? 0,
-    parts.ms ?? 0,
+  const second = parts.second ?? 0;
+  const job = new Cron(
+    `${second} ${parts.minute} ${parts.hour} ${parts.day} ${parts.month} * ${parts.year}`,
+    { timezone, paused: true },
   );
-  const offset1 = timezoneOffsetMs(guessUtc, timezone);
-  let candidate = guessUtc - offset1;
-  const offset2 = timezoneOffsetMs(candidate, timezone);
-  if (offset2 !== offset1) {
-    candidate = guessUtc - offset2;
+  const searchStart = new Date(Date.UTC(parts.year, parts.month - 1, parts.day - 2, 0, 0, 0));
+  const hit = job.nextRun(searchStart);
+  if (!hit) {
+    throw new Error(`invalid_wall_clock:${parts.year}-${parts.month}-${parts.day}`);
   }
-  return candidate;
+  return hit.getTime() + (parts.ms ?? 0);
 }
 
 export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Date()): Date {
-  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  const m = TIME_OF_DAY_RE.exec(hhmm.trim());
   if (!m) {
     throw new Error(`invalid_daily_time:${hhmm}`);
   }
   const targetH = Number(m[1]);
   const targetM = Number(m[2]);
-  const base = localPartsInZone(now, timezone);
-
-  for (let dayOffset = 0; dayOffset <= 2; dayOffset++) {
-    const candidate = wallClockToUtcMs(
-      { year: base.year, month: base.month, day: base.day + dayOffset, hour: targetH, minute: targetM },
-      timezone,
-    );
-    if (candidate > now.getTime()) {
-      return new Date(candidate);
-    }
+  const job = new Cron(`${targetM} ${targetH} * * *`, { timezone, paused: true });
+  const next = job.nextRun(now);
+  if (!next) {
+    throw new Error(`invalid_daily_time:${hhmm}`);
   }
-  return new Date(now.getTime() + 24 * 60 * 60_000);
+  return next;
+}
+
+const DTSTART_LINE_RE = /^\s*DTSTART(?:;([^:\r\n]+))?:([^\r\n]+)/im;
+
+export function nextRruleOccurrence(
+  rruleStr: string,
+  timezone: string,
+  now = new Date(),
+): Date | null {
+  const trimmed = rruleStr.trim();
+  if (!trimmed) {
+    throw new Error("invalid_rrule:empty");
+  }
+  const dtstartMatch = DTSTART_LINE_RE.exec(trimmed);
+  let rule;
+  try {
+    if (dtstartMatch) {
+      const parsed = rrulestr(trimmed);
+      const hasTzid = Boolean(dtstartMatch[1] && /TZID=/i.test(dtstartMatch[1]));
+      const hasUtcZ = dtstartMatch[2]!.trim().toUpperCase().endsWith("Z");
+      rule =
+        !hasTzid && !hasUtcZ && timezone.toUpperCase() !== "UTC" && parsed instanceof RRule
+          ? new RRule({ ...parsed.origOptions, tzid: timezone })
+          : parsed;
+    } else {
+      const dtstart = localFloatingDate(now, timezone);
+      const parsed = rrulestr(trimmed, { dtstart });
+      rule =
+        parsed instanceof RRule && !parsed.origOptions.tzid
+          ? new RRule({ ...parsed.origOptions, tzid: timezone })
+          : parsed;
+    }
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`invalid_rrule:${detail}`);
+  }
+  return rule.after(now, false);
 }
 
 export interface FollowupWhenInput {
@@ -349,27 +380,57 @@ export class RoutineStore {
     return row ? this.mapRow(row) : undefined;
   }
 
-  async upsert(input: RoutineInput, timezone = "UTC"): Promise<RoutineRecord> {
+  async upsert(input: RoutineInput, timezone = "UTC", now = new Date()): Promise<RoutineRecord> {
     const id = input.id || crypto.randomUUID();
     const existing = this.get(id);
 
     let schedulerJobId: string | null = null;
-    if (input.enabled) {
-      if (input.scheduleType === "interval") {
-        const secs = Math.max(10, Number(input.schedule));
-        const job = await this.scheduler.every(secs, "runRoutine", { routineId: id });
-        schedulerJobId = job.id;
-      } else if (input.scheduleType === "delayed") {
-        const secs = Math.max(1, Number(input.schedule));
-        const job = await this.scheduler.set(secs, "runRoutine", { routineId: id });
-        schedulerJobId = job.id;
-      } else if (input.scheduleType === "daily") {
-        const when = nextLocalOccurrence(input.schedule, timezone);
-        const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
-        schedulerJobId = job.id;
-      } else {
-        const job = await this.scheduler.set(input.schedule, "runRoutine", { routineId: id });
-        schedulerJobId = job.id;
+    let enabled = input.enabled;
+    let schedule = input.schedule;
+    if (enabled) {
+      switch (input.scheduleType) {
+        case "interval": {
+          const secs = Math.max(10, Number(input.schedule));
+          const job = await this.scheduler.every(secs, "runRoutine", { routineId: id });
+          schedulerJobId = job.id;
+          break;
+        }
+        case "delayed": {
+          const secs = Math.max(1, Number(input.schedule));
+          const job = await this.scheduler.set(secs, "runRoutine", { routineId: id });
+          schedulerJobId = job.id;
+          break;
+        }
+        case "daily": {
+          const when = nextLocalOccurrence(input.schedule, timezone, now);
+          const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
+          schedulerJobId = job.id;
+          break;
+        }
+        case "rrule": {
+          const when = nextRruleOccurrence(input.schedule, timezone, now);
+          if (!when) {
+            enabled = false;
+            break;
+          }
+          const trimmed = input.schedule.trim();
+          if (!DTSTART_LINE_RE.test(trimmed) && /\bCOUNT=\d+/i.test(trimmed)) {
+            const rruleLine = /^\s*RRULE:/im.test(trimmed) ? trimmed : `RRULE:${trimmed}`;
+            schedule = `${formatDtstart(when, timezone)}\n${rruleLine}`;
+          }
+          const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
+          schedulerJobId = job.id;
+          break;
+        }
+        case "cron": {
+          const job = await this.scheduler.set(input.schedule, "runRoutine", { routineId: id });
+          schedulerJobId = job.id;
+          break;
+        }
+        default: {
+          const _exhaustive: never = input.scheduleType;
+          throw new Error(`unsupported_schedule_type:${String(_exhaustive)}`);
+        }
       }
     }
 
@@ -377,7 +438,7 @@ export class RoutineStore {
       await this.scheduler.cancel(existing.schedulerJobId);
     }
 
-    const now = Date.now();
+    const updatedAt = Date.now();
     this.sql.exec(
       `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, auto_delete_on_match, surface_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -398,16 +459,16 @@ export class RoutineStore {
          surface_id = excluded.surface_id`,
       id,
       input.name,
-      input.schedule,
+      schedule,
       input.scheduleType,
       input.prompt,
       input.checkScript ?? null,
       input.quietIfUnchanged ? 1 : 0,
       existing?.lastHash ?? null,
-      input.enabled ? 1 : 0,
+      enabled ? 1 : 0,
       schedulerJobId,
       existing?.lastRunAt ?? null,
-      now,
+      updatedAt,
       input.channelId ?? null,
       input.watchKind ?? null,
       input.watchTarget ?? null,
@@ -439,6 +500,38 @@ export class RoutineStore {
       },
       timezone,
     );
+  }
+
+  async rescheduleRrule(
+    id: string,
+    timezone: string,
+    now = new Date(),
+  ): Promise<RoutineRecord | undefined> {
+    const routine = this.get(id);
+    if (!routine || !routine.enabled || routine.scheduleType !== "rrule") return routine;
+    const next = nextRruleOccurrence(routine.schedule, timezone, now);
+    if (!next) {
+      if (routine.schedulerJobId) {
+        await this.scheduler.cancel(routine.schedulerJobId);
+      }
+      this.sql.exec(
+        `UPDATE tock_routines SET enabled = 0, scheduler_job_id = NULL, updated_at = ? WHERE id = ?`,
+        Date.now(),
+        id,
+      );
+      return this.get(id);
+    }
+    const job = await this.scheduler.set(next, "runRoutine", { routineId: routine.id });
+    if (routine.schedulerJobId && routine.schedulerJobId !== job.id) {
+      await this.scheduler.cancel(routine.schedulerJobId);
+    }
+    this.sql.exec(
+      `UPDATE tock_routines SET scheduler_job_id = ?, updated_at = ? WHERE id = ?`,
+      job.id,
+      Date.now(),
+      id,
+    );
+    return this.get(id);
   }
 
   async syncBuiltins(
@@ -667,7 +760,9 @@ export class RoutineStore {
             ? "delayed"
             : r.schedule_type === "daily"
               ? "daily"
-              : "cron",
+              : r.schedule_type === "rrule"
+                ? "rrule"
+                : "cron",
       prompt: String(r.prompt),
       checkScript: r.check_script === null ? null : String(r.check_script),
       quietIfUnchanged: Number(r.quiet_if_unchanged) === 1,

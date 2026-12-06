@@ -29,15 +29,15 @@ describe("link resolver", () => {
     expect(publicUrl("http://8.8.8.8/")?.hostname).toBe("8.8.8.8");
   });
 
-  it("reads og tags before <title>, ranks icon links and resolves them against the page", () => {
+  it("reads og tags before <title>, ranks icon links and resolves them against the page", async () => {
     const base = new URL("https://www.example.com/a/b");
-    const head = parseHead(
+    const head = await parseHead(
       '<title>Plain &amp; simple</title><meta property="og:site_name" content="Example"><link rel="apple-touch-icon" href="/touch.png"><link rel="icon" href="fav.svg"><meta property="og:image" content="/card.png">',
       base,
     );
     expect(head).toEqual({ title: "Plain & simple", site: "Example", favicon: "https://www.example.com/a/fav.svg", image: "https://www.example.com/card.png" });
-    expect(parseHead('<meta property="og:title" content="OG wins"><title>t</title>', base).title).toBe("OG wins");
-    const bare = parseHead("<p>no head</p>", base);
+    expect((await parseHead('<meta property="og:title" content="OG wins"><title>t</title>', base)).title).toBe("OG wins");
+    const bare = await parseHead("<p>no head</p>", base);
     expect(bare.site).toBe("example.com");
     expect(bare.favicon).toBe("https://www.example.com/favicon.ico");
   });

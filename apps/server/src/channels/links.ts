@@ -1,7 +1,3 @@
-/**
- * Link previews for chat: what a URL's page calls itself and the icon it shows, fetched by the worker so the client never
- * hotlinks a third-party host. Every hop is checked against the SSRF guard, bodies are capped and fetches time out.
- */
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface LinkPreview {
@@ -40,7 +36,6 @@ function privateV4(host: string): boolean {
   return PRIVATE_V4.some(([base, bits]) => Math.floor(ip / 2 ** (32 - bits)) === Math.floor(base / 2 ** (32 - bits)));
 }
 
-/** An http(s) URL on a public host and default port, or null: no localhost, private or link-local addresses, no IPv6 literals. */
 export function publicUrl(raw: string): URL | null {
   if (raw.length > MAX_URL) return null;
   let url: URL;
@@ -71,12 +66,6 @@ const decode = (text: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-function attrs(tag: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const m of tag.matchAll(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) out[m[1]!.toLowerCase()] = m[3] ?? m[4] ?? m[5] ?? "";
-  return out;
-}
-
 const resolve = (href: string | undefined, base: URL) => {
   if (!href) return null;
   try {
@@ -89,35 +78,164 @@ const resolve = (href: string | undefined, base: URL) => {
 
 const ICON_RANK = ["icon", "shortcut icon", "apple-touch-icon", "apple-touch-icon-precomposed"];
 
-/** Title, site name, icon and image from a page's head; the icon falls back to /favicon.ico. */
-export function parseHead(html: string, base: URL): Omit<LinkPreview, "url"> {
-  const end = html.search(/<body[\s>]/i);
-  const head = end < 0 ? html : html.slice(0, end);
+function capStream(
+  body: ReadableStream<Uint8Array>,
+  cap: number,
+  shouldStop: () => boolean,
+): { stream: ReadableStream<Uint8Array>; cancel: () => Promise<void> } {
+  const reader = body.getReader();
+  let total = 0;
+  let cancelled = false;
+  const cancelUpstream = async () => {
+    if (cancelled) return;
+    cancelled = true;
+    await reader.cancel().catch(() => undefined);
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (cancelled || shouldStop() || total >= cap) {
+        await cancelUpstream();
+        controller.close();
+        return;
+      }
+      const { done, value } = await reader.read();
+      if (done || !value) {
+        controller.close();
+        return;
+      }
+      const remaining = cap - total;
+      if (value.byteLength >= remaining) {
+        controller.enqueue(value.subarray(0, remaining));
+        total = cap;
+        await cancelUpstream();
+        controller.close();
+        return;
+      }
+      total += value.byteLength;
+      controller.enqueue(value);
+    },
+    async cancel() {
+      await cancelUpstream();
+    },
+  });
+  return { stream, cancel: cancelUpstream };
+}
+
+async function consumeHeadResponse(
+  input: Response,
+  base: URL,
+  capBytes = HTML_CAP,
+): Promise<Omit<LinkPreview, "url">> {
   const meta: Record<string, string> = {};
-  for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
-    const a = attrs(m[0]);
-    const key = (a.property ?? a.name ?? "").toLowerCase();
-    if (key && a.content !== undefined && !(key in meta)) meta[key] = a.content;
+  const titleParts: string[] = [];
+  const state: {
+    icon: { rank: number; href: string } | null;
+    inTitle: boolean;
+    sawTitle: boolean;
+    inBody: boolean;
+    headDone: boolean;
+  } = {
+    icon: null,
+    inTitle: false,
+    sawTitle: false,
+    inBody: false,
+    headDone: false,
+  };
+
+  const capped = input.body ? capStream(input.body, capBytes, () => state.headDone) : null;
+  const response = capped
+    ? new Response(capped.stream, { headers: input.headers })
+    : new Response("", { headers: input.headers });
+
+  const transformed = new HTMLRewriter()
+    .on("head", {
+      element(el) {
+        el.onEndTag(() => {
+          state.headDone = true;
+        });
+      },
+    })
+    .on("body", {
+      element() {
+        state.inBody = true;
+        state.headDone = true;
+      },
+    })
+    .on("meta", {
+      element(el) {
+        if (state.inBody) return;
+        const key = (el.getAttribute("property") ?? el.getAttribute("name") ?? "").toLowerCase();
+        const content = el.getAttribute("content");
+        if (key && content !== null && !(key in meta)) meta[key] = content;
+      },
+    })
+    .on("link", {
+      element(el) {
+        if (state.inBody) return;
+        const rank = ICON_RANK.indexOf((el.getAttribute("rel") ?? "").toLowerCase().trim());
+        const href = resolve(el.getAttribute("href") ?? undefined, base);
+        if (rank >= 0 && href && (!state.icon || rank < state.icon.rank)) {
+          state.icon = { rank, href };
+        }
+      },
+    })
+    .on("title", {
+      element(el) {
+        if (state.inBody || state.sawTitle) return;
+        state.inTitle = true;
+        el.onEndTag(() => {
+          state.inTitle = false;
+          state.sawTitle = true;
+        });
+      },
+      text(chunk) {
+        if (state.inTitle && !state.inBody) titleParts.push(chunk.text);
+      },
+    })
+    .transform(response);
+
+  const reader = transformed.body?.getReader();
+  if (reader) {
+    try {
+      for (;;) {
+        if (state.headDone) {
+          await reader.cancel().catch(() => undefined);
+          break;
+        }
+        const { done } = await reader.read();
+        if (done) break;
+      }
+    } finally {
+      reader.releaseLock();
+      await capped?.cancel();
+    }
+  } else {
+    await capped?.cancel();
   }
-  let icon: { rank: number; href: string } | null = null;
-  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
-    const a = attrs(m[0]);
-    const rank = ICON_RANK.indexOf((a.rel ?? "").toLowerCase().trim());
-    const href = resolve(a.href, base);
-    if (rank >= 0 && href && (!icon || rank < icon.rank)) icon = { rank, href };
-  }
-  const tagTitle = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1];
-  const title = decode(meta["og:title"] ?? meta["twitter:title"] ?? tagTitle ?? "") || null;
+
+  const tagTitle = titleParts.join("");
+  const title = decode(meta["og:title"] ?? meta["twitter:title"] ?? tagTitle) || null;
   return {
     title: title?.slice(0, 300) ?? null,
     site: decode(meta["og:site_name"] ?? "") || base.hostname.replace(/^www\./, ""),
-    favicon: icon?.href ?? new URL("/favicon.ico", base).href,
+    favicon: state.icon?.href ?? new URL("/favicon.ico", base).href,
     image: resolve(meta["og:image"] ?? meta["twitter:image"], base),
   };
 }
 
-async function readCapped(response: Response, cap: number, truncate: boolean): Promise<Uint8Array | null> {
-  if (!truncate && Number(response.headers.get("content-length") ?? 0) > cap) return null;
+export async function parseHead(html: string, base: URL): Promise<Omit<LinkPreview, "url">> {
+  return consumeHeadResponse(
+    new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } }),
+    base,
+    HTML_CAP,
+  );
+}
+
+async function readCapped(response: Response, cap: number): Promise<Uint8Array | null> {
+  if (Number(response.headers.get("content-length") ?? 0) > cap) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -128,7 +246,7 @@ async function readCapped(response: Response, cap: number, truncate: boolean): P
     total += value.byteLength;
     if (total > cap) {
       await reader.cancel();
-      return truncate ? join(chunks, total - value.byteLength) : null;
+      return null;
     }
     chunks.push(value);
   }
@@ -145,12 +263,15 @@ function join(chunks: Uint8Array[], total: number) {
   return out;
 }
 
-/** GET with a timeout, following redirects by hand so every hop passes the SSRF guard; a page body is cut at the cap, an icon over it fails. */
-async function fetchCapped(start: URL, fetcher: Fetcher, cap: number, accept: string, truncate = false) {
+async function fetchPublic(start: URL, fetcher: Fetcher, accept: string) {
   let url = start;
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const response = await fetcher(url.href, { redirect: "manual", signal, headers: { accept, "user-agent": "TockLinkPreview/1.0" } });
+    const response = await fetcher(url.href, {
+      redirect: "manual",
+      signal,
+      headers: { accept, "user-agent": "TockLinkPreview/1.0" },
+    });
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
       const next = publicUrl(resolve(response.headers.get("location") ?? "", url) ?? "");
@@ -162,8 +283,7 @@ async function fetchCapped(start: URL, fetcher: Fetcher, cap: number, accept: st
       await response.body?.cancel();
       return null;
     }
-    const body = await readCapped(response, cap, truncate);
-    return body ? { url, body, type: (response.headers.get("content-type") ?? "").toLowerCase() } : null;
+    return { url, response, type: (response.headers.get("content-type") ?? "").toLowerCase() };
   }
   return null;
 }
@@ -178,9 +298,13 @@ export const fallbackPreview = (url: URL): LinkPreview => ({
 
 export async function resolveLink(url: URL, fetcher: Fetcher): Promise<LinkPreview> {
   try {
-    const page = await fetchCapped(url, fetcher, HTML_CAP, "text/html,application/xhtml+xml", true);
-    if (!page || !/html|xml/.test(page.type)) return fallbackPreview(url);
-    return { url: url.href, ...parseHead(new TextDecoder().decode(page.body), page.url) };
+    const page = await fetchPublic(url, fetcher, "text/html,application/xhtml+xml");
+    if (!page) return fallbackPreview(url);
+    if (!/html|xml/.test(page.type)) {
+      await page.response.body?.cancel().catch(() => undefined);
+      return fallbackPreview(url);
+    }
+    return { url: url.href, ...(await consumeHeadResponse(page.response, page.url, HTML_CAP)) };
   } catch {
     return fallbackPreview(url);
   }
@@ -188,7 +312,6 @@ export async function resolveLink(url: URL, fetcher: Fetcher): Promise<LinkPrevi
 
 const ICON_TYPE = /^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|gif|jpeg|webp|avif)/;
 
-/** The icon a host's front page names, falling back to /favicon.ico, as bytes and a type an <img> can show. */
 export async function resolveIcon(host: string, fetcher: Fetcher): Promise<{ body: Uint8Array; type: string } | null> {
   const root = publicUrl(`https://${host}/`);
   if (!root || root.hostname !== host.toLowerCase()) return null;
@@ -197,10 +320,12 @@ export async function resolveIcon(host: string, fetcher: Fetcher): Promise<{ bod
   for (const href of candidates) {
     const target = publicUrl(href);
     if (!target) continue;
-    const icon = await fetchCapped(target, fetcher, ICON_CAP, "image/*").catch(() => null);
-    if (!icon || icon.body.byteLength === 0) continue;
-    const type = ICON_TYPE.exec(icon.type)?.[0] ?? (/\.ico$/i.test(target.pathname) && /^(application\/octet-stream)?$/.test(icon.type.split(";")[0]!) ? "image/x-icon" : null);
-    if (type) return { body: icon.body, type };
+    const fetched = await fetchPublic(target, fetcher, "image/*").catch(() => null);
+    if (!fetched) continue;
+    const body = await readCapped(fetched.response, ICON_CAP).catch(() => null);
+    if (!body || body.byteLength === 0) continue;
+    const type = ICON_TYPE.exec(fetched.type)?.[0] ?? (/\.ico$/i.test(target.pathname) && /^(application\/octet-stream)?$/.test(fetched.type.split(";")[0]!) ? "image/x-icon" : null);
+    if (type) return { body, type };
   }
   return null;
 }
@@ -214,7 +339,6 @@ async function cached(key: string, cache: Cache | null, make: () => Promise<Resp
   return response;
 }
 
-/** GET /api/link?url= and GET /api/link/icon?host=. Fixture mode (dev only) swaps the network for canned pages and skips the cache. */
 export async function handleLink(url: URL, fetcher: Fetcher, cache: Cache | null): Promise<Response> {
   if (url.pathname === "/api/link") {
     const target = publicUrl(url.searchParams.get("url") ?? "");
