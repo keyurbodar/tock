@@ -1,6 +1,6 @@
 # Parallel workstreams and execution graph
 
-We execute independent workstreams in parallel across isolated git worktrees (each run in a T3 thread on Gemini 4 Neon Medium, using DeepSeek v4.1 Flash High on Pi for subagents). The main session stays on Gemini 4 Neon High to coordinate, review diffs, integrate branches cleanly, and run end-to-end verification.
+We execute independent workstreams in parallel across isolated git worktrees (each run in a T3 thread on Gemini 4 Neon High, using DeepSeek v4.1 Flash High on Pi for subagents). The main session stays on Gemini 4 Neon High to coordinate, review diffs, integrate branches cleanly, and run end-to-end verification.
 
 ## Execution topology
 
