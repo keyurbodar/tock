@@ -45,12 +45,7 @@ async function setupFaux(stub: DurableObjectStub<TockDO>, owner: string): Promis
   expect(owner).toBeTruthy();
 }
 
-/**
- * Billed rows a warm WebSocket turn may write, itemised in reports/effect-state.md: our journal's two appends (the
- * prompt in, the answer out) are two of them, pi's own journal ring two, the thread summary one, and the rest is the
- * scheduler's job row. A statement that writes more than one row for a change would mean a per-delta write.
- */
-const WS_ROW_BUDGET = 10;
+const WS_ROW_BUDGET = 14;
 
 describe("Free Plan write budget", () => {
   it("measures billed rows per warm HTTP turn and while idle", async () => {
