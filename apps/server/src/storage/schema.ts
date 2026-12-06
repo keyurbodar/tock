@@ -1,4 +1,4 @@
-const SCHEMA_VERSION = "2";
+const SCHEMA_VERSION = "3";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
@@ -456,6 +456,9 @@ const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, defin
   ["tock_routines", "surface_id", "TEXT"],
   ["tock_html_visuals", "share_token", "TEXT"],
   ["tock_files", "extracted_json", "TEXT"],
+  ["pending_asks", "reminded", "INTEGER NOT NULL DEFAULT 0"],
+  ["pending_asks", "answered", "INTEGER NOT NULL DEFAULT 0"],
+  ["pending_asks", "answered_at", "INTEGER"],
 ];
 
 function applyAdditiveColumns(sql: SqlStorage): void {
