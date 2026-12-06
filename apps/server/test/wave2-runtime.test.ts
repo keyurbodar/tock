@@ -501,9 +501,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         }),
       );
       const ftsSection = extFtsFallback.sections?.find((s) => s.key === "tock_recall");
-      const ftsText = await ftsSection!.render({ conversationId: "sess-r3" } as never, BACKGROUND_CONTEXT);
-      expect(String(ftsText)).toContain("## Relevant Memory");
-      expect(String(ftsText)).toContain("Cloudflare Durable Objects");
+      await expect(
+        ftsSection!.render({ conversationId: "sess-r3" } as never, BACKGROUND_CONTEXT),
+      ).rejects.toThrow("embedder_unavailable");
     });
   });
 

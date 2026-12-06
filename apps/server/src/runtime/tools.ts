@@ -44,14 +44,6 @@ import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js
 import type { NotificationUrgency, NotifyResult } from "../types.js";
 import { TOCK_CODEMODE_DTS, type DjsRuntime } from "../dev/djs.js";
 
-type HybridRecallMemory = UnifiedMemory & {
-  renderQueryRecallHybrid(queryText: string, limit?: number, channelId?: string | null): Promise<string>;
-};
-
-function hasHybridRecallRenderer(memory: UnifiedMemory): memory is HybridRecallMemory {
-  return "renderQueryRecallHybrid" in memory && typeof memory.renderQueryRecallHybrid === "function";
-}
-
 export interface HistoryExcerpt {
   readonly channelId: string;
   readonly role: string;
@@ -1449,20 +1441,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     const query = deps.getLastUserQuery(convId).trim();
     if (!query) return "";
     const channelId = deps.getChannelForSession(convId)?.threadId ?? null;
-    try {
-      if (hasHybridRecallRenderer(deps.memory)) {
-        return await deps.memory.renderQueryRecallHybrid(query, 6, channelId);
-      }
-      const hits = await deps.memory.searchHybrid(query, 6, channelId);
-      if (hits.length === 0) return "";
-      const lines = hits.map((h) => {
-        const scope = h.channelId ? "channel" : "global";
-        return `- (${h.kind}, ${scope}) ${h.content}`;
-      });
-      return `## Relevant Memory\n${lines.join("\n")}`;
-    } catch {
-      return deps.memory.renderQueryRecall(query, 6, channelId);
-    }
+    return await deps.memory.renderQueryRecallHybrid(query, 6, channelId);
   });
 
   const guardHooks = hook(ToolTask, {
