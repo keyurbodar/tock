@@ -67,6 +67,17 @@ function Viewer(props: { opening: Opening }) {
   const { items, from, index: start } = untrack(() => props.opening)
   const returnFocusVisible = from.matches(":focus-visible")
   const mounted: (() => void)[] = []
+  /**
+   * What each slide on the stage owns: its render root, its blob URL, its observers. A slide that leaves the stage (a
+   * page to another file, a retry) gives them up then, not when the whole viewer closes: paging through a long set
+   * would otherwise keep every past slide's component tree and bytes alive.
+   */
+  const slides = new Map<HTMLElement, (() => void)[]>()
+  const drop = (slide: Element | null | undefined) => {
+    if (!(slide instanceof HTMLElement)) return
+    slides.get(slide)?.forEach((dispose) => dispose())
+    slides.delete(slide)
+  }
   const [index, setIndex] = createSignal(start)
   const [ready, setReady] = createSignal(false)
   const [closing, setClosing] = createSignal(false)
@@ -206,7 +217,8 @@ function Viewer(props: { opening: Opening }) {
     if (named === "image") {
       // t3code's AttachmentImage: HEIC and TIFF never paint natively, so their load error starts the decode worker.
       const holder = document.createElement("div")
-      mounted.push(
+      const own: (() => void)[] = []
+      own.push(
         render(
           () => (
             <AttachmentImage
@@ -227,6 +239,7 @@ function Viewer(props: { opening: Opening }) {
         ),
       )
       const img = holder.firstElementChild as HTMLImageElement
+      slides.set(img, own)
       img.dataset.picture = ""
       // Paint it in the frame it is first composited in: the bytes are already in the cache from the card.
       img.decoding = "sync"
@@ -244,19 +257,22 @@ function Viewer(props: { opening: Opening }) {
     doc.className = "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-page text-primary shadow-lg w-[min(760px,calc(100vw-152px))] h-[min(700px,calc(100dvh-192px))] data-[kind=html]:w-[min(1080px,calc(100vw-152px))] data-[kind=pdf]:w-[min(1080px,calc(100vw-152px))] data-[kind=font]:w-[min(1080px,calc(100vw-152px))] data-[kind=archive]:w-[min(1080px,calc(100vw-152px))] data-[kind=mermaid]:w-[min(1080px,calc(100vw-152px))] data-[mode=table]:w-[min(1080px,calc(100vw-152px))] data-[kind=audio]:h-auto in-data-narrow:w-[calc(100vw-32px)]"
     doc.dataset.previewable = ""
     doc.dataset.kind = named
+    const own: (() => void)[] = []
+    slides.set(doc, own)
     void load(item, fresh).then(
       (blob) => {
-        if (!doc.isConnected && untrack(closing)) return
+        // The slide left the stage while its bytes loaded: nothing to mount, and no URL to mint.
+        if (!slides.has(doc)) return
         const kind = previewKind(item.name, blob.type)
         const delimiter = previewDelimiter(item.name, blob.type)
         const mode = renderedMode(kind, delimiter)
         doc.dataset.kind = kind
         if (mode) doc.dataset.mode = mode
         const url = URL.createObjectURL(blob)
-        mounted.push(() => URL.revokeObjectURL(url))
+        own.push(() => URL.revokeObjectURL(url))
         // t3code's AttachmentFilePreview owns the document: its subheader carries the name, size and actions, its body
         // the format's preview. The viewer's dark bar steps aside for it.
-        mounted.push(
+        own.push(
           render(
             () => (
               <AttachmentFilePreview
@@ -286,7 +302,9 @@ function Viewer(props: { opening: Opening }) {
       return rest
     })
     const next = picture(now, true)
-    current()?.replaceWith(next)
+    const old = current()
+    old?.replaceWith(next)
+    drop(old)
   }
 
   /** Pages to another file; after a swipe the new one carries on from where the finger let go. */
@@ -304,6 +322,7 @@ function Viewer(props: { opening: Opening }) {
     preload(items[next + dir])
     stage.append(img)
     old?.remove()
+    drop(old)
     if (from !== undefined) slide(img, "translateX(" + (from + dir * stage.clientWidth) + "px)")
   }
 
@@ -319,6 +338,7 @@ function Viewer(props: { opening: Opening }) {
     // t3code's expanded preview closes at once; so does this one.
     if (veil) veil.style.opacity = "0"
     img?.remove()
+    drop(img)
     done()
   }
 
@@ -348,13 +368,14 @@ function Viewer(props: { opening: Opening }) {
   }
   window.addEventListener("keydown", onKey, true)
   onCleanup(() => window.removeEventListener("keydown", onKey, true))
-  /** A click into a previewed page hands it focus, and its keys never reach this window; take focus back so Escape and the arrows keep working. */
-  const onBlur = () => queueMicrotask(() => {
-    if (document.activeElement instanceof HTMLIFrameElement && root.contains(document.activeElement)) root.focus({ preventScroll: true })
+  // A click into a previewed page or PDF hands it focus, and it keeps it: taking focus back on every blur made the
+  // preview unusable (no typing, no keyboard scrolling, no selection). The close button and the veil still close.
+  onCleanup(() => {
+    mounted.forEach((dispose) => dispose())
+    for (const own of slides.values()) own.forEach((dispose) => dispose())
+    slides.clear()
+    stage?.removeEventListener("wheel", onWheel)
   })
-  window.addEventListener("blur", onBlur)
-  onCleanup(() => window.removeEventListener("blur", onBlur))
-  onCleanup(() => mounted.forEach((dispose) => dispose()))
 
   const onWheel = (event: WheelEvent) => {
     if (event.ctrlKey) {
@@ -667,7 +688,7 @@ function Viewer(props: { opening: Opening }) {
         <Pressable class={buttonClass("media-navigation", "icon", "right-7 opacity-0 group-data-ready/lightbox:opacity-100")} data-dir="next" aria-label="Next image" onClick={() => show(untrack(index) + 1, 1)}>
           <Icon class="size-4" name="caret-right" />
         </Pressable>
-        <div class="absolute bottom-5.5 z-[1] flex gap-1.5 rounded-xl bg-scrim-control p-1.5 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:size-11 *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover" data-edge-fade="x">
+        <div class="absolute bottom-5.5 z-[1] flex max-w-[calc(100vw-(--spacing(8)))] gap-1.5 overflow-x-auto overscroll-x-contain rounded-xl bg-scrim-control p-1.5 [scrollbar-width:none] *:[button]:flex-none opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:size-11 *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover" data-edge-fade="x">
           <For each={items} keyed={(entry) => entry.id}>
             {(entry, i) => (
               <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>

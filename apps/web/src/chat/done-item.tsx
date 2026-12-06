@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 import { behavior } from "~/lib/behavior"
 import { MenuItem, MenuItemLabel } from "~/components/ui/menu"
 import { Icon, type IconName } from "~/components/ui/icon"
@@ -20,6 +20,12 @@ export function DoneItem(props: {
   danger?: boolean
 }) {
   const [state, setState] = createSignal<"idle" | "done" | "failed">("idle")
+  let closing: ReturnType<typeof setTimeout> | undefined
+  let gone = false
+  onCleanup(() => {
+    gone = true
+    clearTimeout(closing)
+  })
   return (
     <MenuItem
       value={props.value}
@@ -30,13 +36,15 @@ export function DoneItem(props: {
         if (state() !== "idle") return
         try {
           await props.run()
+          if (gone) return
           setState("done")
           announce(props.done)
         } catch {
+          if (gone) return
           setState("failed")
           announce(props.failed ?? "Couldn’t do that")
         }
-        setTimeout(() => props.close(), behavior.ackSettleMs)
+        closing = setTimeout(() => props.close(), behavior.ackSettleMs)
       }}
     >
       <Icon name={state() === "done" ? "check" : state() === "failed" ? "x" : props.icon} />

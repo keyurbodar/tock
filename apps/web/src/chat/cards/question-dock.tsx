@@ -29,6 +29,7 @@ import { Pressable } from "~/components/ui/button"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "../../state/app"
 import { pendingAction, setPendingAction, type PendingAction } from "./pending"
+import { overlayOpen } from "../reply"
 
 const isEditableFocused = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable=true]") !== null)
@@ -215,7 +216,9 @@ function ComposerPendingUserInputCard(props: {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
     const target = event.target
     if (isEditableFocused(target) && !isEmptyComposer(target)) return
-    if (target instanceof HTMLElement && target.closest('[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]')) return
+    // ui-sdk names its popups *-content; a key typed in one, or while one owns the keyboard, is never a pick.
+    if (target instanceof HTMLElement && target.closest('[role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"], [role="combobox"], [data-slot$="-content"], [data-slot$="popup"]')) return
+    if (overlayOpen()) return
     const digit = Number.parseInt(event.key, 10)
     if (Number.isNaN(digit) || digit < 1 || digit > 9) return
     const option = active.options[digit - 1]
@@ -237,12 +240,14 @@ function ComposerPendingUserInputCard(props: {
     <Show when={activeQuestion()}>
       {(active) => (
         <Collapsible dir={promptDirection()} open={!isCollapsed()} onOpenChange={(open: boolean) => setCollapsedQuestionId(open ? null : active().id)}>
+          {/* Dismiss sits beside the trigger, over the room the trigger leaves at its end: a button never holds a button. */}
+          <div class="relative">
           <CollapsibleTrigger
             data-composer-banner-row="true"
             data-composer-banner-layout="inline"
             data-pending-user-input-toggle={isCollapsed() ? "collapsed" : "expanded"}
             title={isCollapsed() ? "Show the question and its options" : "Hide the question and its options"}
-            class={composerBannerRowClass("inline", "px-4 py-1.5")}
+            class={composerBannerRowClass("inline", cn("px-4 py-1.5", props.ask.dismissible && "pe-10"))}
           >
             <ComposerBannerContent>
               <span class={cn("min-w-0 text-secondary", isCollapsed() ? "max-w-1/2 truncate" : "wrap-anywhere")} dir={textDirection(active().header)}>
@@ -262,24 +267,21 @@ function ComposerPendingUserInputCard(props: {
                 </ComposerBannerCount>
               </Show>
               <ComposerBannerToggleIcon expanded={!isCollapsed()} />
-              <Show when={props.ask.dismissible}>
-                <ComposerBannerDismiss
-                  label="Dismiss question without answering"
-                  disabled={props.isResponding}
-                  onDismiss={() => props.onDismiss()}
-                />
-              </Show>
             </ComposerBannerActions>
           </CollapsibleTrigger>
+          <Show when={props.ask.dismissible}>
+            <ComposerBannerDismiss class="absolute end-4 top-1/2 -translate-y-1/2" label="Dismiss question without answering" disabled={props.isResponding} onDismiss={() => props.onDismiss()} />
+          </Show>
+          </div>
           <CollapsiblePanel>
             <ComposerBannerScroll>
               <ComposerBannerBody class="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
                 <ChatMarkdown text={active().question} lineBreaks class={cn("pt-0.5 text-primary", questionTextAlign())} />
                 {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the toggle. */}
                 <div class="-ms-2 mt-1.5 sm:-ms-1.5">
-                  <For each={active().options}>
+                  <For each={active().options} keyed={(option) => option.value ?? option.label}>
                     {(option, index) => {
-                      const optionValue = () => option.value ?? option.label
+                      const optionValue = () => option().value ?? option().label
                       const isSelected = () => {
                         const optimistic = optimisticSingleSelect()
                         return (optimistic?.questionId === active().id && optimistic.optionValue === optionValue()) || (!customAnswerActive() && progress().selectedOptionValues.includes(optionValue()))
@@ -306,12 +308,12 @@ function ComposerPendingUserInputCard(props: {
                               </Show>
                             </span>
                             <div class="min-w-0 flex-1 flex flex-col gap-0.5">
-                              <span class="text-body font-medium" dir={textDirection(option.label)}>
-                                {option.label}
+                              <span class="text-body font-medium" dir={textDirection(option().label)}>
+                                {option().label}
                               </span>
-                              <Show when={option.description && option.description !== option.label}>
-                                <span class="text-secondary text-2xs" dir={textDirection(option.description ?? "")}>
-                                  {option.description}
+                              <Show when={option().description && option().description !== option().label}>
+                                <span class="text-secondary text-2xs" dir={textDirection(option().description ?? "")}>
+                                  {option().description}
                                 </span>
                               </Show>
                             </div>
@@ -321,7 +323,7 @@ function ComposerPendingUserInputCard(props: {
                               </Show>
                             </span>
                           </Pressable>
-                          <Show when={option.preview}>
+                          <Show when={option().preview}>
                             {(preview) => <ChatMarkdown text={preview()} lineBreaks class="ps-9 pe-2 pb-1.5 text-caption text-primary sm:ps-8" />}
                           </Show>
                         </div>

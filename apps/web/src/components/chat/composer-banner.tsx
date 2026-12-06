@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { cn } from "~/lib/utils"
 import { ScrollArea } from "~/components/ui/scroll-area"
-import { buttonClass } from "~/components/ui/button"
+import { buttonClass, Pressable } from "~/components/ui/button"
 import { Icon } from "~/components/ui/icon"
 
 /**
@@ -267,7 +267,7 @@ export function ComposerBannerSeparator() {
 export function ComposerBannerScroll(props: { class?: string; children: JSX.Element }) {
   return (
     <ScrollArea class={cn("h-auto max-h-[min(24rem,40dvh)]", props.class)}>
-      <div class="[[data-has-overflow-y]>&]:pe-2">{props.children}</div>
+      <div class="[[data-overflow-y]>&]:pe-2">{props.children}</div>
     </ScrollArea>
   )
 }
@@ -287,28 +287,13 @@ export function ComposerBannerToggleIcon(props: { expanded: boolean }) {
 }
 
 /**
- * t3code:ComposerBanner.tsx:301-307 (Dismiss), as its pending question renders it: a span with the button role, since it
- * sits inside the row's collapsible trigger and a button can't hold a button.
+ * t3code:ComposerBanner.tsx:301-307 (Dismiss). A real button, so it sits beside the row's collapsible trigger, never
+ * inside it: a button can't hold a button, and a span playing one loses the disabled state and the keyboard.
  */
-export function ComposerBannerDismiss(props: { label: string; disabled?: boolean; onDismiss: () => void }) {
-  const run = (event: Event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    if (!props.disabled) props.onDismiss()
-  }
+export function ComposerBannerDismiss(props: { label: string; disabled?: boolean; class?: string; onDismiss: () => void }) {
   return (
-    <span
-      role="button"
-      tabindex={0}
-      aria-label={props.label}
-      title={props.label}
-      aria-disabled={props.disabled ? "true" : undefined}
-      data-pending-user-input-dismiss=""
-      class={buttonClass("ghost", "icon-xs")}
-      onClick={run}
-      onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && run(event)}
-    >
+    <Pressable aria-label={props.label} title={props.label} disabled={props.disabled} data-pending-user-input-dismiss="" class={buttonClass("ghost", "icon-xs", props.class)} onClick={() => props.onDismiss()}>
       <Icon name="x" class="size-3.5" />
-    </span>
+    </Pressable>
   )
 }

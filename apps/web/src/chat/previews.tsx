@@ -13,6 +13,7 @@ import { ChatMarkdown } from "~/components/ChatMarkdown"
 import type { PreviewKind, RenderedMode } from "./preview-kind"
 import { archiveEntries, decodeText, maskFrontmatter, parseDelimited, type ArchiveEntry } from "./preview-read"
 import { openPdf, renderPage } from "../lib/pdf"
+import { PeleDiagram } from "./diagram"
 
 export type View = "preview" | "source"
 
@@ -31,9 +32,11 @@ export interface BodyProps {
 
 /**
  * Scripts may run, as in t3code, but only inside an opaque origin (no allow-same-origin), so the page can never reach
- * Tock's session, storage or DOM; this policy also keeps it from loading remote scripts or calling out.
+ * Tock's session, storage or DOM. The policy keeps it from loading remote scripts or stylesheets (a remote stylesheet
+ * can read the page out through selectors and url() requests), from calling out, from framing anything and from
+ * submitting or navigating a form.
  */
-const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'"
 const withPolicy = (html: string, policy = PAGE_POLICY) => {
   const meta = '<meta http-equiv="Content-Security-Policy" content="' + policy + '">'
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html)
@@ -63,42 +66,19 @@ export function Unsupported(props: { name: string; reason?: string }) {
   )
 }
 
+/** The sandbox grants scripts and nothing else: no popups (a popup escapes the policy), no form submission, no downloads, no top navigation. */
 function Page(props: { html: string; title: string }) {
-  return <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-paper" title={props.title} sandbox="allow-scripts allow-forms allow-popups allow-downloads" referrerpolicy="no-referrer" srcdoc={withPolicy(props.html)} />
+  return <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-paper" title={props.title} sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc={withPolicy(props.html)} />
 }
 
-/** Pinned so a diagram renders the same tomorrow; the library is too big for our lazy-chunk budget, so the sandboxed frame loads it. */
-const MERMAID = "https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js"
-
 /**
- * Mermaid renders inside an opaque-origin sandbox with securityLevel strict, the way t3code keeps diagram labels from
- * running anything in the app; the frame only reports whether it drew.
+ * A Mermaid file draws with the app's own Pele renderer, the one chat diagrams use: local code, sanitized SVG, no
+ * frame and no script fetched from a CDN at view time. A diagram that fails says so in place, over its source.
  */
-function Diagram(props: { text: string; onFail: (message: string) => void }) {
-  const { text, onFail } = untrack(() => ({ text: props.text, onFail: props.onFail }))
-  const [drawn, setDrawn] = createSignal(false)
-  let frame!: HTMLIFrameElement
-  const onMessage = (event: MessageEvent) => {
-    if (event.source !== frame.contentWindow) return
-    if (event.data === "tock:mermaid-ok") setDrawn(true)
-    else if (event.data === "tock:mermaid-error") onFail("This Mermaid diagram could not be rendered. Show its source to read it.")
-  }
-  addEventListener("message", onMessage)
-  onCleanup(() => removeEventListener("message", onMessage))
-  const doc =
-    '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:transparent}body{display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}svg{max-width:100%;max-height:100%;height:auto}</style></head><body><pre class="mermaid" id="d"></pre><script src="' + MERMAID + '" onerror="parent.postMessage(\'tock:mermaid-error\',\'*\')"></script><script>document.getElementById("d").textContent=' +
-    JSON.stringify(text).replaceAll("<", "\\u003c") +
-    ';window.mermaid?mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"}):0;window.mermaid&&mermaid.run({nodes:[document.getElementById("d")]}).then(function(){parent.postMessage("tock:mermaid-ok","*")},function(){parent.postMessage("tock:mermaid-error","*")})</script></body></html>'
+function Diagram(props: { text: string }) {
   return (
-    <div class="flex min-h-0 flex-1 items-center justify-center bg-paper" data-drawn={drawn() ? "" : undefined}>
-      <iframe
-        class="block min-h-0 w-full flex-1 self-stretch border-0 bg-paper"
-        ref={frame}
-        title="Mermaid diagram"
-        sandbox="allow-scripts"
-        referrerpolicy="no-referrer"
-        srcdoc={withPolicy(doc, "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'")}
-      />
+    <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto bg-paper p-6">
+      <PeleDiagram source={props.text} embedded />
     </div>
   )
 }
@@ -127,7 +107,11 @@ function Font(props: { blob: Blob; name: string; onFail: (message: string) => vo
   const [doc, setDoc] = createSignal<string>()
   const { blob, onFail } = untrack(() => ({ blob: props.blob, onFail: props.onFail }))
   const timer = setTimeout(() => onFail("The font took too long to load."), 30_000)
-  onCleanup(() => clearTimeout(timer))
+  let gone = false
+  onCleanup(() => {
+    gone = true
+    clearTimeout(timer)
+  })
   void (async () => {
     if (blob.size > 10 * 1024 * 1024) throw new Error("Font previews are limited to 10 MB.")
     await new FontFace("tock-file-preview", await blob.arrayBuffer()).load()
@@ -137,16 +121,18 @@ function Font(props: { blob: Blob; name: string; onFail: (message: string) => vo
       reader.onerror = () => fail(new Error("The font could not be decoded."))
       reader.readAsDataURL(blob)
     })
+    if (gone) return
     const style = getComputedStyle(document.documentElement)
     const sample = "The quick brown fox jumps over the lazy dog."
     setDoc(
-      '<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:preview;src:url(\'' + data + "')}html{background:" + style.getPropertyValue("--card") + ";color:" + style.getPropertyValue("--foreground") +
+      '<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:preview;src:url(\'' + data + "')}html{background:" + style.getPropertyValue("--cds-surface-panel") + ";color:" + style.getPropertyValue("--cds-text-primary") +
         "}body{margin:0;padding:32px;font-family:preview;overflow-wrap:anywhere}h1{font-size:40px;font-weight:normal}p{line-height:1.4}small{font:12px monospace;display:block;opacity:.6;margin-bottom:8px}</style></head><body><h1>Font preview</h1><p style=\"font-size:24px\">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789 !?&amp;@#%(){}[]</p>" +
         [12, 16, 24, 40, 64].map((size) => '<p style="font-size:' + size + 'px"><small>' + size + " px</small>" + escapeHtml(sample) + "</p>").join("") + "</body></html>",
     )
     clearTimeout(timer)
   })().catch((cause: unknown) => {
     clearTimeout(timer)
+    if (gone) return
     onFail(cause instanceof Error && /limited|decoded/.test(cause.message) ? cause.message : "The font is damaged or unsupported.")
   })
   return (
@@ -159,7 +145,12 @@ function Font(props: { blob: Blob; name: string; onFail: (message: string) => vo
 function Archive(props: { blob: Blob; name: string; onFail: (message: string) => void }) {
   const [entries, setEntries] = createSignal<ArchiveEntry[]>()
   const { blob, name, onFail } = untrack(() => ({ blob: props.blob, name: props.name, onFail: props.onFail }))
-  void blob.arrayBuffer().then((buffer) => archiveEntries(name, new Uint8Array(buffer))).then(setEntries, (cause: unknown) => onFail(cause instanceof Error ? cause.message : "This archive could not be read."))
+  let gone = false
+  onCleanup(() => (gone = true))
+  void blob.arrayBuffer().then((buffer) => archiveEntries(name, new Uint8Array(buffer))).then(
+    (list) => gone || setEntries(list),
+    (cause: unknown) => gone || onFail(cause instanceof Error ? cause.message : "This archive could not be read."),
+  )
   return (
     <Show when={entries()} fallback={<Loading />}>
       {(list) => (
@@ -199,7 +190,8 @@ function parseNotebook(text: string): { language: string; cells: NotebookCell[] 
       if (output.output_type === "error") return [{ kind: "text", text: (output.ename as string) + ": " + (output.evalue as string) }]
       const data = (output.data ?? {}) as Record<string, unknown>
       for (const type of ["image/png", "image/jpeg", "image/gif"]) if (data[type]) return [{ kind: "image", src: "data:" + type + ";base64," + joined(data[type]).replace(/\s/g, "") }]
-      if (data["image/svg+xml"]) return [{ kind: "image", src: URL.createObjectURL(new Blob([joined(data["image/svg+xml"])], { type: "image/svg+xml" })) }]
+      // A data URL, not an object URL: nothing to revoke when the notebook closes, and an SVG in an <img> runs no script.
+      if (data["image/svg+xml"]) return [{ kind: "image", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(joined(data["image/svg+xml"])) }]
       if (data["text/html"]) return [{ kind: "html", html: joined(data["text/html"]) }]
       if (data["text/plain"]) return [{ kind: "text", text: joined(data["text/plain"]) }]
       return []
@@ -284,42 +276,79 @@ function Audio(props: { url: string; name: string; onFail: (message: string) => 
 /** Chromium and Firefox desktop bring a native PDF viewer; elsewhere pdf.js draws the pages (t3code PdfDocumentRevision). */
 const nativePdf = () => navigator.pdfViewerEnabled && !/iPad|iPhone|iPod|HeadlessChrome/.test(navigator.userAgent) && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
 
-function Pdf(props: { url: string; name: string; onFail: (message: string) => void; onPages: (pages: number) => void }) {
-  const { url, onFail, onPages } = untrack(() => ({ url: props.url, onFail: props.onFail, onPages: props.onPages }))
-  if (nativePdf()) return <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-paper" title={untrack(() => props.name)} src={url.split("#", 1)[0] + "#navpanes=0&view=FitH"} />
+/** A PDF starts with %PDF- within its first kilobyte (the spec allows leading junk). */
+const isPdf = async (blob: Blob) => new TextDecoder("latin1").decode(await blob.slice(0, 1024).arrayBuffer()).includes("%PDF-")
+
+/**
+ * The file is a PDF because its bytes say so, not because its name does. The native viewer then reads those bytes from
+ * a blob typed application/pdf, so a page named report.pdf can never load as HTML in a frame on Tock's own origin. The
+ * frame carries no sandbox attribute on purpose: Chromium refuses to show a PDF in a sandboxed frame under every token
+ * combination, so the type guarantee is what closes the hole.
+ */
+function Pdf(props: { blob: Blob; url: string; name: string; onFail: (message: string) => void; onPages: (pages: number) => void }) {
+  const { blob, url, onFail, onPages } = untrack(() => ({ blob: props.blob, url: props.url, onFail: props.onFail, onPages: props.onPages }))
+  const unavailable = "PDF unavailable. The file may have been moved, deleted or damaged."
+  let gone = false
+  let typed: string | undefined
+  onCleanup(() => {
+    gone = true
+    if (typed) URL.revokeObjectURL(typed)
+  })
+  if (nativePdf()) {
+    const [src, setSrc] = createSignal<string>()
+    void isPdf(blob).then(
+      (ok) => {
+        if (gone) return
+        if (!ok) return onFail(unavailable)
+        typed = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }))
+        setSrc(typed + "#navpanes=0&view=FitH")
+      },
+      () => gone || onFail(unavailable),
+    )
+    return (
+      <Show when={src()} fallback={<Loading />}>
+        {(href) => <iframe class="block h-full min-h-0 w-full flex-1 border-0 bg-paper" title={untrack(() => props.name)} referrerpolicy="no-referrer" src={href()} />}
+      </Show>
+    )
+  }
   const doc = document.createElement("div")
   doc.className = "[scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain bg-fill-card p-4"
   void openPdf(url)
     .then(async (pdf) => {
+      if (gone) return
       onPages(pdf.numPages)
-      for (let n = 1; n <= Math.min(pdf.numPages, 40) && doc.isConnected !== false; n++) {
+      for (let n = 1; n <= Math.min(pdf.numPages, 40) && !gone; n++) {
         const page = await renderPage(pdf, n, 760)
+        if (gone) return
         page.className = "block h-auto! max-w-full flex-none bg-paper shadow-sm"
         page.dataset.page = String(n)
         doc.append(page)
       }
     })
-    .catch(() => onFail("PDF unavailable. The file may have been moved, deleted or damaged."))
+    .catch(() => gone || onFail(unavailable))
   return doc
 }
 
 /** The body for one file: the port of t3code's AttachmentFilePreview switch, inside our lightbox box. */
 export function FileBody(props: BodyProps): JSX.Element {
   const p = untrack(() => props)
-  if (p.kind === "pdf") return <Pdf url={p.url} name={p.name} onFail={(m) => p.onFail(m)} onPages={(n) => p.onPages(n)} />
+  if (p.kind === "pdf") return <Pdf blob={p.blob} url={p.url} name={p.name} onFail={(m) => p.onFail(m)} onPages={(n) => p.onPages(n)} />
   if (p.kind === "audio") return <Audio url={p.url} name={p.name} onFail={(m) => p.onFail(m)} />
   if (p.kind === "font") return <Font blob={p.blob} name={p.name} onFail={(m) => p.onFail(m)} />
   if (p.kind === "archive") return <Archive blob={p.blob} name={p.name} onFail={(m) => p.onFail(m)} />
   if (p.kind !== "text" && p.kind !== "markdown" && p.kind !== "mermaid" && p.kind !== "html" && p.kind !== "ipynb") return <Unsupported name={p.name} />
   const [content, setContent] = createSignal<{ text: string; truncated: boolean }>()
+  let gone = false
+  onCleanup(() => (gone = true))
   void p.blob
     .arrayBuffer()
     .then((buffer) => {
+      if (gone) return
       const read = decodeText(new Uint8Array(buffer))
       p.onText(read.text, read.truncated)
       setContent(read)
     })
-    .catch((cause: unknown) => p.onFail(cause instanceof Error ? cause.message : "Could not load this file."))
+    .catch((cause: unknown) => gone || p.onFail(cause instanceof Error ? cause.message : "Could not load this file."))
   return (
     <Show when={content()} fallback={<Loading />}>
       {(read) => (
@@ -330,7 +359,7 @@ export function FileBody(props: BodyProps): JSX.Element {
           <Show when={!(p.mode || p.kind === "ipynb") || props.view() === "source"} fallback={<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-mode={p.mode ?? "notebook"}>{
             p.kind === "ipynb" ? <Notebook text={read().text} onFail={(m) => p.onFail(m)} />
             : p.mode === "html" ? <Page html={read().text} title={p.name} />
-            : p.mode === "mermaid" ? <Diagram text={read().text} onFail={(m) => p.onFail(m)} />
+            : p.mode === "mermaid" ? <Diagram text={read().text} />
             : p.mode === "table" ? <Table text={read().text} delimiter={p.delimiter!} name={p.name} />
             : <div class="[scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto"><div class="mx-auto max-w-4xl px-6 py-5"><ChatMarkdown text={maskFrontmatter(read().text)} /></div></div>
           }</div>}>

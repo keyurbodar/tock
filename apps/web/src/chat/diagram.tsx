@@ -107,6 +107,9 @@ function parseDirectives(source: string): { palette?: string; handDrawn?: boolea
   }
 }
 
+/** The figure's header row (min-h-6) and the gap under it, plus its padding: what the figure adds around the diagram. */
+const FIGURE_CHROME_PX = 64
+
 /**
  * Pele Mermaid renderer (1:1 port of t3code MermaidDiagram.tsx on pele/lazy + DOMPurify),
  * extended with flexible data palettes (Gruvbox default, Rose Pine/Catppuccin/custom),
@@ -127,6 +130,28 @@ export function PeleDiagram(props: {
   const [ready, setReady] = createSignal(false)
   const [attempt, setAttempt] = createSignal(0)
   const [cachedHeight, setCachedHeight] = createSignal(180)
+  /**
+   * While the fence streams it is a code block, and it is as tall as its source. The diagram's placeholder starts from
+   * that height (less the figure's own header), so closing the fence does not collapse the block to the default and
+   * then grow it again: it goes from the code's height straight to the diagram's.
+   */
+  const [streamFloor, setStreamFloor] = createSignal(0)
+  let streamingHeight = 0
+  const streamingObserver = new ResizeObserver(([entry]) => (streamingHeight = entry?.contentRect.height ?? streamingHeight))
+  const watchStreaming = (el: HTMLDivElement) => {
+    streamingObserver.disconnect()
+    streamingObserver.observe(el)
+  }
+  onCleanup(() => streamingObserver.disconnect())
+  createEffect(
+    () => props.open ?? false,
+    (open) => {
+      if (open) return
+      streamingObserver.disconnect()
+      // The figure's header row and gap sit above the placeholder; the block as a whole keeps the code's height.
+      if (streamingHeight > 0) setStreamFloor(Math.max(0, streamingHeight - FIGURE_CHROME_PX))
+    },
+  )
   const themeTick = useVizThemeTick()
 
   const basePalette = () => props.palette ?? directives().palette
@@ -208,7 +233,7 @@ export function PeleDiagram(props: {
     const height = rect.height || Number.parseFloat(svg.getAttribute("height") ?? "0") || 0
     if (!Number.isFinite(height) || height <= 0) return false
     writeCachedSvg(key, { markup: svg.outerHTML, height })
-    writeCachedHeight(key, height)
+    writeCachedHeight(key, height, rect.width)
     setCachedHeight(height)
     return true
   }
@@ -394,7 +419,11 @@ export function PeleDiagram(props: {
   return (
     <Show
       when={!props.open}
-      fallback={<CodeBlock code={props.source} lang="mermaid" open={Boolean(props.open)} />}
+      fallback={
+        <div ref={watchStreaming}>
+          <CodeBlock code={props.source} lang="mermaid" open={Boolean(props.open)} />
+        </div>
+      }
     >
       <figure
         ref={(el) => (figureEl = el)}
@@ -500,7 +529,7 @@ export function PeleDiagram(props: {
 
         <div class="relative w-full">
           <Show when={!ready() && !renderError()}>
-            <div style={{ height: `${cachedHeight()}px` }}>
+            <div style={{ height: `${Math.max(cachedHeight(), streamFloor())}px` }}>
               <Skeleton
                 loading
                 id={`pele-diagram:${cacheHash(props.source)}`}

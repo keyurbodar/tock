@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { createHeightStore } from "~/chat/visual-heights"
 
 /**
  * Shared LRU render & height cache + viewport observer + scroll-settle coordinator for all
@@ -18,7 +19,8 @@ const MAX_SVG_CACHE = 80
 const MAX_HEIGHT_CACHE = 160
 
 const svgCache = new Map<string, CachedSvgEntry>()
-const heightCache = new Map<string, number>()
+/** Heights outlive a reload (a bounded sessionStorage LRU keyed by stable key and width); SVG markup is too large to and stays in memory. */
+const heightCache = createHeightStore("viz", MAX_HEIGHT_CACHE)
 
 export function readCachedSvg(key: string): CachedSvgEntry | undefined {
   const hit = svgCache.get(key)
@@ -38,23 +40,15 @@ export function writeCachedSvg(key: string, entry: CachedSvgEntry): void {
   }
 }
 
-export function readCachedHeight(key: string): number | undefined {
-  const hit = heightCache.get(key)
-  if (hit === undefined) return undefined
-  heightCache.delete(key)
-  heightCache.set(key, hit)
-  return hit
+/** With a width, the height measured at that width; without one (before layout), the most recent height at any width. */
+export function readCachedHeight(key: string, width?: number): number | undefined {
+  return heightCache.read(key, width)
 }
 
-export function writeCachedHeight(key: string, height: number): void {
+/** `width` is the width the height was measured at: a card is a different height in a narrower column. */
+export function writeCachedHeight(key: string, height: number, width = 0): void {
   if (!Number.isFinite(height) || height < 24) return
-  const rounded = Math.round(height)
-  heightCache.delete(key)
-  heightCache.set(key, rounded)
-  if (heightCache.size > MAX_HEIGHT_CACHE) {
-    const oldest = heightCache.keys().next().value
-    if (oldest !== undefined) heightCache.delete(oldest)
-  }
+  heightCache.write(key, width, height)
 }
 
 /** Fast 64-bit dual-lane FNV-1a hash for collision-resistant visualization cache keys. */

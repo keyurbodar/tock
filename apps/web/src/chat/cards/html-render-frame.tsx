@@ -10,7 +10,7 @@ import {
   HTML_RENDER_MAX_HEIGHT,
   HTML_RENDER_MIN_HEIGHT,
 } from "@tock/protocol/html-render"
-import { Button } from "~/components/ui/button"
+import { Button, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { Icon } from "~/components/ui/icon"
 import { Skeleton } from "~/components/ui/skeleton"
@@ -18,11 +18,10 @@ import { useVizThemeTick } from "~/surface/rough-svg"
 import { observeNearViewport } from "~/surface/viz-cache"
 import { readVisualHeight, rememberVisualHeight } from "../visual-heights"
 
-function readThemePayload() {
-  const root = document.documentElement
-  const css = getComputedStyle(root)
-  const scheme = root.classList.contains("dark") ? "dark" : "light"
-  const keys = [
+/** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */
+const FIRST_HEIGHT_WAIT_MS = 600
+
+const THEME_KEYS = [
     ["--background", "--cds-page-bg"],
     ["--foreground", "--cds-text-primary"],
     ["--muted", "--cds-surface-0"],
@@ -54,13 +53,32 @@ function readThemePayload() {
     ["--chart-7", "--cds-chart-categorical-7"],
     ["--chart-8", "--cds-chart-categorical-8"],
   ] as const
+
+type ThemePayload = { readonly scheme: "dark" | "light"; readonly vars: Readonly<Record<string, string>> }
+let themePayload: (ThemePayload & { readonly stamp: string }) | undefined
+
+/** What the tokens hang off on <html>: its classes, its inline style and its theme attribute. */
+const themeStamp = (root: HTMLElement) => `${root.className}\u0001${root.getAttribute("style") ?? ""}\u0001${root.dataset.theme ?? ""}`
+
+/**
+ * The page's theme as the frames read it. Resolving it is thirty computed-style reads, and every frame on screen asks
+ * at mount and again on each theme message, so the answer is kept while <html> carries the same theme (and dropped
+ * when the system scheme flips, dropThemePayload).
+ */
+function readThemePayload(): ThemePayload {
+  const root = document.documentElement
+  const stamp = themeStamp(root)
+  if (themePayload?.stamp === stamp) return themePayload
+  const css = getComputedStyle(root)
   const vars: Record<string, string> = {}
-  for (const [alias, token] of keys) {
+  for (const [alias, token] of THEME_KEYS) {
     const val = css.getPropertyValue(token).trim()
     if (val) vars[alias] = val
   }
-  return { scheme, vars }
+  themePayload = { stamp, scheme: root.classList.contains("dark") ? "dark" : "light", vars }
+  return themePayload
 }
+const dropThemePayload = () => (themePayload = undefined)
 
 function buildFrameUrl(id: string, version: number, containScroll: boolean): string {
   const hash = `tock-theme=${encodeURIComponent(JSON.stringify(readThemePayload()))}${containScroll ? "&tock-contain-scroll" : ""}`
@@ -120,7 +138,29 @@ export function HtmlRenderFrame(props: {
     postThemeTo(modalFrame)
   }
 
+  /** Frames that loaded and wait, hidden, for their first height report: slot key -> the fallback reveal timer. */
+  const awaitingHeight = new Map<string, ReturnType<typeof setTimeout>>()
+  const stopAwaiting = (slotKey: string) => {
+    clearTimeout(awaitingHeight.get(slotKey))
+    awaitingHeight.delete(slotKey)
+  }
+  /**
+   * A loaded frame is revealed once it has said how tall it is, so it appears at its real height instead of appearing
+   * at the reserved one and then resizing under the reader. A page that never reports is shown after a short wait.
+   */
+  const promoteOnFirstHeight = (slotKey: string) => {
+    if (awaitingHeight.has(slotKey) || readyKey() === slotKey) return
+    awaitingHeight.set(
+      slotKey,
+      setTimeout(() => {
+        awaitingHeight.delete(slotKey)
+        promoteLoaded(slotKey)
+      }, FIRST_HEIGHT_WAIT_MS),
+    )
+  }
+
   const promoteLoaded = (slotKey: string) => {
+    stopAwaiting(slotKey)
     // Wait two frames so the loaded document completes its first paint before revealing over the skeleton or prior revision.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -177,16 +217,23 @@ export function HtmlRenderFrame(props: {
   }
 
   addEventListener("message", onMessage)
+  const onThemeChange = () => {
+    dropThemePayload()
+    postThemeAll()
+  }
   createEffect(
     () => themeTick(),
-    () => postThemeAll(),
+    () => onThemeChange(),
+    { defer: true },
   )
   const media =
     typeof window !== "undefined" ? window.matchMedia?.("(prefers-color-scheme: dark)") : undefined
-  media?.addEventListener?.("change", postThemeAll)
+  media?.addEventListener?.("change", onThemeChange)
   onCleanup(() => {
     removeEventListener("message", onMessage)
-    media?.removeEventListener?.("change", postThemeAll)
+    media?.removeEventListener?.("change", onThemeChange)
+    for (const timer of awaitingHeight.values()) clearTimeout(timer)
+    awaitingHeight.clear()
     frameRefs.clear()
   })
 
@@ -239,7 +286,7 @@ export function HtmlRenderFrame(props: {
   return (
     <div
       ref={box}
-      class="group/html-render relative w-full max-w-190 min-w-0"
+      class="group/html-render relative w-full max-w-190 min-w-0 [contain:layout_style]"
       style={{ height: `${height()}px` }}
     >
       <Show when={nearEver() && props.streaming !== true}>
@@ -260,7 +307,7 @@ export function HtmlRenderFrame(props: {
                 inert={!isActive()}
                 onLoad={() => {
                   postThemeTo(frameRefs.get(slot.key))
-                  promoteLoaded(slot.key)
+                  promoteOnFirstHeight(slot.key)
                 }}
                 class={
                   isActive()
@@ -312,16 +359,15 @@ export function HtmlRenderFrame(props: {
       >
         <DialogContent
           showCloseButton={false}
-          class="flex h-[85vh] w-[min(92vw,1120px)] max-w-none flex-col gap-3 p-4"
+          class="flex h-[85dvh] w-[min(92vw,1120px)] max-w-none flex-col gap-3 p-4"
         >
           <div class="flex items-center justify-between gap-2">
             <DialogTitle class="truncate text-body font-medium text-primary">
               {props.title || "Visual"}
             </DialogTitle>
-            <DialogClose>
-              <Button size="icon-xs" variant="ghost" aria-label="Close">
-                <Icon name="x" class="size-3.5" />
-              </Button>
+            {/* DialogClose is the button: a Button inside it would be a button in a button. */}
+            <DialogClose aria-label="Close" class={buttonClass("ghost", "icon-xs")}>
+              <Icon name="x" class="size-3.5" />
             </DialogClose>
           </div>
           <Show when={expanded() && modalSrc()}>

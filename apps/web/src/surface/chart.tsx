@@ -30,6 +30,9 @@ const formatVal = (v: number, unit?: string) => {
 
 const SLICE_VARIANTS: ReadonlySet<ChartVariant> = new Set(["pie", "donut", "funnel", "treemap"])
 
+/** How long a resize must pause before the chart takes the new width. */
+const RESIZE_SETTLE_MS = 80
+
 export function SurfaceChart(props: {
   title?: string
   variant: ChartVariant
@@ -242,10 +245,17 @@ export function SurfaceChart(props: {
       setWidth(next)
     }
     measure()
-    const ro = new ResizeObserver(measure)
+    // A resize drag reports a new width every frame, and each one re-lays the chart out: the last width wins, once the
+    // drag has paused for a moment.
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined
+    const ro = new ResizeObserver(() => {
+      clearTimeout(resizeTimer)
+      resizeTimer = setTimeout(measure, RESIZE_SETTLE_MS)
+    })
     ro.observe(host)
     const unobserve = observeNearViewport(host, setNearViewport)
     return () => {
+      clearTimeout(resizeTimer)
       ro.disconnect()
       unobserve()
       clearSnapshotTimers()
@@ -381,9 +391,9 @@ export function SurfaceChart(props: {
 
   const legend = () => (
     <div class="flex flex-wrap items-center gap-1 text-secondary">
-      <For each={legendItems()}>
+      <For each={legendItems()} keyed={false}>
         {(item) => {
-          const hidden = () => hiddenIndices().has(item.index)
+          const hidden = () => hiddenIndices().has(item().index)
           return (
             <Button
               type="button"
@@ -391,11 +401,11 @@ export function SurfaceChart(props: {
               variant="ghost-muted"
               class="h-5 gap-1.5 rounded-md px-1 text-caption font-normal"
               aria-pressed={hidden() ? "false" : "true"}
-              aria-label={`${item.name}. ${hidden() ? "Show" : "Hide"}`}
-              onClick={() => toggleSeries(item.index)}
+              aria-label={`${item().name}. ${hidden() ? "Show" : "Hide"}`}
+              onClick={() => toggleSeries(item().index)}
             >
-              <span class="size-2 shrink-0 rounded-xs bg-(--viz)" style={{ "--viz": item.color }} />
-              <span class={hidden() ? "opacity-40" : undefined}>{item.name}</span>
+              <span class="size-2 shrink-0 rounded-xs bg-(--viz)" style={{ "--viz": item().color }} />
+              <span class={hidden() ? "opacity-40" : undefined}>{item().name}</span>
             </Button>
           )
         }}
@@ -550,16 +560,16 @@ export function SurfaceBreakdown(props: {
       </div>
 
       <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-neutral">
-        <For each={props.items}>
+        <For each={props.items} keyed={false}>
           {(item, i) => {
-            const current = () => valueOf(item)
-            const color = () => paletteColors()[i() % paletteColors().length]!
+            const current = () => valueOf(item())
+            const color = () => paletteColors()[i % paletteColors().length]!
             const pct = () => (total() > 0 ? (Math.max(0, current()) / total()) * 100 : 0)
             return (
               <div
                 class="h-full bg-(--viz) transition-[width] duration-snap ease-out"
                 style={{ width: `${pct()}%`, "--viz": color() }}
-                title={`${item.label}: ${formatVal(current(), props.unit)}`}
+                title={`${item().label}: ${formatVal(current(), props.unit)}`}
               />
             )
           }}
@@ -567,30 +577,33 @@ export function SurfaceBreakdown(props: {
       </div>
 
       <div class="flex flex-col gap-1.5">
-        <For each={props.items}>
+        <For each={props.items} keyed={false}>
           {(item, i) => {
-            const current = () => valueOf(item)
-            const color = () => paletteColors()[i() % paletteColors().length]!
+            const current = () => valueOf(item())
+            const color = () => paletteColors()[i % paletteColors().length]!
             const pct = () => (total() > 0 ? Math.round((Math.max(0, current()) / total()) * 100) : 0)
             return (
               <div class="flex items-center justify-between gap-2 rounded-md bg-neutral px-2.5 py-1.5 text-body">
                 <div class="flex min-w-0 items-center gap-2">
                   <span class="size-2 shrink-0 rounded-xs bg-(--viz)" style={{ "--viz": color() }} />
-                  <span class="truncate text-primary">{item.label}</span>
-                  <Show when={item.note}>
-                    <span class="truncate text-caption text-secondary">{item.note}</span>
+                  <span class="truncate text-primary">{item().label}</span>
+                  <Show when={item().note}>
+                    <span class="truncate text-caption text-secondary">{item().note}</span>
                   </Show>
                 </div>
                 <div class="flex shrink-0 items-center gap-2 tabular-nums">
                   <span class="font-mono text-caption text-secondary">{pct()}%</span>
                   <Show
-                    when={item.field && !props.disabled}
+                    when={item().field && !props.disabled}
                     fallback={<span class="font-mono text-caption font-medium text-primary">{formatVal(current(), props.unit)}</span>}
                   >
                     <BreakdownNumberInput
-                      label={item.label}
+                      label={item().label}
                       value={current()}
-                      onChange={(next) => item.field && props.onChangeValue(item.field, next)}
+                      onChange={(next) => {
+                        const field = item().field
+                        if (field) props.onChangeValue(field, next)
+                      }}
                     />
                   </Show>
                 </div>

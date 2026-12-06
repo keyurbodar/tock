@@ -12,6 +12,19 @@ export function reply(sessionId: string, quote: Quote) {
   requestAnimationFrame(focusComposer)
 }
 
+/** Every ui-sdk popup that takes Escape for itself, plus the roles and the composer sheet that do the same. */
+const OVERLAYS = [
+  ...["menu", "popover", "dialog", "alert-dialog", "drawer", "select", "combobox", "autocomplete", "trigger-menu", "command", "date-picker", "hover-card"].map((part) => `[data-slot="${part}-content"]`),
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  "[data-sheet]",
+].join(", ")
+
+/** Whether an overlay that owns Escape and the keyboard is open, so a page-level key leaves it alone. */
+export const overlayOpen = () => layerOpen(OVERLAYS)
+
 const bubblesOf = (ref: string) => [...document.querySelectorAll<HTMLElement>('[data-timeline-column] [data-ref="' + CSS.escape(ref) + '"]')]
 
 /** The line above the composer while you reply, so the quote it sends is never a surprise; Escape or Cancel clears it. */
@@ -19,7 +32,9 @@ export function QuotePreview(props: { sessionId: string }) {
   const clear = () => setQuote(props.sessionId, undefined)
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !quoteFor(props.sessionId)) return
-    if (layerOpen('[data-composer-command-drawer], [data-held], [role="menu"], [role="dialog"], [data-peek]')) return
+    // Escape in another field (find in chat, a card's input) is that field's key.
+    if (event.target instanceof Element && event.target.closest("input, textarea, select") && !event.target.closest("[data-composer-wrap]")) return
+    if (overlayOpen()) return
     event.preventDefault()
     event.stopPropagation()
     clear()

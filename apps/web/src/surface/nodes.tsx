@@ -1,11 +1,10 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch, untrack } from "solid-js"
 import {
   collectFieldPointers,
   isBinding,
   toSketchElements,
   type ActionButton,
   type ChoiceOption,
-  type StatItem,
   type SurfaceAction,
   type SurfaceCondition,
   type SurfaceDocument,
@@ -13,10 +12,13 @@ import {
   type SurfaceTone,
   type TableCell,
 } from "@tock/protocol/surface"
-import { Button } from "~/components/ui/button"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Choice, ChoiceGroup, Toggle } from "~/components/ui/choice"
 import { CheckboxMark } from "~/components/ui/checkbox"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
 import { createCopy } from "~/components/ui/copy"
+import { DateInput } from "~/components/ui/date-input"
+import { ProgressBar } from "~/components/ui/progress"
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "~/components/ui/dialog"
 import { Input, Textarea } from "~/components/ui/field"
 import { Icon } from "~/components/ui/icon"
@@ -30,6 +32,7 @@ import { behavior } from "~/lib/behavior"
 import { cn } from "~/lib/utils"
 import { safeHref } from "~/lib/safe-href"
 import { PeleDiagram } from "~/chat/diagram"
+import { readAspectRatio, rememberAspectRatio } from "~/chat/visual-heights"
 import { SurfaceBreakdown, SurfaceChart } from "./chart"
 import { SurfaceSketch } from "./sketch"
 import {
@@ -157,22 +160,22 @@ function ActionRow(props: {
   const hasExplicitPrimary = createMemo(() => props.items.some((item) => item.emphasis === "primary"))
   return (
     <div class="flex flex-wrap items-center gap-2">
-      <For each={props.items}>
+      <For each={props.items} keyed={false}>
         {(item, idx) => {
-          const target = () => `${props.nodeId}#${idx()}`
-          const isPrimary = () => item.emphasis === "primary" || (!hasExplicitPrimary() && idx() === 0 && item.emphasis !== "quiet")
+          const target = () => `${props.nodeId}#${idx}`
+          const isPrimary = () => item().emphasis === "primary" || (!hasExplicitPrimary() && idx === 0 && item().emphasis !== "quiet")
           const isPending = () => props.ctx.pendingTarget() === target()
           const isCopied = () => props.ctx.copiedTarget() === target()
-          const disabled = () => (props.ctx.disabled() || isPending()) && item.action.kind === "event"
+          const disabled = () => (props.ctx.disabled() || isPending()) && item().action.kind === "event"
           return (
             <Button
               size="sm-multiline"
               variant={isPrimary() ? "default" : "secondary"}
               disabled={disabled()}
               aria-busy={isPending() ? "true" : undefined}
-              onClick={() => props.ctx.onAction(target(), item.action)}
+              onClick={() => props.ctx.onAction(target(), item().action)}
             >
-              {isPending() ? "Working…" : isCopied() ? "Copied" : item.label}
+              {isPending() ? "Working…" : isCopied() ? "Copied" : item().label}
             </Button>
           )
         }}
@@ -230,19 +233,19 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
             const sizeClass = () => statSizeClass(values())
             return (
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <For each={items()}>
-                  {(item: StatItem, idx) => {
-                    const val = () => values()[idx()] ?? "—"
-                    const detail = () => readBindableValue(surf(), item.detail)
+                <For each={items()} keyed={false}>
+                  {(item, idx) => {
+                    const val = () => values()[idx] ?? "—"
+                    const detail = () => readBindableValue(surf(), item().detail)
                     const tile = (
                       <div class="flex min-w-0 flex-col gap-0.5 rounded-lg bg-surface-panel px-3 py-2.5 shadow-sm">
                         <div class="flex items-center justify-between gap-1">
-                          <span class="truncate text-caption text-secondary">{item.label}</span>
-                          <Show when={item.hint}>
+                          <span class="truncate text-caption text-secondary">{item().label}</span>
+                          <Show when={item().hint}>
                             <Icon name="info" class="size-3 shrink-0 text-muted" />
                           </Show>
                         </div>
-                        <span class={cn("truncate font-mono font-medium tabular-nums", sizeClass(), toneText(item.tone))}>
+                        <span class={cn("truncate font-mono font-medium tabular-nums", sizeClass(), toneText(item().tone))}>
                           {val()}
                         </span>
                         <Show when={detail()}>
@@ -251,7 +254,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                       </div>
                     )
                     return (
-                      <Show when={item.hint} fallback={tile}>
+                      <Show when={item().hint} fallback={tile}>
                         {(hint) => (
                           <Tooltip>
                             <TooltipTrigger render={(trigger) => <div {...trigger}>{tile}</div>} />
@@ -371,21 +374,21 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               <Tabs value={activeTab()} onValueChange={onTabChange} class="flex flex-col gap-2.5">
                 <TabsList aria-label="Surface sections">
                   <TabsIndicator />
-                  <For each={node().items}>
+                  <For each={node().items} keyed={false}>
                     {(tab) => (
-                      <TabsTab value={tab.id}>
-                        <span>{tab.label}</span>
-                        <Show when={tab.badge}>
-                          <span class="rounded-sm bg-fill-ghost-hover px-1 py-0.5 font-mono text-2xs text-secondary">{tab.badge}</span>
+                      <TabsTab value={tab().id}>
+                        <span>{tab().label}</span>
+                        <Show when={tab().badge}>
+                          <span class="rounded-sm bg-fill-ghost-hover px-1 py-0.5 font-mono text-2xs text-secondary">{tab().badge}</span>
                         </Show>
                       </TabsTab>
                     )}
                   </For>
                 </TabsList>
-                <For each={node().items}>
+                <For each={node().items} keyed={false}>
                   {(tab) => (
-                    <TabsPanel value={tab.id} class="flex flex-col gap-2.5">
-                      <For each={tab.children}>{(child) => <SurfaceNodeView node={child} ctx={props.ctx} />}</For>
+                    <TabsPanel value={tab().id} class="flex flex-col gap-2.5">
+                      <For each={tab().children} keyed={(child) => child.id}>{(child) => <SurfaceNodeView node={child()} ctx={props.ctx} />}</For>
                     </TabsPanel>
                   )}
                 </For>
@@ -414,7 +417,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               </CollapsibleTrigger>
               <CollapsiblePanel>
                 <div class="flex flex-col gap-2.5 px-3.5 pt-1 pb-3.5">
-                  <For each={node().children}>{(child) => <SurfaceNodeView node={child} ctx={props.ctx} />}</For>
+                  <For each={node().children} keyed={(child) => child.id}>{(child) => <SurfaceNodeView node={child()} ctx={props.ctx} />}</For>
                 </div>
               </CollapsiblePanel>
             </Collapsible>
@@ -446,7 +449,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                   </Show>
                 </DialogHeader>
                 <DialogPanel class="flex flex-col gap-3">
-                  <For each={node().children}>{(child) => <SurfaceNodeView node={child} ctx={props.ctx} />}</For>
+                  <For each={node().children} keyed={(child) => child.id}>{(child) => <SurfaceNodeView node={child()} ctx={props.ctx} />}</For>
                 </DialogPanel>
               </DialogPopup>
             </Dialog>
@@ -494,14 +497,17 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                   </div>
                 </Show>
                 <div class="flex flex-col gap-1">
-                  <For each={items()}>
-                    {({ item, origIndex }) => {
+                  {/* Keyed by the item's place in the unfiltered list: typing in the search keeps each row mounted. */}
+                  <For each={items()} keyed={(entry) => entry.origIndex}>
+                    {(entry) => {
+                      const item = () => entry().item
+                      const origIndex = () => entry().origIndex
                       const rowClass =
                         "flex w-full items-center justify-between gap-3 rounded-lg bg-surface-panel px-3 py-2 text-left text-body shadow-sm transition-colors duration-snap ease-out"
-                      const safeImg = () => safeHref(item.image)
-                      const safeLink = () => safeHref(item.url)
+                      const safeImg = () => safeHref(item().image)
+                      const safeLink = () => safeHref(item().url)
                       // Never execute unvalidated actions injected from raw bound data; use original array index so search filtering never targets the wrong server item.
-                      const rowAction = () => (isBoundList() ? undefined : item.action)
+                      const rowAction = () => (isBoundList() ? undefined : item().action)
                       const content = (
                         <>
                           <div class="flex min-w-0 items-center gap-2.5">
@@ -511,21 +517,21 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                               )}
                             </Show>
                             <div class="flex min-w-0 flex-col">
-                              <span class="truncate font-medium text-primary">{item.label}</span>
-                              <Show when={item.detail}>
-                                <span class="truncate text-caption text-secondary">{item.detail}</span>
+                              <span class="truncate font-medium text-primary">{item().label}</span>
+                              <Show when={item().detail}>
+                                <span class="truncate text-caption text-secondary">{item().detail}</span>
                               </Show>
                             </div>
                           </div>
                           <div class="flex shrink-0 items-center gap-2">
-                            <Show when={item.tag}>
-                              <span class={cn("rounded-md px-1.5 py-0.5 text-caption font-medium", toneChip(item.tone))}>
-                                {item.tag}
+                            <Show when={item().tag}>
+                              <span class={cn("rounded-md px-1.5 py-0.5 text-caption font-medium", toneChip(item().tone))}>
+                                {item().tag}
                               </span>
                             </Show>
-                            <Show when={item.value}>
-                              <span class={cn("font-mono text-caption font-medium tabular-nums", toneText(item.tone))}>
-                                {item.value}
+                            <Show when={item().value}>
+                              <span class={cn("font-mono text-caption font-medium tabular-nums", toneText(item().tone))}>
+                                {item().value}
                               </span>
                             </Show>
                           </div>
@@ -555,7 +561,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                               size="block"
                               variant="ghost"
                               disabled={disabled() && act().kind !== "copy" && act().kind !== "link"}
-                              onClick={() => props.ctx.onAction(`${node().id}#${origIndex}`, act())}
+                              onClick={() => props.ctx.onAction(`${node().id}#${origIndex()}`, act())}
                               class={cn(rowClass, "overflow-hidden font-normal hover:bg-fill-ghost-hover")}
                             >
                               {content}
@@ -627,27 +633,27 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                   <table class="w-full border-collapse text-left text-body">
                     <thead>
                       <tr class="bg-fill-ghost-hover text-caption text-secondary">
-                        <For each={node().columns}>
+                        <For each={node().columns} keyed={false}>
                           {(col, ci) => {
-                            const active = () => sortCol() === ci()
+                            const active = () => sortCol() === ci
                             return (
                               <th
                                 scope="col"
                                 aria-sort={active() ? (sortDir() === "asc" ? "ascending" : "descending") : "none"}
-                                class={cn("p-0 font-medium", col.align === "end" && "text-right font-mono")}
+                                class={cn("p-0 font-medium", col().align === "end" && "text-right font-mono")}
                               >
                                 <Button
                                   type="button"
                                   size="block"
                                   variant="ghost-muted"
-                                  onClick={() => toggleSort(ci())}
+                                  onClick={() => toggleSort(ci)}
                                   class={cn(
                                     "rounded-none px-3 py-2 text-caption font-medium",
-                                    col.align === "end" ? "justify-end text-right" : "justify-start text-left",
+                                    col().align === "end" ? "justify-end text-right" : "justify-start text-left",
                                     active() && "text-primary",
                                   )}
                                 >
-                                  <span>{col.label}</span>
+                                  <span>{col().label}</span>
                                   <Show when={active()}>
                                     <Icon
                                       name={sortDir() === "asc" ? "caret-up" : "caret-down"}
@@ -662,15 +668,24 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                       </tr>
                     </thead>
                     <tbody>
-                      <For each={rows()}>
+                      <For each={rows()} keyed={false}>
                         {(row, ri) => (
-                          <tr class={cn(ri() % 2 === 1 && "bg-neutral")}>
-                            <For each={row}>
+                          <tr class={cn(ri % 2 === 1 && "bg-neutral")}>
+                            <For each={row()} keyed={false}>
                               {(cell, ci) => {
-                                const align = () => node().columns[ci()]?.align
-                                const text = () => (typeof cell === "string" ? cell : cell.text)
-                                const tone = () => (typeof cell === "string" ? undefined : cell.tone)
-                                const url = () => (typeof cell === "string" ? undefined : safeHref(cell.url))
+                                const align = () => node().columns[ci]?.align
+                                const text = () => {
+                                  const value = cell()
+                                  return typeof value === "string" ? value : value.text
+                                }
+                                const tone = () => {
+                                  const value = cell()
+                                  return typeof value === "string" ? undefined : value.tone
+                                }
+                                const url = () => {
+                                  const value = cell()
+                                  return typeof value === "string" ? undefined : safeHref(value.url)
+                                }
                                 return (
                                   <td class={cn("px-3 py-2 tabular-nums", align() === "end" && "text-right font-mono", toneText(tone()))}>
                                     <Show when={url()} fallback={text()}>
@@ -713,24 +728,21 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                   </span>
                 </div>
                 <div class="flex flex-col gap-1">
-                  <For each={items()}>
+                  <For each={items()} keyed={false}>
                     {(step, idx) => {
-                      const stepKey = () => `${node().id}:${idx()}`
-                      const isDone = () => readStepDone(surfaceId(), stepKey(), step.state === "done")
-                      const isActive = () => !isDone() && step.state === "active"
-                      const isFailed = () => !isDone() && step.state === "failed"
+                      const stepKey = () => `${node().id}:${idx}`
+                      const isDone = () => readStepDone(surfaceId(), stepKey(), step().state === "done")
+                      const isActive = () => !isDone() && step().state === "active"
+                      const isFailed = () => !isDone() && step().state === "failed"
                       const eventName = () => node().tick
                       return (
-                        <Button
-                          type="button"
-                          size="block"
-                          variant="ghost"
+                        <Toggle
                           disabled={disabled()}
-                          aria-pressed={isDone() ? "true" : "false"}
-                          onClick={() => {
+                          pressed={isDone()}
+                          onPressedChange={() => {
                             if (disabled()) return
                             const ev = eventName()
-                            const target = `${node().id}#${idx()}`
+                            const target = `${node().id}#${idx}`
                             if (ev && isTargetPending(surfaceId(), target)) return
                             const nextDone = toggleStepDone(surfaceId(), stepKey(), isDone())
                             if (ev) {
@@ -738,18 +750,18 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                                 target,
                                 { kind: "event", event: ev },
                                 undefined,
-                                { step: idx(), label: step.label, done: nextDone },
+                                { step: idx, label: step().label, done: nextDone },
                               )
                             }
                           }}
-                          class="hit-coarse relative items-start gap-2.5 rounded-lg bg-surface-panel px-3 py-2.5 text-body font-normal shadow-sm transition-colors duration-snap ease-out hover:bg-fill-ghost-hover"
+                          class={buttonClass("ghost", "block", "hit-coarse relative items-start gap-2.5 rounded-lg bg-surface-panel px-3 py-2.5 text-body font-normal shadow-sm transition-colors duration-snap ease-out hover:bg-fill-ghost-hover")}
                         >
                           <span class="mt-0.5 shrink-0">
                             <CheckboxMark checked={isDone()} />
                           </span>
                           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                             <div class="flex min-w-0 flex-wrap items-center gap-2">
-                              <span class={cn("min-w-0 wrap-anywhere text-primary", isDone() && "text-secondary line-through")}>{step.label}</span>
+                              <span class={cn("min-w-0 wrap-anywhere text-primary", isDone() && "text-secondary line-through")}>{step().label}</span>
                               <Show when={isActive()}>
                                 <span class="size-1.5 shrink-0 rounded-full bg-(--surface-accent,var(--cds-fill-accent))" />
                               </Show>
@@ -757,11 +769,11 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                                 <span class="rounded-sm bg-tint-red px-1.5 py-0.5 text-caption font-medium text-danger">Failed</span>
                               </Show>
                             </div>
-                            <Show when={step.detail}>
-                              <span class="wrap-anywhere text-caption leading-relaxed text-secondary">{step.detail}</span>
+                            <Show when={step().detail}>
+                              <span class="wrap-anywhere text-caption leading-relaxed text-secondary">{step().detail}</span>
                             </Show>
                           </div>
-                        </Button>
+                        </Toggle>
                       )
                     }}
                   </For>
@@ -787,20 +799,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                     </Show>
                   </span>
                 </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-fill-ghost-hover">
-                  <div
-                    class={cn(
-                      "h-full rounded-full transition-[width] duration-snap ease-out",
-                      state() === "done"
-                        ? "bg-success"
-                        : state() === "failed"
-                          ? "bg-danger"
-                          : "bg-(--surface-accent,var(--cds-fill-accent))",
-                      pct() === null && "w-full animate-pulse",
-                    )}
-                    style={pct() !== null ? { width: `${pct()}%` } : undefined}
-                  />
-                </div>
+                <ProgressBar value={typeof val() === "number" ? Math.max(0, Math.min(1, val()!)) : null} label={node().label || "Progress"} tone={state() === "done" ? "done" : state() === "failed" ? "failed" : "active"} />
                 <Show when={detail() && pct() !== null}>
                   <span class="text-caption text-secondary">{detail()}</span>
                 </Show>
@@ -857,7 +856,15 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               <Show when={src()}>
                 {(url) => (
                   <figure class="flex flex-col gap-1.5">
-                    <img src={url()} alt={node().alt} loading="lazy" class="max-h-80 w-full rounded-lg bg-neutral object-contain" />
+                    {/* The box takes the picture's shape before the picture loads, so nothing below it moves when it does. */}
+                    <img
+                      src={url()}
+                      alt={node().alt}
+                      loading="lazy"
+                      style={{ "aspect-ratio": String(untrack(() => readAspectRatio(url()))) }}
+                      onLoad={(event) => rememberAspectRatio(url(), event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+                      class="max-h-80 w-full rounded-lg bg-neutral object-contain"
+                    />
                     <Show when={node().caption}>
                       <figcaption class="text-caption text-secondary">{node().caption}</figcaption>
                     </Show>
@@ -874,7 +881,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               <Show when={node().title}>
                 <h4 class="text-caption font-medium text-secondary">{node().title}</h4>
               </Show>
-              <For each={node().children}>{(child) => <SurfaceNodeView node={child} ctx={props.ctx} />}</For>
+              <For each={node().children} keyed={(child) => child.id}>{(child) => <SurfaceNodeView node={child()} ctx={props.ctx} />}</For>
             </div>
           )}
         </Match>
@@ -914,7 +921,7 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                 <Show when={node().title}>
                   <span class="text-body font-medium text-primary">{node().title}</span>
                 </Show>
-                <For each={node().children}>{(child) => <SurfaceNodeView node={child} ctx={props.ctx} />}</For>
+                <For each={node().children} keyed={(child) => child.id}>{(child) => <SurfaceNodeView node={child()} ctx={props.ctx} />}</For>
                 <Show when={formError()}>
                   {(err) => <p role="alert" class="text-caption text-danger">{err()}</p>}
                 </Show>
@@ -1008,38 +1015,37 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               if (node().multiple) return Array.isArray(raw) ? raw.map(String) : []
               return typeof raw === "string" ? [raw] : []
             }
-            const toggle = (value: string) => {
+            /** ChoiceGroup reports the chosen values: several of them, or the one (a pick-one group never goes back to none). */
+            const choose = (values: string[]) => {
               if (disabled()) return
-              if (node().multiple) {
-                const cur = selected()
-                const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]
-                writeDraftValue(surfaceId(), node().field, next)
-              } else {
-                writeDraftValue(surfaceId(), node().field, value)
-              }
+              if (node().multiple) writeDraftValue(surfaceId(), node().field, values)
+              else if (values[0] !== undefined) writeDraftValue(surfaceId(), node().field, values[0])
             }
+            const labelId = createUniqueId()
             return (
               <div class="flex flex-col gap-1.5">
-                <span class="text-caption font-medium text-secondary">
+                <span id={labelId} class="text-caption font-medium text-secondary">
                   {node().label}
                   <Show when={node().required}>
                     <span class="ml-0.5 text-danger">*</span>
                   </Show>
                 </span>
-                <div class={cn(hasDetails() ? "flex flex-col gap-1" : "flex flex-wrap gap-1.5")}>
-                  <For each={options()}>
-                    {(opt: ChoiceOption) => {
-                      const active = () => selected().includes(opt.value)
+                <ChoiceGroup multiple={node().multiple === true} value={selected()} onValueChange={choose} disabled={disabled()} aria-labelledby={labelId} class={cn(hasDetails() ? "flex flex-col gap-1" : "flex flex-wrap gap-1.5")}>
+                  <For each={options()} keyed={(opt: ChoiceOption) => opt.value}>
+                    {(option) => {
+                      const opt = (): ChoiceOption => option()
+                      const active = () => selected().includes(opt().value)
                       return (
-                        <Button
-                          size={hasDetails() ? "block" : "sm-multiline"}
-                          variant={active() ? "secondary" : "ghost"}
+                        <Choice
+                          value={opt().value}
                           disabled={disabled()}
-                          aria-pressed={active() ? "true" : "false"}
-                          onClick={() => toggle(opt.value)}
-                          class={cn(
-                            "hit-coarse relative justify-start rounded-lg px-3 py-1.5 text-left text-body",
-                            active() ? "bg-fill-ghost-selected text-primary" : "bg-fill-control text-primary hover:bg-fill-control-hover",
+                          class={buttonClass(
+                            active() ? "secondary" : "ghost",
+                            hasDetails() ? "block" : "sm-multiline",
+                            cn(
+                              "hit-coarse relative justify-start rounded-lg px-3 py-1.5 text-left text-body",
+                              active() ? "bg-fill-ghost-selected text-primary" : "bg-fill-control text-primary hover:bg-fill-control-hover",
+                            ),
                           )}
                         >
                           <div class="flex min-w-0 items-start gap-2">
@@ -1049,17 +1055,17 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
                               </span>
                             </Show>
                             <div class="flex min-w-0 flex-1 flex-col">
-                              <span class="wrap-anywhere font-medium">{opt.label}</span>
-                              <Show when={opt.detail}>
-                                <span class="wrap-anywhere text-caption text-secondary">{opt.detail}</span>
+                              <span class="wrap-anywhere font-medium">{opt().label}</span>
+                              <Show when={opt().detail}>
+                                <span class="wrap-anywhere text-caption text-secondary">{opt().detail}</span>
                               </Show>
                             </div>
                           </div>
-                        </Button>
+                        </Choice>
                       )
                     }}
                   </For>
-                </div>
+                </ChoiceGroup>
               </div>
             )
           }}
@@ -1149,22 +1155,17 @@ export function SurfaceNodeView(props: { node: SurfaceNode; ctx: SurfaceRenderCo
               const raw = readDraftValue(surf(), node().field)
               return typeof raw === "string" ? raw : ""
             }
+            const labelId = createUniqueId()
             return (
-              <label class="flex flex-col gap-1">
-                <span class="text-caption font-medium text-secondary">
+              <div class="flex flex-col gap-1">
+                <span id={labelId} class="text-caption font-medium text-secondary">
                   {node().label}
                   <Show when={node().required}>
                     <span class="ml-0.5 text-danger">*</span>
                   </Show>
                 </span>
-                <Input
-                  type={node().time ? "datetime-local" : "date"}
-                  value={val()}
-                  required={node().required}
-                  disabled={disabled()}
-                  onInput={(e) => writeDraftValue(surfaceId(), node().field, e.currentTarget.value)}
-                />
-              </label>
+                <DateInput value={val()} time={node().time === true} required={node().required} disabled={disabled()} aria-labelledby={labelId} onValueChange={(next) => writeDraftValue(surfaceId(), node().field, next)} />
+              </div>
             )
           }}
         </Match>

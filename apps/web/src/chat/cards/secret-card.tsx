@@ -61,7 +61,9 @@ function PendingSecretForm(props: { sessionId: string; item: SecretRequest }) {
     const href = origin()
     if (!href) return null
     try {
-      return { href, host: new URL(href).host }
+      // The link sits beside a field you type a secret into: only a web address is shown, never javascript: or data:.
+      const url = new URL(href)
+      return url.protocol === "https:" || url.protocol === "http:" ? { href: url.href, host: url.host } : null
     } catch {
       return null
     }

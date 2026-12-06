@@ -27,7 +27,7 @@ import { renderDisplayNode } from "./components-display"
 import { renderInteractiveNode } from "./components-interactive"
 import { asString, safeHref, type OpenUIRenderContext } from "./context"
 import { loadPersistedOpenUIState, openuiStateStorageKey, savePersistedOpenUIState } from "./persistence"
-import { OpenUICardSkeleton } from "./skeletons"
+import { OpenUICardSkeleton, openuiWidthClass, readOpenUIWide, rememberOpenUIWide } from "./skeletons"
 import { createTockOpenUIToolProvider } from "./tool-provider"
 import { deleteVisualState, reportVisualStateDelta, reportVisualStepsDelta } from "./visual-context"
 
@@ -142,6 +142,8 @@ export function OpenUIRenderer(props: {
   code: string
   streaming?: boolean
   cacheId?: string
+  /** The host's stable key for this card's place in the chat (message and segment), for its cached height and width. */
+  layoutKey?: string
   sessionId?: string
   onSend?: (text: string) => void
 }) {
@@ -250,62 +252,95 @@ export function OpenUIRenderer(props: {
 
   const arrivedWhileStreaming = new Set<string>()
   const wasStreamingAtMount = untrack(() => Boolean(props.streaming))
-  let lastValidRoot: ElementNode | null = null
   let lastDefaults: Record<string, unknown> = {}
 
-  const parseResult = createMemo<ParseResult | null>(() => {
+  /**
+   * The parse, and what follows from the source alone: the card's title, where its state is stored, and its state
+   * declarations as a string to compare. It computes; it writes nothing outside itself except the streaming parser it
+   * feeds, which is its own incremental cache. Hydrating the store, reading storage and reporting to the visual
+   * context happen in the effect below.
+   */
+  interface Parsed {
+    readonly res: ParseResult
+    readonly title: string
+    readonly storageKey: string | null
+    readonly declJson: string
+    readonly prefix: string
+    readonly settled: boolean
+  }
+  const parsed = createMemo<Parsed | null>(() => {
     const src = props.code
-    if (!src.trim()) {
-      lastValidRoot = null
-      lastRootPrefix = ""
-      lastStateDeclJson = ""
-      lastKnownSnapshot = {}
-      userEditedKeys.clear()
-      return null
-    }
-    if (lastRootPrefix && !src.startsWith(lastRootPrefix)) {
-      lastValidRoot = null
-      hydratedStorageKey = null
-      lastStateDeclJson = ""
-      lastKnownSnapshot = {}
-      userEditedKeys.clear()
-    }
+    if (!src.trim()) return null
     try {
-      const activeParser = parser ?? (parser = createTockOpenUIParser())
-      const res = activeParser.set(src, !props.streaming)
-      // Release streaming parser once settled to keep memory lean across long threads.
-      if (!props.streaming) parser = null
-      lastDefaults = { ...res.stateDeclarations }
-      declaredStateKeys = Object.keys(res.stateDeclarations)
-      const nextDeclJson = JSON.stringify(res.stateDeclarations)
+      const res = (parser ??= createTockOpenUIParser()).set(src, !props.streaming)
       const firstNestedTitle = Array.isArray(res.root?.props.children)
         ? res.root.props.children.find((c): c is ElementNode => isElementNode(c) && c.typeName === "Card")
         : undefined
-      const rootTitle =
+      const title =
         res.root?.typeName === "Card"
           ? asString(res.root.props.title)
           : firstNestedTitle
             ? asString(firstNestedTitle.props.title)
             : ""
-      lastCardTitle = rootTitle
-      const nextKey = !props.streaming
-        ? openuiStateStorageKey(res.stateDeclarations, rootTitle, src, props.cacheId)
-        : null
-      activeStorageKey = nextKey
+      return {
+        res,
+        title,
+        storageKey: props.streaming ? null : openuiStateStorageKey(res.stateDeclarations, title, src, props.cacheId),
+        declJson: JSON.stringify(res.stateDeclarations),
+        prefix: src.slice(0, 40),
+        settled: !props.streaming,
+      }
+    } catch {
+      return null
+    }
+  })
+  const parseResult = () => parsed()?.res ?? null
 
-      const needsHydrate = Boolean(nextKey && hydratedStorageKey !== nextKey)
-      const declsChanged = nextDeclJson !== lastStateDeclJson
+  /** The state declarations the store was last initialised with: the root is evaluated only against a store that holds them. */
+  const [readyDecl, setReadyDecl] = createSignal<string | null>(null)
 
+  const forgetState = () => {
+    hydratedStorageKey = null
+    lastStateDeclJson = ""
+    lastKnownSnapshot = {}
+    userEditedKeys.clear()
+  }
+
+  // Declared before the query and mutation effects, so they see an initialised store.
+  createEffect(
+    () => ({ next: parsed(), blank: !props.code.trim() }),
+    ({ next, blank }) => {
+      if (!next) {
+        if (blank) {
+          lastRootPrefix = ""
+          forgetState()
+          setReadyDecl(null)
+        }
+        return
+      }
+      // A card whose source no longer continues the last one is a different card: its state starts over.
+      if (lastRootPrefix && !next.prefix.startsWith(lastRootPrefix) && !lastRootPrefix.startsWith(next.prefix)) forgetState()
+      lastRootPrefix = next.prefix
+      // Release the streaming parser once settled, to keep memory lean across long threads.
+      if (next.settled) parser = null
+      const { res } = next
+      lastDefaults = { ...res.stateDeclarations }
+      declaredStateKeys = Object.keys(res.stateDeclarations)
+      lastCardTitle = next.title
+      activeStorageKey = next.storageKey
+
+      const needsHydrate = Boolean(next.storageKey && hydratedStorageKey !== next.storageKey)
+      const declsChanged = next.declJson !== lastStateDeclJson
       if (needsHydrate || declsChanged) {
-        const persistedRaw = needsHydrate && nextKey ? loadPersistedOpenUIState(nextKey, declaredStateKeys) : {}
-        if (nextKey) hydratedStorageKey = nextKey
+        const persistedRaw = needsHydrate && next.storageKey ? loadPersistedOpenUIState(next.storageKey, declaredStateKeys) : {}
+        if (next.storageKey) hydratedStorageKey = next.storageKey
         // Filter out keys the user already edited mid-stream so local live edits win over stale storage,
         // while relying on lang-core's pristine tracking to update partial streamed defaults in place.
         const persistedOverrides: Record<string, unknown> = {}
         for (const [k, v] of Object.entries(persistedRaw)) {
           if (!userEditedKeys.has(k)) persistedOverrides[k] = v
         }
-        lastStateDeclJson = nextDeclJson
+        lastStateDeclJson = next.declJson
         hydrating = true
         try {
           store.initialize(res.stateDeclarations, persistedOverrides)
@@ -313,6 +348,8 @@ export function OpenUIRenderer(props: {
         } finally {
           hydrating = false
         }
+        // The store changed without its subscriber (it is silenced while hydrating): the root reads it again.
+        setStateTick((t) => t + 1)
         if (needsHydrate && Object.keys(computeChangedState(lastKnownSnapshot)).length > 0) {
           syncVisualContext()
         }
@@ -320,11 +357,9 @@ export function OpenUIRenderer(props: {
           schedulePersist()
         }
       }
-      return res
-    } catch {
-      return null
-    }
-  })
+      setReadyDecl(next.declJson)
+    },
+  )
 
   createEffect(
     () => parseResult(),
@@ -355,26 +390,29 @@ export function OpenUIRenderer(props: {
     return queryManager.isAnyLoading()
   })
 
-  const evaluatedRoot = createMemo<ElementNode | null>(
-    () => {
+  /**
+   * The evaluated root with the source prefix it came from. While a later parse fails or the store is not yet
+   * initialised for it, the last good root of the same card stays; a different card never inherits it.
+   */
+  const rooted = createMemo<{ readonly root: ElementNode; readonly prefix: string } | null>(
+    (prev) => {
       void stateTick()
       void queryTick()
-      const res = parseResult()
-      if (!res) return lastValidRoot
+      const src = props.code
+      if (!src.trim()) return null
+      const kept = prev && (src.startsWith(prev.prefix) || prev.prefix.startsWith(src.slice(0, 40))) ? prev : null
+      const next = parsed()
+      if (!next || next.declJson !== readyDecl()) return kept
       try {
-        const next = evaluateTockOpenUIRoot(res, evalCtx)
-        if (next) {
-          lastValidRoot = next
-          lastRootPrefix = props.code.slice(0, 40)
-          return next
-        }
-        return lastValidRoot
+        const root = evaluateTockOpenUIRoot(next.res, evalCtx)
+        return root ? { root, prefix: next.prefix } : kept
       } catch {
-        return lastValidRoot
+        return kept
       }
     },
-    { equals: rendersSame },
+    { equals: (a, b) => a === b || (!!a && !!b && rendersSame(a.root, b.root)) },
   )
+  const evaluatedRoot = () => rooted()?.root ?? null
 
   const rootPalette = createMemo<SurfacePalette | undefined>(
     () => findRootPalette(evaluatedRoot()),
@@ -390,17 +428,38 @@ export function OpenUIRenderer(props: {
     return p ? readSurfaceThemeTokens(p).palette : undefined
   })
 
-  const isWide = createMemo(() => needsWideCanvas(evaluatedRoot()))
-
   const heightKey = () => props.cacheId ?? `openui:${cacheHash(props.code.slice(0, 120))}`
+  /** Where this card's measured height and width live: the host's stable layout key when it gives one. */
+  const layoutKey = () => props.layoutKey ?? heightKey()
+
+  /**
+   * The card's column, decided once and kept: a card that streams in takes the wide column from its first frame (what
+   * it will hold is not known yet, and widening mid-stream re-wraps everything under the reader), and a settled card
+   * takes the column its content needs. The choice is remembered under the layout key, so the skeleton, a remount and
+   * a reload all lay out at the same width.
+   */
+  const wide = createMemo<boolean | undefined>((prev) => {
+    if (prev !== undefined) return prev
+    const known = readOpenUIWide(layoutKey())
+    if (known !== undefined) return known
+    if (wasStreamingAtMount) return true
+    const root = evaluatedRoot()
+    return root ? needsWideCanvas(root) : undefined
+  })
+  createEffect(
+    () => [layoutKey(), wide()] as const,
+    ([key, isWide]) => {
+      if (isWide !== undefined) rememberOpenUIWide(key, isWide)
+    },
+  )
 
   createEffect(
-    () => [sectionEl(), heightKey(), Boolean(props.streaming), props.code.trim().length > 0] as const,
+    () => [sectionEl(), layoutKey(), Boolean(props.streaming), props.code.trim().length > 0] as const,
     ([el, key, streaming, hasCode]) => {
       if (!el || streaming || !hasCode) return
       const record = () => {
-        const h = el.getBoundingClientRect().height
-        if (h > 40) writeCachedHeight(key, h)
+        const box = el.getBoundingClientRect()
+        if (box.height > 40) writeCachedHeight(key, box.height, box.width)
       }
       record()
       const ro = new ResizeObserver(record)
@@ -661,7 +720,8 @@ export function OpenUIRenderer(props: {
           )}
         </Show>
 
-        <For each={cardChildIds()}>
+        {/* Keyed by the id itself: a slot keeps its node, its memo and its entrance for as long as its id is in the card. */}
+        <For each={cardChildIds()} keyed>
           {(slotId) => {
             const animate = shouldAnimateSlot(slotId)
             const child = createMemo(() => cardChildrenById().get(slotId), { equals: rendersSame })
@@ -680,14 +740,14 @@ export function OpenUIRenderer(props: {
         <Show when={sources().length > 0}>
           <footer class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-caption text-secondary">
             <span class="font-medium text-secondary">Sources</span>
-            <For each={sources()}>
+            <For each={sources()} keyed={false}>
               {(src, idx) => (
                 <Show
-                  when={src.url}
+                  when={src().url}
                   fallback={
                     <span class="inline-flex items-center gap-1">
-                      <span class="font-mono text-2xs opacity-70">[{idx() + 1}]</span>
-                      <span>{src.sourceName ? `${src.sourceName} · ${src.title}` : src.title}</span>
+                      <span class="font-mono text-2xs opacity-70">[{idx + 1}]</span>
+                      <span>{src().sourceName ? `${src().sourceName} · ${src().title}` : src().title}</span>
                     </span>
                   }
                 >
@@ -698,8 +758,8 @@ export function OpenUIRenderer(props: {
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 text-secondary transition-colors duration-snap hover:text-primary"
                     >
-                      <span class="font-mono text-2xs opacity-70">[{idx() + 1}]</span>
-                      <span>{src.sourceName ?? src.title}</span>
+                      <span class="font-mono text-2xs opacity-70">[{idx + 1}]</span>
+                      <span>{src().sourceName ?? src().title}</span>
                       <Icon name="arrow-square-out" class="size-3 opacity-60" />
                     </a>
                   )}
@@ -774,7 +834,7 @@ export function OpenUIRenderer(props: {
       fallback={
         <Show
           when={!props.streaming && props.code.trim().length > 0}
-          fallback={<OpenUICardSkeleton id={heightKey()} height={readCachedHeight(heightKey())} />}
+          fallback={<OpenUICardSkeleton id={layoutKey()} height={readCachedHeight(layoutKey())} wide={wide()} />}
         >
           <div
             data-openui-error=""
@@ -813,7 +873,7 @@ export function OpenUIRenderer(props: {
           data-openui-streaming={props.streaming ? "true" : undefined}
           class={cn(
             "flex w-full min-w-0 flex-col gap-3 overflow-x-clip [contain:layout_style]",
-            isWide() ? "max-w-172" : "max-w-136",
+            openuiWidthClass(wide()),
             wasStreamingAtMount && "tk-viz-in",
           )}
           style={
