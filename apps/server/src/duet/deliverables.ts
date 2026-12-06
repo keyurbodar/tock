@@ -1,3 +1,5 @@
+import { deleteReturningChanged, parseJsonStringList } from "../lib/sql.js";
+
 export type DeliverableKind = "workspace" | "file" | "surface";
 
 export interface DeliverableRecord {
@@ -103,9 +105,7 @@ export class DeliverableStore {
   }
 
   delete(id: string): boolean {
-    if (!this.get(id)) return false;
-    this.sql.exec(`DELETE FROM tock_deliverables WHERE id = ?`, id);
-    return true;
+    return deleteReturningChanged(this.sql, `DELETE FROM tock_deliverables WHERE id = ?`, id);
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): DeliverableRecord {
@@ -118,7 +118,7 @@ export class DeliverableStore {
       refId: String(r.ref_id),
       title: String(r.title),
       summary: String(r.summary ?? ""),
-      sources: JSON.parse(String(r.sources_json || "[]")) as string[],
+      sources: parseJsonStringList(r.sources_json) ?? [],
       createdAt: Number(r.created_at),
       updatedAt: Number(r.updated_at),
     };

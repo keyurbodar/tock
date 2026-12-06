@@ -1,6 +1,9 @@
 import { parse as parseYaml } from "yaml";
-import type { SkillRecord } from "../types.js";
+import { sha256Hex } from "../lib/crypto.js";
+import { runBounded } from "../lib/effect.js";
+import { deleteReturningChanged, parseJsonStringList } from "../lib/sql.js";
 import type { ExecutionGuards } from "../runtime/guards.js";
+import type { SkillRecord } from "../types.js";
 
 export interface ParsedSkillFrontmatter {
   readonly name?: string;
@@ -74,13 +77,6 @@ function parseGitHubSkillTarget(
   return null;
 }
 
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
 const SKILL_COLUMNS =
   "name, description, source, commit_sha, body_md, files_json, enabled, updated_at, channels_json";
 
@@ -91,6 +87,14 @@ export class SkillStore {
   constructor(sql: SqlStorage, guards: ExecutionGuards) {
     this.sql = sql;
     this.guards = guards;
+  }
+
+  private reserveUpTo(wanted: number): number {
+    if (wanted <= 0) return 0;
+    const status = this.guards.recordSubrequest(0);
+    const affordable = Math.max(0, Math.min(wanted, status.limit - status.used));
+    if (affordable === 0) return 0;
+    return this.guards.recordSubrequest(affordable).allowed ? affordable : 0;
   }
 
   list(): SkillRecord[] {
@@ -206,9 +210,7 @@ export class SkillStore {
   }
 
   delete(name: string): boolean {
-    if (!this.get(name)) return false;
-    this.sql.exec(`DELETE FROM tock_skills WHERE name = ?`, name);
-    return true;
+    return deleteReturningChanged(this.sql, `DELETE FROM tock_skills WHERE name = ?`, name);
   }
 
   async importSource(source: string): Promise<SkillRecord[]> {
@@ -266,13 +268,18 @@ export class SkillStore {
           download_url?: string;
         }>;
         if (Array.isArray(entries)) {
-          for (const entry of entries.slice(0, 6)) {
-            if (entry.type !== "file" || entry.name === "SKILL.md" || !entry.download_url) continue;
-            if (!this.guards.recordSubrequest(1).allowed) break;
+          const candidates = entries
+            .slice(0, 6)
+            .filter(
+              (entry): entry is { name: string; type: string; download_url: string } =>
+                entry.type === "file" && entry.name !== "SKILL.md" && Boolean(entry.download_url),
+            );
+          const count = this.reserveUpTo(candidates.length);
+          const fetched = await runBounded(candidates.slice(0, count), 6, async (entry) => {
             const fileRes = await fetch(entry.download_url, {
               headers: { "user-agent": "tock-agent" },
             });
-            if (!fileRes.ok) continue;
+            if (!fileRes.ok) return null;
             const ct = (fileRes.headers.get("content-type") ?? "").toLowerCase();
             if (
               ct &&
@@ -282,12 +289,14 @@ export class SkillStore {
               !ct.includes("xml") &&
               !ct.includes("javascript")
             ) {
-              continue;
+              return null;
             }
             const text = await fileRes.text();
-            if (!text.includes("\u0000")) {
-              files[entry.name] = text.slice(0, 64_000);
-            }
+            if (text.includes("\u0000")) return null;
+            return { name: entry.name, text: text.slice(0, 64_000) };
+          });
+          for (const item of fetched) {
+            if (item) files[item.name] = item.text;
           }
         }
       }
@@ -326,43 +335,67 @@ export class SkillStore {
         files?: string[];
       }>;
     };
-    const installed: SkillRecord[] = [];
-    for (const item of (idx.skills ?? []).slice(0, 5)) {
-      if (!item.url) continue;
-      if (!this.guards.recordSubrequest(1).allowed) break;
-      const skillUrl = new URL(item.url, parsedUrl.origin);
-      if (skillUrl.origin !== parsedUrl.origin) continue;
-      const r = await fetch(skillUrl.toString());
-      if (!r.ok) continue;
-      const bodyMd = await r.text();
-      if (item.digest) {
-        const expected = item.digest.replace(/^sha256:/i, "").toLowerCase();
-        const actual = await sha256Hex(bodyMd);
-        if (actual !== expected) {
-          throw new Error(`skill_digest_mismatch:${item.name}`);
+
+    const candidates = (idx.skills ?? [])
+      .slice(0, 5)
+      .flatMap((item) => {
+        if (!item.url) return [];
+        const skillUrl = new URL(item.url, parsedUrl.origin);
+        if (skillUrl.origin !== parsedUrl.origin) return [];
+        return [{ item, skillUrl }];
+      });
+
+    const skillBudget = this.reserveUpTo(candidates.length);
+    const loaded = (
+      await runBounded(candidates.slice(0, skillBudget), 6, async ({ item, skillUrl }) => {
+        const r = await fetch(skillUrl.toString());
+        if (!r.ok) return null;
+        const bodyMd = await r.text();
+        if (item.digest) {
+          const expected = item.digest.replace(/^sha256:/i, "").toLowerCase();
+          const actual = await sha256Hex(bodyMd);
+          if (actual !== expected) {
+            throw new Error(`skill_digest_mismatch:${item.name}`);
+          }
         }
-      }
-      const files: Record<string, string> = {};
+        return { item, skillUrl, bodyMd };
+      })
+    ).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+    const fileRequests: Array<{ skillIndex: number; rel: string; fileUrl: string }> = [];
+    for (let i = 0; i < loaded.length; i++) {
+      const { item, skillUrl } = loaded[i]!;
       for (const rel of (item.files ?? []).slice(0, 5)) {
-        if (!this.guards.recordSubrequest(1).allowed) break;
         const fileUrl = new URL(rel, skillUrl);
         if (fileUrl.origin !== parsedUrl.origin) continue;
-        const fr = await fetch(fileUrl.toString());
-        if (fr.ok) {
-          files[rel] = (await fr.text()).slice(0, 64_000);
-        }
+        fileRequests.push({ skillIndex: i, rel, fileUrl: fileUrl.toString() });
       }
-      installed.push(
-        this.upsert({
-          name: item.name,
-          description: item.description,
-          source: item.url,
-          bodyMd,
-          files,
-        }),
-      );
     }
-    return installed;
+
+    const filesBySkill = loaded.map((): Record<string, string> => ({}));
+    const fileBudget = this.reserveUpTo(fileRequests.length);
+    const fetchedFiles = await runBounded(fileRequests.slice(0, fileBudget), 6, async (req) => {
+      const fr = await fetch(req.fileUrl);
+      if (!fr.ok) return null;
+      return {
+        skillIndex: req.skillIndex,
+        rel: req.rel,
+        text: (await fr.text()).slice(0, 64_000),
+      };
+    });
+    for (const file of fetchedFiles) {
+      if (file) filesBySkill[file.skillIndex]![file.rel] = file.text;
+    }
+
+    return loaded.map(({ item, bodyMd }, idxPos) =>
+      this.upsert({
+        name: item.name,
+        description: item.description,
+        source: item.url,
+        bodyMd,
+        files: filesBySkill[idxPos],
+      }),
+    );
   }
 
   renderIndex(channelId?: string | null, allowedSkills?: readonly string[] | null): string {
@@ -385,17 +418,6 @@ export class SkillStore {
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): SkillRecord {
-    let channels: string[] | null = null;
-    if (r.channels_json) {
-      try {
-        const parsed = JSON.parse(String(r.channels_json)) as unknown;
-        if (Array.isArray(parsed)) {
-          channels = parsed.filter((v): v is string => typeof v === "string");
-        }
-      } catch {
-        channels = null;
-      }
-    }
     return {
       name: String(r.name),
       description: String(r.description ?? ""),
@@ -405,7 +427,7 @@ export class SkillStore {
       filesJson: String(r.files_json ?? "{}"),
       enabled: Number(r.enabled) === 1,
       updatedAt: Number(r.updated_at),
-      channels,
+      channels: parseJsonStringList(r.channels_json),
     };
   }
 }

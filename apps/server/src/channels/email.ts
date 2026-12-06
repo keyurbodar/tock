@@ -1,6 +1,7 @@
-import PostalMime from "postal-mime";
-import { createMimeMessage } from "mimetext/browser";
 import { isAutoReplyEmail } from "agents/email";
+import { bytesToBase64 } from "../lib/crypto.js";
+import { pruneByCutoff } from "../lib/sql.js";
+import { decodeEntities } from "../lib/text.js";
 
 export interface SendEmailBinding {
   send(message: unknown): Promise<void>;
@@ -29,20 +30,53 @@ function isAscii(text: string): boolean {
   return true;
 }
 
-export function buildRawMime(input: {
+export interface RawMimeInput {
   from: string;
   to: string;
   subject: string;
   body: string;
   inReplyTo?: string | null;
   references?: string | null;
-}): { messageId: string; raw: string } {
+}
+
+function validateMimeAddresses(input: RawMimeInput): { from: string; to: string; messageId: string; normalizedBody: string } {
   const from = sanitizeHeader(input.from);
   const to = sanitizeHeader(input.to);
   if (!EMAIL_RE.test(from)) throw new Error(`invalid_from_address:${from}`);
   if (!EMAIL_RE.test(to)) throw new Error(`invalid_to_address:${to}`);
   const domain = from.split("@")[1] ?? "tock.local";
-  const messageId = `<${crypto.randomUUID()}@${domain}>`;
+  return {
+    from,
+    to,
+    messageId: `<${crypto.randomUUID()}@${domain}>`,
+    normalizedBody: input.body.replace(/\r?\n/g, "\r\n"),
+  };
+}
+
+export function buildRawMime(input: RawMimeInput): { messageId: string; raw: string } {
+  const { from, to, messageId, normalizedBody } = validateMimeAddresses(input);
+  const cleanSubject = sanitizeHeader(input.subject);
+  const encodedSubject = isAscii(cleanSubject)
+    ? cleanSubject
+    : `=?UTF-8?B?${bytesToBase64(cleanSubject)}?=`;
+  const headers = [
+    `Date: ${new Date().toUTCString()}`,
+    `From: <${from}>`,
+    `To: <${to}>`,
+    `Message-ID: ${messageId}`,
+    `Subject: ${encodedSubject}`,
+    ...(input.inReplyTo ? [`In-Reply-To: ${sanitizeHeader(input.inReplyTo)}`] : []),
+    ...(input.references ? [`References: ${sanitizeHeader(input.references)}`] : []),
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=utf-8",
+    `Content-Transfer-Encoding: ${isAscii(normalizedBody) ? "7bit" : "8bit"}`,
+  ];
+  return { messageId, raw: `${headers.join("\r\n")}\r\n\r\n${normalizedBody}` };
+}
+
+export async function buildRawMimeAsync(input: RawMimeInput): Promise<{ messageId: string; raw: string }> {
+  const { from, to, messageId, normalizedBody } = validateMimeAddresses(input);
+  const { createMimeMessage } = await import("mimetext/browser");
   const msg = createMimeMessage();
   msg.setSender(from);
   msg.setRecipient(to);
@@ -54,7 +88,6 @@ export function buildRawMime(input: {
   if (input.references) {
     msg.setHeader("References", sanitizeHeader(input.references));
   }
-  const normalizedBody = input.body.replace(/\r?\n/g, "\r\n");
   msg.addMessage({
     contentType: "text/plain",
     encoding: isAscii(normalizedBody) ? "7bit" : "8bit",
@@ -84,16 +117,7 @@ export function stripHtmlToText(html: string): string {
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
     .replace(/<[^>]+>/g, " ");
-  const decoded = withoutHidden
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)));
-  return decoded
+  return decodeEntities(withoutHidden)
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/[ \t]{2,}/g, " ")
@@ -110,6 +134,7 @@ function toUint8Array(content: ArrayBuffer | Uint8Array | string): Uint8Array {
 export async function parseMimeEmail(
   raw: string | ArrayBuffer | Uint8Array,
 ): Promise<ParsedMimeEmail> {
+  const { default: PostalMime } = await import("postal-mime");
   const email = await PostalMime.parse(raw);
   const html = email.html?.trim() || null;
   const plain = email.text?.trim() || "";
@@ -158,14 +183,11 @@ export class EmailStore {
     );
     this.inserts += 1;
     if (this.inserts % 64 === 0) {
-      const cutoff = this.sql
-        .exec<{ received_at: number }>(
-          `SELECT received_at FROM tock_email_threads ORDER BY received_at DESC LIMIT 1 OFFSET 200`,
-        )
-        .toArray()[0];
-      if (cutoff !== undefined) {
-        this.sql.exec(`DELETE FROM tock_email_threads WHERE received_at <= ?`, cutoff.received_at);
-      }
+      pruneByCutoff(this.sql, {
+        table: "tock_email_threads",
+        orderColumn: "received_at",
+        keep: 200,
+      });
     }
     return {
       id,

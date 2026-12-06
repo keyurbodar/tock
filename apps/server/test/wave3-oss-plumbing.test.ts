@@ -308,21 +308,21 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     );
     expect(springWall instanceof Date && springWall.toISOString()).toBe("2026-03-08T13:00:00.000Z");
 
-    const biweeklyFirst = nextRruleOccurrence(
+    const biweeklyFirst = await nextRruleOccurrence(
       "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",
       "UTC",
       new Date("2026-01-06T09:00:00Z"),
     );
     expect(biweeklyFirst?.toISOString()).toBe("2026-01-20T09:00:00.000Z");
 
-    const lastFriMar = nextRruleOccurrence(
+    const lastFriMar = await nextRruleOccurrence(
       "FREQ=MONTHLY;BYDAY=-1FR",
       "UTC",
       new Date("2026-03-01T15:00:00Z"),
     );
     expect(lastFriMar?.toISOString()).toBe("2026-03-27T15:00:00.000Z");
 
-    const lastFriApr = nextRruleOccurrence(
+    const lastFriApr = await nextRruleOccurrence(
       "FREQ=MONTHLY;BYDAY=-1FR",
       "UTC",
       new Date("2026-03-27T15:00:00Z"),
@@ -331,16 +331,16 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     const nyDstRule = "DTSTART;TZID=America/New_York:20260307T090000\nRRULE:FREQ=DAILY;COUNT=2";
     expect(
-      nextRruleOccurrence(nyDstRule, "America/New_York", new Date("2026-03-07T10:00:00Z"))?.toISOString(),
+      (await nextRruleOccurrence(nyDstRule, "America/New_York", new Date("2026-03-07T10:00:00Z")))?.toISOString(),
     ).toBe("2026-03-07T14:00:00.000Z");
     expect(
-      nextRruleOccurrence(nyDstRule, "America/New_York", new Date("2026-03-07T14:00:00Z"))?.toISOString(),
+      (await nextRruleOccurrence(nyDstRule, "America/New_York", new Date("2026-03-07T14:00:00Z")))?.toISOString(),
     ).toBe("2026-03-08T13:00:00.000Z");
     expect(
-      nextRruleOccurrence(nyDstRule, "America/New_York", new Date("2026-03-08T13:00:00Z")),
+      await nextRruleOccurrence(nyDstRule, "America/New_York", new Date("2026-03-08T13:00:00Z")),
     ).toBeNull();
 
-    expect(() => nextRruleOccurrence("NOT_VALID_RRULE", "UTC")).toThrow("invalid_rrule");
+    await expect(nextRruleOccurrence("NOT_VALID_RRULE", "UTC")).rejects.toThrow("invalid_rrule");
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w9-rrule-routines@test"));
     await runInDurableObject(stub, async (instance) => {

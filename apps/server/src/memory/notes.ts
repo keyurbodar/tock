@@ -1,3 +1,5 @@
+import { pruneByCutoff } from "../lib/sql.js";
+
 /**
  * The notification centre's notes, kept on the server so every browser and device sees the same list and read state.
  * A note's id is chosen by whoever raises it and is stable for the event it describes (push:<ts>, turn:<chat>:<at>,
@@ -51,12 +53,7 @@ export class NoteStore {
       this.inserts += changed.length;
       if (this.inserts >= PRUNE_EVERY) {
         this.inserts = 0;
-        const cutoff = this.sql
-          .exec<{ at: number }>("SELECT at FROM tock_notes ORDER BY at DESC LIMIT 1 OFFSET ?", KEEP)
-          .toArray()[0];
-        if (cutoff !== undefined) {
-          this.sql.exec("DELETE FROM tock_notes WHERE at <= ?", cutoff.at);
-        }
+        pruneByCutoff(this.sql, { table: "tock_notes", orderColumn: "at", keep: KEEP });
       }
     }
     return changed;

@@ -1,3 +1,5 @@
+import { pruneByCutoff } from "../lib/sql.js";
+
 export const MAX_PIPELINE_STEPS = 10;
 export const MAX_PIPELINE_INPUT_CHARS = 20_000;
 const MAX_INSTRUCTIONS_CHARS = 4_000;
@@ -200,19 +202,13 @@ export class PipelineStore {
     this.saveRun(run);
     this.runInserts += 1;
     if (this.runInserts % 64 === 0) {
-      const cutoff = this.sql
-        .exec<{ started_at: number }>(
-          `SELECT started_at FROM tock_pipeline_runs WHERE pipeline_id = ? ORDER BY started_at DESC LIMIT 1 OFFSET 30`,
-          pipeline.id,
-        )
-        .toArray()[0];
-      if (cutoff !== undefined) {
-        this.sql.exec(
-          `DELETE FROM tock_pipeline_runs WHERE pipeline_id = ? AND started_at <= ?`,
-          pipeline.id,
-          cutoff.started_at,
-        );
-      }
+      pruneByCutoff(this.sql, {
+        table: "tock_pipeline_runs",
+        orderColumn: "started_at",
+        keep: 30,
+        where: "pipeline_id = ?",
+        params: [pipeline.id],
+      });
     }
     return run;
   }

@@ -1,5 +1,14 @@
-import type { NotificationUrgency, QueuedNotificationRecord, PushDevice, PushSubscriptionRecord } from "../types.js";
+import { CLOCK_TIME_RE } from "@tock/protocol";
+import { base64UrlToBytes, bytesToBase64Url, concatBytes } from "../lib/crypto.js";
+import { runSettledBounded } from "../lib/effect.js";
+import { deleteReturningChanged } from "../lib/sql.js";
 import type { ExecutionGuards } from "../runtime/guards.js";
+import type {
+  NotificationUrgency,
+  PushDevice,
+  PushSubscriptionRecord,
+  QueuedNotificationRecord,
+} from "../types.js";
 
 const encoder = new TextEncoder();
 const RECORD_SIZE = 4096;
@@ -17,34 +26,10 @@ export function fitPushPayload(title: string, body: string, url = "/"): Uint8Arr
     else t = t.slice(0, Math.floor(t.length * 0.8));
   }
 }
+
 const WEB_PUSH_INFO = encoder.encode("WebPush: info\0");
 const CONTENT_ENCODING_INFO = encoder.encode("Content-Encoding: aes128gcm\0");
 const NONCE_INFO = encoder.encode("Content-Encoding: nonce\0");
-
-function base64UrlEncode(bytes: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]!);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function base64UrlDecode(str: string): Uint8Array {
-  const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (str.length % 4)) % 4);
-  const bin = atob(padded);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
-  const total = parts.reduce((sum, p) => sum + p.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
-}
 
 async function hkdf(
   secret: Uint8Array,
@@ -64,8 +49,8 @@ export async function encryptWebPushPayload(
   if (plaintext.length > PAYLOAD_LIMIT) {
     throw new RangeError("push payload exceeds single aes128gcm record limit");
   }
-  const subscriberKey = base64UrlDecode(keys.p256dh);
-  const authSecret = base64UrlDecode(keys.auth);
+  const subscriberKey = base64UrlToBytes(keys.p256dh);
+  const authSecret = base64UrlToBytes(keys.auth);
 
   const ephemeral = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
     "deriveBits",
@@ -116,7 +101,7 @@ export async function encryptWebPushPayload(
 }
 
 function parseMinutes(hhmm: string): number | null {
-  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  const m = CLOCK_TIME_RE.exec(hhmm.trim());
   if (!m) return null;
   return Number(m[1]) * 60 + Number(m[2]);
 }
@@ -127,7 +112,7 @@ function getLocalMinutes(now: Date, timezone: string): number {
       timeZone: timezone,
       hour: "2-digit",
       minute: "2-digit",
-      hour12: false
+      hour12: false,
     }).formatToParts(now);
     const hour = Number(parts.find((p) => p.type === "hour")?.value ?? "0") % 24;
     const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
@@ -141,7 +126,7 @@ export function isWithinQuietHours(
   now: Date,
   timezone: string,
   startHHMM: string | null,
-  endHHMM: string | null
+  endHHMM: string | null,
 ): boolean {
   if (!startHHMM || !endHHMM) return false;
   const start = parseMinutes(startHHMM);
@@ -215,12 +200,7 @@ export class PushNotifier {
   }
 
   unsubscribe(endpoint: string): boolean {
-    const exists = this.sql
-      .exec(`SELECT endpoint FROM tock_push_subs WHERE endpoint = ?`, endpoint)
-      .toArray().length;
-    if (exists === 0) return false;
-    this.sql.exec(`DELETE FROM tock_push_subs WHERE endpoint = ?`, endpoint);
-    return true;
+    return deleteReturningChanged(this.sql, `DELETE FROM tock_push_subs WHERE endpoint = ?`, endpoint);
   }
 
   listSubscriptions(): PushSubscriptionRecord[] {
@@ -246,7 +226,7 @@ export class PushNotifier {
       title,
       body,
       urgency,
-      now
+      now,
     );
     return { id, title, body, urgency, createdAt: now };
   }
@@ -260,7 +240,7 @@ export class PushNotifier {
         title: String(r.title),
         body: String(r.body),
         urgency: (String(r.urgency) as NotificationUrgency) || "normal",
-        createdAt: Number(r.created_at)
+        createdAt: Number(r.created_at),
       }));
   }
 
@@ -275,10 +255,10 @@ export class PushNotifier {
   private async signVapidJwt(audience: string): Promise<string | null> {
     if (!this.vapid.publicKey || !this.vapid.privateKey) return null;
     try {
-      const pubBytes = base64UrlDecode(this.vapid.publicKey);
+      const pubBytes = base64UrlToBytes(this.vapid.publicKey);
       if (pubBytes.length !== 65 || pubBytes[0] !== 4) return null;
-      const x = base64UrlEncode(pubBytes.slice(1, 33));
-      const y = base64UrlEncode(pubBytes.slice(33, 65));
+      const x = bytesToBase64Url(pubBytes.slice(1, 33));
+      const y = bytesToBase64Url(pubBytes.slice(33, 65));
       const key = await crypto.subtle.importKey(
         "jwk",
         { kty: "EC", crv: "P-256", x, y, d: this.vapid.privateKey },
@@ -286,22 +266,20 @@ export class PushNotifier {
         false,
         ["sign"],
       );
-      const header = base64UrlEncode(encoder.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
-      const payload = base64UrlEncode(
-        encoder.encode(
-          JSON.stringify({
-            aud: audience,
-            exp: Math.floor(Date.now() / 1000) + 12 * 3600,
-            sub: this.vapid.subject || "mailto:tock@local",
-          }),
-        ),
+      const header = bytesToBase64Url(JSON.stringify({ typ: "JWT", alg: "ES256" }));
+      const payload = bytesToBase64Url(
+        JSON.stringify({
+          aud: audience,
+          exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+          sub: this.vapid.subject || "mailto:tock@local",
+        }),
       );
       const sig = await crypto.subtle.sign(
         { name: "ECDSA", hash: "SHA-256" },
         key,
         encoder.encode(`${header}.${payload}`),
       );
-      return `${header}.${payload}.${base64UrlEncode(new Uint8Array(sig))}`;
+      return `${header}.${payload}.${bytesToBase64Url(new Uint8Array(sig))}`;
     } catch {
       return null;
     }
@@ -311,20 +289,36 @@ export class PushNotifier {
     title: string,
     body: string,
     urgency: NotificationUrgency = "normal",
-    sessionId?: string
+    sessionId?: string,
   ): Promise<{ sent: number; failed: number }> {
     let sent = 0;
     let failed = 0;
 
     if (this.vapid.publicKey && this.vapid.privateKey) {
-      const payloadBytes = fitPushPayload(title, body, sessionId ? `/t/${sessionId}` : "/");
-      for (const sub of this.listSubscriptions()) {
-        const check = this.guards.recordSubrequest(1);
-        if (!check.allowed) break;
-        try {
+      const allSubs = this.listSubscriptions();
+      const budget = this.guards.recordSubrequest(0);
+      const affordable = Math.max(0, Math.min(allSubs.length, budget.limit - budget.used));
+      const subs =
+        affordable > 0 && this.guards.recordSubrequest(affordable).allowed
+          ? allSubs.slice(0, affordable)
+          : [];
+
+      if (subs.length > 0) {
+        const payloadBytes = fitPushPayload(title, body, sessionId ? `/t/${sessionId}` : "/");
+        const jwtByOrigin = new Map<string, Promise<string | null>>();
+        const getJwt = (origin: string): Promise<string | null> => {
+          let pending = jwtByOrigin.get(origin);
+          if (!pending) {
+            pending = this.signVapidJwt(origin);
+            jwtByOrigin.set(origin, pending);
+          }
+          return pending;
+        };
+
+        const outcomes = await runSettledBounded(subs, 6, async (sub) => {
           const origin = new URL(sub.endpoint).origin;
-          const jwt = await this.signVapidJwt(origin);
-          if (!jwt) continue;
+          const jwt = await getJwt(origin);
+          if (!jwt) return "skip" as const;
           const encrypted = await encryptWebPushPayload(
             { p256dh: sub.p256dh, auth: sub.auth },
             payloadBytes,
@@ -341,19 +335,23 @@ export class PushNotifier {
             },
             body: encrypted,
           });
-          if (res.status === 404 || res.status === 410) {
-            this.unsubscribe(sub.endpoint);
-            failed += 1;
-          } else if (res.ok) {
-            this.recordDelivery(sub.endpoint, "last_delivered_at");
-            sent += 1;
-          } else {
+          if (res.status === 404 || res.status === 410) return "gone" as const;
+          return res.ok ? ("ok" as const) : ("failed" as const);
+        });
+
+        for (let i = 0; i < outcomes.length; i++) {
+          const sub = subs[i]!;
+          const outcome = outcomes[i]!;
+          if (!outcome.ok || outcome.value === "failed") {
             this.recordDelivery(sub.endpoint, "failed_at");
             failed += 1;
+          } else if (outcome.value === "gone") {
+            this.unsubscribe(sub.endpoint);
+            failed += 1;
+          } else if (outcome.value === "ok") {
+            this.recordDelivery(sub.endpoint, "last_delivered_at");
+            sent += 1;
           }
-        } catch {
-          this.recordDelivery(sub.endpoint, "failed_at");
-          failed += 1;
         }
       }
     }

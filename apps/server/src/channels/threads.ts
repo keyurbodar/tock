@@ -1,4 +1,5 @@
 import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol";
+import { parseJsonStringList } from "../lib/sql.js";
 import { isTriageSession } from "../scheduling/routines.js";
 import type { SessionSummary } from "./summary.js";
 
@@ -20,16 +21,6 @@ export interface ChannelConfig {
 export type ChannelConfigPatch = Partial<ChannelConfig>;
 
 const EMAIL_ALIAS_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
-
-function parseStringList(raw: string | null): readonly string[] | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : null;
-  } catch {
-    return null;
-  }
-}
 
 type Row = {
   id: string;
@@ -118,6 +109,7 @@ type PendingSummary = Pick<Row, "summary_title" | "preview" | "message_count" | 
 export class ThreadIds {
   readonly #sql: SqlStorage;
   readonly #pendingSent = new Map<string, PendingSummary>();
+  readonly #sessionToThread = new Map<string, string>();
 
   constructor(sql: SqlStorage) {
     this.#sql = sql;
@@ -139,15 +131,19 @@ export class ThreadIds {
 
   session(threadId: string): string | undefined {
     const row = this.#sql
-      .exec<{ session: string }>("SELECT session FROM tock_threads WHERE id = ?", threadId)
+      .exec<{ session: string; deleted: number }>("SELECT session, deleted FROM tock_threads WHERE id = ?", threadId)
       .toArray()[0];
+    if (row && !row.deleted) this.#sessionToThread.set(row.session, threadId);
     return row?.session;
   }
 
   threadOfSession(session: string): string | undefined {
+    const cached = this.#sessionToThread.get(session);
+    if (cached !== undefined) return cached;
     const row = this.#sql
       .exec<{ id: string }>("SELECT id FROM tock_threads WHERE session = ?", session)
       .toArray()[0];
+    if (row) this.#sessionToThread.set(session, row.id);
     return row?.id;
   }
 
@@ -161,13 +157,16 @@ export class ThreadIds {
 
   bind(threadId: string, session: string): void {
     const now = Date.now();
-    this.#sql.exec(
+    const res = this.#sql.exec(
       "INSERT INTO tock_threads (id, session, created_at, summary_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
       threadId,
       session,
       now,
       now,
     );
+    if (res.rowsWritten > 0) {
+      this.#sessionToThread.set(session, threadId);
+    }
   }
 
   meta(threadId: string): ThreadMeta | undefined {
@@ -176,9 +175,11 @@ export class ThreadIds {
   }
 
   list(): ThreadRow[] {
-    return this.#sql
+    const rows = this.#sql
       .exec<Row>(`SELECT ${COLUMNS} FROM tock_threads WHERE deleted = 0 AND id != ?`, MAIN_THREAD_ID)
-      .toArray()
+      .toArray();
+    for (const row of rows) this.#sessionToThread.set(row.session, row.id);
+    return rows
       .filter((row) => !isTriageSession(row.session))
       .map((row) => toListed(this.#applyPending(row)));
   }
@@ -189,6 +190,14 @@ export class ThreadIds {
         "SELECT id, session FROM tock_threads WHERE deleted = 0 AND summary_at IS NULL",
       )
       .toArray();
+  }
+
+  markSummaryAttempted(threadId: string, at = Date.now()): void {
+    this.#sql.exec(
+      "UPDATE tock_threads SET summary_at = ? WHERE id = ? AND summary_at IS NULL",
+      at,
+      threadId,
+    );
   }
 
   settledCut(): { before: number; count: number } | null {
@@ -364,8 +373,8 @@ export class ThreadIds {
       brief: row.brief,
       model: row.model,
       thinkingLevel: row.thinking_level,
-      allowedMcp: parseStringList(row.allowed_mcp_json),
-      allowedSkills: parseStringList(row.allowed_skills_json),
+      allowedMcp: parseJsonStringList(row.allowed_mcp_json),
+      allowedSkills: parseJsonStringList(row.allowed_skills_json),
       emailAlias: row.email_alias,
     };
   }
@@ -375,14 +384,15 @@ export class ThreadIds {
       .exec<Row>(`SELECT ${COLUMNS} FROM tock_threads WHERE session = ? AND deleted = 0`, session)
       .toArray()[0];
     if (!row) return undefined;
+    this.#sessionToThread.set(row.session, row.id);
     return {
       threadId: row.id,
       config: {
         brief: row.brief,
         model: row.model,
         thinkingLevel: row.thinking_level,
-        allowedMcp: parseStringList(row.allowed_mcp_json),
-        allowedSkills: parseStringList(row.allowed_skills_json),
+        allowedMcp: parseJsonStringList(row.allowed_mcp_json),
+        allowedSkills: parseJsonStringList(row.allowed_skills_json),
         emailAlias: row.email_alias,
       },
     };
@@ -397,7 +407,9 @@ export class ThreadIds {
         normalized,
       )
       .toArray()[0];
-    return row ? { threadId: row.id, session: row.session } : undefined;
+    if (!row) return undefined;
+    this.#sessionToThread.set(row.session, row.id);
+    return { threadId: row.id, session: row.session };
   }
 
   configureChannel(threadId: string, patch: ChannelConfigPatch): ChannelConfig {
@@ -460,6 +472,7 @@ export class ThreadIds {
     const row = this.#byId(threadId);
     if (!row || row.deleted) return false;
     this.#pendingSent.delete(threadId);
+    this.#sessionToThread.delete(row.session);
     this.#sql.exec("UPDATE tock_threads SET deleted = 1 WHERE id = ?", threadId);
     return true;
   }

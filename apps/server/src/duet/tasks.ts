@@ -1,11 +1,7 @@
-export type TaskStatus =
-  | "proposed"
-  | "working"
-  | "needs_input"
-  | "suggested_done"
-  | "to_do"
-  | "completed"
-  | "dismissed";
+import { TASK_STATUSES, type TaskStatus } from "@tock/protocol";
+import { deleteReturningChanged } from "../lib/sql.js";
+
+export { TASK_STATUSES, type TaskStatus };
 
 export type AgentTaskStatus = Exclude<TaskStatus, "completed">;
 
@@ -23,14 +19,10 @@ export interface TaskRecord {
   readonly completedAt: number | null;
 }
 
-const VALID_AGENT_STATUSES = new Set<AgentTaskStatus>([
-  "proposed",
-  "working",
-  "needs_input",
-  "suggested_done",
-  "to_do",
-  "dismissed",
-]);
+const VALID_TASK_STATUSES: ReadonlySet<string> = new Set(TASK_STATUSES);
+const VALID_AGENT_STATUSES = new Set<AgentTaskStatus>(
+  TASK_STATUSES.filter((status): status is AgentTaskStatus => status !== "completed"),
+);
 
 function normalizeTitle(text: string): string {
   return text.replace(/\s+/g, " ").replace(/[.!]+$/, "").trim().toLowerCase();
@@ -193,9 +185,7 @@ export class TaskStore {
   }
 
   delete(id: string): boolean {
-    if (!this.get(id)) return false;
-    this.sql.exec(`DELETE FROM tock_tasks WHERE id = ?`, id);
-    return true;
+    return deleteReturningChanged(this.sql, `DELETE FROM tock_tasks WHERE id = ?`, id);
   }
 
   renderActiveSummary(channelId?: string | null): string {
@@ -227,7 +217,8 @@ export class TaskStore {
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): TaskRecord {
-    const st = String(r.status) as TaskStatus;
+    const rawStatus = String(r.status);
+    const st: TaskStatus = VALID_TASK_STATUSES.has(rawStatus) ? (rawStatus as TaskStatus) : "proposed";
     return {
       id: String(r.id),
       title: String(r.title),

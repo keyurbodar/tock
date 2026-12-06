@@ -1,3 +1,7 @@
+import { raceFirstFound } from "../lib/effect.js";
+import { readCapped } from "../lib/http.js";
+import { decodeEntities } from "../lib/text.js";
+
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface LinkPreview {
@@ -53,18 +57,7 @@ export function publicUrl(raw: string): URL | null {
   return url;
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
-const decode = (text: string) =>
-  text
-    .replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (match, name: string) => {
-      if (name[0] === "#") {
-        const code = name[1]?.toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-        return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : match;
-      }
-      return ENTITIES[name.toLowerCase()] ?? match;
-    })
-    .replace(/\s+/g, " ")
-    .trim();
+const decode = (text: string): string => decodeEntities(text).replace(/\s+/g, " ").trim();
 
 const resolve = (href: string | undefined, base: URL) => {
   if (!href) return null;
@@ -231,42 +224,17 @@ export async function parseHead(html: string, base: URL): Promise<Omit<LinkPrevi
   );
 }
 
-async function readCapped(response: Response, cap: number): Promise<Uint8Array | null> {
-  if (Number(response.headers.get("content-length") ?? 0) > cap) {
-    await response.body?.cancel().catch(() => undefined);
-    return null;
-  }
-  if (!response.body) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > cap) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return join(chunks, total);
+function combineSignal(parent?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  if (!parent) return timeout;
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([parent, timeout]) : parent;
 }
 
-function join(chunks: Uint8Array[], total: number) {
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.byteLength;
-  }
-  return out;
-}
-
-async function fetchPublic(start: URL, fetcher: Fetcher, accept: string) {
+async function fetchPublic(start: URL, fetcher: Fetcher, accept: string, parentSignal?: AbortSignal) {
   let url = start;
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = combineSignal(parentSignal);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (signal.aborted) return null;
     const response = await fetcher(url.href, {
       redirect: "manual",
       signal,
@@ -296,9 +264,13 @@ export const fallbackPreview = (url: URL): LinkPreview => ({
   image: null,
 });
 
-export async function resolveLink(url: URL, fetcher: Fetcher): Promise<LinkPreview> {
+export async function resolveLink(
+  url: URL,
+  fetcher: Fetcher,
+  signal?: AbortSignal,
+): Promise<LinkPreview> {
   try {
-    const page = await fetchPublic(url, fetcher, "text/html,application/xhtml+xml");
+    const page = await fetchPublic(url, fetcher, "text/html,application/xhtml+xml", signal);
     if (!page) return fallbackPreview(url);
     if (!/html|xml/.test(page.type)) {
       await page.response.body?.cancel().catch(() => undefined);
@@ -312,55 +284,105 @@ export async function resolveLink(url: URL, fetcher: Fetcher): Promise<LinkPrevi
 
 const ICON_TYPE = /^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|gif|jpeg|webp|avif)/;
 
-export async function resolveIcon(host: string, fetcher: Fetcher): Promise<{ body: Uint8Array; type: string } | null> {
-  const root = publicUrl(`https://${host}/`);
-  if (!root || root.hostname !== host.toLowerCase()) return null;
-  const preview = await resolveLink(root, fetcher);
-  const candidates = [...new Set([preview.favicon, new URL("/favicon.ico", root).href].filter((x): x is string => !!x))];
-  for (const href of candidates) {
-    const target = publicUrl(href);
-    if (!target) continue;
-    const fetched = await fetchPublic(target, fetcher, "image/*").catch(() => null);
-    if (!fetched) continue;
-    const body = await readCapped(fetched.response, ICON_CAP).catch(() => null);
-    if (!body || body.byteLength === 0) continue;
-    const type = ICON_TYPE.exec(fetched.type)?.[0] ?? (/\.ico$/i.test(target.pathname) && /^(application\/octet-stream)?$/.test(fetched.type.split(";")[0]!) ? "image/x-icon" : null);
-    if (type) return { body, type };
+async function fetchIconCandidate(
+  href: string,
+  fetcher: Fetcher,
+  signal?: AbortSignal,
+): Promise<{ body: Uint8Array; type: string } | null> {
+  const target = publicUrl(href);
+  if (!target) return null;
+  const fetched = await fetchPublic(target, fetcher, "image/*", signal).catch(() => null);
+  if (!fetched) return null;
+  const declaredLen = Number(fetched.response.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLen) && declaredLen > ICON_CAP) {
+    await fetched.response.body?.cancel().catch(() => undefined);
+    return null;
   }
-  return null;
+  const body = await readCapped(fetched.response.body, ICON_CAP).catch(() => null);
+  if (!body || body.byteLength === 0) return null;
+  const type =
+    ICON_TYPE.exec(fetched.type)?.[0] ??
+    (/\.ico$/i.test(target.pathname) && /^(application\/octet-stream)?$/.test(fetched.type.split(";")[0]!)
+      ? "image/x-icon"
+      : null);
+  return type ? { body, type } : null;
 }
 
-async function cached(key: string, cache: Cache | null, make: () => Promise<Response>): Promise<Response> {
+export async function resolveIcon(
+  host: string,
+  fetcher: Fetcher,
+): Promise<{ body: Uint8Array; type: string } | null> {
+  const root = publicUrl(`https://${host}/`);
+  if (!root || root.hostname !== host.toLowerCase()) return null;
+  const defaultFaviconHref = new URL("/favicon.ico", root).href;
+  return raceFirstFound([
+    (signal) => fetchIconCandidate(defaultFaviconHref, fetcher, signal),
+    async (signal) => {
+      const preview = await resolveLink(root, fetcher, signal);
+      if (!preview.favicon || preview.favicon === defaultFaviconHref) return null;
+      return fetchIconCandidate(preview.favicon, fetcher, signal);
+    },
+  ]);
+}
+
+async function cached(
+  key: string,
+  cache: Cache | null,
+  make: () => Promise<Response>,
+  waitUntil?: (p: Promise<unknown>) => void,
+): Promise<Response> {
   const request = new Request(`https://tock-link.cache/${encodeURIComponent(key)}`);
   const hit = await cache?.match(request);
   if (hit) return hit;
   const response = await make();
-  await cache?.put(request, response.clone()).catch(() => undefined);
+  if (cache) {
+    const putPromise = cache.put(request, response.clone()).catch(() => undefined);
+    if (waitUntil) {
+      waitUntil(putPromise);
+    } else {
+      await putPromise;
+    }
+  }
   return response;
 }
 
-export async function handleLink(url: URL, fetcher: Fetcher, cache: Cache | null): Promise<Response> {
+export async function handleLink(
+  url: URL,
+  fetcher: Fetcher,
+  cache: Cache | null,
+  waitUntil?: (p: Promise<unknown>) => void,
+): Promise<Response> {
   if (url.pathname === "/api/link") {
     const target = publicUrl(url.searchParams.get("url") ?? "");
     if (!target) return Response.json({ ok: false, error: "invalid_url" }, { status: 400 });
-    return cached(`page:${target.href}`, cache, async () => {
-      const preview = await resolveLink(target, fetcher);
-      const ttl = preview.title ? TTL_S : FAIL_TTL_S;
-      return Response.json(preview, { headers: { "cache-control": `public, max-age=${ttl}` } });
-    });
+    return cached(
+      `page:${target.href}`,
+      cache,
+      async () => {
+        const preview = await resolveLink(target, fetcher);
+        const ttl = preview.title ? TTL_S : FAIL_TTL_S;
+        return Response.json(preview, { headers: { "cache-control": `public, max-age=${ttl}` } });
+      },
+      waitUntil,
+    );
   }
   const host = (url.searchParams.get("host") ?? "").toLowerCase();
   if (!/^[a-z0-9.-]{1,253}$/.test(host)) return Response.json({ ok: false, error: "invalid_host" }, { status: 400 });
-  return cached(`icon:${host}`, cache, async () => {
-    const icon = await resolveIcon(host, fetcher).catch(() => null);
-    if (!icon) return new Response(null, { status: 404, headers: { "cache-control": `public, max-age=${FAIL_TTL_S}` } });
-    return new Response(icon.body, {
-      headers: {
-        "content-type": icon.type,
-        "cache-control": `public, max-age=${TTL_S}`,
-        "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-        "x-content-type-options": "nosniff",
-      },
-    });
-  });
+  return cached(
+    `icon:${host}`,
+    cache,
+    async () => {
+      const icon = await resolveIcon(host, fetcher).catch(() => null);
+      if (!icon) return new Response(null, { status: 404, headers: { "cache-control": `public, max-age=${FAIL_TTL_S}` } });
+      return new Response(icon.body, {
+        headers: {
+          "content-type": icon.type,
+          "cache-control": `public, max-age=${TTL_S}`,
+          "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    },
+    waitUntil,
+  );
 }

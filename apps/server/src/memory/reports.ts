@@ -1,3 +1,5 @@
+import { pruneByCutoff } from "../lib/sql.js";
+
 export interface ReportedItem {
   readonly key: string;
   readonly channelId: string | null;
@@ -67,15 +69,11 @@ export class ReportLedger {
     this.inserts += 1;
     if (this.inserts % PRUNE_EVERY === 0) {
       this.sql.exec(`DELETE FROM tock_reported_items WHERE expires_at IS NOT NULL AND expires_at <= ?`, now);
-      const cutoff = this.sql
-        .exec<{ reported_at: number }>(
-          `SELECT reported_at FROM tock_reported_items ORDER BY reported_at DESC LIMIT 1 OFFSET ?`,
-          MAX_REPORTED_ITEMS,
-        )
-        .toArray()[0];
-      if (cutoff !== undefined) {
-        this.sql.exec(`DELETE FROM tock_reported_items WHERE reported_at <= ?`, cutoff.reported_at);
-      }
+      pruneByCutoff(this.sql, {
+        table: "tock_reported_items",
+        orderColumn: "reported_at",
+        keep: MAX_REPORTED_ITEMS,
+      });
     }
     return { key, channelId, summary, reportedAt: now, expiresAt };
   }

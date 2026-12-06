@@ -1,9 +1,13 @@
+import { CLOCK_TIME_RE } from "@tock/protocol";
 import { Cron } from "croner";
-import { RRule, rrulestr } from "rrule";
-import type { OwnerSettings, QueuedNotificationRecord, RoutineRecord } from "../types.js";
-import type { TaskRecord } from "../duet/tasks.js";
+import { pruneByCutoff } from "../lib/sql.js";
+import { clipOneLine } from "../lib/text.js";
 import type { EmailThreadRecord } from "../channels/email.js";
+import type { TaskRecord } from "../duet/tasks.js";
+import type { OwnerSettings, QueuedNotificationRecord, RoutineRecord } from "../types.js";
 import type { WebhookErrorRecord } from "../webhooks/store.js";
+
+export { sha256Hex } from "../lib/crypto.js";
 
 export const TRIAGE_SESSION_PREFIX = "triage:";
 export const HEARTBEAT_ROUTINE_ID = "builtin:heartbeat";
@@ -131,7 +135,7 @@ function wallClockToUtcMs(
 }
 
 export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Date()): Date {
-  const m = TIME_OF_DAY_RE.exec(hhmm.trim());
+  const m = CLOCK_TIME_RE.exec(hhmm.trim());
   if (!m) {
     throw new Error(`invalid_daily_time:${hhmm}`);
   }
@@ -147,15 +151,16 @@ export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Da
 
 const DTSTART_LINE_RE = /^\s*DTSTART(?:;([^:\r\n]+))?:([^\r\n]+)/im;
 
-export function nextRruleOccurrence(
+export async function nextRruleOccurrence(
   rruleStr: string,
   timezone: string,
   now = new Date(),
-): Date | null {
+): Promise<Date | null> {
   const trimmed = rruleStr.trim();
   if (!trimmed) {
     throw new Error("invalid_rrule:empty");
   }
+  const { RRule, rrulestr } = await import("rrule");
   const dtstartMatch = DTSTART_LINE_RE.exec(trimmed);
   let rule;
   try {
@@ -197,7 +202,6 @@ export interface FollowupRecord {
 
 const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
 const EXPLICIT_OFFSET_RE = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
-const TIME_OF_DAY_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function resolveFollowupWhen(
   input: FollowupWhenInput,
@@ -256,7 +260,7 @@ export function resolveFollowupWhen(
     target = new Date(
       wallClockToUtcMs({ year, month, day, hour, minute, second, ms }, timezone),
     );
-  } else if (TIME_OF_DAY_RE.test(rawRunAt)) {
+  } else if (CLOCK_TIME_RE.test(rawRunAt)) {
     target = nextLocalOccurrence(rawRunAt, timezone, now);
   } else {
     throw new Error(`invalid_followup_run_at:${rawRunAt}`);
@@ -287,11 +291,6 @@ export interface MorningBriefSnapshot {
 }
 
 const BRIEF_BUCKET_LIMIT = 10;
-
-function clipBriefText(value: string, max: number): string {
-  const clean = value.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
-}
 
 function formatBriefBucket<T>(
   heading: string,
@@ -328,21 +327,21 @@ export function assembleMorningBriefSnapshot(
     formatBriefBucket(
       "Overnight queued notifications",
       input.queuedNotifications,
-      (n) => `- [${n.urgency}] ${clipBriefText(n.title, 80)}: ${clipBriefText(n.body, 160)}`,
+      (n) => `- [${n.urgency}] ${clipOneLine(n.title, 80)}: ${clipOneLine(n.body, 160)}`,
     ),
     formatBriefBucket("Due tasks", input.dueTasks, (t) => {
       const due = t.dueAt !== null ? ` (due ${new Date(t.dueAt).toISOString()})` : "";
-      return `- [${t.status}] ${clipBriefText(t.title, 120)}${due}`;
+      return `- [${t.status}] ${clipOneLine(t.title, 120)}${due}`;
     }),
     formatBriefBucket(
       "Recent emails",
       input.recentEmails,
-      (e) => `- ${clipBriefText(e.fromAddr, 80)}: ${clipBriefText(e.subject, 120)}`,
+      (e) => `- ${clipOneLine(e.fromAddr, 80)}: ${clipOneLine(e.subject, 120)}`,
     ),
     formatBriefBucket(
       "Webhook errors",
       input.webhookErrors,
-      (w) => `- [${w.hookId}] ${clipBriefText(w.error, 160)}`,
+      (w) => `- [${w.hookId}] ${clipOneLine(w.error, 160)}`,
     ),
   ].filter((section): section is string => section !== null);
 
@@ -408,7 +407,7 @@ export class RoutineStore {
           break;
         }
         case "rrule": {
-          const when = nextRruleOccurrence(input.schedule, timezone, now);
+          const when = await nextRruleOccurrence(input.schedule, timezone, now);
           if (!when) {
             enabled = false;
             break;
@@ -479,37 +478,18 @@ export class RoutineStore {
     return this.get(id)!;
   }
 
-  async rescheduleDaily(id: string, timezone: string): Promise<RoutineRecord | undefined> {
-    const routine = this.get(id);
-    if (!routine || !routine.enabled || routine.scheduleType !== "daily") return routine;
-    return this.upsert(
-      {
-        id: routine.id,
-        name: routine.name,
-        schedule: routine.schedule,
-        scheduleType: "daily",
-        prompt: routine.prompt,
-        checkScript: routine.checkScript,
-        quietIfUnchanged: routine.quietIfUnchanged,
-        enabled: routine.enabled,
-        channelId: routine.channelId,
-        watchKind: routine.watchKind,
-        watchTarget: routine.watchTarget,
-        autoDeleteOnMatch: routine.autoDeleteOnMatch,
-        surfaceId: routine.surfaceId,
-      },
-      timezone,
-    );
-  }
-
-  async rescheduleRrule(
+  async reschedule(
     id: string,
     timezone: string,
     now = new Date(),
   ): Promise<RoutineRecord | undefined> {
     const routine = this.get(id);
-    if (!routine || !routine.enabled || routine.scheduleType !== "rrule") return routine;
-    const next = nextRruleOccurrence(routine.schedule, timezone, now);
+    if (!routine || !routine.enabled) return routine;
+    if (routine.scheduleType !== "daily" && routine.scheduleType !== "rrule") return routine;
+    const next =
+      routine.scheduleType === "daily"
+        ? nextLocalOccurrence(routine.schedule, timezone, now)
+        : await nextRruleOccurrence(routine.schedule, timezone, now);
     if (!next) {
       if (routine.schedulerJobId) {
         await this.scheduler.cancel(routine.schedulerJobId);
@@ -532,6 +512,26 @@ export class RoutineStore {
       id,
     );
     return this.get(id);
+  }
+
+  async rescheduleDaily(
+    id: string,
+    timezone: string,
+    now = new Date(),
+  ): Promise<RoutineRecord | undefined> {
+    const routine = this.get(id);
+    if (!routine || !routine.enabled || routine.scheduleType !== "daily") return routine;
+    return this.reschedule(id, timezone, now);
+  }
+
+  async rescheduleRrule(
+    id: string,
+    timezone: string,
+    now = new Date(),
+  ): Promise<RoutineRecord | undefined> {
+    const routine = this.get(id);
+    if (!routine || !routine.enabled || routine.scheduleType !== "rrule") return routine;
+    return this.reschedule(id, timezone, now);
   }
 
   async syncBuiltins(
@@ -562,7 +562,7 @@ export class RoutineStore {
       schedule: "0 */3 * * *",
       scheduleType: "cron",
       prompt:
-        "Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check was_reported before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables with sources), propose actionable work via task_propose, mark_reported, and notify_owner only when warranted.",
+        'Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check tock.wasReported via codemode before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables via codemode tock.publishDeliverable with sources), propose actionable work via task_write (action: "propose"), record via codemode tock.markReported, and notify_owner only when warranted.',
       checkScript: null,
       quietIfUnchanged: false,
       enabled: settings.proactiveHeartbeat,
@@ -575,7 +575,7 @@ export class RoutineStore {
         schedule: settings.morningBriefTime ?? "08:00",
         scheduleType: "daily",
         prompt:
-          "Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via task_propose, publish the brief as a deliverable with sources, and send one clean summary via notify_owner with urgency 'normal'.",
+          'Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via task_write (action: "propose"), publish the brief as a deliverable with sources via codemode (tock.publishDeliverable), and send one clean summary via notify_owner with urgency \'normal\'.',
         checkScript: null,
         quietIfUnchanged: false,
         enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime),
@@ -637,19 +637,13 @@ export class RoutineStore {
     );
     this.runInserts += 1;
     if (this.runInserts % 64 === 0) {
-      const cutoff = this.sql
-        .exec<{ started_at: number }>(
-          `SELECT started_at FROM tock_routine_runs WHERE routine_id = ? ORDER BY started_at DESC LIMIT 1 OFFSET 40`,
-          routineId,
-        )
-        .toArray()[0];
-      if (cutoff !== undefined) {
-        this.sql.exec(
-          `DELETE FROM tock_routine_runs WHERE routine_id = ? AND started_at <= ?`,
-          routineId,
-          cutoff.started_at,
-        );
-      }
+      pruneByCutoff(this.sql, {
+        table: "tock_routine_runs",
+        orderColumn: "started_at",
+        keep: 40,
+        where: "routine_id = ?",
+        params: [routineId],
+      });
     }
     return id;
   }
@@ -665,18 +659,31 @@ export class RoutineStore {
     );
   }
 
-  settleBySession(
+  settleByOperationOrSession(
+    operationId: string | null | undefined,
     sessionId: string,
     outcome: { status: "done" | "failed"; error?: string | null; summary?: string | null },
   ): RoutineRunRecord | null {
-    const row = this.sql
-      .exec<{ id: string }>(
-        `SELECT id FROM tock_routine_runs
-         WHERE session_id = ? AND status = 'running'
-         ORDER BY started_at DESC LIMIT 1`,
-        sessionId,
-      )
-      .toArray()[0];
+    const byOp = operationId
+      ? this.sql
+          .exec<{ id: string }>(
+            `SELECT id FROM tock_routine_runs
+             WHERE operation_id = ? AND status = 'running'
+             ORDER BY started_at DESC LIMIT 1`,
+            operationId,
+          )
+          .toArray()[0]
+      : undefined;
+    const row =
+      byOp ??
+      this.sql
+        .exec<{ id: string }>(
+          `SELECT id FROM tock_routine_runs
+           WHERE session_id = ? AND status = 'running'
+           ORDER BY started_at DESC LIMIT 1`,
+          sessionId,
+        )
+        .toArray()[0];
     if (!row) return null;
     this.finishRun(row.id, {
       status: outcome.status,
@@ -689,6 +696,13 @@ export class RoutineStore {
       .exec(`SELECT * FROM tock_routine_runs WHERE id = ?`, row.id)
       .toArray()[0];
     return updated ? this.mapRunRow(updated) : null;
+  }
+
+  settleBySession(
+    sessionId: string,
+    outcome: { status: "done" | "failed"; error?: string | null; summary?: string | null },
+  ): RoutineRunRecord | null {
+    return this.settleByOperationOrSession(null, sessionId, outcome);
   }
 
   finishRun(
@@ -778,11 +792,4 @@ export class RoutineStore {
       surfaceId: r.surface_id ? String(r.surface_id) : null,
     };
   }
-}
-
-export async function sha256Hex(input: string): Promise<string> {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  return Array.from(new Uint8Array(bytes))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 }
