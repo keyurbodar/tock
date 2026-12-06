@@ -30,7 +30,7 @@ export const RoutineInput = Schema.Struct({
   id: optional(NonEmpty),
   name: NonEmpty,
   schedule: NonEmpty,
-  scheduleType: Schema.Literals(["cron", "interval", "delayed"]),
+  scheduleType: Schema.Literals(["cron", "interval", "delayed", "daily"]),
   prompt: NonEmpty,
   checkScript: Schema.NullOr(Schema.String),
   quietIfUnchanged: Schema.Boolean,
@@ -39,6 +39,7 @@ export const RoutineInput = Schema.Struct({
   watchKind: optional(Schema.NullOr(Schema.Literals(["script", "url", "mcp"]))),
   watchTarget: optional(Schema.NullOr(NonEmpty)),
   autoDeleteOnMatch: optional(Schema.Boolean),
+  surfaceId: optional(Schema.NullOr(NonEmpty)),
 })
 export const PipelineStep = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("channel"), channelId: NonEmpty, instructions: NonEmpty }),
@@ -123,6 +124,7 @@ export const Requests = {
   "pipeline.upsert": { pipeline: PipelineInput },
   "pipeline.delete": { pipelineId: NonEmpty },
   "pipeline.run": { pipelineId: NonEmpty, input: optional(Schema.String) },
+  "pipeline.resume": { runId: NonEmpty, approved: optional(Schema.Boolean), note: optional(Text(1000)) },
   "pipeline.runs": { pipelineId: optional(NonEmpty), limit: optional(IntIn(1, 50)) },
   "workspace.list": { prefix: optional(Schema.String) },
   "workspace.read": { path: NonEmpty },
@@ -139,6 +141,8 @@ export const Requests = {
   },
   "surface.close": { surfaceId: NonEmpty },
   "surface.delete": { surfaceId: NonEmpty },
+  "visual.share": { visualId: NonEmpty, ttlSeconds: optional(IntIn(60, 60 * 60 * 24 * 365)) },
+  "visual.unshare": { visualId: NonEmpty },
   "task.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed", "active", "all"])), limit: optional(IntIn(1, 100)) },
   "task.decide": { taskId: NonEmpty, status: TaskStatus },
   "task.delete": { taskId: NonEmpty },
@@ -165,6 +169,7 @@ export const Requests = {
   "memory.search": { query: NonEmpty, limit: optional(IntIn(1, 50)), channelId: optional(NonEmpty) },
   "memory.topics": { channelId: optional(NonEmpty) },
   "memory.deleteTopic": { topic: MemoryTopic, channelId: optional(NonEmpty) },
+  "memory.reset": { channelId: optional(NonEmpty) },
 } as const satisfies Record<string, Schema.Struct.Fields>
 export type RequestTag = keyof typeof Requests
 

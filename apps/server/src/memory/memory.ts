@@ -1,8 +1,96 @@
 import { contentText, type Api, type Model, type Models } from "@earendil-works/pi-ai";
 import { arr, compile, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
-import type { MemoryItem } from "../types.js";
+import type { MemoryItem, WorkersAiBinding } from "../types.js";
 
 const MAX_REVISIONS = 50;
+const MAX_CONSOLIDATION_FAILURES = 30;
+const DEFAULT_EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5";
+const RRF_K = 60;
+
+export type EmbeddingFn = (texts: readonly string[]) => Promise<readonly Float32Array[]>;
+
+export function createWorkersAiEmbedder(
+  ai: WorkersAiBinding,
+  model = DEFAULT_EMBEDDING_MODEL,
+): EmbeddingFn {
+  return async (texts) => {
+    if (texts.length === 0) return [];
+    const res = await ai.run(model, { text: [...texts] });
+    if (!Array.isArray(res.data) || res.data.length !== texts.length) {
+      throw new Error(`embedding_response_mismatch:expected_${texts.length}`);
+    }
+    return res.data.map((row) => new Float32Array(row));
+  };
+}
+
+export function encodeEmbedding(vec: Float32Array | readonly number[]): Uint8Array {
+  const f32 = vec instanceof Float32Array ? vec : new Float32Array(vec);
+  return new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength).slice();
+}
+
+export function decodeEmbedding(blob: unknown): Float32Array | null {
+  if (blob instanceof ArrayBuffer) {
+    if (blob.byteLength === 0 || blob.byteLength % 4 !== 0) return null;
+    return new Float32Array(blob);
+  }
+  if (blob instanceof Uint8Array) {
+    if (blob.byteLength === 0 || blob.byteLength % 4 !== 0) return null;
+    const copy = blob.slice();
+    return new Float32Array(copy.buffer, copy.byteOffset, copy.byteLength / 4);
+  }
+  return null;
+}
+
+export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  if (a.length === 0 || a.length !== b.length) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
+  }
+  if (normA === 0 || normB === 0) return 0;
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+export function reciprocalRankFusion<T>(
+  rankings: readonly (readonly { readonly id: string; readonly item: T }[])[],
+  k = RRF_K,
+): T[] {
+  const scores = new Map<string, { score: number; item: T }>();
+  for (const list of rankings) {
+    for (let rank = 0; rank < list.length; rank++) {
+      const entry = list[rank]!;
+      const prev = scores.get(entry.id);
+      const contrib = 1 / (k + rank + 1);
+      if (prev) {
+        prev.score += contrib;
+      } else {
+        scores.set(entry.id, { score: contrib, item: entry.item });
+      }
+    }
+  }
+  return [...scores.values()]
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.item);
+}
+
+export interface MemoryConsolidationFailure {
+  readonly id: number;
+  readonly sessionId: string;
+  readonly error: string;
+  readonly createdAt: number;
+}
+
+export interface MemoryResetResult {
+  readonly clearedCore: boolean;
+  readonly clearedChannels: number;
+  readonly clearedItems: number;
+}
 
 export interface MemoryRevision {
   id: number;
@@ -33,8 +121,18 @@ export interface MemoryBatchInput {
     sourceSessionId?: string | null;
     channelId?: string | null;
     supersedesId?: string;
+    embedding?: Float32Array | readonly number[];
   }>;
 }
+
+const MemoryTopicSchema = union([
+  lit("role"),
+  lit("people"),
+  lit("preferences"),
+  lit("projects"),
+  lit("channel_rules"),
+  lit("other"),
+]);
 
 const consolidationSchema = obj({
   coreContent: opt(str()),
@@ -43,6 +141,7 @@ const consolidationSchema = obj({
     arr(
       obj({
         kind: union([lit("fact"), lit("decision"), lit("summary"), lit("preference")]),
+        topic: opt(MemoryTopicSchema),
         content: str({ minLength: 1 }),
         scope: opt(union([lit("global"), lit("channel")])),
         supersedesId: opt(str()),
@@ -62,7 +161,7 @@ function normalizeFact(text: string): string {
     .toLowerCase();
 }
 
-function sanitizeFtsQuery(raw: string): string {
+export function sanitizeFtsQuery(raw: string, joiner: "OR" | "AND" = "OR"): string {
   const tokens = raw
     .normalize("NFKC")
     .toLowerCase()
@@ -76,18 +175,28 @@ function sanitizeFtsQuery(raw: string): string {
       const escaped = t.replace(/"/g, '""');
       return t.length >= 3 ? `"${escaped}"*` : `"${escaped}"`;
     })
-    .join(" OR ");
+    .join(` ${joiner} `);
 }
 
 export class UnifiedMemory {
   private readonly storage: DurableObjectStorage;
   private readonly sql: SqlStorage;
+  private embed: EmbeddingFn | null;
   private coreCache: { content: string; version: number; updatedAt: number } | null = null;
   private readonly channelCoreCache = new Map<string, ChannelMemoryDoc>();
 
-  constructor(storage: DurableObjectStorage) {
+  constructor(storage: DurableObjectStorage, embed: EmbeddingFn | null = null) {
     this.storage = storage;
     this.sql = storage.sql;
+    this.embed = embed;
+  }
+
+  setEmbedder(embed: EmbeddingFn | null): void {
+    this.embed = embed;
+  }
+
+  hasEmbedder(): boolean {
+    return this.embed !== null;
   }
 
   getCore(): { content: string; version: number; updatedAt: number } {
@@ -220,6 +329,172 @@ export class UnifiedMemory {
           )
           .toArray();
     return rows.map((r) => this.mapMemoryItem(r));
+  }
+
+  async searchHybrid(query: string, limit = 6, channelId?: string | null): Promise<MemoryItem[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return this.recent(limit, channelId);
+    const candidateLimit = Math.max(limit * 3, 20);
+    const ftsHits = this.search(trimmed, candidateLimit, channelId);
+    if (!this.embed) {
+      return ftsHits.slice(0, limit);
+    }
+
+    const [queryVec] = await this.embed([trimmed]);
+    if (!queryVec || queryVec.length === 0) {
+      throw new Error("embedding_empty_query_vector");
+    }
+
+    const rows = channelId
+      ? this.sql
+          .exec(
+            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at, embedding
+             FROM tock_memory_items
+             WHERE superseded_by IS NULL AND embedding IS NOT NULL
+               AND (channel_id IS NULL OR channel_id = ?)
+             ORDER BY created_at DESC
+             LIMIT 500`,
+            channelId,
+          )
+          .toArray()
+      : this.sql
+          .exec(
+            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at, embedding
+             FROM tock_memory_items
+             WHERE superseded_by IS NULL AND embedding IS NOT NULL
+             ORDER BY created_at DESC
+             LIMIT 500`,
+          )
+          .toArray();
+
+    const vectorScored: Array<{ id: string; item: MemoryItem; score: number }> = [];
+    for (const r of rows) {
+      const vec = decodeEmbedding(r.embedding);
+      if (!vec) continue;
+      const score = cosineSimilarity(queryVec, vec);
+      if (score > 0) {
+        const item = this.mapMemoryItem(r);
+        vectorScored.push({ id: item.id, item, score });
+      }
+    }
+    vectorScored.sort((a, b) => b.score - a.score);
+    const vectorRanking = vectorScored.slice(0, candidateLimit).map(({ id, item }) => ({ id, item }));
+    const ftsRanking = ftsHits.map((item) => ({ id: item.id, item }));
+
+    if (vectorRanking.length === 0) {
+      return ftsHits.slice(0, limit);
+    }
+    return reciprocalRankFusion([ftsRanking, vectorRanking]).slice(0, limit);
+  }
+
+  reset(channelId?: string | null): MemoryResetResult {
+    const now = Date.now();
+    let clearedCore = false;
+    let clearedChannels = 0;
+    let clearedItems = 0;
+
+    this.storage.transactionSync(() => {
+      if (channelId) {
+        const itemRows = this.sql
+          .exec<{ id: string }>(`SELECT id FROM tock_memory_items WHERE channel_id = ?`, channelId)
+          .toArray();
+        clearedItems = itemRows.length;
+        for (const r of itemRows) {
+          this.sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, r.id);
+        }
+        this.sql.exec(`DELETE FROM tock_memory_items WHERE channel_id = ?`, channelId);
+        const chRows = this.sql
+          .exec<{ channel_id: string }>(
+            `SELECT channel_id FROM tock_channel_memory WHERE channel_id = ?`,
+            channelId,
+          )
+          .toArray();
+        clearedChannels = chRows.length;
+        this.sql.exec(`DELETE FROM tock_channel_memory WHERE channel_id = ?`, channelId);
+        this.sql.exec(`DELETE FROM tock_channel_memory_revisions WHERE channel_id = ?`, channelId);
+        this.channelCoreCache.delete(channelId);
+        return;
+      }
+
+      const itemCount = this.sql
+        .exec<{ c: number }>(`SELECT COUNT(*) AS c FROM tock_memory_items`)
+        .one();
+      clearedItems = Number(itemCount.c ?? 0);
+      const chCount = this.sql
+        .exec<{ c: number }>(`SELECT COUNT(*) AS c FROM tock_channel_memory`)
+        .one();
+      clearedChannels = Number(chCount.c ?? 0);
+
+      this.sql.exec(`UPDATE tock_memory_core SET content = '', version = 1, updated_at = ? WHERE id = 1`, now);
+      this.sql.exec(`DELETE FROM tock_memory_revisions`);
+      this.sql.exec(`DELETE FROM tock_channel_memory`);
+      this.sql.exec(`DELETE FROM tock_channel_memory_revisions`);
+      this.sql.exec(`DELETE FROM tock_memory_items`);
+      this.sql.exec(`DELETE FROM tock_memory_fts`);
+      clearedCore = true;
+      this.coreCache = { content: "", version: 1, updatedAt: now };
+      this.channelCoreCache.clear();
+    });
+
+    return { clearedCore, clearedChannels, clearedItems };
+  }
+
+  recordConsolidationFailure(sessionId: string, error: string): void {
+    const now = Date.now();
+    this.sql.exec(
+      `INSERT INTO tock_memory_failures (session_id, error, created_at) VALUES (?, ?, ?)`,
+      sessionId,
+      error.slice(0, 1000),
+      now,
+    );
+    this.sql.exec(
+      `DELETE FROM tock_memory_failures WHERE id NOT IN (
+         SELECT id FROM tock_memory_failures ORDER BY id DESC LIMIT ?
+       )`,
+      MAX_CONSOLIDATION_FAILURES,
+    );
+  }
+
+  listConsolidationFailures(limit = 20): MemoryConsolidationFailure[] {
+    return this.sql
+      .exec<{ id: number; session_id: string; error: string; created_at: number }>(
+        `SELECT id, session_id, error, created_at FROM tock_memory_failures ORDER BY id DESC LIMIT ?`,
+        limit,
+      )
+      .toArray()
+      .map((r) => ({
+        id: Number(r.id),
+        sessionId: String(r.session_id),
+        error: String(r.error),
+        createdAt: Number(r.created_at),
+      }));
+  }
+
+  async applyBatchWithEmbeddings(
+    batch: MemoryBatchInput,
+  ): Promise<{ addedIds: string[]; openIds: string[] }> {
+    const items = batch.addItems ?? [];
+    if (!this.embed || items.length === 0) {
+      return this.applyBatch(batch);
+    }
+    const missingIndexes: number[] = [];
+    const texts: string[] = [];
+    for (let i = 0; i < items.length; i++) {
+      if (!items[i]!.embedding) {
+        missingIndexes.push(i);
+        texts.push(items[i]!.content);
+      }
+    }
+    if (texts.length === 0) {
+      return this.applyBatch(batch);
+    }
+    const vectors = await this.embed(texts);
+    const enriched = items.map((item) => ({ ...item }));
+    for (let j = 0; j < missingIndexes.length; j++) {
+      const idx = missingIndexes[j]!;
+      enriched[idx]!.embedding = vectors[j];
+    }
+    return this.applyBatch({ ...batch, addItems: enriched });
   }
 
   recent(limit = 8, channelId?: string | null): MemoryItem[] {
@@ -422,9 +697,10 @@ export class UnifiedMemory {
           if (!item.supersedesId && existingNorm.has(normKey)) continue;
           existingNorm.add(normKey);
           const id = crypto.randomUUID();
+          const embeddingBlob = item.embedding ? encodeEmbedding(item.embedding) : null;
           this.sql.exec(
-            `INSERT INTO tock_memory_items (id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
+            `INSERT INTO tock_memory_items (id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at, embedding)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
             id,
             item.kind,
             item.topic ?? "other",
@@ -432,6 +708,7 @@ export class UnifiedMemory {
             item.sourceSessionId ?? null,
             itemChannelId,
             now,
+            embeddingBlob,
           );
           this.sql.exec(`INSERT INTO tock_memory_fts (id, content) VALUES (?, ?)`, id, item.content);
           if (item.supersedesId) {
@@ -499,7 +776,7 @@ export class UnifiedMemory {
     const currentChannel = channelId ? this.getChannelMemory(channelId).content : "";
     const systemPrompt = [
       "You consolidate personal agent memory across channels. Return strict JSON only with shape:",
-      '{"coreContent":"optional updated compact global owner dossier under 1200 words","channelContent":"optional updated compact channel-specific summary under 600 words","addItems":[{"kind":"fact|decision|summary|preference","content":"...","scope":"global|channel"}]}',
+      '{"coreContent":"optional updated compact global owner dossier under 1200 words","channelContent":"optional updated compact channel-specific summary under 600 words","addItems":[{"kind":"fact|decision|summary|preference","topic":"role|people|preferences|projects|channel_rules|other","content":"...","scope":"global|channel"}]}',
       "Put owner-wide facts/preferences in global scope and project/channel-specific details in channel scope. Never store secrets or tokens. Omit unchanged fields.",
     ].join("\n");
 
@@ -516,16 +793,22 @@ export class UnifiedMemory {
     );
     const raw = contentText(msg.content).trim();
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return { updated: false, addedFacts: 0 };
+    if (!jsonMatch) {
+      throw new Error("consolidation_no_json_object");
+    }
 
     let rawParsed: unknown;
     try {
       rawParsed = JSON.parse(jsonMatch[0]);
-    } catch {
-      return { updated: false, addedFacts: 0 };
+    } catch (err) {
+      throw new Error(
+        `consolidation_invalid_json:${err instanceof Error ? err.message : String(err)}`,
+      );
     }
     const validated = consolidationValidator.validate(rawParsed);
-    if (!validated.ok) return { updated: false, addedFacts: 0 };
+    if (!validated.ok) {
+      throw new Error("consolidation_schema_invalid");
+    }
     const parsed = validated.value;
 
     const coreContent =
@@ -545,6 +828,7 @@ export class UnifiedMemory {
     const addItems = await Promise.all(
       (parsed.addItems ?? []).map(async (i) => ({
         kind: i.kind,
+        topic: i.topic ?? ("other" as const),
         content: redact ? await redact(i.content) : i.content,
         supersedesId: i.supersedesId,
         sourceSessionId: sessionId,
@@ -552,7 +836,7 @@ export class UnifiedMemory {
       })),
     );
 
-    const res = this.applyBatch({
+    const res = await this.applyBatchWithEmbeddings({
       coreContent,
       channelId,
       channelContent,

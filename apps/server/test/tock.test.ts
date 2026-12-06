@@ -2,7 +2,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { ExecutionGuards } from "../src/runtime/guards.js";
 import { isWithinQuietHours } from "../src/scheduling/push.js";
-import { HEARTBEAT_ROUTINE_ID, hhmmToUtcCron, MORNING_BRIEF_ROUTINE_ID } from "../src/scheduling/routines.js";
+import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID, nextLocalOccurrence } from "../src/scheduling/routines.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import type { SettingsStore } from "../src/persistence/settings.js";
 import type { Env } from "../src/types.js";
@@ -340,7 +340,7 @@ describe("tock backend", () => {
     expect(guards.recordSubrequest(2).allowed).toBe(false);
   });
 
-  it("evaluates quiet hours across timezones and converts morning brief time to UTC cron", () => {
+  it("evaluates quiet hours across timezones and computes DST-safe local morning brief times", () => {
     // 2026-11-25 18:00 UTC = 23:30 Asia/Kolkata
     const lateIst = new Date("2026-11-25T18:00:00Z");
     expect(isWithinQuietHours(lateIst, "Asia/Kolkata", "23:00", "07:30")).toBe(true);
@@ -348,8 +348,8 @@ describe("tock backend", () => {
     expect(isWithinQuietHours(lateIst, "UTC", "17:00", "19:00")).toBe(true);
     expect(isWithinQuietHours(lateIst, "UTC", null, null)).toBe(false);
 
-    expect(hhmmToUtcCron("08:00", "Asia/Kolkata", lateIst)).toBe("30 2 * * *");
-    expect(hhmmToUtcCron("08:00", "UTC", lateIst)).toBe("0 8 * * *");
+    expect(nextLocalOccurrence("08:00", "Asia/Kolkata", lateIst).toISOString()).toBe("2026-11-26T02:30:00.000Z");
+    expect(nextLocalOccurrence("08:00", "UTC", lateIst).toISOString()).toBe("2026-11-26T08:00:00.000Z");
   });
 
   it("gates notifications during quiet hours, lets urgent break through, and flushes digest", async () => {
@@ -401,7 +401,8 @@ describe("tock backend", () => {
 
     expect(synced.morningBrief.id).toBe(MORNING_BRIEF_ROUTINE_ID);
     expect(synced.morningBrief.enabled).toBe(true);
-    expect(synced.morningBrief.schedule).toBe("30 2 * * *");
+    expect(synced.morningBrief.scheduleType).toBe("daily");
+    expect(synced.morningBrief.schedule).toBe("08:00");
     expect(synced.morningBrief.schedulerJobId).toBeTruthy();
 
     const syncedAgain = await stub.syncProactiveRoutines();

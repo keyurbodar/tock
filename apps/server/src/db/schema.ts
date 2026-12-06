@@ -35,6 +35,13 @@ const V1_STATEMENTS: readonly string[] = [
     source_session_id TEXT,
     channel_id TEXT,
     superseded_by TEXT,
+    embedding BLOB,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS tock_memory_failures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    error TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS tock_memory_fts USING fts5(
@@ -81,6 +88,7 @@ const V1_STATEMENTS: readonly string[] = [
     watch_kind TEXT,
     watch_target TEXT,
     auto_delete_on_match INTEGER NOT NULL DEFAULT 0,
+    surface_id TEXT,
     updated_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS tock_routine_runs (
@@ -92,7 +100,9 @@ const V1_STATEMENTS: readonly string[] = [
     changed INTEGER NOT NULL DEFAULT 0,
     woke_model INTEGER NOT NULL DEFAULT 0,
     error TEXT,
-    summary TEXT
+    summary TEXT,
+    session_id TEXT,
+    operation_id TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS tock_mcp_servers (
     id TEXT PRIMARY KEY,
@@ -320,6 +330,7 @@ const V1_STATEMENTS: readonly string[] = [
     html TEXT NOT NULL,
     height INTEGER,
     version INTEGER NOT NULL DEFAULT 1,
+    share_token TEXT,
     updated_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS pending_asks (
@@ -375,6 +386,9 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_updated ON tock_html_visuals(updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received ON tock_webhook_deliveries(received_at ASC)`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_errors_hook ON tock_webhook_errors(hook_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_memory_failures_created ON tock_memory_failures(created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_routine_runs_session ON tock_routine_runs(session_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_html_visuals_share_token ON tock_html_visuals(share_token)`,
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

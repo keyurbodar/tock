@@ -1,4 +1,5 @@
 import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol";
+import { isTriageSession } from "../scheduling/routines.js";
 import type { SessionSummary } from "./summary.js";
 
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -178,6 +179,7 @@ export class ThreadIds {
     return this.#sql
       .exec<Row>(`SELECT ${COLUMNS} FROM tock_threads WHERE deleted = 0 AND id != ?`, MAIN_THREAD_ID)
       .toArray()
+      .filter((row) => !isTriageSession(row.session))
       .map((row) => toListed(this.#applyPending(row)));
   }
 

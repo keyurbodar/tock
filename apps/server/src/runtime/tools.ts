@@ -86,6 +86,7 @@ export interface TockToolsDeps {
   replyEmail: (input: { channelId?: string | null; emailId?: string; body: string }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
   listPipelines: () => PipelineRecord[];
   runPipeline: (pipelineId: string, input?: string) => Promise<PipelineRunRecord>;
+  resumePipeline?: (runId: string, approved?: boolean, note?: string) => Promise<PipelineRunRecord>;
   scheduleEventPoll: () => Promise<void>;
   onSurfaceUpdated: (surface: SurfaceRecord) => void;
   onTaskUpdated: (task: TaskRecord) => void;
@@ -127,7 +128,7 @@ const RoutineUpsertParams = obj({
   id: opt(str()),
   name: str(),
   schedule: str(),
-  scheduleType: union([lit("cron"), lit("interval"), lit("delayed")]),
+  scheduleType: union([lit("cron"), lit("interval"), lit("delayed"), lit("daily")]),
   prompt: str(),
   checkScript: opt(str()),
   quietIfUnchanged: opt(bool()),
@@ -136,6 +137,7 @@ const RoutineUpsertParams = obj({
   watchKind: opt(union([lit("script"), lit("url"), lit("mcp")])),
   watchTarget: opt(str()),
   autoDeleteOnMatch: opt(bool()),
+  surfaceId: opt(str()),
 });
 const RoutineDeleteParams = obj({ id: str() });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
@@ -215,14 +217,14 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const memorySearchTool = defineTool({
     name: "memory_search",
     description:
-      "Search unified long-term memory across all previous threads using full-text search.",
+      "Search unified long-term memory across all previous threads using hybrid FTS5 and semantic recall.",
     parameters: MemorySearchParams,
     replay: "safe",
-    async execute(args) {
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const hits = await deps.memory.searchHybrid(args.query, args.limit ?? 8, channelId);
       return {
-        output: [
-          { type: "text", text: JSON.stringify(deps.memory.search(args.query, args.limit ?? 8)) },
-        ],
+        output: [{ type: "text", text: JSON.stringify(hits) }],
       };
     },
   });
@@ -237,7 +239,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       }
       const safeContent = await deps.vault.redact(args.content);
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const res = deps.memory.applyBatch({
+      const res = await deps.memory.applyBatchWithEmbeddings({
         addItems: [
           {
             kind: args.kind,
@@ -249,6 +251,16 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
           },
         ],
       });
+      return { output: [{ type: "text", text: JSON.stringify(res) }] };
+    },
+  });
+
+  const memoryResetTool = defineTool({
+    name: "memory_reset",
+    description: "Wipe core, channel, and item memory cleanly (optionally scoped to one channelId).",
+    parameters: obj({ channelId: opt(str({ minLength: 1 })) }),
+    async execute(args) {
+      const res = deps.memory.reset(args.channelId ?? null);
       return { output: [{ type: "text", text: JSON.stringify(res) }] };
     },
   });
@@ -546,24 +558,28 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const routineUpsertTool = defineTool({
     name: "routine_upsert",
     description:
-      "Create or update a recurring watch or routine. Pass checkScript (TypeScript run in djs) or watchKind/watchTarget to hash external state with zero LLM tokens and only wake when it changes. Set autoDeleteOnMatch=true for one-shot async watchers that clean up automatically once state changes.",
+      "Create or update a recurring watch or routine. Pass checkScript (TypeScript run in djs) or watchKind/watchTarget to hash external state with zero LLM tokens and only wake when it changes. Set autoDeleteOnMatch=true for one-shot async watchers that clean up automatically once state changes. Pass surfaceId to patch a live Surface directly at 0 LLM tokens.",
     parameters: RoutineUpsertParams,
     async execute(args, api) {
       const currentChannelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const saved = await deps.routines.upsert({
-        id: args.id,
-        name: args.name,
-        schedule: args.schedule,
-        scheduleType: args.scheduleType,
-        prompt: args.prompt,
-        checkScript: args.checkScript ?? null,
-        quietIfUnchanged: args.quietIfUnchanged ?? true,
-        enabled: args.enabled ?? true,
-        channelId: args.channelId ?? currentChannelId,
-        watchKind: args.watchKind ?? null,
-        watchTarget: args.watchTarget ?? null,
-        autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
-      });
+      const saved = await deps.routines.upsert(
+        {
+          id: args.id,
+          name: args.name,
+          schedule: args.schedule,
+          scheduleType: args.scheduleType,
+          prompt: args.prompt,
+          checkScript: args.checkScript ?? null,
+          quietIfUnchanged: args.quietIfUnchanged ?? true,
+          enabled: args.enabled ?? true,
+          channelId: args.channelId ?? currentChannelId,
+          watchKind: args.watchKind ?? null,
+          watchTarget: args.watchTarget ?? null,
+          autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
+          surfaceId: args.surfaceId ?? null,
+        },
+        deps.settings.get().timezone,
+      );
       return { output: [{ type: "text", text: JSON.stringify(saved) }] };
     },
   });
@@ -799,15 +815,22 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       "List connected MCP servers with tool counts, search indexed MCP tools by query (returns compact matches plus full inputSchema for top hits), or inspect a specific server (full schemas if <=10 tools, compact summary if >10 tools).",
     parameters: McpListParams,
     replay: "safe",
-    async execute(args) {
+    async execute(args, api) {
+      const allowedMcp = deps.getChannelForSession(String(api.conversationId))?.config.allowedMcp ?? null;
       if (args.query && args.query.trim().length > 0) {
         if (args.server && deps.mcp.countIndexedTools(args.server) === 0) {
           await deps.mcp.discoverTools(args.server);
         }
-        const { matches, tools } = deps.mcp.searchTools(args.query, {
+        const raw = deps.mcp.searchTools(args.query, {
           serverName: args.server,
           limit: args.limit ?? 5,
         });
+        const matches = allowedMcp
+          ? raw.matches.filter((m) => allowedMcp.includes(m.serverName))
+          : raw.matches;
+        const tools = allowedMcp
+          ? raw.tools.filter((t) => allowedMcp.includes(t.serverName))
+          : raw.tools;
         return {
           output: [
             {
@@ -823,13 +846,16 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         };
       }
       if (!args.server) {
-        const servers = deps.mcp.listServers().map((s) => ({
-          name: s.name,
-          url: s.url,
-          authMode: s.authMode,
-          enabled: s.enabled,
-          toolCount: s.toolCount ?? deps.mcp.countIndexedTools(s.name),
-        }));
+        const servers = deps.mcp
+          .listServers()
+          .filter((s) => !allowedMcp || allowedMcp.includes(s.name))
+          .map((s) => ({
+            name: s.name,
+            url: s.url,
+            authMode: s.authMode,
+            enabled: s.enabled,
+            toolCount: s.toolCount ?? deps.mcp.countIndexedTools(s.name),
+          }));
         return { output: [{ type: "text", text: JSON.stringify({ servers }) }] };
       }
       const tools = await deps.mcp.discoverTools(args.server);
@@ -933,8 +959,11 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       "Execute TypeScript in the @earendil-works/djs WASM sandbox with tock.* APIs (fetch, callMcp, memory, files, scheduleFollowup, notify). Pass description: a few words on what this run does (for example \"Fetch a month of stories\"); the owner sees it in the work log.",
     parameters: CodemodeParams,
     async execute(args, api) {
+      const convId = String(api.conversationId);
+      const allowedMcp = deps.getChannelForSession(convId)?.config.allowedMcp ?? null;
       const res = await deps.djs.runCode(args.code, args.params ?? {}, {
-        readOnly: deps.isBackgroundSession(String(api.conversationId)),
+        readOnly: deps.isBackgroundSession(convId),
+        allowedMcp,
       });
       // A run that threw is a failed tool call, so the work log marks it failed instead of showing the error as output.
       return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
@@ -1319,9 +1348,27 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
+  const pipelineResumeTool = defineTool({
+    name: "pipeline_resume",
+    description: "Resume a pipeline run paused at a waiting_approval step (approve or reject).",
+    parameters: obj({
+      runId: str({ minLength: 1 }),
+      approved: opt(bool()),
+      note: opt(str()),
+    }),
+    async execute(args) {
+      if (!deps.resumePipeline) {
+        return { output: [{ type: "text", text: JSON.stringify({ error: "pipeline_resume_unavailable" }) }], isError: true };
+      }
+      const run = await deps.resumePipeline(args.runId, args.approved ?? true, args.note);
+      return { output: [{ type: "text", text: clipToolResult(JSON.stringify(run)) }] };
+    },
+  });
+
   const tools: ToolRegistration[] = [
     memorySearchTool,
     memorySaveTool,
+    memoryResetTool,
     memoryTopicsTool,
     memoryDeleteTopicTool,
     taskProposeTool,
@@ -1374,6 +1421,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     mcpUnwatchEventTool,
     pipelineListTool,
     pipelineRunTool,
+    pipelineResumeTool,
   ];
 
   const stableContextSection = section("tock_context", (api) => {
@@ -1419,12 +1467,17 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     sections.push(
       "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
     );
-    sections.push(
-      "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose."
-    );
-    sections.push(describeOpenUICatalog());
-    sections.push(describeSurfaceCatalog());
-    sections.push(htmlRenderPrompt());
+    const convId = String(api.conversationId);
+    const isScopedBackground =
+      deps.isBackgroundSession(convId) || deps.subagents.isSubagentConversation(convId);
+    if (!isScopedBackground) {
+      sections.push(
+        "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose."
+      );
+      sections.push(describeOpenUICatalog());
+      sections.push(describeSurfaceCatalog());
+      sections.push(htmlRenderPrompt());
+    }
     sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
     const quietStr = cfg.quietHoursStart && cfg.quietHoursEnd ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}` : "off";
     sections.push(
@@ -1475,6 +1528,27 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const guardHooks = hook(ToolTask, {
     async beforeTool(call, api) {
       const convId = String(api.conversationId);
+      const channelCfg = deps.getChannelForSession(convId)?.config;
+      if (channelCfg?.allowedMcp) {
+        if (call.name === "mcp_call" || call.name === "mcp_watch_event" || call.name === "mcp_discover") {
+          const server =
+            call.arguments && typeof call.arguments === "object"
+              ? String((call.arguments as { server?: unknown }).server ?? "").trim()
+              : "";
+          if (server && !channelCfg.allowedMcp.includes(server)) {
+            return { block: `channel_mcp_not_allowed:${server}` };
+          }
+        }
+      }
+      if (channelCfg?.allowedSkills && call.name === "skill_read") {
+        const skillName =
+          call.arguments && typeof call.arguments === "object"
+            ? String((call.arguments as { name?: unknown }).name ?? "").trim()
+            : "";
+        if (skillName && !channelCfg.allowedSkills.includes(skillName)) {
+          return { block: `channel_skill_not_allowed:${skillName}` };
+        }
+      }
       if (deps.isBackgroundSession(convId)) {
         const violation = await isBackgroundReadOnlyViolation(
           call.name,
@@ -1493,6 +1567,17 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       if (loop.blocked) {
         return {
           block: `loop_guard: tool "${call.name}" called identically ${loop.count} times in a row. Change strategy.`,
+        };
+      }
+      return undefined;
+    },
+    afterTool(_call, result, api) {
+      const convId = String(api.conversationId);
+      const budgetAction = deps.guards.checkTurnBudget(convId);
+      if (budgetAction && (budgetAction.kind === "update" || budgetAction.kind === "wrap_up")) {
+        return {
+          ...result,
+          output: [...(result.output ?? []), { type: "text", text: `\n\n[${budgetAction.note}]` }],
         };
       }
       return undefined;

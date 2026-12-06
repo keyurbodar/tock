@@ -51,6 +51,16 @@ export class SubagentPool {
       }));
   }
 
+  isSubagentConversation(conversationId: string): boolean {
+    const row = this.sql
+      .exec<{ task_id: string }>(
+        `SELECT task_id FROM tock_subagents WHERE conversation_id = ? LIMIT 1`,
+        conversationId,
+      )
+      .toArray()[0];
+    return Boolean(row);
+  }
+
   async acquire(taskId: string, conversationId: string, signal?: AbortSignal): Promise<void> {
     this.pruneStale();
     const existing = this.sql

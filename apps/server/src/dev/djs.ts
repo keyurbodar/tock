@@ -37,6 +37,7 @@ export interface DjsHostBridge {
   scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
   callMcpTool?: (server: string, tool: string, args: Record<string, unknown>) => Promise<unknown>;
   isMcpToolReadOnly?: (server: string, tool: string) => Promise<boolean>;
+  isMemoryPaused?: () => boolean;
 }
 
 export interface DjsRunResult {
@@ -180,7 +181,7 @@ export class DjsRuntime {
   async runCode(
     tsSource: string,
     params: Record<string, unknown> = {},
-    opts?: { maxFuel?: number; memoryLimit?: number; readOnly?: boolean },
+    opts?: { maxFuel?: number; memoryLimit?: number; readOnly?: boolean; allowedMcp?: readonly string[] | null },
   ): Promise<DjsRunResult> {
     const logs: string[] = [];
     const pushLog = (...args: unknown[]) => {
@@ -240,11 +241,14 @@ export class DjsRuntime {
           return { status: res.status, ok: res.ok, location, body: safeText };
         },
         "tock.memorySearch": (query: unknown, limit?: unknown) => {
-          return this.bridge.memory.search(String(query), typeof limit === "number" ? limit : 6);
+          return this.bridge.memory.searchHybrid(String(query), typeof limit === "number" ? limit : 6);
         },
         "tock.memorySave": (kind: unknown, content: unknown) => {
+          if (this.bridge.isMemoryPaused?.()) {
+            return { paused: true, addedIds: [] };
+          }
           const k = String(kind) as "fact" | "decision" | "summary" | "preference";
-          return this.bridge.memory.applyBatch({
+          return this.bridge.memory.applyBatchWithEmbeddings({
             addItems: [{ kind: k, content: String(content) }],
           });
         },
@@ -319,16 +323,20 @@ export class DjsRuntime {
           if (!this.bridge.callMcpTool) {
             throw new Error("mcp_not_available");
           }
+          const serverName = String(server);
+          if (opts?.allowedMcp && !opts.allowedMcp.includes(serverName)) {
+            throw new Error(`channel_mcp_not_allowed:${serverName}`);
+          }
           if (
             opts?.readOnly &&
-            !(await this.bridge.isMcpToolReadOnly?.(String(server), String(tool)))
+            !(await this.bridge.isMcpToolReadOnly?.(serverName, String(tool)))
           ) {
             throw new Error(
               `background_read_only: MCP tool "${String(tool)}" lacks readOnlyHint=true and is blocked during background turns`,
             );
           }
           const res = await this.bridge.callMcpTool(
-            String(server),
+            serverName,
             String(tool),
             (args && typeof args === "object" ? args : {}) as Record<string, unknown>,
           );

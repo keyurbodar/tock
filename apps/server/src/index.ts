@@ -6,6 +6,7 @@ import { handleLink } from "./channels/links.js";
 import { fixtureFetch } from "./dev/links.js";
 import { handleInboundMcpRequest } from "./mcp/server.js";
 import { searchMcpRegistry } from "./mcp/mcp-catalog.js";
+import { verifyShareToken } from "./persistence/visuals.js";
 import {
   extractDeliveryId,
   normalizeHeaders,
@@ -91,6 +92,29 @@ export default {
 
     if (url.pathname === "/api/health") {
       return Response.json({ ok: true, service: "tock" });
+    }
+
+    if (url.pathname.startsWith("/p/") && request.method === "GET") {
+      const token = url.pathname.slice("/p/".length);
+      const verified = await verifyShareToken(token, env.VAULT_MASTER_KEY ?? "");
+      if (!verified) {
+        return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+      }
+      const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(verified.owner));
+      const rendered = await stub.renderSharedHtmlVisual(verified.visualId, verified.nonce, url.origin);
+      if (!rendered) {
+        return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+      }
+      return new Response(rendered.document, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "private, no-store",
+          "content-security-policy":
+            "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https:; font-src data: https:",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff",
+        },
+      });
     }
 
     if (url.pathname === "/api/vitals" && request.method === "POST") {
