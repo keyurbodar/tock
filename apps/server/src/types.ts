@@ -28,6 +28,8 @@ export interface Env {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  WEBHOOK_EDGE_SECRET?: string;
+  WEBHOOK_SECRETS_JSON?: string;
 }
 
 export type ThinkingLevelOption = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -101,6 +103,7 @@ export interface RoutineRecord {
   channelId?: string | null;
   watchKind?: "script" | "url" | "mcp" | null;
   watchTarget?: string | null;
+  autoDeleteOnMatch?: boolean;
 }
 
 export interface McpServerRecord {
@@ -116,6 +119,8 @@ export interface McpServerRecord {
   checkedAt: number | null;
   lastError: string | null;
   lastFailureKind?: McpFailureKind | null;
+  allowTools?: string[] | null;
+  denyTools?: string[] | null;
 }
 
 export type McpServerView = Omit<McpServerRecord, "headersJson" | "managerServerId"> & {

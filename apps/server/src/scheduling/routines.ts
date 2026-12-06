@@ -19,12 +19,21 @@ export interface RoutineRunRecord {
 
 export type RoutineInput = Omit<
   RoutineRecord,
-  "id" | "lastHash" | "schedulerJobId" | "lastRunAt" | "updatedAt" | "channelId" | "watchKind" | "watchTarget"
+  | "id"
+  | "lastHash"
+  | "schedulerJobId"
+  | "lastRunAt"
+  | "updatedAt"
+  | "channelId"
+  | "watchKind"
+  | "watchTarget"
+  | "autoDeleteOnMatch"
 > & {
   id?: string;
   channelId?: string | null;
   watchKind?: "script" | "url" | "mcp" | null;
   watchTarget?: string | null;
+  autoDeleteOnMatch?: boolean;
 };
 
 export interface RoutineSchedulerLike {
@@ -77,7 +86,7 @@ export function hhmmToUtcCron(hhmm: string, timezone: string, refDate = new Date
 }
 
 const COLUMNS =
-  "id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target";
+  "id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, auto_delete_on_match";
 
 export class RoutineStore {
   private readonly sql: SqlStorage;
@@ -129,8 +138,8 @@ export class RoutineStore {
 
     const now = Date.now();
     this.sql.exec(
-      `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, auto_delete_on_match)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          schedule = excluded.schedule,
@@ -143,7 +152,8 @@ export class RoutineStore {
          updated_at = excluded.updated_at,
          channel_id = excluded.channel_id,
          watch_kind = excluded.watch_kind,
-         watch_target = excluded.watch_target`,
+         watch_target = excluded.watch_target,
+         auto_delete_on_match = excluded.auto_delete_on_match`,
       id,
       input.name,
       input.schedule,
@@ -159,6 +169,7 @@ export class RoutineStore {
       input.channelId ?? null,
       input.watchKind ?? null,
       input.watchTarget ?? null,
+      input.autoDeleteOnMatch ? 1 : 0,
     );
 
     return this.get(id)!;
@@ -355,6 +366,7 @@ export class RoutineStore {
       channelId: r.channel_id ? String(r.channel_id) : null,
       watchKind: wk === "script" || wk === "url" || wk === "mcp" ? wk : null,
       watchTarget: r.watch_target ? String(r.watch_target) : null,
+      autoDeleteOnMatch: Number(r.auto_delete_on_match ?? 0) === 1,
     };
   }
 }

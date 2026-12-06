@@ -321,7 +321,7 @@ export async function handleInboundMcpRequest(
             out = await stub.readWorkspaceFile(String(args.path ?? ""));
             break;
           case "send_channel_message":
-            out = await stub.chatPrompt(
+            out = await stub.sendChannelMessageForMcp(
               String(args.text ?? ""),
               typeof args.channelId === "string" ? args.channelId : undefined,
             );

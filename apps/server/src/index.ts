@@ -6,6 +6,11 @@ import { handleLink } from "./channels/links.js";
 import { fixtureFetch } from "./dev/links.js";
 import { handleInboundMcpRequest } from "./mcp/server.js";
 import { searchMcpRegistry } from "./mcp/mcp-catalog.js";
+import {
+  extractDeliveryId,
+  normalizeHeaders,
+  verifyEdgeWebhookRequest,
+} from "./webhooks/verify.js";
 
 export { TockDO } from "./do.js";
 export { OAuthStore } from "./mcp/oauth-store.js";
@@ -108,16 +113,33 @@ export default {
       if (!rawBytes) {
         return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
       }
+      const edgeAuth = await verifyEdgeWebhookRequest(request, rawBytes, env, hookId, token);
+      if (!edgeAuth.ok) {
+        return Response.json({ ok: false, error: edgeAuth.error }, { status: edgeAuth.status });
+      }
+      const rawBody = new TextDecoder().decode(rawBytes);
       let payload: unknown = {};
       if (rawBytes.byteLength > 0) {
         try {
-          payload = JSON.parse(new TextDecoder().decode(rawBytes));
+          payload = JSON.parse(rawBody);
         } catch {
           return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
         }
       }
+      const deliveryId = await extractDeliveryId(request.headers, rawBytes);
+      const headers = normalizeHeaders(request.headers);
       const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
-      const res = await stub.handleWebhook(hookId, token, payload, filterPlugin, channelId);
+      const res = await stub.enqueueWebhook({
+        hookId,
+        deliveryId,
+        token,
+        headers,
+        rawBody,
+        payload,
+        verifiedAtEdge: edgeAuth.verifiedAtEdge,
+        filterPlugin,
+        channelId,
+      });
       return Response.json(res, { status: res.accepted ? 202 : 401 });
     }
 

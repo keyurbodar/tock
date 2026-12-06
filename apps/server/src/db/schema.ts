@@ -80,6 +80,7 @@ const V1_STATEMENTS: readonly string[] = [
     channel_id TEXT,
     watch_kind TEXT,
     watch_target TEXT,
+    auto_delete_on_match INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS tock_routine_runs (
@@ -105,7 +106,24 @@ const V1_STATEMENTS: readonly string[] = [
     checked_at INTEGER,
     last_error TEXT,
     last_failure_kind TEXT,
+    allow_tools_json TEXT,
+    deny_tools_json TEXT,
     updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS tock_mcp_tools (
+    server_name TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    input_schema_json TEXT NOT NULL DEFAULT '{}',
+    read_only INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (server_name, tool_name)
+  ) WITHOUT ROWID`,
+  `CREATE VIRTUAL TABLE IF NOT EXISTS tock_mcp_tools_fts USING fts5(
+    server_name UNINDEXED,
+    tool_name,
+    description,
+    tokenize='porter unicode61'
   )`,
   `CREATE TABLE IF NOT EXISTS tock_mcp_event_watches (
     id TEXT PRIMARY KEY,
@@ -117,7 +135,23 @@ const V1_STATEMENTS: readonly string[] = [
     note TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
-    failures INTEGER NOT NULL DEFAULT 0
+    failures INTEGER NOT NULL DEFAULT 0,
+    poll_interval_s INTEGER NOT NULL DEFAULT 300,
+    next_poll_at INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS tock_webhook_deliveries (
+    hook_id TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    PRIMARY KEY (hook_id, delivery_id)
+  ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS tock_webhook_errors (
+    id TEXT PRIMARY KEY,
+    hook_id TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
+    filter_script TEXT,
+    error TEXT NOT NULL,
+    created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS tock_files (
     id TEXT PRIMARY KEY,
@@ -339,6 +373,8 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_tasks_status ON tock_tasks(status, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_deliverables_updated ON tock_deliverables(updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_updated ON tock_html_visuals(updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received ON tock_webhook_deliveries(received_at ASC)`,
+  `CREATE INDEX IF NOT EXISTS idx_webhook_errors_hook ON tock_webhook_errors(hook_id, created_at DESC)`,
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

@@ -27,7 +27,11 @@ import { codeRunText, FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
 import type { UnifiedMemory } from "../memory/memory.js";
 import type { Vault } from "../secrets/vault.js";
 import { clipToolResult, type ExecutionGuards } from "./guards.js";
-import type { McpHub } from "../mcp/mcp.js";
+import {
+  MIN_EVENT_POLL_INTERVAL_S,
+  oneLineDescription,
+  type McpHub,
+} from "../mcp/mcp.js";
 import type { SubagentPool } from "./subagents.js";
 import type { SettingsStore } from "../persistence/settings.js";
 import type { RoutineStore } from "../scheduling/routines.js";
@@ -128,6 +132,10 @@ const RoutineUpsertParams = obj({
   checkScript: opt(str()),
   quietIfUnchanged: opt(bool()),
   enabled: opt(bool()),
+  channelId: opt(str()),
+  watchKind: opt(union([lit("script"), lit("url"), lit("mcp")])),
+  watchTarget: opt(str()),
+  autoDeleteOnMatch: opt(bool()),
 });
 const RoutineDeleteParams = obj({ id: str() });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
@@ -172,7 +180,11 @@ const NotifyOwnerParams = obj({
   body: str(),
   urgency: opt(union([lit("low"), lit("normal"), lit("urgent")]))
 });
-const McpListParams = obj({ server: opt(str()) });
+const McpListParams = obj({
+  server: opt(str()),
+  query: opt(str()),
+  limit: opt(num({ minimum: 1, maximum: 25 })),
+});
 const McpCallParams = obj({ server: str(), tool: str(), args: opt(map(unknown())) });
 const SubagentParams = obj({ task: str() });
 const CodemodeParams = obj({ code: str(), params: opt(map(unknown())), description: opt(str()) });
@@ -534,9 +546,10 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const routineUpsertTool = defineTool({
     name: "routine_upsert",
     description:
-      "Create or update a recurring watch or routine. Pass checkScript (TypeScript run in djs using tock.fetch) to hash external state with zero LLM tokens and only wake when it changes.",
+      "Create or update a recurring watch or routine. Pass checkScript (TypeScript run in djs) or watchKind/watchTarget to hash external state with zero LLM tokens and only wake when it changes. Set autoDeleteOnMatch=true for one-shot async watchers that clean up automatically once state changes.",
     parameters: RoutineUpsertParams,
-    async execute(args) {
+    async execute(args, api) {
+      const currentChannelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
       const saved = await deps.routines.upsert({
         id: args.id,
         name: args.name,
@@ -546,6 +559,10 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         checkScript: args.checkScript ?? null,
         quietIfUnchanged: args.quietIfUnchanged ?? true,
         enabled: args.enabled ?? true,
+        channelId: args.channelId ?? currentChannelId,
+        watchKind: args.watchKind ?? null,
+        watchTarget: args.watchTarget ?? null,
+        autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
       });
       return { output: [{ type: "text", text: JSON.stringify(saved) }] };
     },
@@ -779,18 +796,75 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const mcpListTool = defineTool({
     name: "mcp_discover",
     description:
-      "List connected Remote MCP servers or discover tools exposed by a specific MCP server.",
+      "List connected MCP servers with tool counts, search indexed MCP tools by query (returns compact matches plus full inputSchema for top hits), or inspect a specific server (full schemas if <=10 tools, compact summary if >10 tools).",
     parameters: McpListParams,
     replay: "safe",
     async execute(args) {
+      if (args.query && args.query.trim().length > 0) {
+        if (args.server && deps.mcp.countIndexedTools(args.server) === 0) {
+          await deps.mcp.discoverTools(args.server);
+        }
+        const { matches, tools } = deps.mcp.searchTools(args.query, {
+          serverName: args.server,
+          limit: args.limit ?? 5,
+        });
+        return {
+          output: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                query: args.query,
+                ...(args.server ? { server: args.server } : {}),
+                matches,
+                tools,
+              }),
+            },
+          ],
+        };
+      }
       if (!args.server) {
-        const servers = deps.mcp
-          .listServers()
-          .map((s) => ({ name: s.name, url: s.url, authMode: s.authMode, enabled: s.enabled }));
+        const servers = deps.mcp.listServers().map((s) => ({
+          name: s.name,
+          url: s.url,
+          authMode: s.authMode,
+          enabled: s.enabled,
+          toolCount: s.toolCount ?? deps.mcp.countIndexedTools(s.name),
+        }));
         return { output: [{ type: "text", text: JSON.stringify({ servers }) }] };
       }
       const tools = await deps.mcp.discoverTools(args.server);
-      return { output: [{ type: "text", text: JSON.stringify({ server: args.server, tools }) }] };
+      if (tools.length <= 10) {
+        return {
+          output: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                server: args.server,
+                totalTools: tools.length,
+                mode: "full",
+                tools,
+              }),
+            },
+          ],
+        };
+      }
+      return {
+        output: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              server: args.server,
+              totalTools: tools.length,
+              mode: "compact",
+              tools: tools.map((t) => ({
+                name: t.name,
+                description: oneLineDescription(t.description),
+                readOnly: t.readOnly,
+              })),
+            }),
+          },
+        ],
+      };
     },
   });
 
@@ -1186,13 +1260,14 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
 
   const mcpWatchEventTool = defineTool({
     name: "mcp_watch_event",
-    description: "Subscribe this channel to an MCP server's SEP-3415 event stream.",
+    description: "Subscribe this channel to an opt-in MCP server SEP-3415 event stream (minimum 5-minute interval with exponential backoff on empty/error polls).",
     parameters: obj({
       server: str({ minLength: 1 }),
       event: str({ minLength: 1 }),
       note: str({ minLength: 1 }),
       args: opt(map(unknown())),
       ttlMs: opt(num({ minimum: 60_000 })),
+      pollIntervalSeconds: opt(num({ minimum: MIN_EVENT_POLL_INTERVAL_S })),
     }),
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? "";
@@ -1203,6 +1278,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         args: args.args,
         note: args.note,
         ttlMs: args.ttlMs,
+        pollIntervalSeconds: args.pollIntervalSeconds,
       });
       await deps.scheduleEventPoll();
       return { output: [{ type: "text", text: JSON.stringify(watch) }] };

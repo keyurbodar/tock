@@ -128,36 +128,53 @@ export class DjsRuntime {
 
   async runWebhookFilter(
     scriptNameOrPath: string,
-    payload: unknown,
-  ): Promise<WebhookFilterResult> {
+    input: { headers: Record<string, string>; payload: unknown },
+  ): Promise<
+    | { readonly ok: true; readonly pass: boolean; readonly summary?: string; readonly channelId?: string }
+    | { readonly ok: false; readonly error: string }
+  > {
     const tsSource = this.bridge.workspace?.readScript(scriptNameOrPath);
     if (!tsSource) {
       return { ok: false, error: `webhook_filter_not_found:${scriptNameOrPath}` };
     }
-    const res = await this.runCode(tsSource, { payload }, { readOnly: true });
+    const res = await this.runCode(
+      tsSource,
+      { headers: input.headers, payload: input.payload },
+      { readOnly: true },
+    );
     if (!res.ok) {
-      return { ok: false, error: res.error ?? "webhook_filter_failed" };
+      return { ok: false, error: res.error ?? "webhook_filter_execution_failed" };
     }
+    if (res.valueJson === undefined) {
+      return { ok: false, error: "webhook_filter_empty_return" };
+    }
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(res.valueJson ?? "true") as unknown;
-      if (typeof parsed === "boolean") {
-        return { ok: true, pass: parsed };
-      }
-      if (typeof parsed === "object" && parsed !== null) {
-        const record = parsed as { pass?: unknown; summary?: unknown };
-        return {
-          ok: true,
-          pass: record.pass !== false,
-          ...(typeof record.summary === "string" ? { summary: record.summary } : {}),
-        };
-      }
-      return { ok: false, error: "webhook_filter_invalid_output:expected_boolean_or_object" };
-    } catch (err) {
-      return {
-        ok: false,
-        error: `webhook_filter_invalid_output:${err instanceof Error ? err.message : String(err)}`,
-      };
+      parsed = JSON.parse(res.valueJson);
+    } catch {
+      return { ok: false, error: "webhook_filter_invalid_json" };
     }
+    if (typeof parsed === "boolean") {
+      return { ok: true, pass: parsed };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "webhook_filter_invalid_return" };
+    }
+    const obj = parsed as { pass?: unknown; summary?: unknown; channelId?: unknown };
+    if (typeof obj.pass !== "boolean") {
+      return { ok: false, error: "webhook_filter_missing_pass_boolean" };
+    }
+    const summary = typeof obj.summary === "string" ? obj.summary : undefined;
+    const channelId =
+      typeof obj.channelId === "string" && obj.channelId.trim().length > 0
+        ? obj.channelId.trim()
+        : undefined;
+    return {
+      ok: true,
+      pass: obj.pass,
+      ...(summary !== undefined ? { summary } : {}),
+      ...(channelId !== undefined ? { channelId } : {}),
+    };
   }
 
   async runCode(
