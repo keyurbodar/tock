@@ -238,7 +238,7 @@ async function extractWordXmlBlocks(
 
 async function extractDocx(bytes: Uint8Array): Promise<ExtractedDocument> {
   const { unzipFiltered } = await import("./zip.js");
-  const entries = unzipFiltered(bytes, {
+  const entries = await unzipFiltered(bytes, {
     acceptName: (name) =>
       name === "word/document.xml" ||
       /^word\/header\d+\.xml$/i.test(name) ||
@@ -436,7 +436,7 @@ async function parseWorksheetRows(
 
 async function extractXlsx(bytes: Uint8Array): Promise<ExtractedDocument> {
   const { unzipFiltered } = await import("./zip.js");
-  const entries = unzipFiltered(bytes, {
+  const entries = await unzipFiltered(bytes, {
     acceptName: (name) =>
       name === "xl/sharedStrings.xml" ||
       name === "xl/workbook.xml" ||

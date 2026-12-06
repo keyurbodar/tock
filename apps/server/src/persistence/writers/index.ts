@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Csv from "effect/encoding/Csv";
 import * as Stream from "effect/Stream";
-import type { Zippable } from "fflate";
+import { zipEntries } from "../zip.js";
 import { base64ToBytes } from "../../lib/crypto.js";
 import { runBounded } from "../../lib/effect.js";
 import {
@@ -139,12 +139,11 @@ async function buildZipBytes(
     },
   );
 
-  const { zipSync } = await import("fflate");
-  const archive: Zippable = {};
+  const archive: Record<string, Uint8Array> = {};
   for (const [entryName, bytes] of resolved) {
     archive[entryName] = bytes;
   }
-  return zipSync(archive, { level: 1 });
+  return zipEntries(archive);
 }
 
 async function encodeCsvRows(

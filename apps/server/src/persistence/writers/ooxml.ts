@@ -1,6 +1,6 @@
-import type { Zippable } from "fflate";
 import { escapeXml } from "../../lib/text.js";
 import type { ExtractedDocument } from "../documents.js";
+import { zipEntries } from "../zip.js";
 import {
   formatCellText,
   formatMarkdownTable,
@@ -10,7 +10,6 @@ import {
   type CellScalar,
 } from "./shared.js";
 
-const utf8Encoder = new TextEncoder();
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const DOC_RELS_BASE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -73,8 +72,6 @@ export async function buildXlsxArtifact(
   if (sheets.length === 0) {
     throw new Error("xlsx_sheets_required");
   }
-  const { strToU8, zipSync } = await import("fflate");
-
   const sharedStrings: string[] = [];
   const sharedIndex = new Map<string, number>();
   const internString = (text: string): number => {
@@ -92,7 +89,7 @@ export async function buildXlsxArtifact(
     rows: [...(sheet.headers ? [sheet.headers] : []), ...sheet.rows],
   }));
 
-  const archive: Zippable = {};
+  const archive: Record<string, string | Uint8Array> = {};
   const sheetOverrides: string[] = [];
   const workbookRels: string[] = [];
   const workbookSheets: string[] = [];
@@ -145,9 +142,8 @@ export async function buildXlsxArtifact(
     const tableMd = formatMarkdownTable(textRows);
     if (tableMd) extractedSections.push(`## ${sheet.name}\n${tableMd}`);
 
-    archive[`xl/worksheets/sheet${sheetNum}.xml`] = strToU8(
-      `${XML_DECL}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rowXmls.join("")}</sheetData></worksheet>`,
-    );
+    archive[`xl/worksheets/sheet${sheetNum}.xml`] =
+      `${XML_DECL}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rowXmls.join("")}</sheetData></worksheet>`;
     sheetOverrides.push(
       `<Override PartName="/xl/worksheets/sheet${sheetNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
     );
@@ -169,33 +165,28 @@ export async function buildXlsxArtifact(
     })
     .join("");
 
-  archive["[Content_Types].xml"] = strToU8(
-    contentTypesDoc([
-      `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`,
-      `<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>`,
-      `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`,
-      ...sheetOverrides,
-    ]),
-  );
-  archive["_rels/.rels"] = strToU8(relsDoc([relXml("rId1", "officeDocument", "xl/workbook.xml")]));
-  archive["xl/workbook.xml"] = strToU8(
-    `${XML_DECL}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${DOC_RELS_BASE}"><sheets>${workbookSheets.join("")}</sheets></workbook>`,
-  );
-  archive["xl/_rels/workbook.xml.rels"] = strToU8(relsDoc(workbookRels));
-  archive["xl/sharedStrings.xml"] = strToU8(
-    `${XML_DECL}<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sharedStrings.length}" uniqueCount="${sharedStrings.length}">${siXml}</sst>`,
-  );
-  archive["xl/styles.xml"] = strToU8(
+  archive["[Content_Types].xml"] = contentTypesDoc([
+    `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`,
+    `<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>`,
+    `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`,
+    ...sheetOverrides,
+  ]);
+  archive["_rels/.rels"] = relsDoc([relXml("rId1", "officeDocument", "xl/workbook.xml")]);
+  archive["xl/workbook.xml"] =
+    `${XML_DECL}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${DOC_RELS_BASE}"><sheets>${workbookSheets.join("")}</sheets></workbook>`;
+  archive["xl/_rels/workbook.xml.rels"] = relsDoc(workbookRels);
+  archive["xl/sharedStrings.xml"] =
+    `${XML_DECL}<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sharedStrings.length}" uniqueCount="${sharedStrings.length}">${siXml}</sst>`;
+  archive["xl/styles.xml"] =
     `${XML_DECL}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-      `<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
-      `<fills count="1"><fill><patternFill patternType="none"/></fill></fills>` +
-      `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
-      `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-      `<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>`,
-  );
+    `<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
+    `<fills count="1"><fill><patternFill patternType="none"/></fill></fills>` +
+    `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
+    `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+    `<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>`;
 
   return {
-    bytes: zipSync(archive, { level: 1 }),
+    bytes: await zipEntries(archive),
     preExtracted: {
       kind: "xlsx",
       text: extractedSections.join("\n\n").trim(),
@@ -221,7 +212,6 @@ function docxParagraphXml(
 export async function buildDocxArtifact(
   input: ArtifactInput,
 ): Promise<{ readonly bytes: Uint8Array; readonly preExtracted: ExtractedDocument }> {
-  const { zipSync } = await import("fflate");
   const bodyParts: string[] = [];
   const extractedBlocks: string[] = [];
   let paragraphs = 0;
@@ -303,29 +293,21 @@ export async function buildDocxArtifact(
 
   if (bodyParts.length === 0) bodyParts.push(docxParagraphXml(""));
 
-  const bytes = zipSync(
-    {
-      "[Content_Types].xml": utf8Encoder.encode(
-        contentTypesDoc([
-          `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`,
-          `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`,
-        ]),
-      ),
-      "_rels/.rels": utf8Encoder.encode(relsDoc([relXml("rId1", "officeDocument", "word/document.xml")])),
-      "word/_rels/document.xml.rels": utf8Encoder.encode(relsDoc([relXml("rId1", "styles", "styles.xml")])),
-      "word/styles.xml": utf8Encoder.encode(
-        `${XML_DECL}<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
-          `<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>` +
-          `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:sz w:val="30"/></w:rPr></w:style>` +
-          `<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style>` +
-          `<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:b/><w:sz w:val="22"/></w:rPr></w:style></w:styles>`,
-      ),
-      "word/document.xml": utf8Encoder.encode(
-        `${XML_DECL}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${bodyParts.join("")}<w:sectPr/></w:body></w:document>`,
-      ),
-    },
-    { level: 1 },
-  );
+  const bytes = await zipEntries({
+    "[Content_Types].xml": contentTypesDoc([
+      `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`,
+      `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`,
+    ]),
+    "_rels/.rels": relsDoc([relXml("rId1", "officeDocument", "word/document.xml")]),
+    "word/_rels/document.xml.rels": relsDoc([relXml("rId1", "styles", "styles.xml")]),
+    "word/styles.xml":
+      `${XML_DECL}<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+      `<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>` +
+      `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:sz w:val="30"/></w:rPr></w:style>` +
+      `<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style>` +
+      `<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:b/><w:sz w:val="22"/></w:rPr></w:style></w:styles>`,
+    "word/document.xml": `${XML_DECL}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${bodyParts.join("")}<w:sectPr/></w:body></w:document>`,
+  });
 
   return {
     bytes,

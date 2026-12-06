@@ -1,4 +1,5 @@
 import { HttpBodies } from "@tock/protocol";
+import * as Cookies from "effect/http/Cookies";
 import {
   accessCookie,
   accessKeyDigest,
@@ -149,8 +150,11 @@ export default {
     if (!auth.ok) return Response.json({ ok: false, error: auth.reason }, { status: 401 });
 
     if ((url.pathname === "/api/link" || url.pathname === "/api/link/icon") && request.method === "GET") {
+      const cookieHeader = request.headers.get("cookie");
       const fixture =
-        env.DEV_ALLOW_ANON === "1" && /(?:^|;\s*)tock-link-fixture=1(?:;|$)/.test(request.headers.get("cookie") ?? "");
+        env.DEV_ALLOW_ANON === "1" &&
+        cookieHeader !== null &&
+        Cookies.parseHeader(cookieHeader)["tock-link-fixture"] === "1";
       if (!fixture) {
         return handleLink(
           url,

@@ -76,7 +76,7 @@ describe("tock production hardening", () => {
         expect(tables.has(dead)).toBe(false);
       }
       const version = sql.exec<{ value: string }>("SELECT value FROM tock_meta WHERE key = 'schema_version'").one();
-      expect(version.value).toBe("1");
+      expect(version.value).toBe("2");
     });
   });
 

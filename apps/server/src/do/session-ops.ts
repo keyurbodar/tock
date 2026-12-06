@@ -401,7 +401,7 @@ export async function importBackupAndSync(
   deps: SessionOpsDeps,
   bytes: Uint8Array,
 ): Promise<{ restored: Record<string, number> }> {
-  const result = importPortableZip(deps.ctx.storage, bytes);
+  const result = await importPortableZip(deps.ctx.storage, bytes);
   deps.memory.invalidateCaches();
   const timezone = deps.settingsStore.get().timezone;
   for (const r of deps.routines.list()) {

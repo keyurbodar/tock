@@ -2,7 +2,6 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
-import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import type { ThreadIds } from "../src/channels/threads.js";
 import type { DjsRuntime } from "../src/dev/djs.js";
@@ -17,6 +16,7 @@ import type { SettingsStore } from "../src/persistence/settings.js";
 import type { SurfaceStore } from "../src/persistence/surfaces.js";
 import type { HtmlVisualStore } from "../src/persistence/visuals.js";
 import type { WorkspaceStore } from "../src/persistence/workspace.js";
+import { unzipFiltered } from "../src/persistence/zip.js";
 import type { ExecutionGuards } from "../src/runtime/guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools.js";
@@ -249,7 +249,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
 
       const raw = await doInst.files.get(created.id);
       expect(raw).not.toBeNull();
-      expect(strFromU8(raw!.bytes.subarray(0, 5))).toBe("%PDF-");
+      expect(new TextDecoder().decode(raw!.bytes.subarray(0, 5))).toBe("%PDF-");
 
       const extracted = await doInst.files.readExtracted(created.id);
       expect(extracted?.kind).toBe("pdf");
@@ -412,11 +412,12 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(created.ref).toBe(`@file:${created.id}/deliverable.zip`);
 
       const storedZip = await doInst.files.get(created.id);
-      const unzipped = unzipSync(storedZip!.bytes);
+      const unzipped = await unzipFiltered(storedZip!.bytes, { maxTotalBytes: 20 * 1024 * 1024 });
+      const utf8 = new TextDecoder();
       expect(Object.keys(unzipped).sort()).toEqual(["assets/diagram.png", "data.json", "notes.md"]);
       expect(Array.from(unzipped["assets/diagram.png"]!)).toEqual(Array.from(pngBytes));
-      expect(strFromU8(unzipped["notes.md"]!)).toBe("# Bundle Notes\nIncluded from workspace.");
-      expect(strFromU8(unzipped["data.json"]!)).toBe(inlineJson);
+      expect(utf8.decode(unzipped["notes.md"]!)).toBe("# Bundle Notes\nIncluded from workspace.");
+      expect(utf8.decode(unzipped["data.json"]!)).toBe(inlineJson);
     });
   });
 

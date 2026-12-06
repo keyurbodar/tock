@@ -1,14 +1,17 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do.js";
 import { extractDocumentText } from "../src/persistence/documents.js";
 import { importPortableZip, InvalidBackupError } from "../src/persistence/export.js";
 import { FileStore } from "../src/persistence/files.js";
-import { isZipLimitError, unzipFiltered } from "../src/persistence/zip.js";
+import { isZipLimitError, unzipFiltered, zipEntries } from "../src/persistence/zip.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+const strToU8 = (s: string) => utf8Encoder.encode(s);
+const strFromU8 = (b: Uint8Array) => utf8Decoder.decode(b);
 
 function buildMinimalPdf(pages: readonly string[]): Uint8Array {
   const enc = new TextEncoder();
@@ -62,7 +65,7 @@ function buildMinimalPdf(pages: readonly string[]): Uint8Array {
   return out;
 }
 
-function buildSampleDocx(): Uint8Array {
+async function buildSampleDocx(): Promise<Uint8Array> {
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
@@ -84,17 +87,14 @@ function buildSampleDocx(): Uint8Array {
 <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:p><w:r><w:t>CONFIDENTIAL ROADMAP</w:t></w:r></w:p>
 </w:hdr>`;
-  return zipSync(
-    {
-      "word/document.xml": strToU8(documentXml),
-      "word/header1.xml": strToU8(headerXml),
-      "word/media/skipped-image.png": new Uint8Array(128 * 1024).fill(0xab),
-    },
-    { level: 1 },
-  );
+  return zipEntries({
+    "word/document.xml": documentXml,
+    "word/header1.xml": headerXml,
+    "word/media/skipped-image.png": new Uint8Array(128 * 1024).fill(0xab),
+  });
 }
 
-function buildSampleXlsx(): Uint8Array {
+async function buildSampleXlsx(): Promise<Uint8Array> {
   const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheets>
@@ -133,16 +133,13 @@ function buildSampleXlsx(): Uint8Array {
     </row>
   </sheetData>
 </worksheet>`;
-  return zipSync(
-    {
-      "xl/workbook.xml": strToU8(workbookXml),
-      "xl/sharedStrings.xml": strToU8(sharedStringsXml),
-      "xl/worksheets/sheet1.xml": strToU8(sheet1Xml),
-      "xl/worksheets/sheet2.xml": strToU8(sheet2Xml),
-      "xl/media/huge-chart.png": new Uint8Array(128 * 1024).fill(0xcd),
-    },
-    { level: 1 },
-  );
+  return zipEntries({
+    "xl/workbook.xml": workbookXml,
+    "xl/sharedStrings.xml": sharedStringsXml,
+    "xl/worksheets/sheet1.xml": sheet1Xml,
+    "xl/worksheets/sheet2.xml": sheet2Xml,
+    "xl/media/huge-chart.png": new Uint8Array(128 * 1024).fill(0xcd),
+  });
 }
 
 describe("Wave 3 document ingestion", () => {
@@ -159,7 +156,7 @@ describe("Wave 3 document ingestion", () => {
   });
 
   it("extracts paragraphs, decoded entities, headers, and tables from a real DOCX ZIP", async () => {
-    const docxBytes = buildSampleDocx();
+    const docxBytes = await buildSampleDocx();
     const extracted = await extractDocumentText(
       docxBytes,
       "roadmap.docx",
@@ -176,7 +173,7 @@ describe("Wave 3 document ingestion", () => {
   });
 
   it("extracts shared strings, sheet names, sparse columns, and Markdown tables from a real XLSX ZIP", async () => {
-    const xlsxBytes = buildSampleXlsx();
+    const xlsxBytes = await buildSampleXlsx();
     const extracted = await extractDocumentText(
       xlsxBytes,
       "financials.xlsx",
@@ -269,7 +266,7 @@ describe("Wave 3 FileStore FTS5 indexing & readExtracted", () => {
     const docxMeta = await stub.uploadFile(
       "roadmap.docx",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      buildSampleDocx(),
+      await buildSampleDocx(),
       "sess-1",
     );
     const pngMeta = await stub.uploadFile(
@@ -468,7 +465,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     expect(exportRes.headers.get("content-disposition")).toBe('attachment; filename="tock-backup.zip"');
 
     const zipBytes = new Uint8Array(await exportRes.arrayBuffer());
-    const unzipped = unzipSync(zipBytes);
+    const unzipped = await unzipFiltered(zipBytes, { maxTotalBytes: 20 * 1024 * 1024 });
     const entryNames = Object.keys(unzipped).sort();
 
     expect(entryNames).toContain("manifest.json");
@@ -587,7 +584,8 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     expect(verified.wsContent).toContain("Portable backup notes.");
     expect(verified.routineName).toBe("Morning Triage");
     expect(verified.routineSchedule).toBe("08:00");
-    expect(verified.routineJobId).toBeNull();
+    expect(verified.routineJobId).not.toBeNull();
+    expect(verified.routineJobId).not.toBe("old-job-id");
     expect(verified.taskTitle).toBe("Ship W10");
     expect(verified.taskStatus).toBe("working");
     expect(verified.hookName).toBe("GitHub Releases");
@@ -613,7 +611,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     expect(corruptBody.ok).toBe(false);
     expect(corruptBody.error).toContain("invalid_backup_zip");
 
-    const badManifestZip = zipSync({ "manifest.json": strToU8(JSON.stringify({ version: 99 })) });
+    const badManifestZip = await zipEntries({ "manifest.json": JSON.stringify({ version: 99 }) });
     const badManifestRes = await SELF.fetch("https://tock.local/api/import", {
       method: "POST",
       headers: { "x-tock-owner": owner, "content-type": "application/zip" },
@@ -626,8 +624,8 @@ describe("Wave 3 portable ZIP backup and restore", () => {
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (_instance, state) => {
-      const noManifestZip = zipSync({ "memory/core.md": strToU8("orphan") });
-      expect(() => importPortableZip(state.storage, noManifestZip)).toThrow(InvalidBackupError);
+      const noManifestZip = await zipEntries({ "memory/core.md": "orphan" });
+      await expect(importPortableZip(state.storage, noManifestZip)).rejects.toThrow(InvalidBackupError);
 
       state.storage.sql.exec(
         `UPDATE tock_memory_core SET content = ?, updated_at = ? WHERE id = 1`,
@@ -647,12 +645,12 @@ describe("Wave 3 portable ZIP backup and restore", () => {
           webhooks: 0,
         },
       });
-      const partiallyCorruptZip = zipSync({
-        "manifest.json": strToU8(validManifest),
-        "memory/core.md": strToU8("should not commit"),
-        "tasks.json": strToU8("{not-valid-json"),
+      const partiallyCorruptZip = await zipEntries({
+        "manifest.json": validManifest,
+        "memory/core.md": "should not commit",
+        "tasks.json": "{not-valid-json",
       });
-      expect(() => importPortableZip(state.storage, partiallyCorruptZip)).toThrow(InvalidBackupError);
+      await expect(importPortableZip(state.storage, partiallyCorruptZip)).rejects.toThrow(InvalidBackupError);
       const coreAfterFail = state.storage.sql
         .exec<{ content: string }>(`SELECT content FROM tock_memory_core WHERE id = 1`)
         .one();
@@ -672,10 +670,10 @@ describe("Wave 3 portable ZIP backup and restore", () => {
   });
 
   it("caches extracted_json, supports deferBackground/getMetaWithLocator/searchWithMeta, guards zip bombs, and cleans stale revisions on restore", async () => {
-    const bombBytes = zipSync({ "zeros.txt": new Uint8Array(2 * 1024 * 1024) }, { level: 9 });
+    const bombBytes = await zipEntries({ "zeros.txt": new Uint8Array(2 * 1024 * 1024) });
     let caughtZipErr: unknown;
     try {
-      unzipFiltered(bombBytes, { maxTotalBytes: 20 * 1024 * 1024 });
+      await unzipFiltered(bombBytes, { maxTotalBytes: 20 * 1024 * 1024 });
     } catch (error) {
       caughtZipErr = error;
     }
@@ -750,30 +748,26 @@ describe("Wave 3 portable ZIP backup and restore", () => {
         `INSERT INTO tock_tasks (id, title, description, status, channel_id, source, summary, due_at, created_at, updated_at, completed_at)
          VALUES ('t-restore', 'Old', '', 'proposed', NULL, 'agent', '', NULL, 9999, 9999, NULL)`,
       );
-      const backupZip = zipSync({
-        "manifest.json": strToU8(
-          JSON.stringify({
-            version: 1,
-            exportedAt: new Date().toISOString(),
-            counts: {
-              memoryItems: 0,
-              channelMemories: 0,
-              skills: 0,
-              workspaceFiles: 1,
-              routines: 0,
-              tasks: 1,
-              webhooks: 0,
-            },
-          }),
-        ),
-        "workspace/doc.md": strToU8("restored"),
-        "tasks.json": strToU8(
-          JSON.stringify([
-            { id: "t-restore", title: "Restored", createdAt: 1234, updatedAt: 5678 },
-          ]),
-        ),
+      const backupZip = await zipEntries({
+        "manifest.json": JSON.stringify({
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          counts: {
+            memoryItems: 0,
+            channelMemories: 0,
+            skills: 0,
+            workspaceFiles: 1,
+            routines: 0,
+            tasks: 1,
+            webhooks: 0,
+          },
+        }),
+        "workspace/doc.md": "restored",
+        "tasks.json": JSON.stringify([
+          { id: "t-restore", title: "Restored", createdAt: 1234, updatedAt: 5678 },
+        ]),
       });
-      importPortableZip(state.storage, backupZip);
+      await importPortableZip(state.storage, backupZip);
 
       const revCount = Number(
         sql

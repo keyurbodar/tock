@@ -1,12 +1,14 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { strFromU8, strToU8, zipSync, type Zippable } from "fflate";
 import { InvalidBackupError } from "../lib/effect.js";
 import { parseFrontmatter } from "../memory/skills.js";
 import { MAX_WORKSPACE_FILE_BYTES, normalizeWorkspacePath } from "./workspace.js";
-import { isZipLimitError, unzipFiltered } from "./zip.js";
+import { isZipLimitError, unzipFiltered, zipEntries } from "./zip.js";
 
 export { InvalidBackupError };
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
 
 const MAX_IMPORT_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
 const INVALID_BACKUP_PREFIX = "invalid_backup_";
@@ -176,7 +178,7 @@ function readJsonEntry<S extends Schema.Codec<unknown, unknown, never, never>>(
 ): S["Type"] | undefined {
   const rawBytes = entries[key];
   if (!rawBytes) return undefined;
-  return decodeSchema(schema, parseJsonStrict(strFromU8(rawBytes), label), label);
+  return decodeSchema(schema, parseJsonStrict(utf8Decoder.decode(rawBytes), label), label);
 }
 
 function stripLeadingFrontmatter(md: string): string {
@@ -269,14 +271,16 @@ function parseSkillBackup(fileStem: string, raw: string, now: number): ParsedSki
   };
 }
 
-export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Uint8Array {
+export async function exportPortableZip(
+  target: SqlStorage | DurableObjectStorage,
+): Promise<Uint8Array<ArrayBuffer>> {
   const sql = isDurableObjectStorage(target) ? target.sql : target;
-  const files: Zippable = {};
+  const files: Record<string, string | Uint8Array> = {};
 
   const coreRow = sql
     .exec<{ content: string }>(`SELECT content FROM tock_memory_core WHERE id = 1`)
     .toArray()[0];
-  files["memory/core.md"] = strToU8(coreRow ? String(coreRow.content ?? "") : "");
+  files["memory/core.md"] = coreRow ? String(coreRow.content ?? "") : "";
 
   const memoryRows = sql
     .exec<{
@@ -309,7 +313,7 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
       }),
     )
     .join("\n");
-  files["memory/items.jsonl"] = strToU8(itemsJsonl ? `${itemsJsonl}\n` : "");
+  files["memory/items.jsonl"] = itemsJsonl ? `${itemsJsonl}\n` : "";
 
   const channelRows = sql
     .exec<{ channel_id: string; content: string }>(
@@ -318,7 +322,7 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
     .toArray();
   for (const r of channelRows) {
     const encodedId = encodeURIComponent(String(r.channel_id));
-    files[`memory/channels/${encodedId}.md`] = strToU8(String(r.content ?? ""));
+    files[`memory/channels/${encodedId}.md`] = String(r.content ?? "");
   }
 
   const skillRows = sql
@@ -340,19 +344,17 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
     .toArray();
   for (const r of skillRows) {
     const name = String(r.name);
-    files[`skills/${name}.md`] = strToU8(
-      serializeSkillMarkdown({
-        name,
-        description: String(r.description ?? ""),
-        source: String(r.source ?? "manual"),
-        commitSha: r.commit_sha ? String(r.commit_sha) : null,
-        bodyMd: String(r.body_md ?? ""),
-        filesJson: String(r.files_json ?? "{}"),
-        channelsJson: r.channels_json ? String(r.channels_json) : null,
-        enabled: Number(r.enabled) !== 0,
-        updatedAt: Number(r.updated_at),
-      }),
-    );
+    files[`skills/${name}.md`] = serializeSkillMarkdown({
+      name,
+      description: String(r.description ?? ""),
+      source: String(r.source ?? "manual"),
+      commitSha: r.commit_sha ? String(r.commit_sha) : null,
+      bodyMd: String(r.body_md ?? ""),
+      filesJson: String(r.files_json ?? "{}"),
+      channelsJson: r.channels_json ? String(r.channels_json) : null,
+      enabled: Number(r.enabled) !== 0,
+      updatedAt: Number(r.updated_at),
+    });
   }
 
   const workspaceRows = sql
@@ -363,7 +365,7 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
   for (const r of workspaceRows) {
     const rel = String(r.path).replace(/^\/+/, "").replace(/^workspace\/+/, "");
     if (!rel) continue;
-    files[`workspace/${rel}`] = strToU8(String(r.content ?? ""));
+    files[`workspace/${rel}`] = String(r.content ?? "");
   }
 
   const routineRows = sql
@@ -410,7 +412,7 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
     surfaceId: r.surface_id ? String(r.surface_id) : null,
     updatedAt: Number(r.updated_at),
   }));
-  files["routines.json"] = strToU8(JSON.stringify(routines, null, 2));
+  files["routines.json"] = JSON.stringify(routines, null, 2);
 
   const taskRows = sql
     .exec<{
@@ -446,7 +448,7 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
     completedAt:
       r.completed_at !== null && r.completed_at !== undefined ? Number(r.completed_at) : null,
   }));
-  files["tasks.json"] = strToU8(JSON.stringify(tasks, null, 2));
+  files["tasks.json"] = JSON.stringify(tasks, null, 2);
 
   const webhookRows = sql
     .exec<{
@@ -474,7 +476,7 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   }));
-  files["webhooks.json"] = strToU8(JSON.stringify(webhooks, null, 2));
+  files["webhooks.json"] = JSON.stringify(webhooks, null, 2);
 
   const manifest: BackupManifest = {
     version: 1,
@@ -489,15 +491,15 @@ export function exportPortableZip(target: SqlStorage | DurableObjectStorage): Ui
       webhooks: webhooks.length,
     },
   };
-  files["manifest.json"] = strToU8(JSON.stringify(manifest, null, 2));
+  files["manifest.json"] = JSON.stringify(manifest, null, 2);
 
-  return zipSync(files, { level: 1 });
+  return zipEntries(files);
 }
 
-function parseBackupZip(zipBytes: Uint8Array, now: number): ParsedBackupPayload {
+async function parseBackupZip(zipBytes: Uint8Array, now: number): Promise<ParsedBackupPayload> {
   let entries: Record<string, Uint8Array>;
   try {
-    entries = unzipFiltered(zipBytes, {
+    entries = await unzipFiltered(zipBytes, {
       acceptName: (name) => !name.endsWith("/"),
       maxTotalBytes: MAX_IMPORT_DECOMPRESSED_BYTES,
     });
@@ -514,11 +516,11 @@ function parseBackupZip(zipBytes: Uint8Array, now: number): ParsedBackupPayload 
     throw invalidBackup("manifest", "missing_manifest_json");
   }
 
-  const coreMemory = entries["memory/core.md"] ? strFromU8(entries["memory/core.md"]!) : null;
+  const coreMemory = entries["memory/core.md"] ? utf8Decoder.decode(entries["memory/core.md"]!) : null;
 
   const memoryItems: MemoryItemBackup[] = [];
   if (entries["memory/items.jsonl"]) {
-    const rawLines = strFromU8(entries["memory/items.jsonl"]!).split(/\r?\n/);
+    const rawLines = utf8Decoder.decode(entries["memory/items.jsonl"]!).split(/\r?\n/);
     for (let i = 0; i < rawLines.length; i++) {
       const line = rawLines[i]!.trim();
       if (!line) continue;
@@ -543,13 +545,13 @@ function parseBackupZip(zipBytes: Uint8Array, now: number): ParsedBackupPayload 
       if (!channelId || channelId.includes("\0")) {
         throw invalidBackup("channel_id", encodedId);
       }
-      channelMemories.push({ channelId, content: strFromU8(bytes) });
+      channelMemories.push({ channelId, content: utf8Decoder.decode(bytes) });
     } else if (entryPath.startsWith("skills/") && entryPath.endsWith(".md")) {
       const stem = entryPath.slice("skills/".length, -".md".length);
       if (stem.includes("/")) {
         throw invalidBackup("skill_path", entryPath);
       }
-      skills.push(parseSkillBackup(stem, strFromU8(bytes), now));
+      skills.push(parseSkillBackup(stem, utf8Decoder.decode(bytes), now));
     } else if (entryPath.startsWith("workspace/")) {
       let normPath: string;
       try {
@@ -557,8 +559,8 @@ function parseBackupZip(zipBytes: Uint8Array, now: number): ParsedBackupPayload 
       } catch {
         throw invalidBackup("workspace_path", entryPath.slice("workspace/".length));
       }
-      const content = strFromU8(bytes);
-      const size = strToU8(content).byteLength;
+      const content = utf8Decoder.decode(bytes);
+      const size = utf8Encoder.encode(content).byteLength;
       if (size > MAX_WORKSPACE_FILE_BYTES) {
         throw invalidBackup("workspace_file_too_large", normPath);
       }
@@ -800,12 +802,12 @@ function applyBackupRestore(
   };
 }
 
-export function importPortableZip(
+export async function importPortableZip(
   target: SqlStorage | DurableObjectStorage,
   zipBytes: Uint8Array,
-): { restored: Record<string, number> } {
+): Promise<{ restored: Record<string, number> }> {
   const now = Date.now();
-  const payload = parseBackupZip(zipBytes, now);
+  const payload = await parseBackupZip(zipBytes, now);
   const restored = isDurableObjectStorage(target)
     ? target.transactionSync(() => applyBackupRestore(target.sql, payload, now))
     : applyBackupRestore(target, payload, now);
