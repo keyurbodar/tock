@@ -11,7 +11,7 @@ export interface ChatStreamRow {
   readonly seq: number
   readonly floor: number
   readonly sentEntry: string | null
-  readonly ephemeralFloor: number
+  readonly nonReplayableBelow: number
 }
 
 export type ChatPatch = Omit<ChatUpdate, "type" | "seq">
@@ -39,9 +39,9 @@ export class ChatLog {
           seq: Math.max(Number(row.seq), head),
           floor: Number(row.floor),
           sentEntry: row.sent_entry === null ? this.lastEntry(sessionId) : String(row.sent_entry),
-          ephemeralFloor: 0,
+          nonReplayableBelow: 0,
         }
-      : { streamId: crypto.randomUUID(), seq: head, floor: 0, sentEntry: null, ephemeralFloor: 0 }
+      : { streamId: crypto.randomUUID(), seq: head, floor: 0, sentEntry: null, nonReplayableBelow: 0 }
     if (!row) {
       this.sql.exec(
         `INSERT INTO tock_chat_streams (session_id, stream_id, seq, floor, sent_entry, created_at) VALUES (?, ?, 0, 0, NULL, ?)`,
@@ -69,11 +69,10 @@ export class ChatLog {
     return update
   }
 
-  // Advances seq in memory without writing SQLite; ephemeralFloor forces resuming cursors below it onto a fresh snapshot.
   ephemeral(sessionId: string, patch: ChatPatch): ChatUpdate {
     const row = this.stream(sessionId)
     const update = { type: "update", seq: row.seq + 1, ...patch } as ChatUpdate
-    this.rows.set(sessionId, { ...row, seq: update.seq, ephemeralFloor: update.seq })
+    this.rows.set(sessionId, { ...row, seq: update.seq, nonReplayableBelow: update.seq })
     return update
   }
 
@@ -123,7 +122,7 @@ export class ChatLog {
 
   replayable(sessionId: string, streamId: string | undefined, seq: number): boolean {
     const row = this.stream(sessionId)
-    const minReplayable = Math.max(row.floor, row.ephemeralFloor)
+    const minReplayable = Math.max(row.floor, row.nonReplayableBelow)
     return (streamId === undefined || streamId === row.streamId) && seq >= minReplayable && seq <= row.seq
   }
 

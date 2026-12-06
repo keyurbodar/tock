@@ -45,7 +45,11 @@ async function setupFaux(stub: DurableObjectStub<TockDO>, owner: string): Promis
   expect(owner).toBeTruthy();
 }
 
-const WS_ROW_BUDGET = 14;
+const WS_TURN_PI_ROWS = 6;
+const WS_TURN_APP_ROWS = 3;
+const WS_TURN_SCHEDULER_ROWS = 5;
+const WS_ROW_BUDGET = WS_TURN_PI_ROWS + WS_TURN_APP_ROWS + WS_TURN_SCHEDULER_ROWS;
+const COLD_STREAM_OPEN_SLACK = 4;
 
 describe("Free Plan write budget", () => {
   it("measures billed rows per warm HTTP turn and while idle", async () => {
@@ -145,8 +149,7 @@ describe("Free Plan write budget", () => {
     }
     ws.close();
     expect(deltas).toBeGreaterThan(0);
-    // The first turn is not warm: it opens the chat's stream row and writes the thread row twice (its name, its summary).
-    expect(counts[0]).toBeLessThanOrEqual(WS_ROW_BUDGET + 4);
+    expect(counts[0]).toBeLessThanOrEqual(WS_ROW_BUDGET + COLD_STREAM_OPEN_SLACK);
     for (const n of counts.slice(1)) expect(n).toBeLessThanOrEqual(WS_ROW_BUDGET);
   });
 });

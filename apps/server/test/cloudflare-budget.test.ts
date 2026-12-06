@@ -99,7 +99,6 @@ describe("Cloudflare cost budget gate", () => {
     );
     await new Promise((r) => setTimeout(r, 50));
 
-    // Warm up the thread and chat stream row
     const warmReceipt = await call<{ operationId: string; session: string }>("chat.send", {
       text: "warmup turn",
       operationId: "warm-0",
@@ -210,7 +209,6 @@ describe("Cloudflare cost budget gate", () => {
     const owner = "budget-cold-wake@test";
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
 
-    // Seed 200 threads directly in SQLite
     await runInDurableObject(stub, async (_instance, state) => {
       const now = Date.now();
       for (let i = 0; i < 200; i++) {
@@ -227,7 +225,6 @@ describe("Cloudflare cost budget gate", () => {
       }
     });
 
-    // Measure a cold constructor + point lookup (simulating DO wake after eviction)
     const result = await runInDurableObject(stub, async (_instance, state) => {
       const meter = installSqlMeter(state.storage);
       const { ThreadIds } = await import("../src/channels/threads.js");
