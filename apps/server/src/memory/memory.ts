@@ -308,6 +308,11 @@ export class UnifiedMemory {
     return this.embed !== null;
   }
 
+  invalidateCache(): void {
+    this.coreCache = null;
+    this.channelCoreCache.clear();
+  }
+
   getCore(): { content: string; version: number; updatedAt: number } {
     if (this.coreCache) return this.coreCache;
     const row = this.sql
