@@ -1,5 +1,15 @@
 const SCHEMA_VERSION = "1";
 
+const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL,
+    patch TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_workspace_revisions_path ON tock_workspace_revisions(path, id DESC)`,
+];
+
 const V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -415,6 +425,7 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_memory_failures_created ON tock_memory_failures(created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_routine_runs_session ON tock_routine_runs(session_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_share_token ON tock_html_visuals(share_token)`,
+  ...WORKSPACE_REVISIONS_STATEMENTS,
 ];
 
 function ensureMemoryKeywords(sql: SqlStorage): void {
@@ -438,6 +449,12 @@ function ensureMemoryKeywords(sql: SqlStorage): void {
   );
 }
 
+function ensureWorkspaceRevisions(sql: SqlStorage): void {
+  for (const stmt of WORKSPACE_REVISIONS_STATEMENTS) {
+    sql.exec(stmt);
+  }
+}
+
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS tock_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
   const rows = sql
@@ -445,6 +462,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     .toArray();
   if (rows[0]?.value === SCHEMA_VERSION) {
     ensureMemoryKeywords(sql);
+    ensureWorkspaceRevisions(sql);
     return;
   }
 

@@ -28,18 +28,20 @@ import { codeRunText, FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
 import type { UnifiedMemory } from "../memory/memory.js";
 import type { Vault } from "../secrets/vault.js";
 import { clipToolResult, type ExecutionGuards } from "./guards.js";
+import { spillToolResult } from "./spillover.js";
 import { oneLineDescription, type McpHub } from "../mcp/mcp.js";
 import type { SubagentPool } from "./subagents.js";
 import type { SettingsStore } from "../persistence/settings.js";
-import type { RoutineStore } from "../scheduling/routines.js";
+import type { FollowupRecord, FollowupWhenInput, RoutineStore } from "../scheduling/routines.js";
 import type { FileStore } from "../persistence/files.js";
 import type { SkillStore } from "../memory/skills.js";
-import type { WorkspaceStore } from "../persistence/workspace.js";
+import { normalizeWorkspacePath, type WorkspaceStore } from "../persistence/workspace.js";
 import type { SurfaceRecord, SurfaceStore } from "../persistence/surfaces.js";
 import type { HtmlVisualStore } from "../persistence/visuals.js";
 import type { PipelineRecord, PipelineRunRecord } from "../scheduling/pipelines.js";
 import type { TaskRecord, TaskStore } from "../duet/tasks.js";
 import type { ChannelConfig, ThreadRow } from "../channels/threads.js";
+import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../webhooks/store.js";
 import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
 import { TOCK_CODEMODE_DTS, type DjsRuntime } from "../dev/djs.js";
@@ -83,7 +85,13 @@ export interface TockToolsDeps {
   onSurfaceUpdated: (surface: SurfaceRecord) => void;
   onTaskUpdated: (task: TaskRecord) => void;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
-  scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
+  scheduleFollowup: (when: FollowupWhenInput, note: string, sessionId?: string) => Promise<string>;
+  listFollowups: (sessionId?: string) => Promise<FollowupRecord[]>;
+  cancelFollowup: (scheduleId: string) => Promise<boolean>;
+  listWebhooks: () => Promise<WebhookRecord[]>;
+  upsertWebhook: (input: WebhookUpsertInput) => Promise<WebhookRecord>;
+  deleteWebhook: (id: string) => Promise<boolean>;
+  listWebhookErrors: (hookId?: string, limit?: number) => Promise<WebhookErrorRecord[]>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
   describeMention: (mention: Mention) => string | null;
   onBeforeCompact?: (sessionId: string) => Promise<void>;
@@ -116,13 +124,20 @@ const MemorySaveParams = obj({
   content: str(),
   supersedesId: opt(str()),
 });
-const ScheduleFollowupParams = obj({ delaySeconds: num(), note: str() });
+const ScheduleFollowupParams = obj({
+  action: opt(union([lit("schedule"), lit("list"), lit("cancel")])),
+  delaySeconds: opt(num()),
+  runAt: opt(str()),
+  note: opt(str()),
+  scheduleId: opt(str({ minLength: 1 })),
+});
 const RoutineUpsertParams = obj({
-  id: opt(str()),
-  name: str(),
-  schedule: str(),
-  scheduleType: union([lit("cron"), lit("interval"), lit("delayed"), lit("daily")]),
-  prompt: str(),
+  action: opt(union([lit("upsert"), lit("list"), lit("delete")])),
+  id: opt(str({ minLength: 1 })),
+  name: opt(str()),
+  schedule: opt(str()),
+  scheduleType: opt(union([lit("cron"), lit("interval"), lit("delayed"), lit("daily")])),
+  prompt: opt(str()),
   checkScript: opt(str()),
   quietIfUnchanged: opt(bool()),
   enabled: opt(bool()),
@@ -132,9 +147,15 @@ const RoutineUpsertParams = obj({
   autoDeleteOnMatch: opt(bool()),
   surfaceId: opt(str()),
 });
-const RoutineManageParams = obj({
-  action: union([lit("list"), lit("delete")]),
+const WebhookParams = obj({
+  action: union([lit("list"), lit("upsert"), lit("delete"), lit("errors")]),
   id: opt(str({ minLength: 1 })),
+  name: opt(str()),
+  secretName: opt(str()),
+  filterScript: opt(str()),
+  channelId: opt(str()),
+  enabled: opt(bool()),
+  limit: opt(num({ minimum: 1, maximum: 100 })),
 });
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
 const HtmlPreviewParams = obj({ html: opt(str()), path: opt(str()) });
@@ -198,6 +219,9 @@ const FileReadParams = obj({
   path: opt(str({ minLength: 1 })),
   prefix: opt(str()),
   glob: opt(str()),
+  grep: opt(str({ minLength: 1 })),
+  find: opt(str()),
+  history: opt(bool()),
 });
 const FileWriteParams = obj({
   name: opt(str({ minLength: 1 })),
@@ -207,6 +231,7 @@ const FileWriteParams = obj({
   oldString: opt(str({ minLength: 1 })),
   newString: opt(str()),
   replaceAll: opt(bool()),
+  rollbackRevisionId: opt(num()),
 });
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
 const SuggestFollowupsParams = obj({
@@ -438,14 +463,22 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       const body =
         args.body !== undefined ? await deps.vault.injectForUrl(finalUrl, args.body) : undefined;
       const res = await fetch(finalUrl, { method: args.method, headers, body, redirect: "manual" });
-      const text = await deps.vault.redact((await res.text()).slice(0, 16_000));
+      const text = await deps.vault.redact(await res.text());
       const rawLocation = res.headers.get("location");
       const location = rawLocation ? await deps.vault.redact(rawLocation) : undefined;
+      const spilled = spillToolResult(deps.workspace, text, { prefix: "http" });
       return {
         output: [
           {
             type: "text",
-            text: JSON.stringify({ status: res.status, ok: res.ok, location, body: text }),
+            text: spilled.spilled
+              ? JSON.stringify({
+                  status: res.status,
+                  ok: res.ok,
+                  ...(location !== undefined ? { location } : {}),
+                  ...spilled.envelope,
+                })
+              : JSON.stringify({ status: res.status, ok: res.ok, location, body: spilled.text }),
           },
         ],
       };
@@ -455,7 +488,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const fileReadTool = defineTool({
     name: "file_read",
     description:
-      "Read a stored file by id, read a durable /workspace file by path, glob/list /workspace files (glob or prefix), or omit arguments to list stored and /workspace files.",
+      "Read a stored file by id, read a durable /workspace file by path (pass history=true for revision history), grep /workspace files by regex (grep + optional prefix), find/glob/list /workspace files (find, glob, or prefix), or omit arguments to list stored and /workspace files.",
     parameters: FileReadParams,
     replay: "safe",
     async execute(args) {
@@ -468,6 +501,24 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         const safe = await deps.vault.redact(read.text.slice(0, 24_000));
         return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, text: safe }) }] };
       }
+      if (args.grep) {
+        const matches = deps.workspace.grep(args.grep, args.prefix);
+        return {
+          output: [
+            {
+              type: "text",
+              text: clipToolResult(JSON.stringify({ grep: args.grep, matches })),
+            },
+          ],
+        };
+      }
+      if (args.path && args.history) {
+        const norm = normalizeWorkspacePath(args.path);
+        const revisions = deps.workspace.history(norm);
+        return {
+          output: [{ type: "text", text: JSON.stringify({ path: norm, revisions }) }],
+        };
+      }
       if (args.path) {
         const text = deps.workspace.read(args.path);
         return {
@@ -477,6 +528,11 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
               text: text === null ? JSON.stringify({ error: "not_found", path: args.path }) : clipToolResult(text),
             },
           ],
+        };
+      }
+      if (args.find !== undefined) {
+        return {
+          output: [{ type: "text", text: JSON.stringify({ workspace: deps.workspace.find(args.find) }) }],
         };
       }
       if (args.glob || args.prefix !== undefined) {
@@ -497,10 +553,21 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const fileWriteTool = defineTool({
     name: "file_write",
     description:
-      "Save a stored file by name+content, write a /workspace text file by path+content, or edit an existing /workspace file by path+oldString+newString.",
+      "Save a stored file by name+content, write a /workspace text file by path+content, edit an existing /workspace file by path+oldString+newString, or roll back a /workspace file by path+rollbackRevisionId.",
     parameters: FileWriteParams,
     async execute(args, api) {
       if (args.path) {
+        if (args.rollbackRevisionId !== undefined) {
+          const entry = deps.workspace.rollback(args.path, args.rollbackRevisionId);
+          return {
+            output: [
+              {
+                type: "text",
+                text: JSON.stringify({ ...entry, rolledBackTo: args.rollbackRevisionId }),
+              },
+            ],
+          };
+        }
         if (args.oldString !== undefined) {
           const entry = deps.workspace.edit(args.path, args.oldString, args.newString ?? "", args.replaceAll ?? false);
           return { output: [{ type: "text", text: JSON.stringify(entry) }] };
@@ -538,53 +605,66 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const scheduleFollowupTool = defineTool({
     name: "schedule_followup",
     description:
-      "Schedule a durable alarm wake-up to re-check an async job, MCP task, or external state later.",
+      "Schedule, list, or cancel durable follow-up reminders and wake-ups: action 'schedule' (default) accepts delaySeconds or runAt (ISO timestamp, local wall-clock YYYY-MM-DDTHH:MM, or HH:MM) + note; action 'list' lists scheduled follow-ups; action 'cancel' cancels by scheduleId.",
     parameters: ScheduleFollowupParams,
     async execute(args, api) {
-      const id = await deps.scheduleFollowup(
-        args.delaySeconds,
-        args.note,
-        String(api.conversationId),
-      );
-      return { output: [{ type: "text", text: JSON.stringify({ scheduleId: id }) }] };
+      const action = args.action ?? "schedule";
+      switch (action) {
+        case "list": {
+          const followups = await deps.listFollowups();
+          return { output: [{ type: "text", text: JSON.stringify({ followups }) }] };
+        }
+        case "cancel": {
+          if (!args.scheduleId) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "schedule_id_required" }) }],
+              isError: true,
+            };
+          }
+          const cancelled = await deps.cancelFollowup(args.scheduleId);
+          return {
+            output: [{ type: "text", text: JSON.stringify({ cancelled, scheduleId: args.scheduleId }) }],
+          };
+        }
+        case "schedule": {
+          if (!args.note?.trim()) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "note_required" }) }],
+              isError: true,
+            };
+          }
+          if (args.delaySeconds === undefined && !args.runAt?.trim()) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "delay_seconds_or_run_at_required" }) }],
+              isError: true,
+            };
+          }
+          const id = await deps.scheduleFollowup(
+            {
+              ...(args.delaySeconds !== undefined ? { delaySeconds: args.delaySeconds } : {}),
+              ...(args.runAt !== undefined ? { runAt: args.runAt } : {}),
+            },
+            args.note,
+            String(api.conversationId),
+          );
+          return { output: [{ type: "text", text: JSON.stringify({ scheduleId: id }) }] };
+        }
+        default: {
+          const _exhaustive: never = action;
+          throw new Error(`unsupported_followup_action:${String(_exhaustive)}`);
+        }
+      }
     },
   });
 
   const routineUpsertTool = defineTool({
     name: "routine_upsert",
     description:
-      "Create or update a recurring watch or routine. Pass checkScript (TypeScript run in djs) or watchKind/watchTarget to hash external state with zero LLM tokens and only wake when it changes. Set autoDeleteOnMatch=true for one-shot async watchers that clean up automatically once state changes. Pass surfaceId to patch a live Surface directly at 0 LLM tokens.",
+      "Create, update, list (action 'list'), or delete (action 'delete' + id) recurring watches and routines. Pass checkScript (TypeScript run in djs) or watchKind/watchTarget to hash external state with zero LLM tokens and only wake when it changes. Set autoDeleteOnMatch=true for one-shot async watchers that clean up automatically once state changes. Pass surfaceId to patch a live Surface directly at 0 LLM tokens.",
     parameters: RoutineUpsertParams,
     async execute(args, api) {
-      const currentChannelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const saved = await deps.routines.upsert(
-        {
-          id: args.id,
-          name: args.name,
-          schedule: args.schedule,
-          scheduleType: args.scheduleType,
-          prompt: args.prompt,
-          checkScript: args.checkScript ?? null,
-          quietIfUnchanged: args.quietIfUnchanged ?? true,
-          enabled: args.enabled ?? true,
-          channelId: args.channelId ?? currentChannelId,
-          watchKind: args.watchKind ?? null,
-          watchTarget: args.watchTarget ?? null,
-          autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
-          surfaceId: args.surfaceId ?? null,
-        },
-        deps.settings.get().timezone,
-      );
-      return { output: [{ type: "text", text: JSON.stringify(saved) }] };
-    },
-  });
-
-  const routineManageTool = defineTool({
-    name: "routine_manage",
-    description: "List all routines and watchers (action 'list') or delete one by id (action 'delete').",
-    parameters: RoutineManageParams,
-    async execute(args) {
-      switch (args.action) {
+      const action = args.action ?? "upsert";
+      switch (action) {
         case "list":
           return { output: [{ type: "text", text: JSON.stringify(deps.routines.list()) }] };
         case "delete":
@@ -594,9 +674,92 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
           return {
             output: [{ type: "text", text: JSON.stringify({ deleted: await deps.routines.delete(args.id) }) }],
           };
+        case "upsert": {
+          if (!args.name || !args.schedule || !args.scheduleType || !args.prompt) {
+            return {
+              output: [
+                {
+                  type: "text",
+                  text: JSON.stringify({ error: "routine_fields_required" }),
+                },
+              ],
+              isError: true,
+            };
+          }
+          const currentChannelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+          const saved = await deps.routines.upsert(
+            {
+              id: args.id,
+              name: args.name,
+              schedule: args.schedule,
+              scheduleType: args.scheduleType,
+              prompt: args.prompt,
+              checkScript: args.checkScript ?? null,
+              quietIfUnchanged: args.quietIfUnchanged ?? true,
+              enabled: args.enabled ?? true,
+              channelId: args.channelId ?? currentChannelId,
+              watchKind: args.watchKind ?? null,
+              watchTarget: args.watchTarget ?? null,
+              autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
+              surfaceId: args.surfaceId ?? null,
+            },
+            deps.settings.get().timezone,
+          );
+          return { output: [{ type: "text", text: JSON.stringify(saved) }] };
+        }
+        default: {
+          const _exhaustive: never = action;
+          throw new Error(`unsupported_routine_action:${String(_exhaustive)}`);
+        }
+      }
+    },
+  });
+
+  const webhookTool = defineTool({
+    name: "webhook",
+    description:
+      "Manage inbound webhooks: action 'list' lists configured hooks, 'upsert' creates/updates a hook by id (name, secretName, filterScript, channelId, enabled), 'delete' removes a hook by id, and 'errors' lists recent webhook filter or delivery errors (optional id and limit).",
+    parameters: WebhookParams,
+    async execute(args) {
+      switch (args.action) {
+        case "list": {
+          const webhooks = await deps.listWebhooks();
+          return { output: [{ type: "text", text: JSON.stringify({ webhooks }) }] };
+        }
+        case "upsert": {
+          if (!args.id) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "webhook_id_required" }) }],
+              isError: true,
+            };
+          }
+          const saved = await deps.upsertWebhook({
+            id: args.id,
+            name: args.name,
+            secretName: args.secretName,
+            filterScript: args.filterScript,
+            channelId: args.channelId,
+            enabled: args.enabled,
+          });
+          return { output: [{ type: "text", text: JSON.stringify(saved) }] };
+        }
+        case "delete": {
+          if (!args.id) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "webhook_id_required" }) }],
+              isError: true,
+            };
+          }
+          const deleted = await deps.deleteWebhook(args.id);
+          return { output: [{ type: "text", text: JSON.stringify({ deleted, id: args.id }) }] };
+        }
+        case "errors": {
+          const errors = await deps.listWebhookErrors(args.id, args.limit ?? 25);
+          return { output: [{ type: "text", text: JSON.stringify({ errors }) }] };
+        }
         default: {
           const _exhaustive: never = args.action;
-          throw new Error(`unsupported_routine_action:${String(_exhaustive)}`);
+          throw new Error(`unsupported_webhook_action:${String(_exhaustive)}`);
         }
       }
     },
@@ -895,9 +1058,11 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     parameters: McpCallParams,
     async execute(args) {
       const result = await deps.mcp.callTool(args.server, args.tool, args.args ?? {});
-      const text = typeof result === "string" ? result : JSON.stringify(result);
+      const raw = typeof result === "string" ? result : JSON.stringify(result);
+      const safe = await deps.vault.redact(raw);
+      const spilled = spillToolResult(deps.workspace, safe, { prefix: `mcp-${args.server}-${args.tool}` });
       return {
-        output: [{ type: "text", text: clipToolResult(text) }],
+        output: [{ type: "text", text: spilled.text }],
       };
     },
   });
@@ -1311,7 +1476,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     saveSkillTool,
     scheduleFollowupTool,
     routineUpsertTool,
-    routineManageTool,
+    webhookTool,
     suggestFollowupsTool,
     askOwnerTool,
     requestSecretTool,

@@ -368,7 +368,13 @@ export class TockDO extends DurableObject<Env> {
           this.announce("task.updated", task);
         },
         notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
-        scheduleFollowup: (delay, note, sid) => this.scheduleFollowup({ delaySeconds: delay }, note, sid),
+        scheduleFollowup: (when, note, sid) => this.scheduleFollowup(when, note, sid),
+        listFollowups: (sid) => this.listFollowups(sid),
+        cancelFollowup: (scheduleId) => this.cancelFollowup(scheduleId),
+        listWebhooks: () => this.listWebhooks(),
+        upsertWebhook: (input) => this.upsertWebhook(input),
+        deleteWebhook: (id) => this.deleteWebhook(id),
+        listWebhookErrors: (hookId, limit) => this.listWebhookErrors(hookId, limit),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
         describeMention: (mention) => this.describeMention(mention),
         onBeforeCompact: async (sessionId) => {

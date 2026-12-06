@@ -80,6 +80,7 @@ export const TOOL_SENTENCES: Readonly<Record<string, ToolSentence>> = {
   react: { kind: "msg", action: "other", status: say("Reacting", "Reacted[ {object}]", "reacting"), object: (args) => text(args.emoji) },
   mcp_call: { kind: "app", action: "other", status: say("Using[ {object}]", "Used[ {object}]", "using an app"), object: (args) => text(args.server) ?? text(args.tool), counted: (n) => `Used apps ${n} times` },
   mcp_discover: { kind: "connect", action: "other", status: say("Looking at[ {object}]", "Looked at[ {object}]", "looking at apps"), object: (args) => text(args.server) ?? "apps" },
+  webhook: { kind: "connect", action: "other", status: say("Managing webhooks[ ({object})]", "Managed webhooks[ ({object})]", "managing webhooks"), object: (args) => text(args.id) ?? text(args.name) ?? text(args.action) },
 }
 
 /** Fill a sentence's [optional {object}] part, or drop it when there is no object. */

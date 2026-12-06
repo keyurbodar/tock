@@ -1,0 +1,274 @@
+import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../persistence/workspace.js";
+
+export const SPILLOVER_THRESHOLD_BYTES = 8_192;
+export const SPILLOVER_PREVIEW_ITEMS = 8;
+export const SPILLOVER_TEXT_PREVIEW_CHARS = 2_000;
+export const SPILLOVER_SCRATCH_TTL_MS = 24 * 60 * 60 * 1000;
+export const SPILLOVER_PRUNE_EVERY = 32;
+
+const SPILLOVER_HINT =
+  "Full payload saved to path. Use codemode (djs) with tock.fsRead(path) to filter, slice, or aggregate without data loss.";
+
+const MAX_PREVIEW_STRING_CHARS = 240;
+const MAX_PREVIEW_NESTED_ARRAY = 6;
+const MAX_PREVIEW_OBJECT_KEYS = 16;
+const MAX_PREVIEW_DEPTH = 3;
+const MAX_PREVIEW_JSON_CHARS = 3_500;
+const MAX_SHAPE_KEYS = 20;
+
+export interface SpilledToolEnvelope {
+  readonly spilled: true;
+  readonly path: string;
+  readonly bytes: number;
+  readonly format: "json" | "text";
+  readonly shape: string;
+  readonly totalItems?: number;
+  readonly preview: unknown;
+  readonly hint: string;
+}
+
+export type SpilloverOutcome =
+  | { readonly spilled: false; readonly text: string }
+  | { readonly spilled: true; readonly envelope: SpilledToolEnvelope; readonly text: string };
+
+export interface SpilloverOptions {
+  readonly prefix?: string;
+  readonly thresholdBytes?: number;
+  readonly now?: number;
+  readonly ttlMs?: number;
+  readonly pruneEvery?: number;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function clipPreviewValue(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined || typeof value === "boolean" || typeof value === "number") {
+    return value;
+  }
+  if (typeof value === "string") {
+    if (value.length <= MAX_PREVIEW_STRING_CHARS) return value;
+    return `${value.slice(0, MAX_PREVIEW_STRING_CHARS)}...[+${value.length - MAX_PREVIEW_STRING_CHARS} chars]`;
+  }
+  if (Array.isArray(value)) {
+    if (depth >= MAX_PREVIEW_DEPTH) {
+      return `[Array(${value.length})]`;
+    }
+    const items = value
+      .slice(0, MAX_PREVIEW_NESTED_ARRAY)
+      .map((item) => clipPreviewValue(item, depth + 1));
+    if (value.length > MAX_PREVIEW_NESTED_ARRAY) {
+      items.push(`...(+${value.length - MAX_PREVIEW_NESTED_ARRAY} more)`);
+    }
+    return items;
+  }
+  if (isPlainRecord(value)) {
+    if (depth >= MAX_PREVIEW_DEPTH) {
+      return `[Object(${Object.keys(value).length} keys)]`;
+    }
+    const keys = Object.keys(value);
+    const out: Record<string, unknown> = {};
+    for (const key of keys.slice(0, MAX_PREVIEW_OBJECT_KEYS)) {
+      out[key] = clipPreviewValue(value[key], depth + 1);
+    }
+    if (keys.length > MAX_PREVIEW_OBJECT_KEYS) {
+      out._moreKeys = keys.length - MAX_PREVIEW_OBJECT_KEYS;
+    }
+    return out;
+  }
+  return String(value);
+}
+
+function fitPreviewItems(items: readonly unknown[]): unknown[] {
+  const clipped = items.slice(0, SPILLOVER_PREVIEW_ITEMS).map((item) => clipPreviewValue(item, 0));
+  while (clipped.length > 1 && JSON.stringify(clipped).length > MAX_PREVIEW_JSON_CHARS) {
+    clipped.pop();
+  }
+  return clipped;
+}
+
+function describeArrayShape(items: readonly unknown[]): string {
+  const len = items.length;
+  if (len === 0) return "Array (length 0)";
+  const sample = items.slice(0, 20);
+  const objectKeys = new Set<string>();
+  const primitiveTypes = new Set<string>();
+  for (const item of sample) {
+    if (isPlainRecord(item)) {
+      for (const k of Object.keys(item)) {
+        if (objectKeys.size < MAX_SHAPE_KEYS) objectKeys.add(k);
+      }
+    } else if (Array.isArray(item)) {
+      primitiveTypes.add("array");
+    } else if (item === null) {
+      primitiveTypes.add("null");
+    } else {
+      primitiveTypes.add(typeof item);
+    }
+  }
+  if (objectKeys.size > 0) {
+    const keyList = [...objectKeys].join(", ");
+    return `Array<object{${keyList}}> (length ${len})`;
+  }
+  const typeLabel = [...primitiveTypes].join(" | ") || "unknown";
+  return `Array<${typeLabel}> (length ${len})`;
+}
+
+function summarizeJsonPayload(parsed: unknown): {
+  readonly shape: string;
+  readonly totalItems?: number;
+  readonly preview: unknown;
+} {
+  if (Array.isArray(parsed)) {
+    return {
+      shape: describeArrayShape(parsed),
+      totalItems: parsed.length,
+      preview: fitPreviewItems(parsed),
+    };
+  }
+  if (isPlainRecord(parsed)) {
+    const keys = Object.keys(parsed);
+    const arrayEntries: Array<{ readonly key: string; readonly items: readonly unknown[] }> = [];
+    const fieldShapes: string[] = [];
+    for (const key of keys.slice(0, MAX_SHAPE_KEYS)) {
+      const val = parsed[key];
+      if (Array.isArray(val)) {
+        arrayEntries.push({ key, items: val });
+        fieldShapes.push(`${key}[${val.length}]`);
+      } else {
+        fieldShapes.push(key);
+      }
+    }
+    for (const key of keys.slice(MAX_SHAPE_KEYS)) {
+      const val = parsed[key];
+      if (Array.isArray(val)) {
+        arrayEntries.push({ key, items: val });
+      }
+    }
+    const suffix = keys.length > MAX_SHAPE_KEYS ? `, +${keys.length - MAX_SHAPE_KEYS} more` : "";
+    const shape = `Object{${fieldShapes.join(", ")}${suffix}}`;
+
+    if (arrayEntries.length > 0) {
+      arrayEntries.sort((a, b) => b.items.length - a.items.length);
+      const primary = arrayEntries[0]!;
+      const previewObj: Record<string, unknown> = {};
+      for (const key of keys.slice(0, MAX_PREVIEW_OBJECT_KEYS)) {
+        if (key === primary.key) {
+          previewObj[key] = fitPreviewItems(primary.items);
+          continue;
+        }
+        const val = parsed[key];
+        if (Array.isArray(val)) {
+          previewObj[key] = `[Array(${val.length})]`;
+        } else {
+          previewObj[key] = clipPreviewValue(val, 1);
+        }
+      }
+      if (!(primary.key in previewObj)) {
+        previewObj[primary.key] = fitPreviewItems(primary.items);
+      }
+      return {
+        shape,
+        totalItems: primary.items.length,
+        preview: previewObj,
+      };
+    }
+
+    return {
+      shape,
+      preview: clipPreviewValue(parsed, 0),
+    };
+  }
+  return {
+    shape: typeof parsed,
+    preview: clipPreviewValue(parsed, 0),
+  };
+}
+
+function fitToMaxBytes(raw: string, maxBytes: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(raw).byteLength <= maxBytes) return raw;
+  let low = 0;
+  let high = raw.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (encoder.encode(raw.slice(0, mid)).byteLength <= maxBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return raw.slice(0, low);
+}
+
+function sanitizePrefix(prefix: string | undefined): string {
+  const cleaned = (prefix ?? "tool").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned || "tool";
+}
+
+export function spillToolResult(
+  workspace: WorkspaceStore,
+  raw: string,
+  opts?: SpilloverOptions,
+): SpilloverOutcome {
+  const thresholdBytes = opts?.thresholdBytes ?? SPILLOVER_THRESHOLD_BYTES;
+  const bytes = new TextEncoder().encode(raw).byteLength;
+  if (bytes <= thresholdBytes) {
+    return { spilled: false, text: raw };
+  }
+
+  let parsed: unknown;
+  let isJson = false;
+  try {
+    parsed = JSON.parse(raw);
+    isJson = true;
+  } catch {
+    isJson = false;
+  }
+
+  const now = opts?.now ?? Date.now();
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const prefix = sanitizePrefix(opts?.prefix);
+  const ext = isJson ? "json" : "txt";
+  const path = `/workspace/.scratch/${prefix}-${id}.${ext}`;
+  const storedContent = bytes > MAX_WORKSPACE_FILE_BYTES ? fitToMaxBytes(raw, MAX_WORKSPACE_FILE_BYTES) : raw;
+
+  workspace.writeScratch(path, storedContent, {
+    now,
+    ttlMs: opts?.ttlMs ?? SPILLOVER_SCRATCH_TTL_MS,
+    pruneEvery: opts?.pruneEvery ?? SPILLOVER_PRUNE_EVERY,
+  });
+
+  let shape: string;
+  let totalItems: number | undefined;
+  let preview: unknown;
+
+  if (isJson) {
+    const summary = summarizeJsonPayload(parsed);
+    shape = summary.shape;
+    totalItems = summary.totalItems;
+    preview = summary.preview;
+  } else {
+    const lineCount = raw.length === 0 ? 0 : raw.split(/\r?\n/).length;
+    shape = `text (${lineCount} lines, ${bytes} bytes)`;
+    preview = raw.slice(0, SPILLOVER_TEXT_PREVIEW_CHARS);
+  }
+
+  const envelope: SpilledToolEnvelope = {
+    spilled: true,
+    path,
+    bytes,
+    format: isJson ? "json" : "text",
+    shape,
+    ...(totalItems !== undefined ? { totalItems } : {}),
+    preview,
+    hint: SPILLOVER_HINT,
+  };
+
+  return {
+    spilled: true,
+    envelope,
+    text: JSON.stringify(envelope),
+  };
+}

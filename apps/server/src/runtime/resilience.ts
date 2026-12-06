@@ -78,5 +78,11 @@ export async function isBackgroundReadOnlyViolation(
       return `background_read_only: memory_manage ${action} is blocked during background turns`;
     }
   }
+  if (toolName === "webhook" && args && typeof args === "object") {
+    const action = String((args as { action?: unknown }).action ?? "");
+    if (action !== "list" && action !== "errors") {
+      return `background_read_only: webhook ${action || "write"} is blocked during background turns`;
+    }
+  }
   return null;
 }

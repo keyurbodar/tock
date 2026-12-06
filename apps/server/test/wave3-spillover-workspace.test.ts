@@ -1,0 +1,559 @@
+import { env, runInDurableObject } from "cloudflare:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { ToolTask, type Extension, type HookRegistration } from "@earendil-works/pi-durable";
+import { compile, type JsonSchema } from "@earendil-works/pi-schema";
+import { describe, expect, it } from "vitest";
+import { TOOL_SENTENCES } from "@tock/protocol/work-log/sentences";
+import type { ThreadIds } from "../src/channels/threads.js";
+import type { DjsRuntime } from "../src/dev/djs.js";
+import type { TaskStore } from "../src/duet/tasks.js";
+import type { TockDO } from "../src/do.js";
+import type { McpHub } from "../src/mcp/mcp.js";
+import type { UnifiedMemory } from "../src/memory/memory.js";
+import type { SkillStore } from "../src/memory/skills.js";
+import type { FileStore } from "../src/persistence/files.js";
+import type { SettingsStore } from "../src/persistence/settings.js";
+import type { SurfaceStore } from "../src/persistence/surfaces.js";
+import type { HtmlVisualStore } from "../src/persistence/visuals.js";
+import type { WorkspaceStore } from "../src/persistence/workspace.js";
+import type { ExecutionGuards } from "../src/runtime/guards.js";
+import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
+import {
+  SPILLOVER_PRUNE_EVERY,
+  SPILLOVER_SCRATCH_TTL_MS,
+  spillToolResult,
+  type SpilledToolEnvelope,
+} from "../src/runtime/spillover.js";
+import type { SubagentPool } from "../src/runtime/subagents.js";
+import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools.js";
+import type { PipelineStore } from "../src/scheduling/pipelines.js";
+import type { RoutineStore } from "../src/scheduling/routines.js";
+import type { Vault } from "../src/secrets/vault.js";
+import type { Env } from "../src/types.js";
+import type { WebhookStore } from "../src/webhooks/store.js";
+
+const testEnv = env as unknown as Env;
+
+interface DOInternals {
+  memory: UnifiedMemory;
+  vault: Vault;
+  guards: ExecutionGuards;
+  mcp: McpHub;
+  subagents: SubagentPool;
+  settingsStore: SettingsStore;
+  routines: RoutineStore;
+  files: FileStore;
+  skills: SkillStore;
+  workspace: WorkspaceStore;
+  surfaces: SurfaceStore;
+  visuals: HtmlVisualStore;
+  tasks: TaskStore;
+  djs: DjsRuntime;
+  threads: ThreadIds;
+  pipelines: PipelineStore;
+  webhooks: WebhookStore;
+}
+
+function makeDeps(
+  instance: TockDO,
+  overrides: Partial<TockToolsDeps> = {},
+): TockToolsDeps {
+  const doInst = instance as unknown as DOInternals;
+  return {
+    memory: doInst.memory,
+    vault: doInst.vault,
+    guards: doInst.guards,
+    mcp: doInst.mcp,
+    subagents: doInst.subagents,
+    settings: doInst.settingsStore,
+    routines: doInst.routines,
+    files: doInst.files,
+    skills: doInst.skills,
+    workspace: doInst.workspace,
+    surfaces: doInst.surfaces,
+    visuals: doInst.visuals,
+    tasks: doInst.tasks,
+    djs: doInst.djs,
+    getLastUserQuery: () => "",
+    isBackgroundSession: () => false,
+    getChannelForSession: () => undefined,
+    listChannels: () => doInst.threads.list(),
+    createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
+    postToChannel: async (channelId) => ({ ok: true, channelId }),
+    readChannelHistory: async () => [],
+    searchHistory: async () => [],
+    sendEmail: async () => ({ ok: true, messageId: "<sent@tock.test>" }),
+    replyEmail: async () => ({ ok: true, messageId: "<reply@tock.test>" }),
+    listPipelines: () => doInst.pipelines.list(),
+    runPipeline: async () => {
+      throw new Error("unused");
+    },
+    onSurfaceUpdated: () => {},
+    onTaskUpdated: () => {},
+    notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
+    scheduleFollowup: (when, note, sid) => instance.scheduleFollowup(when, note, sid),
+    listFollowups: (sid) => instance.listFollowups(sid),
+    cancelFollowup: (scheduleId) => instance.cancelFollowup(scheduleId),
+    listWebhooks: () => instance.listWebhooks(),
+    upsertWebhook: (input) => instance.upsertWebhook(input),
+    deleteWebhook: (id) => instance.deleteWebhook(id),
+    listWebhookErrors: (hookId, limit) => instance.listWebhookErrors(hookId, limit),
+    onAsk: () => {},
+    describeMention: () => null,
+    ...overrides,
+  };
+}
+
+function firstText(res: unknown): string {
+  const output = (res as { output?: Array<{ type: string; text?: string }> }).output;
+  return output?.[0]?.text ?? "";
+}
+
+async function callTool(
+  ext: Extension,
+  name: string,
+  args: Record<string, unknown>,
+  conversationId: string,
+) {
+  const tool = ext.tools?.find((t) => t.name === name);
+  if (!tool) throw new Error(`missing_tool:${name}`);
+  const validator = compile(tool.parameters as JsonSchema);
+  const parsed = validator.validate(args);
+  if (!parsed.ok) {
+    throw new Error(`schema_rejected:${name}:${JSON.stringify(parsed.errors)}`);
+  }
+  const api = { conversationId } as unknown as Parameters<typeof tool.execute>[1];
+  return tool.execute(parsed.value, api, BACKGROUND_CONTEXT);
+}
+
+describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgrade", () => {
+  it("passes <8 KB tool outputs unchanged and spills 40 KB JSON arrays with 0-loss djs aggregation", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-spillover-mcp@test")) as DurableObjectStub<TockDO>;
+    await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as DOInternals;
+      const smallPayload = { ok: true, count: 2, items: [{ id: 1, amount: 10 }, { id: 2, amount: 20 }] };
+      const largeRows = Array.from({ length: 240 }, (_, i) => ({
+        id: `row-${i + 1}`,
+        category: i % 3 === 0 ? "infra" : i % 3 === 1 ? "billing" : "support",
+        amount: (i + 1) * 10,
+        notes: `Detailed telemetry payload record #${i + 1} with deterministic padding ${"x".repeat(80)}`,
+      }));
+      const rawLargeBytes = new TextEncoder().encode(JSON.stringify(largeRows)).byteLength;
+      expect(rawLargeBytes).toBeGreaterThan(35_000);
+
+      let mode: "small" | "large-array" | "large-object" | "large-text" = "small";
+      const origCallTool = doInst.mcp.callTool.bind(doInst.mcp);
+      doInst.mcp.callTool = async () => {
+        if (mode === "small") return smallPayload;
+        if (mode === "large-array") return largeRows;
+        if (mode === "large-object") {
+          return {
+            nextCursor: "cur-99",
+            items: largeRows,
+            messages: Array.from({ length: 12 }, (_, idx) => ({ id: idx, body: "msg" })),
+          };
+        }
+        return Array.from({ length: 200 }, (_, idx) => `line-${idx + 1}: ${"a".repeat(60)}`).join("\n");
+      };
+
+      try {
+        const ext = createTockExtension(makeDeps(instance));
+
+        mode = "small";
+        const smallRes = await callTool(ext, "mcp_call", { server: "crm", tool: "list_small", args: {} }, "sess-spill");
+        expect(JSON.parse(firstText(smallRes))).toEqual(smallPayload);
+
+        mode = "large-array";
+        const spilledRes = await callTool(ext, "mcp_call", { server: "crm", tool: "list_rows", args: {} }, "sess-spill");
+        const envJson = JSON.parse(firstText(spilledRes)) as SpilledToolEnvelope;
+        expect(envJson.spilled).toBe(true);
+        expect(envJson.path).toMatch(/^\/workspace\/\.scratch\/mcp-crm-list_rows-[a-f0-9]+\.json$/);
+        expect(envJson.bytes).toBe(rawLargeBytes);
+        expect(envJson.format).toBe("json");
+        expect(envJson.totalItems).toBe(240);
+        expect(envJson.shape).toContain("id");
+        expect(envJson.shape).toContain("category");
+        expect(envJson.shape).toContain("amount");
+        expect(Array.isArray(envJson.preview)).toBe(true);
+        expect((envJson.preview as unknown[]).length).toBe(8);
+        expect(envJson.hint).toContain("tock.fsRead(path)");
+
+        const djsRun = await callTool(
+          ext,
+          "codemode",
+          {
+            code: `
+              const raw = await tock.fsRead(path);
+              const rows = JSON.parse(raw);
+              const infra = rows.filter((r) => r.category === "infra");
+              const total = rows.reduce((sum, r) => sum + r.amount, 0);
+              return { count: rows.length, infraCount: infra.length, total };
+            `,
+            params: { path: envJson.path },
+          },
+          "sess-spill",
+        );
+        expect(djsRun).not.toMatchObject({ isError: true });
+        const expectedTotal = largeRows.reduce((sum, r) => sum + r.amount, 0);
+        expect(JSON.parse(firstText(djsRun))).toEqual({
+          count: 240,
+          infraCount: 80,
+          total: expectedTotal,
+        });
+
+        mode = "large-object";
+        const objSpillRes = await callTool(
+          ext,
+          "mcp_call",
+          { server: "crm", tool: "list_wrapped", args: {} },
+          "sess-spill",
+        );
+        const objEnv = JSON.parse(firstText(objSpillRes)) as SpilledToolEnvelope;
+        expect(objEnv.spilled).toBe(true);
+        expect(objEnv.format).toBe("json");
+        expect(objEnv.totalItems).toBe(240);
+        expect(objEnv.shape).toContain("nextCursor");
+        expect(objEnv.shape).toContain("items[240]");
+        expect(objEnv.shape).toContain("messages[12]");
+        const objPreview = objEnv.preview as { nextCursor: string; items: unknown[]; messages: string };
+        expect(objPreview.nextCursor).toBe("cur-99");
+        expect(objPreview.items).toHaveLength(8);
+        expect(objPreview.messages).toBe("[Array(12)]");
+
+        mode = "large-text";
+        const textSpillRes = await callTool(ext, "mcp_call", { server: "logs", tool: "tail", args: {} }, "sess-spill");
+        const textEnv = JSON.parse(firstText(textSpillRes)) as SpilledToolEnvelope;
+        expect(textEnv.spilled).toBe(true);
+        expect(textEnv.format).toBe("text");
+        expect(textEnv.path).toMatch(/\.txt$/);
+        expect(textEnv.shape).toContain("200 lines");
+        expect(typeof textEnv.preview).toBe("string");
+        expect((textEnv.preview as string).length).toBe(2_000);
+      } finally {
+        doInst.mcp.callTool = origCallTool;
+      }
+    });
+  });
+
+  it("spills large http_request responses without 16 KB blind slicing and keeps small responses inline", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-spillover-http@test")) as DurableObjectStub<TockDO>;
+    await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as DOInternals;
+      const bigItems = Array.from({ length: 180 }, (_, idx) => ({
+        id: idx + 1,
+        title: `Issue #${idx + 1} ${"z".repeat(70)}`,
+      }));
+      const bigBody = JSON.stringify(bigItems);
+      expect(new TextEncoder().encode(bigBody).byteLength).toBeGreaterThan(16_000);
+
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/small")) {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(bigBody, { status: 200 });
+      }) as typeof fetch;
+
+      try {
+        const ext = createTockExtension(makeDeps(instance));
+
+        const smallRes = await callTool(
+          ext,
+          "http_request",
+          { method: "GET", url: "https://api.example.test/small" },
+          "sess-http",
+        );
+        const smallParsed = JSON.parse(firstText(smallRes)) as { status: number; body: string; spilled?: boolean };
+        expect(smallParsed.status).toBe(200);
+        expect(smallParsed.spilled).toBeUndefined();
+        expect(JSON.parse(smallParsed.body)).toEqual({ ok: true });
+
+        const bigRes = await callTool(
+          ext,
+          "http_request",
+          { method: "GET", url: "https://api.example.test/big" },
+          "sess-http",
+        );
+        const bigParsed = JSON.parse(firstText(bigRes)) as SpilledToolEnvelope & { status: number; ok: boolean };
+        expect(bigParsed.status).toBe(200);
+        expect(bigParsed.ok).toBe(true);
+        expect(bigParsed.spilled).toBe(true);
+        expect(bigParsed.totalItems).toBe(180);
+        const fullRaw = doInst.workspace.read(bigParsed.path);
+        expect(fullRaw).toBe(bigBody);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    });
+  });
+
+  it("prunes /workspace/.scratch files older than 24h automatically every 32 spills with zero idle alarms", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-scratch-prune@test")) as DurableObjectStub<TockDO>;
+    await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as DOInternals;
+      const now = 1_750_000_000_000;
+      const staleTs = now - SPILLOVER_SCRATCH_TTL_MS - 60_000;
+      const freshTs = now - 60_000;
+
+      doInst.workspace.write("/workspace/.scratch/stale-old.json", "stale-data", {
+        recordRevision: false,
+        now: staleTs,
+      });
+      doInst.workspace.write("/workspace/.scratch/fresh-keep.json", "fresh-data", {
+        recordRevision: false,
+        now: freshTs,
+      });
+      doInst.workspace.write("/workspace/notes/permanent.md", "keep me forever", {
+        now: staleTs,
+      });
+
+      const payload = "x".repeat(9_000);
+      for (let i = 1; i < SPILLOVER_PRUNE_EVERY; i++) {
+        spillToolResult(doInst.workspace, payload, { prefix: "batch", now });
+      }
+      expect(doInst.workspace.read("/workspace/.scratch/stale-old.json")).toBe("stale-data");
+
+      spillToolResult(doInst.workspace, payload, { prefix: "batch", now });
+
+      expect(doInst.workspace.read("/workspace/.scratch/stale-old.json")).toBeNull();
+      expect(doInst.workspace.read("/workspace/.scratch/fresh-keep.json")).toBe("fresh-data");
+      expect(doInst.workspace.read("/workspace/notes/permanent.md")).toBe("keep me forever");
+    });
+  });
+
+  it("wires webhook tool end-to-end and enforces background read-only rules", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-webhook-tool@test")) as DurableObjectStub<TockDO>;
+    await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as DOInternals;
+      const bgSessions = new Set<string>(["sess-bg"]);
+      const ext = createTockExtension(
+        makeDeps(instance, {
+          isBackgroundSession: (cid) => bgSessions.has(cid),
+        }),
+      );
+      expect(ext.tools?.some((t) => t.name === "webhook")).toBe(true);
+      expect(TOOL_SENTENCES.webhook).toBeDefined();
+
+      const upsertedRes = await callTool(
+        ext,
+        "webhook",
+        {
+          action: "upsert",
+          id: "github-ci",
+          name: "GitHub CI",
+          filterScript: "ci-filter",
+          enabled: true,
+        },
+        "sess-interactive",
+      );
+      const upserted = JSON.parse(firstText(upsertedRes)) as { id: string; secretName: string; filterScript: string };
+      expect(upserted.id).toBe("github-ci");
+      expect(upserted.secretName).toBe("webhook_github-ci");
+      expect(upserted.filterScript).toBe("ci-filter");
+
+      const listRes = await callTool(ext, "webhook", { action: "list" }, "sess-interactive");
+      const listed = JSON.parse(firstText(listRes)) as { webhooks: Array<{ id: string }> };
+      expect(listed.webhooks.map((h) => h.id)).toContain("github-ci");
+
+      doInst.webhooks.recordError({
+        hookId: "github-ci",
+        deliveryId: "deliv-1",
+        filterScript: "ci-filter",
+        error: "filter_syntax_error",
+      });
+      const errRes = await callTool(
+        ext,
+        "webhook",
+        { action: "errors", id: "github-ci", limit: 10 },
+        "sess-interactive",
+      );
+      const errors = JSON.parse(firstText(errRes)) as { errors: Array<{ hookId: string; error: string }> };
+      expect(errors.errors).toHaveLength(1);
+      expect(errors.errors[0]?.error).toBe("filter_syntax_error");
+
+      expect(await isBackgroundReadOnlyViolation("webhook", { action: "list" }, async () => true)).toBeNull();
+      expect(await isBackgroundReadOnlyViolation("webhook", { action: "errors" }, async () => true)).toBeNull();
+      expect(await isBackgroundReadOnlyViolation("webhook", { action: "upsert", id: "x" }, async () => true)).toContain(
+        "background_read_only",
+      );
+      expect(await isBackgroundReadOnlyViolation("webhook", { action: "delete", id: "x" }, async () => true)).toContain(
+        "background_read_only",
+      );
+
+      const toolHook = ext.hooks!.find((h: HookRegistration) => h.task === ToolTask.definition.name)!;
+      const beforeTool = (
+        toolHook.handlers as {
+          beforeTool: (call: { name: string; arguments: unknown }, api: { conversationId: string }) => Promise<{ block?: string } | undefined>;
+        }
+      ).beforeTool;
+      const bgBlocked = await beforeTool(
+        { name: "webhook", arguments: { action: "delete", id: "github-ci" } },
+        { conversationId: "sess-bg" },
+      );
+      expect(bgBlocked?.block).toContain("background_read_only");
+      const bgAllowed = await beforeTool(
+        { name: "webhook", arguments: { action: "list" } },
+        { conversationId: "sess-bg" },
+      );
+      expect(bgAllowed).toBeUndefined();
+
+      const delRes = await callTool(ext, "webhook", { action: "delete", id: "github-ci" }, "sess-interactive");
+      expect(JSON.parse(firstText(delRes))).toEqual({ deleted: true, id: "github-ci" });
+      const listAfter = JSON.parse(
+        firstText(await callTool(ext, "webhook", { action: "list" }, "sess-interactive")),
+      ) as { webhooks: unknown[] };
+      expect(listAfter.webhooks).toHaveLength(0);
+    });
+  });
+
+  it("supports schedule_followup with runAt, delaySeconds, list, and cancel", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-followup-tool@test")) as DurableObjectStub<TockDO>;
+    await runInDurableObject(stub, async (instance) => {
+      const ext = createTockExtension(makeDeps(instance));
+
+      const futureIso = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+      const scheduledByRunAt = await callTool(
+        ext,
+        "schedule_followup",
+        { runAt: futureIso, note: "Check deployment status" },
+        "sess-followup",
+      );
+      const id1 = (JSON.parse(firstText(scheduledByRunAt)) as { scheduleId: string }).scheduleId;
+      expect(id1).toBeTruthy();
+
+      const scheduledByDelay = await callTool(
+        ext,
+        "schedule_followup",
+        { action: "schedule", delaySeconds: 600, note: "Ping vendor" },
+        "sess-followup",
+      );
+      const id2 = (JSON.parse(firstText(scheduledByDelay)) as { scheduleId: string }).scheduleId;
+      expect(id2).toBeTruthy();
+
+      const listedRes = await callTool(ext, "schedule_followup", { action: "list" }, "sess-followup");
+      const listed = JSON.parse(firstText(listedRes)) as {
+        followups: Array<{ id: string; note: string; type: string }>;
+      };
+      expect(listed.followups.map((f) => f.id)).toContain(id1);
+      expect(listed.followups.map((f) => f.id)).toContain(id2);
+      expect(listed.followups.find((f) => f.id === id1)?.type).toBe("scheduled");
+      expect(listed.followups.find((f) => f.id === id2)?.type).toBe("delayed");
+
+      const cancelRes = await callTool(
+        ext,
+        "schedule_followup",
+        { action: "cancel", scheduleId: id1 },
+        "sess-followup",
+      );
+      expect(JSON.parse(firstText(cancelRes))).toEqual({ cancelled: true, scheduleId: id1 });
+
+      const listedAfter = JSON.parse(
+        firstText(await callTool(ext, "schedule_followup", { action: "list" }, "sess-followup")),
+      ) as { followups: Array<{ id: string }> };
+      expect(listedAfter.followups.map((f) => f.id)).not.toContain(id1);
+      expect(listedAfter.followups.map((f) => f.id)).toContain(id2);
+
+      await callTool(ext, "schedule_followup", { action: "cancel", scheduleId: id2 }, "sess-followup");
+    });
+  });
+
+  it("upgrades workspace with whitespace-tolerant edit, grep, find, and diff revision history/rollback", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-workspace-upgrade@test")) as DurableObjectStub<TockDO>;
+    await runInDurableObject(stub, async (instance) => {
+      const doInst = instance as unknown as DOInternals;
+      const ws = doInst.workspace;
+
+      ws.write("/workspace/src/app.ts", "const a = 1;  \r\nconst b = 2;\t\r\nconst c = 3;\r\n");
+      ws.edit("/workspace/src/app.ts", "const a = 1;\nconst b = 2;", "const a = 10;\nconst b = 20;");
+      expect(ws.read("/workspace/src/app.ts")).toBe("const a = 10;\r\nconst b = 20;\r\nconst c = 3;\r\n");
+
+      ws.write("/workspace/src/dup.ts", "foo  \nbar\nfoo\t\nbar\n");
+      expect(() => ws.edit("/workspace/src/dup.ts", "foo\nbar", "baz\nqux")).toThrow("workspace_edit_ambiguous");
+      expect(() => ws.edit("/workspace/src/dup.ts", "missing_line", "baz")).toThrow("workspace_edit_not_found");
+      ws.edit("/workspace/src/dup.ts", "foo\nbar", "baz\nqux", true);
+      expect(ws.read("/workspace/src/dup.ts")).toBe("baz\nqux\nbaz\nqux\n");
+
+      ws.write("/workspace/docs/guide.md", "# Tock Guide\nNeedle alpha\nNeedle beta\n");
+      const grepHits = ws.grep("Needle (alpha|beta)", "/workspace/docs");
+      expect(grepHits).toEqual([
+        { path: "/workspace/docs/guide.md", line: 2, text: "Needle alpha" },
+        { path: "/workspace/docs/guide.md", line: 3, text: "Needle beta" },
+      ]);
+      expect(ws.find("/workspace/src/*.ts").map((e) => e.path)).toEqual([
+        "/workspace/src/app.ts",
+        "/workspace/src/dup.ts",
+      ]);
+
+      const ext = createTockExtension(makeDeps(instance));
+
+      await callTool(ext, "file_write", { path: "/workspace/rev.txt", content: "v1\nline-a\n" }, "sess-ws");
+      await callTool(ext, "file_write", { path: "/workspace/rev.txt", content: "v2\nline-b\n" }, "sess-ws");
+      await callTool(ext, "file_write", { path: "/workspace/rev.txt", content: "v3\nline-c\n" }, "sess-ws");
+
+      const histRes = await callTool(ext, "file_read", { path: "/workspace/rev.txt", history: true }, "sess-ws");
+      const hist = JSON.parse(firstText(histRes)) as {
+        path: string;
+        revisions: Array<{ id: number; patchBytes: number }>;
+      };
+      expect(hist.path).toBe("/workspace/rev.txt");
+      expect(hist.revisions).toHaveLength(2);
+      const oldestRevId = hist.revisions[1]!.id;
+
+      const rbRes = await callTool(
+        ext,
+        "file_write",
+        { path: "/workspace/rev.txt", rollbackRevisionId: oldestRevId },
+        "sess-ws",
+      );
+      expect(JSON.parse(firstText(rbRes))).toMatchObject({
+        path: "/workspace/rev.txt",
+        rolledBackTo: oldestRevId,
+      });
+      expect(ws.read("/workspace/rev.txt")).toBe("v1\nline-a\n");
+
+      const toolGrepRes = await callTool(
+        ext,
+        "file_read",
+        { grep: "Needle alpha", prefix: "/workspace/docs" },
+        "sess-ws",
+      );
+      expect(JSON.parse(firstText(toolGrepRes)).matches).toHaveLength(1);
+
+      const toolFindRes = await callTool(ext, "file_read", { find: "**/*.md" }, "sess-ws");
+      expect((JSON.parse(firstText(toolFindRes)).workspace as Array<{ path: string }>).map((e) => e.path)).toContain(
+        "/workspace/docs/guide.md",
+      );
+
+      for (let i = 0; i < 15; i++) {
+        ws.write("/workspace/capped.txt", `version-${i}\n`);
+      }
+      expect(ws.history("/workspace/capped.txt")).toHaveLength(10);
+    });
+  });
+
+  it("keeps total tool count <= 32 while preserving propose_plan, draft_message, and routine_upsert", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-tool-budget@test")) as DurableObjectStub<TockDO>;
+    await runInDurableObject(stub, async (instance) => {
+      const ext = createTockExtension(makeDeps(instance));
+      const names = (ext.tools ?? []).map((t) => t.name);
+      expect(names.length).toBeLessThanOrEqual(32);
+      for (const required of [
+        "webhook",
+        "schedule_followup",
+        "propose_plan",
+        "draft_message",
+        "routine_upsert",
+        "file_read",
+        "file_write",
+        "mcp_call",
+        "http_request",
+      ]) {
+        expect(names).toContain(required);
+      }
+
+      const listRes = await callTool(ext, "routine_upsert", { action: "list" }, "sess-routine");
+      expect(Array.isArray(JSON.parse(firstText(listRes)))).toBe(true);
+    });
+  });
+});
