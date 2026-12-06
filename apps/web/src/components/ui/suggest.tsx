@@ -1,22 +1,45 @@
+import { omit, type ComponentProps } from "solid-js"
 import type { JSX } from "@solidjs/web"
+import * as T from "@ui-sdk/solid/trigger-menu"
+import { cn } from "~/lib/utils"
+import { menuItemClass, menuPopupClass, menuViewportClass } from "./menu"
 
 /**
- * The suggestion list a text editor drives (the composer's @, # and / menus). Focus stays in the editor, so this is the
- * ARIA listbox-with-active-descendant pattern ui-sdk has no part for (its Combobox and Autocomplete own their input).
- * It lives here, in ~/components/ui, so apps never write the roles themselves.
+ * The suggestion list a text editor drives (the composer's @, # and / menus), on ui-sdk TriggerMenu. ui-sdk owns the
+ * match, the highlight, the keys, the ARIA on the editor and the popup, which it puts in the top layer and positions; an
+ * editor that is not a textarea connects through `editor` (a TextEditorAdapter). Drawn as Duet's Menu: the popover
+ * surface with the panel ring and shadow, control-height rows that take the selected fill when highlighted, and muted
+ * footnote group labels.
  */
-export function SuggestList(props: { label: string; kind?: string; ref?: (el: HTMLDivElement) => void; children: JSX.Element; class?: string; style?: JSX.CSSProperties; onScroll?: (event: Event & { currentTarget: HTMLDivElement }) => void }) {
+export const { TriggerMenu: Suggest, TriggerMenuStatus: SuggestStatus, TriggerMenuGroup: SuggestGroup, createTriggerMenuController: createSuggestController } = T
+export type { EditorChange as SuggestEditorChange, TextEditorAdapter as SuggestEditor, TriggerMenuController as SuggestController, TriggerMenuSelectDetails as SuggestSelectDetails, TriggerDefinition as SuggestTrigger } from "@ui-sdk/solid/trigger-menu"
+
+/** The popup and its listbox: above the anchor by default, as wide as the anchor allows, scrolling inside Duet's 6px inset. */
+export function SuggestContent(props: Omit<ComponentProps<typeof T.TriggerMenuContent>, "children" | "class"> & { class?: string; label: string; children: JSX.Element }) {
   return (
-    <div ref={props.ref} role="listbox" aria-label={props.label} data-kind={props.kind} class={props.class} style={props.style} onScroll={props.onScroll}>
-      {props.children}
-    </div>
+    <T.TriggerMenuContent
+      container={document.body}
+      side="top"
+      align="start"
+      sideOffset={8}
+      collisionPadding={8}
+      {...omit(props, "class", "children", "label")}
+      // A list with no option in it (the frame before a query's rows land) draws nothing.
+      class={cn(menuPopupClass, "z-[130] max-h-(--available-height) not-has-[[role=option]]:hidden", props.class)}
+    >
+      <T.TriggerMenuList aria-label={props.label} class={cn(menuViewportClass, "max-h-[min(var(--available-height),20rem)] overscroll-y-contain scroll-py-1.5")}>
+        {props.children}
+      </T.TriggerMenuList>
+    </T.TriggerMenuContent>
   )
 }
 
-export function SuggestOption(props: { active: boolean; onHover: () => void; onPick: () => void; class?: string; children: JSX.Element; ref?: (el: HTMLDivElement) => void; id?: string; "data-composer-item-id"?: string }) {
-  return (
-    <div ref={props.ref} id={props.id} data-composer-item-id={props["data-composer-item-id"]} role="option" class={props.class} aria-selected={props.active ? "true" : "false"} data-highlighted={props.active ? "" : undefined} onPointerMove={() => props.onHover()} onMouseDown={(event) => (event.preventDefault(), props.onPick())}>
-      {props.children}
-    </div>
-  )
+/** One suggestion: Duet's menu row. Pressing it keeps focus in the editor (ui-sdk), so the caret never leaves. */
+export function SuggestItem<V = string>(props: ComponentProps<typeof T.TriggerMenuItem<V>> & { class?: string }) {
+  return <T.TriggerMenuItem<V> {...omit(props, "class")} class={cn(menuItemClass, "cursor-default", props.class)} />
+}
+
+/** A group's heading: Duet's muted footnote label. */
+export function SuggestGroupLabel(props: ComponentProps<typeof T.TriggerMenuGroupLabel> & { class?: string }) {
+  return <T.TriggerMenuGroupLabel {...omit(props, "class")} class={cn("px-2.5 py-1 text-footnote font-medium text-muted", props.class as string)} />
 }

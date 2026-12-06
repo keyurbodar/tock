@@ -134,6 +134,8 @@ const LinkSource = Extension.create({
         appendTransaction(transactions, _, state) {
           const link = state.schema.marks.link
           if (!link || !transactions.some((tr) => tr.docChanged)) return null
+          // An undo or redo restores the source as it was typed: converting it again would undo the undo, forever.
+          if (transactions.some((tr) => tr.getMeta("history$"))) return null
           const tr = state.tr
           const caret = state.selection.empty ? state.selection.from : -1
           state.doc.descendants((node, pos) => {

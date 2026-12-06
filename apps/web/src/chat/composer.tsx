@@ -1,15 +1,15 @@
 import { openPane } from "~/state/workspace"
 import type { JSX } from "@solidjs/web"
 import { limits } from "~/lib/limits"
-import { ComposerCommandMenu, composerSuggestionOptionId, type ComposerCommandItem, type ComposerCommandKind, type ComposerTriggerKind } from "~/components/chat/ComposerCommandMenu"
-import { ComposerCommandMenuLayer } from "~/components/chat/ComposerCommandMenuLayer"
+import { ComposerCommandMenu, type ComposerCommandItem, type ComposerTriggerMatch } from "~/components/chat/ComposerCommandMenu"
+import { createSuggestController } from "~/components/ui/suggest"
 import { Button, buttonClass, Pressable } from "~/components/ui/button"
 import { cn } from "~/lib/utils"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { behavior } from "~/lib/behavior"
 const C = behavior.composer
 import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
-import { ComposerStashBadge, ComposerStashMenu } from "~/components/chat/ComposerStash"
+import { ComposerStash } from "~/components/chat/ComposerStash"
 import { pendingAction, pendingApproval, pendingQuestion, type PendingAction } from "./cards/pending"
 import { ApprovalDock } from "./cards/approval-dock"
 import { setComposerReserve } from "./reserve"
@@ -22,27 +22,24 @@ import { createEffect, createMemo, createSignal, flush, For, onCleanup, onSettle
 import { useNavigate } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemLabel, MenuTrigger } from "~/components/ui/menu"
 import type { Editor, JSONContent } from "@tiptap/core"
-import { Icon, type IconName } from "~/components/ui/icon"
-import { APPS, GROUP_NAMES, HELPERS, rememberFileSize, skillList, viewOf, type View } from "./mention"
+import { Icon } from "~/components/ui/icon"
+import { APPS, GROUP_NAMES, HELPERS, rememberFileSize, skillList, viewOf } from "./mention"
 import type { MentionKind } from "@tock/protocol"
 import { idb } from "../lib/idb"
-import { pressable } from "../lib/keys"
 import { app, fileList, newThreadId, titleOf } from "../state/app"
 import { announce } from "../shell/announce"
 import { setShortcutsOpen } from "../shell/shortcuts"
-import { linkHref, linkTyped, triggerAt, type Trigger } from "./mention-input"
-import type { MentionAttrs } from "./editor-kit"
+import { editorAdapter, linkHref, linkTyped, opensLine, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
 import { extension, isMedia, withFiles, type createAttachments, type Rejection } from "./attachments"
 import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
-import { resolveComposerMenuActiveItemId } from "@tock/client/chat/composerMenuHighlight"
 import { clipboardHtmlImageContent, imagesToAttachBesidePastedText, shouldHandleComposerAttachmentPaste } from "@tock/client/chat/composerAttachmentFiles"
 import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type ComposerPromptHistoryEntry, type ComposerPromptHistoryMessage, type ComposerPromptHistoryPosition } from "@tock/client/chat/composerPromptHistory"
 import { openLightbox } from "./lightbox-state"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "../shell/hotkeys"
 import { writeTextToClipboard } from "~/components/ui/copy"
-import { QuotePreview } from "./reply"
-import { ComposerAttachInput, ComposerAttachmentFileList, ComposerChipUploadStatus, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
+import { overlayOpen, QuotePreview } from "./reply"
+import { ComposerAttachInput, createComposerAttachPicker, ComposerAttachmentFileList, ComposerChipUploadStatus, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 
 type Kit = typeof import("./editor-kit")
@@ -229,16 +226,6 @@ function PendingPrimaryActions(props: { action: PendingAction; blank: boolean })
   )
 }
 
-interface Suggestion {
-  readonly key: string
-  readonly group?: string
-  readonly label: string
-  readonly meta: string
-  readonly view?: View
-  readonly icon?: IconName
-  readonly run: () => void
-}
-
 const commands = [
   { key: "new", label: "new", hint: "Start a new chat", icon: "note-pencil" },
   { key: "stash", label: "stash", hint: "Stash current draft for later", icon: "bookmark-simple" },
@@ -247,11 +234,33 @@ const commands = [
   { key: "shortcuts", label: "shortcuts", hint: "Keyboard shortcuts", icon: "keyboard" },
 ] as const
 
+/**
+ * Each chat's draft as document JSON, newest last. A draft is data, never a live EditorState: a state carries the plugin
+ * instances of the editor that made it, and handing it to another editor corrupts both. The map holds the most recent
+ * chats only; an evicted draft is still in IndexedDB.
+ */
 const drafts = new Map<string, JSONContent>()
-/** Each chat's live editor state, swapped in on a switch (cleared on send, since a sent draft is gone). */
-const editorStates = new Map<string, Kit["EditorState"]["prototype"]>()
-const typing = (e: KeyboardEvent) => e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey
-const editable = (el: Element | null) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)
+const DRAFTS_KEPT = 32
+/** How long the editor chunk waits for an idle page before it loads anyway. */
+const BOOT_IDLE_MS = 1500
+const keepDraft = (key: string, json: JSONContent) => {
+  drafts.delete(key)
+  drafts.set(key, json)
+  for (const oldest of drafts.keys()) {
+    if (drafts.size <= DRAFTS_KEPT) break
+    drafts.delete(oldest)
+  }
+}
+const PENDING_REF = "pending:"
+const isPendingChip = (node: JSONContent) => node.type === "mention" && node.attrs?.kind === "file" && typeof node.attrs.value === "string" && node.attrs.value.startsWith(PENDING_REF)
+/** A draft as it is stored: a chip for an upload still in flight names nothing a later session can resolve, so it is left out. */
+const storable = (node: JSONContent): JSONContent => (node.content ? { ...node, content: node.content.filter((child) => !isPendingChip(child)).map(storable) } : node)
+/** Text as the document it was typed as: a blank line starts a paragraph and a single newline is a line break. Never parsed as HTML or Markdown. */
+const sourceContent = (value: string): JSONContent[] =>
+  value
+    .replace(/\r\n?/g, "\n")
+    .split(/\n{2,}/)
+    .map((block) => ({ type: "paragraph", content: block.split("\n").flatMap((line, index) => [...(index > 0 ? [{ type: "hardBreak" }] : []), ...(line ? [{ type: "text", text: line }] : [])]) }))
 const URL_ONLY = /^https?:\/\/\S+$/
 const STRUCTURED_HTML = /<(table|h[1-6]|ul|ol|blockquote|pre|hr)[\s>]/i
 const MARKDOWN = /(^|\n)(#{1,6} |[-*+] |\d+\. |> |```|---)|~~[^~\n]+~~|\*\*[^*\n]+\*\*|(^|\s)_[^_\n]+_(\s|$)|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)/
@@ -265,23 +274,16 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const [empty, setEmpty] = createSignal(true)
   const [plusOpen, setPlusOpen] = createSignal(false)
   const [held, setHeld] = createSignal(false)
-  const [trigger, setTrigger] = createSignal<Trigger | null>(null)
-  /** t3code's composerMenuHighlight: which row the arrow keys are on, by id, so a list that re-filters keeps it. */
-  const [highlighted, setHighlighted] = createSignal<{ id: string; searchKey: string } | null>(null)
-  const activeId = () =>
-    resolveComposerMenuActiveItemId({
-      items: suggestions().map((item) => ({ id: item.key })),
-      highlightedItemId: highlighted()?.id ?? null,
-      currentSearchKey: trigger()?.query ?? null,
-      highlightedSearchKey: highlighted()?.searchKey ?? null,
-    })
-  const active = () => {
-    const at = suggestions().findIndex((item) => item.key === activeId())
-    return at < 0 ? 0 : at
+  /** The @, # or / match at the caret, as ui-sdk's TriggerMenu reports it; lineStart is whether it opens its line. */
+  const [trigger, setTrigger] = createSignal<(ComposerTriggerMatch & { readonly lineStart: boolean }) | null>(null)
+  const menu = createSuggestController()
+  const [adapter, setAdapter] = createSignal<EditorAdapter>()
+  const onMatchChange = (match: ComposerTriggerMatch | null) => {
+    const start = menu.getMatch()?.start
+    setTrigger(match && editor && start !== undefined ? { ...match, lineStart: opensLine(editor.view, start) } : null)
   }
-  const highlight = (id: string) => setHighlighted({ id, searchKey: trigger()?.query ?? "" })
-  let picker!: HTMLInputElement
-  createHotkey(appHotkeys["composer.attach"], () => picker.click())
+  const picker = createComposerAttachPicker()
+  createHotkey(appHotkeys["composer.attach"], () => void picker.open())
   let wrap!: HTMLDivElement
   /** Prompt history (t3code's composerPromptHistory): null while you are on your own draft. */
   let history: ComposerPromptHistoryPosition | null = null
@@ -290,14 +292,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let recalling = false
   /** The column pads to the composer's live height; a transcript pinned at its end follows in the same frame (its own observer would run a frame late). */
   const reserve = new ResizeObserver(([entry]) => {
-    if (field && "sheet" in field.dataset) return
+    if (untrack(sheet)) return
     const section = wrap.parentElement
     const scroller = section?.querySelector<HTMLElement>("[data-timeline-viewport]:not([data-kept])")
     const pinned = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= behavior.columnBottomPx
     setComposerReserve(`${Math.ceil(entry!.borderBoxSize[0]!.blockSize)}px`)
-    // The readers restyle in this flush, so the pinned transcript follows in the same frame.
-    flush()
-    if (pinned) scroller.scrollTop = scroller.scrollHeight
+    // The readers restyle in Solid's own flush (a microtask, so before this frame paints); the pinned transcript follows
+    // right after it. Flushing here, inside the observer, would re-enter layout and loop the observer.
+    if (pinned) queueMicrotask(() => queueMicrotask(() => (scroller.scrollTop = scroller.scrollHeight)))
   })
   onSettled(() => {
     setComposerReserve(`${wrap.offsetHeight}px`)
@@ -308,17 +310,21 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
    * insertTextAtEnd): a printable key typed anywhere in the chat lands at the end of the composer.
    */
   const typeToFocus = (event: KeyboardEvent) => {
-    if (!shouldTypeToFocusComposer(event) || !wrap.isConnected) return
+    if (!shouldTypeToFocusComposer(event) || event.keyCode === 229 || !wrap.isConnected) return
+    // "?" opens the shortcuts sheet, and an open dialog, menu or listbox owns the keyboard.
+    if (event.key === "?" || overlayOpen()) return
     // A docked question takes 1-9 as picks (QuestionDock), so they are not typed.
     if (pendingQuestion(props.draftKey) && /^[1-9]$/.test(event.key)) return
     event.preventDefault()
     if (editor) {
-      editor.chain().focus("end").insertContent(event.key).run()
+      // A text node, never a string: a string is parsed as HTML.
+      editor.chain().focus("end").insertContent({ type: "text", text: event.key }).run()
       return
     }
     // Before the editor chunk lands the static shell is the composer; its text carries into the editor.
     focusField("end")
     document.execCommand("insertText", false, event.key)
+    boot()
   }
   addEventListener("keydown", typeToFocus, true)
   onCleanup(() => removeEventListener("keydown", typeToFocus, true))
@@ -345,6 +351,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     // Before the editor chunk lands the static shell is the composer; its text carries into the editor.
     focusField("end")
     document.execCommand("insertText", false, text)
+    boot()
   }
   addEventListener("paste", pasteToFocus, true)
   onCleanup(() => removeEventListener("paste", pasteToFocus, true))
@@ -391,14 +398,23 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   })
   onCleanup(() => reserve.disconnect())
   createEffect(empty, (isEmpty) => queueMicrotask(() => dispatchEvent(new CustomEvent("tock:composer-empty", { detail: isEmpty }))))
-  const fill = (event: Event) => untrack(() => editor?.chain().setContent((event as CustomEvent<string>).detail, { emitUpdate: true }).focus("end").run())
+  /** Replaces the draft with text, as source. Before the editor chunk lands the text waits for it as this chat's refill. */
+  const setText = (value: string) => {
+    if (!editor) {
+      refills.set(key, value)
+      boot()
+      return
+    }
+    // The program wrote this, not the user: it must not open the @ / # / slash menu.
+    editor.chain().setMeta(PROGRAM_EDIT, true).setContent({ type: "doc", content: sourceContent(value) }, { emitUpdate: true }).focus("end").run()
+  }
+  const fill = (event: Event) => untrack(() => setText((event as CustomEvent<string>).detail))
   addEventListener("tock:composer-fill", fill)
   onCleanup(() => removeEventListener("tock:composer-fill", fill))
-  const self = { key: () => key, isEmpty: () => editor?.isEmpty ?? true, fill: (text: string) => void editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run() }
+  const self = { key: () => key, isEmpty: () => (editor ? editor.isEmpty : untrack(empty)), fill: setText }
   mounted = self
   onCleanup(() => mounted === self && (mounted = undefined))
 
-  let formEl!: HTMLFormElement
   let editorEl: HTMLDivElement | undefined
   const blank = () => empty() && props.attachments.items().length === 0
   const pending = () => props.attachments.items().filter((item) => item.status === "preparing" || item.status === "uploading")
@@ -434,9 +450,20 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   let queued: "line" | "send" | null = null
   let field!: HTMLDivElement
   const [sheet, setSheet] = createSignal(false)
-  const reach = () => Math.max(C.height, Math.floor(field.getBoundingClientRect().bottom - (wrap.parentElement?.getBoundingClientRect().top ?? 0) - C.header - C.sheetTop))
+  /**
+   * How tall the sheet may be: from the field's bottom up to the column's top, inside what is visible. A phone's
+   * keyboard shrinks the visual viewport and leaves the layout alone, so the visible top and bottom come from it.
+   */
+  const reach = () => {
+    const view = window.visualViewport
+    const top = Math.max(wrap.parentElement?.getBoundingClientRect().top ?? 0, view?.offsetTop ?? 0)
+    const bottom = Math.min(field.getBoundingClientRect().bottom, view ? view.offsetTop + view.height : window.innerHeight)
+    return Math.max(C.height, Math.floor(bottom - top - C.header - C.sheetTop))
+  }
+  const [sheetReach, setSheetReach] = createSignal(0)
   const syncSheetReach = () => {
-    if (field && "sheet" in field.dataset) field.style.setProperty("--sheet-to", reach() + "px")
+    if (field && untrack(sheet)) setSheetReach(reach())
+    measure?.()
   }
   const sheetObserver = new ResizeObserver(syncSheetReach)
   onSettled(() => {
@@ -444,24 +471,19 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   })
   window.addEventListener("resize", syncSheetReach)
   window.visualViewport?.addEventListener("resize", syncSheetReach)
+  window.visualViewport?.addEventListener("scroll", syncSheetReach)
   onCleanup(() => {
     sheetObserver.disconnect()
     window.removeEventListener("resize", syncSheetReach)
     window.visualViewport?.removeEventListener("resize", syncSheetReach)
+    window.visualViewport?.removeEventListener("scroll", syncSheetReach)
   })
-  let veil: HTMLDivElement | undefined
   const mountField = (el: HTMLDivElement) => (field = el)
   /** The sheet takes the column's height above the field at once: Tock's own, so it has no t3code motion to borrow. */
   const expand = (open: boolean) => {
+    if (open) setSheetReach(reach())
     setSheet(open)
-    if (open) {
-      field.dataset.sheet = ""
-      field.style.setProperty("--sheet-to", reach() + "px")
-      focusField()
-      return
-    }
-    delete field.dataset.sheet
-    field.style.removeProperty("--sheet-to")
+    if (open) focusField()
   }
   const unbind: (() => void)[] = []
   let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -486,7 +508,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   })
   const insertedAttachments = new Set<string>()
   const resolvedAttachments = new Set<string>()
-  const pendingRefId = (key: string) => `pending:${key}`
+  const pendingRefId = (key: string) => `${PENDING_REF}${key}`
   const scanInlineFiles = () => {
     const ids = new Set<string>()
     editor?.state.doc.descendants((node) => {
@@ -551,11 +573,23 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       scanInlineFiles()
     }
   }
+  /** The chat whose draft the editor shows. It trails props.draftKey for the moment a switch takes, so a chat's chips never land in another chat's draft. */
+  const [shown, setShown] = createSignal("")
+  /** A restored draft already holds its attachments' chips: they count as inserted (and resolved), not as new. */
+  const adoptInlineAttachments = () => {
+    const ids = scanInlineFiles()
+    for (const item of untrack(() => props.attachments.items())) {
+      if (ids.has(pendingRefId(item.key))) insertedAttachments.add(item.key)
+      if (item.fileId && ids.has(item.fileId)) insertedAttachments.add(item.key), resolvedAttachments.add(item.key)
+    }
+  }
   createEffect(
     () =>
-      props.attachments
-        .items()
-        .map((item) => ({ key: item.key, fileId: item.fileId, name: item.name, mime: item.mime, size: item.size, preview: item.preview, status: item.status })),
+      shown() !== "" && shown() !== props.draftKey
+        ? []
+        : props.attachments
+            .items()
+            .map((item) => ({ key: item.key, fileId: item.fileId, name: item.name, mime: item.mime, size: item.size, preview: item.preview, status: item.status })),
     (items) => {
       for (const item of items) {
         if (item.status === "failed") continue
@@ -590,16 +624,15 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   const save = (forKey: string) => {
     clearTimeout(saveTimer)
     if (!editor || !forKey) return
-    // The whole editor state stays per chat (undo included): coming back swaps it in instead of rebuilding a document.
-    editorStates.set(forKey, editor.state)
     if (editor.isEmpty) {
       drafts.delete(forKey)
       void idb.del("drafts", forKey)
-    } else {
-      const json = editor.getJSON()
-      drafts.set(forKey, json)
-      void idb.put("drafts", forKey, json)
+      return
     }
+    const json = editor.getJSON()
+    // In memory the draft keeps its uploading chips (this page's uploads can still resolve them); on disk it does not.
+    keepDraft(forKey, json)
+    void idb.put("drafts", forKey, storable(json))
   }
 
   const sync = () => {
@@ -618,34 +651,50 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   const load = (content: JSONContent | undefined) => {
     if (!editor) return
-    const doc = content ? editor.schema.nodeFromJSON(content) : editor.schema.topNodeType.createAndFill()!
+    let doc = editor.schema.topNodeType.createAndFill()!
+    try {
+      if (content) doc = editor.schema.nodeFromJSON(content)
+    } catch {
+      // A draft from an older schema is dropped, not thrown at the user.
+    }
+    // A fresh state for this editor, built from data with this editor's own plugins.
     editor.view.updateState(kit!.EditorState.create({ doc, plugins: editor.state.plugins }))
+    menu.close()
     setTrigger(null)
     sync()
+    adoptInlineAttachments()
   }
 
-  const restore = (forKey: string) => {
-    const kept = editorStates.get(forKey)
-    if (kept && editor && !refills.has(forKey)) {
-      editor.view.updateState(kept)
-      setTrigger(null)
-      sync()
-      return
-    }
+  /** Text typed into the shell before the editor landed, added after the draft it joins (or as the whole draft). */
+  const appendEarly = (early: string) => {
+    if (!editor || !early) return
+    const content = sourceContent(early)
+    if (editor.isEmpty) editor.chain().setMeta(PROGRAM_EDIT, true).setContent({ type: "doc", content }, { emitUpdate: true }).run()
+    else editor.chain().setMeta(PROGRAM_EDIT, true).insertContentAt(editor.state.doc.content.size, content).run()
+  }
+
+  /** Shows a chat's draft: from memory at once, else from IndexedDB when it arrives. `early` is what was typed meanwhile, which a stored draft never replaces. */
+  const restore = (forKey: string, early = "") => {
     const cached = drafts.get(forKey)
     load(cached)
+    appendEarly(early)
     const refill = refills.get(forKey)
     if (refill !== undefined && editor) {
       refills.delete(forKey)
-      if (editor.isEmpty) editor.chain().setContent(refill, { emitUpdate: true }).focus("end").run()
+      if (editor.isEmpty) setText(refill)
       return
     }
     if (!cached)
       void idb.get<JSONContent>("drafts", forKey).then((stored) => {
-        if (stored && key === forKey && editor?.isEmpty) {
-          drafts.set(forKey, stored)
-          load(stored)
-        }
+        if (!stored || key !== forKey || !editor) return
+        // Only the early text may be in the way; anything typed in the editor since wins over the stored draft.
+        const untouched = editor.isEmpty || (early !== "" && editor.getText({ blockSeparator: "\n\n" }) === early.replace(/\r\n?/g, "\n"))
+        if (!untouched) return
+        keepDraft(forKey, stored)
+        const focused = editor.isFocused
+        load(stored)
+        appendEarly(early)
+        if (focused) editor.commands.focus("end")
       })
   }
 
@@ -653,7 +702,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   /** T3Code's held send: a send while files upload or read waits for them, then goes on its own; editing or Esc cancels it. */
   const submit = () => {
-    if (!editor) return
+    // Send pressed before the editor chunk landed: the send waits for it, like Enter in the shell.
+    if (!editor) {
+      queued = "send"
+      boot()
+      return
+    }
     if ((!text() && props.attachments.items().length === 0) || tooLong()) {
       // An empty send while a question is docked answers it with the picks made (t3code's Submit).
       if (!text() && props.attachments.items().length === 0) props.onEmptySend?.()
@@ -695,20 +749,22 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   )
 
   untrack(skillList)
-  const suggestions = createMemo<Suggestion[]>(() => {
+  const suggestions = createMemo<ComposerCommandItem[]>(() => {
     const current = trigger()
     if (!current) return []
     const query = current.query.toLowerCase()
     const hit = (label: string) => label.toLowerCase().includes(query)
-    const item = (kind: MentionKind, value: string, meta: string): Suggestion => {
+    /** Tock's suggestions in t3code's row kinds: a file is a path, a channel a thread, a skill a slash command. */
+    const item = (kind: MentionKind, value: string, meta: string): ComposerCommandItem => {
       const view = viewOf(kind, value)
-      return { key: `${kind}:${value}`, group: GROUP_NAMES[kind], label: kind === "skill" ? `/${view.label}` : view.label, meta, view, run: () => insertMention({ kind, value, label: view.label }) }
+      const label = kind === "skill" ? `/${view.label}` : view.label
+      return { id: `${kind}:${value}`, kind: kind === "file" ? "path" : kind === "channel" ? "thread" : kind === "skill" ? "slash-command" : "mention", group: GROUP_NAMES[kind], label, description: meta, path: kind === "file" ? label : undefined, view, mention: { kind, value, label: view.label } }
     }
     const limit = limits["mention-results"]
     if (current.char === "/") {
       const skills = skillList().filter((skill) => hit(skill.name)).slice(0, limit).map((skill) => item("skill", skill.name, "skill"))
       const runs = current.lineStart
-        ? commands.filter((command) => command.label.startsWith(query)).map((command): Suggestion => ({ key: command.key, group: "Commands", label: `/${command.label}`, meta: command.hint, icon: command.icon, run: () => runCommand(command.key) }))
+        ? commands.filter((command) => command.label.startsWith(query)).map((command): ComposerCommandItem => ({ id: command.key, kind: "slash-command", group: "Commands", label: `/${command.label}`, description: command.hint, icon: command.icon, run: () => runCommand(command.key) }))
         : []
       return [...skills, ...runs]
     }
@@ -724,44 +780,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       .map((file) => [file.id, file.name] as const)
     return [
       ...Object.keys(HELPERS).filter(hit).map((key) => item("helper", key, "helper")),
-      ...[...files].filter(([, name]) => hit(name)).slice(0, limit).map(([id, name]) => item("file", `${id}/${name}`, extension(name).toLowerCase())),
+      ...files.slice(0, limit).map(([id, name]) => item("file", `${id}/${name}`, extension(name).toLowerCase())),
       ...Object.entries(APPS).filter(([key, entry]) => hit(entry.label) || hit(key)).map(([key]) => item("app", key, "app")),
     ]
   })
-
-  /** Tock's suggestions in t3code's row kinds: a file is a path, a channel a thread, a command or skill a slash command. */
-  const triggerKind = (): ComposerTriggerKind => (trigger()?.char === "/" ? "slash-command" : trigger()?.char === "#" ? "thread" : "path")
-  const itemKind = (): ComposerCommandKind => (trigger()?.char === "/" ? "slash-command" : trigger()?.char === "#" ? "thread" : "path")
-  const commandItems = createMemo<ComposerCommandItem[]>(() =>
-    suggestions().map((item) => {
-      const kind = itemKind()
-      return {
-        id: item.key,
-        kind,
-        label: item.label,
-        description: item.meta,
-        group: item.group,
-        path: kind === "path" ? item.label : undefined,
-        view: item.view,
-        run: item.run,
-      }
-    }),
-  )
-
-  const clearTrigger = () => {
-    const current = trigger()
-    if (!editor || !current) return
-    editor.view.dispatch(editor.state.tr.delete(current.from, current.to))
-    setTrigger(null)
-  }
-
-  /** Inserted chips don't animate: the node lands with a space after it and the caret past the space. */
-  const insertMention = (attrs: MentionAttrs) => {
-    const current = trigger()
-    if (!editor || !current) return
-    editor.chain().focus().insertContentAt({ from: current.from, to: current.to }, [{ type: "mention", attrs }, { type: "text", text: " " }]).run()
-    setTrigger(null)
-  }
 
   const [stashed, setStashed] = createSignal<readonly PromptStashEntry[]>(loadStash())
   const [stashOpen, setStashOpen] = createSignal(false)
@@ -800,6 +822,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   const onStashHotkey = (event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return
+    if (event.defaultPrevented || event.isComposing || !wrap.isConnected) return
+    // A dialog, a menu or another field owns its keys: Mod+S there is not the composer's stash. The stash's own list is.
+    if (!untrack(stashOpen) && overlayOpen()) return
+    if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]") && !event.target.closest("[data-composer-wrap]")) return
     event.preventDefault()
     if (!blank()) stashDraft()
     else if (stashed().length > 0) setStashOpen((open) => !open)
@@ -807,20 +833,13 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   window.addEventListener("keydown", onStashHotkey)
   onCleanup(() => window.removeEventListener("keydown", onStashHotkey))
 
-  function runCommand(command: string) {
-    clearTrigger()
+  /** A slash command, run once the menu has removed its trigger text. */
+  function runCommand(command: (typeof commands)[number]["key"]) {
     if (command === "new") navigate(`/t/${newThreadId()}`)
     if (command === "stash") stashDraft()
-    if (command === "files") picker.click()
-    if (command === "paste") void plus("clipboard")
+    if (command === "files") picker.open()
+    if (command === "paste") void pasteClipboard()
     if (command === "shortcuts") setShortcutsOpen(true)
-  }
-
-  const watchTrigger = () => {
-    if (!editor) return
-    const next = triggerAt(editor.view)
-    if (!next) setHighlighted(null)
-    setTrigger(next)
   }
 
   const longPaste = (value: string) => {
@@ -869,31 +888,56 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     if (at === "end") getSelection()?.selectAllChildren(shell), getSelection()?.collapseToEnd()
   }
 
-  /** The editor chunk (TipTap, ProseMirror) loads right after first paint, or as soon as the shell is focused. */
+  /**
+   * The editor chunk (TipTap, ProseMirror) loads when the composer is about to be used (a key, a press or a paste in
+   * the shell, the pointer entering the composer) or once the page is idle after first paint. Never during it: the
+   * chunk's parse and the editor's first layout would compete with the transcript's.
+   */
+  let composing = false
+  let landed: (() => void) | undefined
   const boot = () => {
     if (loading) return
     loading = (async () => {
       const loaded = await import("./editor-kit")
       if (!editorEl || editor) return
       kit = loaded
-      createEditor(loaded, editorEl)
+      const create = () => editorEl && !editor && createEditor(loaded, editorEl)
+      // An input method composing in the shell keeps the shell: removing it mid-composition drops the composition.
+      if (composing) landed = create
+      else create()
     })().catch(() => {
       loading = undefined
     })
   }
+  let idle: number | undefined
+  const bootWhenIdle = () => {
+    if (loading || idle !== undefined) return
+    idle = typeof requestIdleCallback === "function" ? requestIdleCallback(boot, { timeout: BOOT_IDLE_MS }) : window.setTimeout(boot, BOOT_IDLE_MS)
+  }
+  onCleanup(() => {
+    if (idle === undefined) return
+    if (typeof cancelIdleCallback === "function") cancelIdleCallback(idle)
+    else clearTimeout(idle)
+  })
 
   /** The shell hands over without a visible swap: its text, focus and caret move into the editor, and a key pressed meanwhile replays. */
   const createEditor = (kit: Kit, element: HTMLDivElement) => {
     const { Editor, StarterKit, Markdown, Placeholder, Mention, MentionSource, CodeHighlight, CodeExit, RichTextExtensions, backspaceMention, linkSelection, exitCodeBlockOnClosingFence, convertCodeFenceOnEnter, splitOrLiftListItem } = kit
-    const typed = shell?.textContent ?? ""
+    // The shell's placeholder paragraph is a lone <br>, which reads as one newline: that is not typed text.
+    const typed = (shell?.textContent ?? "").replace(/^\n$/, "")
     const focused = !!shell && document.activeElement === shell
-    let caret = typed.length
+    /** How far from the end of what was typed the caret sat: the early text lands at the draft's end, so the distance from there holds. */
+    let fromEnd = 0
     const selection = getSelection()
     if (focused && shell && selection?.focusNode && shell.contains(selection.focusNode)) {
-      const range = document.createRange()
-      range.selectNodeContents(shell)
-      range.setEnd(selection.focusNode, selection.focusOffset)
-      caret = range.toString().length
+      try {
+        const range = document.createRange()
+        range.selectNodeContents(shell)
+        range.setStart(selection.focusNode, selection.focusOffset)
+        fromEnd = Math.min(typed.length, range.toString().length)
+      } catch {
+        fromEnd = 0
+      }
     }
     const replay = queued
     queued = null
@@ -938,9 +982,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         },
         attributes: { class: inputRich, role: "textbox", "aria-multiline": "true", "aria-label": untrack(placeholder), enterkeyhint: "send" },
         handleKeyDown: (view, event) => {
+          // An input method owns every key while it composes (Safari reports its keys as 229 with isComposing already
+          // false), so this runs before prompt history, the menu, Escape, Backspace and Mod+Enter.
+          if (event.isComposing || event.keyCode === 229) return false
+          // The @ / # / slash menu took the key (an arrow, Enter, Tab or Escape) before it reached the editor.
+          if (event.defaultPrevented) return true
           // t3code's prompt history: Up in an empty composer (or while stepping through history) brings back what you
           // sent in this chat, newest first; Down steps forward and past the newest back to the draft you had.
-          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !untrack(trigger)) {
+          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !menu.isOpen()) {
             const current = editor?.getMarkdown() ?? ""
             // t3code's stepComposerPromptHistory: backward from an empty composer takes the newest entry you sent here;
             // forward past the newest empties the composer; an edited recall is a fresh draft, so it steps nowhere.
@@ -952,9 +1001,9 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               const text = step.prompt
               // The update this fires runs inside run(), so the text it should recognise is set first.
               recalling = true
-              editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run()
+              setText(text)
               recalling = false
-              recalled = text
+              recalled = editor?.getMarkdown() ?? text
               return true
             }
             // Back past the draft you had starts over with it, as t3code's forward step does at the top.
@@ -964,27 +1013,14 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
               history = null
               stash = ""
               recalling = true
-              editor?.chain().setContent(text, { emitUpdate: true }).focus("end").run()
+              setText(text)
               recalling = false
-              recalled = text
-              return true
-            }
-          }
-          const list = untrack(suggestions)
-          if (untrack(trigger) && list.length > 0) {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault()
-              highlight(list[(active() + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]!.key)
-              return true
-            }
-            if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
-              event.preventDefault()
-              list[untrack(active)]?.run()
+              recalled = editor?.getMarkdown() ?? text
               return true
             }
           }
           if (event.key === "Escape") {
-            if (untrack(trigger)) return setTrigger(null), true
+            if (menu.isOpen()) return true
             if (untrack(held)) return setHeld(false), true
             if (untrack(sheet)) return expand(false), true
             return false
@@ -996,7 +1032,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
             return linkSelection(editor)
           }
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) return event.preventDefault(), submit(), true
-          if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || !editor) return false
+          if (event.key !== "Enter" || !editor) return false
           if (editor.isActive("codeBlock")) return !event.shiftKey && exitCodeBlockOnClosingFence(view.state, view.dispatch)
           if (convertCodeFenceOnEnter(view.state, view.dispatch)) return event.preventDefault(), true
           if (event.shiftKey && editor.isActive("blockquote") && view.state.selection.$from.parent.content.size === 0) return editor.commands.lift("blockquote")
@@ -1006,7 +1042,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           return true
         },
       },
-      onSelectionUpdate: watchTrigger,
+      // ui-sdk's TriggerMenu follows the editor through its adapter: every edit and caret move, appended ones included.
+      onTransaction: ({ editor: next, transaction }) => untrack(adapter)?.transaction(transaction, transaction.before, next.state.doc),
       onUpdate: ({ editor: next, transaction }) => {
         // Typing leaves history; the update our own recall made (it can land a tick later) does not.
         if (history && !recalling && next.getMarkdown() !== recalled) history = null
@@ -1014,22 +1051,19 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         if (untrack(held)) setHeld(false)
         if (transaction.docChanged) scanInlineFiles()
         sync()
-        watchTrigger()
         clearTimeout(saveTimer)
         const forKey = key
         saveTimer = setTimeout(() => save(forKey), C.draftSaveMs)
       },
-      onBlur: () => setTrigger(null),
     })
+    setAdapter(editorAdapter(editor.view))
     if (shell) observer?.unobserve(shell)
     shell?.remove()
     shell = undefined
     observer?.observe(editor.view.dom)
-    if (typed) {
-      editor.view.dispatch(editor.state.tr.insertText(typed, 1))
-      sync()
-    } else restore(key)
-    scanInlineFiles()
+    // The saved draft comes back first; what was typed into the shell meanwhile joins it instead of replacing it.
+    restore(key, typed)
+    setShown(key)
     for (const item of untrack(() => props.attachments.items())) {
       if (item.status === "failed" || insertedAttachments.has(item.key)) continue
       insertedAttachments.add(item.key)
@@ -1038,58 +1072,51 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       if (item.fileId) resolvedAttachments.add(item.key)
       insertInlineAttachment(refId, item.name, item.size, item.preview)
     }
-    if (focused) editor.commands.focus(1 + caret)
+    // Positions are clamped to the document, so a chip made from the early text cannot put the caret out of range.
+    if (focused) editor.commands.focus(typed ? Math.max(1, editor.state.doc.content.size - 1 - fromEnd) : "end")
     if (replay === "line") editor.commands.splitBlock()
     if (replay === "send") submit()
   }
 
   let observer: ResizeObserver | undefined
+  let measure: (() => void) | undefined
   const mount = (element: HTMLDivElement) => {
     editorEl = element
-    observer = new ResizeObserver(() => {
+    measure = () => {
       const cap = Math.min(C.max, Math.floor((window.visualViewport?.height ?? window.innerHeight) * 0.4))
       setHeight(Math.min((element.firstElementChild as HTMLElement | null)?.offsetHeight ?? element.scrollHeight, Math.max(C.height, cap)))
-    })
+    }
+    observer = new ResizeObserver(measure)
     observer.observe(element.firstElementChild ?? element)
-    requestAnimationFrame(() => setTimeout(boot))
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !typing(event) || editable(document.activeElement) || (event.key === " " && pressable(document.activeElement))) return
-      // "?" opens the shortcuts sheet, and an open dialog or menu owns the keyboard: typing-to-focus must not pull focus out of it.
-      if (event.key === "?" || document.activeElement?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
-      focusField()
-    }
-    const outside = (event: PointerEvent) => {
-      if (untrack(sheet) && event.target instanceof Element && event.target.closest("[data-timeline-viewport]")) expand(false)
-    }
-    document.addEventListener("keydown", onKey)
-    document.addEventListener("pointerdown", outside)
-    teardown = () => {
-      observer?.disconnect()
-      document.removeEventListener("keydown", onKey)
-      document.removeEventListener("pointerdown", outside)
-    }
+    teardown = () => observer?.disconnect()
+  }
+  // After first paint and once the page is idle; a key, press or paste in the shell, or the pointer entering, boots at once.
+  onSettled(bootWhenIdle)
+
+  function plus(action: string) {
+    if (action === "files") picker.open()
+    if (action === "make") openPane("make")
+    if (action === "session") openPane("sessions")
   }
 
-  async function plus(action: string) {
-    if (action === "files") return picker.click()
-    if (action === "make") return openPane("make")
-    if (action === "session") return openPane("sessions")
+  /** The /paste command: what the clipboard holds goes in as a paste would, files attached and text as source. */
+  async function pasteClipboard() {
+    if (!editor) return
     try {
-      const items = await navigator.clipboard.read()
       const files: File[] = []
-      for (const item of items) {
+      for (const item of await navigator.clipboard.read()) {
         const type = item.types.find((entry) => entry !== "text/plain" && entry !== "text/html")
         if (type) files.push(new File([await item.getType(type)], `pasted.${type.split("/")[1] ?? "bin"}`, { type }))
         else if (item.types.includes("text/plain")) {
           const value = await (await item.getType("text/plain")).text()
-          if (!longPaste(value) && !pasteLink(value)) editor?.commands.insertContent(value)
+          if (!longPaste(value) && !pasteLink(value)) pasteMarkdown(value)
         }
       }
       add(files)
     } catch {
-      editor?.commands.insertContent(await navigator.clipboard.readText().catch(() => ""))
+      noteComposer("Tock couldn’t read the clipboard. Paste with the keyboard instead.", "mono")
     }
-    editor?.commands.focus("end")
+    editor.commands.focus("end")
   }
 
   onCleanup(() => {
@@ -1105,45 +1132,36 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     () => props.draftKey,
     (next) => {
       if (key) save(key)
-      if (key && key !== next) props.attachments.clear()
+      // Each chat has its own attachments (thread.tsx), so the tray handed in is already the destination's: nothing to clear.
       setHeld(false)
       key = next
       restore(next)
+      if (editor) setShown(next)
       if (matchMedia("(pointer: fine)").matches) focusField()
-    },
-  )
-
-  // The editor owns the @ / # / slash menu as its popup: it says whether the menu is open and which option is active.
-  createEffect(
-    () => (trigger() && commandItems().length > 0 ? (activeId() ?? "") : null),
-    (active) => {
-      const dom = editor?.view.dom
-      if (!dom) return
-      dom.setAttribute("aria-haspopup", "listbox")
-      dom.setAttribute("aria-expanded", active === null ? "false" : "true")
-      if (active === null) dom.removeAttribute("aria-controls")
-      else dom.setAttribute("aria-controls", "composer-suggestions")
-      if (active) dom.setAttribute("aria-activedescendant", composerSuggestionOptionId("composer-suggestions", active))
-      else dom.removeAttribute("aria-activedescendant")
     },
   )
 
   return (
     <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-1.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(1)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)] [--chat-composer-outline:var(--composer-outline)] [--chat-composer-highlight:var(--composer-highlight)] [&_:focus:not(:focus-visible)]:outline-none">
-      <div ref={veil} class="bg-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
-      <Show when={trigger() && commandItems().length > 0}>
-        <ComposerCommandMenuLayer anchor={formEl}>
-          <ComposerCommandMenu
-            listId="composer-suggestions"
-            items={commandItems()}
-            triggerKind={triggerKind()}
-            label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"}
-            activeItemId={activeId()}
-            onHighlightedItemChange={(id) => id !== null && highlight(id)}
-            onSelect={(item) => (setTrigger(null), item.run())}
-          />
-        </ComposerCommandMenuLayer>
-      </Show>
+      {/* The sheet's veil covers the chat behind it: a press there closes the sheet and goes no further. */}
+      <div
+        class="bg-backdrop pointer-events-none! invisible fixed inset-0 -z-1 opacity-0 [contain:strict] data-open:pointer-events-auto! data-open:visible data-open:opacity-100"
+        data-open={sheet() ? "" : undefined}
+        aria-hidden="true"
+        onPointerDown={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          expand(false)
+        }}
+        onClick={(event) => event.stopPropagation()}
+      />
+      <ComposerCommandMenu
+        editor={adapter()}
+        controller={menu}
+        items={suggestions()}
+        label={trigger()?.char === "@" ? "Mention a helper, file or app" : trigger()?.char === "#" ? "Mention a channel" : "Skills and commands"}
+        onMatchChange={onMatchChange}
+      />
       <Show when={held() && pending().length > 0}>
         <ComposerBannerAttachment>
           <ComposerNotice
@@ -1182,24 +1200,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <Show when={stashed().length > 0}>
         <ComposerBannerDock class="justify-end">
-          <Show
-            when={stashOpen()}
-            fallback={
-              <ComposerStashBadge count={stashed().length} menuOpen={false} onToggleMenu={() => setStashOpen(true)} />
-            }
-          >
-            <ComposerStashMenu
-              entries={stashed()}
-              onRestore={restoreStash}
-              onDelete={deleteStash}
-              onClose={() => setStashOpen(false)}
-            />
-          </Show>
+          <ComposerStash entries={stashed()} open={stashOpen()} onOpenChange={setStashOpen} onRestore={restoreStash} onDelete={deleteStash} />
         </ComposerBannerDock>
       </Show>
-      <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-end gap-0 [grid-template-areas:'field_send'_'plus_plus'] before:pointer-events-none before:rounded-composer before:bg-surface-popover before:shadow-composer before:content-[''] before:self-stretch before:[grid-area:1/1/2/3] has-data-invalid:before:bg-tint-red" onSubmit={(e) => (e.preventDefault(), submit())}>
-        <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
-        <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => void plus(String(value))}>
+      <form data-chat-composer-form="true" onPointerEnter={boot} class="group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-end gap-0 [grid-template-areas:'field_send'_'plus_plus'] before:pointer-events-none before:rounded-composer before:bg-surface-popover before:shadow-composer before:content-[''] before:self-stretch before:[grid-area:1/1/2/3] has-data-invalid:before:bg-tint-red" onSubmit={(e) => (e.preventDefault(), submit())}>
+        <ComposerAttachInput controller={picker} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
+        <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => plus(String(value))}>
           <TooltipLabel
             label="Add"
             render={(trigger) => (
@@ -1229,7 +1235,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </MenuContent>
         </Menu>
         <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-pointer hit-coarse place-items-center opacity-0 transition-opacity duration-snap ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-fill-ghost-hover before:content-[''] hover:before:bg-fill-secondary" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="group/field relative isolate my-2 ms-2 flex min-w-0 flex-col items-stretch justify-end overflow-hidden [grid-area:field] data-sheet:h-(--sheet-to)! data-sheet:max-h-full" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || showAttachmentStrip() ? "" : undefined} style={{ height: `${height() + (showAttachmentStrip() ? trayHeight() : 0)}px` }}>
+        <div ref={mountField} class="group/field relative isolate my-2 ms-2 flex min-w-0 flex-col items-stretch justify-end overflow-hidden [grid-area:field]" data-sheet={sheet() ? "" : undefined} data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || showAttachmentStrip() ? "" : undefined} style={{ height: `${sheet() ? sheetReach() : height() + (showAttachmentStrip() ? trayHeight() : 0)}px` }}>
           <For each={props.attachments.items()}>{(item) => <ComposerChipUploadStatus item={item} refId={item.fileId ?? pendingRefId(item.key)} root={() => editorEl} />}</For>
           <Show when={showAttachmentStrip()}>
             <div ref={(el) => {
@@ -1280,14 +1286,27 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
                 aria-multiline="true"
                 aria-label={placeholder()}
                 enterkeyhint="send"
-                onFocus={() => boot()}
+                onFocus={bootWhenIdle}
+                onPointerDown={boot}
+                onPaste={boot}
+                onCompositionStart={() => (composing = true)}
+                onCompositionEnd={() => {
+                  composing = false
+                  // The editor chunk landed mid-composition and waited: the text the composition committed carries over.
+                  const create = landed
+                  landed = undefined
+                  if (create) queueMicrotask(create)
+                }}
                 onInput={(event) => {
                   const value = event.currentTarget.textContent ?? ""
                   event.currentTarget.firstElementChild?.classList.toggle("is-editor-empty", value === "")
                   setEmpty(value.trim() === "")
+                  boot()
                 }}
                 onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.isComposing) return
+                  boot()
+                  // An input method's Enter commits its composition (Safari reports it as 229 with isComposing already false).
+                  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return
                   event.preventDefault()
                   queued = event.shiftKey ? "line" : "send"
                   boot()

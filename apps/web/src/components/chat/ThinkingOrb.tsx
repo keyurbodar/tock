@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import type { OrbSize, OrbState } from "thinking-orbs/engine"
 import { lazyModule } from "~/lib/lazy"
 import { prefersReducedMotion } from "~/lib/motion"
@@ -106,10 +106,10 @@ export function ThinkingOrb(props: { state: OrbState; size?: OrbSize; class?: st
       painters.set(el, { visible: io === null, draw })
       io?.observe(el)
       schedule()
-      onCleanup(() => {
+      return () => {
         painters.delete(el)
         io?.unobserve(el)
-      })
+      }
     },
   )
 

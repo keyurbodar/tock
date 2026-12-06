@@ -13,6 +13,7 @@ import { behavior } from "~/lib/behavior"
 import { attachVideoThumbnail, buildExpandedImagePreview, type ExpandedImagePreview } from "~/chat/ExpandedImagePreview"
 import { prepareVideoFirstFrame } from "@tock/client/lib/videoFirstFrame"
 import { TooltipLabel } from "~/components/ui/tooltip"
+import { createFileInputController, FileInput, type FileInputController } from "@ui-sdk/solid/file-input"
 
 /**
  * Ported from t3code:apps/web/src/components/chat/ComposerAttachmentStrip.tsx:67-97 (the fallback and the video tile's
@@ -236,52 +237,35 @@ export const videoAttachments = (items: ReadonlyArray<Attachment>) => items.filt
 export const fileAttachments = (items: ReadonlyArray<Attachment>) => items.filter((item) => !isImage(item.name, item.mime) && !isVideo(item.name, item.mime))
 
 /**
- * t3code:ComposerAttachmentStrip.tsx:722-751 (ComposerAttachInput), kept outside the composer footer: the picker
- * blurs the editor and the footer unmounts, and a detached input never delivers its change event.
+ * The composer's file picker on ui-sdk FileInput, which renders the hidden input, opens the system picker through its
+ * controller and reports what was chosen. It holds no files itself (the value stays empty): every choice goes to the
+ * composer's attachments, which own the strip, the upload and the limits. It sits outside the composer footer, since
+ * the picker blurs the editor and a detached input never delivers its change event.
  */
+export const createComposerAttachPicker = createFileInputController
+export type ComposerAttachPicker = FileInputController
+
 export function ComposerAttachInput(props: {
-  readonly ref: (el: HTMLInputElement) => void
+  readonly controller: ComposerAttachPicker
   readonly addComposerAttachments: (files: File[]) => Promise<boolean>
   readonly focusComposer: () => void
 }) {
   return (
-    <input
-      ref={props.ref}
-      type="file"
+    <FileInput
       multiple
+      controller={props.controller}
+      value={[]}
       class="hidden"
-      onChange={(event) => {
-        const files = Array.from(event.currentTarget.files ?? [])
-        event.currentTarget.value = ""
+      announcement={() => null}
+      onValueChange={(_, details) => {
+        const files = details.added.filter((file): file is File => file instanceof File)
+        if (files.length === 0) return
         // Inserting a chip refocuses the editor after the draft renders; focusing synchronously
         // here would report the editor's stale text over the prompt that was just written.
         void props.addComposerAttachments(files).then((inserted) => {
           if (!inserted) props.focusComposer()
         })
       }}
-    />
-  )
-}
-
-/** t3code:ComposerAttachmentStrip.tsx:753-777 (ComposerAttachButton). */
-export function ComposerAttachButton(props: { readonly onOpenPicker: () => void }) {
-  return (
-    <TooltipLabel
-      render={(trigger) => (
-        <Button
-          {...trigger}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={props.onOpenPicker}
-          aria-label="Attach files"
-        >
-          {/* The clip's weight sits in its upper loop; 1px down reads as centered on the row. */}
-          <Icon class="translate-y-px" name="paperclip" />
-        </Button>
-      )}
-      label="Attach files"
     />
   )
 }

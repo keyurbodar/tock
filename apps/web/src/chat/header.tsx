@@ -25,8 +25,9 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
       e.preventDefault()
-      setFinding(true)
-      document.querySelector<HTMLInputElement>("[data-find] input")?.select()
+      // A Finder that is already open takes the key again as "select the query"; a new one selects as it mounts.
+      if (untrack(finding)) document.querySelector<HTMLInputElement>("[data-find] input")?.select()
+      else setFinding(true)
     }
   }
   addEventListener("keydown", onKey)
@@ -135,8 +136,10 @@ function Finder(props: { onClose: () => void }) {
   onCleanup(() => dispatchEvent(new Event("tock:transcript-windowed")))
   const paint = (q: string, index: number) => {
     const root = document.querySelector("[data-timeline-viewport]:not([data-kept]) [data-timeline-column]")
-    const all = new Highlight()
-    const current = new Highlight()
+    // Without the CSS Custom Highlight API the matches are still counted and stepped through, just not painted.
+    const highlights = typeof Highlight === "undefined" ? undefined : CSS.highlights
+    const all = highlights ? new Highlight() : undefined
+    const current = highlights ? new Highlight() : undefined
     ranges = []
     if (root && q.trim()) {
       const needle = q.toLowerCase()
@@ -152,9 +155,11 @@ function Finder(props: { onClose: () => void }) {
       }
     }
     const pick = ranges.length ? ((index % ranges.length) + ranges.length) % ranges.length : 0
-    ranges.forEach((range, i) => (i === pick ? current : all).add(range))
-    CSS.highlights.set("t3-thread-find", all)
-    CSS.highlights.set("t3-thread-find-active", current)
+    if (highlights && all && current) {
+      ranges.forEach((range, i) => (i === pick ? current : all).add(range))
+      highlights.set("t3-thread-find", all)
+      highlights.set("t3-thread-find-active", current)
+    }
     setCount(ranges.length)
     setAt(pick)
     unfold(ranges[pick]?.startContainer)
@@ -163,10 +168,11 @@ function Finder(props: { onClose: () => void }) {
   createEffect(query, (q) => untrack(() => paint(q, 0)))
   const step = (by: number) => paint(query(), at() + by)
   onCleanup(() => {
+    if (typeof Highlight === "undefined") return
     CSS.highlights.delete("t3-thread-find")
     CSS.highlights.delete("t3-thread-find-active")
   })
-  queueMicrotask(() => input?.focus())
+  queueMicrotask(() => (input?.focus(), input?.select()))
   return (
     <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-md bg-line-strong pr-0.5 pl-2" role="search">
       <span class="text-secondary">
@@ -181,8 +187,14 @@ function Finder(props: { onClose: () => void }) {
         aria-label="Search in chat"
         onValueChange={setQuery}
         onKeyDown={(e: KeyboardEvent) => {
-          if (e.key === "Enter") step(e.shiftKey ? -1 : 1)
-          if (e.key === "Escape") props.onClose()
+          // An input method's Enter and Escape commit or cancel its composition; they are not the Finder's.
+          if (e.isComposing || e.keyCode === 229) return
+          if (e.key === "Enter") return e.preventDefault(), step(e.shiftKey ? -1 : 1)
+          if (e.key !== "Escape") return
+          // Escape closes the Finder and stops there: it does not also clear a reply or collapse the composer.
+          e.preventDefault()
+          e.stopPropagation()
+          props.onClose()
         }}
       />
       <span class={cn("text-caption whitespace-nowrap tabular-nums", query().trim() && count() === 0 ? "text-danger" : "text-secondary")}>

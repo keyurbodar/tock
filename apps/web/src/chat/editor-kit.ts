@@ -55,6 +55,8 @@ export const MentionSource = Extension.create({
           const type = state.schema.nodes.mention
           const code = state.schema.marks.code
           if (!type || !transactions.some((tr) => tr.docChanged)) return null
+          // An undo or redo restores the wire text as it was typed: converting it again would undo the undo, forever.
+          if (transactions.some((tr) => tr.getMeta("history$"))) return null
           const tr = state.tr
           const bulk = transactions.some((tr) => tr.steps.some((step) => ((step as unknown as { slice?: { content: { size: number } } }).slice?.content.size ?? 0) > 1))
           const caret = state.selection.empty && !bulk ? state.selection.from : -1

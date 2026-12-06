@@ -71,10 +71,14 @@ export function splitFiles(text: string) {
   return { text: lines.slice(0, cut).join("\n").trim(), files }
 }
 
-function upload(file: File, onProgress: (fraction: number) => void): Promise<FileMeta> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
+/** Long enough for a full-size file on a slow link, short enough that a stalled upload fails instead of holding a send forever. */
+const UPLOAD_TIMEOUT_MS = 120_000
+
+function upload(file: File, onProgress: (fraction: number) => void): { xhr: XMLHttpRequest; done: Promise<FileMeta> } {
+  const xhr = new XMLHttpRequest()
+  const done = new Promise<FileMeta>((resolve, reject) => {
     xhr.open("POST", "/api/files")
+    xhr.timeout = UPLOAD_TIMEOUT_MS
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream")
     xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name))
     xhr.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total)
@@ -83,8 +87,11 @@ function upload(file: File, onProgress: (fraction: number) => void): Promise<Fil
       reject(new Error(xhr.status === 413 ? "Too large" : "Upload failed. Check your connection, then attach the file again."))
     }
     xhr.onerror = () => reject(new Error(navigator.onLine ? "Upload failed" : "You’re offline. Reconnect, then attach the file again."))
+    xhr.ontimeout = () => reject(new Error("Upload timed out. Check your connection, then try again."))
+    xhr.onabort = () => reject(new Error("Upload cancelled"))
     xhr.send(file)
   })
+  return { xhr, done }
 }
 
 /**
@@ -110,15 +117,33 @@ export function createAttachments() {
       if (item) Object.assign(item, change)
     })
 
+  /** Each attachment's upload in flight: one at a time per attachment, aborted when the attachment goes. */
+  const uploads = new Map<string, XMLHttpRequest>()
+  const tooLarge = (name: string, size: number) => `${name} is ${formatAttachmentSize(size)}. Files can be up to ${limits["file-mb"]} MB.`
+
   const start = (key: string) => {
     const file = sources.get(key)
-    if (!file) return
+    if (!file || uploads.has(key)) return
+    if (file.size > limits["file-mb"] * MB) return patch(key, { status: "failed", error: tooLarge(file.name, file.size) })
     patch(key, { status: "uploading", progress: 0, error: null })
-    upload(file, (progress) => patch(key, { progress }))
+    const { xhr, done } = upload(file, (progress) => patch(key, { progress }))
+    uploads.set(key, xhr)
+    const settled = () => uploads.get(key) === xhr && uploads.delete(key)
+    done
       .then((meta) => {
+        settled()
         if (sources.get(key) === file) patch(key, { status: "ready", progress: 1, fileId: meta.id })
       })
-      .catch((error: Error) => sources.get(key) === file && patch(key, { status: "failed", error: error.message }))
+      .catch((error: Error) => {
+        settled()
+        if (sources.has(key) && sources.get(key) === file) patch(key, { status: "failed", error: error.message })
+      })
+  }
+
+  const abort = (key: string) => {
+    const xhr = uploads.get(key)
+    uploads.delete(key)
+    xhr?.abort()
   }
 
   /** Adds what Claude can read and returns why it refused the rest; refused files never reach the strip. */
@@ -128,7 +153,8 @@ export function createAttachments() {
       const name = file.name || "pasted"
       // t3code attaches every file: an image its provider cannot take rides the file path instead of being refused
       // (composerAttachmentFiles.ts, classifyComposerAttachmentFile's "unsupported-image").
-      if (file.size > limits["file-mb"] * MB) {
+      // A picture is measured after it is compressed (start), since a large photo usually lands under the limit.
+      if (file.size > limits["file-mb"] * MB && !isImage(name, file.type) && !isHeic(file)) {
         rejected.push({ title: `${name} is ${formatAttachmentSize(file.size)}`, hint: `Files can be up to ${limits["file-mb"]} MB. ${file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(name) ? "Try a shorter clip or a link." : "Try a smaller file or a link."}` })
         continue
       }
@@ -153,7 +179,7 @@ export function createAttachments() {
           if (ready !== file) patch(key, { name: ready.name, size: ready.size, mime: ready.type, file: ready, ...(isHeic(file) ? { preview: URL.createObjectURL(ready) } : {}) })
           start(key)
         },
-        () => patch(key, { status: "failed", error: "Couldn’t convert this photo. Try a JPEG or PNG." }),
+        () => sources.has(key) && patch(key, { status: "failed", error: "Couldn’t convert this photo. Try a JPEG or PNG." }),
       )
     }
     return rejected
@@ -162,6 +188,7 @@ export function createAttachments() {
   const remove = (key: string) => {
     const preview = untrack(() => list.items.find((entry) => entry.key === key)?.preview)
     if (preview) URL.revokeObjectURL(preview)
+    abort(key)
     sources.delete(key)
     held.delete(key)
     setList((s) => void (s.items = s.items.filter((entry) => entry.key !== key)))
@@ -169,6 +196,8 @@ export function createAttachments() {
 
   const clear = () => {
     for (const preview of untrack(() => list.items.map((item) => item.preview))) if (preview) URL.revokeObjectURL(preview)
+    for (const xhr of uploads.values()) xhr.abort()
+    uploads.clear()
     sources.clear()
     held.clear()
     setList((s) => void (s.items = []))
