@@ -1,38 +1,10 @@
-import type { McpFailureKind } from "./mcp/mcp.js";
-import type { SendEmailBinding } from "./channels/email.js";
-import type { MemoryTopic } from "./memory/memory.js";
-import type { TockDO } from "./do.js";
+import type { MemoryTopic, QueuedSend, ThinkingLevel } from "@tock/protocol";
+import type { ClientFrame } from "./runtime/schemas.js";
 
-export interface Env {
-  TOCK_DO: DurableObjectNamespace<TockDO>;
-  SEND_EMAIL?: SendEmailBinding;
-  FILES?: R2Bucket;
-  EMBEDDING_MODEL?: string;
-  EMBEDDING_URL?: string;
-  VAULT_MASTER_KEY: string;
-  TOCK_ACCESS_KEY?: string;
-  ASSETS?: Fetcher;
-  ACCESS_TEAM_DOMAIN?: string;
-  ACCESS_AUD?: string;
-  DEV_ALLOW_ANON?: string;
-  /** Default chat model as provider/id; unset means opencode-go/deepseek-v4.1-flash (tock/demo only under DEV_ALLOW_ANON). */
-  TOCK_MODEL?: string;
-  BACKGROUND_MODEL?: string;
-  /** Seeded on boot into the vault as llm:opencode-go when that credential is absent. */
-  OPENCODE_API_KEY?: string;
-  DEFAULT_TIMEZONE?: string;
-  AI_GATEWAY_URL?: string;
-  EMAIL_DOMAIN?: string;
-  EMAIL_OWNER?: string;
-  VAPID_PUBLIC_KEY?: string;
-  VAPID_PRIVATE_KEY?: string;
-  VAPID_SUBJECT?: string;
-  WEBHOOK_EDGE_SECRET?: string;
-  WEBHOOK_SECRETS_JSON?: string;
-}
-
-export type ThinkingLevelOption = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type { MemoryTopic, QueuedSend, ClientFrame };
+export type ThinkingLevelOption = ThinkingLevel;
 export type NotificationUrgency = "low" | "normal" | "urgent";
+export type McpFailureKind = "auth" | "rate_limited" | "unreachable" | "tool";
 
 export interface OwnerSettings {
   maxSubagents: number;
@@ -53,11 +25,6 @@ export interface QueuedNotificationRecord {
   body: string;
   urgency: NotificationUrgency;
   createdAt: number;
-}
-
-export interface QueuedSend {
-  operationId: string;
-  text: string;
 }
 
 export interface NotifyResult {
@@ -135,6 +102,7 @@ export interface FileMeta {
   mime: string;
   size: number;
   storageKind: "r2" | "sqlite";
+  r2Key?: string | null;
   sessionId: string | null;
   createdAt: number;
 }
@@ -165,5 +133,3 @@ export interface PushDevice {
   lastDeliveredAt: number | null;
   failedAt: number | null;
 }
-
-export type { ClientFrame } from "./runtime/schemas.js";

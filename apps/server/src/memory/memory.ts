@@ -7,7 +7,8 @@ import {
   type Models,
 } from "@earendil-works/pi-ai";
 import { arr, compile, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
-import type { Env, MemoryItem } from "../types.js";
+import type { Env } from "../env.js";
+import type { MemoryItem } from "../types.js";
 
 const MAX_REVISIONS = 50;
 const MAX_CONSOLIDATION_FAILURES = 30;

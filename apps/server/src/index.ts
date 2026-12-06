@@ -1,7 +1,7 @@
 import { accessCookie, accessKeyDigest, authenticateRequest, constantTimeEqual, DEFAULT_LOCAL_OWNER } from "./auth/auth.js";
 import { HttpBodies } from "@tock/protocol";
 import { parseJsonBody } from "./runtime/schemas.js";
-import type { Env } from "./types.js";
+import type { WorkerEnv as Env } from "./worker-env.js";
 import { handleLink } from "./channels/links.js";
 import { fixtureFetch } from "./dev/links.js";
 import { handleInboundMcpRequest } from "./mcp/server.js";

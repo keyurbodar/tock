@@ -1,5 +1,5 @@
 import { authenticateRequest, resolveRequestOwner } from "../auth/auth.js";
-import type { Env } from "../types.js";
+import type { WorkerEnv as Env } from "../worker-env.js";
 import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "./oauth-store.js";
 
 interface JsonRpcRequest {

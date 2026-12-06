@@ -51,105 +51,47 @@ export type PayloadOf<Tag extends RequestTag> = Schema.Struct<(typeof Requests)[
 export const AppEvent = Schema.Struct({ seq: Schema.Int, event: Schema.String, payload: Schema.Unknown })
 export type AppEvent = typeof AppEvent.Type
 
-/**
- * An ask and its answer travel one at a time: the method answers when the server has taken it, everything after that
- * is the chat's stream.
- */
+const STREAMED_SCHEMAS = {
+  "chat.subscribe": ChatEvent,
+  "events.subscribe": AppEvent,
+} as const
+
 const unary = <Tag extends RequestTag, Success extends Schema.Top = typeof Schema.Unknown>(
   tag: Tag,
   success: Success = Schema.Unknown as unknown as Success,
 ) => Rpc.make(tag, { payload: Schema.Struct(Requests[tag]), success, error: RpcFailure })
 
-/** A method that answers with a stream: its values arrive in order, and its failure ends the stream (t3code's `stream: true`). */
 const streamed = <Tag extends RequestTag, Success extends Schema.Top>(tag: Tag, success: Success) =>
   Rpc.make(tag, { payload: Schema.Struct(Requests[tag]), success, error: RpcFailure, stream: true })
 
+type UnaryRpc<Tag extends RequestTag, Success extends Schema.Top> = ReturnType<typeof unary<Tag, Success>>
+type StreamedRpc<Tag extends RequestTag, Success extends Schema.Top> = ReturnType<typeof streamed<Tag, Success>>
+
+type RpcFor<Tag extends RequestTag> = Tag extends keyof typeof STREAMED_SCHEMAS
+  ? StreamedRpc<Tag, (typeof STREAMED_SCHEMAS)[Tag]>
+  : Tag extends keyof typeof ResponseSchemas
+    ? UnaryRpc<Tag, (typeof ResponseSchemas)[Tag]>
+    : Tag extends "chat.steer"
+      ? UnaryRpc<Tag, (typeof ResponseSchemas)["chat.send"]>
+      : UnaryRpc<Tag, typeof Schema.Unknown>
+
 /**
- * Every method a client calls, built from the one `Requests` table (phase 1). The chat subscription is a stream of
- * `ChatEvent`s in the reducer's own vocabulary, so the wire and the fold cannot disagree; the app's announcements are
- * a second stream. Everything else answers what its `ResponseSchemas` entry declares, or `unknown` where the client
- * decodes at the point it renders (`LenientArray`).
+ * Every method a client calls, derived directly from `Requests` so a new request tag can never be left out of
+ * `RpcProtocol` (the chat and app-event subscriptions stream; everything else uses its `ResponseSchemas` entry or `unknown`).
  */
-export const RpcProtocol = RpcGroup.make(
-  unary("chat.send", ResponseSchemas["chat.send"]),
-  streamed("chat.subscribe", ChatEvent),
-  streamed("events.subscribe", AppEvent),
-  unary("session.configure"),
-  unary("chat.abort", ResponseSchemas["chat.abort"]),
-  unary("chat.steer", ResponseSchemas["chat.send"]),
-  unary("ask.answer", ResponseSchemas["ask.answer"]),
-  unary("session.list", ResponseSchemas["session.list"]),
-  unary("session.settled", ResponseSchemas["session.settled"]),
-  unary("session.search", ResponseSchemas["session.search"]),
-  unary("owner.get", ResponseSchemas["owner.get"]),
-  unary("session.create", ResponseSchemas["session.create"]),
-  unary("thread.update", ResponseSchemas["thread.update"]),
-  unary("thread.configure"),
-  unary("thread.delete", ResponseSchemas["thread.delete"]),
-  unary("thread.read", ResponseSchemas["thread.read"]),
-  unary("session.messages", ResponseSchemas["session.messages"]),
-  unary("settings.get"),
-  unary("settings.update"),
-  unary("models.list"),
-  unary("models.refresh"),
-  unary("vault.list"),
-  unary("vault.set"),
-  unary("vault.update"),
-  unary("vault.delete"),
-  unary("mcp.list"),
-  unary("mcp.upsert"),
-  unary("mcp.delete"),
-  unary("mcp.test"),
-  unary("mcp.enable"),
-  unary("mcp.connectOAuth"),
-  unary("mcp.freshSignIn"),
-  unary("mcp.reconnect"),
-  unary("mcp.tools"),
-  unary("mcp.registrySearch"),
-  unary("routine.list"),
-  unary("routine.runs"),
-  unary("routine.upsert"),
-  unary("routine.delete"),
-  unary("pipeline.list"),
-  unary("pipeline.upsert"),
-  unary("pipeline.delete"),
-  unary("pipeline.run"),
-  unary("pipeline.runs"),
-  unary("workspace.list"),
-  unary("workspace.read"),
-  unary("workspace.write"),
-  unary("workspace.delete"),
-  unary("surface.list"),
-  unary("surface.get"),
-  unary("surface.action", ResponseSchemas["surface.action"]),
-  unary("surface.close"),
-  unary("surface.delete"),
-  unary("task.list"),
-  unary("task.decide"),
-  unary("task.delete"),
-  unary("deliverable.list"),
-  unary("deliverable.delete"),
-  unary("proactive.sync"),
-  unary("notifications.list"),
-  unary("notifications.flush"),
-  unary("skill.list"),
-  unary("skill.upsert"),
-  unary("skill.update"),
-  unary("skill.import"),
-  unary("skill.delete"),
-  unary("file.list", ResponseSchemas["file.list"]),
-  unary("file.delete", ResponseSchemas["file.delete"]),
-  unary("push.subscribe"),
-  unary("push.list"),
-  unary("push.unsubscribe"),
-  unary("notes.list"),
-  unary("notes.put"),
-  unary("notes.read"),
-  unary("notes.drop"),
-  unary("memory.get"),
-  unary("memory.search"),
-  unary("memory.topics"),
-  unary("memory.deleteTopic"),
-)
+const allRpcs = (Object.keys(Requests) as RequestTag[]).map((tag) => {
+  if (tag in STREAMED_SCHEMAS) {
+    return streamed(tag, STREAMED_SCHEMAS[tag as keyof typeof STREAMED_SCHEMAS])
+  }
+  if (tag === "chat.steer") {
+    return unary(tag, ResponseSchemas["chat.send"])
+  }
+  if (tag in ResponseSchemas) {
+    return unary(tag, ResponseSchemas[tag as keyof typeof ResponseSchemas])
+  }
+  return unary(tag)
+})
+
+export const RpcProtocol = RpcGroup.make(...(allRpcs as unknown as [RpcFor<RequestTag>, ...RpcFor<RequestTag>[]])) as RpcGroup.RpcGroup<RpcFor<RequestTag>>
 
 export type RpcProtocol = typeof RpcProtocol

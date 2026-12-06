@@ -11,7 +11,7 @@ import {
   resolveFollowupWhen,
   type RoutineStore,
 } from "../src/scheduling/routines.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 

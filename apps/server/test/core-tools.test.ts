@@ -6,7 +6,7 @@ import type { ReportLedger } from "../src/memory/reports.js";
 import type { SurfaceStore } from "../src/persistence/surfaces.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { ThreadIds } from "../src/channels/threads.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 

@@ -9,7 +9,7 @@ export * from "./work-log/codeRun"
 export * from "./work-log/sentences"
 export * from "./surface/index"
 export * from "./html-render"
-import type { EntryRecord, LiveState, QueuedSend, StepsById, ThreadRow } from "./schema"
+import type { ThreadRow } from "./schema"
 
 export interface FileMeta {
   readonly id: string
@@ -30,33 +30,7 @@ export interface SessionStream {
   readonly seq: number
 }
 
-/** One chat's change since the previous frame: the entries that are new, and the documents that changed (pi.live). */
-export interface ConversationDelta extends SessionStream {
-  readonly entries: readonly EntryRecord[]
-  readonly docs: Readonly<Record<string, unknown>>
-}
-
-/** Everything a socket needs to render one chat, sent once on subscribe and after a gap (t3code's thread snapshot). */
-export interface SessionSnapshot extends SessionStream {
-  readonly sessionId: string
-  readonly subscribed: true
-  readonly replayed?: number
-  /** The socket already held this exact stream state, so no entries are sent (an unchanged chat costs no bytes). */
-  readonly unchanged?: true
-  readonly messages?: readonly EntryRecord[]
-  readonly live?: LiveState | null
-  readonly steps?: StepsById
-  readonly queued?: readonly QueuedSend[]
-  readonly ask?: unknown
-}
-
 export type SessionSummary = Omit<ThreadRow, "meta">
-
-export interface ServerEvent {
-  readonly seq: number
-  readonly event: string
-  readonly payload: unknown
-}
 
 /** TDS KbSugg: up to three next steps the agent proposes for its turn, through the suggest_followups tool. The call is part of the turn's transcript, so they survive a reload. */
 export const FOLLOWUPS_TOOL = "suggest_followups"

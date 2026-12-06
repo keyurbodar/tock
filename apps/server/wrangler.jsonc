@@ -11,7 +11,9 @@
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["TockDO"] }
+    { "tag": "v1", "new_sqlite_classes": ["TockDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["OAuthStore"] },
+    { "tag": "v3", "deleted_classes": ["OAuthStore"] }
   ],
   "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
   "assets": {
@@ -19,7 +21,7 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/api/*", "/ws", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/*", "/assets/*"]
+    "run_worker_first": ["/api/*", "/ws", "/p/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/*", "/assets/*"]
   },
   "observability": { "enabled": true },
   "vars": { "DEFAULT_TIMEZONE": "UTC" }

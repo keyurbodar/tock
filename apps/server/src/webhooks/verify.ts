@@ -1,5 +1,5 @@
 import { constantTimeEqual } from "../auth/auth.js";
-import type { Env } from "../types.js";
+import type { Env } from "../env.js";
 
 export type SignatureEncoding = "hex" | "base64";
 

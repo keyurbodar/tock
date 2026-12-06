@@ -7,7 +7,7 @@ import { clipToolResult, ExecutionGuards, stableJson, TurnBudget } from "../src/
 import { normalizeWorkspacePath } from "../src/persistence/workspace.js";
 import { validatePipeline } from "../src/scheduling/pipelines.js";
 import { sha256Base64Url } from "../src/mcp/oauth-store.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { UnifiedMemory } from "../src/memory/memory.js";
 import type { WorkspaceStore } from "../src/persistence/workspace.js";
 import type { ThreadIds } from "../src/channels/threads.js";

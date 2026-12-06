@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
   createTockEvalContext,
   createTockOpenUIParser,

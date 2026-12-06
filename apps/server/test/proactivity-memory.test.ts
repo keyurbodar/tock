@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry } from "@earendil-works/pi-durable";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
   cosineSimilarity,
   reciprocalRankFusion,

@@ -1,5 +1,4 @@
 import type { Context } from "@earendil-works/chord/context";
-import { applyImmutableBatches, type Op } from "@earendil-works/chord/delta";
 import type { JsonValue } from "@earendil-works/chord/json";
 import {
   type CommitResult,
@@ -8,8 +7,6 @@ import {
   type ConversationRecord,
   type Cursor,
   type DocumentAddress,
-  type DocumentContent,
-  type DocumentCreate,
   type DocumentId,
   type DocumentPoint,
   type DocumentQuery,
@@ -18,9 +15,7 @@ import {
   type EntryQuery,
   type EntryRecord,
   type Id,
-  type JsonObject,
   type Page,
-  type ScanOrder,
   type Seq,
   type Storage,
   StorageRequestError,
@@ -33,6 +28,43 @@ import {
   type TaskQuery,
   type TaskRecord,
 } from "@earendil-works/pi-durable";
+import { sanitizeFtsQuery as sanitizeSharedFts } from "../lib/sql.js";
+import {
+  type AddressIndexEntry,
+  addressKey,
+  buildPage,
+  type CachedConvState,
+  clone,
+  cloneAndFreeze,
+  type ConversationSqliteStorageOptions,
+  createEmptyConvState,
+  cursorAfter,
+  decodeBlob,
+  type DocumentAction,
+  encodeBlob,
+  extractTranscriptRows,
+  freeze,
+  hasActiveWork,
+  hydrateConvState,
+  insertSorted,
+  isAliveAt,
+  isCurrentOnly,
+  materializeStored,
+  type PreparedBatch,
+  recordAddressKey,
+  type RecordTable,
+  scanStart,
+  scopeKey,
+  type SerializedConvState,
+  serializeConvState,
+  type StoredDocumentState,
+  type StoredRevision,
+  toId,
+  toSeq,
+  type TranscriptHit,
+} from "./conversation-codec.js";
+
+export type { ConversationSqliteStorageOptions, TranscriptHit };
 
 const DEFAULT_MAX_CACHED_CONVERSATIONS = 8;
 const MAX_CACHED_CONV_RECORDS = 32;
@@ -40,384 +72,8 @@ const META_BLOCK = 256;
 const SESSION_STATE_ID = 0;
 const EPHEMERAL_DOC_KIND = "pi.live";
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-
-type RecordTable = "conversation" | "entry" | "task" | "submission" | "document";
-
-type StoredRevision =
-  | { readonly seq: Seq; readonly version: number; readonly kind: "base"; readonly value: JsonObject }
-  | { readonly seq: Seq; readonly version: number; readonly kind: "delta"; readonly ops: readonly Op[] };
-
-type StoredDocumentState = {
-  record: DocumentRecord;
-  revisions: StoredRevision[];
-};
-
-type AddressIndexEntry = {
-  ids: number[];
-  currentId?: number;
-};
-
-type SerializedConvState = {
-  tasks: TaskRecord<JsonValue, JsonValue, JsonValue>[];
-  submissions: SubmissionRecord[];
-  documents: StoredDocumentState[];
-};
-
-type CachedConvState = {
-  readonly conversationId: number;
-  readonly tasks: Map<number, TaskRecord<JsonValue, JsonValue, JsonValue>>;
-  readonly submissions: Map<number, SubmissionRecord>;
-  readonly submissionsByRequest: Map<string, number>;
-  readonly documents: Map<number, StoredDocumentState>;
-  readonly documentAddresses: Map<string, AddressIndexEntry>;
-  dirty: boolean;
-  persistedActive: boolean;
-};
-
-type DocumentAction = {
-  create?: DocumentCreate;
-  content?: DocumentContent;
-  retire: boolean;
-};
-
-type PreparedBatch = {
-  readonly writes: readonly StorageWrite[];
-  readonly documentActions: Map<number, DocumentAction>;
-};
-
-export type TranscriptHit = {
-  readonly conversationId: ConversationId;
-  readonly channelId: string;
-  readonly entryId: EntryId;
-  readonly role: "user" | "assistant";
-  readonly text: string;
-  readonly timestamp?: number;
-};
-
-export type ConversationSqliteStorageOptions = {
-  readonly maxCachedConversations?: number;
-  readonly resolveChannelId?: (conversationId: ConversationId) => string;
-  readonly resolveConversationId?: (channelId: string) => ConversationId | undefined;
-};
-
-function toId<I extends Id<string>>(value: number): I {
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new StorageRequestError(`Invalid record ID: ${String(value)}`);
-  }
-  return value as I;
-}
-
-function toSeq(value: number): Seq {
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new StorageRequestError(`Invalid commit sequence: ${String(value)}`);
-  }
-  return value as Seq;
-}
-
-function clone<T>(value: T): T {
-  if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => clone(item)) as unknown as T;
-  const source = value as Record<string, unknown>;
-  const nullPrototype = Object.getPrototypeOf(value) === null;
-  const result = (nullPrototype ? Object.create(null) : {}) as Record<string, unknown>;
-  for (const key of Object.keys(source)) {
-    const copied = clone(source[key]);
-    if (!nullPrototype && key in result) {
-      Object.defineProperty(result, key, {
-        value: copied,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    } else {
-      result[key] = copied;
-    }
-  }
-  return result as T;
-}
-
-function freeze<T>(value: T): T {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value as Record<string, unknown>)) freeze(child);
-  return Object.freeze(value);
-}
-
-function encodeBlob(value: unknown): ArrayBuffer {
-  const bytes = encoder.encode(JSON.stringify(value));
-  const buffer = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(buffer).set(bytes);
-  return buffer;
-}
-
-function decodeBlob<T>(buffer: ArrayBuffer): T {
-  return JSON.parse(decoder.decode(new Uint8Array(buffer))) as T;
-}
-
-function lowerBound(ids: readonly number[], target: number): number {
-  let low = 0;
-  let high = ids.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (ids[middle]! < target) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
-
-function insertSorted(ids: number[], id: number): void {
-  if (ids.length === 0 || ids[ids.length - 1]! < id) ids.push(id);
-  else {
-    const index = lowerBound(ids, id);
-    if (ids[index] !== id) ids.splice(index, 0, id);
-  }
-}
-
-function scopeKey(scope: DocumentRecord["scope"]): string {
-  switch (scope.kind) {
-    case "session":
-      return JSON.stringify(["session"]);
-    case "conversation":
-      return JSON.stringify(["conversation", scope.conversationId]);
-    case "task":
-      return JSON.stringify(["task", scope.taskId]);
-  }
-}
-
-function addressKey(address: DocumentAddress): string {
-  return JSON.stringify([
-    address.kind,
-    scopeKey(address.scope),
-    address.key === undefined ? ["singleton"] : ["family", address.key],
-  ]);
-}
-
-function recordAddressKey(record: Pick<DocumentRecord, "kind" | "scope" | "key">): string {
-  return addressKey({ kind: record.kind, scope: record.scope, key: record.key });
-}
-
-function isAliveAt(record: DocumentRecord, at: DocumentPoint): boolean {
-  if (at === "current") return record.retiredAt === undefined;
-  return record.createdAt <= at && (record.retiredAt === undefined || at < record.retiredAt);
-}
-
-function isCurrentOnly(record: DocumentRecord): boolean {
-  return record.scope.kind !== "conversation" || record.history === "latest";
-}
-
-function scanStart(
-  requested: ScanOrder | undefined,
-  cursor: Cursor | undefined,
-  fallback: ScanOrder,
-): { readonly order: ScanOrder; readonly after: number | undefined } {
-  if (requested !== undefined && requested !== "ascending" && requested !== "descending") {
-    throw new StorageRequestError(`Invalid scan order: ${String(requested)}`);
-  }
-  if (cursor === undefined) return { order: requested ?? fallback, after: undefined };
-  const after = cursor.after;
-  const stored = cursor.order;
-  if (typeof after !== "number" || !Number.isSafeInteger(after)) {
-    throw new StorageRequestError("Invalid storage cursor");
-  }
-  if (stored !== undefined && stored !== "ascending" && stored !== "descending") {
-    throw new StorageRequestError("Invalid storage cursor");
-  }
-  const order = stored ?? fallback;
-  if (requested !== undefined && requested !== order) {
-    throw new StorageRequestError(`The cursor continues a ${order} scan; the query asks for ${requested}`);
-  }
-  return { order, after };
-}
-
-function cursorAfter(cursor: Cursor | undefined): number | undefined {
-  const after = cursor?.after;
-  if (after === undefined) return undefined;
-  if (typeof after !== "number" || !Number.isSafeInteger(after)) {
-    throw new StorageRequestError("Invalid storage cursor");
-  }
-  return after;
-}
-
-function buildPage<T extends { readonly id: number }>(
-  values: readonly T[],
-  limit: number,
-  order: ScanOrder = "ascending",
-): Page<T, Cursor> {
-  const items = values.slice(0, limit);
-  if (values.length <= limit) return { items: clone(items) };
-  const last = items[items.length - 1];
-  return {
-    items: clone(items),
-    ...(last !== undefined ? { next: { after: last.id, order } } : {}),
-  };
-}
-
-function* documentDeltaBatches(
-  id: number,
-  version: number,
-  revisions: readonly StoredRevision[],
-  start: number,
-): Generator<readonly Op[]> {
-  for (let index = start; index < revisions.length; index++) {
-    const revision = revisions[index]!;
-    if (revision.kind !== "delta" || revision.version !== version) {
-      throw new Error(`Document ${id} crosses a stored version boundary without a base`);
-    }
-    yield revision.ops;
-  }
-}
-
-function materializeStored(stored: StoredDocumentState, at: DocumentPoint): StoredDocument | undefined {
-  if (at !== "current" && isCurrentOnly(stored.record)) {
-    throw new StorageRequestError(`Document ${stored.record.id} does not retain historical content`);
-  }
-  if (!isAliveAt(stored.record, at)) return undefined;
-  const revisions =
-    at === "current" ? stored.revisions : stored.revisions.filter((revision) => revision.seq <= at);
-  let baseIndex = revisions.length - 1;
-  while (baseIndex >= 0 && revisions[baseIndex]!.kind !== "base") baseIndex--;
-  const base = revisions[baseIndex];
-  if (base?.kind !== "base") {
-    throw new Error(`Document ${stored.record.id} is missing a required base`);
-  }
-  const value = applyImmutableBatches(
-    base.value,
-    documentDeltaBatches(stored.record.id, base.version, revisions, baseIndex + 1),
-  );
-  return {
-    record: stored.record,
-    version: base.version,
-    value,
-    deltasSinceBase: revisions.length - baseIndex - 1,
-  };
-}
-
-function createEmptyConvState(conversationId: number, persistedActive = false): CachedConvState {
-  return {
-    conversationId,
-    tasks: new Map(),
-    submissions: new Map(),
-    submissionsByRequest: new Map(),
-    documents: new Map(),
-    documentAddresses: new Map(),
-    dirty: false,
-    persistedActive,
-  };
-}
-
-function hydrateConvState(
-  conversationId: number,
-  blob: ArrayBuffer,
-  persistedActive: boolean,
-): CachedConvState {
-  const parsed = decodeBlob<SerializedConvState>(blob);
-  const state = createEmptyConvState(conversationId, persistedActive);
-  for (const task of parsed.tasks) {
-    state.tasks.set(task.id, task);
-  }
-  for (const submission of parsed.submissions) {
-    state.submissions.set(submission.id, submission);
-    if (submission.requestId !== undefined) {
-      state.submissionsByRequest.set(submission.requestId, submission.id);
-    }
-  }
-  for (const doc of parsed.documents) {
-    state.documents.set(doc.record.id, doc);
-    const key = recordAddressKey(doc.record);
-    let entry = state.documentAddresses.get(key);
-    if (entry === undefined) {
-      entry = { ids: [] };
-      state.documentAddresses.set(key, entry);
-    }
-    insertSorted(entry.ids, doc.record.id);
-    if (doc.record.retiredAt === undefined) entry.currentId = doc.record.id;
-  }
-  return state;
-}
-
-function serializeConvState(state: CachedConvState): ArrayBuffer {
-  const payload: SerializedConvState = {
-    tasks: Array.from(state.tasks.values()),
-    submissions: Array.from(state.submissions.values()),
-    documents: Array.from(state.documents.values()),
-  };
-  return encodeBlob(payload);
-}
-
-function hasActiveWork(state: CachedConvState, scope: "all" | "parked"): boolean {
-  for (const task of state.tasks.values()) {
-    const status = task.state.status;
-    if (scope === "all" ? status !== "terminal" : status === "waiting" || status === "sleeping") {
-      return true;
-    }
-  }
-  for (const submission of state.submissions.values()) {
-    if (scope === "all" ? submission.status === "queued" || submission.status === "placed" : submission.status === "queued") {
-      return true;
-    }
-  }
-  return false;
-}
-
-function extractMessageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  const parts: string[] = [];
-  for (const block of content) {
-    if (
-      block !== null &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string"
-    ) {
-      parts.push((block as { text: string }).text);
-    }
-  }
-  return parts.join("\n");
-}
-
-function extractTranscriptRows(
-  entry: EntryRecord,
-): Array<{ readonly role: "user" | "assistant"; readonly text: string; readonly timestamp: number | null }> {
-  const rows: Array<{ readonly role: "user" | "assistant"; readonly text: string; readonly timestamp: number | null }> =
-    [];
-  if (entry.model !== undefined && entry.model.length > 0) {
-    for (const message of entry.model) {
-      const role = message.role;
-      if (role !== "user" && role !== "assistant") continue;
-      const text = extractMessageText(message.content).trim();
-      if (!text) continue;
-      const ts =
-        typeof (message as { timestamp?: unknown }).timestamp === "number"
-          ? (message as { timestamp: number }).timestamp
-          : null;
-      rows.push({ role, text, timestamp: ts });
-    }
-    return rows;
-  }
-  if (entry.data !== null && typeof entry.data === "object" && !Array.isArray(entry.data)) {
-    const data = entry.data as Record<string, unknown>;
-    const role = data.role;
-    if (role === "user" || role === "assistant") {
-      const text = extractMessageText(data.content ?? data.text).trim();
-      if (text) {
-        const ts = typeof data.timestamp === "number" ? data.timestamp : null;
-        rows.push({ role, text, timestamp: ts });
-      }
-    }
-  }
-  return rows;
-}
-
-function sanitizeFtsQuery(query: string): string {
-  const tokens = query
-    .replace(/["'`*()^:+-]/g, " ")
-    .split(/\s+/)
-    .map((token) => token.trim())
-    .filter((token) => token.length > 0);
-  if (tokens.length === 0) return "";
-  return tokens.map((token) => `"${token}"`).join(" ");
+function sanitizeTranscriptFtsQuery(query: string): string {
+  return sanitizeSharedFts(query, { joiner: "AND", prefix: false, minLength: 1, maxTokens: 12 });
 }
 
 export class ConversationSqliteStorage implements Storage {
@@ -436,7 +92,6 @@ export class ConversationSqliteStorage implements Storage {
   #nextSeq = 1;
   #reservedId = 2;
   #reservedSeq = 1;
-  #persistedInitialNextId = 2;
   #closed = false;
 
   private constructor(store: DurableObjectStorage, options: ConversationSqliteStorageOptions = {}) {
@@ -522,29 +177,21 @@ export class ConversationSqliteStorage implements Storage {
       clauses.push("owner_task = ?");
       params.push(query.ownerTaskId);
     }
+    if (query.ownerConversationId !== undefined) {
+      clauses.push("owner_conversation = ?");
+      params.push(query.ownerConversationId);
+    }
     if (after !== undefined) {
       clauses.push(order === "ascending" ? "id > ?" : "id < ?");
       params.push(after);
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     const dir = order === "ascending" ? "ASC" : "DESC";
-    const sqlLimit = query.ownerConversationId === undefined ? `LIMIT ${limit + 1}` : "";
     const rows = this.#read<{ record: ArrayBuffer }>(
-      `SELECT record FROM pi_conversations ${where} ORDER BY id ${dir} ${sqlLimit}`,
-      params,
+      `SELECT record FROM pi_conversations ${where} ORDER BY id ${dir} LIMIT ?`,
+      [...params, limit + 1],
     );
-    const values: ConversationRecord[] = [];
-    for (const row of rows) {
-      const record = decodeBlob<ConversationRecord>(row.record);
-      if (
-        query.ownerConversationId !== undefined &&
-        record.owner?.conversationId !== query.ownerConversationId
-      ) {
-        continue;
-      }
-      values.push(record);
-      if (values.length > limit) break;
-    }
+    const values = rows.map((row) => decodeBlob<ConversationRecord>(row.record));
     return buildPage(values, limit, order);
   }
 
@@ -798,7 +445,7 @@ export class ConversationSqliteStorage implements Storage {
 
   searchTranscript(query: string, channelId?: string, limit = 10): TranscriptHit[] {
     this.#assertOpen();
-    const fts = sanitizeFtsQuery(query);
+    const fts = sanitizeTranscriptFtsQuery(query);
     if (!fts) return [];
     const cappedLimit = Math.max(1, Math.min(100, limit));
     let filterConvId: ConversationId | undefined;
@@ -858,25 +505,68 @@ export class ConversationSqliteStorage implements Storage {
   }
 
   #migrate(): void {
+    try {
+      const row = this.#read<{ next_id: number; next_seq: number; schema_version: number }>(
+        "SELECT next_id, next_seq, schema_version FROM pi_meta WHERE singleton = 1",
+        [],
+      )[0];
+      if (row !== undefined && row.schema_version >= 2) {
+        this.#nextId = row.next_id;
+        this.#nextSeq = row.next_seq;
+        this.#reservedId = row.next_id;
+        this.#reservedSeq = row.next_seq;
+        return;
+      }
+    } catch {
+      // Fresh DB or pre-v2 pi_meta without schema_version column.
+    }
+
     this.#write(
       `CREATE TABLE IF NOT EXISTS pi_meta (
-        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-        next_id   INTEGER NOT NULL,
-        next_seq  INTEGER NOT NULL
+        singleton      INTEGER PRIMARY KEY CHECK (singleton = 1),
+        next_id        INTEGER NOT NULL,
+        next_seq       INTEGER NOT NULL,
+        schema_version INTEGER NOT NULL DEFAULT 2
       ) STRICT`,
       [],
     );
+    const metaCols = this.#read<{ name: string }>("PRAGMA table_info(pi_meta)", []);
+    if (!metaCols.some((c) => c.name === "schema_version")) {
+      this.#write("ALTER TABLE pi_meta ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1", []);
+    }
     this.#write(
       `CREATE TABLE IF NOT EXISTS pi_conversations (
-        id         INTEGER PRIMARY KEY,
-        owner_task INTEGER,
-        active     INTEGER NOT NULL DEFAULT 0,
-        record     BLOB NOT NULL
+        id                 INTEGER PRIMARY KEY,
+        owner_task         INTEGER,
+        owner_conversation INTEGER,
+        active             INTEGER NOT NULL DEFAULT 0,
+        record             BLOB NOT NULL
       ) STRICT`,
       [],
     );
+    const convCols = this.#read<{ name: string }>("PRAGMA table_info(pi_conversations)", []);
+    if (!convCols.some((c) => c.name === "owner_conversation")) {
+      this.#write("ALTER TABLE pi_conversations ADD COLUMN owner_conversation INTEGER", []);
+      const existing = this.#read<{ id: number; record: ArrayBuffer }>(
+        "SELECT id, record FROM pi_conversations",
+        [],
+      );
+      for (const row of existing) {
+        const rec = decodeBlob<ConversationRecord>(row.record);
+        if (rec.owner?.conversationId !== undefined) {
+          this.#write("UPDATE pi_conversations SET owner_conversation = ? WHERE id = ?", [
+            rec.owner.conversationId,
+            row.id,
+          ]);
+        }
+      }
+    }
     this.#write(
       `CREATE INDEX IF NOT EXISTS idx_pi_conversations_active ON pi_conversations(id) WHERE active = 1`,
+      [],
+    );
+    this.#write(
+      `CREATE INDEX IF NOT EXISTS idx_pi_conversations_owner_conv ON pi_conversations(owner_conversation, id) WHERE owner_conversation IS NOT NULL`,
       [],
     );
     this.#write(
@@ -888,6 +578,10 @@ export class ConversationSqliteStorage implements Storage {
         record          BLOB NOT NULL,
         PRIMARY KEY (conversation_id, id)
       ) WITHOUT ROWID, STRICT`,
+      [],
+    );
+    this.#write(
+      `CREATE INDEX IF NOT EXISTS idx_pi_entries_head ON pi_entries(conversation_id, id DESC) WHERE head IS NOT NULL`,
       [],
     );
     this.#write(
@@ -908,6 +602,12 @@ export class ConversationSqliteStorage implements Storage {
       )`,
       [],
     );
+    this.#write("ANALYZE", []);
+    this.#write(
+      `INSERT INTO pi_meta (singleton, next_id, next_seq, schema_version) VALUES (1, ?, ?, 2)
+       ON CONFLICT (singleton) DO UPDATE SET schema_version = 2`,
+      [this.#nextId, this.#nextSeq],
+    );
   }
 
   #loadMeta(): void {
@@ -920,13 +620,14 @@ export class ConversationSqliteStorage implements Storage {
       this.#nextSeq = row.next_seq;
       this.#reservedId = row.next_id;
       this.#reservedSeq = row.next_seq;
-      this.#persistedInitialNextId = row.next_id;
     }
   }
 
   #prepareBatch(writes: readonly StorageWrite[]): PreparedBatch {
-    const cloned = writes.map((write) => clone(write));
-    const resolved = freeze(this.#resolveDocumentCopies(cloned));
+    const hasCopy = writes.some((write) => write.type === "document.copy");
+    const resolved = hasCopy
+      ? freeze(this.#resolveDocumentCopies(writes.map((write) => clone(write))))
+      : writes.map((write) => cloneAndFreeze(write));
     this.#checkGlobalIds(resolved);
     const documentActions = this.#prepareDocumentActions(resolved);
     this.#checkDocumentActions(documentActions);
@@ -1022,19 +723,10 @@ export class ConversationSqliteStorage implements Storage {
       if (cached.submissions.has(id)) return "submission";
       if (cached.documents.has(id)) return "document";
     }
-    if (id >= this.#persistedInitialNextId) {
-      const entryRow = this.#read<{ id: number }>("SELECT id FROM pi_entries WHERE id = ? LIMIT 1", [id])[0];
-      if (entryRow !== undefined) return "entry";
-      const convRow = this.#read<{ id: number }>("SELECT id FROM pi_conversations WHERE id = ?", [id])[0];
-      if (convRow !== undefined) return "conversation";
-      const stateHit = this.#scanUnloadedConvStatesForId(id);
-      if (stateHit !== undefined) return stateHit;
-      return undefined;
-    }
-    const convRow = this.#read<{ id: number }>("SELECT id FROM pi_conversations WHERE id = ?", [id])[0];
-    if (convRow !== undefined) return "conversation";
     const entryRow = this.#read<{ id: number }>("SELECT id FROM pi_entries WHERE id = ? LIMIT 1", [id])[0];
     if (entryRow !== undefined) return "entry";
+    const convRow = this.#read<{ id: number }>("SELECT id FROM pi_conversations WHERE id = ?", [id])[0];
+    if (convRow !== undefined) return "conversation";
     return this.#scanUnloadedConvStatesForId(id);
   }
 
@@ -1172,7 +864,13 @@ export class ConversationSqliteStorage implements Storage {
           dirtyStates.add(state);
           this.#taskConvIndex.set(write.value.id, write.value.conversationId);
           this.#advanceNextId(write.value.id);
-          if (write.value.state.status === "waiting" || write.value.state.status === "sleeping") {
+          if (
+            write.value.state.status === "waiting" ||
+            write.value.state.status === "sleeping" ||
+            (write.value.state.status === "terminal" &&
+              state.persistedActive &&
+              !hasActiveWork(state, "all"))
+          ) {
             flushBoundary = true;
           }
           break;
@@ -1250,8 +948,14 @@ export class ConversationSqliteStorage implements Storage {
         const active = cached !== undefined && hasActiveWork(cached, "parked") ? 1 : 0;
         if (cached !== undefined) cached.persistedActive = active === 1;
         this.#write(
-          "INSERT INTO pi_conversations (id, owner_task, active, record) VALUES (?, ?, ?, ?)",
-          [conv.id, conv.owner?.taskId ?? null, active, encodeBlob(conv)],
+          "INSERT INTO pi_conversations (id, owner_task, owner_conversation, active, record) VALUES (?, ?, ?, ?, ?)",
+          [
+            conv.id,
+            conv.owner?.taskId ?? null,
+            conv.owner?.conversationId ?? null,
+            active,
+            encodeBlob(conv),
+          ],
         );
       }
       for (const entry of entriesToWrite) {
@@ -1353,7 +1057,7 @@ export class ConversationSqliteStorage implements Storage {
     this.#reservedId = nextReservedId;
     this.#reservedSeq = nextReservedSeq;
     this.#write(
-      `INSERT INTO pi_meta (singleton, next_id, next_seq) VALUES (1, ?, ?)
+      `INSERT INTO pi_meta (singleton, next_id, next_seq, schema_version) VALUES (1, ?, ?, 2)
        ON CONFLICT (singleton) DO UPDATE SET next_id = excluded.next_id, next_seq = excluded.next_seq`,
       [this.#reservedId, this.#reservedSeq],
     );
@@ -1549,64 +1253,69 @@ export class ConversationSqliteStorage implements Storage {
     return this.#allConvStatesForScan();
   }
 
-  #conversationIdForTask(taskId: number): number | undefined {
-    const indexed = this.#taskConvIndex.get(taskId);
-    if (indexed !== undefined) return indexed;
-    for (const state of this.#convCache.values()) {
-      if (state.tasks.has(taskId)) {
-        this.#taskConvIndex.set(taskId, state.conversationId);
-        return state.conversationId;
+  #locateInConvStates<T>(
+    id: number,
+    hintIndex: Map<number, number> | null,
+    fromCached: (state: CachedConvState) => T | undefined,
+    fromSerialized: (convId: number, parsed: SerializedConvState) => T | undefined,
+    scanActive = true,
+  ): T | undefined {
+    if (hintIndex !== null) {
+      const indexed = hintIndex.get(id);
+      if (indexed !== undefined && indexed !== SESSION_STATE_ID) {
+        const hit = fromCached(this.#getConvState(indexed));
+        if (hit !== undefined) return hit;
       }
     }
-    for (const state of this.#activeStatesForScan()) {
-      if (state.tasks.has(taskId)) {
-        this.#taskConvIndex.set(taskId, state.conversationId);
-        return state.conversationId;
-      }
-    }
-    return this.#scanUnloadedConvStates((convId, parsed) => {
-      if (!parsed.tasks.some((task) => task.id === taskId)) return undefined;
-      this.#taskConvIndex.set(taskId, convId);
-      return convId;
-    });
-  }
-
-  #findTask(id: number): TaskRecord<JsonValue, JsonValue, JsonValue> | undefined {
-    const indexed = this.#taskConvIndex.get(id);
-    if (indexed !== undefined) {
-      const hit = this.#getConvState(indexed).tasks.get(id);
-      if (hit !== undefined) return hit;
-    }
     for (const state of this.#convCache.values()) {
-      const hit = state.tasks.get(id);
-      if (hit !== undefined) return hit;
-    }
-    for (const state of this.#activeStatesForScan()) {
-      const hit = state.tasks.get(id);
+      const hit = fromCached(state);
       if (hit !== undefined) {
-        this.#taskConvIndex.set(id, state.conversationId);
+        hintIndex?.set(id, state.conversationId);
         return hit;
       }
     }
+    if (scanActive) {
+      for (const state of this.#activeStatesForScan()) {
+        const hit = fromCached(state);
+        if (hit !== undefined) {
+          hintIndex?.set(id, state.conversationId);
+          return hit;
+        }
+      }
+    }
     return this.#scanUnloadedConvStates((convId, parsed) => {
-      const hit = parsed.tasks.find((task) => task.id === id);
-      if (hit === undefined) return undefined;
-      this.#taskConvIndex.set(id, convId);
+      const hit = fromSerialized(convId, parsed);
+      if (hit !== undefined) hintIndex?.set(id, convId);
       return hit;
     });
   }
 
+  #conversationIdForTask(taskId: number): number | undefined {
+    const indexed = this.#taskConvIndex.get(taskId);
+    if (indexed !== undefined) return indexed;
+    return this.#locateInConvStates(
+      taskId,
+      this.#taskConvIndex,
+      (state) => (state.tasks.has(taskId) ? state.conversationId : undefined),
+      (convId, parsed) => (parsed.tasks.some((task) => task.id === taskId) ? convId : undefined),
+    );
+  }
+
+  #findTask(id: number): TaskRecord<JsonValue, JsonValue, JsonValue> | undefined {
+    return this.#locateInConvStates(
+      id,
+      this.#taskConvIndex,
+      (state) => state.tasks.get(id),
+      (_convId, parsed) => parsed.tasks.find((task) => task.id === id),
+    );
+  }
+
   #findSubmission(id: number): SubmissionRecord | undefined {
-    for (const state of this.#convCache.values()) {
-      const hit = state.submissions.get(id);
-      if (hit !== undefined) return hit;
-    }
-    for (const state of this.#activeStatesForScan()) {
-      const hit = state.submissions.get(id);
-      if (hit !== undefined) return hit;
-    }
-    return this.#scanUnloadedConvStates((_convId, parsed) =>
-      parsed.submissions.find((sub) => sub.id === id),
+    return this.#locateInConvStates(
+      id,
+      null,
+      (state) => state.submissions.get(id),
+      (_convId, parsed) => parsed.submissions.find((sub) => sub.id === id),
     );
   }
 
@@ -1615,21 +1324,13 @@ export class ConversationSqliteStorage implements Storage {
     if (live !== undefined) return live;
     const sessionDoc = this.#sessionState.documents.get(id);
     if (sessionDoc !== undefined) return sessionDoc;
-    const indexed = this.#docConvIndex.get(id);
-    if (indexed !== undefined && indexed !== SESSION_STATE_ID) {
-      const hit = this.#getConvState(indexed).documents.get(id);
-      if (hit !== undefined) return hit;
-    }
-    for (const state of this.#convCache.values()) {
-      const hit = state.documents.get(id);
-      if (hit !== undefined) return hit;
-    }
-    return this.#scanUnloadedConvStates((convId, parsed) => {
-      const hit = parsed.documents.find((doc) => doc.record.id === id);
-      if (hit === undefined) return undefined;
-      this.#docConvIndex.set(id, convId);
-      return hit;
-    });
+    return this.#locateInConvStates(
+      id,
+      this.#docConvIndex,
+      (state) => state.documents.get(id),
+      (_convId, parsed) => parsed.documents.find((doc) => doc.record.id === id),
+      false,
+    );
   }
 
   #stateForScope(scope: DocumentRecord["scope"]): CachedConvState | undefined {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import worker from "../src/index.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { isToolAllowed, type McpHub, type McpToolDef } from "../src/mcp/mcp.js";
 import {
   extractDeliveryId,

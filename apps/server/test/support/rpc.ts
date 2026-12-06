@@ -9,7 +9,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@tock/protocol";
 import type { TockDO } from "../../src/do.js";
-import type { Env } from "../../src/types.js";
+import type { WorkerEnv as Env } from "../../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 

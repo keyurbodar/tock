@@ -13,7 +13,7 @@ import {
 import { commitWrites, registerStorageConformance } from "@earendil-works/pi-durable/testing";
 import { ConversationSqliteStorage } from "../src/db/conversation-storage.js";
 import type { TockDO } from "../src/do.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 

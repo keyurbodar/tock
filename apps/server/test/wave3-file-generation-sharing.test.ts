@@ -23,7 +23,7 @@ import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools.js
 import type { PipelineStore } from "../src/scheduling/pipelines.js";
 import type { RoutineStore } from "../src/scheduling/routines.js";
 import type { Vault } from "../src/secrets/vault.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { WebhookStore } from "../src/webhooks/store.js";
 
 const testEnv = env as unknown as Env;

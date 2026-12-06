@@ -7,7 +7,7 @@ import {
   type MutableModels,
 } from "@earendil-works/pi-ai";
 import { ROOT_SESSION } from "agents/harness/pi";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { ensureSchema } from "../src/db/schema.js";
 import * as memoryModule from "../src/memory/memory.js";
 import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/memory.js";

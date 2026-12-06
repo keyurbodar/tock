@@ -17,7 +17,7 @@ import { Vault } from "../src/secrets/vault.js";
 import { encryptWebPushPayload, fitPushPayload } from "../src/scheduling/push.js";
 import { ensureSchema } from "../src/db/schema.js";
 import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resilience.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;

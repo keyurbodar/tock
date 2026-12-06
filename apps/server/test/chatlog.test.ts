@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { ChatLog } from "../src/runtime/chatlog.js";
 
 const testEnv = env as unknown as Env;

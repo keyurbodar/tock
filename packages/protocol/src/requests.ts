@@ -6,7 +6,8 @@ const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max))
 const NonEmptyText = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max))
 const IntIn = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
 const NonNegative = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
-const ClockTime = Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):([0-5]\d)$/))
+export const CLOCK_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
+const ClockTime = Schema.String.check(Schema.isPattern(CLOCK_TIME_RE))
 const SecretName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[a-zA-Z0-9_.-]+$/))
 const optional = Schema.optional
 
@@ -24,8 +25,12 @@ export const SettingsPatch = Schema.Struct({
 export type SettingsPatch = typeof SettingsPatch.Type
 
 export const AuthMode = Schema.Literals(["headers", "oauth", "sse"])
-export const MemoryTopic = Schema.Literals(["role", "people", "preferences", "projects", "channel_rules", "other"])
-export const TaskStatus = Schema.Literals(["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed"])
+export const MEMORY_TOPICS = ["role", "people", "preferences", "projects", "channel_rules", "other"] as const
+export const MemoryTopic = Schema.Literals(MEMORY_TOPICS)
+export type MemoryTopic = typeof MemoryTopic.Type
+export const TASK_STATUSES = ["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed"] as const
+export const TaskStatus = Schema.Literals(TASK_STATUSES)
+export type TaskStatus = typeof TaskStatus.Type
 export const RoutineInput = Schema.Struct({
   id: optional(NonEmpty),
   name: NonEmpty,

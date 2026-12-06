@@ -1,4 +1,4 @@
-const SCHEMA_VERSION = "1";
+const SCHEMA_VERSION = "2";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
@@ -188,6 +188,7 @@ const V1_STATEMENTS: readonly string[] = [
     storage_kind TEXT NOT NULL,
     r2_key TEXT,
     blob_data BLOB,
+    extracted_json TEXT,
     session_id TEXT,
     created_at INTEGER NOT NULL
   )`,
@@ -412,6 +413,10 @@ const V1_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
   )`,
+  WORKSPACE_REVISIONS_STATEMENTS[0]!,
+];
+
+const INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_memory_items_active ON tock_memory_items(superseded_by, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_channel ON tock_memory_items(channel_id, superseded_by, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_topic ON tock_memory_items(topic, superseded_by)`,
@@ -434,45 +439,63 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_oauth_tokens_owner_expires ON oauth_tokens(owner, expires_at DESC, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_failures_created ON tock_memory_failures(created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_routine_runs_session ON tock_routine_runs(session_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_routine_runs_operation ON tock_routine_runs(operation_id)`,
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_share_token ON tock_html_visuals(share_token)`,
-  ...WORKSPACE_REVISIONS_STATEMENTS,
+  WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
-function ensureMemoryKeywords(sql: SqlStorage): void {
-  const memoryColumns = sql
-    .exec<{ name: string }>(`PRAGMA table_info(tock_memory_items)`)
-    .toArray();
-  if (memoryColumns.some((col) => col.name === "keywords")) return;
-  sql.exec(`ALTER TABLE tock_memory_items ADD COLUMN keywords TEXT NOT NULL DEFAULT ''`);
-  sql.exec(`DROP TABLE IF EXISTS tock_memory_fts`);
-  sql.exec(
-    `CREATE VIRTUAL TABLE tock_memory_fts USING fts5(
-      id UNINDEXED,
-      content,
-      keywords,
-      tokenize='porter unicode61'
-    )`,
-  );
-  sql.exec(
-    `INSERT INTO tock_memory_fts (id, content, keywords)
-     SELECT id, content, keywords FROM tock_memory_items WHERE superseded_by IS NULL`,
-  );
-}
+const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
+  ["tock_memory_items", "keywords", "TEXT NOT NULL DEFAULT ''"],
+  ["tock_memory_items", "embedding", "BLOB"],
+  ["tock_mcp_servers", "last_failure_kind", "TEXT"],
+  ["tock_mcp_servers", "allow_tools_json", "TEXT"],
+  ["tock_mcp_servers", "deny_tools_json", "TEXT"],
+  ["tock_routine_runs", "session_id", "TEXT"],
+  ["tock_routine_runs", "operation_id", "TEXT"],
+  ["tock_routines", "auto_delete_on_match", "INTEGER NOT NULL DEFAULT 0"],
+  ["tock_routines", "surface_id", "TEXT"],
+  ["tock_html_visuals", "share_token", "TEXT"],
+  ["tock_files", "extracted_json", "TEXT"],
+];
 
-function ensureWorkspaceRevisions(sql: SqlStorage): void {
-  for (const stmt of WORKSPACE_REVISIONS_STATEMENTS) {
-    sql.exec(stmt);
+function applyAdditiveColumns(sql: SqlStorage): void {
+  const columnsByTable = new Map<string, Set<string>>();
+  let addedMemoryKeywords = false;
+
+  for (const [table, column, definition] of ADDITIVE_COLUMNS) {
+    let cols = columnsByTable.get(table);
+    if (!cols) {
+      cols = new Set(
+        sql
+          .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+          .toArray()
+          .map((row) => row.name),
+      );
+      columnsByTable.set(table, cols);
+    }
+    if (cols.has(column)) continue;
+    sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    cols.add(column);
+    if (table === "tock_memory_items" && column === "keywords") {
+      addedMemoryKeywords = true;
+    }
   }
-}
 
-function ensureFilesFts(sql: SqlStorage): void {
-  const existing = sql
-    .exec<{ name: string }>(
-      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tock_files_fts'`,
-    )
-    .toArray();
-  if (existing.length > 0) return;
-  sql.exec(CREATE_FILES_FTS_SQL);
+  if (addedMemoryKeywords) {
+    sql.exec(`DROP TABLE IF EXISTS tock_memory_fts`);
+    sql.exec(
+      `CREATE VIRTUAL TABLE tock_memory_fts USING fts5(
+        id UNINDEXED,
+        content,
+        keywords,
+        tokenize='porter unicode61'
+      )`,
+    );
+    sql.exec(
+      `INSERT INTO tock_memory_fts (id, content, keywords)
+       SELECT id, content, keywords FROM tock_memory_items WHERE superseded_by IS NULL`,
+    );
+  }
 }
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
@@ -481,15 +504,17 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`)
     .toArray();
   if (rows[0]?.value === SCHEMA_VERSION) {
-    ensureMemoryKeywords(sql);
-    ensureWorkspaceRevisions(sql);
-    ensureFilesFts(sql);
     return;
   }
 
   for (const stmt of V1_STATEMENTS) {
     sql.exec(stmt);
   }
+  applyAdditiveColumns(sql);
+  for (const stmt of INDEX_STATEMENTS) {
+    sql.exec(stmt);
+  }
+
   const now = Date.now();
   sql.exec(
     `INSERT OR IGNORE INTO tock_settings (id, max_subagents, timezone, updated_at) VALUES (1, 3, ?, ?)`,

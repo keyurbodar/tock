@@ -5,7 +5,7 @@ import { isWithinQuietHours } from "../src/scheduling/push.js";
 import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID, nextLocalOccurrence } from "../src/scheduling/routines.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import type { SettingsStore } from "../src/persistence/settings.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 

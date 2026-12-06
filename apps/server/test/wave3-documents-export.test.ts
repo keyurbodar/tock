@@ -5,7 +5,7 @@ import type { TockDO } from "../src/do.js";
 import { extractDocumentText } from "../src/persistence/documents.js";
 import { importPortableZip, InvalidBackupError } from "../src/persistence/export.js";
 import { FileStore } from "../src/persistence/files.js";
-import type { Env } from "../src/types.js";
+import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 

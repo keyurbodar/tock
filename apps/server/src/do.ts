@@ -79,16 +79,8 @@ import { StepLog } from "./runtime/steps.js";
 import { fileParts, MAIN_THREAD_ID, splitMentions, type AppEvent, type AssistantMessage, type ChatEvent, type ChatSnapshot, type ChatUpdate, type EntryRecord, type LiveState, type Mention, type RequestTag, type ThreadMeta } from "@tock/protocol";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./runtime/tools.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
-import type {
-  NotificationUrgency, NotifyResult, QueuedNotificationRecord,
-  ClientFrame,
-  QueuedSend,
-  Env,
-  FileMeta,
-  OwnerSettings,
-  SkillRecord,
-  ThinkingLevelOption,
-} from "./types.js";
+import type { Env } from "./env.js";
+import type { NotificationUrgency, NotifyResult, QueuedNotificationRecord, ClientFrame, QueuedSend, FileMeta, OwnerSettings, SkillRecord, ThinkingLevelOption } from "./types.js";
 import { ChatLog, type ChatPatch } from "./runtime/chatlog.js";
 import {
   dispatchWebSocketMessage,

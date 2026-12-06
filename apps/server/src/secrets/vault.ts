@@ -1,23 +1,11 @@
+import { base64ToBytes, bytesToBase64, sha256Bytes } from "../lib/crypto.js";
+import { runBounded } from "../lib/effect.js";
+import { deleteReturningChanged } from "../lib/sql.js";
 import type { SecretMeta } from "../types.js";
 
 const SECRET_TEMPLATE_RE = /\{\{secret:([a-zA-Z0-9_.-]+)\}\}/g;
-
-function toB64(bytes: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < bytes.length; i++) {
-    s += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(s);
-}
-
-function fromB64(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
 
 export function normalizeSecretOrigin(origin: string): string {
   const trimmed = origin.trim();
@@ -35,8 +23,25 @@ export function normalizeSecretOrigin(origin: string): string {
 }
 
 interface CachedSecret {
-  value: string;
-  origin: string;
+  readonly value: string;
+  readonly origin: string;
+  readonly needles: readonly string[];
+}
+
+function buildCachedSecret(value: string, origin: string): CachedSecret {
+  const needles: string[] = [];
+  if (value.length >= 6) {
+    needles.push(value);
+    const urlEncoded = encodeURIComponent(value);
+    if (urlEncoded !== value) needles.push(urlEncoded);
+    try {
+      const b64 = btoa(value);
+      if (b64.length >= 8 && b64 !== value) needles.push(b64);
+    } catch {
+      // Non-Latin1 secret value: raw + urlEncoded needles still cover redaction.
+    }
+  }
+  return { value, origin, needles };
 }
 
 export class Vault {
@@ -44,26 +49,29 @@ export class Vault {
   private readonly masterSecret: string;
   private keyPromise: Promise<CryptoKey> | null = null;
   private plainCache: Map<string, CachedSecret> | null = null;
+  private cacheWarmPromise: Promise<Map<string, CachedSecret>> | null = null;
 
   constructor(sql: SqlStorage, masterSecret: string) {
     this.sql = sql;
     this.masterSecret = masterSecret;
   }
 
-  private async getKey(): Promise<CryptoKey> {
+  private getKey(): Promise<CryptoKey> {
     if (!this.keyPromise) {
       const secret = this.masterSecret.trim();
       if (!secret) {
-        throw new Error("VAULT_MASTER_KEY is required");
+        return Promise.reject(new Error("VAULT_MASTER_KEY is required"));
       }
       this.keyPromise = (async () => {
-        const raw = new TextEncoder().encode(secret);
-        const digest = await crypto.subtle.digest("SHA-256", raw);
+        const digest = await sha256Bytes(secret);
         return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [
           "encrypt",
           "decrypt",
         ]);
       })();
+      this.keyPromise.catch(() => {
+        this.keyPromise = null;
+      });
     }
     return this.keyPromise;
   }
@@ -81,7 +89,7 @@ export class Vault {
     const ct = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv },
       key,
-      new TextEncoder().encode(value),
+      utf8Encoder.encode(value),
     );
     const now = Date.now();
     this.sql.exec(
@@ -98,12 +106,12 @@ export class Vault {
       description,
       scopes,
       normalizedOrigin,
-      toB64(new Uint8Array(ct)),
-      toB64(iv),
+      bytesToBase64(new Uint8Array(ct)),
+      bytesToBase64(iv),
       now,
     );
     if (this.plainCache) {
-      this.plainCache.set(name, { value, origin: normalizedOrigin });
+      this.plainCache.set(name, buildCachedSecret(value, normalizedOrigin));
     }
   }
 
@@ -143,13 +151,13 @@ export class Vault {
   }
 
   delete(name: string): boolean {
-    const before = this.sql
-      .exec(`SELECT name FROM tock_secrets WHERE name = ?`, name)
-      .toArray().length;
-    if (before === 0) return false;
-    this.sql.exec(`DELETE FROM tock_secrets WHERE name = ?`, name);
-    this.plainCache?.delete(name);
-    return true;
+    const removed = deleteReturningChanged(
+      this.sql,
+      `DELETE FROM tock_secrets WHERE name = ?`,
+      name,
+    );
+    if (removed) this.plainCache?.delete(name);
+    return removed;
   }
 
   listMeta(): SecretMeta[] {
@@ -169,49 +177,44 @@ export class Vault {
 
   private async decryptRow(r: Record<string, SqlStorageValue>, key: CryptoKey): Promise<CachedSecret> {
     const pt = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: fromB64(String(r.iv_b64)) },
+      { name: "AES-GCM", iv: base64ToBytes(String(r.iv_b64)) },
       key,
-      fromB64(String(r.ciphertext_b64)),
+      base64ToBytes(String(r.ciphertext_b64)),
     );
-    return {
-      value: new TextDecoder().decode(pt),
-      origin: String(r.origin ?? ""),
-    };
+    return buildCachedSecret(utf8Decoder.decode(pt), String(r.origin ?? ""));
   }
 
-  private async resolveEntry(name: string): Promise<CachedSecret | undefined> {
-    const cached = this.plainCache?.get(name);
-    if (cached) return cached;
-    const row = this.sql
-      .exec(`SELECT origin, ciphertext_b64, iv_b64 FROM tock_secrets WHERE name = ?`, name)
-      .toArray()[0];
-    if (!row) return undefined;
-    const key = await this.getKey();
-    const decrypted = await this.decryptRow(row, key);
-    this.plainCache?.set(name, decrypted);
-    return decrypted;
-  }
-
-  private async ensureCache(): Promise<Map<string, CachedSecret>> {
-    if (this.plainCache) return this.plainCache;
-    const key = await this.getKey();
-    const rows = this.sql
-      .exec(`SELECT name, origin, ciphertext_b64, iv_b64 FROM tock_secrets`)
-      .toArray();
-    const cache = new Map<string, CachedSecret>();
-    for (const r of rows) {
-      try {
-        cache.set(String(r.name), await this.decryptRow(r, key));
-      } catch {
-        continue;
+  /** Single-flight cache warm decrypting all vault rows in parallel via Effect.forEach. */
+  private ensureCache(): Promise<Map<string, CachedSecret>> {
+    if (this.plainCache) return Promise.resolve(this.plainCache);
+    if (this.cacheWarmPromise) return this.cacheWarmPromise;
+    this.cacheWarmPromise = (async () => {
+      const key = await this.getKey();
+      const rows = this.sql
+        .exec(`SELECT name, origin, ciphertext_b64, iv_b64 FROM tock_secrets`)
+        .toArray();
+      const decrypted = await runBounded(rows, "unbounded", async (r) => {
+        try {
+          return [String(r.name), await this.decryptRow(r, key)] as const;
+        } catch {
+          return null;
+        }
+      });
+      const cache = new Map<string, CachedSecret>();
+      for (const entry of decrypted) {
+        if (entry) cache.set(entry[0], entry[1]);
       }
-    }
-    this.plainCache = cache;
-    return cache;
+      this.plainCache = cache;
+      return cache;
+    })();
+    this.cacheWarmPromise.finally(() => {
+      this.cacheWarmPromise = null;
+    });
+    return this.cacheWarmPromise;
   }
 
   async resolve(name: string): Promise<string | undefined> {
-    return (await this.resolveEntry(name))?.value;
+    return (await this.ensureCache()).get(name)?.value;
   }
 
   async injectForUrl(targetUrl: string, input: string): Promise<string> {
@@ -225,16 +228,9 @@ export class Vault {
     if (parsed.protocol !== "https:") {
       throw new Error("Secrets can only be injected into https:// requests");
     }
-    const matches = [...input.matchAll(SECRET_TEMPLATE_RE)];
-    const resolved = new Map<string, CachedSecret>();
-    for (const match of matches) {
-      const name = match[1];
-      if (!name || resolved.has(name)) continue;
-      const entry = await this.resolveEntry(name);
-      if (entry) resolved.set(name, entry);
-    }
+    const cache = await this.ensureCache();
     return input.replace(SECRET_TEMPLATE_RE, (match, name: string) => {
-      const entry = resolved.get(name);
+      const entry = cache.get(name);
       if (!entry) return match;
       if (!entry.origin) {
         throw new Error(
@@ -254,8 +250,13 @@ export class Vault {
     targetUrl: string,
     record: Record<string, string>,
   ): Promise<Record<string, string>> {
+    const entries = Object.entries(record);
+    if (entries.length === 0) return {};
+    const needsSecret = entries.some(([, v]) => v.includes("{{secret:"));
+    if (!needsSecret) return { ...record };
+    await this.ensureCache();
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(record)) {
+    for (const [k, v] of entries) {
       out[k] = await this.injectForUrl(targetUrl, v);
     }
     return out;
@@ -265,23 +266,13 @@ export class Vault {
     if (!text) return text;
     const cache = await this.ensureCache();
     let result = text;
-    for (const [name, { value }] of cache.entries()) {
-      if (value.length < 6) continue;
+    for (const [name, { needles }] of cache.entries()) {
+      if (needles.length === 0) continue;
       const replacement = `[REDACTED:${name}]`;
-      if (result.includes(value)) {
-        result = result.split(value).join(replacement);
-      }
-      const urlEncoded = encodeURIComponent(value);
-      if (urlEncoded !== value && result.includes(urlEncoded)) {
-        result = result.split(urlEncoded).join(replacement);
-      }
-      try {
-        const b64 = btoa(value);
-        if (b64.length >= 8 && result.includes(b64)) {
-          result = result.split(b64).join(replacement);
+      for (const needle of needles) {
+        if (result.includes(needle)) {
+          result = result.split(needle).join(replacement);
         }
-      } catch {
-        continue;
       }
     }
     return result;
@@ -293,7 +284,7 @@ export class Vault {
     return metas
       .map(
         (m) =>
-          `- {{secret:${m.name}}} (origin: ${m.origin})${m.description ? ` — ${m.description}` : ""}${m.scopes ? ` [${m.scopes}]` : ""}`,
+          `- {{secret:${m.name}}} (origin: ${m.origin}${m.description ? `, ${m.description}` : ""})`,
       )
       .join("\n");
   }
