@@ -7,7 +7,6 @@ import { find, html as htmlSchema, svg as svgSchema } from "property-information
 import { resolveCodexArtifactTemplate } from "../../shared/codexArtifactTemplates";
 import { resolveCodexFileCitationLink } from "../../shared/codexFileCitations";
 import type { ReferenceAutolink } from "../../stubs/sourceControlClients";
-import { expandGithubEmojiAliases } from "../../pullRequestMarkdown";
 import { resolveChangeRequestMediaUrl } from "../../pullRequestReferences";
 import { expandIndentedCodeTabs } from "../../shared/markdownListIndentation";
 import { GITHUB_ALERT_MARKER } from "../../shared/markdownGithubAlerts";
@@ -96,10 +95,33 @@ type RenderOptions = Omit<WordsRenderOptions, "frontmatter">;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-// Browsers can disable WebAssembly (JIT off by policy, CSP); renderToHtml then falls back below.
-try {
-  initWords(new WebAssembly.Module(wordsWasm));
-} catch {}
+// Stream-compile @pierre/words WASM off the main thread when Vite serves it as an asset URL, and fall back to async
+// buffer compilation in Node/Vitest where @pierre/words/wasm resolves to raw bytes. Browsers can disable WebAssembly
+// (JIT off by policy, CSP); renderToHtml then falls back below.
+async function initWordsWasm(source: unknown): Promise<void> {
+  try {
+    if (typeof source === "string") {
+      try {
+        const { module } = await WebAssembly.instantiateStreaming(fetch(source));
+        initWords(module);
+        return;
+      } catch {
+        const response = await fetch(source);
+        if (!response.ok) return;
+        const { module } = await WebAssembly.instantiate(await response.arrayBuffer());
+        initWords(module);
+        return;
+      }
+    }
+    if (source instanceof Uint8Array) {
+      const bytes = source.buffer instanceof ArrayBuffer ? source : new Uint8Array(source);
+      const { module } = await WebAssembly.instantiate(bytes);
+      initWords(module);
+    }
+  } catch {}
+}
+
+await initWordsWasm(wordsWasm);
 
 function renderToHtml(markdown: string, options: RenderOptions): Uint8Array {
   try {
@@ -629,11 +651,7 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
   for (let index = 0; index < children.length; index++) {
     const child = children[index]!;
     if (child.type === "text") {
-      if (inCode) continue;
-      if (walk.options.extensions.githubEmoji && child.value.includes(":")) {
-        child.value = expandGithubEmojiAliases(child.value);
-      }
-      if (inLink) continue;
+      if (inCode || inLink) continue;
       const parts = linkText(child.value, walk);
       if (!parts) continue;
       children.splice(index, 1, ...parts);

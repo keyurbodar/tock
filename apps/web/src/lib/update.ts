@@ -32,13 +32,25 @@ export function reloadWhenIdle() {
   attempt()
 }
 
+const SHELL_CACHE = "tock-shell-v7"
+const ASSETS_CACHE = "tock-assets-v7"
+const VISUALS_CACHE = "tock-visuals-v7"
+
 /**
  * This page is running a build whose files are gone (a deploy replaced them). The reload has to land on the new build,
  * so the cached shell that names the old chunks goes first: the worker answers the next navigation from the network
  * instead, which is the only way to stop a reload from returning to the same missing chunk.
  */
 async function reloadIntoNewBuild() {
-  if (typeof caches !== "undefined") await Promise.all(["tock-shell-v1", "tock-assets-v1", "tock-shell-v2", "tock-assets-v2"].map((name) => caches.delete(name).catch(() => false)))
+  if (typeof caches !== "undefined") {
+    const names = await caches.keys().catch(() => [SHELL_CACHE, ASSETS_CACHE, VISUALS_CACHE])
+    const stale = new Set([
+      SHELL_CACHE,
+      ASSETS_CACHE,
+      ...names.filter((name) => name.startsWith("tock-shell-") || name.startsWith("tock-assets-")),
+    ])
+    await Promise.all([...stale].map((name) => caches.delete(name).catch(() => false)))
+  }
   reloadWhenIdle()
 }
 
@@ -47,6 +59,9 @@ export function installServiceWorker() {
   if (!("serviceWorker" in navigator)) return
   const hadController = Boolean(navigator.serviceWorker.controller)
   navigator.serviceWorker.addEventListener("controllerchange", () => hadController && reloadWhenIdle())
+  navigator.serviceWorker.addEventListener("message", (event: MessageEvent<{ type?: string }>) => {
+    if (event.data?.type === "tock:shell-updated") reloadWhenIdle()
+  })
   addEventListener("vite:preloadError", (event) => (event.preventDefault(), void reloadIntoNewBuild()))
   // The app is bootstrap.ts's dynamic import, so this can run after `load` has already fired; a listener registered then
   // never runs, and the shell would never install from the second visit on.
