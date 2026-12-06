@@ -49,6 +49,103 @@ export const transientRetries: HookRegistration = hook(GenerationTask, {
   },
 });
 
+export type ProviderFailureKind =
+  | "auth_invalid"
+  | "quota_exceeded"
+  | "rate_limited"
+  | "model_not_found"
+  | "context_overflow"
+  | "transient"
+  | "provider_error";
+
+export interface ClassifiedProviderFailure {
+  readonly kind: ProviderFailureKind;
+  readonly retryable: boolean;
+  readonly hint: string;
+}
+
+export function classifyProviderFailure(errorMessage: string): ClassifiedProviderFailure {
+  const msg = errorMessage.trim();
+  const lower = msg.toLowerCase();
+  if (
+    lower.includes("credit balance") ||
+    lower.includes("insufficient_quota") ||
+    lower.includes("billing") ||
+    lower.includes("quota exceeded") ||
+    lower.includes("payment required") ||
+    /\b402\b/.test(lower)
+  ) {
+    return {
+      kind: "quota_exceeded",
+      retryable: false,
+      hint: "Provider billing quota or credit balance exhausted. Top up credits or switch provider/model.",
+    };
+  }
+  if (
+    lower.includes("invalid api key") ||
+    lower.includes("incorrect api key") ||
+    lower.includes("authentication_error") ||
+    lower.includes("unauthorized") ||
+    lower.includes("missing api key") ||
+    lower.includes("no api key") ||
+    /\b(?:401|403)\b/.test(lower)
+  ) {
+    return {
+      kind: "auth_invalid",
+      retryable: false,
+      hint: "Provider API key is missing, invalid, or revoked. Update the provider credential in Settings.",
+    };
+  }
+  if (
+    lower.includes("context length") ||
+    lower.includes("maximum context") ||
+    lower.includes("too many tokens") ||
+    lower.includes("prompt is too long")
+  ) {
+    return {
+      kind: "context_overflow",
+      retryable: false,
+      hint: "Prompt exceeded the model's context window. Compact or start a fresh thread.",
+    };
+  }
+  if (
+    lower.includes("model_not_found") ||
+    lower.includes("model not found") ||
+    lower.includes("does not exist") ||
+    (lower.includes("404") && lower.includes("model"))
+  ) {
+    return {
+      kind: "model_not_found",
+      retryable: false,
+      hint: "Configured model ID was not found on this provider. Pick an available model in Settings.",
+    };
+  }
+  if (
+    lower.includes("rate limit") ||
+    lower.includes("rate_limit") ||
+    lower.includes("too many requests") ||
+    /\b429\b/.test(lower)
+  ) {
+    return {
+      kind: "rate_limited",
+      retryable: true,
+      hint: "Provider rate-limited this request. Wait briefly and retry.",
+    };
+  }
+  if (TRANSIENT.test(msg) || /\b(?:500|502|503|504)\b/.test(lower) || lower.includes("overloaded")) {
+    return {
+      kind: "transient",
+      retryable: true,
+      hint: "Temporary provider or gateway error. Retry shortly.",
+    };
+  }
+  return {
+    kind: "provider_error",
+    retryable: false,
+    hint: "Model provider returned an error.",
+  };
+}
+
 export async function isBackgroundReadOnlyViolation(
   toolName: string,
   args: unknown,

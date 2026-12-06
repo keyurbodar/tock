@@ -185,11 +185,19 @@ export function mcpServerView(
   };
 }
 
+export interface McpFailureEvent {
+  readonly serverName: string;
+  readonly kind: McpFailureKind;
+  readonly message: string;
+  readonly authMode: McpServerRecord["authMode"];
+}
+
 export class McpHub {
   private readonly storage: DurableObjectStorage;
   private readonly sql: SqlStorage;
   private readonly vault: Vault;
   private readonly guards: ExecutionGuards;
+  private readonly onFailure?: (event: McpFailureEvent) => void;
   private readonly toolCache = new Map<string, McpToolDef[]>();
   private serverCache: Map<string, McpServerRecord> | null = null;
   private readonly secretBoundServers = new Map<string, Set<string>>();
@@ -200,12 +208,14 @@ export class McpHub {
     vault: Vault,
     guards: ExecutionGuards,
     manager?: MCPClientManager,
+    onFailure?: (event: McpFailureEvent) => void,
   ) {
     this.storage = storage;
     this.sql = storage.sql;
     this.vault = vault;
     this.guards = guards;
     this.manager = manager ?? new MCPClientManager("tock", "0.1.0");
+    this.onFailure = onFailure;
   }
 
   private ensureCache(): Map<string, McpServerRecord> {
@@ -879,6 +889,26 @@ export class McpHub {
     return tool?.annotations?.readOnlyHint === true;
   }
 
+  private isIndexedToolReadOnly(serverName: string, toolName: string): boolean {
+    const cached = this.toolCache.get(serverName)?.find((t) => t.name === toolName);
+    if (cached) return cached.readOnly;
+    const row = this.sql
+      .exec<{ read_only: number }>(
+        `SELECT read_only FROM tock_mcp_tools WHERE server_name = ? AND tool_name = ? LIMIT 1`,
+        serverName,
+        toolName,
+      )
+      .toArray()[0];
+    return Number(row?.read_only ?? 0) === 1;
+  }
+
+  private async evictConnection(server: McpServerRecord): Promise<void> {
+    const serverId = server.managerServerId ?? server.id;
+    await this.manager.removeServer(serverId).catch((err) => {
+      console.warn(`mcp.evictConnection removeServer(${server.name}) failed:`, err);
+    });
+  }
+
   async callTool(
     serverName: string,
     toolName: string,
@@ -895,23 +925,47 @@ export class McpHub {
     if (!check.allowed) {
       throw new Error(`subrequest_budget_exceeded_${check.limit}`);
     }
+    const invoke = async (): Promise<unknown> => {
+      const serverId = await this.ensureConnected(server);
+      return this.manager.callTool({ serverId, name: toolName, arguments: args });
+    };
     let result: unknown;
     try {
-      const serverId = await this.ensureConnected(server);
-      result = await this.manager.callTool({ serverId, name: toolName, arguments: args });
+      result = await invoke();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const kind = classifyAppFailure(message);
-      this.recordCheck(server.name, server.toolCount, message.slice(0, 300), kind);
-      if (kind !== "tool") {
-        throw new Error(formatMcpCallError(server.name, kind, message));
+      if (kind === "unreachable" && this.isIndexedToolReadOnly(server.name, toolName)) {
+        await this.evictConnection(server);
+        try {
+          result = await invoke();
+        } catch (retryErr) {
+          const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+          const retryKind = classifyAppFailure(retryMsg);
+          if (retryKind === "auth") await this.evictConnection(server);
+          this.recordCheck(server.name, server.toolCount, retryMsg.slice(0, 300), retryKind);
+          this.onFailure?.({ serverName: server.name, kind: retryKind, message: retryMsg.slice(0, 300), authMode: server.authMode });
+          if (retryKind !== "tool") {
+            throw new Error(formatMcpCallError(server.name, retryKind, retryMsg));
+          }
+          throw retryErr;
+        }
+      } else {
+        if (kind === "auth") await this.evictConnection(server);
+        this.recordCheck(server.name, server.toolCount, message.slice(0, 300), kind);
+        this.onFailure?.({ serverName: server.name, kind, message: message.slice(0, 300), authMode: server.authMode });
+        if (kind !== "tool") {
+          throw new Error(formatMcpCallError(server.name, kind, message));
+        }
+        throw err;
       }
-      throw err;
     }
     const toolErr = toolResultError(result);
     if (toolErr) {
       const kind = classifyAppFailure(toolErr);
+      if (kind === "auth") await this.evictConnection(server);
       this.recordCheck(server.name, server.toolCount, toolErr.slice(0, 300), kind);
+      this.onFailure?.({ serverName: server.name, kind, message: toolErr.slice(0, 300), authMode: server.authMode });
       if (kind !== "tool") {
         throw new Error(formatMcpCallError(server.name, kind, toolErr));
       }

@@ -906,49 +906,38 @@ async function buildPdfBytes(input: ArtifactInput): Promise<Uint8Array> {
   return pdfDoc.save();
 }
 
-async function buildDocxBytes(input: ArtifactInput): Promise<Uint8Array> {
-  const {
-    Document,
-    HeadingLevel,
-    Packer,
-    Paragraph,
-    Table,
-    TableCell,
-    TableRow,
-    TextRun,
-    WidthType,
-  } = await import("docx");
+function docxParagraphXml(
+  text: string,
+  opts?: { readonly style?: string; readonly bold?: boolean },
+): string {
+  const pPr = opts?.style ? `<w:pPr><w:pStyle w:val="${opts.style}"/></w:pPr>` : "";
+  const rPr = opts?.bold ? "<w:rPr><w:b/></w:rPr>" : "";
+  const escaped = escapeXml(text);
+  const preserve = /^\s|\s$/.test(text) ? ' xml:space="preserve"' : "";
+  return `<w:p>${pPr}<w:r>${rPr}<w:t${preserve}>${escaped}</w:t></w:r></w:p>`;
+}
 
-  const children: Array<InstanceType<typeof Paragraph> | InstanceType<typeof Table>> = [];
+function buildDocxBytes(input: ArtifactInput): Uint8Array {
+  const bodyParts: string[] = [];
 
   if (input.title?.trim()) {
-    children.push(
-      new Paragraph({
-        text: input.title.trim(),
-        heading: HeadingLevel.TITLE,
-      }),
-    );
+    bodyParts.push(docxParagraphXml(input.title.trim(), { style: "Title", bold: true }));
   }
 
   const source = input.markdown ?? input.content ?? "";
   for (const block of parseMarkdownBlocks(source)) {
     switch (block.kind) {
       case "heading": {
-        const heading =
-          block.level === 1
-            ? HeadingLevel.HEADING_1
-            : block.level === 2
-              ? HeadingLevel.HEADING_2
-              : HeadingLevel.HEADING_3;
-        children.push(new Paragraph({ text: block.text, heading }));
+        const style = block.level === 1 ? "Heading1" : block.level === 2 ? "Heading2" : "Heading3";
+        bodyParts.push(docxParagraphXml(block.text, { style, bold: true }));
         break;
       }
       case "bullet": {
-        children.push(new Paragraph({ text: block.text, bullet: { level: 0 } }));
+        bodyParts.push(docxParagraphXml(`• ${block.text}`));
         break;
       }
       case "paragraph": {
-        children.push(new Paragraph({ children: [new TextRun(block.text)] }));
+        bodyParts.push(docxParagraphXml(block.text));
         break;
       }
       default: {
@@ -966,38 +955,77 @@ async function buildDocxBytes(input: ArtifactInput): Promise<Uint8Array> {
     const colCount = allRows.reduce((max, row) => Math.max(max, row.length), 0);
     if (colCount === 0) continue;
 
-    const tableRows = allRows.map((row, rIdx) => {
-      const isHeader = Boolean(table.headers) && rIdx === 0;
-      const cells = Array.from({ length: colCount }, (_, cIdx) => {
-        const text = formatCellText(row[cIdx]);
-        return new TableCell({
-          children: [
-            new Paragraph({
-              children: [new TextRun({ text, bold: isHeader })],
-            }),
-          ],
-        });
-      });
-      return new TableRow({ tableHeader: isHeader, children: cells });
-    });
+    const rowsXml = allRows
+      .map((row, rIdx) => {
+        const isHeader = Boolean(table.headers) && rIdx === 0;
+        const trPr = isHeader ? "<w:trPr><w:tblHeader/></w:trPr>" : "";
+        const cellsXml = Array.from({ length: colCount }, (_, cIdx) => {
+          const text = formatCellText(row[cIdx]);
+          return `<w:tc>${docxParagraphXml(text, { bold: isHeader })}</w:tc>`;
+        }).join("");
+        return `<w:tr>${trPr}${cellsXml}</w:tr>`;
+      })
+      .join("");
 
-    children.push(
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: tableRows,
-      }),
+    bodyParts.push(
+      `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>` +
+        `<w:top w:val="single" w:sz="4" w:space="0" w:color="D0D7DE"/>` +
+        `<w:bottom w:val="single" w:sz="4" w:space="0" w:color="D0D7DE"/>` +
+        `<w:insideH w:val="single" w:sz="4" w:space="0" w:color="D0D7DE"/>` +
+        `</w:tblBorders></w:tblPr>${rowsXml}</w:tbl>`,
     );
   }
 
-  if (children.length === 0) {
-    children.push(new Paragraph({ text: "" }));
+  if (bodyParts.length === 0) {
+    bodyParts.push(docxParagraphXml(""));
   }
 
-  const doc = new Document({
-    sections: [{ children }],
-  });
+  const contentTypes =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+    `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+    `<Default Extension="xml" ContentType="application/xml"/>` +
+    `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+    `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>` +
+    `</Types>`;
 
-  return Packer.pack(doc, "uint8array");
+  const rootRels =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
+    `</Relationships>`;
+
+  const docRels =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+    `</Relationships>`;
+
+  const stylesXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+    `<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>` +
+    `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:sz w:val="30"/></w:rPr></w:style>` +
+    `<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style>` +
+    `<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:b/><w:sz w:val="22"/></w:rPr></w:style>` +
+    `</w:styles>`;
+
+  const documentXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+    `<w:body>${bodyParts.join("")}<w:sectPr/></w:body>` +
+    `</w:document>`;
+
+  return zipSync(
+    {
+      "[Content_Types].xml": utf8Encoder.encode(contentTypes),
+      "_rels/.rels": utf8Encoder.encode(rootRels),
+      "word/_rels/document.xml.rels": utf8Encoder.encode(docRels),
+      "word/styles.xml": utf8Encoder.encode(stylesXml),
+      "word/document.xml": utf8Encoder.encode(documentXml),
+    },
+    { level: 1 },
+  );
 }
 
 async function buildZipBytes(

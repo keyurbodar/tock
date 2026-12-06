@@ -323,6 +323,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
 
       const fakeManager = {
         waitForConnections: async () => {},
+        removeServer: async () => {},
         mcpConnections: {
           [serverId]: { connectionState: "ready" },
         },

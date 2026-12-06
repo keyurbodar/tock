@@ -44,7 +44,7 @@ const KB = 1024
 // JS 425 -> 430 KB, CSS 42 -> 46 KB (Dec 3): opencode v2 global token system (3 layers, dark + light), agent/user bubble flow,
 // morphing status chips with lazy thinking-orbs/engine (5.3 KB lazy), airy streaming, and Muse hover actions + emoji reactions (1.5 KB lazy picker).
 // Relaxed ceilings while building out the unified card, visualization (echarts/mermaid), and streaming architecture.
-const BUDGET = { initialJs: 520 * KB, css: 64 * KB, lazyChunk: 120 * KB, editor: 165 * KB }
+const BUDGET = { initialJs: 520 * KB, css: 64 * KB, lazyChunk: 120 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
 
 const html = readFileSync(join(DIST, "index.html"), "utf8")
 const initial = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]!))
@@ -95,5 +95,25 @@ if (url) {
     if (value !== undefined && value > limit) blown.push(`${name} is ${value.toFixed(3)}, over ${limit}`)
   }
 }
+const serverDryRun = Bun.spawnSync(["bunx", "wrangler", "deploy", "--dry-run"], {
+  cwd: join(import.meta.dir, "../apps/server"),
+  stdout: "pipe",
+  stderr: "pipe",
+})
+const dryRunOut = serverDryRun.stdout.toString() + "\n" + serverDryRun.stderr.toString()
+const uploadMatch = dryRunOut.match(/Total Upload:\s*([\d.]+)\s*KiB\s*\/\s*gzip:\s*([\d.]+)\s*KiB/)
+if (serverDryRun.exitCode !== 0 || !uploadMatch) {
+  blown.push(`server wrangler dry-run failed (exit ${serverDryRun.exitCode})`)
+} else {
+  const serverRawBytes = Number(uploadMatch[1]) * KB
+  const serverGzBytes = Number(uploadMatch[2]) * KB
+  console.log(
+    `server worker ${kb(serverRawBytes)} raw / ${kb(serverGzBytes)} gz (budget ${kb(BUDGET.serverWorkerRaw)} raw, CF limit 65536.0 KB raw)`,
+  )
+  if (serverRawBytes > BUDGET.serverWorkerRaw) {
+    blown.push(`server worker is ${kb(serverRawBytes)} raw, over ${kb(BUDGET.serverWorkerRaw)}`)
+  }
+}
+
 for (const line of blown) console.error("budget: " + line)
 process.exit(blown.length ? 1 : 0)

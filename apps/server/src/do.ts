@@ -1,4 +1,5 @@
 import { constantTimeEqual } from "./auth/auth.js";
+import { classifyProviderFailure } from "./runtime/resilience.js";
 import { NoteStore } from "./memory/notes.js";
 import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
@@ -424,7 +425,9 @@ export class TockDO extends DurableObject<Env> {
       createProviderEmbedder(this.credentials, env),
     );
     this.guards = new ExecutionGuards();
-    this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager);
+    this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager, (event) => {
+      this.announce("mcp.failure", event);
+    });
     this.oauth = new McpOAuthStore(ctx.storage.sql);
     this.subagents = new SubagentPool(ctx.storage.sql, this.settingsStore, (event) => {
       this.announce("subagent.status", event);
@@ -741,7 +744,18 @@ export class TockDO extends DurableObject<Env> {
       const threadId = this.threads.thread(sessionId);
       this.flushStreaming(threadId);
     }
-    this.announce("session.status", { sessionId, busy, failure: busy ? undefined : live?.runFailure });
+    const classifiedFailure =
+      !busy && live?.runFailure
+        ? classifyProviderFailure(live.runFailure.detail ?? live.runFailure.reason)
+        : undefined;
+    this.announce("session.status", {
+      sessionId,
+      busy,
+      failure: busy ? undefined : live?.runFailure,
+      ...(classifiedFailure
+        ? { failureKind: classifiedFailure.kind, failureHint: classifiedFailure.hint, retryable: classifiedFailure.retryable }
+        : {}),
+    });
     if (!busy) {
       void this.settleTurn(sessionId, live?.runFailure).catch((err) => {
         console.warn(`settleTurn(${sessionId}) failed:`, err);
