@@ -46,6 +46,10 @@ export interface DjsRunResult {
   error?: string;
 }
 
+export type WebhookFilterResult =
+  | { readonly ok: true; readonly pass: boolean; readonly summary?: string }
+  | { readonly ok: false; readonly error: string };
+
 const DEFAULT_MEMORY_LIMIT = 32 << 20;
 const DEFAULT_MAX_FUEL = 2_000_000;
 
@@ -125,21 +129,34 @@ export class DjsRuntime {
   async runWebhookFilter(
     scriptNameOrPath: string,
     payload: unknown,
-  ): Promise<{ pass: boolean; summary?: string }> {
+  ): Promise<WebhookFilterResult> {
     const tsSource = this.bridge.workspace?.readScript(scriptNameOrPath);
     if (!tsSource) {
-      return { pass: true };
+      return { ok: false, error: `webhook_filter_not_found:${scriptNameOrPath}` };
     }
     const res = await this.runCode(tsSource, { payload }, { readOnly: true });
-    if (!res.ok) return { pass: true };
+    if (!res.ok) {
+      return { ok: false, error: res.error ?? "webhook_filter_failed" };
+    }
     try {
-      const parsed = JSON.parse(res.valueJson ?? "true") as
-        | boolean
-        | { pass?: boolean; summary?: string };
-      if (typeof parsed === "boolean") return { pass: parsed };
-      return { pass: parsed.pass !== false, summary: parsed.summary };
-    } catch {
-      return { pass: true };
+      const parsed = JSON.parse(res.valueJson ?? "true") as unknown;
+      if (typeof parsed === "boolean") {
+        return { ok: true, pass: parsed };
+      }
+      if (typeof parsed === "object" && parsed !== null) {
+        const record = parsed as { pass?: unknown; summary?: unknown };
+        return {
+          ok: true,
+          pass: record.pass !== false,
+          ...(typeof record.summary === "string" ? { summary: record.summary } : {}),
+        };
+      }
+      return { ok: false, error: "webhook_filter_invalid_output:expected_boolean_or_object" };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `webhook_filter_invalid_output:${err instanceof Error ? err.message : String(err)}`,
+      };
     }
   }
 

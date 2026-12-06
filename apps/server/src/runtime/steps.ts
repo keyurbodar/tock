@@ -24,26 +24,7 @@ export class StepLog {
   constructor(
     private readonly sql: SqlStorage,
     private readonly now: () => number = () => Date.now(),
-  ) {
-    sql.exec(
-      `CREATE TABLE IF NOT EXISTS tock_steps (
-        session TEXT NOT NULL,
-        id TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        started INTEGER NOT NULL,
-        ended INTEGER NOT NULL,
-        status TEXT NOT NULL,
-        PRIMARY KEY (session, id)
-      )`,
-    );
-    const legacy = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tock_thinking'").toArray().length;
-    if (legacy) {
-      sql.exec(
-        "INSERT OR IGNORE INTO tock_steps (session, id, kind, started, ended, status) SELECT session, msg || ':' || block, 'thinking', started, ended, 'done' FROM tock_thinking WHERE ended IS NOT NULL",
-      );
-      sql.exec("DROP TABLE tock_thinking");
-    }
-  }
+  ) {}
 
   /** Feed the session's pi.live doc after every change. Returns the steps that started or ended, for broadcast. */
   observe(session: string, live: Live): StepRecord[] {

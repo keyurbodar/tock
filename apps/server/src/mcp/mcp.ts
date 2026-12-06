@@ -27,16 +27,8 @@ export interface McpEventWatch {
   failures: number;
 }
 
-const READ_VERBS =
-  /(^|[_\-.])(get|list|search|read|fetch|find|query|lookup|describe|view|show|count)([_\-.]|$)/i;
-const WRITE_VERBS =
-  /(^|[_\-.])(send|create|delete|remove|update|edit|post|write|set|move|archive|reply|forward|draft|cancel|pay|approve|invite|share|execute|run)([_\-.]|$)/i;
 const SECRET_REF_RE = /\{\{secret:([a-zA-Z0-9_.-]+)\}\}/g;
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
-
-export function looksReadOnly(name: string): boolean {
-  return READ_VERBS.test(name) && !WRITE_VERBS.test(name);
-}
 
 export function classifyAppFailure(message: string): McpFailureKind {
   if (
@@ -172,7 +164,9 @@ export class McpHub {
     const stored = this.manager.listServers?.() ?? [];
     for (const s of stored) {
       if (!knownIds.has(s.id)) {
-        await this.manager.removeServer(s.id).catch(() => {});
+        await this.manager.removeServer(s.id).catch((err) => {
+          console.warn(`mcp.dropOrphanServers removeServer(${s.id}) failed:`, err);
+        });
       }
     }
   }
@@ -188,7 +182,9 @@ export class McpHub {
       const server = this.ensureCache().get(name);
       if (!server) continue;
       this.toolCache.delete(name);
-      await this.manager.removeServer(server.managerServerId ?? server.id).catch(() => {});
+      await this.manager.removeServer(server.managerServerId ?? server.id).catch((err) => {
+        console.warn(`mcp.invalidateSecret removeServer(${name}) failed:`, err);
+      });
     }
     this.secretBoundServers.delete(secretName);
   }
@@ -213,7 +209,9 @@ export class McpHub {
     if (previous && shouldReconnect) {
       await this.manager
         .removeServer(previous.managerServerId ?? previous.id)
-        .catch(() => {});
+        .catch((err) => {
+          console.warn(`mcp.upsertServer removeServer(${name}) failed:`, err);
+        });
     }
     const id = crypto.randomUUID();
     const now = Date.now();
@@ -278,7 +276,9 @@ export class McpHub {
     } catch (err) {
       const live = this.manager.mcpConnections[serverId];
       if (live?.connectionState !== "authenticating") {
-        await this.manager.removeServer(serverId).catch(() => {});
+        await this.manager.removeServer(serverId).catch((err) => {
+          console.warn(`mcp.connectOAuth cleanup removeServer(${serverId}) failed:`, err);
+        });
       }
       throw err;
     }
@@ -334,7 +334,9 @@ export class McpHub {
         });
       }
     }
-    await this.manager.removeServer(serverId).catch(() => {});
+    await this.manager.removeServer(serverId).catch((err) => {
+      console.warn(`mcp.reconnect removeServer(${serverId}) failed:`, err);
+    });
     const checked = await this.checkServer(server.id);
     return mcpServerView(checked, {
       state: this.manager.mcpConnections[serverId]?.connectionState,
@@ -348,9 +350,13 @@ export class McpHub {
   async handleOAuthCallback(request: Request): Promise<Response> {
     const result = await this.manager.handleCallbackRequest(request);
     if (result.authSuccess && result.serverId) {
-      await this.manager.establishConnection(result.serverId).catch(() => {});
+      await this.manager.establishConnection(result.serverId).catch((err) => {
+        console.warn(`mcp.handleOAuthCallback establishConnection(${result.serverId}) failed:`, err);
+      });
       this.toolCache.clear();
-      await this.checkServer(result.serverId).catch(() => {});
+      await this.checkServer(result.serverId).catch((err) => {
+        console.warn(`mcp.handleOAuthCallback checkServer(${result.serverId}) failed:`, err);
+      });
     }
     const wantsJson = (request.headers.get("accept") ?? "").includes("application/json");
     if (wantsJson) {
@@ -371,7 +377,9 @@ export class McpHub {
     if (matches.length === 0) return false;
     for (const s of matches) {
       this.toolCache.delete(s.name);
-      await this.manager.removeServer(s.managerServerId ?? s.id).catch(() => {});
+      await this.manager.removeServer(s.managerServerId ?? s.id).catch((err) => {
+        console.warn(`mcp.deleteServer removeServer(${s.name}) failed:`, err);
+      });
       this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE server_name = ?`, s.name);
     }
     this.sql.exec(`DELETE FROM tock_mcp_servers WHERE id = ? OR name = ?`, idOrName, idOrName);
@@ -383,7 +391,9 @@ export class McpHub {
     const server = this.findServer(idOrName);
     if (!enabled) {
       this.toolCache.delete(server.name);
-      await this.manager.removeServer(server.managerServerId ?? server.id).catch(() => {});
+      await this.manager.removeServer(server.managerServerId ?? server.id).catch((err) => {
+        console.warn(`mcp.setEnabled removeServer(${server.name}) failed:`, err);
+      });
     }
     this.sql.exec(
       `UPDATE tock_mcp_servers SET enabled = ?, updated_at = ? WHERE id = ?`,
@@ -490,7 +500,10 @@ export class McpHub {
     }
     if (server.authMode === "oauth") {
       if (existing && existing.connectionState === "failed") {
-        const retry = await this.manager.connectToServer(serverId).catch(() => null);
+        const retry = await this.manager.connectToServer(serverId).catch((err) => {
+          console.warn(`mcp.ensureConnected retry connectToServer(${serverId}) failed:`, err);
+          return null;
+        });
         if (retry && retry.state === "connected") {
           await this.discover(serverId, server.name);
           return serverId;
@@ -561,7 +574,7 @@ export class McpHub {
       name: t.name,
       description: t.description ?? "",
       inputSchema: (t.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>,
-      readOnly: t.annotations?.readOnlyHint ?? looksReadOnly(t.name),
+      readOnly: t.annotations?.readOnlyHint === true,
     }));
     this.toolCache.set(serverName, tools);
     this.recordCheck(serverName, tools.length, null, null);

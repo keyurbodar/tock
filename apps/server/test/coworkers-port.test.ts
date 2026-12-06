@@ -1,7 +1,7 @@
 import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { accessCookie } from "../src/auth/auth.js";
-import { classifyAppFailure, looksReadOnly, toolResultError } from "../src/mcp/mcp.js";
+import { classifyAppFailure, toolResultError } from "../src/mcp/mcp.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/mcp-catalog.js";
 import { clipToolResult, ExecutionGuards, stableJson, TurnBudget } from "../src/runtime/guards.js";
 import { normalizeWorkspacePath } from "../src/persistence/workspace.js";
@@ -31,8 +31,6 @@ describe("Coworkers port: Phases 1–5", () => {
     ).toBe("rate limited");
     expect(toolResultError({ content: [{ type: "text", text: "ok" }] })).toBeNull();
 
-    expect(looksReadOnly("list_issues")).toBe(true);
-    expect(looksReadOnly("create_issue")).toBe(false);
     expect(sameEndpoint("https://mcp.linear.app/mcp/", "https://mcp.linear.app/mcp")).toBe(true);
     expect(isOfficialRegistryEndpoint("com.stripe/mcp", "https://mcp.stripe.com/v1")).toBe(true);
     expect(isOfficialRegistryEndpoint("io.github.foo/bar", "https://foo.github.io/mcp")).toBe(false);
@@ -90,14 +88,9 @@ describe("Coworkers port: Phases 1–5", () => {
           { kind: "decision", content: "Use Stripe for Q4 invoicing.", channelId: chId },
           { kind: "fact", content: "Unrelated ch2 secret project.", channelId: ch2 },
         ],
-        upsertOpenItems: [
-          { title: "Pay AWS invoice", channelId: chId },
-          { title: "pay aws invoice!", channelId: chId },
-        ],
       });
 
       expect(memory.getChannelMemory(chId).content).toBe("Q4 budget is $50k.");
-      expect(memory.listOpenItems("open", chId)).toHaveLength(1);
 
       const hits = memory.search("Stripe Q4", 5, chId);
       expect(hits.some((h) => h.content.includes("Stripe for Q4"))).toBe(true);

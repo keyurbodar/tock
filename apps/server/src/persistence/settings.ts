@@ -24,7 +24,7 @@ export class SettingsStore {
     if (this.cache) return this.cache;
     const row = this.sql
       .exec(
-        `SELECT max_subagents, model, background_model, fallback_model, timezone,
+        `SELECT max_subagents, model, background_model, timezone,
                 proactive_heartbeat, quiet_hours_start, quiet_hours_end, morning_brief_time, memory_paused, updated_at
          FROM tock_settings WHERE id = 1`
       )
@@ -33,7 +33,6 @@ export class SettingsStore {
       maxSubagents: Math.max(1, Math.min(10, Number(row.max_subagents ?? 3))),
       model: row.model ? String(row.model) : null,
       backgroundModel: row.background_model ? String(row.background_model) : null,
-      fallbackModel: row.fallback_model ? String(row.fallback_model) : null,
       timezone: String(row.timezone ?? "UTC"),
       proactiveHeartbeat: Number(row.proactive_heartbeat ?? 0) === 1,
       quietHoursStart: row.quiet_hours_start ? String(row.quiet_hours_start) : null,
@@ -52,7 +51,6 @@ export class SettingsStore {
       model: patch.model !== undefined ? patch.model : cur.model,
       backgroundModel:
         patch.backgroundModel !== undefined ? patch.backgroundModel : cur.backgroundModel,
-      fallbackModel: patch.fallbackModel !== undefined ? patch.fallbackModel : cur.fallbackModel,
       timezone: patch.timezone ?? cur.timezone,
       proactiveHeartbeat: patch.proactiveHeartbeat ?? cur.proactiveHeartbeat,
       quietHoursStart: normalizeHHMM(patch.quietHoursStart, cur.quietHoursStart),
@@ -63,14 +61,13 @@ export class SettingsStore {
     };
     this.sql.exec(
       `UPDATE tock_settings
-       SET max_subagents = ?, model = ?, background_model = ?, fallback_model = ?,
+       SET max_subagents = ?, model = ?, background_model = ?,
            timezone = ?, proactive_heartbeat = ?, quiet_hours_start = ?, quiet_hours_end = ?,
            morning_brief_time = ?, memory_paused = ?, updated_at = ?
        WHERE id = 1`,
       next.maxSubagents,
       next.model,
       next.backgroundModel,
-      next.fallbackModel,
       next.timezone,
       next.proactiveHeartbeat ? 1 : 0,
       next.quietHoursStart,

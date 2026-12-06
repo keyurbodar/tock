@@ -22,19 +22,16 @@ interface StoredSpec {
 }
 
 function parseStoredSpec(raw: string): StoredSpec {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { layout?: unknown }).layout)) {
-      const checked = validateSurface((parsed as { layout: unknown }).layout, (parsed as { data?: unknown }).data);
-      const palette = normalizePalette((parsed as { palette?: unknown }).palette);
-      if (checked.layout.length > 0) {
-        return { layout: checked.layout, data: checked.data, ...(palette !== undefined ? { palette } : {}) };
-      }
-    }
-  } catch {
-    // Legacy HTML rows from the removed visual system return an empty layout instead of crashing reads.
+  const parsed = JSON.parse(raw) as unknown;
+  if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { layout?: unknown }).layout)) {
+    throw new Error("invalid_surface_spec");
   }
-  return { layout: [], data: {} };
+  const checked = validateSurface((parsed as { layout: unknown }).layout, (parsed as { data?: unknown }).data);
+  if (!checked.ok || checked.layout.length === 0) {
+    throw new Error("invalid_surface_spec");
+  }
+  const palette = normalizePalette((parsed as { palette?: unknown }).palette);
+  return { layout: checked.layout, data: checked.data, ...(palette !== undefined ? { palette } : {}) };
 }
 
 export class SurfaceStore {

@@ -37,7 +37,6 @@ export interface OwnerSettings {
   maxSubagents: number;
   model: string | null;
   backgroundModel: string | null;
-  fallbackModel: string | null;
   timezone: string;
   proactiveHeartbeat: boolean;
   quietHoursStart: string | null;
@@ -76,17 +75,6 @@ export interface MemoryItem {
   channelId?: string | null;
   supersededBy: string | null;
   createdAt: number;
-}
-
-export interface OpenItem {
-  id: string;
-  title: string;
-  context: string;
-  sessionId: string | null;
-  channelId?: string | null;
-  status: "open" | "resolved";
-  dueAt: number | null;
-  updatedAt: number;
 }
 
 export interface SecretMeta {

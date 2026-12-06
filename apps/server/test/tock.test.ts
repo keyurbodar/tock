@@ -201,9 +201,21 @@ describe("tock backend", () => {
       "channel-finance",
     );
     expect(passRes).toEqual({ accepted: true, filtered: false, channelId: "channel-finance" });
+
+    const missingFilterRes = await stub.handleWebhook(
+      "gh",
+      "hook-secret-123",
+      { ref: "refs/heads/main" },
+      "nonexistent-filter",
+      "channel-finance",
+    );
+    expect(missingFilterRes).toEqual({
+      accepted: false,
+      reason: "webhook_filter_not_found:nonexistent-filter",
+    });
   });
 
-  it("provides unified cross-thread FTS5 memory and open items via batched writes", async () => {
+  it("provides unified cross-thread FTS5 memory via batched writes", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("memory@test"));
     const write1 = await stub.writeMemory({
       coreContent: "User manages Hub Block content tasks every Tuesday.",
@@ -214,12 +226,8 @@ describe("tock backend", () => {
         },
         { kind: "preference", content: "Prefer Bun and tsgo over npm and tsc" },
       ],
-      upsertOpenItems: [
-        { title: "Review Hub Block Q4 calendar", context: "Waiting on draft links" },
-      ],
     });
     expect(write1.addedIds).toHaveLength(2);
-    expect(write1.openIds).toHaveLength(1);
 
     const hits = await stub.searchMemory("Hub Block newsletter", 5);
     expect(hits.length).toBeGreaterThanOrEqual(1);
@@ -227,8 +235,7 @@ describe("tock backend", () => {
 
     const ctx = await stub.renderAutoContext("Hub Block");
     expect(ctx).toContain("Core Memory");
-    expect(ctx).toContain("Open Items");
-    expect(ctx).toContain("Review Hub Block Q4 calendar");
+    expect(ctx).toContain("Relevant Memory");
   });
 
   it("runs zero-LLM djs watch routines and only wakes the model when state changes", async () => {
