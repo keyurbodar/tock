@@ -5,12 +5,102 @@ import {
   validateHtmlRender,
   type HtmlRenderMeta,
 } from "@tock/protocol/html-render";
+import { constantTimeEqual } from "../auth/auth.js";
 
 const MAX_STORED_VISUALS = 100;
+const SHARE_KEY_DOMAIN = "tock-share-page-v1:";
+
+export interface ShareTokenPayload {
+  readonly owner: string;
+  readonly visualId: string;
+  readonly nonce: string;
+  readonly exp?: number;
+}
 
 export interface HtmlVisualRecord extends HtmlRenderMeta {
   readonly channelId: string | null;
   readonly html: string;
+  readonly shareToken?: string | null;
+}
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]!);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlDecode(str: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(str)) return null;
+  try {
+    const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (str.length % 4)) % 4);
+    const bin = atob(padded);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function importShareKey(secret: string): Promise<CryptoKey> {
+  if (!secret.trim()) {
+    throw new Error("share_signing_key_required");
+  }
+  const raw = new TextEncoder().encode(`${SHARE_KEY_DOMAIN}${secret}`);
+  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+
+export async function signShareToken(payload: ShareTokenPayload, secret: string): Promise<string> {
+  const key = await importShareKey(secret);
+  const bodyB64 = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(bodyB64));
+  const sigB64 = base64UrlEncode(new Uint8Array(sig));
+  return `${bodyB64}.${sigB64}`;
+}
+
+export async function verifyShareToken(
+  token: string,
+  secret: string,
+  nowMs = Date.now(),
+): Promise<ShareTokenPayload | null> {
+  if (!secret.trim()) return null;
+  const dot = token.indexOf(".");
+  if (dot <= 0 || dot !== token.lastIndexOf(".")) return null;
+  const bodyB64 = token.slice(0, dot);
+  const sigB64 = token.slice(dot + 1);
+  if (!bodyB64 || !sigB64) return null;
+  const key = await importShareKey(secret);
+  const expectedSig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(bodyB64));
+  const expectedB64 = base64UrlEncode(new Uint8Array(expectedSig));
+  if (!constantTimeEqual(sigB64, expectedB64)) return null;
+  const bodyBytes = base64UrlDecode(bodyB64);
+  if (!bodyBytes) return null;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(bodyBytes)) as Partial<ShareTokenPayload>;
+    if (
+      typeof parsed.owner !== "string" ||
+      !parsed.owner ||
+      typeof parsed.visualId !== "string" ||
+      !parsed.visualId ||
+      typeof parsed.nonce !== "string" ||
+      !parsed.nonce
+    ) {
+      return null;
+    }
+    if (parsed.exp !== undefined) {
+      if (typeof parsed.exp !== "number" || !Number.isFinite(parsed.exp) || nowMs > parsed.exp) {
+        return null;
+      }
+    }
+    return {
+      owner: parsed.owner,
+      visualId: parsed.visualId,
+      nonce: parsed.nonce,
+      ...(parsed.exp !== undefined ? { exp: parsed.exp } : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 const BASE_CSS =
@@ -189,7 +279,7 @@ export class HtmlVisualStore {
   private ensureCache(): Map<string, HtmlVisualRecord> {
     if (this.cache) return this.cache;
     const rows = this.sql
-      .exec(`SELECT id, channel_id, title, html, height, version, updated_at FROM tock_html_visuals ORDER BY updated_at DESC`)
+      .exec(`SELECT id, channel_id, title, html, height, version, updated_at, share_token FROM tock_html_visuals ORDER BY updated_at DESC`)
       .toArray();
     const map = new Map<string, HtmlVisualRecord>();
     for (const r of rows) {
@@ -202,6 +292,21 @@ export class HtmlVisualStore {
 
   get(id: string): HtmlVisualRecord | undefined {
     return this.ensureCache().get(id);
+  }
+
+  setShareToken(id: string, nonce: string | null): HtmlVisualRecord | null {
+    const existing = this.get(id);
+    if (!existing) return null;
+    const now = Date.now();
+    this.sql.exec(
+      `UPDATE tock_html_visuals SET share_token = ?, updated_at = ? WHERE id = ?`,
+      nonce,
+      now,
+      id,
+    );
+    const updated: HtmlVisualRecord = { ...existing, shareToken: nonce, updatedAt: now };
+    this.ensureCache().set(id, updated);
+    return updated;
   }
 
   upsert(input: {
@@ -255,6 +360,7 @@ export class HtmlVisualStore {
       ...(height !== undefined ? { height } : {}),
       version,
       updatedAt: now,
+      shareToken: existing?.shareToken ?? null,
     };
     const cache = this.ensureCache();
     cache.set(id, record);
@@ -279,6 +385,7 @@ export class HtmlVisualStore {
       ...(height !== undefined && Number.isFinite(height) ? { height } : {}),
       version: Number(r.version ?? 1),
       updatedAt: Number(r.updated_at ?? 0),
+      shareToken: r.share_token === null || r.share_token === undefined ? null : String(r.share_token),
     };
   }
 }

@@ -1,6 +1,9 @@
 import type { OwnerSettings, RoutineRecord } from "../types.js";
 
+export const TRIAGE_SESSION_PREFIX = "triage:";
 export const HEARTBEAT_ROUTINE_ID = "builtin:heartbeat";
+export const HEARTBEAT_TRIAGE_SESSION = `${TRIAGE_SESSION_PREFIX}heartbeat`;
+export const isTriageSession = (session: string): boolean => session.startsWith(TRIAGE_SESSION_PREFIX);
 export const MORNING_BRIEF_ROUTINE_ID = "builtin:morning_brief";
 export const ROUTINE_OVERLAP_TIMEOUT_MS = 10 * 60_000;
 export const ROUTINE_RETRY_DELAY_S = 120;
@@ -15,16 +18,19 @@ export interface RoutineRunRecord {
   readonly wokeModel: boolean;
   readonly error: string | null;
   readonly summary: string | null;
+  readonly sessionId: string | null;
+  readonly operationId: string | null;
 }
 
 export type RoutineInput = Omit<
   RoutineRecord,
-  "id" | "lastHash" | "schedulerJobId" | "lastRunAt" | "updatedAt" | "channelId" | "watchKind" | "watchTarget"
+  "id" | "lastHash" | "schedulerJobId" | "lastRunAt" | "updatedAt" | "channelId" | "watchKind" | "watchTarget" | "surfaceId"
 > & {
   id?: string;
   channelId?: string | null;
   watchKind?: "script" | "url" | "mcp" | null;
   watchTarget?: string | null;
+  surfaceId?: string | null;
 };
 
 export interface RoutineSchedulerLike {
@@ -41,43 +47,72 @@ export interface RoutineSchedulerLike {
   cancel(id: string): Promise<boolean>;
 }
 
-export function hhmmToUtcCron(hhmm: string, timezone: string, refDate = new Date()): string {
+function localPartsInZone(date: Date, timezone: string): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+} {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: get("hour") % 24,
+    minute: get("minute"),
+  };
+}
+
+function timezoneOffsetMs(instantMs: number, timezone: string): number {
+  const d = new Date(instantMs);
+  const p = localPartsInZone(d, timezone);
+  const localAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  const actualUtc = Date.UTC(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate(),
+    d.getUTCHours(),
+    d.getUTCMinutes(),
+  );
+  return localAsUtc - actualUtc;
+}
+
+export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Date()): Date {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
-  if (!m) return "0 8 * * *";
+  if (!m) {
+    throw new Error(`invalid_daily_time:${hhmm}`);
+  }
   const targetH = Number(m[1]);
   const targetM = Number(m[2]);
-  let offsetMinutes = 0;
-  try {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(refDate);
-    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
-    const localAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"));
-    const refUtc = Date.UTC(
-      refDate.getUTCFullYear(),
-      refDate.getUTCMonth(),
-      refDate.getUTCDate(),
-      refDate.getUTCHours(),
-      refDate.getUTCMinutes(),
-    );
-    offsetMinutes = Math.round((localAsUtc - refUtc) / 60_000);
-  } catch {
-    offsetMinutes = 0;
+  const base = localPartsInZone(now, timezone);
+
+  for (let dayOffset = 0; dayOffset <= 2; dayOffset++) {
+    const guessUtc = Date.UTC(base.year, base.month - 1, base.day + dayOffset, targetH, targetM);
+    const offset1 = timezoneOffsetMs(guessUtc, timezone);
+    let candidate = guessUtc - offset1;
+    const offset2 = timezoneOffsetMs(candidate, timezone);
+    if (offset2 !== offset1) {
+      candidate = guessUtc - offset2;
+    }
+    if (candidate > now.getTime()) {
+      return new Date(candidate);
+    }
   }
-  const totalUtcMinutes = (((targetH * 60 + targetM - offsetMinutes) % 1440) + 1440) % 1440;
-  const utcH = Math.floor(totalUtcMinutes / 60);
-  const utcM = totalUtcMinutes % 60;
-  return `${utcM} ${utcH} * * *`;
+  return new Date(now.getTime() + 24 * 60 * 60_000);
 }
 
 const COLUMNS =
-  "id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target";
+  "id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, surface_id";
 
 export class RoutineStore {
   private readonly sql: SqlStorage;
@@ -111,7 +146,7 @@ export class RoutineStore {
     return this.ensureCache().get(id);
   }
 
-  async upsert(input: RoutineInput): Promise<RoutineRecord> {
+  async upsert(input: RoutineInput, timezone = "UTC"): Promise<RoutineRecord> {
     const id = input.id || crypto.randomUUID();
     const existing = this.get(id);
 
@@ -125,6 +160,10 @@ export class RoutineStore {
         const secs = Math.max(1, Number(input.schedule));
         const job = await this.scheduler.set(secs, "runRoutine", { routineId: id });
         schedulerJobId = job.id;
+      } else if (input.scheduleType === "daily") {
+        const when = nextLocalOccurrence(input.schedule, timezone);
+        const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
+        schedulerJobId = job.id;
       } else {
         const job = await this.scheduler.set(input.schedule, "runRoutine", { routineId: id });
         schedulerJobId = job.id;
@@ -137,8 +176,8 @@ export class RoutineStore {
 
     const now = Date.now();
     this.sql.exec(
-      `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, surface_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          schedule = excluded.schedule,
@@ -151,7 +190,8 @@ export class RoutineStore {
          updated_at = excluded.updated_at,
          channel_id = excluded.channel_id,
          watch_kind = excluded.watch_kind,
-         watch_target = excluded.watch_target`,
+         watch_target = excluded.watch_target,
+         surface_id = excluded.surface_id`,
       id,
       input.name,
       input.schedule,
@@ -167,18 +207,43 @@ export class RoutineStore {
       input.channelId ?? null,
       input.watchKind ?? null,
       input.watchTarget ?? null,
+      input.surfaceId ?? null,
     );
 
     this.cache = null;
     return this.get(id)!;
   }
 
+  async rescheduleDaily(id: string, timezone: string): Promise<RoutineRecord | undefined> {
+    const routine = this.get(id);
+    if (!routine || !routine.enabled || routine.scheduleType !== "daily") return routine;
+    return this.upsert(
+      {
+        id: routine.id,
+        name: routine.name,
+        schedule: routine.schedule,
+        scheduleType: "daily",
+        prompt: routine.prompt,
+        checkScript: routine.checkScript,
+        quietIfUnchanged: routine.quietIfUnchanged,
+        enabled: routine.enabled,
+        channelId: routine.channelId,
+        watchKind: routine.watchKind,
+        watchTarget: routine.watchTarget,
+        surfaceId: routine.surfaceId,
+      },
+      timezone,
+    );
+  }
+
   async syncBuiltins(
     settings: OwnerSettings,
+    forceRescheduleDaily = false,
   ): Promise<{ heartbeat: RoutineRecord; morningBrief: RoutineRecord }> {
-    const sync = async (input: RoutineInput): Promise<RoutineRecord> => {
+    const sync = async (input: RoutineInput, force = false): Promise<RoutineRecord> => {
       const current = input.id ? this.get(input.id) : undefined;
       if (
+        !force &&
         current &&
         current.name === input.name &&
         current.schedule === input.schedule &&
@@ -191,7 +256,7 @@ export class RoutineStore {
       ) {
         return current;
       }
-      return this.upsert(input);
+      return this.upsert(input, settings.timezone);
     };
     const heartbeat = await sync({
       id: HEARTBEAT_ROUTINE_ID,
@@ -205,18 +270,20 @@ export class RoutineStore {
       enabled: settings.proactiveHeartbeat,
     });
 
-    const briefCron = hhmmToUtcCron(settings.morningBriefTime ?? "08:00", settings.timezone);
-    const morningBrief = await sync({
-      id: MORNING_BRIEF_ROUTINE_ID,
-      name: "Morning Brief",
-      schedule: briefCron,
-      scheduleType: "cron",
-      prompt:
-        "Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via task_propose, publish the brief as a deliverable with sources, and send one clean summary via notify_owner with urgency 'normal'.",
-      checkScript: null,
-      quietIfUnchanged: false,
-      enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime),
-    });
+    const morningBrief = await sync(
+      {
+        id: MORNING_BRIEF_ROUTINE_ID,
+        name: "Morning Brief",
+        schedule: settings.morningBriefTime ?? "08:00",
+        scheduleType: "daily",
+        prompt:
+          "Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via task_propose, publish the brief as a deliverable with sources, and send one clean summary via notify_owner with urgency 'normal'.",
+        checkScript: null,
+        quietIfUnchanged: false,
+        enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime),
+      },
+      forceRescheduleDaily,
+    );
 
     return { heartbeat, morningBrief };
   }
@@ -284,6 +351,43 @@ export class RoutineStore {
     return id;
   }
 
+  attachOperation(runId: string, sessionId: string, operationId: string): void {
+    this.sql.exec(
+      `UPDATE tock_routine_runs
+       SET session_id = ?, operation_id = ?, changed = 1, woke_model = 1
+       WHERE id = ?`,
+      sessionId,
+      operationId,
+      runId,
+    );
+  }
+
+  settleBySession(
+    sessionId: string,
+    outcome: { status: "done" | "failed"; error?: string | null; summary?: string | null },
+  ): RoutineRunRecord | null {
+    const row = this.sql
+      .exec<{ id: string }>(
+        `SELECT id FROM tock_routine_runs
+         WHERE session_id = ? AND status = 'running'
+         ORDER BY started_at DESC LIMIT 1`,
+        sessionId,
+      )
+      .toArray()[0];
+    if (!row) return null;
+    this.finishRun(row.id, {
+      status: outcome.status,
+      changed: true,
+      wokeModel: true,
+      error: outcome.error ?? null,
+      summary: outcome.summary ?? null,
+    });
+    const updated = this.sql
+      .exec(`SELECT * FROM tock_routine_runs WHERE id = ?`, row.id)
+      .toArray()[0];
+    return updated ? this.mapRunRow(updated) : null;
+  }
+
   finishRun(
     runId: string,
     outcome: {
@@ -320,20 +424,24 @@ export class RoutineStore {
       : this.sql
           .exec(`SELECT * FROM tock_routine_runs ORDER BY started_at DESC LIMIT ?`, limit)
           .toArray();
-    return rows.map((r) => {
-      const st = String(r.status);
-      return {
-        id: String(r.id),
-        routineId: String(r.routine_id),
-        status: st === "done" || st === "skipped" || st === "failed" ? st : "running",
-        startedAt: Number(r.started_at),
-        endedAt: r.ended_at === null ? null : Number(r.ended_at),
-        changed: Number(r.changed) === 1,
-        wokeModel: Number(r.woke_model) === 1,
-        error: r.error === null ? null : String(r.error),
-        summary: r.summary === null ? null : String(r.summary),
-      };
-    });
+    return rows.map((r) => this.mapRunRow(r));
+  }
+
+  private mapRunRow(r: Record<string, SqlStorageValue>): RoutineRunRecord {
+    const st = String(r.status);
+    return {
+      id: String(r.id),
+      routineId: String(r.routine_id),
+      status: st === "done" || st === "skipped" || st === "failed" ? st : "running",
+      startedAt: Number(r.started_at),
+      endedAt: r.ended_at === null ? null : Number(r.ended_at),
+      changed: Number(r.changed) === 1,
+      wokeModel: Number(r.woke_model) === 1,
+      error: r.error === null ? null : String(r.error),
+      summary: r.summary === null ? null : String(r.summary),
+      sessionId: r.session_id ? String(r.session_id) : null,
+      operationId: r.operation_id ? String(r.operation_id) : null,
+    };
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): RoutineRecord {
@@ -347,7 +455,9 @@ export class RoutineStore {
           ? "interval"
           : r.schedule_type === "delayed"
             ? "delayed"
-            : "cron",
+            : r.schedule_type === "daily"
+              ? "daily"
+              : "cron",
       prompt: String(r.prompt),
       checkScript: r.check_script === null ? null : String(r.check_script),
       quietIfUnchanged: Number(r.quiet_if_unchanged) === 1,
@@ -359,6 +469,7 @@ export class RoutineStore {
       channelId: r.channel_id ? String(r.channel_id) : null,
       watchKind: wk === "script" || wk === "url" || wk === "mcp" ? wk : null,
       watchTarget: r.watch_target ? String(r.watch_target) : null,
+      surfaceId: r.surface_id ? String(r.surface_id) : null,
     };
   }
 }

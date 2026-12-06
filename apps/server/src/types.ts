@@ -4,11 +4,17 @@ import type { MemoryTopic } from "./memory/memory.js";
 import type { TockDO } from "./do.js";
 import type { OAuthStore } from "./mcp/oauth-store.js";
 
+export interface WorkersAiBinding {
+  run(model: string, input: { text: string[] }): Promise<{ data?: number[][] }>;
+}
+
 export interface Env {
   TOCK_DO: DurableObjectNamespace<TockDO>;
   OAUTH_STORE?: DurableObjectNamespace<OAuthStore>;
   SEND_EMAIL?: SendEmailBinding;
   FILES?: R2Bucket;
+  AI?: WorkersAiBinding;
+  EMBEDDING_MODEL?: string;
   VAULT_MASTER_KEY: string;
   TOCK_ACCESS_KEY?: string;
   ASSETS?: Fetcher;
@@ -101,7 +107,7 @@ export interface RoutineRecord {
   id: string;
   name: string;
   schedule: string;
-  scheduleType: "cron" | "interval" | "delayed";
+  scheduleType: "cron" | "interval" | "delayed" | "daily";
   prompt: string;
   checkScript: string | null;
   quietIfUnchanged: boolean;
@@ -113,6 +119,7 @@ export interface RoutineRecord {
   channelId?: string | null;
   watchKind?: "script" | "url" | "mcp" | null;
   watchTarget?: string | null;
+  surfaceId?: string | null;
 }
 
 export interface McpServerRecord {

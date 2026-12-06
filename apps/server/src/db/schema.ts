@@ -432,6 +432,27 @@ const MIGRATIONS: readonly Migration[] = [
     )`);
     sql.exec(`CREATE INDEX IF NOT EXISTS idx_html_visuals_updated ON tock_html_visuals(updated_at DESC)`);
   },
+  (sql) => {
+    addColumnIfMissing(sql, "tock_memory_items", "embedding", "BLOB");
+    sql.exec(`CREATE TABLE IF NOT EXISTS tock_memory_failures (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id TEXT NOT NULL,
+      error TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`);
+    sql.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS tock_transcript_fts USING fts5(
+      entry_id UNINDEXED,
+      channel_id UNINDEXED,
+      role UNINDEXED,
+      text,
+      created_at UNINDEXED,
+      tokenize='porter unicode61'
+    )`);
+    addColumnIfMissing(sql, "tock_routines", "surface_id", "TEXT");
+    addColumnIfMissing(sql, "tock_routine_runs", "session_id", "TEXT");
+    addColumnIfMissing(sql, "tock_routine_runs", "operation_id", "TEXT");
+    addColumnIfMissing(sql, "tock_html_visuals", "share_token", "TEXT");
+  },
 ];
 
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {

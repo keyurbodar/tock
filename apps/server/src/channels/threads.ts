@@ -1,4 +1,5 @@
 import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol";
+import { isTriageSession } from "../scheduling/routines.js";
 import type { SessionSummary } from "./summary.js";
 
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -193,9 +194,10 @@ export class ThreadIds {
     return row && !row.deleted ? toMeta(row) : undefined;
   }
 
-  /** Every listed chat (not deleted, not the main chat), with the summary kept at write time. */
   list(): ThreadRow[] {
-    return [...this.#rows.values()].filter((row) => !row.deleted && row.id !== MAIN_THREAD_ID).map(toListed);
+    return [...this.#rows.values()]
+      .filter((row) => !row.deleted && row.id !== MAIN_THREAD_ID && !isTriageSession(row.session))
+      .map(toListed);
   }
 
   /** Chats whose summary predates summary rows; the list fills them once from their history. */
