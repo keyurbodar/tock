@@ -399,7 +399,7 @@ export function PeleDiagram(props: {
       <figure
         ref={(el) => (figureEl = el)}
         class={cn(
-          "group/diagram relative flex flex-col gap-2 rounded-8 bg-surface-raised shadow-xs",
+          "group/diagram relative flex flex-col gap-2 rounded-lg bg-surface-panel shadow-sm",
           props.embedded ? "p-3" : "my-[0.65rem] p-4",
         )}
         data-markdown-mermaid=""
@@ -411,17 +411,17 @@ export function PeleDiagram(props: {
         <div class="flex min-h-6 items-center justify-between gap-2">
           <Show
             when={props.title}
-            fallback={<span class="text-xs font-medium text-fg-faint">Diagram</span>}
+            fallback={<span class="text-caption font-medium text-muted">Diagram</span>}
           >
-            {(title) => <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>}
+            {(title) => <span class="truncate text-body font-medium text-primary">{title()}</span>}
           </Show>
           <Show when={ready() && !renderError()}>
-            <div class="flex items-center gap-0.5 rounded-8 bg-control p-0.5 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/diagram:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+            <div class="flex items-center gap-0.5 rounded-lg bg-fill-control p-0.5 opacity-0 transition-opacity duration-snap ease-out group-hover/diagram:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
               <Button
                 type="button"
                 size="xs"
                 variant={isSketch() ? "secondary" : "ghost-muted"}
-                class="h-6 gap-1 px-2 text-xs"
+                class="h-6 gap-1 px-2 text-caption"
                 aria-pressed={isSketch() ? "true" : "false"}
                 aria-label="Hand-drawn sketch style"
                 title={
@@ -436,7 +436,7 @@ export function PeleDiagram(props: {
                 type="button"
                 size="xs"
                 variant="ghost-muted"
-                class="h-6 gap-1 px-2 text-xs"
+                class="h-6 gap-1 px-2 text-caption"
                 aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
                 title="Cycle color palette"
                 onClick={() =>
@@ -476,7 +476,7 @@ export function PeleDiagram(props: {
           {(err) => (
             <div class="flex flex-col gap-2">
               <div class="flex items-center justify-between gap-2">
-                <p class="m-0 text-xs text-danger" role="alert">
+                <p class="m-0 text-caption text-danger" role="alert">
                   Unable to render diagram: {err()}
                 </p>
                 <Button
@@ -508,16 +508,16 @@ export function PeleDiagram(props: {
                 class="h-full w-full"
                 contentClass="flex h-full w-full flex-col items-center justify-center gap-5 p-6"
               >
-                <div class="h-9 w-36 rounded-8" skullet-block="" />
+                <div class="h-9 w-36 rounded-lg" skullet-block="" />
                 <div class="flex items-center gap-4">
-                  <div class="size-11 rounded-8" skullet-block="" />
-                  <div class="h-2 w-14 rounded-4" skullet-block="" />
-                  <div class="h-10 w-32 rounded-8" skullet-block="" />
+                  <div class="size-11 rounded-lg" skullet-block="" />
+                  <div class="h-2 w-14 rounded-sm" skullet-block="" />
+                  <div class="h-10 w-32 rounded-lg" skullet-block="" />
                 </div>
                 <div class="flex items-center gap-4">
-                  <div class="h-10 w-28 rounded-8" skullet-block="" />
-                  <div class="h-2 w-14 rounded-4" skullet-block="" />
-                  <div class="size-11 rounded-8" skullet-block="" />
+                  <div class="h-10 w-28 rounded-lg" skullet-block="" />
+                  <div class="h-2 w-14 rounded-sm" skullet-block="" />
+                  <div class="size-11 rounded-lg" skullet-block="" />
                 </div>
               </Skeleton>
             </div>

@@ -6,9 +6,9 @@ type Part = { class?: string; children?: JSX.Element }
 
 const emptySizeClassName = {
   compact:
-    "min-h-64 gap-4 p-6 md:p-10 [&_[data-slot=empty-media]]:mb-0 [&_[data-slot=empty-title]]:text-lg [&_[data-slot=empty-title]]:leading-6 [&_[data-slot=empty-description]]:text-sm [&_[data-slot=empty-description]]:leading-[1.125rem]",
+    "min-h-64 gap-4 p-6 md:p-10 [&_[data-slot=empty-media]]:mb-0 [&_[data-slot=empty-title]]:text-heading [&_[data-slot=empty-title]]:leading-6 [&_[data-slot=empty-description]]:text-body [&_[data-slot=empty-description]]:leading-[1.125rem]",
   default: "gap-6 p-6 md:p-12",
-  hero: "gap-6 p-6 md:p-12 [&_[data-slot=empty-title]]:text-2xl sm:[&_[data-slot=empty-title]]:text-3xl",
+  hero: "gap-6 p-6 md:p-12 [&_[data-slot=empty-title]]:text-page-title sm:[&_[data-slot=empty-title]]:text-display",
 } as const
 
 export function Empty(props: Part & { size?: keyof typeof emptySizeClassName }) {
@@ -24,14 +24,14 @@ export function EmptyMedia(props: Part) {
 }
 
 export function EmptyTitle(props: Part) {
-  return <div data-slot="empty-title" class={cn("font-semibold text-xl", props.class)} >{props.children}</div>
+  return <div data-slot="empty-title" class={cn("font-semibold text-title", props.class)} >{props.children}</div>
 }
 
 export function EmptyDescription(props: Part) {
   return (
     <div
       data-slot="empty-description"
-      class={cn("text-fg-muted text-sm [&>a:hover]:text-link [&>a]:underline [&>a]:underline-offset-4 [[data-slot=empty-title]+&]:mt-1 [[data-slot=empty-description]+&]:mt-1", props.class)}
+      class={cn("text-secondary text-body [&>a:hover]:text-accent [&>a]:underline [&>a]:underline-offset-4 [[data-slot=empty-title]+&]:mt-1 [[data-slot=empty-description]+&]:mt-1", props.class)}
     >
       {props.children}
     </div>
@@ -39,5 +39,5 @@ export function EmptyDescription(props: Part) {
 }
 
 export function EmptyContent(props: Part) {
-  return <div data-slot="empty-content" class={cn("flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-sm", props.class)} >{props.children}</div>
+  return <div data-slot="empty-content" class={cn("flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-body", props.class)} >{props.children}</div>
 }

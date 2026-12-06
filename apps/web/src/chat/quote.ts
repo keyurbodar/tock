@@ -13,7 +13,7 @@ export interface Quote {
 export type QuoteKind = "text" | "code" | "media"
 
 /** Agent text refs carry a block index ("<entry>:<message>:<block>"); user messages don't. */
-export const authorOf = (ref: string) => (ref.split(":").length > 2 ? "toast" : "You")
+export const authorOf = (ref: string) => (ref.split(":").length > 2 ? "Claude" : "You")
 
 const [quotes, setQuotes] = createSignal<Readonly<Record<string, Quote | undefined>>>({})
 export const quoteFor = (sessionId: string) => quotes()[sessionId]

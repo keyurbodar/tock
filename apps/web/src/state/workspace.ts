@@ -1,0 +1,128 @@
+/**
+ * The right-hand panes (Tasks, Make, Sessions, an open file or page) and what they show. The server has no tasks, makes
+ * or sessions yet, so the data is fixtures/workspace.ts, held here in one store the panes read and write.
+ */
+import { createSignal, createStore } from "solid-js"
+import { fixtureMakes, fixtureTasks, type MakeKind, type MakeItem, type Task } from "../fixtures/workspace"
+import { speed } from "~/lib/motion"
+import { behavior } from "~/lib/behavior"
+
+export type Pane = "tasks" | "make" | "sessions" | "file" | "page"
+export type TaskTab = "today" | "all" | "scheduled"
+export type MakeView = { kind: "home" } | { kind: "compose"; type: MakeKind; title?: string; draft: string } | { kind: "run"; type: MakeKind; title: string; startedAt: number }
+
+const [pane, setPane] = createSignal<Pane | null>("tasks")
+export { pane }
+export const togglePane = (next: Pane) => setPane((open) => (open === next ? null : next))
+export const openPane = (next: Pane) => setPane(next)
+export const closePane = () => setPane(null)
+
+interface Workspace {
+  tasks: Task[]
+  /** Tasks ticked off and about to leave the list; Undo takes them back. */
+  leaving: Record<string, true>
+  tab: TaskTab
+  openTask: string | null
+  /** The detail view's placeholder while the task's page loads. */
+  taskLoading: boolean
+  makes: MakeItem[]
+  make: MakeView
+  newMenu: boolean
+  file: string | null
+  page: string | null
+}
+
+const [workspace, setStore] = createStore<Workspace>({
+  tasks: fixtureTasks,
+  leaving: {},
+  tab: "today",
+  openTask: null,
+  taskLoading: false,
+  makes: fixtureMakes,
+  make: { kind: "home" },
+  newMenu: false,
+  file: null,
+  page: null,
+})
+export { workspace }
+/** Solid 2 stores change through a draft: every write here goes through this. */
+export const setWorkspace = (change: Partial<Workspace> | ((s: Workspace) => void)) =>
+  setStore((s) => void (typeof change === "function" ? change(s) : Object.assign(s, change)))
+
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+const later = (key: string, ms: number, run: () => void) => {
+  clearTimeout(timers.get(key))
+  timers.set(key, setTimeout(run, ms))
+}
+
+export const isWorking = (task: Task) => task.status === "working"
+export const anyWorking = () => workspace.tasks.some(isWorking)
+/** How many tasks wait on you. */
+export const needsYou = () => workspace.tasks.filter((task) => task.status === "needs-input" && !workspace.leaving[task.id]).length
+const patchTask = (id: string, patch: Partial<Task>) => setWorkspace((s) => void Object.assign(s.tasks.find((t) => t.id === id) ?? {}, patch))
+
+export function openTask(id: string) {
+  setPane("tasks")
+  setWorkspace({ openTask: id, taskLoading: true })
+  later("task-load", speed("sheet") * 2, () => setWorkspace({ taskLoading: false }))
+}
+
+/** Ticking a task off: it shows done with Undo, then leaves the list unless Undo came first. */
+export function checkTask(id: string) {
+  if (workspace.leaving[id]) return
+  setWorkspace((s) => void (s.leaving[id] = true))
+  later("leave-" + id, behavior.undoMs, () => {
+    if (!workspace.leaving[id]) return
+    setWorkspace((s) => {
+      s.tasks = s.tasks.filter((task) => task.id !== id)
+      delete s.leaving[id]
+    })
+  })
+}
+
+export function undoTask(id: string) {
+  clearTimeout(timers.get("leave-" + id))
+  setWorkspace((s) => void delete s.leaving[id])
+}
+
+/** A new task lands at the bottom, rises to the top as Claude picks it up, and asks what you want once it has looked. */
+export function addTask(title: string, onAsk: (task: Task) => void) {
+  const text = title.trim()
+  if (!text) return
+  const task: Task = { id: crypto.randomUUID(), title: text, status: "working", note: "", age: "now", fresh: true, made: true }
+  setWorkspace((s) => {
+    s.tab = "today"
+    s.tasks = [...s.tasks, task]
+  })
+  later("rise-" + task.id, speed("slow") + speed("base"), () =>
+    setWorkspace((s) => void (s.tasks = [...s.tasks.filter((t) => t.id === task.id), ...s.tasks.filter((t) => t.id !== task.id)])),
+  )
+  later("settle-" + task.id, speed("slow") * 3, () => patchTask(task.id, { fresh: false }))
+  later("ask-" + task.id, behavior.taskAskMs, () => {
+    if (!workspace.tasks.some((t) => t.id === task.id)) return
+    const note = "Is there anything you’d like done here, or is this another test?"
+    patchTask(task.id, { status: "needs-input", note })
+    onAsk({ ...task, status: "needs-input", note })
+  })
+}
+
+export function startMake(type: MakeKind, title: string) {
+  const text = title.trim()
+  if (!text) return
+  const startedAt = Date.now()
+  const item: MakeItem = { id: crypto.randomUUID(), title: text, type, when: "now", working: true }
+  setWorkspace((s) => {
+    s.make = { kind: "run", type, title: text, startedAt }
+    s.newMenu = false
+    s.makes = [item, ...s.makes]
+    s.tasks = [{ id: item.id, title: `${type}: ${text}`, status: "working", note: "", age: "now" }, ...s.tasks]
+  })
+}
+
+export const setMakeView = (view: MakeView) => setWorkspace({ make: view, newMenu: false })
+export const setNewMenu = (open: boolean) => setWorkspace({ newMenu: open })
+export const openFile = (id: string) => (setWorkspace({ file: id }), setPane("file"))
+export const openPage = (id: string) => (setWorkspace({ page: id }), setPane("page"))
+
+/** Back to the task list, from a run or a task's page. */
+export const showTasks = () => (setWorkspace({ openTask: null, tab: "today" }), setPane("tasks"))

@@ -206,7 +206,7 @@ function ComposerPendingUserInputCard(props: {
     autoAdvanceTimer = setTimeout(() => {
       autoAdvanceTimer = null
       props.onAdvance()
-    }, speed("feedback"))
+    }, speed("snap"))
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -245,12 +245,12 @@ function ComposerPendingUserInputCard(props: {
             class={composerBannerRowClass("inline", "px-4 py-1.5")}
           >
             <ComposerBannerContent>
-              <span class={cn("min-w-0 text-fg-muted", isCollapsed() ? "max-w-1/2 truncate" : "wrap-anywhere")} dir={textDirection(active().header)}>
+              <span class={cn("min-w-0 text-secondary", isCollapsed() ? "max-w-1/2 truncate" : "wrap-anywhere")} dir={textDirection(active().header)}>
                 {active().header}
               </span>
               <Show when={isCollapsed()}>
                 <ComposerBannerSeparator />
-                <span class={cn("min-w-0 flex-1 truncate text-fg-muted", questionTextAlign())} dir={markdownProseDirection(active().question)}>
+                <span class={cn("min-w-0 flex-1 truncate text-secondary", questionTextAlign())} dir={markdownProseDirection(active().question)}>
                   {active().question}
                 </span>
               </Show>
@@ -274,7 +274,7 @@ function ComposerPendingUserInputCard(props: {
           <CollapsiblePanel>
             <ComposerBannerScroll>
               <ComposerBannerBody class="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
-                <ChatMarkdown text={active().question} lineBreaks class={cn("pt-0.5 text-fg-soft", questionTextAlign())} />
+                <ChatMarkdown text={active().question} lineBreaks class={cn("pt-0.5 text-primary", questionTextAlign())} />
                 {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the toggle. */}
                 <div class="-ms-2 mt-1.5 sm:-ms-1.5">
                   <For each={active().options}>
@@ -293,8 +293,8 @@ function ComposerPendingUserInputCard(props: {
                             onClick={() => handleOptionSelection(active().id, optionValue())}
                             class={cn(
                               questionTextAlign(),
-                              "group relative hit-coarse flex w-full items-start gap-2.5 rounded-6 bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none active:bg-surface-pressed focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus",
-                              isSelected() ? "text-fg" : "text-fg-soft hover:bg-wash",
+                              "group relative hit-coarse flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none active:bg-fill-secondary focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-fill-accent",
+                              isSelected() ? "text-primary" : "text-primary hover:bg-fill-ghost-hover",
                               (props.disabled || props.isResponding) && "opacity-50 cursor-not-allowed",
                               !props.disabled && !props.isResponding && "cursor-pointer",
                             )}
@@ -306,11 +306,11 @@ function ComposerPendingUserInputCard(props: {
                               </Show>
                             </span>
                             <div class="min-w-0 flex-1 flex flex-col gap-0.5">
-                              <span class="text-sm font-medium" dir={textDirection(option.label)}>
+                              <span class="text-body font-medium" dir={textDirection(option.label)}>
                                 {option.label}
                               </span>
                               <Show when={option.description && option.description !== option.label}>
-                                <span class="text-fg-muted text-2xs" dir={textDirection(option.description ?? "")}>
+                                <span class="text-secondary text-2xs" dir={textDirection(option.description ?? "")}>
                                   {option.description}
                                 </span>
                               </Show>
@@ -322,7 +322,7 @@ function ComposerPendingUserInputCard(props: {
                             </span>
                           </Pressable>
                           <Show when={option.preview}>
-                            {(preview) => <ChatMarkdown text={preview()} lineBreaks class="ps-9 pe-2 pb-1.5 text-xs text-fg-soft sm:ps-8" />}
+                            {(preview) => <ChatMarkdown text={preview()} lineBreaks class="ps-9 pe-2 pb-1.5 text-caption text-primary sm:ps-8" />}
                           </Show>
                         </div>
                       )
@@ -342,9 +342,9 @@ function ComposerPendingUserInputCard(props: {
 // arrow keys select options and would trip the single-select auto-advance.
 function OptionRadio(props: { checked: boolean }) {
   return (
-    <span aria-hidden="true" class="relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full bg-control sm:size-4">
+    <span aria-hidden="true" class="relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full bg-fill-control sm:size-4">
       <Show when={props.checked}>
-        <span class="absolute inset-0 flex items-center justify-center rounded-full bg-accent before:size-2 before:rounded-full before:bg-accent-fg sm:before:size-1.5" />
+        <span class="absolute inset-0 flex items-center justify-center rounded-full bg-fill-accent before:size-2 before:rounded-full before:bg-fill-primary sm:before:size-1.5" />
       </Show>
     </span>
   )

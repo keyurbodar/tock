@@ -1337,6 +1337,14 @@ function deriveTurnFolds(input: {
     if (group.hasStreamingMessage) {
       continue;
     }
+    // Duet: a turn of plain messages shows every message, one bubble each; only a turn with work (tools, renders) folds.
+    const span = input.timelineEntries.slice(
+      input.timelineEntries.indexOf(group.entries[0]!),
+      input.timelineEntries.indexOf(group.entries.at(-1)!) + 1,
+    );
+    if (group.entries.length > 0 && !span.some((entry) => entry.kind !== "message")) {
+      continue;
+    }
     const hiddenEntryIds = new Set<string>();
     const terminalEntryIndex = group.terminalEntry
       ? group.entries.findIndex((entry) => entry.id === group.terminalEntry?.id)
@@ -2626,6 +2634,12 @@ export function deriveMessagesTimelineRows(
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
     }
+    if (row.kind === "message" && timelineRowIsAssistantMessage(row)) {
+      // Duet stacks Claude's back-to-back messages into one run of bubbles, 2px apart.
+      const groupedWithNext = timelineRowIsAssistantMessage(result[index + 1]);
+      const groupedWithPrevious = timelineRowIsAssistantMessage(result[index - 1]);
+      return groupedWithNext || groupedWithPrevious ? { ...row, groupedWithNext, groupedWithPrevious } : row;
+    }
     if (!timelineRowIsOwnUserMessage(row)) return row;
     const previous = result[index - 1];
     const groupedWithNext = timelineRowIsOwnUserMessage(result[index + 1]);
@@ -2635,6 +2649,10 @@ export function deriveMessagesTimelineRows(
     if (!groupedWithNext && !groupedWithPrevious) return row;
     return { ...row, groupedWithNext, groupedWithPrevious, continuesSteer };
   });
+}
+
+function timelineRowIsAssistantMessage(row: MessagesTimelineRow | undefined): boolean {
+  return row?.kind === "message" && row.message.role === "assistant" && !row.message.streaming;
 }
 
 function timelineRowIsOwnUserMessage(

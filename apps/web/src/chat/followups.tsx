@@ -45,12 +45,10 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
     setGone(new Set(next))
   }
   /** The row's measured height: wrapped chips reserve their real height, so they never cover the last line. */
-  const [height, setHeight] = createSignal(0)
-  createRenderEffect(
-    () => props.set?.key,
-    () => void setHeight(0),
-  )
-  const measure = new ResizeObserver(([entry]) => setHeight(Math.ceil(entry!.borderBoxSize[0]!.blockSize)))
+  // Keyed to the set it measured, so a new set starts from 0 with no reset to write.
+  const [measured, setMeasured] = createSignal<{ key: string | undefined; height: number }>({ key: undefined, height: 0 })
+  const height = () => (measured().key === props.set?.key ? measured().height : 0)
+  const measure = new ResizeObserver(([entry]) => setMeasured({ key: props.set?.key, height: Math.ceil(entry!.borderBoxSize[0]!.blockSize) }))
   onCleanup(() => measure.disconnect())
   // The reserve is part of the first layout: a passive effect lands a frame after the chips paint, so they would sit on
   // top of the last paragraph for one frame and then push it up. t3code writes its composer inset in a layout effect.
@@ -79,7 +77,7 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
         // A fresh row lands just after the reply's last words and takes no clicks until it has.
         const [waiting, setWaiting] = createSignal(fresh)
         if (fresh) {
-          const timer = setTimeout(() => setWaiting(false), speed("stream"))
+          const timer = setTimeout(() => setWaiting(false), speed("sheet"))
           onCleanup(() => clearTimeout(timer))
         }
         let row!: HTMLDivElement
@@ -94,15 +92,15 @@ export function Followups(props: { chat: string; set: Set | undefined; working: 
             data-fresh={fresh ? "" : undefined}
             style={{ "--composer-reserve": composerReserve() }}
             class={cn(
-              "pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve)+--spacing(2))] z-4 mx-auto flex w-[calc(100%-2.5rem)] max-w-(--chat-content-max-width) flex-wrap items-center gap-1 transition-[opacity,translate] duration-(--speed-feedback) ease-out-quint *:pointer-events-auto in-data-narrow:px-3 data-fresh:starting:translate-y-1 data-fresh:starting:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:pointer-events-none [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:*:pointer-events-none",
-              waiting() && "[transition-delay:var(--speed-stream)] *:pointer-events-none",
+              "pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve)+--spacing(2))] z-4 mx-auto flex w-[calc(100%-2.5rem)] max-w-(--chat-content-max-width) flex-wrap items-center gap-1 transition-[opacity,translate] duration-snap ease-out *:pointer-events-auto in-data-narrow:px-3 data-fresh:starting:translate-y-1 data-fresh:starting:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:pointer-events-none [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:opacity-0 [:has([data-timeline-viewport][data-away]:not([data-kept]))_&]:*:pointer-events-none",
+              waiting() && "[transition-delay:var(--cds-dur-sheet)] *:pointer-events-none",
             )}
           >
             <FollowupRow label="Suggested next steps">
               <For each={set.items} keyed={false}>
-                {(item) => <FollowupChip label={item().label} description={item().prompt} icon={<Icon name={followupIcon(item())} variant="duet" class="size-4 text-fg-muted" />} onClick={() => props.onPick(item().prompt)} />}
+                {(item) => <FollowupChip label={item().label} description={item().prompt} icon={<Icon name={followupIcon(item())} variant="duet" class="size-4 text-secondary" />} onClick={() => props.onPick(item().prompt)} />}
               </For>
-              <IconButton size="icon-sm" label="Dismiss suggestions" class="opacity-0 transition-[background-color,scale,opacity] duration-(--speed-instant) group-hover/followups:opacity-100 group-hover/followups:duration-(--speed-feedback) focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={() => dismiss(set.key)}>
+              <IconButton size="icon-sm" label="Dismiss suggestions" class="opacity-0 transition-[background-color,scale,opacity] duration-(--tock-dur-instant) group-hover/followups:opacity-100 group-hover/followups:duration-snap focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={() => dismiss(set.key)}>
                 <Icon class="size-3" name="x" />
               </IconButton>
             </FollowupRow>

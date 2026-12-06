@@ -23,36 +23,36 @@ function readThemePayload() {
   const css = getComputedStyle(root)
   const scheme = root.classList.contains("dark") ? "dark" : "light"
   const keys = [
-    ["--background", "--color-surface"],
-    ["--foreground", "--color-fg"],
-    ["--muted", "--color-surface-sunken"],
-    ["--muted-foreground", "--color-fg-muted"],
-    ["--card", "--color-surface-raised"],
-    ["--card-foreground", "--color-fg"],
-    ["--secondary", "--color-control"],
-    ["--secondary-foreground", "--color-control-fg"],
-    ["--border", "--color-border"],
-    ["--ring", "--color-focus"],
-    ["--primary", "--color-accent"],
-    ["--primary-foreground", "--color-accent-fg"],
-    ["--accent", "--color-accent"],
-    ["--accent-foreground", "--color-accent-fg"],
-    ["--success", "--color-success"],
-    ["--warning", "--color-warning"],
-    ["--danger", "--color-danger"],
-    ["--destructive", "--color-danger"],
-    ["--code-background", "--color-code-block"],
-    ["--radius", "--radius-8"],
+    ["--background", "--cds-page-bg"],
+    ["--foreground", "--cds-text-primary"],
+    ["--muted", "--cds-surface-0"],
+    ["--muted-foreground", "--cds-text-secondary"],
+    ["--card", "--cds-surface-panel"],
+    ["--card-foreground", "--cds-text-primary"],
+    ["--secondary", "--cds-fill-control"],
+    ["--secondary-foreground", "--cds-text-primary"],
+    ["--border", "--cds-border-line"],
+    ["--ring", "--cds-fill-accent"],
+    ["--primary", "--cds-fill-accent"],
+    ["--primary-foreground", "--cds-fill-primary"],
+    ["--accent", "--cds-fill-accent"],
+    ["--accent-foreground", "--cds-fill-primary"],
+    ["--success", "--cds-text-success"],
+    ["--warning", "--cds-text-warning"],
+    ["--danger", "--cds-text-danger"],
+    ["--destructive", "--cds-text-danger"],
+    ["--code-background", "--cds-bg-neutral"],
+    ["--radius", "--radius-lg"],
     ["--font-sans", "--font-sans"],
     ["--font-mono", "--font-mono"],
-    ["--chart-1", "--color-viz-1"],
-    ["--chart-2", "--color-viz-2"],
-    ["--chart-3", "--color-viz-3"],
-    ["--chart-4", "--color-viz-4"],
-    ["--chart-5", "--color-viz-5"],
-    ["--chart-6", "--color-viz-6"],
-    ["--chart-7", "--color-viz-7"],
-    ["--chart-8", "--color-viz-8"],
+    ["--chart-1", "--cds-chart-categorical-1"],
+    ["--chart-2", "--cds-chart-categorical-2"],
+    ["--chart-3", "--cds-chart-categorical-3"],
+    ["--chart-4", "--cds-chart-categorical-4"],
+    ["--chart-5", "--cds-chart-categorical-5"],
+    ["--chart-6", "--cds-chart-categorical-6"],
+    ["--chart-7", "--cds-chart-categorical-7"],
+    ["--chart-8", "--cds-chart-categorical-8"],
   ] as const
   const vars: Record<string, string> = {}
   for (const [alias, token] of keys) {
@@ -264,7 +264,7 @@ export function HtmlRenderFrame(props: {
                 }}
                 class={
                   isActive()
-                    ? "relative z-1 block size-full border-0 bg-transparent opacity-100 transition-opacity duration-(--speed-feedback) ease-out-quint"
+                    ? "relative z-1 block size-full border-0 bg-transparent opacity-100 transition-opacity duration-snap ease-out"
                     : "pointer-events-none absolute inset-0 z-0 block size-full border-0 bg-transparent opacity-0"
                 }
               />
@@ -282,22 +282,22 @@ export function HtmlRenderFrame(props: {
             contentClass="flex h-full w-full flex-col gap-3 p-4"
           >
             <div class="flex items-center gap-3">
-              <div class="size-9 rounded-8" skullet-block="" />
+              <div class="size-9 rounded-lg" skullet-block="" />
               <div class="min-w-0 flex-1">
-                <div class="h-3.5 w-36 rounded-4" skullet-block="" />
-                <div class="mt-2 h-3 w-24 rounded-4" skullet-block="" />
+                <div class="h-3.5 w-36 rounded-sm" skullet-block="" />
+                <div class="mt-2 h-3 w-24 rounded-sm" skullet-block="" />
               </div>
             </div>
             <div class="grid min-h-0 flex-1 grid-cols-3 items-end gap-3">
-              <div class="h-2/5 rounded-6" skullet-block="" />
-              <div class="h-3/5 rounded-6" skullet-block="" />
-              <div class="h-4/5 rounded-6" skullet-block="" />
+              <div class="h-2/5 rounded-md" skullet-block="" />
+              <div class="h-3/5 rounded-md" skullet-block="" />
+              <div class="h-4/5 rounded-md" skullet-block="" />
             </div>
           </Skeleton>
         </div>
       </Show>
       <Show when={ready() && props.streaming !== true}>
-        <div class="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+        <div class="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-snap ease-out focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
           <Button size="icon-xs" variant="glass" aria-label="Open full screen" onClick={openModal}>
             <Icon name="arrow-square-out" class="size-3.5" />
           </Button>
@@ -315,7 +315,7 @@ export function HtmlRenderFrame(props: {
           class="flex h-[85vh] w-[min(92vw,1120px)] max-w-none flex-col gap-3 p-4"
         >
           <div class="flex items-center justify-between gap-2">
-            <DialogTitle class="truncate text-sm font-medium text-fg-strong">
+            <DialogTitle class="truncate text-body font-medium text-primary">
               {props.title || "Visual"}
             </DialogTitle>
             <DialogClose>
@@ -336,7 +336,7 @@ export function HtmlRenderFrame(props: {
                 allow="fullscreen"
                 referrerpolicy="no-referrer"
                 onLoad={() => postThemeTo(modalFrame)}
-                class="min-h-0 w-full flex-1 rounded-8 border-0 bg-transparent"
+                class="min-h-0 w-full flex-1 rounded-lg border-0 bg-transparent"
               />
             )}
           </Show>

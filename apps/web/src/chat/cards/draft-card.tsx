@@ -56,15 +56,15 @@ export function DraftCard(props: {
   }
 
   return (
-    <section class="w-full max-w-190 min-w-0 rounded-12 bg-surface-tint p-2.5">
-      <div class="flex flex-col overflow-hidden rounded-8 bg-surface-raised shadow-low">
-        <p class="flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-fg-muted">
+    <section class="w-full max-w-190 min-w-0 rounded-xl bg-fill-card p-2.5">
+      <div class="flex flex-col overflow-hidden rounded-lg bg-surface-panel shadow-sm">
+        <p class="flex items-center gap-1.5 px-4 py-2.5 text-caption font-medium text-secondary">
           <Icon name="envelope-simple" class="size-3.5 shrink-0" />
           <span>{props.channel || "Draft"}</span>
         </p>
 
         <Show when={props.subject !== undefined}>
-          <div class="bg-wash-faint px-4 py-2">
+          <div class="bg-neutral px-4 py-2">
             <Input
               bare
               aria-label="Subject"
@@ -72,26 +72,26 @@ export function DraftCard(props: {
               disabled={disabled()}
               placeholder="Subject"
               onInput={(e) => setSubject(e.currentTarget.value)}
-              class="py-0.5 font-semibold text-fg-strong"
+              class="py-0.5 font-semibold text-primary"
             />
           </div>
         </Show>
 
         <Show when={props.to !== undefined}>
           <label class="flex items-baseline gap-3 px-4 py-2">
-            <span class="w-6 shrink-0 text-xs text-fg-muted">To</span>
+            <span class="w-6 shrink-0 text-caption text-secondary">To</span>
             <Input
               bare
               value={to()}
               disabled={disabled()}
               placeholder="name@example.com"
               onInput={(e) => setTo(e.currentTarget.value)}
-              class="min-w-0 flex-1 py-0.5 text-fg"
+              class="min-w-0 flex-1 py-0.5 text-primary"
             />
           </label>
         </Show>
 
-        <div class="bg-wash-faint px-4 py-3">
+        <div class="bg-neutral px-4 py-3">
           <Textarea
             bare
             aria-label="Message"
@@ -99,7 +99,7 @@ export function DraftCard(props: {
             value={body()}
             disabled={disabled()}
             onInput={(e) => setBody(e.currentTarget.value)}
-            class="max-h-80 min-h-24 text-fg"
+            class="max-h-80 min-h-24 text-primary"
           />
         </div>
       </div>
@@ -113,16 +113,16 @@ export function DraftCard(props: {
         <Show
           when={status() === "idle"}
           fallback={
-            <span class="px-2 text-xs text-fg-muted">
+            <span class="px-2 text-caption text-secondary">
               {status() === "sent" ? "Sent" : "Discarded"}
             </span>
           }
         >
-          <Button size="sm" variant="ghost" class="rounded-rounded" onClick={discardDraft}>
+          <Button size="sm" variant="ghost" class="rounded-full" onClick={discardDraft}>
             Discard
           </Button>
           <Show when={props.onSend}>
-            <Button size="sm" variant="default" class="rounded-rounded" onClick={sendDraft}>
+            <Button size="sm" variant="default" class="rounded-full" onClick={sendDraft}>
               Send
             </Button>
           </Show>

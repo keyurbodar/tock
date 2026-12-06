@@ -1,8 +1,7 @@
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
-import { stackedThreadToast, toast } from "~/components/ui/toast"
-import { behavior } from "~/lib/behavior"
-import { createCopy } from "~/components/ui/copy"
-import { Icon } from "~/components/ui/icon"
+import { Icon, type IconName } from "~/components/ui/icon"
+import { anyWorking, needsYou, pane, togglePane, type Pane } from "../state/workspace"
 import type { OrbStatus } from "~/components/ui/orb"
 import { MenuTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
@@ -11,7 +10,7 @@ import { Skeleton } from "~/components/ui/skeleton"
 import { app } from "../state/app"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
-import { IconButton } from "~/components/ui/button"
+import { buttonClass, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
 import { threadMenu } from "../shell/thread-menu"
 import { sidebarOpen, toggleSidebar } from "../shell/sidebar"
@@ -23,13 +22,6 @@ const LABEL: Record<OrbStatus, string> = STATUS_LABEL
 
 export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf> | undefined; status: OrbStatus | undefined; loading?: boolean; shape?: string }) {
   const [finding, setFinding] = createSignal(false)
-  // Share copies the link and says so on itself: the icon becomes a check and its name becomes "Link copied". A failure is
-  // t3code's copyThreadReference toast.
-  const shareCopy = createCopy({
-    timeout: behavior.ackMs,
-    target: { target: "the channel link", unavailable: "Copying needs a secure page (https) or a newer browser.", failure: "Couldn’t copy link" },
-    onError: (error) => toast(stackedThreadToast({ type: "error", title: "Couldn’t copy link", description: "Your browser didn’t allow copying. Try again.", data: { detail: error.message } })),
-  })
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
       e.preventDefault()
@@ -48,58 +40,86 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
   const session = () => app.sessions.find((s) => s.id === params.id)
   const glyph = () => props.glyph ?? (params.id ? glyphOf(session() ?? { id: params.id }) : undefined)
   const status = () => (props.status && props.status !== "done" ? props.status : undefined)
-  const title = () => (
-    <>
-      <span class={cn("inline-flex size-3.5 shrink-0 items-center justify-center", glyph()?.hue)} aria-hidden="true">
-        <Show when={glyph()}>{(g) => <Icon name={g().icon} variant="duet" class="size-3.5" />}</Show>
-      </span>
-      <span data-slot="workspace-breadcrumb-text" class="block min-w-0 truncate [contain:layout_paint] [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1.5" dir={dirOf(props.title)} title={props.title}>
-        <Skeleton loading={props.loading === true} id={props.shape ?? "chat-title"} label="Loading chat">
-          <span>{props.title || "Untitled chat"}</span>
-        </Skeleton>
-      </span>
-    </>
+  const glyphIcon = () => (
+    <Show when={params.id !== MAIN_THREAD_ID} fallback={<Icon name="layers" class="size-4 text-channel-clay-ink [--icon-fill-opacity:0.3] [--icon-fill:currentColor]" />}>
+      <Show when={glyph()}>{(g) => <Icon name={g().icon} variant="duet" class={cn("size-4", g().hue)} />}</Show>
+    </Show>
   )
+  const label = () => (
+    <span class="min-w-0 truncate" dir={dirOf(props.title)} title={props.title}>
+      <Skeleton loading={props.loading === true} id={props.shape ?? "chat-title"} label="Loading chat">
+        <span>{props.title || "Untitled chat"}</span>
+      </Skeleton>
+    </span>
+  )
+  /** Duet's bar, measured: pt-md ps-lg pb-sm pe-1 over a fade from the page, three columns. The channel's name is a
+   * small ghost button (its glyph, the name at the control weight, a 12px chevron at 60%) that opens the channel menu;
+   * on the right sit the Tasks, Make and Sessions toggles, 28px ghosts with 20px icons, 8px apart. */
   return (
-    <>
-      <header data-chat-header class="absolute inset-x-0 top-0 z-20 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) pointer-events-none [&>*]:pointer-events-auto">
-        <h1 class="sr-only font-medium">{props.title}</h1>
-        <div data-chat-header-start class={cn("flex min-h-5.5 min-w-0 flex-1 items-center gap-2 sm:gap-3", finding() && "in-data-narrow:flex-none")}>
-          <Show when={narrow() || !sidebarOpen()}>
-            <IconButton label={narrow() ? "Channels" : "Open sidebar"} side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
-              <Icon class="size-4" name="sidebar-simple" />
-            </IconButton>
+    <header
+      data-chat-header
+      class="pointer-events-none absolute inset-x-0 top-0 z-20 me-3 flex items-start gap-0 pt-md pb-sm ps-lg pe-1 *:pointer-events-auto before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:bottom-0 before:-z-1 before:bg-linear-to-b before:from-(--cds-page-bg) before:from-60% before:to-transparent"
+    >
+      <h1 class="sr-only">{props.title}</h1>
+      <Show when={narrow() || !sidebarOpen()}>
+        <span class="absolute start-2 top-2.5 grid size-avatar-md place-items-center">
+          <IconButton variant="ghost-muted" label={narrow() ? "Channels" : "Show sidebar"} side="bottom" onClick={() => (untrack(narrow) ? navigate("/") : toggleSidebar(true))}>
+            <Icon class="size-5" name="sidebar-simple" />
+          </IconButton>
+        </span>
+      </Show>
+      <div data-chat-header-start class={cn("flex min-w-0 flex-1 items-center pe-3", (narrow() || !sidebarOpen()) && "ps-6", finding() && "in-data-narrow:flex-none")}>
+        <Show when={!(finding() && narrow())}>
+          <Show
+            when={session()}
+            fallback={
+              <span class={cn(buttonClass("ghost", "sm"), "pointer-events-none max-w-full gap-1")}>
+                {glyphIcon()}
+                {label()}
+              </span>
+            }
+          >
+            {(s) => (
+              <MenuTrigger controller={threadMenu} payload={s()} class={cn(buttonClass("ghost", "sm"), "max-w-full gap-1")} aria-label={`${props.title}, channel options`}>
+                <span class="flex min-w-0 items-center gap-1">
+                  {glyphIcon()}
+                  {label()}
+                </span>
+                <Icon name="caret-down" class="size-3 opacity-60" />
+              </MenuTrigger>
+            )}
           </Show>
-          <Show when={!(finding() && narrow())}>
-            <Show when={session()} fallback={<span class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-sm font-medium text-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus">{title()}</span>}>
-              {(s) => (
-                <MenuTrigger controller={threadMenu} payload={s()} class="group/thread-title inline-flex min-w-0 max-w-full items-center gap-1 rounded-4 text-left text-sm font-medium text-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus cursor-pointer" aria-label={`${props.title}, channel options`}>
-                  {title()}
-                  <Icon name="caret-down" class="size-3.5 shrink-0 text-fg-muted opacity-0 transition-opacity duration-(--speed-instant) group-hover/thread-title:opacity-100 group-hover/thread-title:duration-(--speed-feedback) group-focus-visible/thread-title:opacity-100 pointer-coarse:opacity-100" />
-                </MenuTrigger>
-              )}
-            </Show>
-          </Show>
-          {/* Duet's bar: the channel's icon, name and menu only. Run status lives on the turn's activity line and the sidebar row. */}
-          <span class="sr-only" role="status">{status() ? LABEL[status()!] : ""}</span>
-        </div>
-        <div class={cn("flex h-full items-center gap-1", finding() ? "min-w-0 in-data-narrow:flex-1" : "shrink-0")} data-finding={finding() ? "" : undefined}>
-          <Show when={finding()}>
-            <Finder onClose={() => setFinding(false)} />
-          </Show>
-          <Show when={!(finding() && narrow())}>
-            <IconButton label="Search in channel" side="bottom" aria-pressed={finding() ? "true" : "false"} onClick={() => setFinding((on) => !on)}>
-              <Icon class="size-4" name="magnifying-glass" />
-            </IconButton>
-            <IconButton label={shareCopy.copied() ? "Link copied" : "Share"} side="bottom" onClick={() => shareCopy.copy(location.href)}>
-              <Show when={shareCopy.copied()} fallback={<Icon class="size-4" name="export" />}>
-                <Icon class="size-4 transition-[scale,opacity] duration-(--speed-feedback) ease-out-quint starting:scale-50 starting:opacity-0" name="check" />
-              </Show>
-            </IconButton>
-          </Show>
-        </div>
-      </header>
-    </>
+        </Show>
+        <span class="sr-only" role="status">{status() ? LABEL[status()!] : ""}</span>
+      </div>
+      <div class={cn("flex min-w-0 flex-1 items-center justify-end gap-2 ps-3", finding() && "in-data-narrow:flex-1")} data-finding={finding() ? "" : undefined}>
+        <Show when={finding()}>
+          <Finder onClose={() => setFinding(false)} />
+        </Show>
+        <Show when={!(finding() && narrow())}>
+          <PaneToggle pane="tasks" label={needsYou() ? `Tasks, ${needsYou()} needs input` : "Tasks"} icon="list-checks" busy={anyWorking()} dot={needsYou() > 0} />
+          <PaneToggle pane="make" label="Make" icon="shapes" />
+          <PaneToggle pane="sessions" label="Sessions" icon="laptop" />
+        </Show>
+      </div>
+    </header>
+  )
+}
+
+/** Duet's header toggles: 28px ghost icon buttons, holding the selected fill while their pane is open. Tasks spins while one
+ * works and carries a dot while one needs you. */
+function PaneToggle(props: { pane: Pane; label: string; icon: IconName; busy?: boolean; dot?: boolean }) {
+  return (
+    <IconButton variant="ghost-muted" label={props.label} side="bottom" class="aria-expanded:bg-fill-ghost-selected aria-expanded:text-primary" aria-expanded={pane() === props.pane ? "true" : "false"} onClick={() => togglePane(props.pane)}>
+      <span class="relative grid">
+        <Show when={props.busy} fallback={<Icon class="size-5" name={props.icon} />}>
+          <span class="m-0.5 size-4 animate-spin rounded-full border-[1.5px] border-strong border-t-fill-accent" />
+        </Show>
+        <Show when={props.dot}>
+          <span aria-hidden="true" class="absolute -end-px -top-px size-1.5 rounded-full bg-fill-warning ring-2 ring-(--cds-page-bg)" />
+        </Show>
+      </span>
+    </IconButton>
   )
 }
 
@@ -148,8 +168,8 @@ function Finder(props: { onClose: () => void }) {
   })
   queueMicrotask(() => input?.focus())
   return (
-    <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-6 bg-border-strong pr-0.5 pl-2" role="search">
-      <span class="text-fg-muted">
+    <div data-find="" class="flex h-7 min-w-0 items-center gap-1 rounded-md bg-line-strong pr-0.5 pl-2" role="search">
+      <span class="text-secondary">
         <Icon class="size-4" name="magnifying-glass" />
       </span>
       <Input
@@ -165,7 +185,7 @@ function Finder(props: { onClose: () => void }) {
           if (e.key === "Escape") props.onClose()
         }}
       />
-      <span class={cn("text-xs whitespace-nowrap tabular-nums", query().trim() && count() === 0 ? "text-danger" : "text-fg-muted")}>
+      <span class={cn("text-caption whitespace-nowrap tabular-nums", query().trim() && count() === 0 ? "text-danger" : "text-secondary")}>
         {!query().trim() ? "" : count() ? `${(at() + 1).toLocaleString()} of ${count().toLocaleString()}` : "No matches"}
       </span>
       <IconButton size="icon-xs" tip={false} label="Previous match" disabled={count() === 0} onClick={() => step(-1)}>

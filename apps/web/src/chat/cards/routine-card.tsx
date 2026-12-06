@@ -27,21 +27,21 @@ export function RoutineCard(props: {
   enabled?: boolean
 }) {
   return (
-    <section class="flex w-full max-w-190 min-w-0 flex-col gap-2 overflow-x-clip rounded-12 bg-surface-raised p-3.5 shadow-low">
+    <section class="flex w-full max-w-190 min-w-0 flex-col gap-2 overflow-x-clip rounded-xl bg-surface-panel p-3.5 shadow-sm">
       <div class="flex items-center justify-between gap-2">
         <div class="flex min-w-0 items-center gap-2">
-          <Icon name="clock" class="size-4 shrink-0 text-fg-muted" />
-          <span class="truncate text-sm font-medium text-fg-strong">{props.name || "Routine"}</span>
+          <Icon name="clock" class="size-4 shrink-0 text-secondary" />
+          <span class="truncate text-body font-medium text-primary">{props.name || "Routine"}</span>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
-          <span class="rounded-6 bg-surface-sunken px-2 py-0.5 font-mono text-xs text-fg-muted tabular-nums">
+          <span class="rounded-md bg-neutral px-2 py-0.5 font-mono text-caption text-secondary tabular-nums">
             {formatSchedule(props.scheduleType, props.schedule)}
           </span>
           <span
             class={
               props.enabled === false
-                ? "rounded-6 bg-wash px-1.5 py-0.5 text-xs text-fg-muted"
-                : "rounded-6 bg-success-tint px-1.5 py-0.5 text-xs font-medium text-success"
+                ? "rounded-md bg-fill-ghost-hover px-1.5 py-0.5 text-caption text-secondary"
+                : "rounded-md bg-tint-green px-1.5 py-0.5 text-caption font-medium text-success"
             }
           >
             {props.enabled === false ? "Paused" : "Active"}
@@ -49,7 +49,7 @@ export function RoutineCard(props: {
         </div>
       </div>
       <Show when={props.prompt}>
-        <p class="line-clamp-2 text-xs text-fg-muted">{props.prompt}</p>
+        <p class="line-clamp-2 text-caption text-secondary">{props.prompt}</p>
       </Show>
     </section>
   )

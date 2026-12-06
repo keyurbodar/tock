@@ -17,7 +17,7 @@ export const appHotkeys = defineAppHotkeys({
   "chat.peek": { hotkey: "Space", meta: { name: "Peek at a chat" }, options: { ignoreInputs: false, preventDefault: false, stopPropagation: false } },
   "composer.attach": { hotkey: "Mod+O", meta: { name: "Attach files" }, options: { ignoreInputs: false } },
   "toast.undo": { hotkey: "Mod+Z", meta: { name: "Undo the last change" }, options: { preventDefault: false, stopPropagation: false } },
-  "layer.escape": { hotkey: "Escape", meta: { name: "Stop toast" }, options: { ignoreInputs: false, preventDefault: false, stopPropagation: false } },
+  "layer.escape": { hotkey: "Escape", meta: { name: "Stop Claude" }, options: { ignoreInputs: false, preventDefault: false, stopPropagation: false } },
   "sidebar.toggle": { hotkey: "Mod+B", meta: { name: "Show or hide the sidebar" }, options: { ignoreInputs: false } },
   "help.shortcuts": { hotkey: "?", meta: { name: "Keyboard shortcuts" }, options: { preventDefault: false, stopPropagation: false } },
 })
@@ -36,7 +36,7 @@ export const sheet: readonly { label: string; ids: readonly HotkeyId[]; keys?: r
   { label: "Peek at a chat", ids: ["chat.peek"] },
   { label: "Attach files", ids: ["composer.attach"] },
   { label: "Undo the last change", ids: ["toast.undo"] },
-  { label: "Stop toast", ids: ["layer.escape"] },
+  { label: "Stop Claude", ids: ["layer.escape"] },
   { label: "Focus notifications", ids: [], keys: formatForDisplay("Alt+T", { parts: true }) },
   { label: "Show or hide the sidebar", ids: ["sidebar.toggle"] },
   { label: "Keyboard shortcuts", ids: ["help.shortcuts"] },

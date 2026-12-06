@@ -213,9 +213,9 @@ function expandMarkdownImage(event: MouseEvent | KeyboardEvent) {
 
 /** t3code's ChatMarkdownMedia class names. */
 const CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME = "inline-block!"
-const CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME = "rounded-8"
+const CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME = "rounded-lg"
 const CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME = "h-auto w-auto object-contain max-h-[30rem] max-w-[min(100%,30rem)]"
-const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = "aspect-video w-full overflow-hidden bg-surface-tint max-w-[min(100%,30rem)] rounded-8"
+const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = "aspect-video w-full overflow-hidden bg-fill-card max-w-[min(100%,30rem)] rounded-lg"
 
 const heading = (level: number): HastComponent =>
   function MarkdownHeading(props) {
@@ -359,10 +359,10 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
       <Show
         when={settled()}
         fallback={
-          <Show when={standalone()} fallback={<Show when={failed() === src()} fallback={<span role="status" aria-label="Loading image" class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME} />}><span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, "rounded-6 bg-surface-tint px-2 py-1 text-xs text-fg-muted")}><MediaUnavailableLabel alt={alt()} /></span></Show>}>
+          <Show when={standalone()} fallback={<Show when={failed() === src()} fallback={<span role="status" aria-label="Loading image" class={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME} />}><span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, "rounded-md bg-fill-card px-2 py-1 text-caption text-secondary")}><MediaUnavailableLabel alt={alt()} /></span></Show>}>
             <span class={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME, "relative")} style={style()} role={failed() === src() ? "alert" : "status"} aria-label={failed() === src() ? undefined : "Loading image"}>
               <Show when={failed() === src()} fallback={<img ref={markLoadedIfComplete} src={src()} alt={alt()} decoding="async" loading="lazy" draggable={false} class="invisible absolute inset-0 size-full" {...events} />}>
-                <span class="flex size-full items-center justify-center p-2 text-center text-xs text-fg-muted">
+                <span class="flex size-full items-center justify-center p-2 text-center text-caption text-secondary">
                   <MediaUnavailableLabel alt={alt()} />
                 </span>
               </Show>
@@ -427,7 +427,7 @@ const CHAT_MARKDOWN_COMPONENTS: HastComponents = {
           <pre {...hastAttributes(props.node)}>{props.children}</pre>
         </Match>
         <Match when={kind() === "spec"}>
-          <p class="text-xs text-fg-muted">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
+          <p class="text-caption text-secondary">An earlier card format that no longer renders. Ask again for a fresh visual.</p>
         </Match>
         <Match when={kind() === "openui"}>
           <OpenUIBlock code={code()} streaming={open()} onSend={renderer.onSend} />

@@ -105,7 +105,7 @@ export function createFold(key: () => string | undefined) {
   }
   const more = (): JSX.Element => (
     <Show when={state() !== undefined}>
-      <Pressable data-fold-toggle="" class="-mb-1.25 box-content block h-5.5 cursor-pointer pb-1.25 text-start text-xs leading-5.5 text-fg-muted select-none pointer-fine:hover:text-fg" aria-controls={id} aria-expanded={open() ? "true" : "false"} onClick={(event: MouseEvent) => toggle(event)}>
+      <Pressable data-fold-toggle="" class="-mb-1.25 box-content block h-5.5 cursor-pointer pb-1.25 text-start text-caption leading-5.5 text-secondary select-none pointer-fine:hover:text-primary" aria-controls={id} aria-expanded={open() ? "true" : "false"} onClick={(event: MouseEvent) => toggle(event)}>
         {open() ? "Show less" : "Show full message"}
       </Pressable>
     </Show>

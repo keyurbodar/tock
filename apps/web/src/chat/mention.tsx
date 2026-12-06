@@ -49,9 +49,9 @@ export const APPS: Record<string, { label: string; icon: IconName; href: string;
   drive: { label: "Google Drive", icon: "google-drive-logo", href: "https://drive.google.com", note: "Can read the files you pick." },
 }
 
-/** Helpers on the crew. toast is the one every chat has. */
+/** Helpers on the crew. Claude is the one every chat has. */
 export const HELPERS: Record<string, { label: string; note: string }> = {
-  toast: { label: "toast", note: "Your agent, in every chat" },
+  claude: { label: "Claude", note: "Your agent, in every chat" },
 }
 
 export interface SkillInfo {
@@ -304,7 +304,7 @@ function FileMentionChip(props: { view: View; class?: string }) {
     >
       <Pressable {...attrs("image")} aria-label={`Image attachment, ${parts().name}, ${size()}`}>
         <Show when={props.view.lead.type === "thumb" && props.view.lead} fallback={<Icon name="image" />}>
-          {(lead) => <img src={(lead() as { src: string }).src} alt="" class="size-[1em] shrink-0 self-center rounded-2 object-cover" />}
+          {(lead) => <img src={(lead() as { src: string }).src} alt="" class="size-[1em] shrink-0 self-center rounded-xs object-cover" />}
         </Show>
         <FileChipLabel name={parts().name} size={size()} />
       </Pressable>
@@ -365,7 +365,7 @@ export function MentionChip(props: { view: View; class?: string; title?: string;
           <TooltipTrigger render={(trigger) => <span {...(trigger as object)}>{chip()}</span>} />
           <TooltipPopup variant="glass" class="max-w-80 text-left whitespace-normal">
             <div class="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
-              <div class="min-w-0 truncate text-xs leading-tight font-medium text-fg">{props.view.label}</div>
+              <div class="min-w-0 truncate text-caption leading-tight font-medium text-primary">{props.view.label}</div>
             </div>
           </TooltipPopup>
         </Tooltip>
@@ -465,7 +465,7 @@ export const GROUP_NAMES: Record<string, string> = { helper: "Helpers", person: 
 
 export function LeadOnly(props: { view: View }) {
   return (
-    <span class={contextChipClass(chipKind(props.view), "text-fg-muted")} data-k={props.view.look}>
+    <span class={contextChipClass(chipKind(props.view), "text-secondary")} data-k={props.view.look}>
       <LeadSlot lead={props.view.lead} />
     </span>
   )

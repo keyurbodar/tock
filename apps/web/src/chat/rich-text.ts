@@ -190,7 +190,7 @@ export const RichTextExtensions = [
   CodeBlock.extend({ addInputRules: () => [fenceSpaceInputRule] }).configure({
     HTMLAttributes: {
       class:
-        "chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-8 bg-control leading-snug dark:bg-wash max-w-full overflow-x-auto px-3 pt-1 pb-2 font-mono text-(length:--font-size-code) whitespace-pre-wrap [overflow-wrap:anywhere] [&_code]:[font:inherit] " +
+        "chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg bg-fill-control leading-snug dark:bg-fill-ghost-hover max-w-full overflow-x-auto px-3 pt-1 pb-2 font-mono text-(length:--font-size-code) whitespace-pre-wrap [overflow-wrap:anywhere] [&_code]:[font:inherit] " +
         SUGAR_HIGH,
     },
   }),

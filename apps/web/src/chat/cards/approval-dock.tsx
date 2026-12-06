@@ -70,12 +70,12 @@ export function ApprovalDock(props: { sessionId: string; approval: ThreadPending
             <Icon name="shield" />
           </ComposerBannerIcon>
           <ComposerBannerContent class="flex-col items-start gap-0.5 py-0.5">
-            <span class="min-w-0 font-medium text-fg select-text wrap-anywhere">{props.approval.detail || "Permission request"}</span>
+            <span class="min-w-0 font-medium text-primary select-text wrap-anywhere">{props.approval.detail || "Permission request"}</span>
             <Show when={props.approval.reason}>
-              <span class="min-w-0 text-fg-muted select-text wrap-anywhere">{props.approval.reason}</span>
+              <span class="min-w-0 text-secondary select-text wrap-anywhere">{props.approval.reason}</span>
             </Show>
             <Show when={props.approval.responseCapability !== "live"}>
-              <span class="min-w-0 text-xs text-fg-subtle">Waiting for a live connection to respond.</span>
+              <span class="min-w-0 text-caption text-secondary">Waiting for a live connection to respond.</span>
             </Show>
           </ComposerBannerContent>
           <ComposerBannerActions>

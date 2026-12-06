@@ -11,7 +11,7 @@ import { sprite } from "./scripts/sprite"
  * - The document carries no stylesheet. A render-blocking <link> in <head> holds the boot shell too: the audited build painted
  *   nothing until 1.6 s because the 41 KB gz CSS raced ten modulepreloads for one pipe (startup.md F1). The app's CSS now
  *   travels with the app chunk, as t3code's does, so only the inline critical CSS the shell needs is in front of the paint.
- * - The emitted Inter face is preloaded, so text does not reflow ~300 ms after paint when the font lands (caching.md F6).
+ * - The emitted Allo face is preloaded, so text does not reflow ~300 ms after paint when the font lands (caching.md F6).
  *   t3code bundles its Electron app's font locally, so this is the web equivalent of that, not a port.
  * - The icon sprite rides in the document, after #app: the app no longer parses 60 KB of path strings at boot, and the
  *   splash ahead of it paints first (scripts/sprite.ts).
@@ -29,7 +29,7 @@ function bootDocument(): Plugin {
         const app = chunks.find((chunk) => chunk.isEntry)?.dynamicImports[0]
         const appChunk = chunks.find((chunk) => chunk.fileName === app)
         const preloads = appChunk ? [appChunk.fileName, ...appChunk.imports] : []
-        const font = Object.keys(ctx.bundle ?? {}).find((file) => /inter-latin-wght-normal-[\w-]+\.woff2$/.test(file))
+        const font = Object.keys(ctx.bundle ?? {}).find((file) => /AlloVariable-[\w-]+\.woff2$/.test(file))
         const links = [
           font ? `<link rel="preload" href="/${font}" as="font" type="font/woff2" crossorigin>` : "",
           ...preloads.map((file) => `<link rel="modulepreload" crossorigin href="/${file}">`),

@@ -119,9 +119,9 @@ export function AssistantMessageMeta(props: { sessionId: string; target?: string
     const visible = props.copy !== false && hasText && props.streaming !== true
     return { text: hasText ? props.text : null, visible }
   })
-  const reveal = () => (props.always ? "opacity-100" : "opacity-0 duration-(--speed-instant) pointer-coarse:opacity-100 focus-within:opacity-100 focus-within:duration-(--speed-feedback) group-hover/assistant:opacity-100 group-hover/assistant:duration-(--speed-feedback)")
+  const reveal = () => (props.always ? "opacity-100" : "opacity-0 duration-(--tock-dur-instant) pointer-coarse:opacity-100 focus-within:opacity-100 focus-within:duration-snap group-hover/assistant:opacity-100 group-hover/assistant:duration-snap")
   return (
-    <MessageRail class={cn("transition-opacity duration-(--speed-feedback) ease-out-quint", reveal(), props.class)} time={props.streaming ? undefined : time()?.text} datetime={time()?.iso}>
+    <MessageRail class={cn("transition-opacity duration-snap ease-out", reveal(), props.class)} time={props.streaming ? undefined : time()?.text} datetime={time()?.iso}>
       <Show when={props.status && props.status !== "completed"}>
         <AssistantStatusBadge status={props.status!} />
       </Show>

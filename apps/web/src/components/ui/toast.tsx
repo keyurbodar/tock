@@ -53,14 +53,14 @@ export function stackedThreadToast(options: StackedThreadToastOptions) {
   return { type, title, data: mergedData, ...(description !== undefined ? { description } : {}), ...(timeout !== undefined ? { duration: timeout } : {}), ...(action !== undefined ? { action } : {}) }
 }
 
-const ICON_CLASS = "in-data-[type=error]:text-danger in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning"
+const ICON_CLASS = "in-data-[type=error]:text-danger in-data-[type=info]:text-accent in-data-[type=success]:text-success in-data-[type=warning]:text-warning"
 
 const toastCornerOrbClass =
-  "hit-coarse relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-rounded bg-surface-raised text-fg-muted shadow-low outline-none transition-[color,background-color] hover:bg-surface-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+  "hit-coarse relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-panel text-secondary shadow-sm outline-none transition-[color,background-color] hover:bg-fill-ghost-hover hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
 
 /** t3code's toast placement for top-right, its only position in the app. */
 const toastRoot = [
-  "bg-surface-raised absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-8 text-fg shadow-high [transition:transform_var(--speed-feedback)_var(--ease-out-quint),opacity_var(--speed-feedback)_var(--ease-out-quint),height_var(--speed-feedback)_var(--ease-out-quint)]",
+  "bg-surface-panel absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-lg text-primary shadow-lg [transition:transform_var(--cds-dur-snap)_var(--cds-ease-out),opacity_var(--cds-dur-snap)_var(--cds-ease-out),height_var(--cds-dur-snap)_var(--cds-ease-out)]",
   "right-0 left-auto top-0 bottom-auto origin-top",
   "after:absolute after:left-0 after:h-[calc(var(--toast-gap)+1px)] after:w-full after:top-full",
   "[--toast-gap:--spacing(3)] [--toast-peek:--spacing(3)] [--toast-scale:calc(max(0,1-(var(--toast-index)*.1)))] [--toast-shrink:calc(1-var(--toast-scale))]",
@@ -69,7 +69,7 @@ const toastRoot = [
   "data-expanded:transform-[translateX(var(--toast-swipe-x,0px))_translateY(var(--toast-calc-offset-y))]",
   "data-starting-style:opacity-0 data-starting-style:transform-[translateX(--spacing(4))_translateY(var(--toast-calc-offset-y))]",
   "data-ending-style:opacity-0",
-  "data-ending-style:not-data-swipe-direction:duration-(--speed-instant)",
+  "data-ending-style:not-data-swipe-direction:duration-(--tock-dur-instant)",
   "data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-x,0px)+100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
   "data-swiping:transition-none",
 ].join(" ")
@@ -92,11 +92,11 @@ function CopyErrorButton(props: { text: string }) {
           {...trigger}
           type="button"
           aria-label={label()}
-          class={buttonClass("ghost-muted", "icon-micro", "[--control-icon-color:currentColor] rounded-6 text-fg-subtle hover:bg-transparent hover:text-fg-muted")}
+          class={buttonClass("ghost-muted", "icon-micro", "[--control-icon-color:currentColor] rounded-md text-secondary hover:bg-transparent hover:text-secondary")}
           onClick={() => copy(props.text)}
         >
           <Show when={copied()} fallback={<Icon name="copy" class="!size-3" />}>
-            <Icon name="check" class="!size-3 text-success transition-[scale,opacity] duration-(--speed-feedback) starting:scale-50 starting:opacity-0" />
+            <Icon name="check" class="!size-3 text-success transition-[scale,opacity] duration-snap starting:scale-50 starting:opacity-0" />
           </Show>
         </button>
       )}
@@ -142,7 +142,7 @@ export function Toaster() {
             <div
               data-motion=""
               class={cn(
-                "pointer-events-auto min-h-0 overflow-y-visible pl-3.5 text-sm transition-opacity duration-(--speed-feedback) [overflow-x:clip] group-data-expanded/toast:opacity-100 group-not-data-front/toast:group-not-data-expanded/toast:pointer-events-none group-not-data-front/toast:group-not-data-expanded/toast:opacity-0",
+                "pointer-events-auto min-h-0 overflow-y-visible pl-3.5 text-body transition-opacity duration-snap [overflow-x:clip] group-data-expanded/toast:opacity-100 group-not-data-front/toast:group-not-data-expanded/toast:pointer-events-none group-not-data-front/toast:group-not-data-expanded/toast:opacity-0",
                 body().stackedActionLayout ? "flex flex-col gap-2 py-2.5 pr-3.5" : cn("py-3", "flex items-center justify-between gap-1.5", body().inlineContentEndPad),
               )}
             >
@@ -170,7 +170,7 @@ export function Toaster() {
                   </Show>
                   <ToastTitle class="min-w-0 wrap-break-word font-medium" data-slot="toast-title" />
                 </div>
-                <ToastDescription class={cn("min-w-0 wrap-break-word text-fg-muted", errorDescriptionClampClass(item.type, item.description))} data-slot="toast-description" />
+                <ToastDescription class={cn("min-w-0 wrap-break-word text-secondary", errorDescriptionClampClass(item.type, item.description))} data-slot="toast-description" />
               </div>
               <Show when={body().hasTrailingControls}>
                 <div class={cn("flex items-center gap-1.5", body().stackedActionLayout ? "w-full justify-end" : "shrink-0")}>

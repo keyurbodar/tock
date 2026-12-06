@@ -37,7 +37,7 @@ export function OpenUIBlock(props: {
         <Show
           when={!loadFailed()}
           fallback={
-            <p class="rounded-12 bg-surface-raised px-3.5 py-2.5 text-xs text-fg-muted shadow-xs">
+            <p class="rounded-xl bg-surface-panel px-3.5 py-2.5 text-caption text-secondary shadow-sm">
               Couldn&apos;t load interactive visual. Refresh the page to retry.
             </p>
           }

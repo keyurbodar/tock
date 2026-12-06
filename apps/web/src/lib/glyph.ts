@@ -1,18 +1,35 @@
 import type { DuetName } from "~/components/ui/icon"
 import { isChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol"
 
-/** Each Tock tone's text hue class. */
-const HUE: Record<ChannelTone, string> = {
-  sky: "text-hue-blue",
-  rose: "text-hue-red",
-  sage: "text-hue-green",
-  lilac: "text-hue-purple",
-  sand: "text-hue-orange",
-  ochre: "text-hue-yellow",
-  teal: "text-hue-teal",
-  slate: "text-fg-muted",
-  plum: "text-hue-purple-solid",
+/** Tock's tones are Duet's ten channel colours under other names; clay is the colour of a channel with none. */
+export const DUET_COLOR = {
+  sky: "cornflower",
+  rose: "rose",
+  sage: "cactus",
+  lilac: "heather",
+  sand: "jade",
+  ochre: "ochre",
+  teal: "mineral",
+  slate: "plum",
+  plum: "clover",
+} as const satisfies Record<ChannelTone, string>
+export type DuetColor = (typeof DUET_COLOR)[ChannelTone] | "clay"
+
+/** Each colour's icon ink, as a class (static strings, so Tailwind sees them). */
+const INK: Record<DuetColor, string> = {
+  rose: "text-channel-rose-ink",
+  clover: "text-channel-clover-ink",
+  jade: "text-channel-jade-ink",
+  clay: "text-channel-clay-ink",
+  ochre: "text-channel-ochre-ink",
+  cactus: "text-channel-cactus-ink",
+  mineral: "text-channel-mineral-ink",
+  plum: "text-channel-plum-ink",
+  cornflower: "text-channel-cornflower-ink",
+  heather: "text-channel-heather-ink",
 }
+const HUE: Record<ChannelTone, string> = Object.fromEntries(Object.entries(DUET_COLOR).map(([tone, color]) => [tone, INK[color]])) as Record<ChannelTone, string>
+export const inkOf = (color: DuetColor) => INK[color]
 
 /** Placeholder glyphs while the server's namer has not answered yet. */
 const glyphs: readonly { icon: DuetName; tone: ChannelTone }[] = [

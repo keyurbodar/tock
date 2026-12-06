@@ -30,12 +30,12 @@ export function SecretRequestCard(props: { sessionId: string; item: SecretReques
 
 function SecretReceipt(props: { item: SecretRequest; enter: boolean }) {
   return (
-    <div class={cn(props.enter && "transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0")}>
+    <div class={cn(props.enter && "transition-opacity duration-snap ease-out starting:opacity-0")}>
       <WorkLogRow
         itemType={props.item.type}
-        icon={<Icon name={props.item.secretStatus === "saved" ? "check" : "minus"} class="size-3.5 text-fg-muted" />}
+        icon={<Icon name={props.item.secretStatus === "saved" ? "check" : "minus"} class="size-3.5 text-secondary" />}
         label={
-          <span class="flex min-w-0 text-sm text-fg-muted">
+          <span class="flex min-w-0 text-body text-secondary">
             <span class="min-w-0 truncate">{props.item.label}</span>
             <span class="shrink-0">&nbsp;· {receipt(props.item.secretStatus)}</span>
           </span>
@@ -97,7 +97,7 @@ function PendingSecretForm(props: { sessionId: string; item: SecretRequest }) {
   return (
     <form
       data-v2-item-type={props.item.type}
-      class="flex min-w-0 flex-col gap-3 rounded-12 bg-surface-raised p-4"
+      class="flex min-w-0 flex-col gap-3 rounded-xl bg-surface-panel p-4"
       autocomplete="off"
       onSubmit={(event) => (event.preventDefault(), void save())}
       // On click, not pointerdown, and never over a text selection, so the reason can still be copied.
@@ -108,11 +108,11 @@ function PendingSecretForm(props: { sessionId: string; item: SecretRequest }) {
       }}
     >
       <div class="flex min-w-0 flex-col gap-1">
-        <label for={inputId} class="text-sm font-medium text-fg wrap-anywhere">
+        <label for={inputId} class="text-body font-medium text-primary wrap-anywhere">
           {props.item.label}
         </label>
         {/* The reason's line is held from the first frame, so its text arriving never moves the field. */}
-        <p class="min-h-lh wrap-anywhere text-sm text-fg-muted" dir="auto">
+        <p class="min-h-lh wrap-anywhere text-body text-secondary" dir="auto">
           {props.item.reason}
         </p>
       </div>
@@ -123,7 +123,7 @@ function PendingSecretForm(props: { sessionId: string; item: SecretRequest }) {
               Open {site().host}
               <Icon name="arrow-square-out" />
             </a>
-            <p class="font-mono text-xs wrap-anywhere text-fg-muted">{site().href}</p>
+            <p class="font-mono text-caption wrap-anywhere text-secondary">{site().href}</p>
           </div>
         )}
       </Show>
@@ -145,13 +145,13 @@ function PendingSecretForm(props: { sessionId: string; item: SecretRequest }) {
       </div>
       <Show when={error()}>
         {(message) => (
-          <p id={errorId} role="alert" class="text-xs text-danger transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0">
+          <p id={errorId} role="alert" class="text-caption text-danger transition-opacity duration-snap ease-out starting:opacity-0">
             {message()}
           </p>
         )}
       </Show>
       <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <p id={privacyId} class="flex min-w-0 grow basis-52 items-center gap-1.5 text-xs text-fg-muted">
+        <p id={privacyId} class="flex min-w-0 grow basis-52 items-center gap-1.5 text-caption text-secondary">
           <Icon name="shield" class="size-3.5 shrink-0" />
           <span class="min-w-0 wrap-anywhere">{origin() ? "Encrypted in your vault and only ever sent to " + origin() + "." : "Encrypted in your vault. The agent never sees it."}</span>
         </p>

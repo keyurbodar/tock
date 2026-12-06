@@ -59,8 +59,8 @@ export function MessageRow(props: {
     props.open
       ? "opacity-100"
       : props.side === "agent"
-        ? "opacity-0 duration-(--speed-instant) pointer-coarse:opacity-100 focus-within:opacity-100 focus-within:duration-(--speed-feedback) group-hover/assistant:opacity-100 group-hover/assistant:duration-(--speed-feedback)"
-        : "opacity-0 duration-(--speed-instant) pointer-coarse:opacity-100 focus-within:opacity-100 focus-within:duration-(--speed-feedback) group-hover:opacity-100 group-hover:duration-(--speed-feedback)"
+        ? "opacity-0 duration-(--tock-dur-instant) pointer-coarse:opacity-100 focus-within:opacity-100 focus-within:duration-snap group-hover/assistant:opacity-100 group-hover/assistant:duration-snap"
+        : "opacity-0 duration-(--tock-dur-instant) pointer-coarse:opacity-100 focus-within:opacity-100 focus-within:duration-snap group-hover:opacity-100 group-hover:duration-snap"
 
   const badge = () => (
     <Show when={props.reaction}>
@@ -98,8 +98,8 @@ export function MessageRow(props: {
       class={cn(
         isBubble()
           ? props.side === "me"
-            ? "group @container flex w-full items-center justify-end gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-end"
-            : "group/assistant flex w-full min-w-0 items-center justify-start gap-1.5 pb-1.5 in-data-narrow:flex-col in-data-narrow:items-start"
+            ? "group @container flex w-full items-center justify-end gap-sm in-data-narrow:flex-col in-data-narrow:items-end"
+            : "group/assistant flex w-full min-w-0 items-center justify-start gap-sm in-data-narrow:flex-col in-data-narrow:items-start"
           : props.side === "me"
             ? "group @container flex min-w-0 max-w-full flex-col items-end gap-1"
             : "group/assistant flex min-w-0 max-w-full flex-col items-stretch",
@@ -109,14 +109,14 @@ export function MessageRow(props: {
       data-side={props.side}
     >
       <Show when={isBubble() && props.side === "me" && props.rail}>
-        <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out-quint in-data-narrow:order-last", hoverClass())}>
+        <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out in-data-narrow:order-last", hoverClass())}>
           {props.rail}
         </div>
       </Show>
       <div
         class={cn(
           isBubble()
-            ? cn("relative flex w-fit min-w-0 flex-col in-data-narrow:max-w-full", props.side === "me" ? "max-w-[72%] items-end" : "max-w-[80%] items-start")
+            ? cn("relative flex w-fit min-w-0 flex-col in-data-narrow:max-w-full", props.side === "me" ? "max-w-[max(calc(100%-clamp(7.5rem,37.5%-2.25rem,15rem)),12rem)] items-end" : "max-w-[max(calc(100%-clamp(7.5rem,37.5%-2.25rem,15rem)),12rem)] items-start")
             : "relative min-w-0 max-w-full",
         )}
       >
@@ -124,12 +124,12 @@ export function MessageRow(props: {
         {badge()}
       </div>
       <Show when={isBubble() && props.side === "agent" && props.rail}>
-        <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out-quint", hoverClass())}>
+        <div data-motion="" class={cn("relative flex shrink-0 items-center transition-opacity ease-out", hoverClass())}>
           {props.rail}
         </div>
       </Show>
       <Show when={!isBubble() && props.rail}>
-        <div data-motion="" class={cn("mt-1 flex items-center gap-1 px-1 text-xs tabular-nums transition-opacity ease-out-quint", hoverClass())}>
+        <div data-motion="" class={cn("mt-1 flex items-center gap-1 px-1 text-caption tabular-nums transition-opacity ease-out", hoverClass())}>
           {props.rail}
         </div>
       </Show>
@@ -189,8 +189,8 @@ export function MuseActionBar(props: {
                     aria-label={`React with ${emoji}`}
                     onClick={() => pickEmoji(emoji)}
                     class={cn(
-                      "flex size-8 items-center justify-center rounded-rounded text-xl leading-none text-fg-strong transition-[scale,background-color] duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover active:scale-(--scale-press)",
-                      props.selectedEmoji === emoji && "bg-surface-selected",
+                      "flex size-8 items-center justify-center rounded-full text-title leading-none text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--tock-scale-press)",
+                      props.selectedEmoji === emoji && "bg-fill-ghost-selected",
                     )}
                   >
                     {emoji}
@@ -206,7 +206,7 @@ export function MuseActionBar(props: {
                   setGridOpen((open) => !open)
                   notifyOpen()
                 }}
-                class="flex size-8 items-center justify-center rounded-rounded text-fg-muted transition-[scale,background-color,color] duration-(--speed-feedback) ease-out-quint hover:bg-surface-hover hover:text-fg active:scale-(--scale-press)"
+                class="flex size-8 items-center justify-center rounded-full text-secondary transition-[scale,background-color,color] duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary active:scale-(--tock-scale-press)"
               >
                 <Icon name="plus" class="size-4" />
               </button>
@@ -251,13 +251,13 @@ export function MuseActionBar(props: {
               }}
             >
               <Show when={copied()} fallback={<Icon name="copy" class="size-3.5" />}>
-                <Icon name="check" class="size-3.5 transition-[scale,opacity] duration-(--speed-feedback) ease-out-quint starting:scale-50 starting:opacity-0" />
+                <Icon name="check" class="size-3.5 transition-[scale,opacity] duration-snap ease-out starting:scale-50 starting:opacity-0" />
               </Show>
               <span>{copied() ? "Copied" : "Copy message"}</span>
             </MenuItem>
           </Show>
           <Show when={props.time}>
-            <div class="px-2 py-1 text-2xs tabular-nums text-fg-muted">
+            <div class="px-2 py-1 text-2xs tabular-nums text-secondary">
               <time datetime={props.datetime}>{props.time}</time>
             </div>
           </Show>
@@ -267,7 +267,7 @@ export function MuseActionBar(props: {
   )
 
   return (
-    <Toolbar aria-label="Message actions" class="flex items-center gap-0.5 text-xs tabular-nums text-fg-muted">
+    <Toolbar aria-label="Message actions" class="flex items-center gap-0.5 text-caption tabular-nums text-secondary">
       <Show when={props.status && props.status !== "completed"}>
         <AssistantStatusBadge status={props.status!} />
       </Show>
@@ -291,10 +291,10 @@ export function MuseActionBar(props: {
 /** The rail itself, kept for standalone meta rows (AssistantMetaTimelineRow). */
 export function MessageRail(props: { time?: string; datetime?: string; class?: string; children: JSX.Element }) {
   return (
-    <Toolbar aria-label="Message actions" class={cn("flex items-center gap-1 text-xs tabular-nums", props.class)}>
+    <Toolbar aria-label="Message actions" class={cn("flex items-center gap-1 text-caption tabular-nums", props.class)}>
       {props.children}
       <Show when={props.time}>
-        <time class="ms-1 text-fg-muted text-xs tabular-nums" datetime={props.datetime}>
+        <time class="ms-1 text-secondary text-caption tabular-nums" datetime={props.datetime}>
           {props.time}
         </time>
       </Show>
@@ -350,7 +350,7 @@ export function AgentBubble(
 /** A centred stamp or divider row: time stamps, "N new" with hairlines on each side. */
 export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element }) {
   return (
-    <div role="separator" class={cn("flex h-7 items-center justify-center gap-3 text-2xs font-medium text-fg-faint", props.tone === "new" && "text-link before:h-px before:flex-1 before:bg-accent-wash after:h-px after:flex-1 after:bg-accent-wash")}>
+    <div role="separator" class={cn("flex h-7 items-center justify-center gap-3 text-2xs font-medium text-muted", props.tone === "new" && "text-accent before:h-px before:flex-1 before:bg-accent-layer after:h-px after:flex-1 after:bg-accent-layer")}>
       {props.children}
     </div>
   )
@@ -358,10 +358,10 @@ export function Stamp(props: { tone?: "new" | "passed"; children: JSX.Element })
 
 /** An update line under a turn ("Stopped", "Sends when you're back online"): 12px, muted, on the message's side. */
 export function UpdateRow(props: { side?: "me" | "agent"; children: JSX.Element }) {
-  return <span class={cn("text-xs text-fg-muted", props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
+  return <span class={cn("text-caption text-secondary", props.side === "me" ? "self-end" : "self-start")}>{props.children}</span>
 }
 
-const ACTION_BUTTON = "!size-7 !px-0 rounded-rounded text-fg-muted hover:bg-surface-hover hover:text-fg"
+const ACTION_BUTTON = "!size-7 !px-0 rounded-full text-secondary hover:bg-fill-ghost-hover hover:text-primary"
 
 function ActionButton(props: { label: string; disabled?: boolean; onClick: () => void; children: JSX.Element }) {
   return (
@@ -384,7 +384,7 @@ export function MessageCopyButton(props: { text: () => string | Promise<string>;
   return (
     <ActionButton label={props.label ?? "Copy message"} onClick={() => void (copied() || Promise.resolve(props.text()).then(copy))}>
       <Show when={copied()} fallback={<Icon name="copy" class="!size-3" />}>
-        <Icon name="check" class="!size-3 text-link transition-[scale,opacity] duration-(--speed-feedback) ease-out-quint starting:scale-50 starting:opacity-0" />
+        <Icon name="check" class="!size-3 text-accent transition-[scale,opacity] duration-snap ease-out starting:scale-50 starting:opacity-0" />
       </Show>
     </ActionButton>
   )
@@ -402,7 +402,7 @@ const STATUS_TEXT: Readonly<Record<string, string>> = { interrupted: "Stopped", 
 
 export function AssistantStatusBadge(props: { status: string }) {
   return (
-    <span data-assistant-status={props.status} class="rounded-rounded bg-control px-1.5 py-0.5 text-3xs font-medium text-fg-muted">
+    <span data-assistant-status={props.status} class="rounded-full bg-fill-control px-1.5 py-0.5 text-3xs font-medium text-secondary">
       {STATUS_TEXT[props.status] ?? props.status}
     </span>
   )

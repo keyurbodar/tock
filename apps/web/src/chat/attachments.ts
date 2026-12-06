@@ -121,7 +121,7 @@ export function createAttachments() {
       .catch((error: Error) => sources.get(key) === file && patch(key, { status: "failed", error: error.message }))
   }
 
-  /** Adds what toast can read and returns why it refused the rest; refused files never reach the strip. */
+  /** Adds what Claude can read and returns why it refused the rest; refused files never reach the strip. */
   const add = (files: Iterable<File>): Rejection[] => {
     const rejected: Rejection[] = []
     for (const file of files) {

@@ -59,7 +59,7 @@ export function ComposerCommandMenu(props: {
         when={props.items.length > 0}
         fallback={
           <div class="px-5 pt-3.5 pb-7">
-            <p class="text-fg-muted text-xs">
+            <p class="text-secondary text-caption">
               {props.triggerKind === "skill" || props.triggerKind === "slash-command"
                 ? "No matching command."
                 : props.triggerKind === "path"
@@ -84,7 +84,7 @@ export function ComposerCommandMenu(props: {
             {(item, index) => (
               <>
                 <Show when={item.group !== undefined && item.group !== props.items[index() - 1]?.group}>
-                  <div role="group" aria-label={item.group} data-slot="command-group-label" class="px-2 py-1.5 font-medium text-fg-muted text-xs">
+                  <div role="group" aria-label={item.group} data-slot="command-group-label" class="px-2 py-1.5 font-medium text-secondary text-caption">
                     {item.group}
                   </div>
                 </Show>
@@ -148,29 +148,29 @@ function ComposerCommandMenuItem(props: {
       }}
       onPick={() => props.onSelect(props.item)}
       class={cn(
-        "flex min-h-8 cursor-default select-none items-center gap-2 rounded-8 px-2 py-1.5 text-base outline-none sm:min-h-7 sm:text-sm [&_svg:not([class*='text-'])]:text-fg-muted",
-        "data-highlighted:bg-wash data-highlighted:text-fg",
+        "flex min-h-8 cursor-default select-none items-center gap-2 rounded-lg px-2 py-1.5 text-base outline-none sm:min-h-7 sm:text-body [&_svg:not([class*='text-'])]:text-secondary",
+        "data-highlighted:bg-fill-ghost-hover data-highlighted:text-primary",
       )}
     >
       <Show when={!props.item.view && props.item.path}>{(path) => <PierreEntryIcon pathValue={path()} kind="file" />}</Show>
       <Show when={props.item.view}>
         {(view) => (
-          <span class="flex size-4 shrink-0 items-center justify-center text-fg-muted">
+          <span class="flex size-4 shrink-0 items-center justify-center text-secondary">
             <LeadOnly view={view()} />
           </span>
         )}
       </Show>
       <Show when={!props.item.view && props.item.kind === "thread"}>
-        <Icon aria-hidden="true" class="size-4 shrink-0 text-fg-muted" name="hash" />
+        <Icon aria-hidden="true" class="size-4 shrink-0 text-secondary" name="hash" />
       </Show>
       <Show when={!props.item.view && props.item.kind === "slash-command"}>
-        <Icon aria-hidden="true" class="size-4 shrink-0 text-fg-muted" name="command" />
+        <Icon aria-hidden="true" class="size-4 shrink-0 text-secondary" name="command" />
       </Show>
       <span class="flex min-w-0 flex-1 items-center gap-2">
-        <span class="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">{props.item.label}</span>
+        <span class="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-caption font-medium">{props.item.label}</span>
         <Tooltip open={props.isActive && truncated() && !props.descriptionDismissed}>
           <TooltipTrigger
-            render={(trigger) => <span {...trigger} tabindex="-1" ref={(el) => (descriptionEl = el)} class="min-w-0 flex-1 truncate text-left text-fg-muted text-xs" />}
+            render={(trigger) => <span {...trigger} tabindex="-1" ref={(el) => (descriptionEl = el)} class="min-w-0 flex-1 truncate text-left text-secondary text-caption" />}
           >
             {props.item.description}
           </TooltipTrigger>

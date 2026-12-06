@@ -23,7 +23,7 @@ function MarkdownLinkFavicon(props: { host: string }) {
           alt=""
           loading="lazy"
           draggable={false}
-          class={cn(MARKDOWN_LINK_FAVICON_CLASS_NAME, "rounded-4")}
+          class={cn(MARKDOWN_LINK_FAVICON_CLASS_NAME, "rounded-sm")}
           onError={() => {
             failedFaviconHosts.add(props.host)
             setFailed(true)

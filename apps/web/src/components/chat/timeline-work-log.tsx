@@ -40,7 +40,7 @@ export function WorkLogList(props: { children: JSX.Element }) {
 
 type RowContent = { icon?: JSX.Element; label: JSX.Element; trailing?: JSX.Element; wrapLabel?: boolean }
 
-const focusRingClassName = "rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+const focusRingClassName = "rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
 
 export type LineProps = { role?: "button"; tabIndex?: 0; "aria-label"?: string; "aria-expanded"?: boolean; "aria-controls"?: string; onKeyDown?: (event: KeyboardEvent) => void }
 
@@ -53,7 +53,7 @@ function WorkLogLine(props: RowContent & LineProps) {
       aria-expanded={ariaBool(props["aria-expanded"])}
       aria-controls={props["aria-controls"]}
       onKeyDown={(event) => props.onKeyDown?.(event)}
-      class={cn("flex min-h-6 min-w-0 gap-1.5 text-sm select-none [&_*]:select-none", props.wrapLabel ? "items-start" : "items-center", props.role === "button" && focusRingClassName)}
+      class={cn("flex min-h-6 min-w-0 gap-1.5 text-body select-none [&_*]:select-none", props.wrapLabel ? "items-start" : "items-center", props.role === "button" && focusRingClassName)}
     >
       <div class="flex min-w-0 flex-1 items-baseline gap-1.5">
         <Show when={props.icon}>
@@ -63,7 +63,7 @@ function WorkLogLine(props: RowContent & LineProps) {
             </span>
           </span>
         </Show>
-        <div class={cn("min-w-0 flex-1 text-fg-muted", !props.wrapLabel && "truncate [&_*]:whitespace-nowrap")}>{props.label}</div>
+        <div class={cn("min-w-0 flex-1 text-secondary", !props.wrapLabel && "truncate [&_*]:whitespace-nowrap")}>{props.label}</div>
       </div>
       {props.trailing}
     </div>
@@ -71,7 +71,7 @@ function WorkLogLine(props: RowContent & LineProps) {
 }
 
 function rowClassName(grouped: boolean, interactive: boolean, focusable = interactive) {
-  return cn("group/timeline-row relative w-full min-w-0 rounded-6 px-0.5 text-left transition-colors", grouped ? "py-0" : "py-0.5", interactive && "cursor-pointer", focusable && focusRingClassName)
+  return cn("group/timeline-row relative w-full min-w-0 rounded-md px-0.5 text-left transition-colors", grouped ? "py-0" : "py-0.5", interactive && "cursor-pointer", focusable && focusRingClassName)
 }
 
 /** t3code renders a plain button here; Tock's press targets are ui-sdk's Button. */
@@ -144,7 +144,7 @@ export function TimelineRowTimestamp(props: { createdAt: string; class?: string;
       <TooltipTrigger
         render={(trigger) => <span {...(trigger as object)} />}
         class={cn(
-          "pointer-events-none absolute me-1 shrink-0 whitespace-nowrap rounded-6 text-fg-muted text-xs tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:static group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:static group-focus-within/timeline-row:opacity-100",
+          "pointer-events-none absolute me-1 shrink-0 whitespace-nowrap rounded-md text-secondary text-caption tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:static group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:static group-focus-within/timeline-row:opacity-100",
           props.alwaysVisible && "pointer-events-auto static opacity-100",
           props.class,
         )}
@@ -169,7 +169,7 @@ export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boo
  * Tock's glyph for t3code's lucide one. Tock's set has no hammer, bot or T3 mark: those take its wrench and sparkle.
  */
 export function ToolActivityIconView(props: { icon: ToolActivityIcon | undefined; fallbackName: WorkEntryIconName; class: string; muted: boolean }) {
-  return <Icon name={WORK_ENTRY_ICONS[props.fallbackName]} class={cn(props.class, props.muted && "text-fg-subtle")} />
+  return <Icon name={WORK_ENTRY_ICONS[props.fallbackName]} class={cn(props.class, props.muted && "text-secondary")} />
 }
 
 const WORK_ENTRY_ICONS: Record<WorkEntryIconName, IconName> = {

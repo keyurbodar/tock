@@ -6,4 +6,5 @@ import { createSignal } from "solid-js"
  * falls back to its registered resting height.
  */
 export const [composerReserve, setComposerReserve] = createSignal<string>()
-export const [followupReserve, setFollowupReserve] = createSignal("0px")
+/** Written from the follow-up row's layout effect on purpose, so the reserve lands in the same frame as the chips. */
+export const [followupReserve, setFollowupReserve] = createSignal("0px", { ownedWrite: true })

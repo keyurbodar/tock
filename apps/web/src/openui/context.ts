@@ -66,19 +66,19 @@ export function toneText(tone?: OpenUITone): string {
   if (tone === "good") return "text-success"
   if (tone === "warn") return "text-warning"
   if (tone === "bad") return "text-danger"
-  return "text-fg-strong"
+  return "text-primary"
 }
 
 export function toneChip(tone?: OpenUITone): string {
-  if (tone === "good") return "bg-success-tint text-success"
-  if (tone === "warn") return "bg-warning-tint text-warning"
-  if (tone === "bad") return "bg-danger-tint text-danger"
-  return "bg-wash text-fg-muted"
+  if (tone === "good") return "bg-tint-green text-success"
+  if (tone === "warn") return "bg-tint-yellow text-warning"
+  if (tone === "bad") return "bg-tint-red text-danger"
+  return "bg-fill-ghost-hover text-secondary"
 }
 
 export function toneSurface(tone?: OpenUITone): string {
-  if (tone === "good") return "bg-success-tint text-success"
-  if (tone === "warn") return "bg-warning-tint text-warning"
-  if (tone === "bad") return "bg-danger-tint text-danger"
-  return "bg-surface-raised text-fg"
+  if (tone === "good") return "bg-tint-green text-success"
+  if (tone === "warn") return "bg-tint-yellow text-warning"
+  if (tone === "bad") return "bg-tint-red text-danger"
+  return "bg-surface-panel text-primary"
 }

@@ -63,11 +63,11 @@ export function ProposedPlanCard(props: {
   }
 
   return (
-    <section class="flex w-full max-w-190 min-w-0 flex-col gap-3 overflow-x-clip rounded-12 bg-surface-raised p-4 shadow-low">
+    <section class="flex w-full max-w-190 min-w-0 flex-col gap-3 overflow-x-clip rounded-xl bg-surface-panel p-4 shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex min-w-0 items-center gap-2">
-          <span class="rounded-6 bg-accent-tint px-1.5 py-0.5 text-xs font-medium text-accent-ink">Plan</span>
-          <h3 class="truncate text-sm font-medium text-fg-strong">{props.title || "Proposed plan"}</h3>
+          <span class="rounded-md bg-accent px-1.5 py-0.5 text-caption font-medium text-accent">Plan</span>
+          <h3 class="truncate text-body font-medium text-primary">{props.title || "Proposed plan"}</h3>
         </div>
         <div class="flex shrink-0 items-center gap-1">
           <Button size="xs" variant="ghost" onClick={copy}>
@@ -84,10 +84,10 @@ export function ProposedPlanCard(props: {
         </div>
       </div>
 
-      <div class={cn("relative text-sm text-fg", isCollapsed() && "max-h-104 overflow-hidden")}>
+      <div class={cn("relative text-body text-primary", isCollapsed() && "max-h-104 overflow-hidden")}>
         <ChatMarkdown text={displayed()} isStreaming={false} />
         <Show when={isCollapsed()}>
-          <div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-[linear-gradient(to_top,var(--color-surface-raised),transparent)]" />
+          <div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-[linear-gradient(to_top,var(--cds-surface-panel),transparent)]" />
         </Show>
       </div>
 

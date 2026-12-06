@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
+import { FixtureConnection } from "~/fixtures/connection"
 import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@tock/protocol"
 
 export type ConnectionState = "connecting" | "open" | "closed" | "unauthorized"
@@ -361,7 +362,8 @@ interface Streamed {
 type EventOf<Tag extends RequestTag> = Tag extends keyof Streamed ? Streamed[Tag] : never
 
 const scheme = location.protocol === "https:" ? "wss" : "ws"
-export const rpc = new Connection(`${scheme}://${location.host}/ws`)
+/** On fixtures (`VITE_FIXTURES=1`) the app talks to fixtures/connection.ts instead of a server. */
+export const rpc: Connection = import.meta.env.VITE_FIXTURES ? (new FixtureConnection() as unknown as Connection) : new Connection(`${scheme}://${location.host}/ws`)
 
 /** Dev-only handle for journeys that probe the live connection (tabhide). */
 if (import.meta.env.DEV) Object.assign(window, { __tockRpc: rpc })

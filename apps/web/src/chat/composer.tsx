@@ -1,10 +1,10 @@
+import { openPane } from "~/state/workspace"
 import type { JSX } from "@solidjs/web"
 import { limits } from "~/lib/limits"
-import { keysFor } from "../shell/hotkeys"
 import { ComposerCommandMenu, composerSuggestionOptionId, type ComposerCommandItem, type ComposerCommandKind, type ComposerTriggerKind } from "~/components/chat/ComposerCommandMenu"
 import { ComposerCommandMenuLayer } from "~/components/chat/ComposerCommandMenuLayer"
-import { Button, Pressable } from "~/components/ui/button"
-import { Keys } from "~/components/ui/command"
+import { Button, buttonClass, Pressable } from "~/components/ui/button"
+import { cn } from "~/lib/utils"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { behavior } from "~/lib/behavior"
 const C = behavior.composer
@@ -42,7 +42,7 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { appHotkeys } from "../shell/hotkeys"
 import { writeTextToClipboard } from "~/components/ui/copy"
 import { QuotePreview } from "./reply"
-import { ComposerAttachButton, ComposerAttachInput, ComposerAttachmentFileList, ComposerChipUploadStatus, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
+import { ComposerAttachInput, ComposerAttachmentFileList, ComposerChipUploadStatus, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
 
 type Kit = typeof import("./editor-kit")
@@ -97,7 +97,7 @@ export const fillComposer = (text: string) => dispatchEvent(new CustomEvent("toc
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "min-h-10.25 py-[calc((--spacing(10.25)-1lh)/2)] text-base pointer-fine:text-sm leading-relaxed text-fg caret-link whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-fg-faint [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-4 [&_code]:bg-wash-strong [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-fg-soft [&_blockquote]:shadow-[inset_2px_0_0_var(--color-wash-strong)] [&_a]:text-fg [&_a]:underline [&_a]:decoration-link [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-sm--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-wash-strong [&_hr.ProseMirror-selectednode]:bg-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-accent [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-fg-muted [&_li[data-checked=true]>div]:line-through"
+  "min-h-7 ps-1.5 py-[calc((--spacing(7)-1lh)/2)] text-base pointer-fine:text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through"
 
 /** The composer on screen: which chat it drafts for, whether its draft is empty, and how to put text in it. */
 let mounted: { key: () => string; isEmpty: () => boolean; fill: (text: string) => void } | undefined
@@ -217,7 +217,7 @@ function PendingPrimaryActions(props: { action: PendingAction; blank: boolean })
         type="submit"
         onPointerDown={keepFocus}
         disabled={props.action.isResponding || (props.blank && (props.action.isLastQuestion ? !props.action.isComplete : !props.action.canAdvance))}
-        class="inline-grid h-8 shrink-0 cursor-pointer place-items-center whitespace-nowrap rounded-rounded bg-accent px-4 text-base font-medium text-accent-fg shadow-xs outline-none transition-[scale,background-color] duration-(--speed-feedback) ease-out-quint hover:bg-accent-hover active:scale-(--scale-press) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:h-7 sm:text-sm"
+        class="inline-grid h-8 shrink-0 cursor-pointer place-items-center whitespace-nowrap rounded-full bg-fill-accent px-4 text-base font-medium text-on-accent shadow-sm outline-none transition-[scale,background-color] duration-snap ease-out hover:bg-fill-accent-hover active:scale-(--tock-scale-press) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:h-7 sm:text-body"
       >
         {PENDING_LABELS.map((label) => (
           <span class="[grid-area:1/1] data-hidden:invisible" data-hidden={label === pendingLabel(props.action) ? undefined : ""} aria-hidden={label === pendingLabel(props.action) ? undefined : "true"}>
@@ -259,27 +259,6 @@ const TABLE_ROW = /^\s*\|.*\|\s*$/
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/
 /** Whether Markdown holds a GFM table: the composer has no table node, so a table stays as typed source (t3code markdown-clipboard.ts). */
 const hasTable = (markdown: string) => markdown.split("\n").some((line, index, lines) => TABLE_ROW.test(line) && TABLE_RULE.test(lines[index + 1] ?? ""))
-const pad = (value: number) => String(value).padStart(2, "0")
-
-async function screenshot(): Promise<File | null> {
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
-  try {
-    const video = document.createElement("video")
-    video.muted = true
-    video.srcObject = stream
-    await video.play()
-    if (!video.videoWidth) await new Promise((done) => video.addEventListener("resize", done, { once: true }))
-    const canvas = document.createElement("canvas")
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    canvas.getContext("2d")!.drawImage(video, 0, 0)
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"))
-    const now = new Date()
-    return blob ? new File([blob], `Screenshot ${pad(now.getHours())}.${pad(now.getMinutes())}.png`, { type: "image/png" }) : null
-  } finally {
-    for (const track of stream.getTracks()) track.stop()
-  }
-}
 
 export function Composer(props: { draftKey: string; channel?: string; working: boolean; attachments: Attachments; onSend: (text: string) => void; onEmptySend?: () => void; dock?: JSX.Element }) {
   const navigate = useNavigate()
@@ -440,7 +419,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         return "Type your own answer, or leave this blank to use the selected option"
       }
     }
-    return props.channel ? `Message #${props.channel}` : "Message toast"
+    return props.channel ? `Message #${props.channel}` : "Message Claude"
   }
   const [height, setHeight] = createSignal<number>(C.height)
   /** The strip wraps (t3code's media row does), so its height is measured rather than the old fixed tray constant. */
@@ -1093,17 +1072,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
 
   async function plus(action: string) {
     if (action === "files") return picker.click()
-    if (action === "screenshot") {
-      try {
-        const shot = await screenshot()
-        if (shot) add([shot])
-      } catch (error) {
-        if ((error as DOMException).name !== "NotAllowedError") {
-          noteComposer("Couldn’t take a screenshot: your browser didn’t share the screen")
-        }
-      }
-      return editor?.commands.focus("end")
-    }
+    if (action === "make") return openPane("make")
+    if (action === "session") return openPane("sessions")
     try {
       const items = await navigator.clipboard.read()
       const files: File[] = []
@@ -1159,8 +1129,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   )
 
   return (
-    <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-2.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(3.5)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--color-composer)] [--chat-composer-outline:var(--composer-outline)] [--chat-composer-highlight:var(--composer-highlight)] [&_:focus:not(:focus-visible)]:outline-none">
-      <div ref={veil} class="bg-overlay pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
+    <div ref={wrap} data-composer-wrap="" class="group/composer pointer-events-none absolute inset-x-0 bottom-0 z-4 mx-auto *:pointer-events-auto w-[calc(100%-1.5rem)] px-0 in-data-narrow:px-3 max-w-(--chat-content-max-width) pb-[calc(--spacing(1)+env(safe-area-inset-bottom,0px))] [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)] [--chat-composer-outline:var(--composer-outline)] [--chat-composer-highlight:var(--composer-highlight)] [&_:focus:not(:focus-visible)]:outline-none">
+      <div ref={veil} class="bg-backdrop pointer-events-none invisible fixed inset-0 -z-1 opacity-0 [contain:strict] group-has-data-sheet/composer:visible group-has-data-sheet/composer:opacity-100" aria-hidden="true" />
       <Show when={trigger() && commandItems().length > 0}>
         <ComposerCommandMenuLayer anchor={formEl}>
           <ComposerCommandMenu
@@ -1189,17 +1159,17 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <Show when={tooLong()}>
         {(message) => (
-          <p class="mb-2 text-xs text-danger transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0" role="alert">
+          <p class="mb-2 text-caption text-danger transition-opacity duration-snap ease-out starting:opacity-0" role="alert">
             {message()}
           </p>
         )}
       </Show>
       <Show when={!tooLong() && chars() > limits["prompt-chars"] * 0.9}>
-        <p class="mb-2 text-xs text-fg-muted tabular-nums transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0">{`${chars().toLocaleString()} / ${limits["prompt-chars"].toLocaleString()}`}</p>
+        <p class="mb-2 text-caption text-secondary tabular-nums transition-opacity duration-snap ease-out starting:opacity-0">{`${chars().toLocaleString()} / ${limits["prompt-chars"].toLocaleString()}`}</p>
       </Show>
       <Show when={note()}>
         {(current) => (
-          <p class="mb-2 text-xs text-danger transition-opacity duration-(--speed-feedback) ease-out-quint starting:opacity-0 data-[tone=mono]:text-fg-muted" data-tone={current().tone} role="status">
+          <p class="mb-2 text-caption text-danger transition-opacity duration-snap ease-out starting:opacity-0 data-[tone=mono]:text-secondary" data-tone={current().tone} role="status">
             {current().text}
           </p>
         )}
@@ -1227,40 +1197,39 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
           </Show>
         </ComposerBannerDock>
       </Show>
-      <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-0 [grid-template-areas:'field_field_field_field'_'plus_attach_._send']" onSubmit={(e) => (e.preventDefault(), submit())}>
+      <form ref={(el) => (formEl = el)} data-chat-composer-form="true" class="group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-end gap-0 [grid-template-areas:'field_send'_'plus_plus'] before:pointer-events-none before:rounded-composer before:bg-surface-popover before:shadow-composer before:content-[''] before:self-stretch before:[grid-area:1/1/2/3] has-data-invalid:before:bg-tint-red" onSubmit={(e) => (e.preventDefault(), submit())}>
         <ComposerAttachInput ref={(el) => (picker = el)} addComposerAttachments={addComposerAttachments} focusComposer={() => focusField()} />
-        <span class="mt-2 ml-1 [grid-area:attach]">
-          <ComposerAttachButton onOpenPicker={() => picker.click()} />
-        </span>
         <Menu open={plusOpen()} onOpenChange={(next) => setPlusOpen(next)} onAction={(value) => void plus(String(value))}>
           <TooltipLabel
             label="Add"
             render={(trigger) => (
-              <MenuTrigger {...trigger} data-composer-plus="" class="group/plus relative hit-coarse grid flex-none place-items-center mt-2 ml-1 size-7.5 rounded-8 bg-transparent text-fg-muted shadow-none [grid-area:plus] aria-expanded:text-fg transition-[scale,background-color,color] duration-(--speed-feedback) ease-out-quint pointer-fine:hover:bg-surface-pressed pointer-fine:hover:text-fg active:scale-(--scale-press)" aria-label="Add">
-                <Icon name="plus" class="size-4.5 group-aria-expanded/plus:rotate-45" />
+              <MenuTrigger {...trigger} data-composer-plus="" class={cn(buttonClass("ghost", "icon-xs"), "hit-coarse ms-[7px] mt-2 justify-self-start [grid-area:plus]")} aria-label="Add context">
+                <Icon name="plus" class="size-4" />
               </MenuTrigger>
             )}
           />
           <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
             <MenuItem value="files">
-              <Icon name="image" />
-              <MenuItemLabel>Photos and Files…</MenuItemLabel>
-              <span class="ms-auto ps-4">
-                <Keys keys={keysFor(["composer.attach"])} />
-              </span>
+              <Icon name="paperclip" />
+              <MenuItemLabel>Add files</MenuItemLabel>
             </MenuItem>
-            <MenuItem value="screenshot">
-              <Icon name="camera" />
-              <MenuItemLabel>Take a Screenshot</MenuItemLabel>
+            <MenuItem value="make">
+              <Icon name="shapes" />
+              <MenuItemLabel>Make</MenuItemLabel>
             </MenuItem>
-            <MenuItem value="clipboard">
-              <Icon name="clipboard-text" />
-              <MenuItemLabel>Paste from Clipboard</MenuItemLabel>
+            <MenuItem value="session">
+              <Icon name="laptop" />
+              <MenuItemLabel>New session</MenuItemLabel>
+            </MenuItem>
+            {/* Tock has no connectors yet: the row is drawn as Duet draws it, and does nothing. */}
+            <MenuItem value="connectors" disabled>
+              <Icon name="plug" />
+              <MenuItemLabel>Connectors</MenuItemLabel>
             </MenuItem>
           </MenuContent>
         </Menu>
-        <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-pointer hit-coarse place-items-center opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-rounded before:bg-wash before:content-[''] hover:before:bg-wash-strong" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
-        <div ref={mountField} class="group/field relative isolate flex min-w-0 flex-col items-stretch justify-end overflow-hidden rounded-16 shadow-composer [grid-area:field] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:bg-(--chat-composer-glass-surface) data-invalid:before:bg-danger-tint after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] data-sheet:h-(--sheet-to)! data-sheet:max-h-full dark:shadow-none dark:after:shadow-[inset_0_1px_var(--chat-composer-highlight)]" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || showAttachmentStrip() ? "" : undefined} style={{ height: `${height() + (showAttachmentStrip() ? trayHeight() : 0)}px` }}>
+        <Pressable class="absolute -top-4.25 left-1/2 z-2 grid h-6 w-15 -translate-x-1/2 cursor-pointer hit-coarse place-items-center opacity-0 transition-opacity duration-snap ease-out group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100 before:h-1 before:w-9 before:rounded-full before:bg-fill-ghost-hover before:content-[''] hover:before:bg-fill-secondary" aria-label={sheet() ? "Collapse composer" : "Expand composer"} aria-expanded={sheet() ? "true" : "false"} onClick={() => expand(!untrack(sheet))} />
+        <div ref={mountField} class="group/field relative isolate my-2 ms-2 flex min-w-0 flex-col items-stretch justify-end overflow-hidden [grid-area:field] data-sheet:h-(--sheet-to)! data-sheet:max-h-full" data-invalid={tooLong() ? "" : undefined} data-tall={height() > C.height || showAttachmentStrip() ? "" : undefined} style={{ height: `${height() + (showAttachmentStrip() ? trayHeight() : 0)}px` }}>
           <For each={props.attachments.items()}>{(item) => <ComposerChipUploadStatus item={item} refId={item.fileId ?? pendingRefId(item.key)} root={() => editorEl} />}</For>
           <Show when={showAttachmentStrip()}>
             <div ref={(el) => {
@@ -1337,8 +1306,8 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         <TooltipLabel
           label={held() ? "Sending when files finish" : "Send"}
           render={(trigger) => (
-            <Pressable {...trigger} type="submit" class="relative hit-coarse mt-2 mr-1 grid flex-none place-items-center z-1 size-8 self-center justify-self-end rounded-rounded bg-accent text-accent-fg shadow-xs [grid-area:send] transition-[scale,background-color,opacity] duration-(--speed-feedback) ease-out-quint active:scale-(--scale-press) data-empty:bg-surface-pressed data-empty:text-fg-muted data-empty:shadow-none data-held:bg-info-solid pointer-fine:[&:not([data-empty])]:hover:bg-accent-hover" data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
-              <Icon class="size-4" name="arrow-up" />
+            <Pressable {...trigger} type="submit" class={cn(buttonClass("primary", "icon-sm"), "z-1 my-2 me-2 justify-self-end [grid-area:send] data-held:bg-fill-accent")} data-empty={blank() || tooLong() ? "" : undefined} data-held={held() ? "" : undefined} aria-label={held() ? "Sending when files finish" : "Send"}>
+              <Icon class="size-5" name="arrow-up" />
             </Pressable>
           )}
         />

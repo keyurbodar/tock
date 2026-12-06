@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils"
  * its label and its small action button, verbatim. Tock draws composer chips as editor nodes, so it takes the classes.
  */
 const contextChipBase =
-  "inline-flex max-w-full items-center gap-[0.2em] font-medium leading-[normal] text-(--context-chip-ink) [--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))] [--document-icon-stroke:var(--context-chip-ink)] [&_svg]:block [&_svg]:size-[1em] [&_svg]:shrink-0 [&_svg]:self-center [button&,a&,[data-popup-open]&,[data-mention]&]:cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-4 disabled:cursor-default"
+  "inline-flex max-w-full items-center gap-[0.2em] font-medium leading-[normal] text-(--context-chip-ink) [--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))] [--document-icon-stroke:var(--context-chip-ink)] [&_svg]:block [&_svg]:size-[1em] [&_svg]:shrink-0 [&_svg]:self-center [button&,a&,[data-popup-open]&,[data-mention]&]:cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm disabled:cursor-default"
 
 const contextChipKind = {
   neutral: "[--context-chip-accent:currentColor]",
@@ -31,7 +31,7 @@ const contextChipKind = {
 
 /** t3code's chip states: unresolved falls back to the text colour; invalid takes the invalid accent. */
 export const contextChipStateClass =
-  "data-[state=unresolved]:[--context-chip-accent:currentColor] data-[state=invalid]:[--context-chip-accent:var(--context-chip-invalid,var(--color-danger))] data-[state=invalid]:[--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))]"
+  "data-[state=unresolved]:[--context-chip-accent:currentColor] data-[state=invalid]:[--context-chip-accent:var(--context-chip-invalid,var(--cds-text-danger))] data-[state=invalid]:[--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))]"
 
 /**
  * Tock's chip leads, which t3code's chips have no counterpart for (an avatar letter, a picture, a skill's slash, a site's
@@ -39,11 +39,11 @@ export const contextChipStateClass =
  */
 export const chipLead = {
   slot: "inline-grid size-[1em] flex-none place-items-center self-center",
-  avatar: "rounded-rounded bg-context-chip-accent-wash text-[0.6em] font-semibold",
-  thumb: "rounded-4 object-cover",
-  slash: "text-fg-muted",
-  favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-4 [&>svg]:absolute [&>svg]:inset-0",
-  selected: "[&.ProseMirror-selectednode]:bg-context-chip-accent-wash [&.ProseMirror-selectednode]:outline-none",
+  avatar: "rounded-full bg-context-chip text-[0.6em] font-semibold",
+  thumb: "rounded-sm object-cover",
+  slash: "text-secondary",
+  favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-sm [&>svg]:absolute [&>svg]:inset-0",
+  selected: "[&.ProseMirror-selectednode]:bg-context-chip [&.ProseMirror-selectednode]:outline-none",
 } as const
 
 /** t3code's documentChipKindForFileName (t3code:apps/web/src/pierre-icons.ts): a file whose Pierre icon is a document takes that document's hue; until the icons load a file chip keeps the file hue. */

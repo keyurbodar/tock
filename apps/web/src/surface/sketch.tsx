@@ -378,15 +378,15 @@ export function SurfaceSketch(props: {
   return (
     <div class="group/sketch flex flex-col gap-2 [contain:layout_style]" data-surface-sketch={props.id}>
       <div class="flex min-h-6 items-center justify-between gap-2">
-        <Show when={props.title} fallback={<span class="text-xs font-medium text-fg-faint">Sketch</span>}>
-          {(title) => <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>}
+        <Show when={props.title} fallback={<span class="text-caption font-medium text-muted">Sketch</span>}>
+          {(title) => <span class="truncate text-body font-medium text-primary">{title()}</span>}
         </Show>
-        <div class="flex items-center gap-0.5 rounded-8 bg-control p-0.5 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/sketch:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+        <div class="flex items-center gap-0.5 rounded-lg bg-fill-control p-0.5 opacity-0 transition-opacity duration-snap ease-out group-hover/sketch:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
           <Button
             type="button"
             size="xs"
             variant="ghost-muted"
-            class="h-6 gap-1 px-2 text-xs"
+            class="h-6 gap-1 px-2 text-caption"
             aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
             title="Cycle sketch palette"
             onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(() => props.palette)))}
@@ -430,11 +430,11 @@ export function SurfaceSketch(props: {
         <Show when={!painted()}>
           <div class="absolute inset-0">
             <Skeleton loading id={`sketch-skel:${props.id}`} label="Drawing sketch" class="h-full w-full" contentClass="flex h-full w-full items-center justify-around gap-4 p-4">
-              <div class="h-20 w-28 rounded-8" skullet-block="" />
-              <div class="h-2 w-12 rounded-4" skullet-block="" />
-              <div class="h-20 w-28 rounded-8" skullet-block="" />
-              <div class="h-2 w-12 rounded-4" skullet-block="" />
-              <div class="h-20 w-28 rounded-8" skullet-block="" />
+              <div class="h-20 w-28 rounded-lg" skullet-block="" />
+              <div class="h-2 w-12 rounded-sm" skullet-block="" />
+              <div class="h-20 w-28 rounded-lg" skullet-block="" />
+              <div class="h-2 w-12 rounded-sm" skullet-block="" />
+              <div class="h-20 w-28 rounded-lg" skullet-block="" />
             </Skeleton>
           </div>
         </Show>
@@ -444,7 +444,7 @@ export function SurfaceSketch(props: {
           role="img"
           aria-label={props.title ?? "Hand-drawn sketch"}
           class={cn(
-            "h-full w-full select-none transition-opacity duration-(--speed-feedback) ease-out-quint",
+            "h-full w-full select-none transition-opacity duration-snap ease-out",
             painted() ? "opacity-100" : "opacity-0",
           )}
         />

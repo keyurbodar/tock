@@ -3,13 +3,13 @@ import { children, Show } from "solid-js"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "~/lib/utils"
 
-const alertVariants = cva("relative rounded-12 px-3.5 py-3 text-fg text-sm", {
+const alertVariants = cva("relative rounded-xl px-3.5 py-3 text-primary text-body", {
   defaultVariants: { surface: "default", variant: "default" },
   variants: {
     surface: { default: "", glass: "glass" },
     variant: {
-      default: "bg-transparent dark:bg-wash [&_svg]:text-fg-muted",
-      error: "bg-danger-tint text-danger [&_[data-slot=alert-description]]:text-danger [&_svg]:text-danger",
+      default: "bg-transparent dark:bg-fill-ghost-hover [&_svg]:text-secondary",
+      error: "bg-tint-red text-danger [&_[data-slot=alert-description]]:text-danger [&_svg]:text-danger",
     },
   },
 })
@@ -54,7 +54,7 @@ export function AlertTitle(props: { class?: string; children: JSX.Element }) {
 }
 
 export function AlertDescription(props: { class?: string; children: JSX.Element }) {
-  return <div class={cn("flex flex-col gap-2.5 text-fg-muted", props.class)} data-slot="alert-description">{props.children}</div>
+  return <div class={cn("flex flex-col gap-2.5 text-secondary", props.class)} data-slot="alert-description">{props.children}</div>
 }
 
 export function AlertAction(props: { class?: string; children: JSX.Element }) {

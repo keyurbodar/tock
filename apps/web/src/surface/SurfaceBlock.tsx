@@ -24,18 +24,18 @@ export function SurfaceBlock(props: {
       when={Card()}
       fallback={
         <div
-          class="w-full max-w-190 rounded-8 bg-surface-raised p-4 shadow-xs [contain:layout_style]"
+          class="w-full max-w-190 rounded-lg bg-surface-panel p-4 shadow-sm [contain:layout_style]"
           style={{ "min-height": `${reserved()}px` }}
         >
           <Skeleton loading id={`surface-shell:${props.surface.id}`} label="Loading card" contentClass="flex flex-col gap-3">
-            <div class="h-4 w-44 rounded-4" skullet-block="" />
+            <div class="h-4 w-44 rounded-sm" skullet-block="" />
             <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div class="h-16 rounded-8" skullet-block="" />
-              <div class="h-16 rounded-8" skullet-block="" />
-              <div class="h-16 rounded-8" skullet-block="" />
-              <div class="h-16 rounded-8" skullet-block="" />
+              <div class="h-16 rounded-lg" skullet-block="" />
+              <div class="h-16 rounded-lg" skullet-block="" />
+              <div class="h-16 rounded-lg" skullet-block="" />
+              <div class="h-16 rounded-lg" skullet-block="" />
             </div>
-            <div class="h-28 w-full rounded-8" skullet-block="" />
+            <div class="h-28 w-full rounded-lg" skullet-block="" />
           </Skeleton>
         </div>
       }

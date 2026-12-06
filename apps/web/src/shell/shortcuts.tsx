@@ -6,10 +6,7 @@ import { cn } from "~/lib/utils"
 import { createAppHotkeyList, createHotkey } from "@tanstack/solid-hotkeys"
 import { app, newThreadId } from "../state/app"
 import { threadAction, selected, setSelected } from "./thread-menu"
-import { hidePeek, peeking } from "./peek"
 import { layersOpen } from "../lib/layers"
-import { centreOpen } from "./centre"
-import { undoNewestRow } from "./thread-menu"
 import { appHotkeys, keysFor, sheet, typing } from "./hotkeys"
 import { holdFrame, stillKey } from "./resize"
 
@@ -56,18 +53,12 @@ export function Shortcuts() {
     appHotkeys["layer.escape"],
     (event) => {
       if (event.isComposing || event.defaultPrevented) return
-      if (!selected().length && !peeking()) return
+      if (!selected().length) return
       holdFrame("hotkey")
-      if (selected().length) return setSelected([])
-      hidePeek()
+      setSelected([])
     },
-    () => ({ enabled: !layersOpen() && !centreOpen() }),
+    () => ({ enabled: !layersOpen() }),
   )
-  createHotkey(appHotkeys["toast.undo"], (event) => {
-    if (typing(event.target) || event.shiftKey) return
-    holdFrame("hotkey")
-    if (undoNewestRow()) event.preventDefault()
-  })
   createHotkey(appHotkeys["help.shortcuts"], (event) => {
     if (typing(event.target) || event.metaKey || event.ctrlKey) return
     event.preventDefault()
@@ -86,7 +77,7 @@ export function Shortcuts() {
           <div class="flex flex-col">
             <For each={sheet} keyed={false}>
               {(entry) => (
-                <div class={cn("flex h-7 items-center justify-between text-sm", status(entry().ids) === "active" ? "text-fg" : "text-fg-muted")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
+                <div class={cn("flex h-7 items-center justify-between text-body", status(entry().ids) === "active" ? "text-primary" : "text-secondary")} data-hotkeys={entry().ids.join(" ")} data-status={status(entry().ids)}>
                   <span>{entry().label}</span>
                   <Keys keys={entry().keys ?? keysFor(entry().ids)} />
                 </div>

@@ -11,9 +11,9 @@ export type OrbSize = "row" | "corner"
  * CircleAlert, CircleCheck). `corner` sits the mark on a small tile.
  */
 export const ORB: Record<OrbStatus, { label: string; class: string }> = {
-  working: { label: "Working", class: "text-info" },
-  thinking: { label: "Working", class: "text-info" },
-  needs: { label: "Input", class: "text-hue-purple dark:text-hue-purple" },
+  working: { label: "Working", class: "text-accent" },
+  thinking: { label: "Working", class: "text-accent" },
+  needs: { label: "Input", class: "text-tint-violet dark:text-tint-violet" },
   approval: { label: "Approval", class: "text-warning" },
   failed: { label: "Failed", class: "text-danger" },
   done: { label: "Done", class: "text-success" },
@@ -22,7 +22,7 @@ export const ORB: Record<OrbStatus, { label: string; class: string }> = {
 export function Orb(props: { status: OrbStatus; size?: OrbSize; label?: string; class?: string }) {
   return (
     <span
-      class={cn("pointer-events-none grid shrink-0 place-items-center select-none", props.size === "corner" ? "size-4 rounded-[5px] bg-sidebar p-0.5" : "size-3", ORB[props.status].class, props.class)}
+      class={cn("pointer-events-none grid shrink-0 place-items-center select-none", props.size === "corner" ? "size-4 rounded-[5px] bg-page p-0.5" : "size-3", ORB[props.status].class, props.class)}
       data-status={props.status}
       data-size={props.size ?? "row"}
       role={props.label ? "img" : undefined}

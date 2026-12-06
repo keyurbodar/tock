@@ -95,7 +95,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 /** A picture that won't decode: a quiet placeholder instead of the browser's broken-image glyph and its alt text. */
 export function MediaBroken() {
   return (
-    <span class="flex size-full min-h-[72px] flex-col items-center justify-center gap-1 px-2 py-3 text-center text-2xs text-fg-subtle">
+    <span class="flex size-full min-h-[72px] flex-col items-center justify-center gap-1 px-2 py-3 text-center text-2xs text-secondary">
       <Icon class="size-4" name="image" />
       <span>Can’t show this image</span>
     </span>
@@ -121,14 +121,14 @@ export function UserFileCard(props: { file: SentFile; list?: readonly SentFile[]
   const meta = () => fileMeta(props.file.id)
   const ext = () => (/\.([a-z0-9]{1,8})$/i.exec(props.file.name)?.[1]?.toUpperCase() ?? "File")
   return (
-    <div class="flex w-64 max-w-full items-center gap-1 rounded-16 bg-bubble-human py-2 ps-2 pe-1 text-bubble-human-fg" data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} data-state={meta()?.state ?? "loading"}>
-      <Pressable aria-label={`Preview ${props.file.name}`} class="group/file flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-12 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus" onClick={(event) => openFile(props.file, event.currentTarget, props.list)}>
-        <span class="flex size-9 shrink-0 items-center justify-center rounded-8 bg-surface-veil">
+    <div class="flex w-64 max-w-full items-center gap-1 rounded-2xl bg-bubble py-2 ps-2 pe-1 text-primary" data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} data-state={meta()?.state ?? "loading"}>
+      <Pressable aria-label={`Preview ${props.file.name}`} class="group/file flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent" onClick={(event) => openFile(props.file, event.currentTarget, props.list)}>
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-backdrop">
           <PierreEntryIcon pathValue={props.file.name} kind="file" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-sm font-medium group-hover/file:underline">{props.file.name}</span>
-          <span class="block text-xs text-fg-muted tabular-nums">{meta()?.size != null ? `${ext()} · ${formatBytes(meta()!.size!)}` : ext()}</span>
+          <span class="block truncate text-body font-medium group-hover/file:underline">{props.file.name}</span>
+          <span class="block text-caption text-secondary tabular-nums">{meta()?.size != null ? `${ext()} · ${formatBytes(meta()!.size!)}` : ext()}</span>
         </span>
       </Pressable>
       <DownloadButton file={props.file} />
@@ -140,7 +140,7 @@ export function UserFileCard(props: { file: SentFile; list?: readonly SentFile[]
 export function UserFileRow(props: { file: SentFile; list?: readonly SentFile[] }) {
   return (
     <div class="flex min-w-0 items-center gap-1" data-file={props.file.id}>
-      <Pressable aria-label={`Preview ${props.file.name}`} class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-6 py-1 text-left text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus" onClick={(event) => openFile(props.file, event.currentTarget, props.list)}>
+      <Pressable aria-label={`Preview ${props.file.name}`} class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-left text-body hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent" onClick={(event) => openFile(props.file, event.currentTarget, props.list)}>
         <PierreEntryIcon pathValue={props.file.name} kind="file" />
         <span class="min-w-0 flex-1">
           <span class="block truncate">{props.file.name}</span>
@@ -155,12 +155,12 @@ export function UserFileRow(props: { file: SentFile; list?: readonly SentFile[] 
 function VideoTile(props: { file: SentFile; class?: string; onOpen: (el: HTMLElement) => void }) {
   const [duration, setDuration] = createSignal<number | null>(null)
   return (
-    <Pressable class={cn("relative block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-16 bg-scrim [&_video]:block [&_video]:size-full [&_video]:object-cover", props.class)} data-kind="video" data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={`Play ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
+    <Pressable class={cn("relative block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-2xl bg-scrim [&_video]:block [&_video]:size-full [&_video]:object-cover", props.class)} data-kind="video" data-file={props.file.id} data-react={`file:${props.file.id}`} data-react-label={props.file.name} aria-label={`Play ${props.file.name}`} onClick={(event) => props.onOpen(event.currentTarget)}>
       <video src={`${fileUrl(props.file.id)}#t=0.1`} preload="metadata" muted playsinline onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)} />
-      <span class="pointer-events-none absolute inset-0 grid place-items-center bg-gradient-to-t from-scrim-veil via-scrim-wash to-scrim-wash text-on-scrim" aria-hidden="true">
+      <span class="pointer-events-none absolute inset-0 grid place-items-center bg-gradient-to-t from-(--cds-backdrop) via-(--background-color-scrim-wash) to-(--background-color-scrim-wash) text-on-scrim" aria-hidden="true">
         <Icon class="relative z-10 size-4" name="play:fill" />
       </span>
-      <Show when={duration()}>{(seconds) => <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg tabular-nums">{clock(seconds())}</span>}</Show>
+      <Show when={duration()}>{(seconds) => <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-backdrop px-1 text-center text-3xs text-primary tabular-nums">{clock(seconds())}</span>}</Show>
     </Pressable>
   )
 }
@@ -182,7 +182,7 @@ export function MediaBlock(props: { images: readonly SentFile[]; videos: readonl
         loneImage()
           ? "max-w-full"
           : collage()
-            ? cn("w-80 max-w-full gap-px overflow-hidden rounded-16 bg-scrim-wash dark:bg-on-scrim-wash", corner(), props.images.length === 2 ? "auto-rows-[12rem] grid-cols-2" : props.images.length === 3 ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]" : "auto-rows-[6rem] grid-cols-2")
+            ? cn("w-80 max-w-full gap-px overflow-hidden rounded-2xl bg-scrim-wash dark:bg-on-scrim-wash", corner(), props.images.length === 2 ? "auto-rows-[12rem] grid-cols-2" : props.images.length === 3 ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]" : "auto-rows-[6rem] grid-cols-2")
             : props.images.length + props.videos.length === 1
               ? "w-80 max-w-full"
               : "w-80 max-w-full grid-cols-2 gap-2",
@@ -196,12 +196,12 @@ export function MediaBlock(props: { images: readonly SentFile[]; videos: readonl
           return (
             <div
               class={cn(
-                "bg-surface-veil",
+                "bg-backdrop",
                 loneImage()
-                  ? cn("overflow-hidden rounded-16", corner())
+                  ? cn("overflow-hidden rounded-2xl", corner())
                   : collage()
-                    ? cn("overflow-hidden bg-surface", props.images.length === 3 && index() === 0 && "row-span-2", props.images.length > 3 && props.images.length % 2 === 1 && index() === props.images.length - 1 && "col-span-2")
-                    : "aspect-[4/3] overflow-hidden rounded-16",
+                    ? cn("overflow-hidden bg-page", props.images.length === 3 && index() === 0 && "row-span-2", props.images.length > 3 && props.images.length % 2 === 1 && index() === props.images.length - 1 && "col-span-2")
+                    : "aspect-[4/3] overflow-hidden rounded-2xl",
               )}
             >
               <Pressable class="block h-full w-full cursor-zoom-in" data-kind="image" data-broken={broken() ? "" : undefined} data-file={file().id} data-react={`file:${file().id}`} data-react-label={file().name} aria-label={broken() ? `${file().name} can’t be shown` : `Preview ${file().name}`} onClick={(event) => openImage(index(), event.currentTarget)}>

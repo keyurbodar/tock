@@ -3,7 +3,7 @@
  * (legions-developer/evilcharts: echarts-chart.tsx + echarts-tooltip.tsx) for Solid 2.0.
  *
  * Structure (surface ground, text ink, fonts, glass tooltips, zero borders) stays anchored
- * to Tock's tokens.css; data series colors default to Gruvbox (--color-viz-1..8) and accept
+ * to Tock's tokens.css; data series colors default to Gruvbox (--cds-chart-categorical-1..8) and accept
  * any named preset or agent-generated hex palette via resolveVizPalette().
  *
  * Every ChartVariant renders natively through the SVG renderer: cartesian bars/lines/areas,
@@ -152,15 +152,15 @@ export function readLiveVizTheme(palette?: SurfacePalette): LiveVizTheme {
   const css = getComputedStyle(root)
   const scheme: "light" | "dark" = root.classList.contains("dark") ? "dark" : "light"
   const readVar = (name: string) => css.getPropertyValue(name).trim()
-  const groundHex = toHex(colorToRgbaParts(readVar("--color-surface-raised")))
-  const fg = toHex(colorToRgbaParts(readVar("--color-fg")))
-  const fgMuted = toHex(colorToRgbaParts(readVar("--color-fg-muted")))
-  const gridLine = formatAlphaColor(readVar("--color-border"), 0.55)
+  const groundHex = toHex(colorToRgbaParts(readVar("--cds-surface-panel")))
+  const fg = toHex(colorToRgbaParts(readVar("--cds-text-primary")))
+  const fgMuted = toHex(colorToRgbaParts(readVar("--cds-text-secondary")))
+  const gridLine = formatAlphaColor(readVar("--cds-border-line"), 0.55)
   const fontSans = readVar("--font-sans") || "system-ui, sans-serif"
   const fontMono = readVar("--font-mono") || "ui-monospace, monospace"
   const cssViz: string[] = []
   for (let i = 1; i <= 8; i += 1) {
-    const val = readVar(`--color-viz-${i}`)
+    const val = readVar(`--cds-chart-categorical-${i}`)
     if (val) cssViz.push(toHex(colorToRgbaParts(val)))
   }
   const colors = resolveVizPalette(palette, scheme, cssViz, groundHex)
@@ -179,22 +179,22 @@ function tooltipShellHtml(title: string, rows: readonly TooltipRow[]): string {
     .map((row) => {
       const safeColor = safeCssColor(row.color)
       const dot = safeColor
-        ? `<span class="size-2 shrink-0 rounded-2" style="background:${safeColor}"></span>`
+        ? `<span class="size-2 shrink-0 rounded-xs" style="background:${safeColor}"></span>`
         : `<span class="size-2 shrink-0"></span>`
-      const labelClass = row.total ? "font-medium text-fg-strong" : "text-fg-muted"
+      const labelClass = row.total ? "font-medium text-primary" : "text-secondary"
       return (
         `<div class="flex w-full items-center gap-2">` +
         dot +
         `<div class="flex flex-1 items-center justify-between gap-4 leading-none">` +
         `<span class="${labelClass}">${escapeHtml(row.label)}</span>` +
-        `<span class="font-mono font-medium text-fg-strong tabular-nums">${escapeHtml(row.value)}</span>` +
+        `<span class="font-mono font-medium text-primary tabular-nums">${escapeHtml(row.value)}</span>` +
         `</div></div>`
       )
     })
     .join("")
   return (
-    `<div class="glass-menu grid min-w-32 gap-1.5 rounded-8 px-2.5 py-2 text-xs shadow-high">` +
-    (title ? `<div class="font-medium text-fg-strong">${escapeHtml(title)}</div>` : "") +
+    `<div class="glass-menu grid min-w-32 gap-1.5 rounded-lg px-2.5 py-2 text-caption shadow-lg">` +
+    (title ? `<div class="font-medium text-primary">${escapeHtml(title)}</div>` : "") +
     `<div class="grid gap-1.5">${body}</div></div>`
   )
 }
@@ -258,7 +258,7 @@ export function buildChartOption(input: ChartBuildInput, theme: LiveVizTheme): E
   const hidden = input.hiddenIndices ?? EMPTY_HIDDEN
   const colorAt = (idx: number) => theme.colors[idx % theme.colors.length]!
   const animate = !prefersReducedMotion()
-  const animDuration = animate ? speed("feedback") : 0
+  const animDuration = animate ? speed("snap") : 0
 
   const visible = series
     .map((item, index) => ({ item, index }))

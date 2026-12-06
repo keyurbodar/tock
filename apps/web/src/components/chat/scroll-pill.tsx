@@ -23,7 +23,7 @@ export function ScrollPill(props: {
       data-shown={props.shown ? "" : undefined}
       inert={!props.shown}
       style={{ "--composer-reserve": composerReserve() }}
-      class="chat-scroll-to-bottom pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve)+--spacing(2))] z-30 flex justify-center py-1.5 opacity-0 transition-opacity duration-(--speed-instant) ease-out-quint data-shown:opacity-100 data-shown:duration-(--speed-feedback)"
+      class="chat-scroll-to-bottom pointer-events-none absolute inset-x-0 bottom-[calc(var(--composer-reserve)+--spacing(2))] z-30 flex justify-center py-1.5 opacity-0 transition-opacity duration-(--tock-dur-instant) ease-out data-shown:opacity-100 data-shown:duration-snap"
     >
       <button
         ref={props.ref}
@@ -31,7 +31,7 @@ export function ScrollPill(props: {
         data-scroll-to-end="true"
         onPointerDown={(event: PointerEvent) => event.preventDefault()}
         onClick={() => props.onClick()}
-        class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-rounded bg-bubble-human px-3.5 text-sm font-medium text-bubble-human-fg shadow-medium transition-[scale] duration-(--speed-feedback) ease-out-quint hover:bg-bubble-human-hover active:scale-(--scale-press) [:not([data-shown])>&]:pointer-events-none"
+        class="pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-bubble px-3.5 text-body font-medium text-primary shadow-md transition-[scale] duration-snap ease-out hover:bg-bubble active:scale-(--tock-scale-press) [:not([data-shown])>&]:pointer-events-none"
       >
         <span class="tabular-nums">{label()}</span>
         <Icon class="size-3.5" name="caret-down" />

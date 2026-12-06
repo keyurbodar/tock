@@ -122,7 +122,7 @@ export function ChatMarkdown(props: ChatMarkdownProps) {
       component={inline ? "span" : "div"}
       class={cn(
         "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
-        !inline && "text-sm text-fg",
+        !inline && "text-body text-primary",
         props.class,
       )}
       data-streaming={activeStreaming() && (!remounted || props.text !== textAtMount) ? "" : undefined}

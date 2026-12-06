@@ -231,7 +231,7 @@ export function SurfaceChart(props: {
     } else {
       instance.on("finished", capture)
       snapshotOff = () => instance?.off("finished", capture)
-      snapshotTimer = setTimeout(capture, speed("feedback") * 3)
+      snapshotTimer = setTimeout(capture, speed("snap") * 3)
     }
   }
 
@@ -350,13 +350,13 @@ export function SurfaceChart(props: {
   }
 
   const toolbar = () => (
-    <div class="flex items-center gap-0.5 rounded-8 bg-control p-0.5 opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint group-hover/chart:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+    <div class="flex items-center gap-0.5 rounded-lg bg-fill-control p-0.5 opacity-0 transition-opacity duration-snap ease-out group-hover/chart:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
       <Show when={!props.hidePalettePill}>
         <Button
           type="button"
           size="xs"
           variant="ghost-muted"
-          class="h-6 gap-1 rounded-6 px-1.5 text-xs"
+          class="h-6 gap-1 rounded-md px-1.5 text-caption"
           aria-label={`Palette ${formatPaletteLabel(activePalette())}. Change colors`}
           title="Cycle chart color palette"
           onClick={() => setPaletteOverride(nextPaletteName(untrack(activePalette), untrack(() => props.palette)))}
@@ -369,7 +369,7 @@ export function SurfaceChart(props: {
         type="button"
         size="icon-xs"
         variant="ghost-muted"
-        class="size-6 rounded-6"
+        class="size-6 rounded-md"
         aria-label="Expand chart"
         title="Expand chart"
         onClick={(e) => expandChart(e.currentTarget)}
@@ -380,7 +380,7 @@ export function SurfaceChart(props: {
   )
 
   const legend = () => (
-    <div class="flex flex-wrap items-center gap-1 text-fg-muted">
+    <div class="flex flex-wrap items-center gap-1 text-secondary">
       <For each={legendItems()}>
         {(item) => {
           const hidden = () => hiddenIndices().has(item.index)
@@ -389,12 +389,12 @@ export function SurfaceChart(props: {
               type="button"
               size="xs"
               variant="ghost-muted"
-              class="h-5 gap-1.5 rounded-6 px-1 text-xs font-normal"
+              class="h-5 gap-1.5 rounded-md px-1 text-caption font-normal"
               aria-pressed={hidden() ? "false" : "true"}
               aria-label={`${item.name}. ${hidden() ? "Show" : "Hide"}`}
               onClick={() => toggleSeries(item.index)}
             >
-              <span class="size-2 shrink-0 rounded-2 bg-(--viz)" style={{ "--viz": item.color }} />
+              <span class="size-2 shrink-0 rounded-xs bg-(--viz)" style={{ "--viz": item.color }} />
               <span class={hidden() ? "opacity-40" : undefined}>{item.name}</span>
             </Button>
           )
@@ -409,20 +409,20 @@ export function SurfaceChart(props: {
         when={hasHeader()}
         fallback={<div class="absolute top-0 right-0 z-10">{toolbar()}</div>}
       >
-        <div class="flex min-h-6 flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex min-h-6 flex-wrap items-center justify-between gap-2 text-caption">
           <div class="flex min-w-0 items-baseline gap-2">
             <Show when={props.title}>
-              <span class="truncate text-sm font-medium text-fg-strong">{props.title}</span>
+              <span class="truncate text-body font-medium text-primary">{props.title}</span>
             </Show>
             <Show when={sparkLast() !== undefined}>
-              <span class="font-mono text-xs font-medium text-fg-muted tabular-nums">
+              <span class="font-mono text-caption font-medium text-secondary tabular-nums">
                 {formatVal(sparkLast()!, props.unit)}
               </span>
             </Show>
             <Show when={sparkDelta() !== undefined}>
               <span
                 class={
-                  "rounded-4 bg-wash-faint px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums " +
+                  "rounded-sm bg-neutral px-1.5 py-0.5 font-mono text-caption font-medium tabular-nums " +
                   (sparkDelta()! >= 0 ? "text-success" : "text-danger")
                 }
               >
@@ -453,7 +453,7 @@ export function SurfaceChart(props: {
               class="h-full"
               contentClass="h-full"
             >
-              <div class="h-full w-full rounded-8 bg-wash-faint" />
+              <div class="h-full w-full rounded-lg bg-neutral" />
             </Skeleton>
           </div>
         </Show>
@@ -463,7 +463,7 @@ export function SurfaceChart(props: {
               ref={(el) => {
                 previewEl = el
               }}
-              class="pointer-events-none absolute inset-0 overflow-hidden rounded-8 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
+              class="pointer-events-none absolute inset-0 overflow-hidden rounded-lg [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
               aria-hidden="true"
               innerHTML={markup()}
             />
@@ -542,14 +542,14 @@ export function SurfaceBreakdown(props: {
     <div class="flex flex-col gap-2.5">
       <div class="flex items-baseline justify-between gap-2">
         <Show when={props.title}>
-          <span class="text-sm font-medium text-fg-strong">{props.title}</span>
+          <span class="text-body font-medium text-primary">{props.title}</span>
         </Show>
-        <span class="font-mono text-sm font-medium text-fg-strong tabular-nums">
+        <span class="font-mono text-body font-medium text-primary tabular-nums">
           {formatVal(total(), props.unit)}
         </span>
       </div>
 
-      <div class="flex h-2.5 w-full overflow-hidden rounded-rounded bg-surface-sunken">
+      <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-neutral">
         <For each={props.items}>
           {(item, i) => {
             const current = () => valueOf(item)
@@ -557,7 +557,7 @@ export function SurfaceBreakdown(props: {
             const pct = () => (total() > 0 ? (Math.max(0, current()) / total()) * 100 : 0)
             return (
               <div
-                class="h-full bg-(--viz) transition-[width] duration-(--speed-feedback) ease-out-quint"
+                class="h-full bg-(--viz) transition-[width] duration-snap ease-out"
                 style={{ width: `${pct()}%`, "--viz": color() }}
                 title={`${item.label}: ${formatVal(current(), props.unit)}`}
               />
@@ -573,19 +573,19 @@ export function SurfaceBreakdown(props: {
             const color = () => paletteColors()[i() % paletteColors().length]!
             const pct = () => (total() > 0 ? Math.round((Math.max(0, current()) / total()) * 100) : 0)
             return (
-              <div class="flex items-center justify-between gap-2 rounded-6 bg-wash-faint px-2.5 py-1.5 text-sm">
+              <div class="flex items-center justify-between gap-2 rounded-md bg-neutral px-2.5 py-1.5 text-body">
                 <div class="flex min-w-0 items-center gap-2">
-                  <span class="size-2 shrink-0 rounded-2 bg-(--viz)" style={{ "--viz": color() }} />
-                  <span class="truncate text-fg">{item.label}</span>
+                  <span class="size-2 shrink-0 rounded-xs bg-(--viz)" style={{ "--viz": color() }} />
+                  <span class="truncate text-primary">{item.label}</span>
                   <Show when={item.note}>
-                    <span class="truncate text-xs text-fg-muted">{item.note}</span>
+                    <span class="truncate text-caption text-secondary">{item.note}</span>
                   </Show>
                 </div>
                 <div class="flex shrink-0 items-center gap-2 tabular-nums">
-                  <span class="font-mono text-xs text-fg-muted">{pct()}%</span>
+                  <span class="font-mono text-caption text-secondary">{pct()}%</span>
                   <Show
                     when={item.field && !props.disabled}
-                    fallback={<span class="font-mono text-xs font-medium text-fg-strong">{formatVal(current(), props.unit)}</span>}
+                    fallback={<span class="font-mono text-caption font-medium text-primary">{formatVal(current(), props.unit)}</span>}
                   >
                     <BreakdownNumberInput
                       label={item.label}

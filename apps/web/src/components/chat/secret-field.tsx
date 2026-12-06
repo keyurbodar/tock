@@ -23,7 +23,7 @@ export function SecretField(props: {
       onValueChange={(next: string) => props.onValueChange(next)}
       disabled={props.disabled}
       autoComplete="off"
-      class="flex h-7 min-w-0 flex-1 items-center rounded-6 bg-border-strong ps-2.5 pe-1 focus-within:ring-1 focus-within:ring-border-strong"
+      class="flex h-7 min-w-0 flex-1 items-center rounded-md bg-line-strong ps-2.5 pe-1 focus-within:ring-1 focus-within:ring-strong"
     >
       <PasswordInputControl
         ref={props.ref}
@@ -34,7 +34,7 @@ export function SecretField(props: {
         data-1p-ignore=""
         data-lpignore="true"
         data-bwignore=""
-        class="w-full min-w-0 bg-transparent font-mono text-base pointer-fine:text-sm text-fg outline-none placeholder:text-fg-subtle"
+        class="w-full min-w-0 bg-transparent font-mono text-base pointer-fine:text-body text-primary outline-none placeholder:text-secondary"
         placeholder={props.placeholder}
         aria-invalid={props.invalid ? "true" : undefined}
         aria-describedby={props.describedBy}

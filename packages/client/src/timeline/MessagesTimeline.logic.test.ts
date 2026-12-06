@@ -2542,6 +2542,12 @@ describe("deriveMessagesTimelineRows", () => {
     const timelineEntries = [
       message("imported-prompt", "user", 0),
       message("imported-update", "assistant", 4),
+      {
+        id: "imported-command",
+        kind: "work" as const,
+        createdAt: at(5),
+        entry: { id: "imported-command", createdAt: at(5), runId: null, label: "Ran git", command: "git status", requestKind: "command" as const, tone: "tool" as const, toolLifecycleStatus: "completed" as const },
+      },
       message("imported-answer", "assistant", 8),
     ];
     const foldInput = { timelineEntries, latestRun: null, isWorking: false };
@@ -2564,6 +2570,23 @@ describe("deriveMessagesTimelineRows", () => {
     expect(
       expanded.some((row) => row.kind === "message" && row.message.id === "imported-update"),
     ).toBe(true);
+  });
+
+  it("shows every message of a turn that did no work, as Duet does", () => {
+    const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}Z`;
+    const say = (id: string, role: "user" | "assistant", second: number) => ({
+      id,
+      kind: "message" as const,
+      createdAt: at(second),
+      message: { id: id as never, role, text: id, createdAt: at(second), updatedAt: at(second), streaming: false },
+    }) as never;
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [say("prompt", "user", 0), say("hello", "assistant", 2), say("ideas", "assistant", 4), say("tasks", "assistant", 6)],
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.map((row) => (row.kind === "message" ? row.message.id : row.kind))).toEqual(["prompt", "hello", "ideas", "tasks"]);
   });
 
   it("does not treat runless entries as live work on a thread with runs", () => {

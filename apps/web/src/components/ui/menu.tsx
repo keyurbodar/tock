@@ -1,30 +1,27 @@
 import { omit, Show, untrack, type ComponentProps } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import * as M from "@ui-sdk/solid/menu"
-import { buttonVariants } from "./button"
 import { Icon } from "./icon"
 import { cn } from "~/lib/utils"
 import { trackLayer } from "~/lib/layers"
 
 /**
- * Menus, t3code's (t3code:apps/web/src/components/ui/menu.tsx @f0a25747) on ui-sdk Menu, which owns focus, typeahead,
- * submenus and dismissal. Each part keeps t3code's classes; ui-sdk names the parts' data-slot itself (menu-content, menu-item, menu-trigger…), and the
- * elements drawn here keep t3code's (menu-item-label, menu-shortcut, menu-item-detail). ui-sdk puts the popup itself in the top
- * layer, so t3code's positioner (z-[130]) has no element of its own; the popup carries t3code's popup classes and
- * wraps its items in t3code's scrolling viewport div. It renders into the body, as t3code's portal does, so it inherits
- * the page's type and not the trigger's.
+ * Menus on ui-sdk Menu, which owns focus, typeahead, submenus and dismissal, drawn as Duet's Menu (data-cds="Menu"):
+ * the popover surface with the panel ring and shadow, a 6px scroller inset, control-height rows at the control weight
+ * that take the selected fill when highlighted, muted footnote labels and shortcuts, and a muted line between groups.
+ * ui-sdk puts the popup in the top layer and renders it into the body, so it inherits the page's type, not the trigger's.
  */
 type Cls<S> = JSX.ClassValue | ((state: S) => JSX.ClassValue)
 const withClass = <S,>(base: string, extra: Cls<S> | undefined) => (typeof extra === "function" ? (state: S) => cn(base, extra(state) as string) : cn(base, extra as string))
 
-/** t3code's MenuPopup classes, for a popup ui-sdk Menu doesn't draw (the composer's suggestion list). */
+/** Duet's Menu popup (data-cds="Menu"): the popover surface, the panel ring and shadow, a radius 6px over the control's. */
 export const menuPopupClass =
-  "glass-menu relative flex origin-(--transform-origin) rounded-8 shadow-medium outline-none focus:outline-none  [-webkit-app-region:no-drag] max-w-[calc(100vw-2rem)]"
-/** t3code's MenuPopup viewport: the scrolling box inside the popup. */
-export const menuViewportClass = "max-h-(--available-height) w-full overflow-y-auto p-1"
-/** t3code's MenuItem classes. */
+  "relative flex min-w-[128px] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col rounded-[calc(var(--cds-radius)+var(--spacing)*1.5)] bg-surface-popover text-body font-normal text-primary shadow-panel outline-none select-none [-webkit-app-region:no-drag] focus:outline-none"
+/** Duet's menu scroller: 6px in from the popup's edge. */
+export const menuViewportClass = "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] p-1.5"
+/** Duet's menu row: control height, 10px in, body text at the control weight, the selected fill when highlighted. */
 export const menuItemClass =
-  "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-4 px-2 py-1 text-base text-fg outline-none transition-colors hover:duration-(--speed-instant) data-highlighted:duration-(--speed-instant) hover:bg-surface-pressed hover:text-fg-strong hover:[&>svg:not([class*='text-'])]:text-current data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-surface-pressed data-inset:ps-8 data-highlighted:text-fg-strong data-highlighted:[&>svg:not([class*='text-'])]:text-current data-[variant=destructive]:text-danger data-[variant=destructive]:hover:bg-danger-tint data-[variant=destructive]:hover:text-danger data-[variant=destructive]:data-highlighted:bg-danger-tint data-[variant=destructive]:data-highlighted:text-danger data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-fg-muted data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0"
+  "flex w-full cursor-pointer select-none items-center gap-xs rounded px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] text-body font-control text-primary outline-none data-highlighted:bg-fill-ghost-selected data-popup-open:bg-fill-ghost-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=destructive]:text-danger data-inset:ps-9 [&>svg]:pointer-events-none [&>svg]:mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-4"
 
 export const { MenuTrigger, MenuContextTrigger, MenuSub, MenuGroup, MenuRadioGroup, MenuItems, createMenuController } = M
 
@@ -82,8 +79,7 @@ export function MenuItem(props: ComponentProps<typeof M.MenuItem> & { inset?: bo
       class={withClass(
         cn(
           menuItemClass,
-          props.variant === "ghost" && buttonVariants({ variant: "ghost", size: "compact", className: "h-auto min-h-7 w-full sm:text-xs" }),
-          props.density === "touch" && "min-h-10 sm:min-h-10",
+          props.density === "touch" && "min-h-10",
         ),
         props.class,
       )}
@@ -102,7 +98,7 @@ export function MenuCheckboxItem(props: ComponentProps<typeof M.MenuCheckboxItem
       {...omit(props, "class", "children", "variant")}
       class={withClass(
         cn(
-          "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-4 py-1 ps-2 text-base text-fg outline-none transition-colors hover:duration-(--speed-instant) data-highlighted:duration-(--speed-instant) hover:bg-surface-pressed hover:text-fg-strong data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-surface-pressed data-highlighted:text-fg-strong data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          "grid in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer select-none items-center gap-xs rounded px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] text-body font-control text-primary outline-none data-highlighted:bg-fill-ghost-selected data-popup-open:bg-fill-ghost-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=destructive]:text-danger data-inset:ps-9 [&>svg]:pointer-events-none [&>svg]:mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-4",
           "grid-cols-[1rem_minmax(0,1fr)] pe-4",
           props.variant === "icon" && "grid-cols-[0.625rem_minmax(0,1fr)]",
         ),
@@ -124,7 +120,7 @@ export function MenuRadioItem(props: ComponentProps<typeof M.MenuRadioItem>) {
     <M.MenuRadioItem
       {...omit(props, "class", "children")}
       class={withClass(
-        "[&_svg]:-mx-0.5 flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center rounded-4 px-2 py-1 text-base text-fg outline-none transition-colors hover:duration-(--speed-instant) data-highlighted:duration-(--speed-instant) data-checked:bg-surface-hover hover:bg-surface-pressed hover:text-fg-strong data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-surface-pressed data-highlighted:text-fg-strong data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] flex w-full cursor-pointer select-none items-center gap-xs rounded px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] text-body font-control text-primary outline-none data-highlighted:bg-fill-ghost-selected data-popup-open:bg-fill-ghost-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=destructive]:text-danger data-inset:ps-9 [&>svg]:pointer-events-none [&>svg]:mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-4 data-checked:bg-fill-ghost-hover",
         props.class,
       )}
     >
@@ -148,23 +144,23 @@ export function MenuGroupLabel(props: ComponentProps<typeof M.MenuGroupLabel> & 
     <M.MenuGroupLabel
       data-inset={props.inset ? "" : undefined}
       {...omit(props, "class", "inset")}
-      class={withClass("px-2 py-1.5 font-medium text-fg-muted text-xs data-inset:ps-9 sm:data-inset:ps-8", props.class)}
+      class={withClass("px-2.5 py-1 text-footnote font-medium text-muted data-inset:ps-9", props.class)}
     />
   )
 }
 
 export function MenuSeparator(props: ComponentProps<typeof M.MenuSeparator>) {
-  return <M.MenuSeparator {...omit(props, "class")} class={withClass("mx-2 my-1 h-px bg-border", props.class)} />
+  return <M.MenuSeparator {...omit(props, "class")} class={withClass("mx-2.5 my-1 h-px bg-[color:var(--cds-border-line-muted)]", props.class)} />
 }
 
 /** t3code's MenuShortcut: a key chord at the row's end. */
 export function MenuShortcut(props: JSX.HTMLAttributes<HTMLElement> & { class?: string }) {
-  return <kbd data-slot="menu-shortcut" {...props} class={cn("ms-auto font-medium font-sans text-fg-muted text-xs", props.class)} />
+  return <kbd data-slot="menu-shortcut" {...props} class={cn("ms-auto inline-flex shrink-0 items-baseline gap-[0.15em] font-sans text-footnote text-muted pointer-coarse:hidden", props.class)} />
 }
 
 /** t3code's MenuItemDetail: a trailing value on a row, read as text at the row's size. */
 export function MenuItemDetail(props: JSX.HTMLAttributes<HTMLSpanElement> & { class?: string }) {
-  return <span data-slot="menu-item-detail" {...props} class={cn("ms-auto shrink-0 ps-4 text-fg-muted tabular-nums", props.class)} />
+  return <span data-slot="menu-item-detail" {...props} class={cn("ms-auto shrink-0 ps-4 text-secondary tabular-nums", props.class)} />
 }
 
 export function MenuSubTrigger(props: ComponentProps<typeof M.MenuSubTrigger> & { inset?: boolean; density?: "default" | "touch" }) {
@@ -175,14 +171,14 @@ export function MenuSubTrigger(props: ComponentProps<typeof M.MenuSubTrigger> & 
       {...omit(props, "class", "children", "inset", "density")}
       class={withClass(
         cn(
-          "[&>svg:not(:last-child)]:-mx-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-4 px-2 py-1 text-base text-fg outline-none transition-colors hover:duration-(--speed-instant) data-highlighted:duration-(--speed-instant) hover:bg-surface-pressed hover:text-fg-strong hover:[&_svg:not([class*='text-'])]:text-current data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-surface-pressed data-popup-open:bg-surface-pressed data-inset:ps-8 data-highlighted:text-fg-strong data-highlighted:[&_svg:not([class*='text-'])]:text-current data-popup-open:text-fg-strong data-popup-open:[&_svg:not([class*='text-'])]:text-current data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-fg-muted [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0",
+          "flex w-full cursor-pointer select-none items-center gap-xs rounded px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] text-body font-control text-primary outline-none data-highlighted:bg-fill-ghost-selected data-popup-open:bg-fill-ghost-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=destructive]:text-danger data-inset:ps-9 [&>svg]:pointer-events-none [&>svg]:mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-4",
           props.density === "touch" && "min-h-10 sm:min-h-10",
         ),
         props.class,
       )}
     >
       {props.children as JSX.Element}
-      <Icon name="caret-right" class="-me-0.5 ms-auto opacity-80" />
+      <Icon name="caret-right" class="ms-auto size-3.5 text-muted" />
     </M.MenuSubTrigger>
   )
 }

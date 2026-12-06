@@ -26,7 +26,7 @@ import { TooltipLabel } from "~/components/ui/tooltip"
 /** t3code:ComposerAttachmentStrip.tsx:67-78 (ComposerImageFallback). */
 function ComposerImageFallback() {
   return (
-    <span role="img" aria-label="Image attachment" class="flex size-full items-center justify-center p-3 text-fg-muted">
+    <span role="img" aria-label="Image attachment" class="flex size-full items-center justify-center p-3 text-secondary">
       <Icon aria-hidden="true" class="size-4" name="image" />
     </span>
   )
@@ -114,7 +114,7 @@ export function ComposerAttachmentMediaRow(props: {
         {(image) => {
           const ready = () => image.status !== "preparing"
           return (
-            <div data-chat-composer-expanded-image="true" class="group/attachment relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-8 bg-surface">
+            <div data-chat-composer-expanded-image="true" class="group/attachment relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg bg-page">
               <Show when={image.file} fallback={<ComposerImageFallback />}>
                 <Pressable
                   class={cn("h-full w-full", ready() && "cursor-zoom-in")}
@@ -140,7 +140,7 @@ export function ComposerAttachmentMediaRow(props: {
                 </Pressable>
               </Show>
               <Show when={!ready() || image.status === "uploading"}>
-                <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg">
+                <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-backdrop px-1 text-center text-3xs text-primary">
                   {image.status === "uploading" ? <ComposerAttachmentUploadProgress item={image} /> : "Preparing"}
                 </span>
               </Show>
@@ -158,7 +158,7 @@ export function ComposerAttachmentMediaRow(props: {
       </For>
       <For each={props.videos}>
         {(file) => (
-          <div class="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-8 bg-scrim">
+          <div class="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg bg-scrim">
             <Pressable
               class="flex h-full w-full cursor-zoom-in flex-col items-center justify-center gap-1 px-1 text-on-scrim"
               aria-label={`Play ${file.name}`}
@@ -172,14 +172,14 @@ export function ComposerAttachmentMediaRow(props: {
                 {(bytes) => (
                   <>
                     <ComposerVideoThumbnail file={bytes()} />
-                    <span class="pointer-events-none absolute inset-0 bg-linear-to-t from-scrim-veil via-scrim-wash to-scrim-wash" />
+                    <span class="pointer-events-none absolute inset-0 bg-linear-to-t from-(--cds-backdrop) via-(--background-color-scrim-wash) to-(--background-color-scrim-wash)" />
                   </>
                 )}
               </Show>
               <Icon class="relative z-10 size-4 fill-current" name="play" />
             </Pressable>
             <Show when={file.status === "uploading"}>
-              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-surface-veil px-1 text-center text-3xs text-fg">
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-backdrop px-1 text-center text-3xs text-primary">
                 <ComposerAttachmentUploadProgress item={file} />
               </span>
             </Show>
@@ -207,12 +207,12 @@ export function ComposerAttachmentFileList(props: {
     <div class="mb-3 flex flex-col gap-1">
       <For each={props.files}>
         {(file) => (
-          <div class="flex min-w-0 items-center gap-2 py-1 text-sm text-fg">
+          <div class="flex min-w-0 items-center gap-2 py-1 text-body text-primary">
             <PierreEntryIcon pathValue={file.name} kind="file" />
             <Pressable class="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2" onClick={(event) => props.onPreviewFile(file.key, event.currentTarget)}>
               {file.name}
             </Pressable>
-            <span class="shrink-0 text-xs text-fg-muted">
+            <span class="shrink-0 text-caption text-secondary">
               <Show when={file.status === "uploading"} fallback={formatAttachmentSize(file.size)}>
                 <ComposerAttachmentUploadProgress item={file} fallback={formatAttachmentSize(file.size)} />
               </Show>

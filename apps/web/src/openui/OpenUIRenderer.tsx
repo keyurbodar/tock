@@ -587,7 +587,7 @@ export function OpenUIRenderer(props: {
     return (
       <div
         data-openui-surface=""
-        class="group/card flex min-w-0 max-w-full flex-col gap-3.5 rounded-16 bg-surface-raised p-4 shadow-xs"
+        class="group/card flex min-w-0 max-w-full flex-col gap-3.5 rounded-2xl bg-surface-panel p-4 shadow-sm"
         style={
           cardSwatches()
             ? {
@@ -601,7 +601,7 @@ export function OpenUIRenderer(props: {
         <Show when={title() || showStatus()}>
           <div class="flex items-center justify-between gap-2">
             <Show when={title()} fallback={<span />}>
-              <h3 class="min-w-0 truncate text-sm font-semibold tracking-tight text-fg-strong">{title()}</h3>
+              <h3 class="min-w-0 truncate text-body font-semibold tracking-tight text-primary">{title()}</h3>
             </Show>
             <Show when={showStatus()}>
               <div class="flex shrink-0 items-center gap-1.5">
@@ -610,7 +610,7 @@ export function OpenUIRenderer(props: {
                     type="button"
                     size="xs"
                     variant="ghost-muted"
-                    class="h-6 gap-1 rounded-6 px-1.5 text-2xs opacity-0 transition-opacity duration-(--speed-feedback) group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                    class="h-6 gap-1 rounded-md px-1.5 text-2xs opacity-0 transition-opacity duration-snap group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                     onClick={resetAllState}
                   >
                     <Icon name="arrow-clockwise" class="size-3" />
@@ -618,11 +618,11 @@ export function OpenUIRenderer(props: {
                   </Button>
                 </Show>
                 <Show when={props.streaming}>
-                  <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
+                  <span class="tk-shim rounded-md bg-fill-ghost-hover px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
                 </Show>
                 <Show when={!props.streaming && hasLiveQueries()}>
-                  <span class="inline-flex items-center gap-1.5 rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
-                    <span class={cn("size-1.5 rounded-rounded", queryError() ? "bg-danger" : isQueryLoading() ? "bg-warning" : "bg-success")} />
+                  <span class="inline-flex items-center gap-1.5 rounded-md bg-fill-ghost-hover px-1.5 py-0.5 text-2xs font-medium text-secondary">
+                    <span class={cn("size-1.5 rounded-full", queryError() ? "bg-danger" : isQueryLoading() ? "bg-warning" : "bg-success")} />
                     <span>{queryError() ? "Offline" : isQueryLoading() ? "Updating" : "Live"}</span>
                   </span>
                   <IconButton
@@ -643,13 +643,13 @@ export function OpenUIRenderer(props: {
 
         <Show when={isRootCard && queryError()}>
           {(err) => (
-            <div role="alert" class="flex items-center justify-between gap-2 rounded-10 bg-warning-tint px-3 py-2 text-xs text-warning">
+            <div role="alert" class="flex items-center justify-between gap-2 rounded-lg bg-tint-yellow px-3 py-2 text-caption text-warning">
               <span class="min-w-0 truncate">{`Live data unavailable: ${err()}`}</span>
               <Button
                 type="button"
                 size="xs"
                 variant="ghost"
-                class="h-6 shrink-0 px-2 text-xs text-warning hover:bg-wash"
+                class="h-6 shrink-0 px-2 text-caption text-warning hover:bg-fill-ghost-hover"
                 onClick={() => {
                   setQueryErrors({})
                   queryManager.invalidate()
@@ -678,8 +678,8 @@ export function OpenUIRenderer(props: {
         </For>
 
         <Show when={sources().length > 0}>
-          <footer class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-fg-muted">
-            <span class="font-medium text-fg-subtle">Sources</span>
+          <footer class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-caption text-secondary">
+            <span class="font-medium text-secondary">Sources</span>
             <For each={sources()}>
               {(src, idx) => (
                 <Show
@@ -696,7 +696,7 @@ export function OpenUIRenderer(props: {
                       href={href()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 text-fg-muted transition-colors duration-(--speed-feedback) hover:text-fg"
+                      class="inline-flex items-center gap-1 text-secondary transition-colors duration-snap hover:text-primary"
                     >
                       <span class="font-mono text-2xs opacity-70">[{idx() + 1}]</span>
                       <span>{src.sourceName ?? src.title}</span>
@@ -747,7 +747,7 @@ export function OpenUIRenderer(props: {
       <Show when={kind()} keyed>
         {(k) => {
           if (k === "empty") return null
-          if (k === "text") return <span class="wrap-anywhere text-sm text-fg">{String(resolve())}</span>
+          if (k === "text") return <span class="wrap-anywhere text-body text-primary">{String(resolve())}</span>
           if (k === "array") {
             const list = createMemo(() => {
               const v = resolve()
@@ -778,12 +778,12 @@ export function OpenUIRenderer(props: {
         >
           <div
             data-openui-error=""
-            class="flex w-full max-w-136 min-w-0 flex-col gap-2.5 rounded-16 bg-surface-raised p-4 shadow-xs"
+            class="flex w-full max-w-136 min-w-0 flex-col gap-2.5 rounded-2xl bg-surface-panel p-4 shadow-sm"
           >
             <div class="flex items-center justify-between gap-3">
               <div class="flex min-w-0 flex-col gap-0.5">
-                <span class="text-sm font-medium text-fg-strong">Couldn&apos;t render visual</span>
-                <span class="text-xs text-fg-muted">The generated OpenUI block contained invalid syntax.</span>
+                <span class="text-body font-medium text-primary">Couldn&apos;t render visual</span>
+                <span class="text-caption text-secondary">The generated OpenUI block contained invalid syntax.</span>
               </div>
               <Show when={props.onSend}>
                 <Button
@@ -796,9 +796,9 @@ export function OpenUIRenderer(props: {
                 </Button>
               </Show>
             </div>
-            <details class="text-xs text-fg-muted">
-              <summary class="cursor-pointer select-none hover:text-fg">Show source</summary>
-              <pre class="mt-2 max-h-48 overflow-auto rounded-8 bg-code-block p-2.5 font-mono text-xs text-fg">
+            <details class="text-caption text-secondary">
+              <summary class="cursor-pointer select-none hover:text-primary">Show source</summary>
+              <pre class="mt-2 max-h-48 overflow-auto rounded-lg bg-code p-2.5 font-mono text-caption text-primary">
                 <code>{props.code}</code>
               </pre>
             </details>
@@ -837,7 +837,7 @@ export function OpenUIRenderer(props: {
                         type="button"
                         size="xs"
                         variant="ghost-muted"
-                        class="h-6 gap-1 rounded-6 px-1.5 text-2xs"
+                        class="h-6 gap-1 rounded-md px-1.5 text-2xs"
                         onClick={resetAllState}
                       >
                         <Icon name="arrow-clockwise" class="size-3" />
@@ -845,11 +845,11 @@ export function OpenUIRenderer(props: {
                       </Button>
                     </Show>
                     <Show when={props.streaming}>
-                      <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
+                      <span class="tk-shim rounded-md bg-fill-ghost-hover px-1.5 py-0.5 text-2xs font-medium">Streaming</span>
                     </Show>
                     <Show when={!props.streaming && hasLiveQueries()}>
-                      <span class="inline-flex items-center gap-1.5 rounded-6 bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
-                        <span class={cn("size-1.5 rounded-rounded", queryError() ? "bg-danger" : isQueryLoading() ? "bg-warning" : "bg-success")} />
+                      <span class="inline-flex items-center gap-1.5 rounded-md bg-fill-ghost-hover px-1.5 py-0.5 text-2xs font-medium text-secondary">
+                        <span class={cn("size-1.5 rounded-full", queryError() ? "bg-danger" : isQueryLoading() ? "bg-warning" : "bg-success")} />
                         <span>{queryError() ? "Offline" : isQueryLoading() ? "Updating" : "Live"}</span>
                       </span>
                       <IconButton
@@ -867,13 +867,13 @@ export function OpenUIRenderer(props: {
                 </Show>
                 <Show when={queryError()}>
                   {(err) => (
-                    <div role="alert" class="flex items-center justify-between gap-2 rounded-10 bg-warning-tint px-3 py-2 text-xs text-warning">
+                    <div role="alert" class="flex items-center justify-between gap-2 rounded-lg bg-tint-yellow px-3 py-2 text-caption text-warning">
                       <span class="min-w-0 truncate">{`Live data unavailable: ${err()}`}</span>
                       <Button
                         type="button"
                         size="xs"
                         variant="ghost"
-                        class="h-6 shrink-0 px-2 text-xs text-warning hover:bg-wash"
+                        class="h-6 shrink-0 px-2 text-caption text-warning hover:bg-fill-ghost-hover"
                         onClick={() => {
                           setQueryErrors({})
                           queryManager.invalidate()

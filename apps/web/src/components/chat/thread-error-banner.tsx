@@ -13,7 +13,7 @@ export function ThreadErrorBanner(props: { error: string | null; onDismiss?: () 
   return (
     <Show when={props.error}>
       {(error) => (
-        <div class="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3 transition-[opacity,translate] duration-(--speed-stream) ease-out-quint starting:-translate-y-1 starting:opacity-0">
+        <div class="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3 transition-[opacity,translate] duration-sheet ease-out starting:-translate-y-1 starting:opacity-0">
           <Alert variant="error" surface="glass" controlAlignment="first-line">
             <Icon class="size-3" name="warning-circle" />
             <AlertDescription>

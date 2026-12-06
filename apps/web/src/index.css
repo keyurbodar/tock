@@ -1,5 +1,7 @@
 /* Tock's app stylesheet. Every value comes from the semantic and component tokens in ./tokens.css; this file holds only rules. */
 @layer ui-sdk, theme, base, components, utilities;
+@import "allo-font/allo.css";
+@import "@fontsource-variable/source-serif-4";
 @import "tailwindcss";
 @import "./tokens.css";
 @import "skullet/styles.css";
@@ -41,11 +43,11 @@
   --workspace-native-controls-inset: 0px;
   --workspace-titlebar-control-size: 1.75rem;
   --workspace-titlebar-control-gap: 0.75rem;
-  --chat-content-max-width: 46rem;
+  --chat-content-max-width: 46.5rem;
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
   --font-size-prompt-touch: max(var(--font-size-prompt, 1rem), 16px);
-  --font-size-code: var(--text-sm);
+  --font-size-code: var(--text-body);
   --workspace-gutter: 0.75rem;
   --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
   --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
@@ -60,9 +62,9 @@
 /* skullet's skeletons on Linear's surfaces: a shade bar under the app's loading shimmer, text drawn x-height to baseline
    so dense 13px rows read as lines rather than slabs. */
 :root {
-  --skullet-base: var(--color-surface-sunken);
-  --skullet-highlight: var(--color-surface-hover);
-  --skullet-radius: var(--radius-4);
+  --skullet-base: var(--cds-surface-0);
+  --skullet-highlight: var(--cds-fill-ghost-hover);
+  --skullet-radius: var(--radius-sm);
   --skullet-text-top: x-height;
   --skullet-text-bottom: baseline;
 }
@@ -80,7 +82,7 @@
   ::before,
   ::after {
     box-sizing: border-box;
-    border-color: var(--color-border);
+    border-color: var(--cds-border);
   }
   html {
     height: 100%;
@@ -92,8 +94,8 @@
   }
   html,
   body {
-    background-color: var(--color-surface);
-    color: var(--color-fg);
+    background-color: var(--cds-page-bg);
+    color: var(--cds-text-primary);
   }
   body {
     margin: 0;
@@ -101,11 +103,9 @@
     overflow: hidden;
     overscroll-behavior: none;
     font-family: var(--font-sans);
-    font-weight: var(--font-weight-body);
-    font-feature-settings: "cv02", "cv03", "cv04";
+    font-weight: var(--font-weight-normal);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: geometricPrecision;
   }
   #app {
     height: 100%;
@@ -126,8 +126,8 @@
     font-feature-settings: "kern", "calt" 0, "liga" 0;
   }
   ::selection {
-    color: var(--color-selection-text);
-    background: var(--color-selection-bg);
+    color: var(--cds-text-primary);
+    background: var(--cds-bg-accent);
   }
   :focus:not(:focus-visible) {
     outline: none;
@@ -137,7 +137,7 @@
     outline-offset: var(--focus-ring-offset);
   }
   :where(a:focus-visible, button:focus-visible) {
-    border-radius: var(--radius-4);
+    border-radius: var(--radius-sm);
   }
   :where([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):focus-visible {
     outline: none;
@@ -204,32 +204,32 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   height: var(--scrollbar-size);
 }
 :where(:not(iframe))::-webkit-scrollbar-track {
-  background: var(--color-scrollbar-track);
+  background: var(--cds-alpha-0);
 }
 :where(:not(iframe))::-webkit-scrollbar-thumb {
-  background: var(--color-scrollbar-thumb);
-  border-radius: var(--radius-rounded);
+  background: var(--cds-fill-secondary);
+  border-radius: var(--radius-full);
 }
 :where(:not(iframe))::-webkit-scrollbar-thumb:hover {
-  background: var(--color-scrollbar-thumb-hover);
+  background: var(--cds-fill-secondary-hover);
 }
 :where(:not(iframe))::-webkit-scrollbar-thumb:active {
-  background: var(--color-scrollbar-thumb-active);
+  background: var(--cds-border-stronger);
 }
 
 ::highlight(t3-thread-find) {
-  background-color: var(--color-find-match);
-  color: var(--color-find-match-fg);
+  background-color: var(--cds-bg-highlight);
+  color: var(--cds-on-warning);
 }
 ::highlight(t3-thread-find-active) {
-  background-color: var(--color-find-match-active);
-  color: var(--color-find-match-fg);
+  background-color: var(--cds-fill-warning);
+  color: var(--cds-on-warning);
 }
 ::highlight(t3-assistant-citation) {
-  background-color: color-mix(in oklab, var(--color-accent) calc(var(--assistant-citation-highlight-opacity) * 100%), transparent);
+  background-color: color-mix(in oklab, var(--cds-fill-accent) calc(var(--assistant-citation-highlight-opacity) * 100%), transparent);
 }
 ::highlight(t3-assistant-citation-comment) {
-  background-color: color-mix(in oklab, var(--color-accent) 45%, transparent);
+  background-color: color-mix(in oklab, var(--cds-fill-accent) 45%, transparent);
 }
 @property --assistant-citation-highlight-opacity {
   syntax: "<number>";
@@ -247,7 +247,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   }
   [data-settings-page-scroll] div.settings-search-target-pulse,
   [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
-    border-radius: var(--radius-12);
+    border-radius: var(--radius-xl);
     box-shadow: var(--shadow-focus);
   }
   [data-settings-page-scroll] .settings-search-target-pulse:focus {
@@ -313,8 +313,8 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     color: transparent;
     background-image:
-      linear-gradient(to right, transparent, var(--color-fg-strong), transparent),
-      linear-gradient(var(--color-fg-muted), var(--color-fg-muted));
+      linear-gradient(to right, transparent, var(--cds-text-primary), transparent),
+      linear-gradient(var(--cds-text-secondary), var(--cds-text-secondary));
     background-size:
       4.5rem 100%,
       100% 100%;
@@ -325,56 +325,34 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   }
 }
 @utility virtualized-scroll-fade {
-  mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(var(--color-scrim), var(--color-scrim));
+  mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(var(--cds-surface-0), var(--cds-surface-0));
   mask-position: left, right;
   mask-repeat: no-repeat;
   mask-size: calc(100% - var(--scrollbar-size)) 100%, var(--scrollbar-size) 100%;
 }
 
-/* Glass, restored from before the Linear swap: the translucent, blurred surface of the composer's attached @, # and /
-   menus, the question and approval docks, menus, popovers and dialogs. glass takes its fill from --glass-fill (the
-   raised surface unless a component sets one), so a tinted banner stays tinted. Without backdrop-filter support each
-   falls back to its opaque fill. packages/lint/check.ts keeps every overlay on one of these. */
+/* Duet's overlays are solid: menus and popovers on the popover surface with the popover shadow, dialogs the same over a
+   dimmed page. The names stay so every overlay keeps one utility; only Make's menu blurs what is behind it. */
 @utility glass {
-  background: color-mix(in srgb, var(--glass-fill, var(--color-surface-raised)) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--glass-fill, var(--color-surface-raised)) !important;
-  }
+  background: var(--glass-fill, var(--cds-surface-popover));
 }
 @utility glass-menu {
-  background: color-mix(in srgb, var(--color-surface-raised) 18%, color-mix(in srgb, var(--color-surface-raised) var(--glass-opacity), transparent));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  box-shadow: inset 0 1px 0 var(--composer-highlight), var(--shadow-medium);
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--color-surface-raised) !important;
-  }
+  background: var(--cds-surface-popover);
+  border-radius: calc(var(--cds-radius) + var(--spacing) * 1.5);
+  box-shadow: var(--shadow-panel);
 }
 @utility glass-dialog {
-  background: color-mix(in srgb, var(--color-surface) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border-color: var(--glass-edge);
-  box-shadow: var(--shadow-high);
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--color-surface-raised) !important;
-  }
+  background: var(--cds-surface-popover);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-panel);
 }
 @utility dialog-backdrop {
-  background: var(--color-overlay);
-  -webkit-backdrop-filter: blur(var(--glass-backdrop-blur));
-  backdrop-filter: blur(var(--glass-backdrop-blur));
+  background: var(--cds-backdrop);
 }
-@media (prefers-reduced-transparency: reduce) {
-  .glass,
-  .glass-menu,
-  .glass-dialog {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background: var(--color-surface-raised);
-  }
+@utility make-veil {
+  background: var(--make-veil);
+  -webkit-backdrop-filter: blur(var(--make-blur));
+  backdrop-filter: blur(var(--make-blur));
 }
 
 /* Chat markdown rendering */
@@ -406,19 +384,19 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 :is(.chat-markdown, .composer-tiptap) h6 {
   margin: 1.25rem 0 0.5rem;
   font-weight: var(--font-weight-semibold);
-  color: var(--color-fg);
+  color: var(--cds-text-primary);
 }
 
 :is(.chat-markdown, .composer-tiptap) h1 {
-  font-size: var(--text-xl);
-  line-height: var(--text-xl--line-height);
-  letter-spacing: var(--text-xl--letter-spacing);
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  letter-spacing: var(--text-title--letter-spacing);
 }
 
 :is(.chat-markdown, .composer-tiptap) h2 {
-  font-size: var(--text-lg);
-  line-height: var(--text-lg--line-height);
-  letter-spacing: var(--text-lg--letter-spacing);
+  font-size: var(--text-heading);
+  line-height: var(--text-heading--line-height);
+  letter-spacing: var(--text-heading--letter-spacing);
 }
 
 :is(.chat-markdown, .composer-tiptap) h3 {
@@ -430,13 +408,13 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 :is(.chat-markdown, .composer-tiptap) h4,
 :is(.chat-markdown, .composer-tiptap) h5,
 :is(.chat-markdown, .composer-tiptap) h6 {
-  font-size: var(--text-sm);
-  line-height: var(--text-sm--line-height);
-  letter-spacing: var(--text-sm--letter-spacing);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  letter-spacing: var(--text-body--letter-spacing);
 }
 
 :is(.chat-markdown, .composer-tiptap) h6 {
-  color: var(--color-fg-muted);
+  color: var(--cds-text-secondary);
 }
 
 :is(.chat-markdown, .composer-tiptap) ul {
@@ -603,7 +581,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 
 /* File links and context chips own their color and focus ring. */
 .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
-  color: var(--color-link);
+  color: var(--cds-text-accent);
 }
 
 .chat-markdown
@@ -637,7 +615,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 /* Surface borders can blend into dark message bubbles; rules need a readable color. */
 :is(.chat-markdown, .composer-tiptap) hr {
   @variant dark {
-    border-color: var(--color-fg-muted);
+    border-color: var(--cds-text-secondary);
   }
 }
 
@@ -666,9 +644,9 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   border-radius: 0.25rem;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  background: color-mix(in srgb, var(--color-fg) 10%, transparent);
+  background: color-mix(in srgb, var(--cds-text-primary) 10%, transparent);
   padding: 0.1em 0.35em;
-  color: var(--color-fg);
+  color: var(--cds-text-primary);
   font-size: 0.85em;
 }
 
@@ -685,10 +663,10 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   max-width: 100%;
   overflow-x: auto;
   border-radius: 0.5rem;
-  background: var(--color-code-block);
+  background: var(--cds-bg-neutral);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-border) 78%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--cds-border-line) 78%, transparent) transparent;
 }
 
 .chat-markdown pre code {
@@ -703,11 +681,11 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 
 .chat-markdown pre::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-border) 78%, transparent);
+  background: color-mix(in srgb, var(--cds-border-line) 78%, transparent);
 }
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock-header {
-  color: color-mix(in srgb, var(--color-fg) 72%, transparent);
+  color: color-mix(in srgb, var(--cds-text-primary) 72%, transparent);
 }
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock pre {
@@ -763,7 +741,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
     [data-language="plain" i],
     [data-language="plaintext" i]
   ) {
-  color: var(--color-fg) !important;
+  color: var(--cds-text-primary) !important;
 }
 
 /* Words own their arrival (.tk-wd). Blocks that carry no word spans (code, tables, rules, images, diagrams) fade in
@@ -775,7 +753,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 
 .chat-markdown[data-streaming] > :is(pre, table, hr, img, .chat-markdown-table-container),
 .chat-markdown[data-streaming] :is(.chat-markdown-shiki, .chat-markdown-mermaid) {
-  transition: opacity var(--speed-stream) var(--ease-out-quint);
+  transition: opacity var(--cds-dur-sheet) var(--cds-ease-out);
 
   @starting-style {
     opacity: 0;
@@ -792,9 +770,9 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   border-collapse: collapse;
   overflow-wrap: normal;
   word-break: normal;
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
-  letter-spacing: var(--text-xs--letter-spacing);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  letter-spacing: var(--text-caption--letter-spacing);
 }
 
 /* Top-aligned so wrapped rows share a first line, and the outer columns sit
@@ -816,13 +794,13 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 }
 
 .chat-markdown thead th {
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cds-border-line) 60%, transparent);
   padding-block: 0.55rem;
   font-weight: 600;
 }
 
 .chat-markdown tbody td {
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cds-border-line) 60%, transparent);
 }
 
 /* Caps a long path, URL, or chip at 24rem; text past the cap wraps. */
@@ -850,75 +828,82 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   .chat-markdown-table-container
   [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
   opacity: 1;
-  --app-scrollbar-thumb: color-mix(in srgb, var(--color-fg-muted) 60%, transparent);
-  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--color-fg-muted) 80%, transparent);
+  --app-scrollbar-thumb: color-mix(in srgb, var(--cds-text-secondary) 60%, transparent);
+  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--cds-text-secondary) 80%, transparent);
 }
 
 
-/* Chat turns, at the metrics they had before the Linear swap (4b8ef0a): 14/20 text, 8px 13px padding, an 18px radius
-   with 5px joins, and the human bubble's tail. The human bubble is the rose accent; the agent turn sits on its own role. */
+/* Duet's layered washes: a hover laid over a fill without replacing it (a selected row, a secondary button). */
+@utility layers-1-fill-ghost-hover {
+  background-image: linear-gradient(var(--cds-fill-ghost-hover) 0 0);
+}
+@utility layers-2-fill-ghost-hover {
+  background-image: linear-gradient(var(--cds-fill-ghost-hover) 0 0), linear-gradient(var(--cds-fill-ghost-hover) 0 0);
+}
+@utility layers-3-fill-ghost-hover {
+  background-image: linear-gradient(var(--cds-fill-ghost-hover) 0 0), linear-gradient(var(--cds-fill-ghost-hover) 0 0), linear-gradient(var(--cds-fill-ghost-hover) 0 0);
+}
+@utility layers-1-accent-layer {
+  background-image: linear-gradient(var(--cds-bg-accent-layer) 0 0);
+}
+
+/* Your bubble takes the channel's colour (the thread sets data-tone, Tock's tone named for Duet's colour); Everything keeps clay. */
+[data-tone="clay"] { --bubble: var(--color-channel-clay-bubble); }
+[data-tone="sky"] { --bubble: var(--color-channel-cornflower-bubble); }
+[data-tone="rose"] { --bubble: var(--color-channel-rose-bubble); }
+[data-tone="sage"] { --bubble: var(--color-channel-cactus-bubble); }
+[data-tone="lilac"] { --bubble: var(--color-channel-heather-bubble); }
+[data-tone="sand"] { --bubble: var(--color-channel-jade-bubble); }
+[data-tone="ochre"] { --bubble: var(--color-channel-ochre-bubble); }
+[data-tone="teal"] { --bubble: var(--color-channel-mineral-bubble); }
+[data-tone="slate"] { --bubble: var(--color-channel-plum-bubble); }
+[data-tone="plum"] { --bubble: var(--color-channel-clover-bubble); }
+
+/* Chat bubbles, as Duet draws them: body text (14/20), 7px 14px padding (--spacing 1.75, 3.5), an 18px radius
+   (--radius-bubble). Yours takes the channel's colour (--bubble) and, last in a run, squares its bottom-end corner and
+   grows Duet's 6x11 tail; Claude's is the 10% control fill. */
 .tk-bubble-me,
 .tk-bubble-agent {
   position: relative;
   max-width: 100%;
-  padding: 0.5rem 0.8125rem;
-  border-radius: var(--bubble-radius);
-  font-size: var(--text-sm);
-  line-height: var(--text-sm--line-height);
-  letter-spacing: var(--text-sm--letter-spacing);
-  font-weight: var(--font-weight-body);
+  padding: --spacing(1.75) --spacing(3.5);
+  border-radius: var(--radius-bubble);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  font-weight: var(--font-weight-normal);
+  color: var(--cds-text-primary);
   overflow-wrap: anywhere;
 }
 .tk-bubble-me {
-  background: var(--color-bubble-human);
-  color: var(--color-bubble-human-fg);
+  background: var(--bubble);
 }
 .tk-bubble-me[data-tail="true"] {
-  border-bottom-right-radius: var(--bubble-tail-radius);
-  margin-right: 6px;
-}
-.tk-bubble-me[data-tail="true"]::before {
-  content: "";
-  position: absolute;
-  right: -7px;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  background: var(--color-bubble-human);
-  border-bottom-left-radius: 12px 10px;
-  pointer-events: none;
+  border-end-end-radius: 0;
+  margin-inline-end: --spacing(1.5);
 }
 .tk-bubble-me[data-tail="true"]::after {
   content: "";
   position: absolute;
-  right: -12px;
+  inset-inline-end: calc(--spacing(1.5) * -1);
   bottom: 0;
-  width: 12px;
-  height: 16px;
-  background: var(--color-surface);
-  border-bottom-left-radius: 9px;
+  width: --spacing(1.5);
+  height: 11px;
+  background: var(--bubble);
+  clip-path: path("M-1 0H0C0 7 3.6 9.5 6 11C3.5 10.5 1.5 11 0 11H-1Z");
   pointer-events: none;
 }
-.tk-bubble-me[data-group-prev="true"] {
-  border-top-right-radius: var(--bubble-radius-joined);
+.tk-bubble-me[data-tail="true"]:dir(rtl)::after {
+  clip-path: path("M7 0H6C6 7 2.4 9.5 0 11C2.5 10.5 4.5 11 6 11H7Z");
 }
 .tk-bubble-me[data-group-next="true"] {
-  border-bottom-right-radius: var(--bubble-radius-joined);
-  margin-right: 6px;
+  margin-inline-end: --spacing(1.5);
 }
 .tk-bubble-me .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
   color: inherit;
   text-decoration: underline;
 }
 .tk-bubble-agent {
-  background: var(--color-bubble-agent);
-  color: var(--color-bubble-agent-fg);
-}
-.tk-bubble-agent[data-group-prev="true"] {
-  border-top-left-radius: var(--bubble-radius-joined);
-}
-.tk-bubble-agent[data-group-next="true"] {
-  border-bottom-left-radius: var(--bubble-radius-joined);
+  background: var(--cds-fill-control);
 }
 /* A streamed reply whose first whole word has not arrived yet draws no bubble: an empty grey shell read as a glitch. */
 .tk-bubble-agent:has(> [data-thread-find-text] > .chat-markdown[data-empty]:only-child) {
@@ -933,7 +918,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 /* Calm airy streaming motion: each newly arrived phrase breathes softly from a subtle fog into crisp focus once. */
 .tk-wd {
   display: inline;
-  animation: tk-word-in var(--speed-stream) var(--ease-out-quint) both;
+  animation: tk-word-in var(--cds-dur-sheet) var(--cds-ease-out) both;
 }
 @keyframes tk-word-in {
   from {
@@ -949,8 +934,8 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 /* Calm airy arrival for newly streamed generative card sections (monotonic, never replayed on reload). */
 .tk-viz-in {
   animation:
-    tk-word-in var(--speed-stream) var(--ease-out-quint) both,
-    tk-viz-rise var(--speed-stream) var(--ease-out-quint) both;
+    tk-word-in var(--cds-dur-sheet) var(--cds-ease-out) both,
+    tk-viz-rise var(--cds-dur-sheet) var(--cds-ease-out) both;
 }
 @keyframes tk-viz-rise {
   from {
@@ -984,21 +969,21 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   max-width: min(360px, 100%);
   padding: 0 12px 0 7px;
   overflow: hidden;
-  border-radius: var(--radius-rounded);
-  background: var(--color-control);
-  color: var(--color-fg);
-  font-size: var(--text-ui);
-  letter-spacing: var(--text-ui--letter-spacing);
+  border-radius: var(--radius-full);
+  background: var(--cds-fill-control);
+  color: var(--cds-text-primary);
+  font-size: var(--text-footnote);
+  letter-spacing: var(--text-footnote--letter-spacing);
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color var(--speed-feedback) var(--ease-out-quint),
-    scale var(--speed-feedback) var(--ease-out-quint);
+    background-color var(--cds-dur-snap) var(--cds-ease-out),
+    scale var(--cds-dur-snap) var(--cds-ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .tk-chip:hover {
-    background: var(--color-control-hover);
+    background: var(--cds-fill-control-hover);
   }
 }
 .tk-chip > * {
@@ -1011,9 +996,9 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 }
 .tk-chip .tk-clk {
   flex: none;
-  color: var(--color-fg-muted);
-  font-size: var(--text-xs);
-  letter-spacing: var(--text-xs--letter-spacing);
+  color: var(--cds-text-secondary);
+  font-size: var(--text-caption);
+  letter-spacing: var(--text-caption--letter-spacing);
   font-weight: var(--font-weight-body);
   font-variant-numeric: tabular-nums;
 }
@@ -1034,8 +1019,8 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 .tk-chip-typing i {
   width: 5px;
   height: 5px;
-  border-radius: var(--radius-circle);
-  background: var(--color-fg-muted);
+  border-radius: var(--radius-full);
+  background: var(--cds-text-secondary);
   animation: var(--animate-dot);
   animation-play-state: var(--visible-animation-state, running);
 }
@@ -1063,7 +1048,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 /* A new step fades in from the inline start; a label that changes rolls up into place. data-new marks a step that
    arrived just now, so a remount or a return to the chat never replays the slide. */
 .tk-chip-slide-in[data-new] {
-  animation: tk-chip-slide var(--speed-stream) var(--ease-out-quint) both;
+  animation: tk-chip-slide var(--cds-dur-sheet) var(--cds-ease-out) both;
 }
 .tk-chip-slide-in[data-new]:dir(rtl) {
   animation-name: tk-chip-slide-rtl;
@@ -1081,7 +1066,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
   }
 }
 .tk-roll-in {
-  animation: tk-roll-in var(--speed-stream) var(--ease-out-quint) both;
+  animation: tk-roll-in var(--cds-dur-sheet) var(--cds-ease-out) both;
 }
 @keyframes tk-roll-in {
   from {
@@ -1099,24 +1084,24 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-wd, .tk-viz-in, [data-e
 }
 @media (hover: hover) and (pointer: fine) {
   .tk-chip-done:hover {
-    background: var(--color-surface-hover);
+    background: var(--cds-fill-ghost-hover);
   }
 }
 button.tk-chip:active {
-  scale: var(--scale-press);
-  background: var(--color-surface-pressed);
+  scale: var(--tock-scale-press);
+  background: var(--cds-fill-secondary);
 }
 .tk-chip-done .tk-wl {
-  color: var(--color-fg-muted);
+  color: var(--cds-text-secondary);
 }
 .tk-chip-done .tk-clk {
-  color: var(--color-fg);
-  font-size: var(--text-ui);
-  letter-spacing: var(--text-ui--letter-spacing);
+  color: var(--cds-text-primary);
+  font-size: var(--text-footnote);
+  letter-spacing: var(--text-footnote--letter-spacing);
   font-weight: var(--font-weight-medium);
 }
 .tk-shim {
-  background-image: linear-gradient(90deg, var(--color-fg-muted) 0 40%, var(--color-fg-strong) 50%, var(--color-fg-muted) 60% 100%);
+  background-image: linear-gradient(90deg, var(--cds-text-secondary) 0 40%, var(--cds-text-primary) 50%, var(--cds-text-secondary) 60% 100%);
   background-size: 260% 100%;
   background-clip: text;
   color: transparent;
@@ -1125,7 +1110,7 @@ button.tk-chip:active {
 }
 .tk-roll-in.tk-shim {
   animation:
-    tk-roll-in var(--speed-stream) var(--ease-out-quint) both,
+    tk-roll-in var(--cds-dur-sheet) var(--cds-ease-out) both,
     var(--animate-shim);
   animation-play-state: running, var(--visible-animation-state, running);
 }
@@ -1151,26 +1136,26 @@ button.tk-chip:active {
   height: 1.6875rem;
   padding: 0 0.5rem;
   border: none;
-  border-radius: var(--radius-rounded);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-medium), 0 0 0 2px var(--react-badge-ring);
+  border-radius: var(--radius-full);
+  background: var(--cds-surface-panel);
+  box-shadow: var(--shadow-md), 0 0 0 2px var(--react-badge-ring);
   font-size: 1.0625rem;
   line-height: 1;
   cursor: pointer;
   transition:
-    scale var(--speed-feedback) var(--ease-out-quint),
-    background-color var(--speed-feedback) var(--ease-out-quint);
+    scale var(--cds-dur-snap) var(--cds-ease-out),
+    background-color var(--cds-dur-snap) var(--cds-ease-out);
 }
 .tk-react-badge[data-new] {
   animation: var(--animate-scale-in);
 }
 @media (hover: hover) and (pointer: fine) {
   .tk-react-badge:hover {
-    background: var(--color-surface-hover);
+    background: var(--cds-fill-ghost-hover);
   }
 }
 .tk-react-badge:active {
-  scale: var(--scale-press);
+  scale: var(--tock-scale-press);
 }
 .tk-react-burst {
   position: absolute;
@@ -1185,10 +1170,10 @@ button.tk-chip:active {
   width: 4px;
   height: 4px;
   margin: -2px;
-  border-radius: var(--radius-circle);
+  border-radius: var(--radius-full);
   background: var(--tk-particle);
   animation: var(--animate-burst);
-  animation-delay: var(--speed-feedback);
+  animation-delay: var(--cds-dur-snap);
 }
 
 /* Reduced motion keeps meaning (tokens.css stops the rest): words fade in, the live indicators pulse in place, and the
@@ -1196,7 +1181,7 @@ button.tk-chip:active {
 @media (prefers-reduced-motion: reduce) {
   .tk-wd,
   .tk-viz-in {
-    animation: stream-in var(--speed-stream) var(--ease-out-quint) both !important;
+    animation: stream-in var(--cds-dur-sheet) var(--cds-ease-out) both !important;
   }
   .tk-chip-typing i,
   .tk-shim {
@@ -1211,19 +1196,19 @@ button.tk-chip:active {
 emoji-picker.tk-emoji-picker {
   width: 100%;
   height: 360px;
-  --background: var(--color-surface-raised);
+  --background: var(--cds-surface-panel);
   --border-color: transparent;
   --border-size: 0px;
-  --border-radius: var(--radius-12);
-  --button-hover-background: var(--color-surface-hover);
-  --button-active-background: var(--color-surface-selected);
-  --indicator-color: var(--color-accent);
-  --input-border-color: var(--color-border);
-  --input-border-radius: var(--radius-8);
-  --input-font-color: var(--color-fg);
-  --input-placeholder-color: var(--color-fg-faint);
-  --category-font-color: var(--color-fg-muted);
-  --outline-color: var(--color-focus);
+  --border-radius: var(--radius-xl);
+  --button-hover-background: var(--cds-fill-ghost-hover);
+  --button-active-background: var(--cds-fill-ghost-selected);
+  --indicator-color: var(--cds-fill-accent);
+  --input-border-color: var(--cds-border-line);
+  --input-border-radius: var(--radius-lg);
+  --input-font-color: var(--cds-text-primary);
+  --input-placeholder-color: var(--cds-text-muted);
+  --category-font-color: var(--cds-text-secondary);
+  --outline-color: var(--cds-fill-accent);
   --num-columns: 8;
   --emoji-size: 1.35rem;
   --emoji-padding: 0.35rem;
@@ -1231,27 +1216,27 @@ emoji-picker.tk-emoji-picker {
 
 /* Pele Mermaid diagrams read colors through CSS custom properties on the wrapper so inline palette overrides cascade cleanly into Pele's inner <svg class="pele">. */
 .tk-pele {
-  --pele-bg: var(--color-surface-raised);
-  --pele-fg: var(--color-fg-strong);
-  --pele-muted: var(--color-fg-muted);
-  --pele-accent: var(--color-viz-1);
-  --pele-critical: var(--color-danger);
-  --pele-error: var(--color-danger);
+  --pele-bg: var(--cds-surface-panel);
+  --pele-fg: var(--cds-text-primary);
+  --pele-muted: var(--cds-text-secondary);
+  --pele-accent: var(--cds-chart-categorical-1);
+  --pele-critical: var(--cds-text-danger);
+  --pele-error: var(--cds-text-danger);
   --pele-font: var(--font-sans);
   --pele-font-mono: var(--font-mono);
-  --pele-radius: var(--radius-8);
-  --pele-series-1: var(--color-viz-1);
-  --pele-series-2: var(--color-viz-2);
-  --pele-series-3: var(--color-viz-3);
-  --pele-series-4: var(--color-viz-4);
-  --pele-series-5: var(--color-viz-5);
-  --pele-series-6: var(--color-viz-6);
-  --pele-series-7: var(--color-viz-7);
-  --pele-series-8: var(--color-viz-8);
-  --pele-surface: color-mix(in srgb, var(--pele-accent) 11%, var(--color-surface-raised));
-  --pele-surface-alt: color-mix(in srgb, var(--pele-series-2) 12%, var(--color-surface-raised));
-  --pele-border: color-mix(in srgb, var(--pele-accent) 56%, var(--color-border-strong));
-  --pele-line: color-mix(in srgb, var(--pele-series-2) 58%, var(--color-fg-muted));
+  --pele-radius: var(--radius-lg);
+  --pele-series-1: var(--cds-chart-categorical-1);
+  --pele-series-2: var(--cds-chart-categorical-2);
+  --pele-series-3: var(--cds-chart-categorical-3);
+  --pele-series-4: var(--cds-chart-categorical-4);
+  --pele-series-5: var(--cds-chart-categorical-5);
+  --pele-series-6: var(--cds-chart-categorical-6);
+  --pele-series-7: var(--cds-chart-categorical-7);
+  --pele-series-8: var(--cds-chart-categorical-8);
+  --pele-surface: color-mix(in srgb, var(--pele-accent) 11%, var(--cds-surface-panel));
+  --pele-surface-alt: color-mix(in srgb, var(--pele-series-2) 12%, var(--cds-surface-panel));
+  --pele-border: color-mix(in srgb, var(--pele-accent) 56%, var(--cds-border-strong));
+  --pele-line: color-mix(in srgb, var(--pele-series-2) 58%, var(--cds-text-secondary));
 }
 
 .tk-pele[data-rough-active="true"] svg text {

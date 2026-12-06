@@ -3,12 +3,12 @@ import { extendTailwindMerge } from "tailwind-merge"
 
 /** The theme names tailwind-merge groups, one list per tokens.css scale (lib/stylesheet.test.ts keeps them equal). */
 export const themeScales = {
-  text: ["3xs", "2xs", "xs", "ui", "sm", "base", "lg", "xl", "2xl", "3xl"],
-  radius: ["2", "4", "6", "8", "12", "16", "24", "32", "rounded", "circle"],
-  shadow: ["xs", "focus", "low", "medium", "high", "inset", "composer", "composer-dark"],
-  ease: ["out-quint", "in-out-quad", "in-out-quart"],
-  font: ["sans", "mono", "emoji"],
-  "font-weight": ["normal", "body", "medium", "semibold", "bold"],
+  text: ["3xs", "2xs", "caption", "footnote", "code", "body", "heading", "prose", "base", "title", "page-title", "display", "wordmark"],
+  radius: ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "full", "card", "composer", "dialog", "chip", "checkbox", "bubble"],
+  shadow: ["sm", "md", "lg", "popover", "focus", "focus-danger", "panel", "panel-sm", "panel-md", "panel-lg", "card-ring", "composer", "composer-focus", "field-ring", "field-hover", "field-invalid", "field-drop"],
+  ease: ["out", "snap", "overshoot", "fade", "in", "in-out"],
+  font: ["sans", "voice", "serif", "mono", "emoji"],
+  "font-weight": ["normal", "body", "control", "medium", "header", "badge", "semibold", "bold"],
   tracking: [],
 }
 

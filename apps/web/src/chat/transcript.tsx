@@ -148,7 +148,7 @@ function Bubble(props: {
             </div>
           </Show>
           <Show when={quoted() ? "> " + authorOf(quoted()!.ref) + ": " + quoted()!.excerpt + "\n\n" + quoted()!.body.trim() : parts().text}>
-            {(body) => <ChatMarkdown text={body()} class="text-bubble-human-fg user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
+            {(body) => <ChatMarkdown text={body()} class="text-primary user-message-markdown" lineBreaks parseRawHtml={false} extensions={USER_MESSAGE_MARKDOWN} headingLevelOffset={MESSAGE_HEADING_LEVEL} side={mine() ? "me" : "agent"} />}
           </Show>
           {fold.more()}
         </UserBubble>
@@ -839,7 +839,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
                           <div
                             class={
                               hasOpenUI()
-                                ? "flex w-fit min-w-0 max-w-[80%] flex-col items-start in-data-narrow:max-w-full"
+                                ? "flex w-fit min-w-0 max-w-[max(calc(100%-clamp(7.5rem,37.5%-2.25rem,15rem)),12rem)] flex-col items-start in-data-narrow:max-w-full"
                                 : "contents"
                             }
                           >
@@ -966,9 +966,9 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     </div>
     {/* The edge fades are a painted overlay, not a mask on the scroller: a mask made every scrolled frame repaint and re-layerize the whole chat. The tail above the composer shows only while there is more chat below. */}
     <div class={cn("pointer-events-none absolute inset-0 [contain:strict]", props.kept && "hidden")} aria-hidden="true">
-      <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--color-surface)_52px,transparent)]" />
-      <div style={{ "--composer-reserve": composerReserve() }} class="absolute inset-x-0 bottom-0 h-(--composer-reserve) bg-surface" />
-      <div style={{ "--composer-reserve": composerReserve() }} class={cn("absolute inset-x-0 bottom-(--composer-reserve) h-7 bg-[linear-gradient(to_top,var(--color-surface),transparent)] transition-opacity duration-(--speed-feedback) ease-out-quint", away() ? "opacity-100" : "opacity-0")} />
+      <div class="absolute inset-x-0 top-0 h-[120px] bg-[linear-gradient(to_bottom,var(--cds-page-bg)_52px,transparent)]" />
+      <div style={{ "--composer-reserve": composerReserve() }} class="absolute inset-x-0 bottom-0 h-(--composer-reserve) bg-page" />
+      <div style={{ "--composer-reserve": composerReserve() }} class={cn("absolute inset-x-0 bottom-(--composer-reserve) h-7 bg-[linear-gradient(to_top,var(--cds-page-bg),transparent)] transition-opacity duration-snap ease-out", away() ? "opacity-100" : "opacity-0")} />
     </div>
     <Show when={positioned() && markdownModule()}>
       {(words) => (

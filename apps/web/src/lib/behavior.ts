@@ -8,6 +8,13 @@ export const behavior = {
   reconnectGraceMs: 2000,
   backOnlineMs: 1920,
   askUndoMs: 4000,
+  /** A ticked-off task waits this long with Undo before it leaves the list (Duet: 2.6s). */
+  undoMs: 2600,
+  /** How long a new task works before it asks what you want (the fixture agent's look at it). */
+  taskAskMs: 4500,
+  /** The fixture agent's typing indicator shows after this, and its reply lands after replyMs. */
+  typingMs: 1100,
+  replyMs: 2600,
   codeCache: 200,
   ackSettleMs: 650,
   readMinMs: 900,
@@ -31,7 +38,7 @@ export const behavior = {
   columnBottomPx: 112,
   lightboxDocPx: 760,
   submenuOffsetPx: 4,
-  composer: { height: 41, max: 224, header: 52, sheetTop: 12, menuOffset: 4, draftSaveMs: 250, noteMs: 5000, noteErrorMs: 7000, strokeCrisp: 1.3333 },
+  composer: { height: 28, max: 224, header: 52, sheetTop: 12, menuOffset: 4, draftSaveMs: 250, noteMs: 5000, noteErrorMs: 7000, strokeCrisp: 1.3333 },
   lightbox: { w: 1080, h: 700, min: 160, pixelated: 64, nav: 40, navX: 28, revealMs: 220 },
   peek: { restMs: 600, leaveMs: 160, coolMs: 450 },
   linger: { undo: 6000, delete: 10000 },

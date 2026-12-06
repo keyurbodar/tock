@@ -23,11 +23,11 @@ export function Slider(props: {
       class={cn("flex h-6 w-full min-w-0 shrink-0 items-center data-disabled:opacity-64", props.class)}
     >
       <SliderControl class="flex h-full w-full cursor-pointer items-center data-disabled:cursor-not-allowed">
-        <SliderTrack class="relative h-1.5 w-full rounded-rounded bg-wash-strong">
-          <SliderIndicator class="absolute h-full rounded-rounded bg-fg" />
+        <SliderTrack class="relative h-1.5 w-full rounded-full bg-fill-secondary">
+          <SliderIndicator class="absolute h-full rounded-full bg-ink" />
           <SliderThumb
             aria-label={props.label}
-            class="size-4 rounded-rounded bg-surface-raised shadow-low outline-none ring-1 ring-fg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus"
+            class="size-4 rounded-full bg-surface-panel shadow-sm outline-none ring-1 ring-stronger has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-fill-accent"
           />
         </SliderTrack>
       </SliderControl>

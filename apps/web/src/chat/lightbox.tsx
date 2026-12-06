@@ -34,7 +34,7 @@ const px = (value: number) => value + "px"
 const clamp = (value: number, max: number) => Math.min(max, Math.max(-max, value))
 
 /** An acknowledgement's check lands with a small scale and fade; the label beside it keeps its widest width. */
-const ACK_ICON = "size-4 transition-[scale,opacity] duration-(--speed-feedback) ease-out-quint starting:scale-50 starting:opacity-0"
+const ACK_ICON = "size-4 transition-[scale,opacity] duration-snap ease-out starting:scale-50 starting:opacity-0"
 const LABELS = "inline-grid *:col-start-1 *:row-start-1"
 const COPY_LABELS = [
   { state: undefined, text: "Copy" },
@@ -130,7 +130,7 @@ function Viewer(props: { opening: Opening }) {
     size = img ? { w: img.offsetWidth, h: img.offsetHeight } : { w: 0, h: 0 }
   }
   const bounds = () => ({ x: (size.w * (untrack(zoom) - 1)) / 2, y: (size.h * (untrack(zoom) - 1)) / 2 })
-  const settle = () => `transform ${speed("feedback")}ms ${ease("out-quint")}`
+  const settle = () => `transform ${speed("snap")}ms ${ease("out")}`
   const paint = (x: number, y: number, animate: boolean) => {
     const img = current()
     if (!img) return
@@ -138,7 +138,7 @@ function Viewer(props: { opening: Opening }) {
     img.style.transition = animate ? settle() : "none"
     img.style.transform = z === 1 && x === 0 && y === 0 ? "" : "translate(" + x + "px, " + y + "px) scale(" + z + ")"
   }
-  /** Keys, arrows, drags and the wheel land at once; a click zoom and a settle after a drag move at --speed-feedback. */
+  /** Keys, arrows, drags and the wheel land at once; a click zoom and a settle after a drag move at --cds-dur-snap. */
   const apply = (instant = true) => {
     const edge = bounds()
     pan = { x: clamp(pan.x, edge.x), y: clamp(pan.y, edge.y) }
@@ -240,8 +240,8 @@ function Viewer(props: { opening: Opening }) {
       return img
     }
     const doc = document.createElement("div")
-    // t3code:components/ui/dialog-styles.ts DIALOG_POPUP_CLASS (rounded-16, its border swapped for shadow-high) around files/AttachmentFilePreview.tsx's body (flex min-h-0 flex-1 flex-col overflow-hidden bg-surface); the sizes are the lightbox's own.
-    doc.className = "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-16 bg-surface text-fg shadow-high w-[min(760px,calc(100vw-152px))] h-[min(700px,calc(100dvh-192px))] data-[kind=html]:w-[min(1080px,calc(100vw-152px))] data-[kind=pdf]:w-[min(1080px,calc(100vw-152px))] data-[kind=font]:w-[min(1080px,calc(100vw-152px))] data-[kind=archive]:w-[min(1080px,calc(100vw-152px))] data-[kind=mermaid]:w-[min(1080px,calc(100vw-152px))] data-[mode=table]:w-[min(1080px,calc(100vw-152px))] data-[kind=audio]:h-auto in-data-narrow:w-[calc(100vw-32px)]"
+    // t3code:components/ui/dialog-styles.ts DIALOG_POPUP_CLASS (rounded-2xl, its border swapped for shadow-lg) around files/AttachmentFilePreview.tsx's body (flex min-h-0 flex-1 flex-col overflow-hidden bg-page); the sizes are the lightbox's own.
+    doc.className = "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-page text-primary shadow-lg w-[min(760px,calc(100vw-152px))] h-[min(700px,calc(100dvh-192px))] data-[kind=html]:w-[min(1080px,calc(100vw-152px))] data-[kind=pdf]:w-[min(1080px,calc(100vw-152px))] data-[kind=font]:w-[min(1080px,calc(100vw-152px))] data-[kind=archive]:w-[min(1080px,calc(100vw-152px))] data-[kind=mermaid]:w-[min(1080px,calc(100vw-152px))] data-[mode=table]:w-[min(1080px,calc(100vw-152px))] data-[kind=audio]:h-auto in-data-narrow:w-[calc(100vw-32px)]"
     doc.dataset.previewable = ""
     doc.dataset.kind = named
     void load(item, fresh).then(
@@ -370,7 +370,7 @@ function Viewer(props: { opening: Opening }) {
   /**
    * Pointers on the stage. One pointer pans a zoomed picture, and at 100% it swipes between files once lockAxis says x,
    * or pulls the picture down to close once it says y. Two pointers pinch. A click zooms with a mouse; on touch only a
-   * double tap does. Every move tracks the finger 1:1; a release pages, closes or settles back at --speed-feedback.
+   * double tap does. Every move tracks the finger 1:1; a release pages, closes or settles back at --cds-dur-snap.
    */
   const pointers = new Map<number, { x: number; y: number }>()
   let pinch: { dist: number; zoom: number } | undefined
@@ -381,7 +381,7 @@ function Viewer(props: { opening: Opening }) {
     return { dist: Math.hypot(a!.x - b!.x, a!.y - b!.y), mid: { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 } }
   }
   const slide = (img: HTMLElement, from: string, opacity?: { veil: number }) => {
-    img.animate([{ transform: from }, { transform: "none" }], { duration: speed("feedback"), easing: ease("out-quint") })
+    img.animate([{ transform: from }, { transform: "none" }], { duration: speed("snap"), easing: ease("out") })
     if (opacity) veil.style.opacity = String(opacity.veil)
   }
 
@@ -588,11 +588,11 @@ function Viewer(props: { opening: Opening }) {
         if (!(event.target as HTMLElement).closest("button, [data-picture], [data-previewable], [role=group]")) close()
       }}
     >
-      <div ref={veil} class="absolute inset-0 -z-10 bg-scrim-veil opacity-0 transition-opacity duration-(--speed-feedback) ease-out-quint will-change-[opacity] [contain:strict]" aria-hidden="true" />
+      <div ref={veil} class="absolute inset-0 -z-10 bg-scrim-veil opacity-0 transition-opacity duration-snap ease-out will-change-[opacity] [contain:strict]" aria-hidden="true" />
       <Show when={!isDocument()}>
-      <div class="absolute inset-x-6 top-5 z-[1] flex items-center gap-2 opacity-0 transition-opacity duration-(--speed-feedback) group-data-ready/lightbox:opacity-100 in-data-narrow:inset-x-4 in-data-narrow:gap-1.5">
-        <MiddleTruncate text={item().name} class="min-w-0 font-semibold text-sm text-on-scrim" />
-        <em class="me-auto flex shrink-0 gap-2.5 text-on-scrim-muted text-xs not-italic tabular-nums in-data-narrow:gap-1.5 in-data-narrow:[&>span:not([data-count])]:hidden">
+      <div class="absolute inset-x-6 top-5 z-[1] flex items-center gap-2 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 in-data-narrow:inset-x-4 in-data-narrow:gap-1.5">
+        <MiddleTruncate text={item().name} class="min-w-0 font-semibold text-body text-on-scrim" />
+        <em class="me-auto flex shrink-0 gap-2.5 text-on-scrim-muted text-caption not-italic tabular-nums in-data-narrow:gap-1.5 in-data-narrow:[&>span:not([data-count])]:hidden">
           <Show when={items.length > 1}>
             <span data-count="" aria-live="polite" aria-atomic="true">
               {index() + 1 + " of " + items.length}
@@ -602,7 +602,7 @@ function Viewer(props: { opening: Opening }) {
           <Show when={pages()[item().id]}>{(count) => <span>{count() === 1 ? "1 page" : count() + " pages"}</span>}</Show>
           <Show when={dims()[item().id]}>{(size) => <span data-dims="">{size()}</span>}</Show>
         </em>
-        <Pressable class={buttonClass("media-close", "sm", "flex-none rounded-rounded in-data-narrow:size-8 in-data-narrow:px-0 in-data-narrow:*:[span]:hidden")} data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
+        <Pressable class={buttonClass("media-close", "sm", "flex-none rounded-full in-data-narrow:size-8 in-data-narrow:px-0 in-data-narrow:*:[span]:hidden")} data-action="download" data-ack={downloaded()} aria-label={downloaded() ? "Saved" : "Download"} onClick={(event) => download(event.currentTarget)}>
           <Show when={downloaded()} fallback={<Icon class="size-4" name="download-simple" />}>
             <Icon class={ACK_ICON} name="check" />
           </Show>
@@ -611,7 +611,7 @@ function Viewer(props: { opening: Opening }) {
             <span class={downloaded() ? undefined : "invisible"} aria-hidden={downloaded() ? undefined : "true"}>Saved</span>
           </span>
         </Pressable>
-        <Pressable class={buttonClass("media-close", "sm", "flex-none rounded-rounded in-data-narrow:size-8 in-data-narrow:px-0 in-data-narrow:*:[span]:hidden")} data-action="copy" data-ack={copied()} aria-label={copied() === "yes" ? "Copied" : "Copy"} title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={(event) => void copy(event.currentTarget)}>
+        <Pressable class={buttonClass("media-close", "sm", "flex-none rounded-full in-data-narrow:size-8 in-data-narrow:px-0 in-data-narrow:*:[span]:hidden")} data-action="copy" data-ack={copied()} aria-label={copied() === "yes" ? "Copied" : "Copy"} title={texts()[item().id]?.truncated ? "Copy preview" : texts()[item().id] ? "Copy contents" : "Copy file"} onClick={(event) => void copy(event.currentTarget)}>
           <Show when={copied() === "yes"} fallback={<Icon class="size-4" name="copy" />}>
             <Icon class={ACK_ICON} name="check" />
           </Show>
@@ -619,7 +619,7 @@ function Viewer(props: { opening: Opening }) {
             <For each={COPY_LABELS}>{(label) => <span class={label.state === copied() ? undefined : "invisible"} aria-hidden={label.state === copied() ? undefined : "true"}>{label.text}</span>}</For>
           </span>
         </Pressable>
-        <Pressable class={buttonClass("media-close", "icon", "flex-none rounded-rounded")} data-action="close" aria-label="Close" onClick={() => close()}>
+        <Pressable class={buttonClass("media-close", "icon", "flex-none rounded-full")} data-action="close" aria-label="Close" onClick={() => close()}>
           <Icon class="size-4" name="x" />
         </Pressable>
       </div>
@@ -630,7 +630,7 @@ function Viewer(props: { opening: Opening }) {
           el.addEventListener("wheel", onWheel, { passive: false })
         }}
         data-stage=""
-        class="group/stage relative grid max-h-[calc(100dvh-160px)] max-w-[calc(100vw-64px)] place-items-center group-data-failed/lightbox:[&>:last-child]:invisible [&>img]:block [&>img]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>img]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>img]:rounded-8 [&>img]:shadow-high [&>img]:select-none [&>video]:block [&>video]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>video]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>video]:rounded-8 [&>video]:shadow-high"
+        class="group/stage relative grid max-h-[calc(100dvh-160px)] max-w-[calc(100vw-64px)] place-items-center group-data-failed/lightbox:[&>:last-child]:invisible [&>img]:block [&>img]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>img]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>img]:rounded-lg [&>img]:shadow-lg [&>img]:select-none [&>video]:block [&>video]:max-h-[min(700px,calc(100dvh-(--spacing(48))))] [&>video]:max-w-[min(1080px,calc(100vw-(--spacing(32))))] [&>video]:rounded-lg [&>video]:shadow-lg"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -638,7 +638,7 @@ function Viewer(props: { opening: Opening }) {
         onClick={onStageClick}
       />
       <Show when={isImage(item().name) && !failed()[item().id]}>
-        <div class="absolute bottom-4 left-4 z-[1] flex items-center gap-0.5 rounded-12 bg-scrim-control p-1 opacity-0 transition-opacity duration-(--speed-feedback) group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:grid *:[button]:h-7 *:[button]:min-w-7 *:[button]:place-items-center *:[button]:rounded-6 *:[button]:px-2 *:[button]:text-on-scrim-muted *:[button]:text-sm *:[button]:hover:bg-on-scrim-wash *:[button]:hover:text-on-scrim *:[button]:aria-pressed:text-on-scrim *:[button]:disabled:opacity-40 *:[span]:min-w-11 *:[span]:text-center *:[span]:text-sm *:[span]:text-on-scrim-muted *:[span]:tabular-nums" role="group" aria-label="Zoom">
+        <div class="absolute bottom-4 left-4 z-[1] flex items-center gap-0.5 rounded-xl bg-scrim-control p-1 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:grid *:[button]:h-7 *:[button]:min-w-7 *:[button]:place-items-center *:[button]:rounded-md *:[button]:px-2 *:[button]:text-on-scrim-muted *:[button]:text-body *:[button]:hover:bg-on-scrim-wash *:[button]:hover:text-on-scrim *:[button]:aria-pressed:text-on-scrim *:[button]:disabled:opacity-40 *:[span]:min-w-11 *:[span]:text-center *:[span]:text-body *:[span]:text-on-scrim-muted *:[span]:tabular-nums" role="group" aria-label="Zoom">
           <Pressable aria-label="Zoom out" disabled={zoom() <= 1} onClick={() => zoomTo(untrack(zoom) / limit["zoom-step"])}>
             <Icon class="size-3" name="minus" />
           </Pressable>
@@ -654,10 +654,10 @@ function Viewer(props: { opening: Opening }) {
         </div>
       </Show>
       <Show when={failed()[item().id]}>
-        <div class="absolute flex max-w-[calc(100vw-(--spacing(16)))] flex-col items-center gap-3 text-center text-sm text-on-scrim-muted" role="alert">
-          <span class="grid size-10 place-items-center rounded-8 bg-on-scrim-wash text-on-scrim-muted"><Icon class="size-4" name={isImage(item().name) ? "image" : "file"} /></span>
+        <div class="absolute flex max-w-[calc(100vw-(--spacing(16)))] flex-col items-center gap-3 text-center text-body text-on-scrim-muted" role="alert">
+          <span class="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted"><Icon class="size-4" name={isImage(item().name) ? "image" : "file"} /></span>
           <p>{failed()[item().id]}</p>
-          <Pressable class={buttonClass("media-close", "sm", "rounded-rounded text-on-scrim")} data-action="retry" onClick={() => retry()}>Try again</Pressable>
+          <Pressable class={buttonClass("media-close", "sm", "rounded-full text-on-scrim")} data-action="retry" onClick={() => retry()}>Try again</Pressable>
         </div>
       </Show>
       <Show when={items.length > 1}>
@@ -667,11 +667,11 @@ function Viewer(props: { opening: Opening }) {
         <Pressable class={buttonClass("media-navigation", "icon", "right-7 opacity-0 group-data-ready/lightbox:opacity-100")} data-dir="next" aria-label="Next image" onClick={() => show(untrack(index) + 1, 1)}>
           <Icon class="size-4" name="caret-right" />
         </Pressable>
-        <div class="absolute bottom-5.5 z-[1] flex gap-1.5 rounded-12 bg-scrim-control p-1.5 opacity-0 transition-opacity duration-(--speed-feedback) group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:size-11 *:[button]:overflow-hidden *:[button]:rounded-8 *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover" data-edge-fade="x">
+        <div class="absolute bottom-5.5 z-[1] flex gap-1.5 rounded-xl bg-scrim-control p-1.5 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:hit-coarse *:[button]:size-11 *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover" data-edge-fade="x">
           <For each={items} keyed={(entry) => entry.id}>
             {(entry, i) => (
               <Pressable data-on={i() === index() ? "" : undefined} aria-label={entry().name} aria-current={i() === index() ? "true" : undefined} onClick={() => show(untrack(i), untrack(i) > untrack(index) ? 1 : -1)}>
-                <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="grid size-full place-items-center bg-surface-tint"><PierreEntryIcon pathValue={entry().name} class="m-auto size-3.5" /></span>}>
+                <Show when={isImage(entry().name) && !failed()[entry().id]} fallback={<span class="grid size-full place-items-center bg-fill-card"><PierreEntryIcon pathValue={entry().name} class="m-auto size-3.5" /></span>}>
                   <img src={sourceOf(entry())} alt="" draggable={false} onError={() => fail(untrack(entry))} />
                 </Show>
               </Pressable>

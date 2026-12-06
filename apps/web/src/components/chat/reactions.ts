@@ -57,12 +57,12 @@ export function toggleReaction(sessionId: string, target: string, emoji: string)
 
 /** The burst a new reaction throws off its badge: eight particles in the warm hues, flown out on the flourish speed. */
 export const BURST_PARTICLES = [
-  { dx: "-18px", dy: "-14px", color: "var(--color-hue-yellow-solid)" },
-  { dx: "0px", dy: "-22px", color: "var(--color-accent)" },
-  { dx: "18px", dy: "-14px", color: "var(--color-hue-yellow-solid)" },
-  { dx: "22px", dy: "2px", color: "var(--color-hue-orange-solid)" },
-  { dx: "14px", dy: "16px", color: "var(--color-hue-yellow-solid)" },
-  { dx: "-2px", dy: "20px", color: "var(--color-accent)" },
-  { dx: "-16px", dy: "14px", color: "var(--color-hue-orange-solid)" },
-  { dx: "-22px", dy: "0px", color: "var(--color-hue-yellow-solid)" },
+  { dx: "-18px", dy: "-14px", color: "var(--cds-bg-tint-yellow)" },
+  { dx: "0px", dy: "-22px", color: "var(--cds-fill-accent)" },
+  { dx: "18px", dy: "-14px", color: "var(--cds-bg-tint-yellow)" },
+  { dx: "22px", dy: "2px", color: "var(--cds-bg-tint-orange)" },
+  { dx: "14px", dy: "16px", color: "var(--cds-bg-tint-yellow)" },
+  { dx: "-2px", dy: "20px", color: "var(--cds-fill-accent)" },
+  { dx: "-16px", dy: "14px", color: "var(--cds-bg-tint-orange)" },
+  { dx: "-22px", dy: "0px", color: "var(--cds-bg-tint-yellow)" },
 ] as const

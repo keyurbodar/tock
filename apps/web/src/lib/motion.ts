@@ -1,12 +1,12 @@
 /**
- * Motion for script-driven animation. Speeds and easings are read from the tokens in ../tokens.css, so WAAPI animations,
- * the scroll glide and width morphs move like the stylesheet does. An interaction is instant or answers within "feedback";
- * "stream" is for motion nobody waits on while a reply arrives (scroll glide, width morphs, chart tweens). tokens.css stops
- * every CSS animation and transition under prefers-reduced-motion; script animations check prefersReducedMotion()
- * themselves.
+ * Motion for script-driven animation, on Duet's durations (--cds-dur-*: fast 60, snap 120, base 200, sheet 300, slow 450)
+ * and curves (--cds-ease-*: out, snap, overshoot, fade), read from ../tokens.css so WAAPI animations, the scroll glide and
+ * width morphs move like the stylesheet does. An interaction is instant or answers within "snap"; "sheet" is for motion
+ * nobody waits on while a reply arrives (scroll glide, width morphs, chart tweens). tokens.css stops every CSS animation
+ * and transition under prefers-reduced-motion; script animations check prefersReducedMotion() themselves.
  */
-export type Speed = "instant" | "feedback" | "stream"
-export type Ease = "out-quint" | "in-out-quad" | "in-out-quart"
+export type Speed = "instant" | "fast" | "snap" | "base" | "sheet" | "slow"
+export type Ease = "out" | "snap" | "overshoot" | "fade" | "in-out"
 
 const tokens = new Map<string, string>()
 let watching = false
@@ -27,18 +27,18 @@ function token(name: string): string {
   return value
 }
 
-const SPEED_FALLBACK: Record<Speed, number> = { instant: 0, feedback: 75, stream: 250 }
+const SPEED_FALLBACK: Record<Speed, number> = { instant: 0, fast: 60, snap: 120, base: 200, sheet: 300, slow: 450 }
 
-/** A --speed-* token in milliseconds. */
+/** A Duet duration (--cds-dur-*) in milliseconds; "instant" is none. */
 export function speed(name: Speed): number {
-  const value = token("--speed-" + name)
+  const value = token(name === "instant" ? "--tock-dur-instant" : "--cds-dur-" + name)
   const parsed = value.endsWith("ms") ? Number.parseFloat(value) : Number.parseFloat(value) * 1000
   return Number.isFinite(parsed) ? parsed : SPEED_FALLBACK[name]
 }
 
-/** A --ease-* token as a CSS timing function. */
+/** A Duet curve (--cds-ease-*) as a CSS timing function. */
 export function ease(name: Ease): string {
-  return token("--ease-" + name)
+  return token(name === "in-out" ? "--ease-in-out" : "--cds-ease-" + name)
 }
 
 let reducedQuery: MediaQueryList | null = null
@@ -69,6 +69,6 @@ export function morphWidth(el: HTMLElement | null | undefined, fromWidth: number
   for (const animation of running) animation.cancel()
   const toWidth = el.getBoundingClientRect().width
   if (prefersReducedMotion() || from <= 0 || !Number.isFinite(toWidth) || Math.abs(toWidth - from) < 2 || el.checkVisibility?.() === false) return toWidth
-  el.animate([{ width: `${from}px` }, { width: `${toWidth}px` }], { duration: speed("stream"), easing: ease("out-quint") })
+  el.animate([{ width: `${from}px` }, { width: `${toWidth}px` }], { duration: speed("sheet"), easing: ease("out") })
   return toWidth
 }

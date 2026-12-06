@@ -1,4 +1,4 @@
-import { Errored, Show } from "solid-js"
+import { Errored } from "solid-js"
 import { Button } from "~/components/ui/button"
 import type { JSX } from "@solidjs/web"
 import { Icon } from "~/components/ui/icon"
@@ -8,13 +8,13 @@ type Surface = "transcript" | "sidebar" | "composer"
 
 /** Where each surface's error state sits: the transcript's and the sidebar's place, or over the composer. */
 const PLACE: Record<Surface, string> = {
-  transcript: "absolute inset-0 z-20 min-h-0 bg-surface",
-  sidebar: "w-65 flex-none bg-sidebar",
+  transcript: "absolute inset-0 z-20 min-h-0 bg-page",
+  sidebar: "w-65 flex-none bg-page",
   composer: "absolute inset-x-0 bottom-0 flex-none py-4",
 }
 
 const COPY: Record<Surface, { title: string; body: string }> = {
-  transcript: { title: "That one got burnt", body: "toast couldn’t draw this chat. Your messages are safe. Try again in a moment." },
+  transcript: { title: "This chat didn’t load", body: "Something broke while drawing it. Your messages are safe. Try again in a moment." },
   sidebar: { title: "Your chats didn’t load", body: "Something broke while drawing the list. Try again." },
   composer: { title: "The composer hit a problem", body: "Your draft is saved. Try again to keep typing." },
 }
@@ -38,9 +38,7 @@ export function Boundary(props: { surface: Surface; hidden?: boolean; children: 
           <div role="alert" data-surface={props.surface} class="contents">
             <EmptyHeader>
               <EmptyMedia>
-                <Show when={props.surface === "composer"} fallback={<img class="h-auto w-[150px]" src="/brand/empty/obj-error.svg" alt="" draggable={false} />}>
-                  <Icon class="size-4 text-danger" name="warning-circle" />
-                </Show>
+                <Icon class="size-4 text-danger" name="warning-circle" />
               </EmptyMedia>
               <EmptyTitle>{COPY[props.surface].title}</EmptyTitle>
               <EmptyDescription>{COPY[props.surface].body}</EmptyDescription>

@@ -8,7 +8,6 @@ import type { AssistantMessage, EntryRecord, LiveState, OlderSettled, SessionStr
 import type { ChatStatus } from "../lib/status"
 import { idb } from "../lib/idb"
 import { RequestError, rpc, type ConnectionState } from "../lib/rpc"
-import { addNote, needsNote } from "./notes"
 import { receiveSurfaceUpdate } from "../surface/store"
 import type { SurfaceDocument } from "@tock/protocol/surface"
 import { toast } from "~/components/ui/toast"
@@ -17,7 +16,6 @@ import type { Pending } from "@tock/client/tock/pending"
 import { applyLocalEvent, applyServerEvent, initialChatState, liveView, partingAnswer, pendingSends, type ChatState } from "@tock/client/state/chat"
 import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
 import { mergeSessions, olderLoaded } from "./sessions"
-import { observeThread, observeThreads, threadRunEnded } from "../shell/thread-notifications"
 import { announce } from "../shell/announce"
 import { authorOf, excerpt, parseQuote } from "../chat/quote"
 import { fileParts, splitMentions } from "@tock/protocol"
@@ -269,14 +267,6 @@ rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event
     setMeta(threadId, payload.meta as Partial<ThreadMeta>)
     return markRead(threadId)
   }
-  if (event === "notification.push" && isRecord(payload) && typeof payload.title === "string") {
-    return addNote({ id: `push:${String(payload.ts ?? Date.now())}`, chat: typeof payload.sessionId === "string" ? payload.sessionId : undefined, tone: payload.urgency === "urgent" ? "needs" : "done", title: payload.title, body: typeof payload.body === "string" ? payload.body : "" })
-  }
-  if (event === "notification.digest" && isRecord(payload) && Array.isArray(payload.items)) {
-    for (const [index, item] of payload.items.entries())
-      if (isRecord(item) && typeof item.title === "string") addNote({ id: `digest:${String(payload.ts ?? "")}:${index}`, chat: undefined, tone: item.urgency === "urgent" ? "needs" : "done", title: item.title, body: typeof item.body === "string" ? item.body : "" })
-    return
-  }
   if (!isRecord(payload) || typeof payload.sessionId !== "string") return
   const sessionId = payload.sessionId
   if (event === "session.needs") {
@@ -289,8 +279,6 @@ rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event
       Object.assign(known, { needs, needsKind })
       markSession(s, sessionId)
     })
-    needsNote(sessionId, titleOf(app.sessions.find((session) => session.id === sessionId)), needs)
-    observeThread(sessionId)
     return
   }
   if (event === "session.status" && typeof payload.busy === "boolean") {
@@ -307,7 +295,6 @@ rpc.subscribe("events:app", "events.subscribe", {}, ({ event, payload }: { event
       const status = statusNow(known, s.threads[sessionId])
       if (known.status !== status) known.status = status
     })
-    if (busy) observeThread(sessionId)
     if (!busy) {
       const failure = isRecord(payload.failure) ? (payload.failure as unknown as LiveState["runFailure"]) : undefined
       markRead(sessionId)
@@ -399,8 +386,6 @@ export async function refreshSessions() {
       s.olderSettled = list.olderSettled
       s.sessionsLoaded = true
     })
-    for (const session of sessions) needsNote(session.id, titleOf(session), session.needs)
-    observeThreads()
     void idb.put("sessions", "list", sessions)
     void idb.put("sessions", "olderSettled", list.olderSettled)
     listFailures = 0
@@ -417,17 +402,11 @@ export async function refreshSessions() {
 }
 
 
-/** A run that ends while you look elsewhere leaves a note in the centre, as TDS px2 Centre. */
+/** A run that ends while you look elsewhere is said aloud for screen readers; nothing else interrupts. */
 function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
-  const toasted = threadRunEnded(sessionId, failure)
   if (failure?.reason === "aborted") return
   const named = titleOf(app.sessions.find((item) => item.id === sessionId))
-  if (!toasted) announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
-  if (!document.hidden && openChat() === sessionId) return
-  const session = app.sessions.find((item) => item.id === sessionId)
-  const title = titleOf(session)
-  const body = failure ? (failure.detail ?? failure.reason) : plainText(session?.preview ?? "") || "Finished"
-  addNote({ id: `turn:${sessionId}:${session?.updatedAt ?? Date.now()}`, chat: sessionId, tone: failure ? "failed" : "done", title, body })
+  announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
 }
 
 /** One chat's projection: the reducer's state, and the stream that feeds it. */
@@ -858,6 +837,15 @@ export async function deleteThread(threadId: string): Promise<Error | undefined>
 
 export const newThreadId = (): string => crypto.randomUUID()
 
+/** A named channel before its first message: drawn in the sidebar at once, the name saved as a user title. */
+export function createChannel(name: string): string {
+  const id = newThreadId()
+  const meta: ThreadMeta = { ...noMeta, title: name, titleSource: "user" }
+  upsertSession({ id, busy: false, status: "idle", meta, plainTitle: name, title: name, preview: "", messageCount: 0, updatedAt: Date.now(), needs: null, needsKind: null })
+  void updateThread(id, { title: name, titleSource: "user" })
+  return id
+}
+
 export const isThreadId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 
 const FILE_LINK = /\[([^\]\n]+)\]\(tock-file:[\w-]+\)/g
@@ -919,7 +907,7 @@ export const plainText = (text: string) => {
 /** A chat's title as words: one line, no markdown. */
 export const plainTitle = (title: string | null | undefined) => plainText(title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "")
 
-export const titleOf = (session: Session | undefined) => (session?.id === MAIN_THREAD_ID ? "toast" : undefined) || session?.meta?.title || session?.plainTitle || plainTitle(session?.title) || "New chat"
+export const titleOf = (session: Session | undefined) => (session?.id === MAIN_THREAD_ID ? "Everything" : undefined) || session?.meta?.title || session?.plainTitle || plainTitle(session?.title) || "New chat"
 
 /** Dev-only: repeats a thread's real entries `copies` times in place, so the perf journey can load a transcript of hundreds of messages without a server round trip per message. */
 if (import.meta.env.DEV || import.meta.env.VITE_TOCK_SEED)

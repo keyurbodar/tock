@@ -55,7 +55,7 @@ export function ScrollArea(
         data-slot="scroll-area-viewport"
         data-no-scrollbar=""
         class={
-          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface data-has-overflow-x:overscroll-x-contain " +
+          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface data-has-overflow-x:overscroll-x-contain " +
           hidden +
           (own.chainVerticalScroll ? " overscroll-y-auto" : "") +
           (own.scrollFade ? " " + fade + (own.scrollFadePadding === false ? " has-focus-visible:mask-none" : " scroll-p-[var(--fade-size)]") : "") +
@@ -77,9 +77,9 @@ export function ScrollBar(props: { orientation: "vertical" | "horizontal"; class
     <S.ScrollAreaScrollbar
       orientation={props.orientation}
       data-slot="scroll-area-scrollbar"
-      class={cn("flex opacity-0 transition-opacity delay-(--speed-feedback) data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-(--speed-instant) data-scrolling:delay-(--speed-instant) data-hovering:duration-(--speed-feedback) data-scrolling:duration-(--speed-feedback) in-data-following:opacity-0 in-data-following:transition-none", props.class)}
+      class={cn("flex opacity-0 transition-opacity delay-(--cds-dur-snap) data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-(--tock-dur-instant) data-scrolling:delay-(--tock-dur-instant) data-hovering:duration-snap data-scrolling:duration-snap in-data-following:opacity-0 in-data-following:transition-none", props.class)}
     >
-      <S.ScrollAreaThumb data-slot="scroll-area-thumb" class="relative flex-1 rounded-rounded bg-[var(--app-scrollbar-thumb,var(--color-scrollbarBg))] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover,var(--color-scrollbarBgHover))]" />
+      <S.ScrollAreaThumb data-slot="scroll-area-thumb" class="relative flex-1 rounded-full bg-[var(--app-scrollbar-thumb,var(--cds-fill-secondary))] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover,var(--cds-fill-secondary-hover))]" />
     </S.ScrollAreaScrollbar>
   )
 }

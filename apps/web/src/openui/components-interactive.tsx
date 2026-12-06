@@ -165,20 +165,20 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
                   onKeyDown={onKeyDown}
                   onClick={() => toggle(val())}
                   class={cn(
-                    "flex-col items-stretch gap-1 rounded-10 p-3 font-normal transition-colors duration-(--speed-feedback) ease-out-quint",
+                    "flex-col items-stretch gap-1 rounded-lg p-3 font-normal transition-colors duration-snap ease-out",
                     active()
-                      ? "bg-surface-hover ring-1 ring-inset ring-(--surface-accent,var(--color-accent))"
+                      ? "bg-fill-ghost-hover ring-1 ring-inset ring-(--surface-accent,var(--cds-fill-accent))"
                       : props.ctx.inCard()
-                        ? "bg-wash-faint hover:bg-wash"
-                        : "bg-surface-raised shadow-xs hover:bg-surface-hover",
+                        ? "bg-neutral hover:bg-fill-ghost-hover"
+                        : "bg-surface-panel shadow-sm hover:bg-fill-ghost-hover",
                   )}
                 >
                   <div class="flex w-full min-w-0 items-center justify-between gap-2">
                     <div class="flex min-w-0 items-center gap-2">
-                      <span class="truncate text-sm font-medium text-fg-strong">{title()}</span>
+                      <span class="truncate text-body font-medium text-primary">{title()}</span>
                       <Show when={badge()}>
                         {(b) => (
-                          <span class="shrink-0 rounded-rounded bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
+                          <span class="shrink-0 rounded-full bg-fill-ghost-hover px-1.5 py-0.5 text-2xs font-medium text-secondary">
                             {b()}
                           </span>
                         )}
@@ -186,20 +186,20 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
                     </div>
                     <span
                       class={cn(
-                        "grid size-4 shrink-0 place-items-center rounded-rounded transition-colors duration-(--speed-feedback)",
+                        "grid size-4 shrink-0 place-items-center rounded-full transition-colors duration-snap",
                         active()
-                          ? "bg-(--surface-accent,var(--color-accent)) text-accent-fg"
-                          : "bg-wash",
+                          ? "bg-(--surface-accent,var(--cds-fill-accent)) text-on-accent"
+                          : "bg-fill-ghost-hover",
                       )}
                       aria-hidden="true"
                     >
                       <Show when={active()}>
-                        <Icon name="check" class="size-2.5 text-accent-fg" />
+                        <Icon name="check" class="size-2.5 text-on-accent" />
                       </Show>
                     </span>
                   </div>
                   <Show when={subtitle()}>
-                    {(sub) => <span class="wrap-anywhere text-xs leading-snug text-fg-muted">{sub()}</span>}
+                    {(sub) => <span class="wrap-anywhere text-caption leading-snug text-secondary">{sub()}</span>}
                   </Show>
                 </Button>
               }
@@ -214,33 +214,33 @@ function OptionCardsView(props: { node: ElementNode; ctx: OpenUIRenderContext })
                 onKeyDown={onKeyDown}
                 onClick={() => toggle(val())}
                 class={cn(
-                  "items-center justify-between gap-3 rounded-none border-b border-border-faint px-0 py-2.5 font-normal last:border-b-0 hover:bg-wash-faint" /* lint-border-ok: row separators inside an option list */,
+                  "items-center justify-between gap-3 rounded-none border-b border-hairline px-0 py-2.5 font-normal last:border-b-0 hover:bg-neutral" /* lint-border-ok: row separators inside an option list */,
                 )}
               >
                 <div class="flex min-w-0 items-center gap-2.5">
                   <span
                     class={cn(
-                      "grid size-4 shrink-0 place-items-center rounded-rounded transition-colors duration-(--speed-feedback)",
+                      "grid size-4 shrink-0 place-items-center rounded-full transition-colors duration-snap",
                       active()
-                        ? "bg-(--surface-accent,var(--color-accent)) text-accent-fg"
-                        : "ring-1 ring-inset ring-fg-faint",
+                        ? "bg-(--surface-accent,var(--cds-fill-accent)) text-on-accent"
+                        : "ring-1 ring-inset ring-stronger",
                     )}
                     aria-hidden="true"
                   >
                     <Show when={active()}>
-                      <Icon name="check" class="size-2.5 text-accent-fg" />
+                      <Icon name="check" class="size-2.5 text-on-accent" />
                     </Show>
                   </span>
                   <div class="flex min-w-0 flex-col">
-                    <span class={cn("truncate text-sm", active() ? "font-medium text-fg-strong" : "text-fg")}>{title()}</span>
+                    <span class={cn("truncate text-body", active() ? "font-medium text-primary" : "text-primary")}>{title()}</span>
                     <Show when={subtitle()}>
-                      {(sub) => <span class="wrap-anywhere text-xs text-fg-muted">{sub()}</span>}
+                      {(sub) => <span class="wrap-anywhere text-caption text-secondary">{sub()}</span>}
                     </Show>
                   </div>
                 </div>
                 <Show when={badge()}>
                   {(b) => (
-                    <span class="shrink-0 rounded-rounded bg-wash px-1.5 py-0.5 text-2xs font-medium text-fg-muted">
+                    <span class="shrink-0 rounded-full bg-fill-ghost-hover px-1.5 py-0.5 text-2xs font-medium text-secondary">
                       {b()}
                     </span>
                   )}
@@ -324,12 +324,12 @@ function ChipsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
               }}
               onClick={() => toggle(val())}
               class={cn(
-                "min-h-6 rounded-rounded px-2.5 py-0.5 text-xs font-medium transition-colors duration-(--speed-feedback) ease-out-quint",
+                "min-h-6 rounded-full px-2.5 py-0.5 text-caption font-medium transition-colors duration-snap ease-out",
                 active()
-                  ? "bg-accent text-accent-fg hover:bg-accent-hover"
+                  ? "bg-fill-accent text-on-accent hover:bg-fill-accent-hover"
                   : props.ctx.inCard()
-                    ? "bg-wash-faint text-fg-muted hover:bg-wash hover:text-fg"
-                    : "bg-surface-raised text-fg-muted shadow-xs hover:bg-surface-hover hover:text-fg",
+                    ? "bg-neutral text-secondary hover:bg-fill-ghost-hover hover:text-primary"
+                    : "bg-surface-panel text-secondary shadow-sm hover:bg-fill-ghost-hover hover:text-primary",
               )}
             >
               {label()}
@@ -365,7 +365,7 @@ function ActionButtonView(props: { node: ElementNode; ctx: OpenUIRenderContext }
       size="sm-multiline"
       variant={variant()}
       disabled={busy()}
-      class={cn(emphasis() === "quiet" && "bg-wash-faint text-fg-muted hover:bg-wash hover:text-fg")}
+      class={cn(emphasis() === "quiet" && "bg-neutral text-secondary hover:bg-fill-ghost-hover hover:text-primary")}
       onClick={() => props.ctx.runAction(props.node.props.action, targetKey())}
     >
       <Show
@@ -461,7 +461,7 @@ function TextFieldView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   return (
     <div class="flex flex-col gap-1.5">
       <Show when={label()}>
-        <span class="text-xs font-medium text-fg-muted">
+        <span class="text-caption font-medium text-secondary">
           {label()}
           <Show when={required()}>
             <span class="ml-0.5 text-danger" aria-hidden="true">*</span>
@@ -495,7 +495,7 @@ function TextFieldView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
         />
       </Show>
       <Show when={validationError()}>
-        {(msg) => <span role="alert" class="text-xs text-danger">{msg()}</span>}
+        {(msg) => <span role="alert" class="text-caption text-danger">{msg()}</span>}
       </Show>
     </div>
   )
@@ -522,7 +522,7 @@ function SelectView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   return (
     <div class="flex flex-col gap-1.5">
       <Show when={label()}>
-        <span class="text-xs font-medium text-fg-muted">{label()}</span>
+        <span class="text-caption font-medium text-secondary">{label()}</span>
       </Show>
       <Select
         value={asString(field().value)}
@@ -549,13 +549,13 @@ function ToggleView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     <div
       class={cn(
         "flex items-center justify-between gap-3",
-        props.ctx.inCard() ? "py-1" : "rounded-12 bg-surface-raised px-3.5 py-2.5 shadow-xs",
+        props.ctx.inCard() ? "py-1" : "rounded-xl bg-surface-panel px-3.5 py-2.5 shadow-sm",
       )}
     >
       <div class="flex min-w-0 flex-col">
-        <span class="text-sm font-medium text-fg-strong">{label()}</span>
+        <span class="text-body font-medium text-primary">{label()}</span>
         <Show when={detail()}>
-          <span class="text-xs text-fg-muted">{detail()}</span>
+          <span class="text-caption text-secondary">{detail()}</span>
         </Show>
       </div>
       <UiSwitch
@@ -579,12 +579,12 @@ function SliderView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
     <div
       class={cn(
         "flex flex-col gap-2",
-        props.ctx.inCard() ? "py-0.5" : "rounded-12 bg-surface-raised px-3.5 py-3 shadow-xs",
+        props.ctx.inCard() ? "py-0.5" : "rounded-xl bg-surface-panel px-3.5 py-3 shadow-sm",
       )}
     >
-      <div class="flex items-baseline justify-between gap-2 text-xs">
-        <span class="font-medium text-fg-muted">{label()}</span>
-        <span class="font-mono font-semibold text-fg-strong tabular-nums">
+      <div class="flex items-baseline justify-between gap-2 text-caption">
+        <span class="font-medium text-secondary">{label()}</span>
+        <span class="font-mono font-semibold text-primary tabular-nums">
           {unit() ? `${val()} ${unit()}` : String(val())}
         </span>
       </div>
@@ -611,7 +611,7 @@ function DatePickerView(props: { node: ElementNode; ctx: OpenUIRenderContext }) 
   return (
     <div class="flex flex-col gap-1.5">
       <Show when={label()}>
-        <span class="text-xs font-medium text-fg-muted">{label()}</span>
+        <span class="text-caption font-medium text-secondary">{label()}</span>
       </Show>
       <Input
         type="date"
@@ -688,7 +688,7 @@ function EditableCellInput(props: {
           props.onCommit(raw)
         }
       }}
-      class={cn("h-7 bg-transparent px-2 text-xs shadow-none", props.type === "number" && "text-right font-mono tabular-nums")}
+      class={cn("h-7 bg-transparent px-2 text-caption shadow-none", props.type === "number" && "text-right font-mono tabular-nums")}
     />
   )
 }
@@ -721,14 +721,14 @@ function EditableTableView(props: { node: ElementNode; ctx: OpenUIRenderContext 
   const inCard = () => props.ctx.inCard()
 
   return (
-    <div class={cn("flex flex-col gap-2", !inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
+    <div class={cn("flex flex-col gap-2", !inCard() && "rounded-2xl bg-surface-panel p-4 shadow-sm")}>
       <Show when={title()}>
-        <span class="text-xs font-medium text-fg-muted">{title()}</span>
+        <span class="text-caption font-medium text-secondary">{title()}</span>
       </Show>
       <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-left text-xs">
+        <table class="w-full border-collapse text-left text-caption">
           <thead>
-            <tr /* lint-border-ok: header rule inside an editable data table */ class="border-b border-border-faint text-fg-muted">
+            <tr /* lint-border-ok: header rule inside an editable data table */ class="border-b border-hairline text-secondary">
               <For each={columns()} keyed={false}>
                 {(col) => (
                   <th class={cn("px-2.5 py-2 font-medium first:pl-0 last:pr-0", col().type === "number" && "text-right")}>
@@ -741,7 +741,7 @@ function EditableTableView(props: { node: ElementNode; ctx: OpenUIRenderContext 
           <tbody>
             <For each={rows()} keyed={false}>
               {(row, ri) => (
-                <tr /* lint-border-ok: row separators inside an editable data table */ class="border-b border-border-faint last:border-b-0">
+                <tr /* lint-border-ok: row separators inside an editable data table */ class="border-b border-hairline last:border-b-0">
                   <For each={columns()} keyed={false}>
                     {(col) => (
                       <td class="px-1 py-1 first:pl-0 last:pr-0">
@@ -897,11 +897,11 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   }
 
   return (
-    <div class={cn("group/table flex flex-col gap-2", !inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
+    <div class={cn("group/table flex flex-col gap-2", !inCard() && "rounded-2xl bg-surface-panel p-4 shadow-sm")}>
       <Show when={title() || showSearch() || rows().length > 0}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <Show when={title()} fallback={<span />}>
-            <span class="text-xs font-medium text-fg-muted">{title()}</span>
+            <span class="text-caption font-medium text-secondary">{title()}</span>
           </Show>
           <div class="flex items-center gap-1.5">
             <Show when={showSearch()}>
@@ -911,7 +911,7 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                 placeholder="Filter rows…"
                 aria-label={`Filter ${title() || "table"}`}
                 onValueChange={setQuery}
-                class="h-7 w-44 text-xs"
+                class="h-7 w-44 text-caption"
               />
             </Show>
             <Show when={rows().length > 0}>
@@ -922,7 +922,7 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                 aria-label={csvCopy.copied() ? "Copied CSV" : "Copy table as CSV"}
                 title="Copy table as CSV"
                 onClick={() => csvCopy.copy(formatCsv())}
-                class="h-6 gap-1 rounded-6 px-1.5 text-2xs opacity-0 transition-opacity duration-(--speed-feedback) group-hover/table:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                class="h-6 gap-1 rounded-md px-1.5 text-2xs opacity-0 transition-opacity duration-snap group-hover/table:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
               >
                 <Icon name={csvCopy.copied() ? "check" : "copy"} class="size-3" />
                 <span>{csvCopy.copied() ? "Copied" : "CSV"}</span>
@@ -932,9 +932,9 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
         </div>
       </Show>
       <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-left text-xs">
+        <table class="w-full border-collapse text-left text-caption">
           <thead>
-            <tr /* lint-border-ok: header rule inside a data table */ class="border-b border-border-faint text-fg-muted">
+            <tr /* lint-border-ok: header rule inside a data table */ class="border-b border-hairline text-secondary">
               <For each={columns()}>
                 {(col, ci) => {
                   const sorted = () => sortCol() === ci()
@@ -948,7 +948,7 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                         size="xs"
                         variant="ghost-muted"
                         onClick={() => toggleSort(ci())}
-                        class={cn("h-5 gap-1 px-0 text-xs font-medium hover:bg-transparent hover:text-fg", col.align === "end" && "ml-auto")}
+                        class={cn("h-5 gap-1 px-0 text-caption font-medium hover:bg-transparent hover:text-primary", col.align === "end" && "ml-auto")}
                       >
                         <span>{col.label}</span>
                         <Show when={sorted()}>
@@ -964,7 +964,7 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
           <tbody>
             <For each={rows()}>
               {(row) => (
-                <tr /* lint-border-ok: row separators inside a data table */ class="border-b border-border-faint transition-colors duration-(--speed-feedback) last:border-b-0 hover:bg-wash-faint">
+                <tr /* lint-border-ok: row separators inside a data table */ class="border-b border-hairline transition-colors duration-snap last:border-b-0 hover:bg-neutral">
                   <For each={row}>
                     {(cell, ci) => {
                       const col = () => columns()[ci()]
@@ -975,7 +975,7 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                       return (
                         <td
                           class={cn(
-                            "px-3 py-2.5 text-sm text-fg tabular-nums first:pl-0 last:pr-0",
+                            "px-3 py-2.5 text-body text-primary tabular-nums first:pl-0 last:pr-0",
                             col()?.align === "end" && "text-right",
                             tone() && tone() !== "neutral" && toneText(tone()),
                           )}
@@ -986,7 +986,7 @@ function TableView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                                 href={url()}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="text-link underline-offset-2 hover:underline"
+                                class="text-accent underline-offset-2 hover:underline"
                               >
                                 {text()}
                               </a>
@@ -1028,11 +1028,11 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   })
 
   return (
-    <div class={cn("flex flex-col gap-1.5", !props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
+    <div class={cn("flex flex-col gap-1.5", !props.ctx.inCard() && "rounded-2xl bg-surface-panel p-4 shadow-sm")}>
       <Show when={title() || showSearch()}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <Show when={title()} fallback={<span />}>
-            <span class="text-xs font-medium text-fg-muted">{title()}</span>
+            <span class="text-caption font-medium text-secondary">{title()}</span>
           </Show>
           <Show when={showSearch()}>
             <Input
@@ -1041,7 +1041,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
               placeholder="Filter items…"
               aria-label={`Filter ${title() || "list"}`}
               onValueChange={setQuery}
-              class="h-7 w-44 text-xs"
+              class="h-7 w-44 text-caption"
             />
           </Show>
         </div>
@@ -1057,23 +1057,23 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
             const href = () => safeHref(item().url)
             const action = () => item().action
             const rowClass =
-              "flex w-full items-center justify-between gap-3 border-b border-border-faint py-2.5 text-left text-sm last:border-b-0 transition-colors duration-(--speed-feedback) ease-out-quint" /* lint-border-ok: row separators inside a unified list */
+              "flex w-full items-center justify-between gap-3 border-b border-hairline py-2.5 text-left text-body last:border-b-0 transition-colors duration-snap ease-out" /* lint-border-ok: row separators inside a unified list */
             const body = (
               <>
                 <div class="flex min-w-0 flex-col">
-                  <span class="truncate font-medium text-fg-strong">{label()}</span>
+                  <span class="truncate font-medium text-primary">{label()}</span>
                   <Show when={detail()}>
-                    <span class="truncate text-xs text-fg-muted">{detail()}</span>
+                    <span class="truncate text-caption text-secondary">{detail()}</span>
                   </Show>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
                   <Show when={tag()}>
-                    <span class={cn("rounded-rounded px-2 py-0.5 text-xs font-medium", toneChip(tone()))}>
+                    <span class={cn("rounded-full px-2 py-0.5 text-caption font-medium", toneChip(tone()))}>
                       {tag()}
                     </span>
                   </Show>
                   <Show when={value()}>
-                    <span class={cn("font-mono text-xs font-medium tabular-nums", toneText(tone()))}>
+                    <span class={cn("font-mono text-caption font-medium tabular-nums", toneText(tone()))}>
                       {value()}
                     </span>
                   </Show>
@@ -1086,7 +1086,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                 fallback={
                   <Show when={href()} fallback={<div class={rowClass}>{body}</div>}>
                     {(url) => (
-                      <a href={url()} target="_blank" rel="noopener noreferrer" class={cn(rowClass, "hover:bg-wash-faint")}>
+                      <a href={url()} target="_blank" rel="noopener noreferrer" class={cn(rowClass, "hover:bg-neutral")}>
                         {body}
                       </a>
                     )}
@@ -1098,7 +1098,7 @@ function ListBlockView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                   size="block"
                   variant="ghost"
                   onClick={() => props.ctx.runAction(action())}
-                  class={cn(rowClass, "overflow-hidden rounded-none px-0 font-normal hover:bg-wash-faint")}
+                  class={cn(rowClass, "overflow-hidden rounded-none px-0 font-normal hover:bg-neutral")}
                 >
                   {body}
                 </Button>
@@ -1183,8 +1183,8 @@ function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
   }
 
   return (
-    <div class={cn("flex flex-col gap-1", !props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
-      <div class="flex items-center justify-between gap-2 text-xs text-fg-muted">
+    <div class={cn("flex flex-col gap-1", !props.ctx.inCard() && "rounded-2xl bg-surface-panel p-4 shadow-sm")}>
+      <div class="flex items-center justify-between gap-2 text-caption text-secondary">
         <span class="font-medium">{title() || "Checklist"}</span>
         <span class="font-mono text-2xs tabular-nums">
           {`${doneCount()}/${items().length}`}
@@ -1205,35 +1205,35 @@ function StepsView(props: { node: ElementNode; ctx: OpenUIRenderContext }) {
                 variant="ghost"
                 aria-pressed={done() ? "true" : "false"}
                 onClick={() => toggleStep(row().key, !done(), state())}
-                class="hit-coarse relative items-start gap-2.5 rounded-none border-b border-border-faint px-0 py-2.5 text-sm font-normal transition-colors duration-(--speed-feedback) ease-out-quint last:border-b-0 hover:bg-wash-faint" /* lint-border-ok: row separators inside a unified checklist */
+                class="hit-coarse relative items-start gap-2.5 rounded-none border-b border-hairline px-0 py-2.5 text-body font-normal transition-colors duration-snap ease-out last:border-b-0 hover:bg-neutral" /* lint-border-ok: row separators inside a unified checklist */
               >
                 <span
                   aria-hidden="true"
                   class={cn(
-                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded-4 transition-colors duration-(--speed-feedback)",
+                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded-sm transition-colors duration-snap",
                     done()
-                      ? "bg-(--surface-accent,var(--color-accent)) text-accent-fg"
-                      : "bg-wash ring-1 ring-inset ring-border",
+                      ? "bg-(--surface-accent,var(--cds-fill-accent)) text-on-accent"
+                      : "bg-fill-ghost-hover ring-1 ring-inset ring-line",
                   )}
                 >
                   <Show when={done()}>
-                    <Icon name="check" class="size-2.5 text-accent-fg" />
+                    <Icon name="check" class="size-2.5 text-on-accent" />
                   </Show>
                 </span>
                 <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div class="flex min-w-0 flex-wrap items-center gap-2">
-                    <span class={cn("min-w-0 wrap-anywhere text-fg", done() && "text-fg-muted line-through")}>{asString(row().item.label)}</span>
+                    <span class={cn("min-w-0 wrap-anywhere text-primary", done() && "text-secondary line-through")}>{asString(row().item.label)}</span>
                     <Show when={active()}>
-                      <span class="size-1.5 shrink-0 rounded-rounded bg-(--surface-accent,var(--color-accent))" />
+                      <span class="size-1.5 shrink-0 rounded-full bg-(--surface-accent,var(--cds-fill-accent))" />
                     </Show>
                     <Show when={failed()}>
-                      <span class="rounded-rounded bg-danger-tint px-1.5 py-0.5 text-2xs font-medium text-danger">
+                      <span class="rounded-full bg-tint-red px-1.5 py-0.5 text-2xs font-medium text-danger">
                         Failed
                       </span>
                     </Show>
                   </div>
                   <Show when={detail()}>
-                    <span class="wrap-anywhere text-xs leading-snug text-fg-muted">{detail()}</span>
+                    <span class="wrap-anywhere text-caption leading-snug text-secondary">{detail()}</span>
                   </Show>
                 </div>
               </Button>
@@ -1282,7 +1282,7 @@ function OpenUIChartView(props: { node: ElementNode; ctx: OpenUIRenderContext })
   }
   const palette = () => paletteOf(props.node.props.palette, props.ctx.palette())
   return (
-    <div class={cn(!props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
+    <div class={cn(!props.ctx.inCard() && "rounded-2xl bg-surface-panel p-4 shadow-sm")}>
       <SurfaceChart
         title={asString(props.node.props.title) || undefined}
         variant={variant()}
@@ -1318,7 +1318,7 @@ function OpenUIBreakdownView(props: { node: ElementNode; ctx: OpenUIRenderContex
   )
   const palette = () => paletteOf(props.node.props.palette, props.ctx.palette())
   return (
-    <div class={cn(!props.ctx.inCard() && "rounded-16 bg-surface-raised p-4 shadow-xs")}>
+    <div class={cn(!props.ctx.inCard() && "rounded-2xl bg-surface-panel p-4 shadow-sm")}>
       <SurfaceBreakdown
         title={asString(props.node.props.title) || undefined}
         unit={asString(props.node.props.unit) || undefined}

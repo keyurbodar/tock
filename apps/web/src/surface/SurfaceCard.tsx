@@ -30,7 +30,7 @@ interface PendingConfirm {
 function StreamingTailBlueprint(props: { id: string; kind?: SurfaceNodeType }) {
   const kind = () => props.kind ?? "Chart"
   return (
-    <div class="tk-viz-in rounded-8 bg-surface-raised p-4 shadow-xs">
+    <div class="tk-viz-in rounded-lg bg-surface-panel p-4 shadow-sm">
       <Skeleton
         loading
         id={`surface-tail:${props.id}:${kind()}`}
@@ -38,8 +38,8 @@ function StreamingTailBlueprint(props: { id: string; kind?: SurfaceNodeType }) {
         contentClass="flex flex-col gap-3"
       >
         <div class="flex items-center justify-between">
-          <div class="h-3.5 w-36 rounded-4" skullet-block="" />
-          <div class="h-3 w-20 rounded-4" skullet-block="" />
+          <div class="h-3.5 w-36 rounded-sm" skullet-block="" />
+          <div class="h-3 w-20 rounded-sm" skullet-block="" />
         </div>
         <Show
           when={kind() === "Split"}
@@ -48,26 +48,26 @@ function StreamingTailBlueprint(props: { id: string; kind?: SurfaceNodeType }) {
               when={kind() === "Stats"}
               fallback={
                 <div class="flex h-44 w-full items-end gap-3 pt-4">
-                  <div class="h-20 flex-1 rounded-6" skullet-block="" />
-                  <div class="h-32 flex-1 rounded-6" skullet-block="" />
-                  <div class="h-24 flex-1 rounded-6" skullet-block="" />
-                  <div class="h-36 flex-1 rounded-6" skullet-block="" />
-                  <div class="h-28 flex-1 rounded-6" skullet-block="" />
+                  <div class="h-20 flex-1 rounded-md" skullet-block="" />
+                  <div class="h-32 flex-1 rounded-md" skullet-block="" />
+                  <div class="h-24 flex-1 rounded-md" skullet-block="" />
+                  <div class="h-36 flex-1 rounded-md" skullet-block="" />
+                  <div class="h-28 flex-1 rounded-md" skullet-block="" />
                 </div>
               }
             >
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div class="h-16 rounded-8" skullet-block="" />
-                <div class="h-16 rounded-8" skullet-block="" />
-                <div class="h-16 rounded-8" skullet-block="" />
-                <div class="h-16 rounded-8" skullet-block="" />
+                <div class="h-16 rounded-lg" skullet-block="" />
+                <div class="h-16 rounded-lg" skullet-block="" />
+                <div class="h-16 rounded-lg" skullet-block="" />
+                <div class="h-16 rounded-lg" skullet-block="" />
               </div>
             </Show>
           }
         >
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div class="h-44 rounded-8" skullet-block="" />
-            <div class="h-44 rounded-8" skullet-block="" />
+            <div class="h-44 rounded-lg" skullet-block="" />
+            <div class="h-44 rounded-lg" skullet-block="" />
           </div>
         </Show>
       </Skeleton>
@@ -249,20 +249,20 @@ export function SurfaceCard(props: {
         <div class="flex items-center justify-between gap-2 px-0.5">
           <div class="flex min-w-0 items-center gap-2">
             <span class="flex shrink-0 items-center gap-0.5" aria-hidden="true">
-              <span class="size-2 rounded-rounded bg-(--surface-accent)" />
-              <span class="size-2 rounded-rounded bg-(--surface-accent-2) opacity-80" />
-              <span class="size-2 rounded-rounded bg-(--surface-accent-3) opacity-60" />
+              <span class="size-2 rounded-full bg-(--surface-accent)" />
+              <span class="size-2 rounded-full bg-(--surface-accent-2) opacity-80" />
+              <span class="size-2 rounded-full bg-(--surface-accent-3) opacity-60" />
             </span>
             <Show when={current().title}>
-              <h3 class="truncate text-sm font-semibold tracking-tight text-fg-strong">{current().title}</h3>
+              <h3 class="truncate text-body font-semibold tracking-tight text-primary">{current().title}</h3>
             </Show>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
             <Show when={current().streaming}>
-              <span class="tk-shim rounded-6 bg-wash px-1.5 py-0.5 text-xs font-medium">Live</span>
+              <span class="tk-shim rounded-md bg-fill-ghost-hover px-1.5 py-0.5 text-caption font-medium">Live</span>
             </Show>
             <Show when={current().status === "closed"}>
-              <span class="rounded-6 bg-wash px-1.5 py-0.5 text-xs text-fg-muted">Closed</span>
+              <span class="rounded-md bg-fill-ghost-hover px-1.5 py-0.5 text-caption text-secondary">Closed</span>
             </Show>
           </div>
         </div>
@@ -301,7 +301,7 @@ export function SurfaceCard(props: {
                 setConfirming(null)
               }
             }}
-            class="flex flex-wrap items-center justify-between gap-2 rounded-8 bg-warning-tint px-3 py-2 text-sm text-warning outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tint-yellow px-3 py-2 text-body text-warning outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
           >
             <span class="min-w-0 flex-1 font-medium">{pending().action.confirm}</span>
             <div class="flex shrink-0 items-center gap-1.5">

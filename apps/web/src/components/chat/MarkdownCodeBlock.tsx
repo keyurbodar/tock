@@ -21,13 +21,13 @@ import { narrow } from "~/shell/narrow"
  * entity.name.type, editor.foreground, punctuation, support.type.property-name, entity.name.function, string, keyword, comment.
  */
 export const SUGAR_HIGH =
-  "[--sh-class:var(--color-hue-purple)] [--sh-identifier:var(--color-fg)] [--sh-sign:var(--color-fg-muted)] [--sh-property:var(--color-fg-muted)] [--sh-entity:var(--color-hue-blue)] [--sh-jsxliterals:var(--color-fg)] [--sh-string:var(--color-hue-green)] [--sh-keyword:var(--color-hue-red)] [--sh-comment:var(--color-fg-faint)]"
+  "[--sh-class:var(--cds-text-tint-violet)] [--sh-identifier:var(--cds-text-primary)] [--sh-sign:var(--cds-text-secondary)] [--sh-property:var(--cds-text-secondary)] [--sh-entity:var(--cds-text-tint-blue)] [--sh-jsxliterals:var(--cds-text-primary)] [--sh-string:var(--cds-text-tint-green)] [--sh-keyword:var(--cds-text-tint-red)] [--sh-comment:var(--cds-text-muted)]"
 
 export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: string | null; wrapped?: boolean; actions?: JSX.Element; children: JSX.Element }) {
   return (
     <div
       dir="ltr"
-      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-8 bg-code-block leading-snug"
+      class="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg bg-code leading-snug"
       data-language={props.language}
       data-wrap={props.wrapped === false ? "false" : "true"}
     >
@@ -59,7 +59,7 @@ function MarkdownCodeBlockTitleContent(props: { fenceTitle: string | null; langu
             <TooltipLabel
               label={props.language}
               render={(trigger) => (
-                <span {...trigger} class="inline-flex shrink-0 rounded-4" aria-label={`Language: ${props.language}`}>
+                <span {...trigger} class="inline-flex shrink-0 rounded-sm" aria-label={`Language: ${props.language}`}>
                   <PierreEntryIcon pathValue={name()} class="size-3.5" />
                 </span>
               )}
@@ -122,7 +122,7 @@ export function MarkdownCodeBlock(props: { code: string; language: string; fence
           </IconButton>
           <IconButton variant="ghost-muted" size="icon-xs" onClick={handleCopy} label={copied() ? "Copied" : "Copy code"}>
             <Show when={copied()} fallback={<Icon name="copy" class="size-3" />}>
-              <Icon name="check" class="size-3 transition-[scale,opacity] duration-(--speed-feedback) ease-out-quint starting:scale-50 starting:opacity-0" />
+              <Icon name="check" class="size-3 transition-[scale,opacity] duration-snap ease-out starting:scale-50 starting:opacity-0" />
             </Show>
           </IconButton>
         </span>

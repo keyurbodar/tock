@@ -61,7 +61,7 @@ export function DialogPopup(props: PopupProps) {
         {...omit(props, "class", "children", "showCloseButton", "closeButtonSize", "bottomStickOnMobile", "variant")}
         class={cn(
           variant() === "media" ? DIALOG_MEDIA_POPUP_CLASS : DIALOG_POPUP_CLASS,
-          "text-fg",
+          "text-primary",
           variant() === "default" && "max-h-full max-w-lg",
           bottomStick() && DIALOG_MOBILE_SHEET_CLASS,
           variant() === "media" ? mediaViewportPlacement : viewportPlacement,
@@ -95,8 +95,8 @@ export function DialogFooter(props: JSX.HTMLAttributes<HTMLDivElement> & { class
       data-slot="dialog-footer"
       {...omit(props, "class", "variant")}
       class={cn(
-        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-16)-1px)]",
-        (props.variant ?? "default") === "default" && "bg-surface-tint py-4",
+        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
+        (props.variant ?? "default") === "default" && "bg-fill-card py-4",
         props.variant === "bare" && "py-4",
         props.class,
       )}
@@ -105,11 +105,11 @@ export function DialogFooter(props: JSX.HTMLAttributes<HTMLDivElement> & { class
 }
 
 export function DialogTitle(props: ComponentProps<typeof D.DialogTitle>) {
-  return <D.DialogTitle {...omit(props, "class")} class={cn("wrap-anywhere font-semibold text-xl leading-snug", props.class as string)} />
+  return <D.DialogTitle {...omit(props, "class")} class={cn("wrap-anywhere font-semibold text-title leading-snug", props.class as string)} />
 }
 
 export function DialogDescription(props: ComponentProps<typeof D.DialogDescription>) {
-  return <D.DialogDescription {...omit(props, "class")} class={cn("text-fg-muted text-sm", props.class as string)} />
+  return <D.DialogDescription {...omit(props, "class")} class={cn("text-secondary text-body", props.class as string)} />
 }
 
 export function DialogPanel(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string; scrollFade?: boolean; children?: JSX.Element }) {
@@ -118,7 +118,7 @@ export function DialogPanel(props: JSX.HTMLAttributes<HTMLDivElement> & { class?
       <div
         data-slot="dialog-panel"
         {...omit(props, "class", "scrollFade")}
-        class={cn("space-y-4 p-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-content]:has([data-slot=dialog-footer]:not(.bg-surface-tint))]:pb-1", props.class)}
+        class={cn("space-y-4 p-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-content]:has([data-slot=dialog-footer]:not(.bg-fill-card))]:pb-1", props.class)}
       />
     </ScrollArea>
   )

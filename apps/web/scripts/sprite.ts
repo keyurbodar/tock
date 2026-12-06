@@ -2,20 +2,19 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 /**
- * The icon sprite, built from the Tock glyphs in ../icons/tock.json (a Phosphor fork on a 256 box) for the names the app
- * can actually draw: every chrome icon referenced in src, plus the whole channel catalog (the server picks a glyph at
- * runtime, from `CHANNEL_ICONS` version 1 of t3code's per-icon imports, so all of them ship). Symbols go into
- * index.html at build and dev (vite.config.ts), off the JS critical path: 60 KB of path data stops being a string the
- * app parses at boot, and an icon is one <use> away from the first frame.
- *
- * Finishes are static and CSS-only, as t3code's icons get colour and motion from CSS: the duet region is the engine's
- * `mix(base, #050505, .42)`, its line `mix(base, #D8D4CF, .42)`, both as color-mix over currentColor, so the row's
- * text hue class tints the whole glyph.
+ * The icon sprite: Lucide (ISC) for every Tock icon name (icons/lucide.json maps one to the other), plus the brand logos
+ * from icons/tock.json, for the names the app can draw: every icon referenced in src and the whole channel catalog (the
+ * server picks a glyph at runtime). Symbols go into index.html at build and dev (vite.config.ts), off the JS critical path.
+ * A line icon is a 1.75 stroke; a fill icon is the same shape filled; a channel ("duet") icon is the line icon tinted by its row.
  */
 type Shape = { regular?: string; light?: string; fill?: string; region?: string }
 
 const root = join(import.meta.dirname, "..")
-const shapes = JSON.parse(readFileSync(join(root, "icons/tock.json"), "utf8")) as Record<string, Shape>
+const brands = JSON.parse(readFileSync(join(root, "icons/tock.json"), "utf8")) as Record<string, Shape>
+const lucide = JSON.parse(readFileSync(join(root, "icons/lucide.json"), "utf8")) as Record<string, string>
+const lucideDir = join(root, "node_modules/lucide-static/icons")
+const inner = (name: string) =>
+  readFileSync(join(lucideDir, name + ".svg"), "utf8").replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>[\s\S]*$/, "").replace(/<!--[\s\S]*?-->/g, "").trim()
 /** The server's channel catalog, read from the protocol source: it is imported by vite.config too, which cannot load a TS package. */
 const catalog = readFileSync(join(root, "../../packages/protocol/src/channels.ts"), "utf8").match(/export const CHANNEL_ICONS = \[([\s\S]*?)\] as const/)
 if (!catalog) throw new Error("protocol CHANNEL_ICONS moved; update scripts/sprite.ts")
@@ -30,10 +29,7 @@ function sources(directory: string, out: string[] = []): string[] {
   return out
 }
 
-/**
- * Every name the source can pass to <Icon>: any literal in a file that imports the component (props, ternaries and
- * catalogs all reach it that way), plus the server's channel catalog. Symbols for glyphs nothing names are not built.
- */
+/** Every name the source can pass to <Icon>: any literal in a file that imports the component, plus the channel catalog. */
 function referenced(): { names: Set<string>; fills: Set<string> } {
   const names = new Set<string>(CHANNEL_ICONS)
   const fills = new Set<string>()
@@ -46,25 +42,25 @@ function referenced(): { names: Set<string>; fills: Set<string> } {
 }
 
 const { names: used, fills } = referenced()
-const line = Object.keys(shapes).filter((name) => (shapes[name]!.regular ?? shapes[name]!.light) && used.has(name)).sort()
-const duet = Object.keys(shapes).filter((name) => shapes[name]!.region && used.has(name)).sort()
-const fill = Object.keys(shapes).filter((name) => shapes[name]!.fill && fills.has(name)).sort()
+const drawable = (name: string) => name in lucide || Boolean(brands[name]?.regular ?? brands[name]?.light)
+const line = [...used].filter((name) => name !== "//" && drawable(name)).sort()
+const duet = CHANNEL_ICONS.filter((name) => name in lucide).sort()
+const fill = [...fills].filter((name) => name in lucide).sort()
 
-const REGION = "color-mix(in oklab, currentColor 42%, #050505)"
-const tidy = (markup: string) => markup.replace(/ class="d" style="[^"]*"/g, "")
-const symbol = (id: string, body: string) => `<symbol id="i-${id}" viewBox="0 0 256 256">${body}</symbol>`
+const stroke = (body: string, filled = false) =>
+  `<g ${filled ? 'fill="currentColor"' : 'style="fill:var(--icon-fill,none);fill-opacity:var(--icon-fill-opacity,1)"'} stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${body}</g>`
+const symbol = (id: string, name: string, filled = false) =>
+  name in lucide
+    ? `<symbol id="i-${id}" viewBox="0 0 24 24">${stroke(inner(lucide[name]!), filled)}</symbol>`
+    : `<symbol id="i-${id}" viewBox="0 0 256 256">${(brands[name]!.regular ?? brands[name]!.light)!}</symbol>`
 
-const symbols = [
-  ...line.map((name) => symbol(name, (shapes[name]!.regular ?? shapes[name]!.light)!)),
-  ...duet.map((name) => symbol(`${name}:region`, `<g fill="${REGION}">${tidy(shapes[name]!.region!)}</g>`)),
-  ...fill.map((name) => symbol(`${name}:fill`, shapes[name]!.fill!)),
-]
+const symbols = [...line.map((name) => symbol(name, name)), ...fill.map((name) => symbol(`${name}:fill`, name, true))]
 
 /** The sprite as one inline SVG: injected into index.html after #app, so it cannot delay the boot shell's paint. */
 export const sprite = `<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">${symbols.join("")}</svg>`
 
 const union = (names: string[]) => names.map((name) => JSON.stringify(name)).join(" | ")
-export const typesSource = `// generated by scripts/sprite.ts from icons/tock.json: the names the app can draw.
+export const typesSource = `// generated by scripts/sprite.ts from icons/lucide.json and icons/tock.json: the names the app can draw.
 export type LineName = ${union(line)}
 export type DuetName = ${union(duet)}
 export type FillName = ${union(fill)}

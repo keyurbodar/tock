@@ -116,11 +116,11 @@ export function TooltipTrigger(props: ComponentProps<typeof T.TooltipTrigger>) {
 
 const positioner = "pointer-events-none z-[140] max-w-(--available-width)"
 const popup =
-  "relative flex origin-(--transform-origin) rounded-6 text-fg text-xs before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-6)-1px)] before:shadow-[0_1px_--theme(--color-scrim/4%)] data-instant:duration-(--speed-instant) dark:before:shadow-[0_-1px_--theme(--color-on-scrim/6%)]"
+  "relative flex origin-(--transform-origin) rounded-md text-primary text-caption before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-md)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-instant:duration-(--tock-dur-instant) dark:before:shadow-[0_-1px_--theme(--color-white/6%)]"
 const variants = {
-  default: "bg-surface-raised shadow-medium",
-  glass: "glass-menu shadow-high before:hidden",
-  code: "bg-surface-raised shadow-medium",
+  default: "bg-surface-panel shadow-md",
+  glass: "glass-menu shadow-lg before:hidden",
+  code: "bg-surface-panel shadow-md",
 } as const
 
 export function TooltipPopup(props: {

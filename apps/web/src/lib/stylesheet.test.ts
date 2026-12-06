@@ -27,7 +27,7 @@ describe("stylesheet coverage", () => {
 describe("class merging", () => {
   const names = (prefix: string) => unique([...tokens.matchAll(new RegExp("--" + prefix + "-([\\w-]+?)\\s*:", "g"))].map(([, name]) => name!).filter((name) => !name.includes("--")))
   it("groups exactly the scales tokens.css defines", () => {
-    expect(unique(themeScales.text)).toEqual(names("text"))
+    expect(unique(themeScales.text)).toEqual(names("text").filter((name) => !name.startsWith("color-")))
     expect(unique(themeScales.radius)).toEqual(names("radius"))
     expect(unique(themeScales.shadow)).toEqual(names("shadow"))
     expect(unique(themeScales.ease)).toEqual(names("ease"))
@@ -35,7 +35,7 @@ describe("class merging", () => {
     expect(unique(themeScales.font)).toEqual(names("font").filter((name) => !name.startsWith("weight")))
   })
   it("lets the later size win and keeps a colour beside it", () => {
-    expect(cn("text-xs", "text-sm")).toBe("text-sm")
-    expect(cn("text-ui", "text-fg-muted")).toBe("text-ui text-fg-muted")
+    expect(cn("text-caption", "text-body")).toBe("text-body")
+    expect(cn("text-footnote", "text-secondary")).toBe("text-footnote text-secondary")
   })
 })

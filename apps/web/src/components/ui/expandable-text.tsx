@@ -17,7 +17,7 @@ export function ExpandableText(props: { text: string; collapsedText?: string; cl
           aria-expanded={expanded() ? "true" : "false"}
           aria-controls={textId}
           data-slot="inline-button"
-          class="mt-1 inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-medium underline-offset-2 [text-align:var(--inline-button-text-align,center)] [white-space:var(--inline-button-white-space,nowrap)] hover:underline focus-visible:outline-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-64 text-fg-muted hover:text-fg"
+          class="mt-1 inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-medium underline-offset-2 [text-align:var(--inline-button-text-align,center)] [white-space:var(--inline-button-white-space,nowrap)] hover:underline focus-visible:outline-2 focus-visible:outline-fill-accent disabled:pointer-events-none disabled:opacity-64 text-secondary hover:text-primary"
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded() ? "Show less" : (props.expandLabel ?? "Show full error")}

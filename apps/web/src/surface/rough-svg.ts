@@ -97,21 +97,21 @@ export function readSurfaceThemeTokens(palette?: SurfacePalette): SurfaceThemeTo
   const css = getComputedStyle(root)
   const scheme: "light" | "dark" = root.classList.contains("dark") ? "dark" : "light"
   const read = (name: string) => cssColorToHex(css.getPropertyValue(name))
-  const ground = read("--color-surface-raised") || read("--color-surface")
+  const ground = read("--cds-surface-panel") || read("--cds-page-bg")
   const defaults: string[] = []
   for (let i = 1; i <= 8; i += 1) {
-    const c = read(`--color-viz-${i}`)
+    const c = read(`--cds-chart-categorical-${i}`)
     if (c) defaults.push(c)
   }
   const resolved = resolveVizPalette(palette, scheme, defaults, ground.startsWith("#") ? ground : undefined)
   return {
     scheme,
     ground,
-    fg: read("--color-fg"),
-    fgStrong: read("--color-fg-strong") || read("--color-fg"),
-    fgMuted: read("--color-fg-muted"),
-    accent: read("--color-accent"),
-    border: read("--color-border-strong") || read("--color-border"),
+    fg: read("--cds-text-primary"),
+    fgStrong: read("--cds-text-primary") || read("--cds-text-primary"),
+    fgMuted: read("--cds-text-secondary"),
+    accent: read("--cds-fill-accent"),
+    border: read("--cds-border-strong") || read("--cds-border-line"),
     fontSans: css.getPropertyValue("--font-sans").trim() || "system-ui, sans-serif",
     fontMono: css.getPropertyValue("--font-mono").trim() || "monospace",
     palette: resolved,
@@ -303,7 +303,7 @@ export function serializeSvgMarkup(svg: SVGSVGElement, opts: SerializeSvgOptions
     const val = computed.getPropertyValue(name).trim()
     if (val) clone.style.setProperty(name, val)
   }
-  const bg = getComputedStyle(document.documentElement).getPropertyValue("--color-surface-raised").trim()
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--cds-surface-panel").trim()
   if (bg) {
     clone.style.backgroundColor = bg
     if (opts.roughHalo) {

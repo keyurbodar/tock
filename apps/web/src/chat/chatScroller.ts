@@ -193,7 +193,7 @@ export function createChatScroller(sessionId: () => string): ChatScroller {
     }
     const startTop = el.scrollTop
     const startedAt = performance.now()
-    const duration = speed("feedback")
+    const duration = speed("snap")
     setGliding(true)
     const step = (now: number) => {
       if (!el) return

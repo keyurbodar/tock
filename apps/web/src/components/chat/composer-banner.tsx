@@ -13,15 +13,15 @@ import { Icon } from "~/components/ui/icon"
 export type ComposerBannerVariant = "default" | "error" | "info" | "success" | "warning"
 
 const surfaceColors =
-  "[--chat-composer-attached-surface:var(--color-composer)]"
+  "[--chat-composer-attached-surface:var(--cds-surface-popover)]"
 
 /** t3code's tinted variants: the surface takes the tone's tint role; the outline t3code draws is dropped (no borders). */
 const variantColors: Record<ComposerBannerVariant, string> = {
   default: "",
-  error: "[--chat-composer-attached-surface:var(--color-danger-tint)]",
+  error: "[--chat-composer-attached-surface:var(--cds-bg-tint-red)]",
   info: "",
   success: "",
-  warning: "[--chat-composer-attached-surface:var(--color-warning-tint)]",
+  warning: "[--chat-composer-attached-surface:var(--cds-bg-tint-yellow)]",
 }
 
 /**
@@ -54,12 +54,12 @@ export function ComposerBannerSurface(props: {
         "relative isolate bg-transparent shadow-none",
         variantColors[variant()],
         detached()
-          ? "[--chat-composer-attachment-overlap:0px] before:rounded-16"
+          ? "[--chat-composer-attachment-overlap:0px] before:rounded-2xl"
           : // Bleed the mask 1px past the seam to cover Chromium's fractional-pixel backdrop loss.
-            "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-16 before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-scrim before:mask-t-to-4",
+            "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-2xl before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-scrim before:mask-t-to-4",
         // Only the bottom of a banner sits on the transcript's opaque band; the rest rises over the conversation, so it is glass.
         "[--glass-fill:var(--chat-composer-attached-surface)] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:glass",
-        "before:shadow-composer dark:before:shadow-composer-dark",
+        "before:shadow-composer dark:before:shadow-composer",
         props.class,
       )}
     >
@@ -77,7 +77,7 @@ export function ComposerBannerAttachment(props: { class?: string; children: JSX.
         "mx-auto -mb-[calc(1rem+1px)] w-[calc(100%-2*var(--chat-composer-drawer-inset))]",
         // Only the banner touching the composer gets the dark seam shade; stacked ones would band.
         "[&:has(+[data-slot=composer-banner-attachment])]:[--chat-composer-attached-seam:transparent]",
-        "[&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:before:rounded-none [&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:[--composer-banner-corner-top:var(--radius-8)]",
+        "[&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:before:rounded-none [&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:[--composer-banner-corner-top:var(--radius-lg)]",
         props.class,
       )}
     >
@@ -131,7 +131,7 @@ export function ComposerBannerRoot(props: {
       slot="composer-banner"
       width={width()}
       class={cn(
-        "min-w-0 px-1 py-(--composer-banner-padding-block) transition-[opacity,translate] duration-(--speed-stream) ease-out-quint starting:translate-y-1 starting:opacity-0 after:block after:h-(--chat-composer-attachment-overlap) text-sm/5 [--composer-banner-corner-top:var(--radius-12)] [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
+        "min-w-0 px-1 py-(--composer-banner-padding-block) transition-[opacity,translate] duration-sheet ease-out starting:translate-y-1 starting:opacity-0 after:block after:h-(--chat-composer-attachment-overlap) text-body/5 [--composer-banner-corner-top:var(--radius-xl)] [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
         density() === "comfortable" && "[--composer-banner-padding-block:--spacing(1.25)]",
         density() === "spacious" && "px-3 [--composer-banner-padding-block:--spacing(3)]",
         width() === "content" ? "w-fit max-w-full flex-none" : "@container",
@@ -139,7 +139,7 @@ export function ComposerBannerRoot(props: {
         // is tight; spacious padding already leaves the default radius concentric.
         // Joined cards have a square top, and only detached cards round the bottom.
         density() !== "spacious" &&
-          "[&>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-se-(--composer-banner-corner-top) [&>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-se-(--composer-banner-corner-top) [&>:first-child>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-se-(--composer-banner-corner-top) data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-ee-12 data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-ee-12",
+          "[&>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-se-(--composer-banner-corner-top) [&>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-se-(--composer-banner-corner-top) [&>:first-child>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-se-(--composer-banner-corner-top) data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-ee-xl data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-ee-xl",
         props.class,
       )}
     >
@@ -153,7 +153,7 @@ export const composerBannerRowClass = (layout: "inline" | "wrap-actions" | "appr
   cn(
     "group/banner-row grid min-h-(--composer-banner-icon-column) w-full min-w-0 grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)_auto] items-center gap-x-1 text-start",
     "not-has-[>[data-slot=composer-banner-actions]]:grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)]",
-    "[&:is(button)]:cursor-pointer [&:is(button)]:rounded-12 [&:is(button)]:hover:bg-wash [&:is(button)]:focus-visible:outline-2 [&:is(button)]:focus-visible:-outline-offset-2 [&:is(button)]:focus-visible:outline-focus",
+    "[&:is(button)]:cursor-pointer [&:is(button)]:rounded-xl [&:is(button)]:hover:bg-fill-ghost-hover [&:is(button)]:focus-visible:outline-2 [&:is(button)]:focus-visible:-outline-offset-2 [&:is(button)]:focus-visible:outline-fill-accent",
     layout === "wrap-actions" &&
       "flex flex-wrap *:data-[slot=composer-banner-content]:max-w-[calc(100%-var(--composer-banner-icon-column)-var(--spacing))] *:data-[slot=composer-banner-content]:grow",
     layout === "approval" && "items-start gap-x-2 gap-y-3",
@@ -180,7 +180,7 @@ export function ComposerBannerIcon(props: { class?: string; children: JSX.Elemen
       aria-hidden="true"
       data-slot="composer-banner-icon"
       class={cn(
-        "col-start-1 row-start-1 flex w-(--composer-banner-icon-column) min-w-0 flex-none items-center justify-center text-fg-muted [&>svg]:size-3",
+        "col-start-1 row-start-1 flex w-(--composer-banner-icon-column) min-w-0 flex-none items-center justify-center text-secondary [&>svg]:size-3",
         "group-data-[composer-banner-layout=approval]/banner-row:pt-0.5 group-data-[composer-banner-layout=approval]/banner-row:text-warning group-data-[composer-banner-layout=approval]/banner-row:[&>svg]:size-4",
         props.class,
       )}
@@ -228,7 +228,7 @@ export function ComposerBannerActions(props: { class?: string; children: JSX.Ele
 /** t3code:ComposerBanner.tsx:265-275 (Count). */
 export function ComposerBannerCount(props: { class?: string; children: JSX.Element }) {
   return (
-    <span class={cn("inline-flex min-w-(--composer-banner-icon-column,1em) flex-none justify-center font-medium text-fg-muted tabular-nums", props.class)}>
+    <span class={cn("inline-flex min-w-(--composer-banner-icon-column,1em) flex-none justify-center font-medium text-secondary tabular-nums", props.class)}>
       {props.children}
     </span>
   )
@@ -246,7 +246,7 @@ export function ComposerNotice(props: { variant?: ComposerBannerVariant; icon: J
         <ComposerBannerIcon class="h-(--composer-banner-icon-column) self-start">{props.icon}</ComposerBannerIcon>
         <ComposerBannerContent class="items-baseline whitespace-nowrap">
           <span class="min-w-0 truncate font-medium leading-7 sm:leading-6">{props.title}</span>
-          {props.description ? <span class="w-0 min-w-0 grow truncate text-fg-muted @max-[400px]:sr-only">{props.description}</span> : null}
+          {props.description ? <span class="w-0 min-w-0 grow truncate text-secondary @max-[400px]:sr-only">{props.description}</span> : null}
         </ComposerBannerContent>
         {props.actions ? <ComposerBannerActions class="min-w-14 sm:min-w-12">{props.actions}</ComposerBannerActions> : null}
       </ComposerBannerRow>
@@ -257,7 +257,7 @@ export function ComposerNotice(props: { variant?: ComposerBannerVariant; icon: J
 /** t3code:ComposerBanner.tsx:213-223 (Separator). */
 export function ComposerBannerSeparator() {
   return (
-    <span aria-hidden="true" data-slot="composer-banner-separator" class="mx-1 inline-block flex-none text-fg-faint">
+    <span aria-hidden="true" data-slot="composer-banner-separator" class="mx-1 inline-block flex-none text-muted">
       ·
     </span>
   )
@@ -281,7 +281,7 @@ export function ComposerBannerBody(props: { class?: string; children: JSX.Elemen
 export function ComposerBannerToggleIcon(props: { expanded: boolean }) {
   return (
     <span aria-hidden="true" tabindex={-1} class={buttonClass("ghost", "icon-xs", "pointer-events-none")}>
-      <Icon name="caret-down" class={cn("size-3.5 transition-[rotate] duration-(--speed-feedback) ease-out-quint", !props.expanded && "rotate-180")} />
+      <Icon name="caret-down" class={cn("size-3.5 transition-[rotate] duration-snap ease-out", !props.expanded && "rotate-180")} />
     </span>
   )
 }

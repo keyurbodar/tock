@@ -116,10 +116,11 @@ export function TimelineRowContent(props: { row: TimelineRow }) {
     const current = row()
     if (suppressed() || isWorkLogRow()) return undefined
     if (current.kind === "turn-fold" || current.kind === "working") return "pb-1.5"
-    if (current.kind === "message" && current.groupedWithNext) return "pb-1"
+    // Duet's row gaps: 2px inside a run of bubbles from one side, 24px (pad-xl) between turns.
+    if (current.kind === "message" && current.groupedWithNext) return "pb-0.5"
+    if (current.kind === "message") return "pb-xl"
     if (current.kind === "event") return EVENT_CARDS.has(current.projectedItem?.item.type ?? "") ? "pb-2" : undefined
     if (
-      (current.kind === "message" && current.message.role === "assistant" && !current.showAssistantMeta) ||
       current.kind === "attempt-fold" ||
       current.kind === "viewed-images" ||
       current.kind === "html-render" ||
@@ -190,7 +191,7 @@ function toolOrbState(iconName: WorkEntryIconName | undefined): OrbState {
 
 function ExpandChipIcon() {
   return (
-    <svg class="size-3.5 text-fg-faint transition-colors" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg class="size-3.5 text-muted transition-colors" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M9.5 2.5h4v4M13.5 2.5 9.25 6.75M6.5 13.5h-4v-4M2.5 13.5l4.25-4.25" />
     </svg>
   )
@@ -209,13 +210,13 @@ function TurnFoldTimelineRow(props: { row: Row<"turn-fold"> }) {
         aria-expanded={ariaBool(props.row.expanded)}
         data-scroll-anchor-ignore=""
         onClick={() => ctx.onToggleTurnFold(props.row.runId)}
-        class="tk-chip tk-chip-done focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+        class="tk-chip tk-chip-done focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
       >
         <span class="tk-wl">{parts().lead}</span>
         <Show when={parts().time}>
           <span class="tk-clk">{parts().time}</span>
         </Show>
-        <ChevronRightIcon class={cn("size-3 text-fg-faint transition-transform duration-(--speed-feedback) ease-in-out-quart", props.row.expanded && "rotate-90")} />
+        <ChevronRightIcon class={cn("size-3 text-muted transition-transform duration-snap ease-in-out", props.row.expanded && "rotate-90")} />
       </button>
     </div>
   )
@@ -230,11 +231,11 @@ function AttemptFoldTimelineRow(props: { row: Row<"attempt-fold"> }) {
         data-scroll-anchor-ignore=""
         data-superseded-attempt-id={props.row.attemptId}
         onClick={() => ctx.onToggleAttemptFold?.(props.row.attemptId)}
-        class="flex w-full cursor-pointer select-none items-center gap-2 rounded-6 bg-wash-faint px-2.5 py-2 text-left transition-colors hover:bg-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+        class="flex w-full cursor-pointer select-none items-center gap-2 rounded-md bg-neutral px-2.5 py-2 text-left transition-colors hover:bg-fill-ghost-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
       >
-        <ChevronRightIcon class={cn("size-3.5 shrink-0 text-fg-muted transition-transform duration-(--speed-feedback) ease-in-out-quart", props.row.expanded && "rotate-90")} />
-        <span class="min-w-0 truncate text-xs font-medium text-fg-soft">{props.row.label}</span>
-        <span class="shrink-0 text-2xs text-fg-muted">Cut off by a steer</span>
+        <ChevronRightIcon class={cn("size-3.5 shrink-0 text-secondary transition-transform duration-snap ease-in-out", props.row.expanded && "rotate-90")} />
+        <span class="min-w-0 truncate text-caption font-medium text-primary">{props.row.label}</span>
+        <span class="shrink-0 text-2xs text-secondary">Cut off by a steer</span>
       </Pressable>
     </div>
   )
@@ -259,9 +260,9 @@ function V2EventTimelineRow(props: { row: Row<"event"> }) {
 
 export function TimelineSystemDivider(props: { label: string; detail?: string | null; tone?: "neutral" | "danger"; icon?: JSX.Element; wrapDetail?: boolean }) {
   return (
-    <div class={cn("flex min-w-0 items-center gap-2 py-2 text-2xs text-fg-muted", props.tone === "danger" && "text-danger")}>
-      <span aria-hidden="true" class="h-px flex-1 bg-border" />
-      <span class={cn("min-w-0 rounded-rounded px-2 py-1", props.wrapDetail ? "text-center" : "flex flex-wrap items-center justify-center gap-1.5")}>
+    <div class={cn("flex min-w-0 items-center gap-2 py-2 text-2xs text-secondary", props.tone === "danger" && "text-danger")}>
+      <span aria-hidden="true" class="h-px flex-1 bg-line" />
+      <span class={cn("min-w-0 rounded-full px-2 py-1", props.wrapDetail ? "text-center" : "flex flex-wrap items-center justify-center gap-1.5")}>
         <span class={cn("inline-flex items-baseline gap-1.5 align-baseline font-medium", props.wrapDetail && "shrink-0 whitespace-nowrap")}>
           {props.icon}
           {props.label}
@@ -273,7 +274,7 @@ export function TimelineSystemDivider(props: { label: string; detail?: string | 
           </span>
         </Show>
       </span>
-      <span aria-hidden="true" class="h-px flex-1 bg-border" />
+      <span aria-hidden="true" class="h-px flex-1 bg-line" />
     </div>
   )
 }
@@ -414,7 +415,7 @@ function ExpandedWorkGroupEntries(props: { anchorKey: string; entries: WorkLogEn
         data-tool-group-scroll=""
         onScroll={handleScroll}
         class={cn(
-          "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden overflow-y-auto rounded-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
+          "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
           getVirtualizedScrollFadeClassName(fades()),
         )}
         style={{ "max-height": `calc(min(18rem, 50dvh) + ${expandedContentHeight()}px)` }}
@@ -510,7 +511,7 @@ export function WorkingTimelineRow(props: { row: Row<"working"> }) {
               </>
             }
           >
-            <span class="contents *:animate-stream-in">
+            <span class="contents *:animate-fade-in">
               <ThinkingOrb state="working" size={20} />
               <Shim live class="tk-roll-in">
                 {m(msg("Thinking"))}
@@ -566,7 +567,7 @@ export function ThinkingTimelineRow(props: { row: Row<"thinking"> }) {
           <button
             ref={(el) => (chipRef = el)}
             type="button"
-            class={cn("tk-chip cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus", live() ? "tk-chip-live" : "tk-chip-done")}
+            class={cn("tk-chip cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent", live() ? "tk-chip-live" : "tk-chip-done")}
             aria-expanded={ariaBool(props.row.expanded === true)}
             onClick={() => ctx.onToggleWorkGroup(groupId(), props.row.id)}
           >
@@ -661,7 +662,7 @@ export function WorkGroupToggleTimelineRow(props: { row: Row<"work-toggle"> }) {
       aria-label={props.row.hasFailure ? m(msg("{label}, tool call failed", { label: props.row.summary })) : props.row.summary}
       aria-expanded={props.row.expanded}
       onClick={() => ctx.onToggleWorkGroup(props.row.groupId, props.row.id)}
-      icon={<ToolActivityIconView icon={props.row.toolIcon} fallbackName={props.row.toolSurface ?? toolGroupSummaryIconName(props.row.summaryKind)} class="size-4 shrink-0 stroke-2 text-fg-muted" muted />}
+      icon={<ToolActivityIconView icon={props.row.toolIcon} fallbackName={props.row.toolSurface ?? toolGroupSummaryIconName(props.row.summaryKind)} class="size-4 shrink-0 stroke-2 text-secondary" muted />}
       label={<span class="block truncate">{props.row.summary}</span>}
       trailing={<TimelineRowTimestamp createdAt={props.row.createdAt} />}
     />
@@ -670,7 +671,7 @@ export function WorkGroupToggleTimelineRow(props: { row: Row<"work-toggle"> }) {
 
 // ---- TimelineWorkEntryRow.tsx ----
 
-const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto [scrollbar-width:thin] whitespace-pre-wrap break-words font-mono text-fg-muted text-(length:--font-size-code,var(--text-2xs)) select-text"
+const toolCallExpandedBodyClassName = "max-h-64 cursor-text overflow-auto [scrollbar-width:thin] whitespace-pre-wrap break-words font-mono text-secondary text-(length:--font-size-code,var(--text-2xs)) select-text"
 
 export function ReasoningTraceContent(props: { entries: ReadonlyArray<WorkLogEntry> }) {
   const ctx = useRowCtx()
@@ -678,7 +679,7 @@ export function ReasoningTraceContent(props: { entries: ReadonlyArray<WorkLogEnt
   return (
     <WorkLogDetails followLive={props.entries.some(isStreaming)}>
       <For each={props.entries} keyed={(entry) => entry.id}>
-        {(entry) => <ctx.Markdown class="text-fg" text={entry().detail ?? ""} streaming={isStreaming(entry())} streamingId={entry().id} lineBreaks />}
+        {(entry) => <ctx.Markdown class="text-primary" text={entry().detail ?? ""} streaming={isStreaming(entry())} streamingId={entry().id} lineBreaks />}
       </For>
     </WorkLogDetails>
   )
@@ -709,11 +710,11 @@ function WorkEntryLogRow(props: { workEntry: WorkLogEntry; displayLabel?: string
             visibility={entry().projectedItem?.visibility}
             wrapLabel
             icon={<CircleAlertIcon class={cn("size-4", warning() ? "text-warning" : "text-danger")} />}
-            label={<span class={cn("text-sm font-medium", warning() ? "text-warning" : "text-danger")}>{warning() ? m(msg("Usage limit reached.")) : entry().label}</span>}
+            label={<span class={cn("text-body font-medium", warning() ? "text-warning" : "text-danger")}>{warning() ? m(msg("Usage limit reached.")) : entry().label}</span>}
             trailing={<TimelineRowTimestamp createdAt={entry().createdAt} alwaysVisible />}
           >
             <Show when={!warning()}>
-              <p class="ms-7 whitespace-pre-wrap break-words py-1 text-sm text-fg-soft">{failure().failure.message}</p>
+              <p class="ms-7 whitespace-pre-wrap break-words py-1 text-body text-primary">{failure().failure.message}</p>
             </Show>
           </WorkLogRow>
         )
@@ -756,9 +757,9 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
   const iconWrapperClass = () =>
     cn(
       "flex size-4 items-center justify-center",
-      showWarningIndicator() ? "text-warning" : showDestructiveRowStyle() ? "text-danger" : showFailedIndicator() ? failedToolIconClassName : workEntry().tone === "tool" ? "text-fg-muted" : iconConfig().className,
+      showWarningIndicator() ? "text-warning" : showDestructiveRowStyle() ? "text-danger" : showFailedIndicator() ? failedToolIconClassName : workEntry().tone === "tool" ? "text-secondary" : iconConfig().className,
     )
-  const headingClass = () => (showWarningIndicator() ? "font-medium text-warning" : showDestructiveRowStyle() ? "font-medium text-danger" : workLogEntryIsToolLike(workEntry()) ? "text-fg-muted" : "text-fg-soft")
+  const headingClass = () => (showWarningIndicator() ? "font-medium text-warning" : showDestructiveRowStyle() ? "font-medium text-danger" : workLogEntryIsToolLike(workEntry()) ? "text-secondary" : "text-primary")
   const accessibleDisplayText = () => (showFailedIndicator() ? m(msg("{label}, tool call failed", { label: previewText() })) : previewText())
   const rowToggleProps = (): LineProps | undefined =>
     canExpandProjectedItem()
@@ -790,7 +791,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
       }
       label={
         <div class="min-w-0 flex-1 overflow-hidden">
-          <p class="flex min-w-0 w-full items-baseline gap-1.5 text-sm">
+          <p class="flex min-w-0 w-full items-baseline gap-1.5 text-body">
             <span class={cn("min-w-0 flex-1", props.expanded ? "whitespace-pre-wrap break-words" : "truncate", headingClass())}>
               <Show when={isReasoning() && !props.expanded} fallback={previewText()}>
                 <ctx.Markdown
@@ -811,7 +812,7 @@ function WorkEntryDetailRow(props: { workEntry: WorkLogEntry; displayLabel?: str
           </Show>
           <Show when={canExpandProjectedItem()}>
             <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-              <ChevronRightIcon class={cn("size-3 shrink-0 text-fg-muted opacity-70 transition-transform duration-(--speed-feedback) ease-in-out-quart", props.expanded && "rotate-90")} />
+              <ChevronRightIcon class={cn("size-3 shrink-0 text-secondary opacity-70 transition-transform duration-snap ease-in-out", props.expanded && "rotate-90")} />
             </span>
           </Show>
         </>
@@ -849,7 +850,7 @@ function StructuredValue(props: { value: unknown; highlightJson?: boolean; langu
   const language = () => props.language ?? (props.highlightJson && isJsonToolText(text()) ? "json" : undefined)
   return (
     <Show when={text()}>
-      <pre class={cn("max-h-80 overflow-auto text-fg-muted", monoClassName)}>
+      <pre class={cn("max-h-80 overflow-auto text-secondary", monoClassName)}>
         <Show when={language()} fallback={text()}>
           {(lang) => <SyntaxTokens text={text()} language={lang()} />}
         </Show>
@@ -863,7 +864,7 @@ function ToolOutputImages(props: { item: OrchestrationV2TurnItem }) {
   const images = () => (props.item.type === "dynamic_tool" ? toolOutputImages(props.item.output).filter((image) => image.data) : [])
   return (
     <For each={images()}>
-      {(image) => <img src={`data:${image.mimeType};base64,${image.data}`} alt="Tool output image" loading="lazy" decoding="async" class="block h-auto min-h-16 max-h-64 max-w-full rounded-6 object-contain object-left" />}
+      {(image) => <img src={`data:${image.mimeType};base64,${image.data}`} alt="Tool output image" loading="lazy" decoding="async" class="block h-auto min-h-16 max-h-64 max-w-full rounded-md object-contain object-left" />}
     </For>
   )
 }
@@ -883,11 +884,11 @@ function ToolCallBody(props: { item: Extract<OrchestrationV2TurnItem, { type: "d
       <ToolOutputImages item={props.item} />
       <Show when={call().args}>
         {(args) => (
-          <div class="text-fg-soft">
+          <div class="text-primary">
             <For each={args()}>
               {(arg) => (
                 <div>
-                  <span class="text-fg-muted">{arg[0]} </span>
+                  <span class="text-secondary">{arg[0]} </span>
                   <Switch fallback={arg[1]}>
                     <Match when={arg[0] === "html"}>
                       <StructuredValue value={arg[1]} language="html" />
@@ -927,12 +928,12 @@ function CommandCallBody(props: { item: Extract<OrchestrationV2TurnItem, { type:
 function V2ItemInspector(props: { item: OrchestrationV2TurnItem }) {
   const item = () => props.item
   return (
-    <div class="space-y-2 text-xs" data-v2-item-inspector={item().type}>
+    <div class="space-y-2 text-caption" data-v2-item-inspector={item().type}>
       <Switch>
         <Match when={item().type === "dynamic_tool" && (item() as Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>)}>{(tool) => <ToolCallBody item={tool()} />}</Match>
         <Match when={item().type === "command_execution" && (item() as Extract<OrchestrationV2TurnItem, { type: "command_execution" }>)}>{(command) => <CommandCallBody item={command()} />}</Match>
         <Match when={item().type === "file_change" && (item() as Extract<OrchestrationV2TurnItem, { type: "file_change" }>)}>
-          {(change) => <div class={cn("space-y-1.5", monoClassName)}><div class="text-fg-soft">{change().fileName}</div><StructuredValue value={change().newStr ?? ""} /></div>}
+          {(change) => <div class={cn("space-y-1.5", monoClassName)}><div class="text-primary">{change().fileName}</div><StructuredValue value={change().newStr ?? ""} /></div>}
         </Match>
         <Match when={item().type === "approval_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "approval_request" }>)}>{(approval) => <StructuredValue value={approval().prompt} />}</Match>
         <Match when={item().type === "user_input_request" && (item() as Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>)}>
