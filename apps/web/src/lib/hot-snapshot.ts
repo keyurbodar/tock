@@ -1,6 +1,6 @@
 import { CACHE_SCHEMA_VERSION } from "./idb"
 
-export const HOT_SNAPSHOT_KEY = "tock:l0:v1"
+export const HOT_SNAPSHOT_KEY = "tock:l0:v2"
 export const HOT_SNAPSHOT_VERSION = 1
 export const HOT_SNAPSHOT_MAX_BYTES = 32 * 1024
 export const HOT_SNAPSHOT_MAX_SESSIONS = 25
@@ -72,7 +72,7 @@ function isHotEntryPreview(value: unknown): value is HotEntryPreview {
 function isHotSnapshot(value: unknown): value is HotSnapshot {
   if (!isRecord(value)) return false
   if (value.v !== HOT_SNAPSHOT_VERSION) return false
-  if (typeof value.schemaVersion !== "number" || typeof value.savedAt !== "number") return false
+  if (value.schemaVersion !== CACHE_SCHEMA_VERSION || typeof value.savedAt !== "number") return false
   if (!Array.isArray(value.sessions) || !value.sessions.every(isHotSessionSummary)) return false
   if (value.active !== undefined && value.active !== null) {
     if (!isRecord(value.active) || typeof value.active.id !== "string") return false

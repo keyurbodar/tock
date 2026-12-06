@@ -32,7 +32,10 @@ async function resolveThread(
       try {
         await ctx.harness.session(known).messages();
       } catch (err) {
-        if (err instanceof Error && err.message.includes("Unknown conversation")) {
+        if (
+          err instanceof Error &&
+          (err.message.includes("Unknown conversation") || err.message.includes("Unknown pi session"))
+        ) {
           const fresh = await ctx.harness.sessions.create();
           await ctx.syncSessionModel(String(fresh.id));
           ctx.threads.rebind(frame.sessionId, String(fresh.id));

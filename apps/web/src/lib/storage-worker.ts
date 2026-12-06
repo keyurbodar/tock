@@ -11,8 +11,8 @@
  * - `outbox`: string keys -> pending sends (ALWAYS written with `{ durability: "strict" }`)
  */
 export const DB_NAME = "tock"
-export const DB_VERSION = 3
-export const CACHE_SCHEMA_VERSION = 3
+export const DB_VERSION = 4
+export const CACHE_SCHEMA_VERSION = 4
 
 export type StoreName = "sessions" | "threads" | "thread_meta" | "thread_entries" | "meta" | "drafts" | "outbox"
 
@@ -90,13 +90,11 @@ function openDb(): Promise<IDBDatabase | null> {
       const db = req.result
       const oldVersion = event.oldVersion
 
-      // v1/v2 `sessions` used out-of-line string keys ("list", "olderSettled"); v3 keys rows by `id`.
-      if (oldVersion > 0 && oldVersion < 3 && db.objectStoreNames.contains("sessions")) {
-        db.deleteObjectStore("sessions")
-      }
-      // v1/v2 `threads` stored monolithic EntryRecord[] blobs; v3 splits into `thread_meta` + append-only `thread_entries`.
-      if (oldVersion > 0 && oldVersion < 3 && db.objectStoreNames.contains("threads")) {
-        db.deleteObjectStore("threads")
+      // Pre-v4 stores (legacy v1/v2 layout and v3 pre-reset cache) are wiped cleanly on upgrade to v4.
+      if (oldVersion > 0 && oldVersion < 4) {
+        for (const store of ["sessions", "threads", "thread_meta", "thread_entries", "drafts", "outbox"]) {
+          if (db.objectStoreNames.contains(store)) db.deleteObjectStore(store)
+        }
       }
 
       if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" })

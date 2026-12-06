@@ -76,11 +76,64 @@ describe("tock production hardening", () => {
         expect(tables.has(dead)).toBe(false);
       }
       const version = sql.exec<{ value: string }>("SELECT value FROM tock_meta WHERE key = 'schema_version'").one();
-      expect(version.value).toBe("3");
+      expect(version.value).toBe("4");
       const askCols = new Set(sql.exec<{ name: string }>("PRAGMA table_info(pending_asks)").toArray().map((r) => r.name));
       expect(askCols.has("reminded")).toBe(true);
       expect(askCols.has("answered")).toBe(true);
       expect(askCols.has("answered_at")).toBe(true);
+    });
+  });
+
+  it("wipes legacy pre-v4 DO data and pi_journal_ring on upgrade while preserving vault secrets", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("legacy-reset-v4@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+      sql.exec(`CREATE TABLE IF NOT EXISTS pi_journal_ring (id INTEGER PRIMARY KEY, body TEXT)`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS cf_agents_jobs (id TEXT PRIMARY KEY, payload TEXT)`);
+      sql.exec(`INSERT INTO cf_agents_jobs (id, payload) VALUES ('job-1', '{}')`);
+      sql.exec(
+        `INSERT INTO tock_threads (id, session, created_at, title) VALUES ('t_old', '14967', 1, 'Old Thread')`,
+      );
+      sql.exec(
+        `INSERT INTO tock_memory_items (id, kind, content, created_at) VALUES ('m1', 'fact', 'stale fact', 1)`,
+      );
+      sql.exec(
+        `INSERT INTO tock_workspace_files (path, content, size, updated_at) VALUES ('notes.md', 'old', 3, 1)`,
+      );
+      sql.exec(
+        `INSERT INTO tock_secrets (name, ciphertext_b64, iv_b64, updated_at) VALUES ('llm:opencode-go', 'ct', 'iv', 1)`,
+      );
+      sql.exec(`UPDATE tock_settings SET model = 'legacy/old-model', proactive_heartbeat = 1 WHERE id = 1`);
+      sql.exec(`UPDATE tock_meta SET value = '3' WHERE key = 'schema_version'`);
+
+      ensureSchema(sql);
+
+      expect(sql.exec(`SELECT * FROM tock_threads`).toArray()).toEqual([]);
+      expect(sql.exec(`SELECT * FROM tock_memory_items`).toArray()).toEqual([]);
+      expect(sql.exec(`SELECT * FROM tock_workspace_files`).toArray()).toEqual([]);
+      expect(sql.exec(`SELECT * FROM cf_agents_jobs`).toArray()).toEqual([]);
+      expect(
+        sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pi_journal_ring'`).toArray(),
+      ).toEqual([]);
+      expect(sql.exec<{ name: string }>(`SELECT name FROM tock_secrets`).toArray().map((r) => r.name)).toEqual([
+        "llm:opencode-go",
+      ]);
+      const settings = sql.exec<{ model: string | null; proactive_heartbeat: number }>(
+        `SELECT model, proactive_heartbeat FROM tock_settings WHERE id = 1`,
+      ).one();
+      expect(settings.model).toBeNull();
+      expect(settings.proactive_heartbeat).toBe(0);
+      expect(
+        sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`).one().value,
+      ).toBe("4");
+
+      // Subsequent boots at v4 do not wipe new data.
+      sql.exec(
+        `INSERT INTO tock_workspace_files (path, content, size, updated_at) VALUES ('fresh.md', 'keep', 4, 2)`,
+      );
+      ensureSchema(sql);
+      expect(sql.exec(`SELECT path FROM tock_workspace_files`).toArray()).toHaveLength(1);
     });
   });
 

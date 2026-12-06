@@ -1,4 +1,4 @@
-const SCHEMA_VERSION = "3";
+const SCHEMA_VERSION = "4";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
@@ -501,14 +501,115 @@ function applyAdditiveColumns(sql: SqlStorage): void {
   }
 }
 
+const LEGACY_DROP_TABLES: readonly string[] = [
+  "pi_journal_ring",
+  "pi_checkpoint",
+  "pi_checkpoint_part",
+  "pi_meta",
+  "pi_conversations",
+  "pi_entries",
+  "pi_conv_state",
+  "tock_transcript_fts",
+  "tock_dev_plugins",
+  "tock_events",
+  "tock_open_items",
+  "tock_mcp_event_watches",
+];
+
+const RESET_DATA_TABLES: readonly string[] = [
+  "tock_threads",
+  "tock_chat_streams",
+  "tock_chat_events",
+  "tock_turn_steps",
+  "tock_run_context",
+  "pending_asks",
+  "tock_memory_core",
+  "tock_memory_revisions",
+  "tock_memory_items",
+  "tock_memory_failures",
+  "tock_memory_fts",
+  "tock_channel_memory",
+  "tock_channel_memory_revisions",
+  "tock_workspace_files",
+  "tock_workspace_revisions",
+  "tock_routines",
+  "tock_routine_runs",
+  "tock_pipelines",
+  "tock_pipeline_runs",
+  "tock_tasks",
+  "tock_deliverables",
+  "tock_surfaces",
+  "tock_html_visuals",
+  "tock_notes",
+  "tock_files",
+  "tock_files_fts",
+  "tock_reported_items",
+  "tock_notification_queue",
+  "tock_email_threads",
+  "tock_subagents",
+  "tock_skills",
+  "tock_webhooks",
+  "tock_webhook_deliveries",
+  "tock_webhook_errors",
+  "tock_mcp_servers",
+  "tock_mcp_tools",
+  "tock_mcp_tools_fts",
+];
+
+const AGENT_JOB_TABLES: readonly string[] = [
+  "cf_agents_jobs",
+  "cf_agents_schedules",
+];
+
+function resetLegacyState(sql: SqlStorage, now: number): void {
+  for (const table of LEGACY_DROP_TABLES) {
+    sql.exec(`DROP TABLE IF EXISTS ${table}`);
+  }
+  const existingAgentTables = new Set(
+    sql
+      .exec<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('cf_agents_jobs', 'cf_agents_schedules')`,
+      )
+      .toArray()
+      .map((row) => row.name),
+  );
+  for (const table of AGENT_JOB_TABLES) {
+    if (existingAgentTables.has(table)) {
+      sql.exec(`DELETE FROM ${table}`);
+    }
+  }
+  for (const table of RESET_DATA_TABLES) {
+    sql.exec(`DELETE FROM ${table}`);
+  }
+  sql.exec(
+    `UPDATE tock_settings
+     SET model = NULL,
+         background_model = NULL,
+         memory_paused = 0,
+         proactive_heartbeat = 0,
+         updated_at = ?
+     WHERE id = 1`,
+    now,
+  );
+}
+
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS tock_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
   const rows = sql
     .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`)
     .toArray();
-  if (rows[0]?.value === SCHEMA_VERSION) {
+  const previousVersion = rows[0]?.value;
+  if (previousVersion === SCHEMA_VERSION) {
     return;
   }
+
+  const hasLegacyJournal =
+    sql
+      .exec<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pi_journal_ring'`,
+      )
+      .toArray().length > 0;
+  const needsLegacyReset = hasLegacyJournal || previousVersion === "3";
 
   for (const stmt of V1_STATEMENTS) {
     sql.exec(stmt);
@@ -519,6 +620,10 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   }
 
   const now = Date.now();
+  if (needsLegacyReset) {
+    resetLegacyState(sql, now);
+  }
+
   sql.exec(
     `INSERT OR IGNORE INTO tock_settings (id, max_subagents, timezone, updated_at) VALUES (1, 3, ?, ?)`,
     defaultTimezone,

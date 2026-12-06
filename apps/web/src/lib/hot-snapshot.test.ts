@@ -278,7 +278,10 @@ describe("L0 hot-snapshot", () => {
     storage.setItem(HOT_SNAPSHOT_KEY, "{not json")
     expect(readHotSnapshot(storage)).toBeNull()
 
-    storage.setItem(HOT_SNAPSHOT_KEY, JSON.stringify({ v: 99, schemaVersion: 3, savedAt: 1, sessions: [] }))
+    storage.setItem(HOT_SNAPSHOT_KEY, JSON.stringify({ v: 99, schemaVersion: CACHE_SCHEMA_VERSION, savedAt: 1, sessions: [] }))
+    expect(readHotSnapshot(storage)).toBeNull()
+
+    storage.setItem(HOT_SNAPSHOT_KEY, JSON.stringify({ v: HOT_SNAPSHOT_VERSION, schemaVersion: 3, savedAt: 1, sessions: [] }))
     expect(readHotSnapshot(storage)).toBeNull()
   })
 
@@ -324,25 +327,25 @@ describe("IDB v3 local-first storage", () => {
     Object.defineProperty(globalThis, "IDBKeyRange", { value: prevKeyRange, configurable: true, writable: true })
   })
 
-  it("upgrades v2 -> v3 preserving outbox & drafts, stamps schemaVersion, and reads bootSnapshot in ONE readonly TX", async () => {
-    const harness = installFakeIndexedDb(2, {
-      sessions: { rows: [{ key: "list", value: [{ id: "old" }] }] },
-      threads: { rows: [{ key: "t1", value: { entries: [] } }] },
+  it("upgrades v3 -> v4 wiping stale cached stores, stamps schemaVersion, and reads bootSnapshot in ONE readonly TX", async () => {
+    const harness = installFakeIndexedDb(3, {
+      sessions: { rows: [{ key: "old", value: { id: "old" } }] },
+      thread_meta: { rows: [{ key: "t1", value: { sessionId: "t1", count: 1 } }] },
+      thread_entries: { rows: [{ key: "t1:0", value: { id: "e-old" } }] },
       drafts: { rows: [{ key: "main", value: { type: "doc" } }] },
       outbox: { rows: [{ key: "op-1", value: { id: "op-1", text: "pending", sessionId: "main", at: 1 } }] },
     })
     Object.defineProperty(globalThis, "indexedDB", { value: harness.fakeIdb, configurable: true, writable: true })
     Object.defineProperty(globalThis, "IDBKeyRange", { value: harness.fakeKeyRange, configurable: true, writable: true })
 
-    expect(DB_VERSION).toBe(3)
+    expect(DB_VERSION).toBe(4)
     expect(await idb.getSchemaVersion()).toBe(CACHE_SCHEMA_VERSION)
-    // Outbox & drafts survived v2 -> v3 upgrade.
-    expect(await idb.all<{ id: string; text: string; sessionId: string; at: number }>("outbox")).toEqual([
-      { id: "op-1", text: "pending", sessionId: "main", at: 1 },
-    ])
-    expect(await idb.get<{ type: string }>("drafts", "main")).toEqual({ type: "doc" })
+    // Stale pre-v4 stores were cleared on v3 -> v4 reset.
+    expect(await idb.all("outbox")).toEqual([])
+    expect(await idb.get("drafts", "main")).toBeUndefined()
 
-    // Write sessions & append entries to active thread.
+    // Write fresh outbox, sessions & append entries to active thread.
+    await idb.putOutbox("op-2", { id: "op-2", text: "fresh", sessionId: "main", at: 2 })
     await idb.putSessions(
       [
         { id: "a", title: "Older", updatedAt: 10 },
