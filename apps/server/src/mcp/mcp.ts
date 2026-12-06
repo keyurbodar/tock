@@ -24,36 +24,9 @@ export interface McpToolPolicy {
   denyTools?: readonly string[] | null;
 }
 
-export type McpFailureKind = "auth" | "unreachable" | "tool";
-
-export const MIN_EVENT_POLL_INTERVAL_S = 300;
-export const MAX_EVENT_POLL_INTERVAL_S = 3600;
-
-export function nextEventPollIntervalSeconds(currentIntervalS: number, hasEvents: boolean): number {
-  if (hasEvents) return MIN_EVENT_POLL_INTERVAL_S;
-  return Math.min(
-    MAX_EVENT_POLL_INTERVAL_S,
-    Math.max(MIN_EVENT_POLL_INTERVAL_S, currentIntervalS * 2),
-  );
-}
-
-export interface McpEventWatch {
-  id: string;
-  serverName: string;
-  channelId: string;
-  eventName: string;
-  argsJson: string | null;
-  cursor: string | null;
-  note: string;
-  createdAt: number;
-  expiresAt: number;
-  failures: number;
-  pollIntervalS: number;
-  nextPollAt: number;
-}
+export type McpFailureKind = "auth" | "rate_limited" | "unreachable" | "tool";
 
 const SECRET_REF_RE = /\{\{secret:([a-zA-Z0-9_.-]+)\}\}/g;
-const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 
 function matchToolPattern(toolName: string, pattern: string): boolean {
   if (!pattern.includes("*")) return toolName === pattern;
@@ -115,9 +88,18 @@ function normalizePatternList(list: readonly string[] | null | undefined): strin
 }
 export function classifyAppFailure(message: string): McpFailureKind {
   if (
-    /\b(401|403)\b|unauthori[sz]ed|forbidden|invalid[_ ]token|token (has )?expired/i.test(message)
+    /\b(401|403)\b|unauthori[sz]ed|forbidden|invalid[_ ]token|token (has )?expired|auth[_ ]expired|sign[_ ]in[_ ]required|reauth/i.test(
+      message,
+    )
   ) {
     return "auth";
+  }
+  if (
+    /\b429\b|rate[_ -]?limit(?:ed|ing)?|too many requests|quota exceeded|retry[_ -]?after/i.test(
+      message,
+    )
+  ) {
+    return "rate_limited";
   }
   if (
     /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed|network|timed? ?out|\b(502|503|504)\b|not connected/i.test(
@@ -127,6 +109,25 @@ export function classifyAppFailure(message: string): McpFailureKind {
     return "unreachable";
   }
   return "tool";
+}
+
+function formatMcpCallError(
+  serverName: string,
+  kind: Exclude<McpFailureKind, "tool">,
+  message: string,
+): string {
+  switch (kind) {
+    case "auth":
+      return `mcp_auth_expired:${serverName}:reconnect_required — ${serverName} rejected the request because its sign-in expired or was revoked. Ask the owner to reconnect ${serverName} before retrying.`;
+    case "rate_limited":
+      return `mcp_rate_limited:${serverName}:retry_later — ${serverName} rate-limited the request (${message.slice(0, 120)}). Back off and retry later.`;
+    case "unreachable":
+      return `mcp_unreachable:${serverName}:retry_once — ${serverName} could not be reached (${message.slice(0, 120)}). Do not retry more than once.`;
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
 }
 
 export function toolResultError(result: unknown): string | null {
@@ -483,7 +484,6 @@ export class McpHub {
       await this.manager.removeServer(s.managerServerId ?? s.id).catch((err) => {
         console.warn(`mcp.deleteServer removeServer(${s.name}) failed:`, err);
       });
-      this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE server_name = ?`, s.name);
       this.clearIndexedTools(s.name);
     }
     this.sql.exec(`DELETE FROM tock_mcp_servers WHERE id = ? OR name = ?`, idOrName, idOrName);
@@ -573,7 +573,9 @@ export class McpHub {
       checkedAt: r.checked_at === null ? null : Number(r.checked_at),
       lastError: r.last_error === null ? null : String(r.last_error),
       lastFailureKind:
-        kind === "auth" || kind === "unreachable" || kind === "tool" ? kind : null,
+        kind === "auth" || kind === "rate_limited" || kind === "unreachable" || kind === "tool"
+          ? kind
+          : null,
       allowTools: parseToolPatternList(r.allow_tools_json),
       denyTools: parseToolPatternList(r.deny_tools_json),
     };
@@ -901,21 +903,18 @@ export class McpHub {
       const message = err instanceof Error ? err.message : String(err);
       const kind = classifyAppFailure(message);
       this.recordCheck(server.name, server.toolCount, message.slice(0, 300), kind);
-      if (kind === "auth") {
-        throw new Error(
-          `${server.name} rejected the request because its sign-in expired or was revoked. Ask the owner to reconnect ${server.name} before retrying.`,
-        );
-      }
-      if (kind === "unreachable") {
-        throw new Error(
-          `${server.name} could not be reached (${message.slice(0, 120)}). Do not retry more than once.`,
-        );
+      if (kind !== "tool") {
+        throw new Error(formatMcpCallError(server.name, kind, message));
       }
       throw err;
     }
     const toolErr = toolResultError(result);
     if (toolErr) {
-      this.recordCheck(server.name, server.toolCount, toolErr.slice(0, 300), "tool");
+      const kind = classifyAppFailure(toolErr);
+      this.recordCheck(server.name, server.toolCount, toolErr.slice(0, 300), kind);
+      if (kind !== "tool") {
+        throw new Error(formatMcpCallError(server.name, kind, toolErr));
+      }
       throw new Error(`${server.name}/${toolName} error: ${toolErr}`);
     }
     const serialized = typeof result === "string" ? result : JSON.stringify(result);
@@ -925,185 +924,5 @@ export class McpHub {
     } catch {
       return safe;
     }
-  }
-
-  supportsEvents(serverName: string): boolean {
-    const server = this.getServer(serverName);
-    if (!server) return false;
-    const serverId = server.managerServerId ?? server.id;
-    const client = this.manager.mcpConnections[serverId]?.client;
-    const caps = client?.getServerCapabilities() as
-      | { extensions?: Record<string, unknown> }
-      | undefined;
-    return Boolean(caps?.extensions?.[EVENTS_EXTENSION]);
-  }
-
-  watchEvent(input: {
-    serverName: string;
-    channelId: string;
-    eventName: string;
-    args?: Record<string, unknown>;
-    note: string;
-    ttlMs?: number;
-    pollIntervalSeconds?: number;
-  }): McpEventWatch {
-    this.findServer(input.serverName);
-    const now = Date.now();
-    const id = crypto.randomUUID();
-    const expiresAt = now + Math.max(60_000, Math.min(30 * 86_400_000, input.ttlMs ?? 7 * 86_400_000));
-    const pollIntervalS = Math.max(
-      MIN_EVENT_POLL_INTERVAL_S,
-      Math.min(MAX_EVENT_POLL_INTERVAL_S, Math.floor(input.pollIntervalSeconds ?? MIN_EVENT_POLL_INTERVAL_S)),
-    );
-    const nextPollAt = now + pollIntervalS * 1000;
-    const argsJson = input.args ? JSON.stringify(input.args) : null;
-    this.sql.exec(
-      `INSERT INTO tock_mcp_event_watches (id, server_name, channel_id, event_name, args_json, cursor, note, created_at, expires_at, failures, poll_interval_s, next_poll_at)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?)`,
-      id,
-      input.serverName,
-      input.channelId,
-      input.eventName,
-      argsJson,
-      input.note.slice(0, 300),
-      now,
-      expiresAt,
-      pollIntervalS,
-      nextPollAt,
-    );
-    return {
-      id,
-      serverName: input.serverName,
-      channelId: input.channelId,
-      eventName: input.eventName,
-      argsJson,
-      cursor: null,
-      note: input.note.slice(0, 300),
-      createdAt: now,
-      expiresAt,
-      failures: 0,
-      pollIntervalS,
-      nextPollAt,
-    };
-  }
-
-  unwatchEvent(watchId: string): boolean {
-    const exists = this.sql
-      .exec(`SELECT id FROM tock_mcp_event_watches WHERE id = ?`, watchId)
-      .toArray().length;
-    if (!exists) return false;
-    this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE id = ?`, watchId);
-    return true;
-  }
-
-  listEventWatches(channelId?: string): McpEventWatch[] {
-    const rows = channelId
-      ? this.sql
-          .exec(`SELECT * FROM tock_mcp_event_watches WHERE channel_id = ? ORDER BY created_at DESC`, channelId)
-          .toArray()
-      : this.sql.exec(`SELECT * FROM tock_mcp_event_watches ORDER BY created_at DESC`).toArray();
-    return rows.map((r) => ({
-      id: String(r.id),
-      serverName: String(r.server_name),
-      channelId: String(r.channel_id),
-      eventName: String(r.event_name),
-      argsJson: r.args_json ? String(r.args_json) : null,
-      cursor: r.cursor ? String(r.cursor) : null,
-      note: String(r.note),
-      createdAt: Number(r.created_at),
-      expiresAt: Number(r.expires_at),
-      failures: Number(r.failures ?? 0),
-      pollIntervalS: Math.max(MIN_EVENT_POLL_INTERVAL_S, Number(r.poll_interval_s ?? MIN_EVENT_POLL_INTERVAL_S)),
-      nextPollAt: Number(r.next_poll_at ?? 0),
-    }));
-  }
-
-  hasActiveEventWatches(): boolean {
-    const row = this.sql
-      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_event_watches WHERE expires_at > ?`, Date.now())
-      .one();
-    return Number(row.n ?? 0) > 0;
-  }
-
-  nextEventPollDelaySeconds(now = Date.now()): number | null {
-    const row = this.sql
-      .exec<{ next_at: number | null }>(
-        `SELECT MIN(next_poll_at) AS next_at FROM tock_mcp_event_watches WHERE expires_at > ?`,
-        now,
-      )
-      .one();
-    if (row.next_at === null || row.next_at === undefined) return null;
-    const nextAt = Number(row.next_at);
-    if (nextAt <= 0) return MIN_EVENT_POLL_INTERVAL_S;
-    return Math.max(MIN_EVENT_POLL_INTERVAL_S, Math.ceil((nextAt - now) / 1000));
-  }
-
-  async pollEventWatches(
-    now = Date.now(),
-  ): Promise<Array<{ watch: McpEventWatch; events: unknown[] }>> {
-    this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE expires_at <= ?`, now);
-    const watches = this.listEventWatches();
-    const deliveries: Array<{ watch: McpEventWatch; events: unknown[] }> = [];
-    for (const watch of watches) {
-      if (watch.nextPollAt > now) continue;
-      const server = this.getServer(watch.serverName);
-      if (!server) continue;
-      try {
-        const serverId = await this.ensureConnected(server);
-        const client = this.manager.mcpConnections[serverId]?.client;
-        if (!client) continue;
-        const res = (await (
-          client as unknown as {
-            request: (
-              req: { method: string; params: Record<string, unknown> },
-              schema: { parse: (v: unknown) => unknown },
-            ) => Promise<{ events?: unknown[]; cursor?: string }>
-          }
-        ).request(
-          {
-            method: "events/poll",
-            params: {
-              name: watch.eventName,
-              ...(watch.argsJson ? { arguments: JSON.parse(watch.argsJson) as Record<string, unknown> } : {}),
-              ...(watch.cursor ? { cursor: watch.cursor } : {}),
-            },
-          },
-          { parse: (v: unknown) => v },
-        )) ?? {};
-        const nextCursor = typeof res.cursor === "string" ? res.cursor : watch.cursor;
-        const hasEvents = Array.isArray(res.events) && res.events.length > 0;
-        const nextIntervalS = nextEventPollIntervalSeconds(watch.pollIntervalS, hasEvents);
-        const nextPollAt = now + nextIntervalS * 1000;
-        this.sql.exec(
-          `UPDATE tock_mcp_event_watches SET cursor = ?, failures = 0, poll_interval_s = ?, next_poll_at = ? WHERE id = ?`,
-          nextCursor,
-          nextIntervalS,
-          nextPollAt,
-          watch.id,
-        );
-        if (hasEvents) {
-          deliveries.push({
-            watch: { ...watch, cursor: nextCursor, failures: 0, pollIntervalS: nextIntervalS, nextPollAt },
-            events: res.events!,
-          });
-        }
-      } catch {
-        const failures = watch.failures + 1;
-        if (failures >= 5) {
-          this.sql.exec(`DELETE FROM tock_mcp_event_watches WHERE id = ?`, watch.id);
-        } else {
-          const nextIntervalS = nextEventPollIntervalSeconds(watch.pollIntervalS, false);
-          const nextPollAt = now + nextIntervalS * 1000;
-          this.sql.exec(
-            `UPDATE tock_mcp_event_watches SET failures = ?, poll_interval_s = ?, next_poll_at = ? WHERE id = ?`,
-            failures,
-            nextIntervalS,
-            nextPollAt,
-            watch.id,
-          );
-        }
-      }
-    }
-    return deliveries;
   }
 }

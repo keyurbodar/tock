@@ -157,7 +157,7 @@ describe("Coworkers port: Phases 1–5", () => {
     expect(runRes.valueJson).toBe(JSON.stringify("world"));
   });
 
-  it("serves OAuth 2.1 + PKCE and scoped /mcp JSON-RPC over OAuthStore DO", async () => {
+  it("serves OAuth 2.1 + PKCE and scoped /mcp JSON-RPC inside TockDO", async () => {
     const metaRes = await SELF.fetch("https://tock.local/.well-known/oauth-authorization-server");
     expect(metaRes.status).toBe(200);
     const meta = (await metaRes.json()) as { token_endpoint: string };

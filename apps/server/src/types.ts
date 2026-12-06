@@ -2,7 +2,6 @@ import type { McpFailureKind } from "./mcp/mcp.js";
 import type { SendEmailBinding } from "./channels/email.js";
 import type { MemoryTopic } from "./memory/memory.js";
 import type { TockDO } from "./do.js";
-import type { OAuthStore } from "./mcp/oauth-store.js";
 
 export interface WorkersAiBinding {
   run(model: string, input: { text: string[] }): Promise<{ data?: number[][] }>;
@@ -10,7 +9,6 @@ export interface WorkersAiBinding {
 
 export interface Env {
   TOCK_DO: DurableObjectNamespace<TockDO>;
-  OAUTH_STORE?: DurableObjectNamespace<OAuthStore>;
   SEND_EMAIL?: SendEmailBinding;
   FILES?: R2Bucket;
   AI?: WorkersAiBinding;

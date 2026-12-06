@@ -1,7 +1,13 @@
-import { DurableObject } from "cloudflare:workers";
-import type { Env } from "../types.js";
+import { constantTimeEqual } from "../auth/auth.js";
 
 export type McpScope = "read" | "write";
+export type OAuthEnvelopeKind = "client" | "code" | "token";
+
+const ENVELOPE_TAG: Record<OAuthEnvelopeKind, string> = {
+  client: "k",
+  code: "c",
+  token: "t",
+};
 
 export interface OAuthClientRecord {
   readonly clientId: string;
@@ -20,56 +26,126 @@ export interface OAuthTokenRecord {
   readonly expiresAt: number;
 }
 
-export async function sha256Base64Url(input: string): Promise<string> {
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input)),
-  );
+export type OAuthGrantView = Omit<OAuthTokenRecord, "tokenHash"> & { readonly id: string };
+
+export type OAuthExchangeResult =
+  | {
+      readonly ok: true;
+      readonly accessToken: string;
+      readonly owner: string;
+      readonly scope: McpScope;
+      readonly expiresIn: number;
+    }
+  | { readonly ok: false; readonly error: string };
+
+const OAUTH_ROUTE_KEY_DOMAIN = "tock-oauth-route-v1:";
+
+function base64UrlEncode(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function randomToken(bytes = 32): string {
-  const arr = crypto.getRandomValues(new Uint8Array(bytes));
-  let bin = "";
-  for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]!);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function base64UrlDecode(str: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(str)) return null;
+  try {
+    const padded =
+      str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (str.length % 4)) % 4);
+    const bin = atob(padded);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
 }
 
-export class OAuthStore extends DurableObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_clients (
-      client_id TEXT PRIMARY KEY,
-      client_name TEXT NOT NULL,
-      redirect_uris_json TEXT NOT NULL,
-      created_at INTEGER NOT NULL
-    )`);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_codes (
-      code_hash TEXT PRIMARY KEY,
-      client_id TEXT NOT NULL,
-      owner TEXT NOT NULL,
-      redirect_uri TEXT NOT NULL,
-      code_challenge TEXT NOT NULL,
-      scope TEXT NOT NULL,
-      label TEXT NOT NULL,
-      expires_at INTEGER NOT NULL
-    )`);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_tokens (
-      token_hash TEXT PRIMARY KEY,
-      client_id TEXT NOT NULL,
-      owner TEXT NOT NULL,
-      scope TEXT NOT NULL,
-      label TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      expires_at INTEGER NOT NULL
-    )`);
+async function importRouteKey(secret: string): Promise<CryptoKey> {
+  if (!secret.trim()) {
+    throw new Error("oauth_signing_key_required");
+  }
+  const raw = new TextEncoder().encode(`${OAUTH_ROUTE_KEY_DOMAIN}${secret}`);
+  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+
+export async function signOAuthEnvelope(
+  kind: OAuthEnvelopeKind,
+  owner: string,
+  value: string,
+  secret: string,
+): Promise<string> {
+  const tag = ENVELOPE_TAG[kind];
+  const key = await importRouteKey(secret);
+  const bodyB64 = base64UrlEncode(new TextEncoder().encode(JSON.stringify([owner, value])));
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${tag}:${bodyB64}`),
+  );
+  return `tock_${tag}_${bodyB64}.${base64UrlEncode(new Uint8Array(sig))}`;
+}
+
+export async function verifyOAuthEnvelope(
+  expectedKind: OAuthEnvelopeKind,
+  token: string,
+  secret: string,
+): Promise<{ readonly owner: string; readonly value: string } | null> {
+  if (!secret.trim()) return null;
+  const tag = ENVELOPE_TAG[expectedKind];
+  const prefix = `tock_${tag}_`;
+  if (!token.startsWith(prefix)) return null;
+  const rest = token.slice(prefix.length);
+  const dot = rest.indexOf(".");
+  if (dot <= 0 || dot !== rest.lastIndexOf(".")) return null;
+  const bodyB64 = rest.slice(0, dot);
+  const sigB64 = rest.slice(dot + 1);
+  if (!bodyB64 || !sigB64) return null;
+  const key = await importRouteKey(secret);
+  const expectedSig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${tag}:${bodyB64}`),
+  );
+  if (!constantTimeEqual(sigB64, base64UrlEncode(new Uint8Array(expectedSig)))) return null;
+  const bytes = base64UrlDecode(bodyB64);
+  if (!bytes) return null;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length !== 2 ||
+      typeof parsed[0] !== "string" ||
+      typeof parsed[1] !== "string" ||
+      !parsed[0] ||
+      !parsed[1]
+    ) {
+      return null;
+    }
+    return { owner: parsed[0], value: parsed[1] };
+  } catch {
+    return null;
+  }
+}
+
+export async function sha256Base64Url(input: string): Promise<string> {
+  const bytes = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input)),
+  );
+  return base64UrlEncode(bytes);
+}
+
+function randomToken(bytes = 32): string {
+  return base64UrlEncode(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+export class McpOAuthStore {
+  private readonly sql: SqlStorage;
+
+  constructor(sql: SqlStorage) {
+    this.sql = sql;
   }
 
-  registerClient(input: {
-    clientName: string;
-    redirectUris: string[];
-  }): OAuthClientRecord {
+  registerClient(input: { clientName: string; redirectUris: string[] }): OAuthClientRecord {
     if (!Array.isArray(input.redirectUris) || input.redirectUris.length === 0) {
       throw new Error("redirect_uris_required");
     }
@@ -83,7 +159,7 @@ export class OAuthStore extends DurableObject<Env> {
     const clientId = `tock_${randomToken(12)}`;
     const now = Date.now();
     const clientName = input.clientName.trim().slice(0, 80) || "MCP Client";
-    this.ctx.storage.sql.exec(
+    this.sql.exec(
       `INSERT INTO oauth_clients (client_id, client_name, redirect_uris_json, created_at) VALUES (?, ?, ?, ?)`,
       clientId,
       clientName,
@@ -94,8 +170,13 @@ export class OAuthStore extends DurableObject<Env> {
   }
 
   getClient(clientId: string): OAuthClientRecord | null {
-    const row = this.ctx.storage.sql
-      .exec<{ client_id: string; client_name: string; redirect_uris_json: string; created_at: number }>(
+    const row = this.sql
+      .exec<{
+        client_id: string;
+        client_name: string;
+        redirect_uris_json: string;
+        created_at: number;
+      }>(
         `SELECT client_id, client_name, redirect_uris_json, created_at FROM oauth_clients WHERE client_id = ?`,
         clientId,
       )
@@ -120,8 +201,8 @@ export class OAuthStore extends DurableObject<Env> {
     const code = randomToken(24);
     const codeHash = await sha256Base64Url(code);
     const expiresAt = Date.now() + 5 * 60_000;
-    this.ctx.storage.sql.exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, Date.now());
-    this.ctx.storage.sql.exec(
+    this.sql.exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, Date.now());
+    this.sql.exec(
       `INSERT INTO oauth_codes (code_hash, client_id, owner, redirect_uri, code_challenge, scope, label, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       codeHash,
@@ -141,9 +222,9 @@ export class OAuthStore extends DurableObject<Env> {
     clientId: string;
     redirectUri: string;
     codeVerifier: string;
-  }): Promise<{ accessToken: string; scope: McpScope; expiresIn: number } | { error: string }> {
+  }): Promise<OAuthExchangeResult> {
     const codeHash = await sha256Base64Url(input.code);
-    const row = this.ctx.storage.sql
+    const row = this.sql
       .exec<{
         client_id: string;
         owner: string;
@@ -154,38 +235,42 @@ export class OAuthStore extends DurableObject<Env> {
         expires_at: number;
       }>(`SELECT * FROM oauth_codes WHERE code_hash = ?`, codeHash)
       .toArray()[0];
-    if (!row) return { error: "invalid_grant" };
-    this.ctx.storage.sql.exec(`DELETE FROM oauth_codes WHERE code_hash = ?`, codeHash);
-    if (Number(row.expires_at) <= Date.now()) return { error: "invalid_grant" };
-    if (String(row.client_id) !== input.clientId || String(row.redirect_uri) !== input.redirectUri) {
-      return { error: "invalid_grant" };
+    if (!row) return { ok: false, error: "invalid_grant" };
+    this.sql.exec(`DELETE FROM oauth_codes WHERE code_hash = ?`, codeHash);
+    if (Number(row.expires_at) <= Date.now()) return { ok: false, error: "invalid_grant" };
+    if (
+      String(row.client_id) !== input.clientId ||
+      String(row.redirect_uri) !== input.redirectUri
+    ) {
+      return { ok: false, error: "invalid_grant" };
     }
     const computedChallenge = await sha256Base64Url(input.codeVerifier);
     if (computedChallenge !== String(row.code_challenge)) {
-      return { error: "invalid_grant" };
+      return { ok: false, error: "invalid_grant" };
     }
     const accessToken = `tock_at_${randomToken(32)}`;
     const tokenHash = await sha256Base64Url(accessToken);
     const now = Date.now();
     const ttlMs = 30 * 86_400_000;
     const scope: McpScope = row.scope === "write" ? "write" : "read";
-    this.ctx.storage.sql.exec(
+    const owner = String(row.owner);
+    this.sql.exec(
       `INSERT INTO oauth_tokens (token_hash, client_id, owner, scope, label, created_at, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       tokenHash,
       input.clientId,
-      String(row.owner),
+      owner,
       scope,
       String(row.label),
       now,
       now + ttlMs,
     );
-    return { accessToken, scope, expiresIn: Math.floor(ttlMs / 1000) };
+    return { ok: true, accessToken, owner, scope, expiresIn: Math.floor(ttlMs / 1000) };
   }
 
   async verifyToken(accessToken: string): Promise<OAuthTokenRecord | null> {
     const tokenHash = await sha256Base64Url(accessToken);
-    const row = this.ctx.storage.sql
+    const row = this.sql
       .exec<{
         token_hash: string;
         client_id: string;
@@ -198,7 +283,7 @@ export class OAuthStore extends DurableObject<Env> {
       .toArray()[0];
     if (!row) return null;
     if (Number(row.expires_at) <= Date.now()) {
-      this.ctx.storage.sql.exec(`DELETE FROM oauth_tokens WHERE token_hash = ?`, tokenHash);
+      this.sql.exec(`DELETE FROM oauth_tokens WHERE token_hash = ?`, tokenHash);
       return null;
     }
     return {
@@ -212,9 +297,9 @@ export class OAuthStore extends DurableObject<Env> {
     };
   }
 
-  listGrants(owner: string): Array<Omit<OAuthTokenRecord, "tokenHash"> & { id: string }> {
+  listGrants(owner: string): OAuthGrantView[] {
     const now = Date.now();
-    const rows = this.ctx.storage.sql
+    const rows = this.sql
       .exec<{
         token_hash: string;
         client_id: string;
@@ -240,18 +325,15 @@ export class OAuthStore extends DurableObject<Env> {
     }));
   }
 
-  revokeGrant(owner: string, idPrefix: string): boolean {
-    const rows = this.ctx.storage.sql
-      .exec<{ token_hash: string }>(
-        `SELECT token_hash FROM oauth_tokens WHERE owner = ? AND token_hash LIKE ?`,
+  revokeGrant(owner: string, grantId: string): boolean {
+    const trimmed = grantId.trim();
+    if (trimmed.length !== 16) return false;
+    return (
+      this.sql.exec(
+        `DELETE FROM oauth_tokens WHERE owner = ? AND substr(token_hash, 1, 16) = ?`,
         owner,
-        `${idPrefix}%`,
-      )
-      .toArray();
-    if (rows.length === 0) return false;
-    for (const r of rows) {
-      this.ctx.storage.sql.exec(`DELETE FROM oauth_tokens WHERE token_hash = ?`, r.token_hash);
-    }
-    return true;
+        trimmed,
+      ).rowsWritten > 0
+    );
   }
 }

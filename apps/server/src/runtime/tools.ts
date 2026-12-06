@@ -27,11 +27,7 @@ import { codeRunText, FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
 import type { UnifiedMemory } from "../memory/memory.js";
 import type { Vault } from "../secrets/vault.js";
 import { clipToolResult, type ExecutionGuards } from "./guards.js";
-import {
-  MIN_EVENT_POLL_INTERVAL_S,
-  oneLineDescription,
-  type McpHub,
-} from "../mcp/mcp.js";
+import { oneLineDescription, type McpHub } from "../mcp/mcp.js";
 import type { SubagentPool } from "./subagents.js";
 import type { SettingsStore } from "../persistence/settings.js";
 import type { RoutineStore } from "../scheduling/routines.js";
@@ -87,7 +83,6 @@ export interface TockToolsDeps {
   listPipelines: () => PipelineRecord[];
   runPipeline: (pipelineId: string, input?: string) => Promise<PipelineRunRecord>;
   resumePipeline?: (runId: string, approved?: boolean, note?: string) => Promise<PipelineRunRecord>;
-  scheduleEventPoll: () => Promise<void>;
   onSurfaceUpdated: (surface: SurfaceRecord) => void;
   onTaskUpdated: (task: TaskRecord) => void;
   onDeliverablePublished: (deliverable: DeliverableRecord) => void;
@@ -1287,44 +1282,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const mcpWatchEventTool = defineTool({
-    name: "mcp_watch_event",
-    description: "Subscribe this channel to an opt-in MCP server SEP-3415 event stream (minimum 5-minute interval with exponential backoff on empty/error polls).",
-    parameters: obj({
-      server: str({ minLength: 1 }),
-      event: str({ minLength: 1 }),
-      note: str({ minLength: 1 }),
-      args: opt(map(unknown())),
-      ttlMs: opt(num({ minimum: 60_000 })),
-      pollIntervalSeconds: opt(num({ minimum: MIN_EVENT_POLL_INTERVAL_S })),
-    }),
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? "";
-      const watch = deps.mcp.watchEvent({
-        serverName: args.server,
-        channelId,
-        eventName: args.event,
-        args: args.args,
-        note: args.note,
-        ttlMs: args.ttlMs,
-        pollIntervalSeconds: args.pollIntervalSeconds,
-      });
-      await deps.scheduleEventPoll();
-      return { output: [{ type: "text", text: JSON.stringify(watch) }] };
-    },
-  });
-
-  const mcpUnwatchEventTool = defineTool({
-    name: "mcp_unwatch_event",
-    description: "Stop an active MCP event watch by its watch id.",
-    parameters: obj({ watchId: str({ minLength: 1 }) }),
-    async execute(args) {
-      return {
-        output: [{ type: "text", text: JSON.stringify({ removed: deps.mcp.unwatchEvent(args.watchId) }) }],
-      };
-    },
-  });
-
   const pipelineListTool = defineTool({
     name: "pipeline_list",
     description: "List configured multi-step channel pipelines.",
@@ -1417,8 +1374,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     surfaceListTool,
     sendEmailTool,
     replyEmailTool,
-    mcpWatchEventTool,
-    mcpUnwatchEventTool,
     pipelineListTool,
     pipelineRunTool,
     pipelineResumeTool,
@@ -1530,7 +1485,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       const convId = String(api.conversationId);
       const channelCfg = deps.getChannelForSession(convId)?.config;
       if (channelCfg?.allowedMcp) {
-        if (call.name === "mcp_call" || call.name === "mcp_watch_event" || call.name === "mcp_discover") {
+        if (call.name === "mcp_call" || call.name === "mcp_discover") {
           const server =
             call.arguments && typeof call.arguments === "object"
               ? String((call.arguments as { server?: unknown }).server ?? "").trim()

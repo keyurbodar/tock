@@ -543,7 +543,6 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         listPipelines: () => doInst.pipelines.list(),
         runPipeline: async () => pausedRun,
         resumePipeline: (id, approved, note) => doInst.resumePipeline(id, approved, note),
-        scheduleEventPoll: async () => {},
         onSurfaceUpdated: () => {},
         onTaskUpdated: () => {},
         onDeliverablePublished: () => {},

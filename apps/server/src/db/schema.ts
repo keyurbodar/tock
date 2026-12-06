@@ -135,19 +135,15 @@ const V1_STATEMENTS: readonly string[] = [
     description,
     tokenize='porter unicode61'
   )`,
-  `CREATE TABLE IF NOT EXISTS tock_mcp_event_watches (
+  `CREATE TABLE IF NOT EXISTS tock_webhooks (
     id TEXT PRIMARY KEY,
-    server_name TEXT NOT NULL,
-    channel_id TEXT NOT NULL,
-    event_name TEXT NOT NULL,
-    args_json TEXT,
-    cursor TEXT,
-    note TEXT NOT NULL,
+    name TEXT NOT NULL,
+    secret_name TEXT NOT NULL,
+    filter_script TEXT,
+    channel_id TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    failures INTEGER NOT NULL DEFAULT 0,
-    poll_interval_s INTEGER NOT NULL DEFAULT 300,
-    next_poll_at INTEGER NOT NULL DEFAULT 0
+    updated_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS tock_webhook_deliveries (
     hook_id TEXT NOT NULL,
@@ -369,6 +365,31 @@ const V1_STATEMENTS: readonly string[] = [
     steps_json TEXT NOT NULL,
     PRIMARY KEY (session, turn_id)
   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    client_name TEXT NOT NULL,
+    redirect_uris_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    label TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS oauth_tokens (
+    token_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    label TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_active ON tock_memory_items(superseded_by, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_channel ON tock_memory_items(channel_id, superseded_by, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_topic ON tock_memory_items(topic, superseded_by)`,
@@ -386,6 +407,9 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_updated ON tock_html_visuals(updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received ON tock_webhook_deliveries(received_at ASC)`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_errors_hook ON tock_webhook_errors(hook_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_webhooks_created ON tock_webhooks(created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON oauth_codes(expires_at ASC)`,
+  `CREATE INDEX IF NOT EXISTS idx_oauth_tokens_owner_expires ON oauth_tokens(owner, expires_at DESC, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_failures_created ON tock_memory_failures(created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_routine_runs_session ON tock_routine_runs(session_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_share_token ON tock_html_visuals(share_token)`,

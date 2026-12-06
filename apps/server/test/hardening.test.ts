@@ -59,10 +59,20 @@ describe("tock production hardening", () => {
           .toArray()
           .map((row) => row.name),
       );
-      for (const required of ["pending_asks", "tock_chat_streams", "tock_chat_events", "tock_turn_steps", "tock_run_context"]) {
+      for (const required of [
+        "pending_asks",
+        "tock_chat_streams",
+        "tock_chat_events",
+        "tock_turn_steps",
+        "tock_run_context",
+        "tock_webhooks",
+        "oauth_clients",
+        "oauth_codes",
+        "oauth_tokens",
+      ]) {
         expect(tables.has(required)).toBe(true);
       }
-      for (const dead of ["tock_dev_plugins", "tock_events", "tock_open_items"]) {
+      for (const dead of ["tock_dev_plugins", "tock_events", "tock_open_items", "tock_mcp_event_watches"]) {
         expect(tables.has(dead)).toBe(false);
       }
       const version = sql.exec<{ value: string }>("SELECT value FROM tock_meta WHERE key = 'schema_version'").one();

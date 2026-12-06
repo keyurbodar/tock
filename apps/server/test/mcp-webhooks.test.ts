@@ -2,14 +2,7 @@ import { describe, expect, it } from "vitest";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import worker from "../src/index.js";
 import type { Env } from "../src/types.js";
-import {
-  isToolAllowed,
-  MAX_EVENT_POLL_INTERVAL_S,
-  McpHub,
-  MIN_EVENT_POLL_INTERVAL_S,
-  nextEventPollIntervalSeconds,
-  type McpToolDef,
-} from "../src/mcp/mcp.js";
+import { isToolAllowed, type McpHub, type McpToolDef } from "../src/mcp/mcp.js";
 import {
   extractDeliveryId,
   signHmacSha256,
@@ -17,10 +10,7 @@ import {
   verifyWebhookAuth,
 } from "../src/webhooks/verify.js";
 import { WebhookStore } from "../src/webhooks/store.js";
-import { Vault } from "../src/secrets/vault.js";
-import { ExecutionGuards } from "../src/runtime/guards.js";
 import { createTockExtension } from "../src/runtime/tools.js";
-import type { MCPClientManager } from "agents/mcp/client";
 
 const testEnv = env as unknown as Env;
 
@@ -307,78 +297,6 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const r3 = await stub.triggerRoutineNow(routine.id);
     expect(r3).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(false);
-  });
-
-  it("enforces minimum 5-minute interval and exponential backoff on opt-in MCP event polling", async () => {
-    expect(MIN_EVENT_POLL_INTERVAL_S).toBe(300);
-    expect(nextEventPollIntervalSeconds(300, false)).toBe(600);
-    expect(nextEventPollIntervalSeconds(600, false)).toBe(1200);
-    expect(nextEventPollIntervalSeconds(2400, false)).toBe(MAX_EVENT_POLL_INTERVAL_S);
-    expect(nextEventPollIntervalSeconds(2400, true)).toBe(MIN_EVENT_POLL_INTERVAL_S);
-
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-event-backoff@test"));
-    await stub.upsertMcpServer("events-srv", "https://events.example/mcp");
-
-    await runInDurableObject(stub, async (_instance, state) => {
-      let nextPollResponse: { events?: unknown[]; cursor?: string } | Error = { events: [] };
-      const serverRow = state.storage.sql
-        .exec<{ id: string; manager_server_id: string | null }>(
-          `SELECT id, manager_server_id FROM tock_mcp_servers WHERE name = ?`,
-          "events-srv",
-        )
-        .one();
-      const serverId = serverRow.manager_server_id ?? serverRow.id;
-      const fakeManager = {
-        waitForConnections: async () => {},
-        mcpConnections: {
-          [serverId]: {
-            connectionState: "ready",
-            client: {
-              request: async () => {
-                if (nextPollResponse instanceof Error) throw nextPollResponse;
-                return nextPollResponse;
-              },
-            },
-          },
-        },
-      } as unknown as MCPClientManager;
-
-      const hub = new McpHub(state.storage, {} as Vault, new ExecutionGuards(), fakeManager);
-
-      const watch = hub.watchEvent({
-        serverName: "events-srv",
-        channelId: "ch-1",
-        eventName: "build.done",
-        note: "watch build",
-        pollIntervalSeconds: MIN_EVENT_POLL_INTERVAL_S - 1,
-      });
-      expect(watch.pollIntervalS).toBe(MIN_EVENT_POLL_INTERVAL_S);
-
-      const early = await hub.pollEventWatches(watch.createdAt + 60_000);
-      expect(early).toHaveLength(0);
-      expect(hub.listEventWatches()[0]?.pollIntervalS).toBe(MIN_EVENT_POLL_INTERVAL_S);
-
-      const t1 = watch.nextPollAt;
-      await hub.pollEventWatches(t1);
-      const afterEmpty1 = hub.listEventWatches()[0]!;
-      expect(afterEmpty1.pollIntervalS).toBe(600);
-      expect(hub.nextEventPollDelaySeconds(t1)).toBe(600);
-
-      nextPollResponse = new Error("upstream_503");
-      const t2 = afterEmpty1.nextPollAt;
-      await hub.pollEventWatches(t2);
-      const afterErr = hub.listEventWatches()[0]!;
-      expect(afterErr.failures).toBe(1);
-      expect(afterErr.pollIntervalS).toBe(1200);
-
-      nextPollResponse = { events: [{ id: "evt-1" }], cursor: "c2" };
-      const t3 = afterErr.nextPollAt;
-      const deliveries = await hub.pollEventWatches(t3);
-      expect(deliveries).toHaveLength(1);
-      expect(deliveries[0]?.watch.pollIntervalS).toBe(MIN_EVENT_POLL_INTERVAL_S);
-      expect(deliveries[0]?.watch.failures).toBe(0);
-      expect(deliveries[0]?.watch.cursor).toBe("c2");
-    });
   });
 
   it("fixes inbound MCP send_channel_message to resolve channelId and fail loudly on unknown channels", async () => {

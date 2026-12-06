@@ -1,4 +1,4 @@
-import { accessCookie, accessKeyDigest, authenticateRequest, constantTimeEqual } from "./auth/auth.js";
+import { accessCookie, accessKeyDigest, authenticateRequest, constantTimeEqual, DEFAULT_LOCAL_OWNER } from "./auth/auth.js";
 import { HttpBodies } from "@tock/protocol";
 import { parseJsonBody } from "./runtime/schemas.js";
 import type { Env } from "./types.js";
@@ -14,7 +14,6 @@ import {
 } from "./webhooks/verify.js";
 
 export { TockDO } from "./do.js";
-export { OAuthStore } from "./mcp/oauth-store.js";
 
 function locationHintFor(request: Request): DurableObjectLocationHint | undefined {
   const cf = (request as Request & { cf?: { continent?: string } }).cf;
@@ -125,7 +124,7 @@ export default {
 
     if (url.pathname.startsWith("/api/hooks/") && request.method === "POST") {
       const hookId = url.pathname.slice("/api/hooks/".length);
-      const owner = url.searchParams.get("owner") || "owner@local";
+      const owner = url.searchParams.get("owner") || DEFAULT_LOCAL_OWNER;
       const token = request.headers.get("x-tock-hook-token") ?? url.searchParams.get("token") ?? "";
       const filterPlugin = url.searchParams.get("filter") ?? undefined;
       const channelId = url.searchParams.get("channel") ?? undefined;
@@ -164,7 +163,8 @@ export default {
         filterPlugin,
         channelId,
       });
-      return Response.json(res, { status: res.accepted ? 202 : 401 });
+      const status = res.accepted ? 202 : res.code === "webhook_disabled" ? 403 : 401;
+      return Response.json(res, { status });
     }
 
     if (url.pathname === "/api/auth" && request.method === "POST") {
@@ -361,16 +361,14 @@ export default {
       return Response.json(await searchMcpRegistry(query, cursor));
     }
 
-    if (url.pathname === "/api/mcp/grants" && request.method === "GET" && env.OAUTH_STORE) {
-      const store = env.OAUTH_STORE.get(env.OAUTH_STORE.idFromName("singleton"));
-      return Response.json({ grants: await store.listGrants(auth.owner) });
+    if (url.pathname === "/api/mcp/grants" && request.method === "GET") {
+      return Response.json({ grants: await stub.oauthListGrants(auth.owner) });
     }
 
     const revokeGrantMatch = url.pathname.match(/^\/api\/mcp\/grants\/([^/]+)$/);
-    if (revokeGrantMatch && request.method === "DELETE" && env.OAUTH_STORE) {
-      const store = env.OAUTH_STORE.get(env.OAUTH_STORE.idFromName("singleton"));
+    if (revokeGrantMatch && request.method === "DELETE") {
       return Response.json({
-        revoked: await store.revokeGrant(auth.owner, decodeURIComponent(revokeGrantMatch[1]!)),
+        revoked: await stub.oauthRevokeGrant(auth.owner, decodeURIComponent(revokeGrantMatch[1]!)),
       });
     }
 
@@ -443,7 +441,7 @@ export default {
         return;
       }
     }
-    const owner = env.EMAIL_OWNER?.trim() || to || "owner@local";
+    const owner = env.EMAIL_OWNER?.trim() || to || DEFAULT_LOCAL_OWNER;
     const subject = message.headers.get("subject") ?? "(no subject)";
     const messageId = message.headers.get("message-id");
     const raw = await new Response(message.raw).text();
