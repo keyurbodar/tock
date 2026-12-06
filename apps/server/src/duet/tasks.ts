@@ -36,47 +36,41 @@ function normalizeTitle(text: string): string {
   return text.replace(/\s+/g, " ").replace(/[.!]+$/, "").trim().toLowerCase();
 }
 
+const COLUMNS =
+  "id, title, description, status, channel_id, source, summary, due_at, created_at, updated_at, completed_at";
+
 export class TaskStore {
   private readonly sql: SqlStorage;
-  private cache: Map<string, TaskRecord> | null = null;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
   }
 
-  private ensureCache(): Map<string, TaskRecord> {
-    if (this.cache) return this.cache;
-    const rows = this.sql
-      .exec(`SELECT * FROM tock_tasks ORDER BY updated_at DESC`)
-      .toArray();
-    const map = new Map<string, TaskRecord>();
-    for (const r of rows) {
-      const rec = this.mapRow(r);
-      map.set(rec.id, rec);
-    }
-    this.cache = map;
-    return map;
-  }
-
   get(id: string): TaskRecord | undefined {
-    return this.ensureCache().get(id);
+    const row = this.sql.exec(`SELECT ${COLUMNS} FROM tock_tasks WHERE id = ?`, id).toArray()[0];
+    return row ? this.mapRow(row) : undefined;
   }
 
   list(opts?: { channelId?: string | null; status?: TaskStatus | "active" | "all"; limit?: number }): TaskRecord[] {
     const status = opts?.status ?? "active";
     const limit = opts?.limit ?? 50;
-    const out: TaskRecord[] = [];
-    for (const task of this.ensureCache().values()) {
-      if (opts?.channelId && task.channelId !== opts.channelId) continue;
-      if (status === "active") {
-        if (task.status === "completed" || task.status === "dismissed") continue;
-      } else if (status !== "all" && task.status !== status) {
-        continue;
-      }
-      out.push(task);
-      if (out.length >= limit) break;
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (opts?.channelId) {
+      where.push("channel_id = ?");
+      params.push(opts.channelId);
     }
-    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+    if (status === "active") {
+      where.push("status NOT IN ('completed', 'dismissed')");
+    } else if (status !== "all") {
+      where.push("status = ?");
+      params.push(status);
+    }
+    const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const rows = this.sql
+      .exec(`SELECT ${COLUMNS} FROM tock_tasks ${clause} ORDER BY updated_at DESC LIMIT ?`, ...params, limit)
+      .toArray();
+    return rows.map((r) => this.mapRow(r));
   }
 
   propose(input: {
@@ -90,13 +84,21 @@ export class TaskStore {
     const title = input.title.trim().slice(0, 200);
     if (!title) throw new Error("task_title_required");
     const norm = normalizeTitle(title);
-    for (const existing of this.ensureCache().values()) {
-      if (
-        existing.status !== "completed" &&
-        existing.status !== "dismissed" &&
-        existing.channelId === (input.channelId ?? null) &&
-        normalizeTitle(existing.title) === norm
-      ) {
+    const channelId = input.channelId ?? null;
+    const activeRows =
+      channelId === null
+        ? this.sql
+            .exec(`SELECT ${COLUMNS} FROM tock_tasks WHERE channel_id IS NULL AND status NOT IN ('completed', 'dismissed')`)
+            .toArray()
+        : this.sql
+            .exec(
+              `SELECT ${COLUMNS} FROM tock_tasks WHERE channel_id = ? AND status NOT IN ('completed', 'dismissed')`,
+              channelId,
+            )
+            .toArray();
+    for (const r of activeRows) {
+      const existing = this.mapRow(r);
+      if (normalizeTitle(existing.title) === norm) {
         return existing;
       }
     }
@@ -130,7 +132,6 @@ export class TaskStore {
       record.createdAt,
       record.updatedAt,
     );
-    this.ensureCache().set(record.id, record);
     return record;
   }
 
@@ -194,7 +195,6 @@ export class TaskStore {
   delete(id: string): boolean {
     if (!this.get(id)) return false;
     this.sql.exec(`DELETE FROM tock_tasks WHERE id = ?`, id);
-    this.ensureCache().delete(id);
     return true;
   }
 
@@ -224,7 +224,6 @@ export class TaskStore {
       record.completedAt,
       record.id,
     );
-    this.ensureCache().set(record.id, record);
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): TaskRecord {

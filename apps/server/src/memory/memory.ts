@@ -342,10 +342,17 @@ export class UnifiedMemory {
             batch.coreContent,
             now,
           );
-          this.sql.exec(
-            `DELETE FROM tock_memory_revisions WHERE id NOT IN (SELECT id FROM tock_memory_revisions ORDER BY id DESC LIMIT ?)`,
-            MAX_REVISIONS,
-          );
+          if (nextVersion % 64 === 0) {
+            const cutoff = this.sql
+              .exec<{ id: number }>(
+                `SELECT id FROM tock_memory_revisions ORDER BY id DESC LIMIT 1 OFFSET ?`,
+                MAX_REVISIONS,
+              )
+              .toArray()[0];
+            if (cutoff !== undefined) {
+              this.sql.exec(`DELETE FROM tock_memory_revisions WHERE id <= ?`, cutoff.id);
+            }
+          }
           this.coreCache = { content: batch.coreContent, version: nextVersion, updatedAt: now };
         }
       }
@@ -375,15 +382,22 @@ export class UnifiedMemory {
             batch.channelContent,
             now,
           );
-          this.sql.exec(
-            `DELETE FROM tock_channel_memory_revisions
-             WHERE channel_id = ? AND id NOT IN (
-               SELECT id FROM tock_channel_memory_revisions WHERE channel_id = ? ORDER BY id DESC LIMIT ?
-             )`,
-            batch.channelId,
-            batch.channelId,
-            MAX_REVISIONS,
-          );
+          if (nextVersion % 64 === 0) {
+            const cutoff = this.sql
+              .exec<{ id: number }>(
+                `SELECT id FROM tock_channel_memory_revisions WHERE channel_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?`,
+                batch.channelId,
+                MAX_REVISIONS,
+              )
+              .toArray()[0];
+            if (cutoff !== undefined) {
+              this.sql.exec(
+                `DELETE FROM tock_channel_memory_revisions WHERE channel_id = ? AND id <= ?`,
+                batch.channelId,
+                cutoff.id,
+              );
+            }
+          }
           this.channelCoreCache.set(batch.channelId, {
             channelId: batch.channelId,
             content: batch.channelContent,

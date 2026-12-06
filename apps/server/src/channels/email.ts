@@ -53,6 +53,7 @@ export function buildRawMime(input: {
 
 export class EmailStore {
   private readonly sql: SqlStorage;
+  private inserts = 0;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
@@ -78,11 +79,17 @@ export class EmailStore {
       input.subject,
       now,
     );
-    this.sql.exec(
-      `DELETE FROM tock_email_threads WHERE id NOT IN (
-         SELECT id FROM tock_email_threads ORDER BY received_at DESC LIMIT 200
-       )`,
-    );
+    this.inserts += 1;
+    if (this.inserts % 64 === 0) {
+      const cutoff = this.sql
+        .exec<{ received_at: number }>(
+          `SELECT received_at FROM tock_email_threads ORDER BY received_at DESC LIMIT 1 OFFSET 200`,
+        )
+        .toArray()[0];
+      if (cutoff !== undefined) {
+        this.sql.exec(`DELETE FROM tock_email_threads WHERE received_at <= ?`, cutoff.received_at);
+      }
+    }
     return {
       id,
       channelId: input.channelId,

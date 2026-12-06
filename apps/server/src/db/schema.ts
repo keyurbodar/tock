@@ -292,8 +292,17 @@ const V1_STATEMENTS: readonly string[] = [
     session_id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL,
     ask TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    reminded INTEGER NOT NULL DEFAULT 0,
+    answered INTEGER NOT NULL DEFAULT 0,
+    answered_at INTEGER
   )`,
+  `CREATE TABLE IF NOT EXISTS tock_run_context (
+    session_id TEXT PRIMARY KEY,
+    last_user_query TEXT NOT NULL DEFAULT '',
+    last_visual_context TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS tock_chat_streams (
     session_id TEXT PRIMARY KEY,
     stream_id TEXT NOT NULL,
@@ -309,15 +318,12 @@ const V1_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (session_id, seq)
   ) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS tock_steps (
+  `CREATE TABLE IF NOT EXISTS tock_turn_steps (
     session TEXT NOT NULL,
-    id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    started INTEGER NOT NULL,
-    ended INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    PRIMARY KEY (session, id)
-  )`,
+    turn_id TEXT NOT NULL,
+    steps_json TEXT NOT NULL,
+    PRIMARY KEY (session, turn_id)
+  ) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_active ON tock_memory_items(superseded_by, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_channel ON tock_memory_items(channel_id, superseded_by, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_items_topic ON tock_memory_items(topic, superseded_by)`,

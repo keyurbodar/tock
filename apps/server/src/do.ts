@@ -45,10 +45,7 @@ import { constantTimeEqual } from "./auth/auth.js";
 import { allowedSpec, buildModels, chatModelSpec, installDemoModels, OPENCODE_PROVIDER, parseModelSpec, resolveModel, usesDemo } from "./runtime/models.js";
 import { nameChannel } from "./channels/namer.js";
 import { StepLog } from "./runtime/steps.js";
-import { fileParts, MAIN_THREAD_ID, RpcFailure, splitMentions, type AppEvent, type AssistantMessage, type ChatEvent, type ChatSnapshot, type ChatUpdate, type EntryRecord, type LiveState, type Mention, type RequestTag, type ThreadMeta } from "@tock/protocol";
-import * as Effect from "effect/Effect";
-import * as PubSub from "effect/PubSub";
-import * as Stream from "effect/Stream";
+import { fileParts, MAIN_THREAD_ID, splitMentions, type AppEvent, type AssistantMessage, type ChatEvent, type ChatSnapshot, type ChatUpdate, type EntryRecord, type LiveState, type Mention, type RequestTag, type ThreadMeta } from "@tock/protocol";
 import { createTockExtension, OwnerAnswer, type OwnerAsk } from "./runtime/tools.js";
 import { DjsRuntime, type DjsRunResult } from "./dev/djs.js";
 import type {
@@ -62,8 +59,16 @@ import type {
   ThinkingLevelOption,
 } from "./types.js";
 import { ChatLog, type ChatPatch } from "./runtime/chatlog.js";
-import { TopicBus } from "./runtime/bus.js";
-import { start as startRpc, type RpcHost } from "./ws/rpc.js";
+import {
+  dispatchWebSocketMessage,
+  encodeChunk,
+  OWNER_WS_TAG,
+  readAttachment,
+  safeSend,
+  writeAttachment,
+  type ChatSubscribePayload,
+  type RpcRequestId,
+} from "./ws/rpc.js";
 
 /**
  * What a client gets of the transcript: the prompt and tool-position entries pi records for the model are not its
@@ -78,6 +83,8 @@ const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly E
 const ANSWER_SEND_WINDOW_MS = 10_000;
 /** How long an answered ask may sit with its run not resuming before the sweep treats the run as wedged and ends it. */
 const ANSWER_WEDGE_MS = 60_000;
+const MCP_IDLE_GRACE_MS = 250;
+const CONSOLIDATE_EVERY_MESSAGES = 10;
 
 /**
  * t3code's live stream window (orchestration-v2/ThreadLiveEventCoalescer.ts `COALESCE_WINDOW`): the answer being
@@ -133,36 +140,22 @@ export class TockDO extends DurableObject<Env> {
   private readonly credentials: CredentialStore;
   private readonly activeWatches = new Map<string, ConversationWatch>();
   private readonly watchStarting = new Map<string, Promise<void>>();
-  /** Each chat's insert-only journal of changes, and the bus its subscribers read them from. */
   private readonly chatLog: ChatLog;
-  private readonly bus = new TopicBus<ChatEvent>();
-  /** The app's announcements, outside any chat's stream. */
-  private readonly announcements = new TopicBus<AppEvent>();
-  /** How many chat streams are open on each thread right now, so a run ending can tell whether anyone is watching. */
-  private readonly watching = new Map<string, number>();
-  /** How far each chat's answer has been streamed: the revision the client applies its appends on. */
   private readonly revisions = new Map<string, number>();
-  /** What each stream last carried, so a watch callback that changes nothing writes no sequence step. */
   private readonly liveSent = new Map<string, string>();
   private readonly streamingSent = new Map<string, string>();
-  /** What each inbox item's submission was called, so a queue read per delta costs nothing but its JSON. */
   private readonly submissionIds = new Map<string, string | null>();
-  /** Each chat's answer text waiting for its next window, and the timer that opens it. */
   private readonly streamingPending = new Map<string, { message: AssistantMessage | null; timer: ReturnType<typeof setTimeout> | undefined }>();
   private readonly queuedSent = new Map<string, string>();
-  /** Sends accepted but not yet carried by an entry, in the order pi took them: the placement the projection settles by. */
-  private readonly placements = new Map<string, { operationId: string; text: string }[]>();
+  private readonly ephemeralSentEntry = new Map<string, string>();
+  private readonly syncedModels = new Map<string, string>();
   private appSeq = 0;
-  /** The owner of the accepted socket: one person's durable object, so the last accepted socket names it. */
   private owner = "owner";
-  private rpcHost: RpcHost | undefined;
   private readonly runningSessions = new Set<string>();
   private readonly queuedSessions = new Set<string>();
-  private readonly lastUserQuery = new Map<string, string>();
-  private readonly lastVisualContext = new Map<string, string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
-  private readonly pendingAsks = new Map<string, { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded?: boolean; answered?: boolean; answeredAt?: number }>();
+  private mcpIdleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly threads: ThreadIds;
   private readonly modelsReadyNow = (): Promise<void> => (this.demoModels ??= installDemoModels(this.models, this.env));
   private readonly steps: StepLog;
@@ -240,8 +233,8 @@ export class TockDO extends DurableObject<Env> {
         tasks: this.tasks,
         deliverables: this.deliverables,
         djs: this.djs,
-        getLastUserQuery: (convId) => this.lastUserQuery.get(convId) ?? "",
-        getVisualContext: (convId) => this.lastVisualContext.get(convId) ?? "",
+        getLastUserQuery: (convId) => this.readRunContext(convId).lastUserQuery,
+        getVisualContext: (convId) => this.readRunContext(convId).lastVisualContext,
         isBackgroundSession: (convId) => this.backgroundSessions.has(convId),
         getChannelForSession: (convId) => this.threads.channelConfigBySession(convId),
         listChannels: () => this.threads.list(),
@@ -283,6 +276,7 @@ export class TockDO extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ensureSchema(ctx.storage.sql, env.DEFAULT_TIMEZONE ?? "UTC");
     this.threads = new ThreadIds(ctx.storage.sql);
     this.steps = new StepLog(ctx.storage.sql);
@@ -304,8 +298,6 @@ export class TockDO extends DurableObject<Env> {
     this.emails = new EmailStore(ctx.storage.sql);
     this.tasks = new TaskStore(ctx.storage.sql);
     this.deliverables = new DeliverableStore(ctx.storage.sql);
-    for (const row of ctx.storage.sql.exec<{ session_id: string; task_id: string; ask: string; created_at: number }>("SELECT session_id, task_id, ask, created_at FROM pending_asks"))
-      this.pendingAsks.set(row.session_id, { taskId: JSON.parse(row.task_id) as TaskId, ask: JSON.parse(row.ask) as OwnerAsk, createdAt: row.created_at });
     this.notes = new NoteStore(ctx.storage.sql);
     this.chatLog = new ChatLog(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.guards, {
@@ -357,16 +349,49 @@ export class TockDO extends DurableObject<Env> {
       return this.mcp.handleOAuthCallback(request);
     }
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-      this.owner = request.headers.get("x-tock-owner") ?? this.owner;
+      const owner = request.headers.get("x-tock-owner") ?? this.owner;
+      this.owner = owner;
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-      // The platform's own accept: the socket is handed to the RPC server as it is, so every request on it is decoded
-      // by the group and every chat subscription is a stream on it (t3code's websocket, without the upgrade).
-      server.accept();
-      this.rpc().attach(server);
+      this.ctx.acceptWebSocket(server, [OWNER_WS_TAG]);
+      writeAttachment(server, { owner, chatSubs: [], appSubIds: [] });
       return new Response(null, { status: 101, webSocket: client });
     }
     return Response.json({ ok: true, service: "tock" });
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.lifecycle.start();
+    this.guards.resetSlice();
+    const attachment = readAttachment(ws);
+    if (attachment.owner) this.owner = attachment.owner;
+    await dispatchWebSocketMessage(ws, message, {
+      request: (tag, payload) => this.request(tag, payload),
+      subscribeChat: (socket, requestId, payload) => this.subscribeChat(socket, requestId, payload),
+      subscribeEvents: (socket, requestId) => this.subscribeEvents(socket, requestId),
+      unsubscribe: (socket, requestId) => this.unsubscribeSocket(socket, requestId),
+    });
+  }
+
+  override async webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): Promise<void> {
+    if (ws.readyState === 1 || ws.readyState === 2) {
+      try {
+        ws.close(code, reason);
+      } catch (cause) {
+        this.warn("ws:close", "webSocketClose failed", cause);
+      }
+    }
+  }
+
+  override async webSocketError(ws: WebSocket, error: unknown): Promise<void> {
+    this.warn("ws:error", "webSocketError triggered", error);
+    if (ws.readyState === 1 || ws.readyState === 2) {
+      try {
+        ws.close(1011);
+      } catch (cause) {
+        this.warn("ws:error-close", "webSocketError close failed", cause);
+      }
+    }
   }
 
   private async ensureSessionWatch(sessionId: string): Promise<void> {
@@ -383,11 +408,11 @@ export class TockDO extends DurableObject<Env> {
             this.announceRun(sessionId, call.value);
           } catch (cause) {
             this.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, cause);
-            this.change(this.threads.thread(sessionId), { error: cause instanceof Error ? cause.message : String(cause) });
+            this.change(this.threads.thread(sessionId), { error: cause instanceof Error ? cause.message : String(cause) }, undefined, true);
           }
         } else {
           this.activeWatches.delete(sessionId);
-          this.change(this.threads.thread(sessionId), { error: String(call.error) });
+          this.change(this.threads.thread(sessionId), { error: String(call.error) }, undefined, true);
         }
       });
     })();
@@ -399,53 +424,53 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
-  /**
-   * Records one change to a chat at the next sequence of its stream and hands it to its subscribers (t3code appends the
-   * sequenced event and publishes it on the thread's bus). A patch that changes nothing is not written, so a client's
-   * next-sequence check stays exact.
-   */
-  private change(threadId: string, patch: ChatPatch, sentEntry?: string): ChatUpdate | null {
+  private change(threadId: string, patch: ChatPatch, sentEntry?: string, durable = false): ChatUpdate | null {
     if (Object.values(patch).every((value) => value === undefined)) return null;
-    const update = this.chatLog.append(threadId, patch, sentEntry);
-    this.bus.publish(threadId, update);
+    const update = durable ? this.chatLog.append(threadId, patch, sentEntry) : this.chatLog.ephemeral(threadId, patch);
+    this.broadcastChatEvent(threadId, update);
     return update;
   }
 
-  /**
-   * One watch callback: the entries the stream has not carried, the run's live state without the answer, the steps that
-   * changed and the queue, appended as one update. The answer being generated is published beside the journal and never
-   * stored (t3code streams the provider's deltas the same way), so the log stays a log of committed change.
-   */
   private async onView(sessionId: string, view: ConversationView): Promise<void> {
     const threadId = this.threads.thread(sessionId);
     const stream = this.chatLog.stream(threadId);
     const entries = publicEntries(view.entries);
-    const seen = stream.sentEntry === null ? -1 : entries.findIndex((entry) => entry.id === stream.sentEntry);
-    const fresh = entries.slice(seen + 1);
     const live = (view.docs["pi.live"] as LiveState | undefined) ?? null;
     const logged = loggedLive(live);
-    // The run's live state is journalled when it starts, stops or fails, not on every partial: writing it per delta cost
-    // more than ten billed rows a turn, and a client that resumes reads the snapshot's live anyway.
+    const settled = live?.run === undefined;
+    const durableSeen = stream.sentEntry === null ? -1 : entries.findIndex((entry) => entry.id === stream.sentEntry);
+    const ephId = this.ephemeralSentEntry.get(threadId) ?? stream.sentEntry;
+    const ephSeen = ephId === null ? -1 : entries.findIndex((entry) => entry.id === ephId);
+    const fresh = settled ? entries.slice(durableSeen + 1) : entries.slice(ephSeen + 1);
     const marker = TockDO.liveMarker(logged);
     const liveChanged = this.liveSent.get(threadId) !== marker;
     if (liveChanged) this.liveSent.set(threadId, marker);
     const steps = "pi.live" in view.docs ? this.steps.observe(sessionId, view.docs["pi.live"] as Parameters<StepLog["observe"]>[1]) : [];
-    // A send is placed once an entry carries it: pi keeps a user entry per accepted send, in order, so the oldest
-    // unclaimed placement whose words match the entry is the one that bubble waited for.
-    const waiting = this.placements.get(threadId) ?? [];
     const placed: { operationId: string; entryId: string }[] = [];
-    for (const entry of fresh) {
-      const text = inputText((entry.model ?? [])[0]?.content);
-      const at = waiting.findIndex((send) => send.text === text);
-      if (at < 0) continue;
-      placed.push({ operationId: waiting[at]!.operationId, entryId: entry.id });
-      waiting.splice(at, 1);
+    if (fresh.length > 0) {
+      const freshIds = new Set(fresh.map((entry) => entry.id));
+      const runInputs = (live?.run as { inputs?: readonly number[] } | undefined)?.inputs ?? [];
+      if (runInputs.length > 0) {
+        const storage = await this.harness.storage();
+        for (const subId of runInputs) {
+          const sub = await storage.submission(subId as never, BACKGROUND_CONTEXT);
+          if (sub?.requestId && "entry" in sub && sub.entry !== undefined && freshIds.has(String(sub.entry))) {
+            placed.push({ operationId: sub.requestId, entryId: String(sub.entry) });
+          }
+        }
+      }
     }
-    if (placed.length) this.placements.set(threadId, waiting);
     const queued = "pi.inbox" in view.docs ? await this.queuedSends(sessionId, view.docs["pi.inbox"]) : undefined;
     const queuedJson = queued === undefined ? undefined : JSON.stringify(queued);
     const queuedChanged = queuedJson !== undefined && this.queuedSent.get(threadId) !== queuedJson;
     if (queuedChanged) this.queuedSent.set(threadId, queuedJson!);
+    const lastFreshId = fresh.at(-1)?.id;
+    const durableCommit = settled && fresh.length > 0;
+    if (durableCommit) {
+      this.ephemeralSentEntry.delete(threadId);
+    } else if (lastFreshId !== undefined) {
+      this.ephemeralSentEntry.set(threadId, lastFreshId);
+    }
     this.change(
       threadId,
       {
@@ -455,12 +480,12 @@ export class TockDO extends DurableObject<Env> {
         ...(queuedChanged ? { queued } : {}),
         ...(placed.length ? { placed } : {}),
       },
-      fresh.at(-1)?.id,
+      durableCommit ? lastFreshId : undefined,
+      durableCommit,
     );
     this.queueStreaming(threadId, live?.generation?.message ?? null);
   }
 
-  /** Holds the answer's newest text for this chat's window: one publication carries whatever the window accumulated. */
   private queueStreaming(threadId: string, message: AssistantMessage | null): void {
     const pending = this.streamingPending.get(threadId);
     if (pending) {
@@ -468,12 +493,25 @@ export class TockDO extends DurableObject<Env> {
       return;
     }
     if (this.streamingSent.get(threadId) === JSON.stringify(message)) return;
+    if (message === null) {
+      this.streamingSent.set(threadId, "null");
+      const rev = (this.revisions.get(threadId) ?? 0) + 1;
+      this.revisions.set(threadId, rev);
+      this.broadcastChatEvent(threadId, { type: "streaming", seq: this.chatLog.stream(threadId).seq, rev, message: null });
+      return;
+    }
     const held = { message, timer: undefined as ReturnType<typeof setTimeout> | undefined };
     this.streamingPending.set(threadId, held);
     held.timer = setTimeout(() => this.streaming(threadId), STREAMING_WINDOW_MS);
   }
 
-  /** Publishes the window's text beside the journal, at the chat's next revision (never stored). */
+  private flushStreaming(threadId: string): void {
+    const pending = this.streamingPending.get(threadId);
+    if (!pending) return;
+    if (pending.timer !== undefined) clearTimeout(pending.timer);
+    this.streaming(threadId);
+  }
+
   private streaming(threadId: string): void {
     const pending = this.streamingPending.get(threadId);
     if (!pending) return;
@@ -481,7 +519,7 @@ export class TockDO extends DurableObject<Env> {
     this.streamingSent.set(threadId, JSON.stringify(pending.message));
     const rev = (this.revisions.get(threadId) ?? 0) + 1;
     this.revisions.set(threadId, rev);
-    this.bus.publish(threadId, { type: "streaming", seq: this.chatLog.stream(threadId).seq, rev, message: pending.message });
+    this.broadcastChatEvent(threadId, { type: "streaming", seq: this.chatLog.stream(threadId).seq, rev, message: pending.message });
   }
 
   /**
@@ -532,15 +570,20 @@ export class TockDO extends DurableObject<Env> {
     return queued;
   }
 
-  /** Every socket hears when a chat starts or stops working, not only the one watching it, so other tabs and the notification centre stay true. */
   private announceRun(sessionId: string, value: unknown): void {
     const docs = (value as { docs?: Record<string, unknown> } | undefined)?.docs;
     const live = docs?.["pi.live"] as { run?: unknown; runFailure?: { reason: string; detail?: string } } | undefined;
     if (!docs || !("pi.live" in docs)) return;
     const busy = live?.run !== undefined;
     if (this.runningSessions.has(sessionId) === busy) return;
-    if (busy) this.runningSessions.add(sessionId);
-    else this.runningSessions.delete(sessionId);
+    if (busy) {
+      this.cancelMcpIdleDisconnect();
+      this.runningSessions.add(sessionId);
+    } else {
+      this.runningSessions.delete(sessionId);
+      const threadId = this.threads.thread(sessionId);
+      this.flushStreaming(threadId);
+    }
     this.announce("session.status", { sessionId, busy, failure: busy ? undefined : live?.runFailure });
     if (!busy) {
       void this.settleTurn(sessionId, live?.runFailure).catch((err) => {
@@ -549,23 +592,47 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
-  /**
-   * How many sockets are open at all. The RPC server accepts them itself (the platform's `ctx.getWebSockets()` never
-   * sees them), so a tab that is open on another chat still counts as someone the notification centre can reach.
-   */
+  private async stopSessionWatch(sessionId: string): Promise<void> {
+    const watch = this.activeWatches.get(sessionId);
+    if (!watch) return;
+    this.activeWatches.delete(sessionId);
+    await watch.stop().catch((cause) => this.warn(`watch-stop:${sessionId}`, "watch.stop failed", cause));
+  }
+
+  private cancelMcpIdleDisconnect(): void {
+    if (this.mcpIdleTimer !== undefined) {
+      clearTimeout(this.mcpIdleTimer);
+      this.mcpIdleTimer = undefined;
+    }
+  }
+
+  private scheduleMcpIdleDisconnect(): void {
+    if (this.runningSessions.size > 0) return;
+    if (Object.keys(this.mcpManager.mcpConnections).length === 0) return;
+    this.cancelMcpIdleDisconnect();
+    this.mcpIdleTimer = setTimeout(() => {
+      this.mcpIdleTimer = undefined;
+      if (this.runningSessions.size === 0) {
+        void this.mcpManager
+          .closeAllConnections()
+          .catch((cause) => this.warn("mcp:idle-close", "closeAllConnections failed", cause));
+      }
+    }, MCP_IDLE_GRACE_MS);
+  }
+
   private watchers(): number {
-    return this.rpcHost?.open() ?? 0;
+    return this.ctx.getWebSockets().length;
   }
 
-  /** Is any open socket showing this chat right now? */
   private viewed(sessionId: string): boolean {
-    return (this.watching.get(this.threads.thread(sessionId)) ?? 0) > 0;
+    const threadId = this.threads.thread(sessionId);
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      if (attachment.chatSubs.some((sub) => sub.threadId === threadId)) return true;
+    }
+    return false;
   }
 
-  /**
-   * A turn ended: the reply's timestamp moves the chat's reply mark, so it reads unread until a client that shows it
-   * reports the read cursor past it. With no client open at all, the owner hears about it through push.
-   */
   private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
     const entries = await this.harness.session(sessionId).messages();
     const summary = summarizeEntries(entries);
@@ -574,6 +641,15 @@ export class TockDO extends DurableObject<Env> {
     const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
     const meta = this.threads.replied(threadId, at, summary);
     if (meta) this.broadcastMeta(threadId, meta);
+    if (!this.runningSessions.has(sessionId) && !this.queuedSessions.has(sessionId)) {
+      await this.stopSessionWatch(sessionId);
+      this.scheduleMcpIdleDisconnect();
+    }
+    if (summary.messageCount > 0 && summary.messageCount % CONSOLIDATE_EVERY_MESSAGES === 0) {
+      await this.consolidateSessionMemory(sessionId).catch((cause) =>
+        this.warn(`consolidate:${sessionId}`, "consolidateSessionMemory failed", cause),
+      );
+    }
     if (failure?.reason === "aborted") return;
     if (this.viewed(sessionId) || this.watchers() > 0 || this.backgroundSessions.has(sessionId)) return;
     await this.notifyOwner(meta?.title || summary.title || "Tock", failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished", failure ? "urgent" : "normal", sessionId);
@@ -664,8 +740,8 @@ export class TockDO extends DurableObject<Env> {
         });
       case "chat.send": {
         const sessionId = frame.sessionId ?? ROOT_SESSION;
+        this.cancelMcpIdleDisconnect();
         this.backgroundSessions.delete(sessionId);
-        this.lastUserQuery.set(sessionId, frame.text);
         const cleanCtx = frame.visualContext
           ? [...frame.visualContext]
               .map((ch) => {
@@ -674,18 +750,9 @@ export class TockDO extends DurableObject<Env> {
               })
               .join("")
               .trim()
+              .slice(0, 2000)
           : "";
-        if (cleanCtx) {
-          this.lastVisualContext.delete(sessionId);
-          this.lastVisualContext.set(sessionId, cleanCtx.slice(0, 2000));
-          while (this.lastVisualContext.size > 128) {
-            const oldest = this.lastVisualContext.keys().next().value;
-            if (oldest !== undefined) this.lastVisualContext.delete(oldest);
-            else break;
-          }
-        } else {
-          this.lastVisualContext.delete(sessionId);
-        }
+        this.writeRunContext(sessionId, frame.text, cleanCtx);
         const resumed = this.threads.sent(this.threads.thread(sessionId), summarizeSend(frame.text), Date.now());
         if (resumed) this.broadcastMeta(this.threads.thread(sessionId), resumed);
         if (frame.model || frame.thinkingLevel) {
@@ -696,30 +763,15 @@ export class TockDO extends DurableObject<Env> {
         } else {
           await this.syncSessionModel(sessionId);
         }
-        // Keyur: sending ends the run. A run that is working or parked on an unanswered ask is aborted and its ask cleared
-        // before the message starts the next turn, so nothing from the old run keeps going. An ask the owner just answered
-        // (picks plus a message) keeps its run: the answer lands first and the message follows it.
-        // Whether a run is going is read from pi's own durable live document, never only from this object's memory: after a
-        // restart `runningSessions` and `pendingAsks` start empty while pi still holds the run, and a send that trusted them
-        // queued behind a run nobody could end (the chat that sat on "Thinking 11h" and swallowed every message).
-        const ask = this.pendingAsks.get(sessionId);
-        // "Just answered" is the same moment as the send (the client answers the picks, then sends). An ask answered
-        // earlier whose run never resumed is a wedge like any other, so it does not shield the run.
+        const ask = this.getPendingAsk(sessionId);
         const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
         const text = await this.takeOverAndFoldBacklog(sessionId, frame.text, { answeredAsk: justAnswered });
-        // The placement is recorded before the watch can see pi's user entry: a turn's first view can land before
-        // `submit` returns, and an entry nobody claimed is a bubble that never settles.
-        if (frame.operationId !== undefined) {
-          const threadId = this.threads.thread(sessionId);
-          this.placements.set(threadId, [...(this.placements.get(threadId) ?? []), { operationId: frame.operationId, text }]);
-        }
         await this.ensureSessionWatch(sessionId);
         const receipt = await this.harness.submit(text, {
           session: sessionId,
           operationId: frame.operationId,
           onAbort: "keep",
         });
-        await this.scheduler.set(300, "consolidateMemory", { sessionId }, { idempotent: true });
         void this.nameThread(sessionId, frame.text, chatModelSpec(this.env, frame.model ?? this.settingsStore.get().model)).catch((err) => {
           console.warn(`nameThread(${sessionId}) failed:`, err);
         });
@@ -728,7 +780,7 @@ export class TockDO extends DurableObject<Env> {
       case "chat.abort": {
         const sessionId = frame.sessionId ?? ROOT_SESSION;
         const aborted = await this.harness.abort({ session: sessionId, operationId: frame.operationId });
-        const ask = this.pendingAsks.get(sessionId);
+        const ask = this.getPendingAsk(sessionId);
         if (ask && frame.operationId === undefined) this.trackAsk(sessionId, ask.taskId, null);
         if (frame.operationId === undefined && (await this.queuedSends(sessionId)).length > 0) {
           await this.harness.session(sessionId).continue();
@@ -748,7 +800,7 @@ export class TockDO extends DurableObject<Env> {
         await this.harness.abort({ session: sessionId, operationId: frame.operationId });
         await this.harness.abort({ session: sessionId });
         const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
-        this.lastUserQuery.set(sessionId, target.text);
+        this.writeRunContext(sessionId, target.text);
         await this.ensureSessionWatch(sessionId);
         const receipt = await this.harness.submit(target.text, {
           session: sessionId,
@@ -786,8 +838,8 @@ export class TockDO extends DurableObject<Env> {
       }
       case "thread.delete": {
         const sessionId = this.threads.session(frame.threadId);
-        this.lastVisualContext.delete(frame.threadId);
-        if (sessionId) this.lastVisualContext.delete(sessionId);
+        this.clearRunContext(frame.threadId);
+        if (sessionId) this.clearRunContext(sessionId);
         return { deleted: this.threads.remove(frame.threadId) };
       }
       case "session.messages":
@@ -906,7 +958,7 @@ export class TockDO extends DurableObject<Env> {
         this.backgroundSessions.delete(sessionId);
         await this.syncSessionModel(sessionId);
         const text = await this.takeOverAndFoldBacklog(sessionId, message, { answeredAsk: false });
-        this.lastUserQuery.set(sessionId, text);
+        this.writeRunContext(sessionId, text);
         await this.ensureSessionWatch(sessionId);
         await this.harness.submit(text, { session: sessionId, onAbort: "keep" });
         await this.announceQueue(sessionId);
@@ -1028,23 +1080,20 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private listed(rows: readonly ThreadRow[], busy: ReadonlySet<string>) {
+    const asks = this.listPendingAsks();
     return rows.map(({ session, ...row }) => ({
       ...row,
       busy: busy.has(session),
-      needs: this.pendingAsks.get(session)?.ask.question ?? null,
-      needsKind: this.pendingAsks.get(session)?.ask.kind ?? null,
+      needs: asks.get(session)?.ask.question ?? null,
+      needsKind: asks.get(session)?.ask.kind ?? null,
     }));
   }
 
-  /**
-   * The sidebar's list, as t3code's shell snapshot: every chat from its summary row (never its transcript), with
-   * settled chats past the newest NEWEST_SETTLED_KEPT left out and counted in `olderSettled`; session.settled pages
-   * them. Auto-settle runs first, as t3code's settlement sweep does, so the list is never staler than the request.
-   */
   private async listSessionSummaries() {
     const busy = await this.busySessions();
     for (const { id, session } of this.threads.unsummarized()) await this.backfillSummary(id, session);
-    const held = (session: string) => busy.has(session) || this.pendingAsks.has(session) || this.queuedSessions.has(session);
+    const asks = this.listPendingAsks();
+    const held = (session: string) => busy.has(session) || asks.has(session) || this.queuedSessions.has(session);
     const settled = this.threads.autoSettle(Date.now(), held);
     if (settled.length) this.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) });
     const cut = this.threads.settledCut();
@@ -1072,9 +1121,13 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private async syncSessionModel(sessionId: string): Promise<void> {
-    const parsed = parseModelSpec(chatModelSpec(this.env, this.settingsStore.get().model));
+    const spec = chatModelSpec(this.env, this.settingsStore.get().model);
+    const parsed = parseModelSpec(spec);
     if (!parsed) return;
+    const key = `${parsed.provider}/${parsed.id}`;
+    if (this.syncedModels.get(sessionId) === key) return;
     await this.harness.session(sessionId).setModel(parsed);
+    this.syncedModels.set(sessionId, key);
   }
 
   async listSessions() {
@@ -1208,6 +1261,7 @@ export class TockDO extends DurableObject<Env> {
       const parsed = parseModelSpec(patch.model);
       if (parsed) {
         await this.harness.session(ROOT_SESSION).setModel(parsed);
+        this.syncedModels.set(ROOT_SESSION, `${parsed.provider}/${parsed.id}`);
       }
     }
     if (
@@ -1591,7 +1645,7 @@ export class TockDO extends DurableObject<Env> {
   ): Promise<{ status: string; text?: string; reason?: string }> {
     await this.lifecycle.start();
     this.backgroundSessions.delete(sessionId);
-    this.lastUserQuery.set(sessionId, text);
+    this.writeRunContext(sessionId, text);
     if (opts?.model || opts?.thinkingLevel) {
       await this.configureSession(sessionId, opts);
     } else {
@@ -1631,7 +1685,7 @@ export class TockDO extends DurableObject<Env> {
       ? `[webhook:${hookId}] ${summary}`
       : `[webhook:${hookId}] ${JSON.stringify(payload).slice(0, 4000)}`;
     this.backgroundSessions.add(targetSession);
-    this.lastUserQuery.set(targetSession, text);
+    this.writeRunContext(targetSession, text);
     const cfg = this.settingsStore.get();
     const bgModel = parseModelSpec(
       chatModelSpec(this.env, cfg.backgroundModel || this.env.BACKGROUND_MODEL || cfg.model),
@@ -1668,7 +1722,7 @@ export class TockDO extends DurableObject<Env> {
     });
     this.backgroundSessions.add(targetSession);
     const text = `[inbound-email:${recorded.id}]\nFrom: ${from}\nTo: ${to}\nSubject: ${subject}\n\n${body.slice(0, 8000)}`;
-    this.lastUserQuery.set(targetSession, `${subject} ${body.slice(0, 200)}`);
+    this.writeRunContext(targetSession, `${subject} ${body.slice(0, 200)}`);
     await this.syncSessionModel(targetSession);
     await this.harness.submit(text, {
       session: targetSession,
@@ -1811,7 +1865,7 @@ export class TockDO extends DurableObject<Env> {
     const targetSession = this.threads.session(channelId);
     if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
     this.backgroundSessions.add(targetSession);
-    this.lastUserQuery.set(targetSession, text);
+    this.writeRunContext(targetSession, text);
     await this.syncSessionModel(targetSession);
     await this.harness.submit(`[channel-handoff] ${text}`, {
       session: targetSession,
@@ -1826,7 +1880,7 @@ export class TockDO extends DurableObject<Env> {
       const targetSession = this.threads.session(watch.channelId) ?? ROOT_SESSION;
       const summary = JSON.stringify(events).slice(0, 4000);
       this.backgroundSessions.add(targetSession);
-      this.lastUserQuery.set(targetSession, `${watch.eventName} ${watch.note}`);
+      this.writeRunContext(targetSession, `${watch.eventName} ${watch.note}`);
       await this.syncSessionModel(targetSession);
       await this.harness.submit(
         `[mcp-event:${watch.serverName}/${watch.eventName}] ${watch.note}\nEvents: ${summary}`,
@@ -1845,7 +1899,8 @@ export class TockDO extends DurableObject<Env> {
     const now = Date.now();
     const FOUR_HOURS = 4 * 3_600_000;
     const TWENTY_FOUR_HOURS = 24 * 3_600_000;
-    for (const [sessionId, pending] of this.pendingAsks.entries()) {
+    const asks = this.listPendingAsks();
+    for (const [sessionId, pending] of asks.entries()) {
       if (pending.answered && now - (pending.answeredAt ?? 0) >= ANSWER_WEDGE_MS) {
         await this.endRun(sessionId).catch((err) => {
           console.warn(`sweepStuck endRun(${sessionId}) failed:`, err);
@@ -1871,7 +1926,7 @@ export class TockDO extends DurableObject<Env> {
         });
         this.trackAsk(sessionId, pending.taskId, null);
       } else if (age >= FOUR_HOURS && !pending.reminded) {
-        pending.reminded = true;
+        this.setPendingAskReminded(sessionId);
         await this.notifyOwner(
           "Waiting on your answer",
           pending.ask.question.slice(0, 180),
@@ -1882,10 +1937,10 @@ export class TockDO extends DurableObject<Env> {
         });
       }
     }
-    if (this.pendingAsks.size > 0) {
-      await this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch((err) => {
-        console.warn("sweepStuck reschedule failed:", err);
-      });
+    if (this.listPendingAsks().size > 0) {
+      await this.scheduler
+        .set(3600, "sweepStuck", {}, { idempotent: true })
+        .catch((cause) => this.warn("sweepStuck:rearm", "failed to re-arm sweepStuck", cause));
     }
   }
 
@@ -1982,7 +2037,7 @@ export class TockDO extends DurableObject<Env> {
   private async executeFollowup(sessionId: string, note: string): Promise<void> {
     this.guards.resetSlice();
     this.backgroundSessions.add(sessionId);
-    this.lastUserQuery.set(sessionId, note);
+    this.writeRunContext(sessionId, note);
     await this.syncSessionModel(sessionId);
     await this.harness.submit(`[scheduled-followup] ${note}`, {
       session: sessionId,
@@ -2078,7 +2133,7 @@ export class TockDO extends DurableObject<Env> {
         ? `[routine:${routine.name}] Change detected.\nCheck output: ${checkPayload.slice(0, 3000)}\nInstruction: ${routine.prompt}${digestBlock}`
         : `[routine:${routine.name}] ${routine.prompt}${digestBlock}`;
       this.backgroundSessions.add(targetSession);
-      this.lastUserQuery.set(targetSession, routine.prompt);
+      this.writeRunContext(targetSession, routine.prompt);
       await this.harness.submit(promptBody, {
         session: targetSession,
         entry: { kind: "tock.routine", data: { routineId: routine.id, name: routine.name } },
@@ -2167,30 +2222,125 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
+  private readRunContext(sessionId: string): { lastUserQuery: string; lastVisualContext: string } {
+    const row = this.ctx.storage.sql
+      .exec<{ last_user_query: string; last_visual_context: string }>(
+        "SELECT last_user_query, last_visual_context FROM tock_run_context WHERE session_id = ?",
+        sessionId,
+      )
+      .toArray()[0];
+    return row
+      ? { lastUserQuery: String(row.last_user_query ?? ""), lastVisualContext: String(row.last_visual_context ?? "") }
+      : { lastUserQuery: "", lastVisualContext: "" };
+  }
+
+  private writeRunContext(sessionId: string, lastUserQuery: string, lastVisualContext = ""): void {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO tock_run_context (session_id, last_user_query, last_visual_context, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(session_id) DO UPDATE SET
+         last_user_query = excluded.last_user_query,
+         last_visual_context = excluded.last_visual_context,
+         updated_at = excluded.updated_at`,
+      sessionId,
+      lastUserQuery,
+      lastVisualContext,
+      Date.now(),
+    );
+  }
+
+  private clearRunContext(sessionId: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM tock_run_context WHERE session_id = ?", sessionId);
+  }
+
+  private getPendingAsk(
+    sessionId: string,
+  ): { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded: boolean; answered: boolean; answeredAt: number | null } | undefined {
+    const row = this.ctx.storage.sql
+      .exec<{ task_id: string; ask: string; created_at: number; reminded: number; answered: number; answered_at: number | null }>(
+        "SELECT task_id, ask, created_at, reminded, answered, answered_at FROM pending_asks WHERE session_id = ?",
+        sessionId,
+      )
+      .toArray()[0];
+    if (!row) return undefined;
+    return {
+      taskId: JSON.parse(row.task_id) as TaskId,
+      ask: JSON.parse(row.ask) as OwnerAsk,
+      createdAt: Number(row.created_at),
+      reminded: Number(row.reminded) === 1,
+      answered: Number(row.answered) === 1,
+      answeredAt: row.answered_at === null ? null : Number(row.answered_at),
+    };
+  }
+
+  private listPendingAsks(): Map<
+    string,
+    { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded: boolean; answered: boolean; answeredAt: number | null }
+  > {
+    const map = new Map<
+      string,
+      { taskId: TaskId; ask: OwnerAsk; createdAt: number; reminded: boolean; answered: boolean; answeredAt: number | null }
+    >();
+    for (const row of this.ctx.storage.sql.exec<{
+      session_id: string;
+      task_id: string;
+      ask: string;
+      created_at: number;
+      reminded: number;
+      answered: number;
+      answered_at: number | null;
+    }>("SELECT session_id, task_id, ask, created_at, reminded, answered, answered_at FROM pending_asks")) {
+      map.set(row.session_id, {
+        taskId: JSON.parse(row.task_id) as TaskId,
+        ask: JSON.parse(row.ask) as OwnerAsk,
+        createdAt: Number(row.created_at),
+        reminded: Number(row.reminded) === 1,
+        answered: Number(row.answered) === 1,
+        answeredAt: row.answered_at === null ? null : Number(row.answered_at),
+      });
+    }
+    return map;
+  }
+
+  private setPendingAskAnswered(sessionId: string, answeredAt: number): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE pending_asks SET answered = 1, answered_at = ? WHERE session_id = ?",
+      answeredAt,
+      sessionId,
+    );
+  }
+
+  private setPendingAskReminded(sessionId: string): void {
+    this.ctx.storage.sql.exec("UPDATE pending_asks SET reminded = 1 WHERE session_id = ?", sessionId);
+  }
+
   private trackAsk(sessionId: string, taskId: TaskId, ask: OwnerAsk | null): void {
     if (ask) {
       const createdAt = Date.now();
-      this.pendingAsks.set(sessionId, { taskId, ask, createdAt });
-      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pending_asks (session_id, task_id, ask, created_at) VALUES (?, ?, ?, ?)", sessionId, JSON.stringify(taskId), JSON.stringify(ask), createdAt);
+      this.ctx.storage.sql.exec(
+        "INSERT OR REPLACE INTO pending_asks (session_id, task_id, ask, created_at, reminded, answered, answered_at) VALUES (?, ?, ?, ?, 0, 0, NULL)",
+        sessionId,
+        JSON.stringify(taskId),
+        JSON.stringify(ask),
+        createdAt,
+      );
       void this.scheduler.set(3600, "sweepStuck", {}, { idempotent: true }).catch((err) => {
         console.warn(`trackAsk sweepStuck schedule(${sessionId}) failed:`, err);
       });
     } else {
-      this.pendingAsks.delete(sessionId);
       this.ctx.storage.sql.exec("DELETE FROM pending_asks WHERE session_id = ?", sessionId);
     }
     this.announce("session.needs", { sessionId, needs: ask?.question ?? null, needsKind: ask?.kind ?? null });
   }
 
   async answerAsk(sessionId: string, answer: string): Promise<{ answered: boolean }> {
-    const pending = this.pendingAsks.get(sessionId);
+    const pending = this.getPendingAsk(sessionId);
     if (!pending) throw new Error("no_pending_ask");
     const pi = await this.harness.pi();
     const result = await pi.signal(pending.taskId, OwnerAnswer, "answer", { answer }, BACKGROUND_CONTEXT);
     const answered = result === "delivered" || result === "duplicate";
     if (answered) {
-      pending.answered = true;
-      pending.answeredAt = Date.now();
+      this.setPendingAskAnswered(sessionId, Date.now());
       await this.scheduler.set(ANSWER_WEDGE_MS / 1000 + 5, "sweepAnswered", {}, { idempotent: true }).catch((err) => {
         console.warn(`answerAsk sweepAnswered schedule(${sessionId}) failed:`, err);
       });
@@ -2207,32 +2357,99 @@ export class TockDO extends DurableObject<Env> {
       console.warn(`takeOverAndFoldBacklog conversationDoc(${sessionId}) failed:`, err);
       return undefined;
     })) as { run?: unknown } | undefined;
-    if (!opts.answeredAsk && (live?.run !== undefined || this.pendingAsks.has(sessionId) || this.runningSessions.has(sessionId))) await this.endRun(sessionId);
+    if (!opts.answeredAsk && (live?.run !== undefined || this.getPendingAsk(sessionId) !== undefined || this.runningSessions.has(sessionId))) await this.endRun(sessionId);
     const backlog = await this.queuedSends(sessionId);
     if (backlog.length === 0) return text;
     for (const send of backlog) await this.harness.abort({ session: sessionId, operationId: send.operationId });
-    const threadId = this.threads.thread(sessionId);
-    const dropped = new Set(backlog.map((send) => send.operationId));
-    this.placements.set(threadId, (this.placements.get(threadId) ?? []).filter((placed) => !dropped.has(placed.operationId)));
     return [...backlog.map((send) => send.text), text].join("\n\n");
   }
 
-  /**
-   * Ends a chat's run for a new send: the model call is aborted, a waiting ask is cleared for every surface, and the chat
-   * reads idle at once, so no stale "Thinking" timer or "Waiting on you" outlives the run.
-   */
   private async endRun(sessionId: string): Promise<void> {
     await this.harness.abort({ session: sessionId });
-    const ask = this.pendingAsks.get(sessionId);
+    const ask = this.getPendingAsk(sessionId);
     if (ask) this.trackAsk(sessionId, ask.taskId, null);
     if (!this.runningSessions.delete(sessionId)) return;
     this.announce("session.status", { sessionId, busy: false });
   }
 
-  /** One app-wide announcement to every tab: a thread row, a note, a run starting (never replayed; a client refetches). */
   private announce(event: string, payload: unknown): void {
     this.appSeq += 1;
-    this.announcements.publish("app", { seq: this.appSeq, event, payload: TockDO.wire(this.publicPayload(payload)) });
+    const appEvent: AppEvent = { seq: this.appSeq, event, payload: TockDO.wire(this.publicPayload(payload)) };
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      for (const requestId of attachment.appSubIds) {
+        safeSend(ws, encodeChunk(requestId, [appEvent]));
+      }
+    }
+  }
+
+  private broadcastChatEvent(threadId: string, event: ChatEvent): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      let dirty = false;
+      const nextSubs = attachment.chatSubs.map((sub) => {
+        if (sub.threadId !== threadId) return sub;
+        if (event.type === "update") {
+          if (event.seq <= sub.seenSeq) return sub;
+          safeSend(ws, encodeChunk(sub.requestId, [event]));
+          dirty = true;
+          return { ...sub, seenSeq: event.seq };
+        }
+        if (event.type === "streaming") {
+          if (event.rev <= sub.seenRev) return sub;
+          safeSend(ws, encodeChunk(sub.requestId, [event]));
+          dirty = true;
+          return { ...sub, seenRev: event.rev };
+        }
+        return sub;
+      });
+      if (dirty) writeAttachment(ws, { ...attachment, chatSubs: nextSubs });
+    }
+  }
+
+  private subscribeEvents(ws: WebSocket, requestId: RpcRequestId): void {
+    const attachment = readAttachment(ws);
+    if (attachment.appSubIds.includes(requestId)) return;
+    writeAttachment(ws, { ...attachment, appSubIds: [...attachment.appSubIds, requestId] });
+  }
+
+  private unsubscribeSocket(ws: WebSocket, requestId: RpcRequestId): void {
+    const attachment = readAttachment(ws);
+    const chatSubs = attachment.chatSubs.filter((sub) => sub.requestId !== requestId);
+    const appSubIds = attachment.appSubIds.filter((id) => id !== requestId);
+    if (chatSubs.length !== attachment.chatSubs.length || appSubIds.length !== attachment.appSubIds.length) {
+      writeAttachment(ws, { ...attachment, chatSubs, appSubIds });
+    }
+  }
+
+  private async subscribeChat(ws: WebSocket, requestId: RpcRequestId, payload: ChatSubscribePayload): Promise<void> {
+    const asked = payload.sessionId ?? ROOT_SESSION;
+    const threadId = isThreadId(asked) ? asked : (this.threads.threadOfSession(asked) ?? asked);
+    const session = this.threads.session(threadId);
+    const resumed =
+      payload.streamId !== undefined &&
+      payload.seq !== undefined &&
+      this.chatLog.replayable(threadId, payload.streamId, payload.seq);
+    const snapshot = resumed ? undefined : await this.snapshotFor(threadId);
+    const from = resumed ? payload.seq! : snapshot!.seq;
+    const updates = this.chatLog.after(threadId, from);
+    const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
+    const lastSeq = updates.at(-1)?.seq ?? from;
+    const seenRev = snapshot?.rev ?? 0;
+
+    const attachment = readAttachment(ws);
+    const chatSubs = [
+      ...attachment.chatSubs.filter((sub) => sub.requestId !== requestId),
+      { requestId, threadId, seenSeq: lastSeq, seenRev },
+    ];
+    writeAttachment(ws, { ...attachment, chatSubs });
+
+    const initial: ChatEvent[] = [...head, ...updates, { type: "synced", seq: lastSeq }];
+    safeSend(ws, encodeChunk(requestId, initial));
+
+    if (session !== undefined && this.runningSessions.has(session)) {
+      await this.ensureSessionWatch(session);
+    }
   }
 
   private static liveMarker(logged: LiveState | null): string {
@@ -2241,78 +2458,8 @@ export class TockDO extends DurableObject<Env> {
     return JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null, toolSig, retrySig]);
   }
 
-  /** A payload as JSON holds it: an absent field is absent, never a key whose value the wire cannot carry. */
   private static wire(payload: unknown): unknown {
     return payload === undefined ? null : (JSON.parse(JSON.stringify(payload)) as unknown);
-  }
-
-  /** The RPC server for this durable object, built on the first socket and kept for its lifetime. */
-  private rpc(): RpcHost {
-    if (this.rpcHost === undefined) {
-      this.rpcHost = startRpc({
-        request: (tag, payload) => this.request(tag, payload),
-        chatEvents: (payload) => this.chatEvents(payload),
-        appEvents: () => this.announcements.subscribe("app"),
-      });
-    }
-    return this.rpcHost;
-  }
-
-  /**
-   * One chat's stream (t3code's thread subscription): the bus subscription happens first, then the snapshot and the
-   * journal after the client's cursor, so nothing published in between is lost and the sequence dedupes what is both.
-   * A client that resumes a stream it already holds pays for the changes only.
-   */
-  private chatEvents(payload: { readonly sessionId?: string; readonly cursor?: number; readonly streamId?: string; readonly seq?: number }): Stream.Stream<ChatEvent, RpcFailure> {
-    // oxlint-disable-next-line typescript/no-this-alias
-    const self = this;
-    return Stream.unwrap(
-      Effect.gen(function* () {
-        // A route the client made up (/t/anything) reads as an empty chat; only a session the server holds is mapped.
-        const asked = payload.sessionId ?? ROOT_SESSION;
-        const threadId = asked === ROOT_SESSION || isThreadId(asked) ? asked : (self.threads.threadOfSession(asked) ?? asked);
-        // Subscribed before the journal is read and drained only after the head is sent: a change published while the
-        // snapshot and the updates are being read waits in the subscription instead of falling into the gap between them.
-        const live = yield* PubSub.subscribe(self.bus.topic(threadId));
-        yield* Effect.acquireRelease(
-          Effect.promise(async () => {
-            self.watching.set(threadId, (self.watching.get(threadId) ?? 0) + 1);
-            const session = self.threads.session(threadId);
-            if (session !== undefined) await self.ensureSessionWatch(session);
-          }),
-          () =>
-            Effect.sync(() => {
-              const next = Math.max(0, (self.watching.get(threadId) ?? 1) - 1);
-              if (next === 0) self.watching.delete(threadId);
-              else self.watching.set(threadId, next);
-            }),
-        );
-        const resumed = payload.streamId !== undefined && payload.seq !== undefined && self.chatLog.replayable(threadId, payload.streamId, payload.seq);
-        const snapshot = resumed ? undefined : yield* Effect.promise(() => self.snapshotFor(threadId));
-        const from = resumed ? payload.seq! : snapshot!.seq;
-        const updates = self.chatLog.after(threadId, from);
-        const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
-        const lastSeq = updates.at(-1)?.seq ?? from;
-        let seenSeq = lastSeq;
-        let seenRev = snapshot?.rev ?? 0;
-        const tail = Stream.fromSubscription(live).pipe(
-          Stream.filter((event) => {
-            if (event.type === "update") {
-              if (event.seq <= seenSeq) return false;
-              seenSeq = event.seq;
-              return true;
-            }
-            if (event.type === "streaming") {
-              if (event.rev <= seenRev) return false;
-              seenRev = event.rev;
-              return true;
-            }
-            return false;
-          }),
-        );
-        return Stream.concat(Stream.fromIterable<ChatEvent>([...head, ...updates, { type: "synced", seq: lastSeq }]), tail);
-      }),
-    );
   }
 
   /** Everything a client needs to render a chat at one sequence: the transcript, the run, the answer, steps and queue. */

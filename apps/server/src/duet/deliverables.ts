@@ -13,42 +13,39 @@ export interface DeliverableRecord {
   readonly updatedAt: number;
 }
 
+const COLUMNS = "id, task_id, channel_id, kind, ref_id, title, summary, sources_json, created_at, updated_at";
+
 export class DeliverableStore {
   private readonly sql: SqlStorage;
-  private cache: Map<string, DeliverableRecord> | null = null;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
   }
 
-  private ensureCache(): Map<string, DeliverableRecord> {
-    if (this.cache) return this.cache;
-    const rows = this.sql
-      .exec(`SELECT * FROM tock_deliverables ORDER BY updated_at DESC LIMIT 200`)
-      .toArray();
-    const map = new Map<string, DeliverableRecord>();
-    for (const r of rows) {
-      const rec = this.mapRow(r);
-      map.set(rec.id, rec);
-    }
-    this.cache = map;
-    return map;
-  }
-
   get(id: string): DeliverableRecord | undefined {
-    return this.ensureCache().get(id);
+    const row = this.sql
+      .exec(`SELECT ${COLUMNS} FROM tock_deliverables WHERE id = ?`, id)
+      .toArray()[0];
+    return row ? this.mapRow(row) : undefined;
   }
 
   list(opts?: { channelId?: string | null; taskId?: string | null; limit?: number }): DeliverableRecord[] {
     const limit = opts?.limit ?? 50;
-    return [...this.ensureCache().values()]
-      .filter((d) => {
-        if (opts?.channelId && d.channelId !== opts.channelId) return false;
-        if (opts?.taskId && d.taskId !== opts.taskId) return false;
-        return true;
-      })
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, limit);
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (opts?.channelId) {
+      where.push("channel_id = ?");
+      params.push(opts.channelId);
+    }
+    if (opts?.taskId) {
+      where.push("task_id = ?");
+      params.push(opts.taskId);
+    }
+    const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const rows = this.sql
+      .exec(`SELECT ${COLUMNS} FROM tock_deliverables ${clause} ORDER BY updated_at DESC LIMIT ?`, ...params, limit)
+      .toArray();
+    return rows.map((r) => this.mapRow(r));
   }
 
   publish(input: {
@@ -102,14 +99,12 @@ export class DeliverableStore {
       record.createdAt,
       record.updatedAt,
     );
-    this.ensureCache().set(record.id, record);
     return record;
   }
 
   delete(id: string): boolean {
     if (!this.get(id)) return false;
     this.sql.exec(`DELETE FROM tock_deliverables WHERE id = ?`, id);
-    this.ensureCache().delete(id);
     return true;
   }
 

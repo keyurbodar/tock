@@ -82,33 +82,25 @@ const COLUMNS =
 export class RoutineStore {
   private readonly sql: SqlStorage;
   private readonly scheduler: RoutineSchedulerLike;
-  private cache: Map<string, RoutineRecord> | null = null;
+  private runInserts = 0;
 
   constructor(sql: SqlStorage, scheduler: RoutineSchedulerLike) {
     this.sql = sql;
     this.scheduler = scheduler;
   }
 
-  private ensureCache(): Map<string, RoutineRecord> {
-    if (this.cache) return this.cache;
-    const rows = this.sql
-      .exec(`SELECT ${COLUMNS} FROM tock_routines ORDER BY name ASC`)
-      .toArray();
-    const map = new Map<string, RoutineRecord>();
-    for (const r of rows) {
-      const rec = this.mapRow(r);
-      map.set(rec.id, rec);
-    }
-    this.cache = map;
-    return map;
-  }
-
   list(): RoutineRecord[] {
-    return [...this.ensureCache().values()];
+    return this.sql
+      .exec(`SELECT ${COLUMNS} FROM tock_routines ORDER BY name ASC`)
+      .toArray()
+      .map((r) => this.mapRow(r));
   }
 
   get(id: string): RoutineRecord | undefined {
-    return this.ensureCache().get(id);
+    const row = this.sql
+      .exec(`SELECT ${COLUMNS} FROM tock_routines WHERE id = ?`, id)
+      .toArray()[0];
+    return row ? this.mapRow(row) : undefined;
   }
 
   async upsert(input: RoutineInput): Promise<RoutineRecord> {
@@ -169,7 +161,6 @@ export class RoutineStore {
       input.watchTarget ?? null,
     );
 
-    this.cache = null;
     return this.get(id)!;
   }
 
@@ -229,7 +220,6 @@ export class RoutineStore {
     }
     this.sql.exec(`DELETE FROM tock_routines WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM tock_routine_runs WHERE routine_id = ?`, id);
-    this.cache = null;
     return true;
   }
 
@@ -246,9 +236,6 @@ export class RoutineStore {
       now,
       id,
     );
-    existing.lastHash = nextHash;
-    existing.lastRunAt = now;
-    existing.updatedAt = now;
     return { changed, isFirstRun };
   }
 
@@ -274,13 +261,22 @@ export class RoutineStore {
       routineId,
       now,
     );
-    this.sql.exec(
-      `DELETE FROM tock_routine_runs WHERE routine_id = ? AND id NOT IN (
-         SELECT id FROM tock_routine_runs WHERE routine_id = ? ORDER BY started_at DESC LIMIT 40
-       )`,
-      routineId,
-      routineId,
-    );
+    this.runInserts += 1;
+    if (this.runInserts % 64 === 0) {
+      const cutoff = this.sql
+        .exec<{ started_at: number }>(
+          `SELECT started_at FROM tock_routine_runs WHERE routine_id = ? ORDER BY started_at DESC LIMIT 1 OFFSET 40`,
+          routineId,
+        )
+        .toArray()[0];
+      if (cutoff !== undefined) {
+        this.sql.exec(
+          `DELETE FROM tock_routine_runs WHERE routine_id = ? AND started_at <= ?`,
+          routineId,
+          cutoff.started_at,
+        );
+      }
+    }
     return id;
   }
 

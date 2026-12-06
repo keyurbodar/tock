@@ -34,41 +34,39 @@ function parseStoredSpec(raw: string): StoredSpec {
   return { layout: checked.layout, data: checked.data, ...(palette !== undefined ? { palette } : {}) };
 }
 
+const SURFACE_COLUMNS = "id, channel_id, title, spec_json, status, version, updated_at";
+
 export class SurfaceStore {
   private readonly sql: SqlStorage;
-  private cache: Map<string, SurfaceRecord> | null = null;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
   }
 
-  private ensureCache(): Map<string, SurfaceRecord> {
-    if (this.cache) return this.cache;
-    const rows = this.sql
-      .exec(`SELECT id, channel_id, title, spec_json, status, version, updated_at FROM tock_surfaces ORDER BY updated_at DESC`)
-      .toArray();
-    const map = new Map<string, SurfaceRecord>();
-    for (const r of rows) {
-      const rec = this.mapRow(r);
-      map.set(rec.id, rec);
-    }
-    this.cache = map;
-    return map;
-  }
-
   get(id: string): SurfaceRecord | undefined {
-    return this.ensureCache().get(id);
+    const row = this.sql
+      .exec(`SELECT ${SURFACE_COLUMNS} FROM tock_surfaces WHERE id = ?`, id)
+      .toArray()[0];
+    return row ? this.mapRow(row) : undefined;
   }
 
   list(opts?: { channelId?: string | null; status?: "open" | "closed" | "all" }): SurfaceRecord[] {
     const status = opts?.status ?? "open";
-    return [...this.ensureCache().values()]
-      .filter((s) => {
-        if (status !== "all" && s.status !== status) return false;
-        if (opts?.channelId && s.channelId !== opts.channelId) return false;
-        return true;
-      })
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (status !== "all") {
+      where.push("status = ?");
+      params.push(status);
+    }
+    if (opts?.channelId) {
+      where.push("channel_id = ?");
+      params.push(opts.channelId);
+    }
+    const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const rows = this.sql
+      .exec(`SELECT ${SURFACE_COLUMNS} FROM tock_surfaces ${clause} ORDER BY updated_at DESC`, ...params)
+      .toArray();
+    return rows.map((r) => this.mapRow(r));
   }
 
   upsert(input: {
@@ -127,17 +125,15 @@ export class SurfaceStore {
       version,
       updatedAt: now,
     };
-    const cache = this.ensureCache();
-    cache.set(id, record);
 
-    const open = [...cache.values()]
-      .filter((s) => s.status === "open")
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-    if (open.length > MAX_OPEN_SURFACES) {
-      for (const stale of open.slice(MAX_OPEN_SURFACES)) {
-        this.sql.exec(`UPDATE tock_surfaces SET status = 'closed' WHERE id = ?`, stale.id);
-        cache.set(stale.id, { ...stale, status: "closed" });
-      }
+    const cutoff = this.sql
+      .exec<{ updated_at: number }>(
+        `SELECT updated_at FROM tock_surfaces WHERE status = 'open' ORDER BY updated_at DESC LIMIT 1 OFFSET ?`,
+        MAX_OPEN_SURFACES,
+      )
+      .toArray()[0];
+    if (cutoff !== undefined) {
+      this.sql.exec(`UPDATE tock_surfaces SET status = 'closed' WHERE status = 'open' AND updated_at <= ?`, cutoff.updated_at);
     }
     return { ok: true, surface: record, warnings: checked.warnings };
   }
@@ -195,7 +191,6 @@ export class SurfaceStore {
       version,
       updatedAt: now,
     };
-    this.ensureCache().set(existing.id, record);
     return { ok: true, surface: record, warnings };
   }
 
@@ -233,7 +228,6 @@ export class SurfaceStore {
     const nextVersion = surface.version + 1;
     this.sql.exec(`UPDATE tock_surfaces SET version = ?, updated_at = ? WHERE id = ?`, nextVersion, now, surface.id);
     const updated: SurfaceRecord = { ...surface, version: nextVersion, updatedAt: now };
-    this.ensureCache().set(surface.id, updated);
 
     return { ok: true, surface: updated, event: resolved.action.event, values: filtered };
   }
@@ -244,13 +238,13 @@ export class SurfaceStore {
     const now = Date.now();
     this.sql.exec(`UPDATE tock_surfaces SET status = 'closed', updated_at = ? WHERE id = ?`, now, id);
     const next: SurfaceRecord = { ...existing, status: "closed", updatedAt: now };
-    this.ensureCache().set(id, next);
     return next;
   }
 
   delete(id: string): boolean {
+    if (!this.get(id)) return false;
     this.sql.exec(`DELETE FROM tock_surfaces WHERE id = ?`, id);
-    return this.ensureCache().delete(id);
+    return true;
   }
 
   private mapRow(r: Record<string, unknown>): SurfaceRecord {
