@@ -7,6 +7,8 @@ import type { UnifiedMemory } from "../memory/memory.js";
 import type { ExecutionGuards } from "../runtime/guards.js";
 import type { FileStore } from "../persistence/files.js";
 import type { WorkspaceStore } from "../persistence/workspace.js";
+import type { ReportLedger } from "../memory/reports.js";
+import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
 
 export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; ok: boolean; body: string }>;
@@ -23,6 +25,10 @@ export const TOCK_CODEMODE_DTS = `declare namespace tock {
   function fsList(prefix?: string): Promise<Array<{ path: string; size: number; updatedAt: number }>>;
   function fsGlob(pattern: string): Promise<Array<{ path: string; size: number; updatedAt: number }>>;
   function htmlPreview(htmlOrPath: { html?: string; path?: string }): Promise<{ ok: boolean; problems: string[]; warnings: string[]; stats: { bytes: number; scripts: number; svgs: number; canvases: number; externalLinks: number; fileRefs: string[] } }>;
+  function wasReported(key: string): Promise<{ reported: boolean; item: { key: string; summary: string | null; reportedAt: number } | null }>;
+  function markReported(key: string, summary?: string, ttlSeconds?: number): Promise<{ key: string; summary: string | null; reportedAt: number }>;
+  function publishDeliverable(input: { id?: string; kind: "workspace" | "file" | "surface"; refId: string; title: string; summary?: string; sources?: string[]; taskId?: string }): Promise<{ id: string; title: string; kind: string; refId: string }>;
+  function listDeliverables(filter?: { channelId?: string; taskId?: string }): Promise<Array<{ id: string; title: string; kind: string; refId: string; summary: string | null }>>;
   function scheduleFollowup(delaySeconds: number, note: string): Promise<{ scheduleId: string }>;
   function notify(title: string, body: string, urgency?: "low" | "normal" | "urgent"): Promise<{ delivered: boolean; queued: boolean; urgency: string }>;
 }`;
@@ -33,6 +39,9 @@ export interface DjsHostBridge {
   guards: ExecutionGuards;
   files: FileStore;
   workspace?: WorkspaceStore;
+  reports?: ReportLedger;
+  deliverables?: DeliverableStore;
+  onDeliverablePublished?: (deliverable: DeliverableRecord) => void;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
   callMcpTool?: (server: string, tool: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -181,7 +190,13 @@ export class DjsRuntime {
   async runCode(
     tsSource: string,
     params: Record<string, unknown> = {},
-    opts?: { maxFuel?: number; memoryLimit?: number; readOnly?: boolean; allowedMcp?: readonly string[] | null },
+    opts?: {
+      maxFuel?: number;
+      memoryLimit?: number;
+      readOnly?: boolean;
+      allowedMcp?: readonly string[] | null;
+      channelId?: string | null;
+    },
   ): Promise<DjsRunResult> {
     const logs: string[] = [];
     const pushLog = (...args: unknown[]) => {
@@ -314,6 +329,47 @@ export class DjsRuntime {
         "tock.notify": async (title: unknown, body: unknown, urgency?: unknown) => {
           const u = urgency === "low" || urgency === "urgent" ? urgency : "normal";
           return this.bridge.notifyOwner(String(title), String(body), u);
+        },
+        "tock.wasReported": (key: unknown) => {
+          if (!this.bridge.reports) throw new Error("reports_not_available");
+          const item = this.bridge.reports.wasReported(String(key));
+          return { reported: Boolean(item), item };
+        },
+        "tock.markReported": (key: unknown, summary?: unknown, ttlSeconds?: unknown) => {
+          if (!this.bridge.reports) throw new Error("reports_not_available");
+          return this.bridge.reports.markReported({
+            key: String(key),
+            summary: typeof summary === "string" ? summary : undefined,
+            channelId: opts?.channelId ?? null,
+            ttlSeconds: typeof ttlSeconds === "number" ? ttlSeconds : undefined,
+          });
+        },
+        "tock.publishDeliverable": (input: unknown) => {
+          if (!this.bridge.deliverables) throw new Error("deliverables_not_available");
+          if (!input || typeof input !== "object") throw new Error("deliverable_input_required");
+          const raw = input as Record<string, unknown>;
+          const kind = raw.kind === "workspace" || raw.kind === "file" || raw.kind === "surface" ? raw.kind : null;
+          if (!kind) throw new Error("deliverable_invalid_kind");
+          const deliverable = this.bridge.deliverables.publish({
+            id: typeof raw.id === "string" ? raw.id : undefined,
+            taskId: typeof raw.taskId === "string" ? raw.taskId : null,
+            channelId: typeof raw.channelId === "string" ? raw.channelId : (opts?.channelId ?? null),
+            kind,
+            refId: String(raw.refId ?? ""),
+            title: String(raw.title ?? ""),
+            summary: typeof raw.summary === "string" ? raw.summary : undefined,
+            sources: Array.isArray(raw.sources) ? raw.sources.map(String) : undefined,
+          });
+          this.bridge.onDeliverablePublished?.(deliverable);
+          return deliverable;
+        },
+        "tock.listDeliverables": (filter?: unknown) => {
+          if (!this.bridge.deliverables) throw new Error("deliverables_not_available");
+          const raw = filter && typeof filter === "object" ? (filter as Record<string, unknown>) : {};
+          return this.bridge.deliverables.list({
+            channelId: typeof raw.channelId === "string" ? raw.channelId : undefined,
+            taskId: typeof raw.taskId === "string" ? raw.taskId : undefined,
+          });
         },
         "tock.scheduleFollowup": async (delaySeconds: unknown, note: unknown) => {
           const id = await this.bridge.scheduleFollowup(Number(delaySeconds), String(note));

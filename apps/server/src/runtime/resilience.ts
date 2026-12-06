@@ -2,6 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { GenerationTask, hook, type HookRegistration } from "@earendil-works/pi-durable";
+import { READ_ONLY_TOOLS } from "./guards.js";
 
 const TRANSIENT = new RegExp(
   [
@@ -53,6 +54,7 @@ export async function isBackgroundReadOnlyViolation(
   args: unknown,
   isMcpToolReadOnly: (server: string, tool: string) => Promise<boolean>,
 ): Promise<string | null> {
+  if (READ_ONLY_TOOLS.has(toolName)) return null;
   if (toolName === "http_request" && args && typeof args === "object") {
     const method = String((args as { method?: unknown }).method ?? "GET").toUpperCase();
     if (method !== "GET") {
@@ -65,6 +67,15 @@ export async function isBackgroundReadOnlyViolation(
     const readOnly = await isMcpToolReadOnly(server, remoteTool);
     if (!readOnly) {
       return `background_read_only: MCP tool "${remoteTool}" lacks readOnlyHint=true and is blocked during background turns`;
+    }
+  }
+  if (toolName === "send_email") {
+    return "background_read_only: send_email is blocked during background turns";
+  }
+  if (toolName === "memory_manage" && args && typeof args === "object") {
+    const action = String((args as { action?: unknown }).action ?? "");
+    if (action === "reset" || action === "delete_topic") {
+      return `background_read_only: memory_manage ${action} is blocked during background turns`;
     }
   }
   return null;

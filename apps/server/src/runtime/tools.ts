@@ -11,6 +11,7 @@ import {
   htmlRenderPrompt,
 } from "@tock/protocol/html-render";
 import {
+  CompactionTask,
   defineExtension,
   defineSignal,
   defineTool,
@@ -27,27 +28,29 @@ import { codeRunText, FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
 import type { UnifiedMemory } from "../memory/memory.js";
 import type { Vault } from "../secrets/vault.js";
 import { clipToolResult, type ExecutionGuards } from "./guards.js";
-import {
-  MIN_EVENT_POLL_INTERVAL_S,
-  oneLineDescription,
-  type McpHub,
-} from "../mcp/mcp.js";
+import { oneLineDescription, type McpHub } from "../mcp/mcp.js";
 import type { SubagentPool } from "./subagents.js";
 import type { SettingsStore } from "../persistence/settings.js";
 import type { RoutineStore } from "../scheduling/routines.js";
 import type { FileStore } from "../persistence/files.js";
 import type { SkillStore } from "../memory/skills.js";
 import type { WorkspaceStore } from "../persistence/workspace.js";
-import type { ReportLedger } from "../memory/reports.js";
 import type { SurfaceRecord, SurfaceStore } from "../persistence/surfaces.js";
 import type { HtmlVisualStore } from "../persistence/visuals.js";
 import type { PipelineRecord, PipelineRunRecord } from "../scheduling/pipelines.js";
 import type { TaskRecord, TaskStore } from "../duet/tasks.js";
-import type { DeliverableRecord, DeliverableStore } from "../duet/deliverables.js";
 import type { ChannelConfig, ThreadRow } from "../channels/threads.js";
 import { isBackgroundReadOnlyViolation, transientRetries } from "./resilience.js";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
 import { TOCK_CODEMODE_DTS, type DjsRuntime } from "../dev/djs.js";
+
+type HybridRecallMemory = UnifiedMemory & {
+  renderQueryRecallHybrid(queryText: string, limit?: number, channelId?: string | null): Promise<string>;
+};
+
+function hasHybridRecallRenderer(memory: UnifiedMemory): memory is HybridRecallMemory {
+  return "renderQueryRecallHybrid" in memory && typeof memory.renderQueryRecallHybrid === "function";
+}
 
 export interface HistoryExcerpt {
   readonly channelId: string;
@@ -67,11 +70,9 @@ export interface TockToolsDeps {
   files: FileStore;
   skills: SkillStore;
   workspace: WorkspaceStore;
-  reports: ReportLedger;
   surfaces: SurfaceStore;
   visuals: HtmlVisualStore;
   tasks: TaskStore;
-  deliverables: DeliverableStore;
   djs: DjsRuntime;
   getLastUserQuery: (conversationId: string) => string;
   getVisualContext?: (conversationId: string) => string;
@@ -82,20 +83,20 @@ export interface TockToolsDeps {
   postToChannel: (channelId: string, text: string) => Promise<{ ok: boolean; channelId: string }>;
   readChannelHistory: (channelId: string, limit?: number) => Promise<HistoryExcerpt[]>;
   searchHistory: (query: string, channelId?: string, limit?: number) => Promise<HistoryExcerpt[]>;
-  sendEmail: (input: { channelId?: string | null; to: string; subject: string; body: string }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
+  sendEmail: (input: { channelId?: string | null; to: string; subject: string; body: string; inReplyTo?: string | null; references?: string | null }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
   replyEmail: (input: { channelId?: string | null; emailId?: string; body: string }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
   listPipelines: () => PipelineRecord[];
   runPipeline: (pipelineId: string, input?: string) => Promise<PipelineRunRecord>;
   resumePipeline?: (runId: string, approved?: boolean, note?: string) => Promise<PipelineRunRecord>;
-  scheduleEventPoll: () => Promise<void>;
   onSurfaceUpdated: (surface: SurfaceRecord) => void;
   onTaskUpdated: (task: TaskRecord) => void;
-  onDeliverablePublished: (deliverable: DeliverableRecord) => void;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string, sessionId?: string) => Promise<string>;
   onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
-  /** What one mention in the owner's message names, in words, or null when Tock does not know it. */
   describeMention: (mention: Mention) => string | null;
+  onBeforeCompact?: (sessionId: string) => Promise<void>;
+  cancelSubagent?: (taskId: string, conversationId?: string) => Promise<boolean>;
+  configureSubagentBackgroundModel?: (conversationId: string) => Promise<void>;
 }
 
 export interface OwnerAsk {
@@ -139,7 +140,10 @@ const RoutineUpsertParams = obj({
   autoDeleteOnMatch: opt(bool()),
   surfaceId: opt(str()),
 });
-const RoutineDeleteParams = obj({ id: str() });
+const RoutineManageParams = obj({
+  action: union([lit("list"), lit("delete")]),
+  id: opt(str({ minLength: 1 })),
+});
 const RequestSecretParams = obj({ name: str(), purpose: str(), origin: str() });
 const HtmlPreviewParams = obj({ html: opt(str()), path: opt(str()) });
 const HtmlRenderParams = obj({
@@ -176,11 +180,10 @@ const DraftMessageParams = obj({
   body: str({ minLength: 1 }),
   channel: opt(str()),
 });
-const EmptyParams = obj({});
 const NotifyOwnerParams = obj({
   title: str(),
   body: str(),
-  urgency: opt(union([lit("low"), lit("normal"), lit("urgent")]))
+  urgency: opt(union([lit("low"), lit("normal"), lit("urgent")])),
 });
 const McpListParams = obj({
   server: opt(str()),
@@ -188,7 +191,8 @@ const McpListParams = obj({
   limit: opt(num({ minimum: 1, maximum: 25 })),
 });
 const McpCallParams = obj({ server: str(), tool: str(), args: opt(map(unknown())) });
-const SubagentParams = obj({ task: str() });
+const SubagentParams = obj({ task: str(), background: opt(bool()) });
+const CancelSubagentParams = obj({ taskId: str({ minLength: 1 }) });
 const CodemodeParams = obj({ code: str(), params: opt(map(unknown())), description: opt(str()) });
 const HttpRequestParams = obj({
   method: union([lit("GET"), lit("POST"), lit("PUT"), lit("PATCH"), lit("DELETE")]),
@@ -197,8 +201,21 @@ const HttpRequestParams = obj({
   query: opt(map(str())),
   body: opt(str()),
 });
-const FileReadParams = obj({ id: str() });
-const FileWriteParams = obj({ name: str(), content: str(), mime: opt(str()) });
+const FileReadParams = obj({
+  id: opt(str({ minLength: 1 })),
+  path: opt(str({ minLength: 1 })),
+  prefix: opt(str()),
+  glob: opt(str()),
+});
+const FileWriteParams = obj({
+  name: opt(str({ minLength: 1 })),
+  content: opt(str()),
+  mime: opt(str()),
+  path: opt(str({ minLength: 1 })),
+  oldString: opt(str({ minLength: 1 })),
+  newString: opt(str()),
+  replaceAll: opt(bool()),
+});
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
 const SuggestFollowupsParams = obj({
   suggestions: arr(obj({ emoji: str(), label: str(), prompt: str() })),
@@ -255,99 +272,123 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const memoryResetTool = defineTool({
-    name: "memory_reset",
-    description: "Wipe core, channel, and item memory cleanly (optionally scoped to one channelId).",
-    parameters: obj({ channelId: opt(str({ minLength: 1 })) }),
-    async execute(args) {
-      const res = deps.memory.reset(args.channelId ?? null);
-      return { output: [{ type: "text", text: JSON.stringify(res) }] };
-    },
-  });
-
-  const memoryTopicsTool = defineTool({
-    name: "memory_topics",
-    description: "List saved memory items grouped by topic.",
-    parameters: obj({}),
-    replay: "safe",
-    async execute(_args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ topics: deps.memory.listTopics(channelId) })) }] };
-    },
-  });
-
-  const memoryDeleteTopicTool = defineTool({
-    name: "memory_delete_topic",
-    description: "Delete saved memory items under a topic.",
-    parameters: obj({ topic: MemoryTopicParam }),
-    async execute(args) {
-      return { output: [{ type: "text", text: JSON.stringify({ deleted: deps.memory.deleteTopic(args.topic) }) }] };
-    },
-  });
-
-  const taskProposeTool = defineTool({
-    name: "task_propose",
-    description: "Create a first-class task in proposed, working, or to_do state. Only the owner can mark a task completed.",
+  const memoryManageTool = defineTool({
+    name: "memory_manage",
+    description:
+      "Manage unified memory: action 'topics' lists saved items by topic, 'delete_topic' deletes items under a topic, and 'reset' wipes core, channel, and item memory (optionally scoped to one channelId).",
     parameters: obj({
-      title: str({ minLength: 1 }),
+      action: union([lit("topics"), lit("delete_topic"), lit("reset")]),
+      topic: opt(MemoryTopicParam),
+      channelId: opt(str({ minLength: 1 })),
+    }),
+    async execute(args, api) {
+      switch (args.action) {
+        case "topics": {
+          const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+          return {
+            output: [{ type: "text", text: clipToolResult(JSON.stringify({ topics: deps.memory.listTopics(channelId) })) }],
+          };
+        }
+        case "delete_topic": {
+          if (!args.topic) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "topic_required" }) }], isError: true };
+          }
+          if (args.channelId !== undefined) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "channel_scope_unsupported_for_delete_topic" }) }],
+              isError: true,
+            };
+          }
+          return { output: [{ type: "text", text: JSON.stringify({ deleted: deps.memory.deleteTopic(args.topic) }) }] };
+        }
+        case "reset": {
+          const res = deps.memory.reset(args.channelId ?? null);
+          return { output: [{ type: "text", text: JSON.stringify(res) }] };
+        }
+        default: {
+          const _exhaustive: never = args.action;
+          throw new Error(`unsupported_memory_action:${String(_exhaustive)}`);
+        }
+      }
+    },
+  });
+
+  const taskWriteTool = defineTool({
+    name: "task_write",
+    description:
+      "Create or update a task: action 'propose' creates a task (proposed/working/to_do), 'update' changes status/summary/description (cannot set completed), 'suggest_done' marks suggested_done with a completion summary, and 'move' files a task into a topic channel.",
+    parameters: obj({
+      action: union([lit("propose"), lit("update"), lit("suggest_done"), lit("move")]),
+      taskId: opt(str({ minLength: 1 })),
+      title: opt(str({ minLength: 1 })),
       description: opt(str()),
       channelId: opt(str({ minLength: 1 })),
-      status: opt(union([lit("proposed"), lit("working"), lit("to_do")])),
+      status: opt(union([lit("proposed"), lit("working"), lit("needs_input"), lit("suggested_done"), lit("to_do"), lit("dismissed")])),
+      summary: opt(str()),
       dueAt: opt(num()),
     }),
     async execute(args, api) {
-      const currentChannel = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const task = deps.tasks.propose({
-        title: args.title,
-        description: args.description,
-        channelId: args.channelId ?? currentChannel,
-        status: args.status,
-        dueAt: args.dueAt,
-      });
-      deps.onTaskUpdated(task);
-      return { output: [{ type: "text", text: JSON.stringify(task) }] };
-    },
-  });
-
-  const taskUpdateTool = defineTool({
-    name: "task_update",
-    description: "Update a task's status (cannot set completed — use task_suggest_done instead), summary, or description.",
-    parameters: obj({
-      taskId: str({ minLength: 1 }),
-      status: opt(union([lit("proposed"), lit("working"), lit("needs_input"), lit("suggested_done"), lit("to_do"), lit("dismissed")])),
-      summary: opt(str()),
-      description: opt(str()),
-    }),
-    async execute(args) {
-      const task = deps.tasks.updateByAgent(args.taskId, {
-        status: args.status,
-        summary: args.summary,
-        description: args.description,
-      });
-      deps.onTaskUpdated(task);
-      return { output: [{ type: "text", text: JSON.stringify(task) }] };
-    },
-  });
-
-  const taskSuggestDoneTool = defineTool({
-    name: "task_suggest_done",
-    description: "Mark a task as suggested_done with a completion summary for the owner to review and close.",
-    parameters: obj({ taskId: str({ minLength: 1 }), summary: str({ minLength: 1 }) }),
-    async execute(args) {
-      const task = deps.tasks.suggestDone(args.taskId, args.summary);
-      deps.onTaskUpdated(task);
-      return { output: [{ type: "text", text: JSON.stringify(task) }] };
-    },
-  });
-
-  const taskMoveTool = defineTool({
-    name: "task_move",
-    description: "File or move a task into a specific topic channel.",
-    parameters: obj({ taskId: str({ minLength: 1 }), channelId: str({ minLength: 1 }) }),
-    async execute(args) {
-      const task = deps.tasks.move(args.taskId, args.channelId);
-      deps.onTaskUpdated(task);
-      return { output: [{ type: "text", text: JSON.stringify(task) }] };
+      switch (args.action) {
+        case "propose": {
+          if (!args.title) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "title_required" }) }], isError: true };
+          }
+          if (args.status && args.status !== "proposed" && args.status !== "working" && args.status !== "to_do") {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "invalid_propose_status" }) }], isError: true };
+          }
+          const currentChannel = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+          const task = deps.tasks.propose({
+            title: args.title,
+            description: args.description,
+            channelId: args.channelId ?? currentChannel,
+            status: args.status,
+            dueAt: args.dueAt,
+          });
+          deps.onTaskUpdated(task);
+          return { output: [{ type: "text", text: JSON.stringify(task) }] };
+        }
+        case "update": {
+          if (!args.taskId) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "task_id_required" }) }], isError: true };
+          }
+          if (args.title !== undefined) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "title_update_not_supported" }) }], isError: true };
+          }
+          const task = deps.tasks.updateByAgent(args.taskId, {
+            status: args.status,
+            summary: args.summary,
+            description: args.description,
+          });
+          deps.onTaskUpdated(task);
+          return { output: [{ type: "text", text: JSON.stringify(task) }] };
+        }
+        case "suggest_done": {
+          if (!args.taskId || !args.summary) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "task_id_and_summary_required" }) }],
+              isError: true,
+            };
+          }
+          const task = deps.tasks.suggestDone(args.taskId, args.summary);
+          deps.onTaskUpdated(task);
+          return { output: [{ type: "text", text: JSON.stringify(task) }] };
+        }
+        case "move": {
+          if (!args.taskId || !args.channelId) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "task_id_and_channel_id_required" }) }],
+              isError: true,
+            };
+          }
+          const task = deps.tasks.move(args.taskId, args.channelId);
+          deps.onTaskUpdated(task);
+          return { output: [{ type: "text", text: JSON.stringify(task) }] };
+        }
+        default: {
+          const _exhaustive: never = args.action;
+          throw new Error(`unsupported_task_action:${String(_exhaustive)}`);
+        }
+      }
     },
   });
 
@@ -368,75 +409,6 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
           },
         ],
       };
-    },
-  });
-
-  const deliverablePublishTool = defineTool({
-    name: "deliverable_publish",
-    description: "Register a finished deliverable (workspace file, uploaded file, or live surface) with explicit source attribution.",
-    parameters: obj({
-      id: opt(str({ minLength: 1 })),
-      kind: union([lit("workspace"), lit("file"), lit("surface")]),
-      refId: str({ minLength: 1 }),
-      title: str({ minLength: 1 }),
-      summary: opt(str()),
-      sources: opt(arr(str())),
-      taskId: opt(str({ minLength: 1 })),
-    }),
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const deliverable = deps.deliverables.publish({
-        id: args.id,
-        taskId: args.taskId ?? null,
-        channelId,
-        kind: args.kind,
-        refId: args.refId,
-        title: args.title,
-        summary: args.summary,
-        sources: args.sources,
-      });
-      deps.onDeliverablePublished(deliverable);
-      return { output: [{ type: "text", text: JSON.stringify(deliverable) }] };
-    },
-  });
-
-  const deliverableListTool = defineTool({
-    name: "deliverable_list",
-    description: "List published deliverables across channels or for a task.",
-    parameters: obj({
-      channelId: opt(str({ minLength: 1 })),
-      taskId: opt(str({ minLength: 1 })),
-    }),
-    replay: "safe",
-    async execute(args) {
-      return {
-        output: [
-          {
-            type: "text",
-            text: clipToolResult(JSON.stringify({ deliverables: deps.deliverables.list({ channelId: args.channelId, taskId: args.taskId }) })),
-          },
-        ],
-      };
-    },
-  });
-
-  const channelCreateTool = defineTool({
-    name: "channel_create",
-    description: "Create a new topic channel (optionally in a folder with standing brief and emailAlias) to auto-file work from the main thread.",
-    parameters: obj({
-      title: str({ minLength: 1 }),
-      folder: opt(str()),
-      brief: opt(str()),
-      emailAlias: opt(str()),
-    }),
-    async execute(args) {
-      const created = await deps.createChannel({
-        title: args.title,
-        folder: args.folder,
-        brief: args.brief,
-        emailAlias: args.emailAlias,
-      });
-      return { output: [{ type: "text", text: JSON.stringify(created) }] };
     },
   });
 
@@ -488,37 +460,68 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const fileListTool = defineTool({
-    name: "file_list",
-    description: "List uploaded or generated files stored in R2 or SQLite.",
-    parameters: EmptyParams,
-    replay: "safe",
-    async execute() {
-      return { output: [{ type: "text", text: JSON.stringify(deps.files.list()) }] };
-    },
-  });
-
   const fileReadTool = defineTool({
     name: "file_read",
-    description: "Read a stored text file by id. A binary file (an image, a PDF, an archive) returns its metadata, and an image its dimensions, instead of its bytes.",
+    description:
+      "Read a stored file by id, read a durable /workspace file by path, glob/list /workspace files (glob or prefix), or omit arguments to list stored and /workspace files.",
     parameters: FileReadParams,
     replay: "safe",
     async execute(args) {
-      const found = await deps.files.get(args.id);
-      if (!found)
-        return { output: [{ type: "text", text: JSON.stringify({ error: "file_not_found" }) }] };
-      const read = readStoredFile(found.bytes);
-      if (read.binary) return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, binary: true, ...read.dimensions }) }] };
-      const safe = await deps.vault.redact(read.text.slice(0, 24_000));
-      return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, text: safe }) }] };
+      if (args.id) {
+        const found = await deps.files.get(args.id);
+        if (!found)
+          return { output: [{ type: "text", text: JSON.stringify({ error: "file_not_found" }) }] };
+        const read = readStoredFile(found.bytes);
+        if (read.binary) return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, binary: true, ...read.dimensions }) }] };
+        const safe = await deps.vault.redact(read.text.slice(0, 24_000));
+        return { output: [{ type: "text", text: JSON.stringify({ meta: found.meta, text: safe }) }] };
+      }
+      if (args.path) {
+        const text = deps.workspace.read(args.path);
+        return {
+          output: [
+            {
+              type: "text",
+              text: text === null ? JSON.stringify({ error: "not_found", path: args.path }) : clipToolResult(text),
+            },
+          ],
+        };
+      }
+      if (args.glob || args.prefix !== undefined) {
+        const entries = args.glob ? deps.workspace.glob(args.glob) : deps.workspace.list(args.prefix);
+        return { output: [{ type: "text", text: JSON.stringify({ workspace: entries }) }] };
+      }
+      return {
+        output: [
+          {
+            type: "text",
+            text: JSON.stringify({ files: deps.files.list(), workspace: deps.workspace.list() }),
+          },
+        ],
+      };
     },
   });
 
   const fileWriteTool = defineTool({
     name: "file_write",
-    description: "Save a file to R2 (or SQLite fallback) and return its file id.",
+    description:
+      "Save a stored file by name+content, write a /workspace text file by path+content, or edit an existing /workspace file by path+oldString+newString.",
     parameters: FileWriteParams,
     async execute(args, api) {
+      if (args.path) {
+        if (args.oldString !== undefined) {
+          const entry = deps.workspace.edit(args.path, args.oldString, args.newString ?? "", args.replaceAll ?? false);
+          return { output: [{ type: "text", text: JSON.stringify(entry) }] };
+        }
+        if (args.content === undefined) {
+          return { output: [{ type: "text", text: JSON.stringify({ error: "content_or_old_string_required" }) }], isError: true };
+        }
+        const entry = deps.workspace.write(args.path, args.content);
+        return { output: [{ type: "text", text: JSON.stringify(entry) }] };
+      }
+      if (!args.name || args.content === undefined) {
+        return { output: [{ type: "text", text: JSON.stringify({ error: "name_and_content_or_path_required" }) }], isError: true };
+      }
       const meta = await deps.files.put(
         args.name,
         args.mime ?? "text/plain",
@@ -584,26 +587,26 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const routineListTool = defineTool({
-    name: "routine_list",
-    description: "List all active and paused routines and watchers.",
-    parameters: EmptyParams,
-    replay: "safe",
-    async execute() {
-      return { output: [{ type: "text", text: JSON.stringify(deps.routines.list()) }] };
-    },
-  });
-
-  const routineDeleteTool = defineTool({
-    name: "routine_delete",
-    description: "Delete a routine or watcher by id.",
-    parameters: RoutineDeleteParams,
+  const routineManageTool = defineTool({
+    name: "routine_manage",
+    description: "List all routines and watchers (action 'list') or delete one by id (action 'delete').",
+    parameters: RoutineManageParams,
     async execute(args) {
-      return {
-        output: [
-          { type: "text", text: JSON.stringify({ deleted: await deps.routines.delete(args.id) }) },
-        ],
-      };
+      switch (args.action) {
+        case "list":
+          return { output: [{ type: "text", text: JSON.stringify(deps.routines.list()) }] };
+        case "delete":
+          if (!args.id) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "routine_id_required" }) }], isError: true };
+          }
+          return {
+            output: [{ type: "text", text: JSON.stringify({ deleted: await deps.routines.delete(args.id) }) }],
+          };
+        default: {
+          const _exhaustive: never = args.action;
+          throw new Error(`unsupported_routine_action:${String(_exhaustive)}`);
+        }
+      }
     },
   });
 
@@ -759,7 +762,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
           output: [
             {
               type: "text",
-              text: "Not shown. Fix every problem (iterate via fs_edit + html_preview) and call html_render again:\n- " + preview.problems.join("\n- "),
+              text: "Not shown. Fix every problem (iterate via file_write + html_preview) and call html_render again:\n- " + preview.problems.join("\n- "),
             },
           ],
           isError: true,
@@ -910,16 +913,22 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
   const spawnSubagentTool = defineTool({
     name: "spawn_subagent",
     description:
-      "Delegate an isolated subtask to a child subagent subject to the owner's max_subagents concurrency limit.",
+      "Delegate an isolated subtask to a child subagent subject to the owner's max_subagents concurrency limit. Pass background=true to run on the configured backgroundModel when set.",
     parameters: SubagentParams,
     async execute(args, api, context) {
       const taskKey = String(api.taskId);
       const settled = await api.readSignal(SubmissionSettled, "answered", context);
       if (settled && "value" in settled) {
-        deps.subagents.release(taskKey);
         const val = settled.value as { status?: string; text?: string };
         const text =
           val.status === "answered" ? (val.text ?? "") : `subagent_${val.status ?? "settled"}`;
+        const status =
+          val.status === "answered"
+            ? "completed"
+            : val.status === "aborted" || val.status === "cancelled"
+              ? "cancelled"
+              : "failed";
+        deps.subagents.release(taskKey, { status, summary: text.slice(0, 200) });
         return { output: [{ type: "text", text }] };
       }
 
@@ -934,6 +943,9 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
 
       await deps.subagents.acquire(taskKey, String(childId), context.abortSignal);
       try {
+        if (args.background) {
+          await deps.configureSubagentBackgroundModel?.(String(childId));
+        }
         const childConv = await api.conversation(childId, context);
         await childConv?.submit(
           {
@@ -945,11 +957,49 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
           context,
         );
       } catch (err) {
-        deps.subagents.release(taskKey);
+        deps.subagents.release(taskKey, {
+          status: "failed",
+          summary: err instanceof Error ? err.message : String(err),
+        });
         throw err;
       }
 
-      return { sleep: { signals: [SubmissionSettled.key("answered")] } };
+      return { kind: "sleep", signals: [SubmissionSettled.key("answered")] };
+    },
+    async cancel(_args, api) {
+      const taskKey = String(api.taskId);
+      const slot = deps.subagents.getSlot(taskKey);
+      await deps.cancelSubagent?.(taskKey, slot?.conversationId);
+      deps.subagents.release(taskKey, { status: "cancelled" });
+    },
+  });
+
+  const cancelSubagentTool = defineTool({
+    name: "cancel_subagent",
+    description: "Cancel a running child subagent by its taskId and free its concurrency slot.",
+    parameters: CancelSubagentParams,
+    async execute(args) {
+      const slot = deps.subagents.getSlot(args.taskId);
+      const aborted = (await deps.cancelSubagent?.(args.taskId, slot?.conversationId)) ?? false;
+      const hadSlot = Boolean(slot);
+      if (hadSlot) {
+        deps.subagents.release(args.taskId, { status: "cancelled", summary: "cancelled" });
+      }
+      const cancelled = hadSlot || aborted;
+      return {
+        output: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              cancelled,
+              taskId: args.taskId,
+              conversationId: slot?.conversationId ?? null,
+              ...(cancelled ? {} : { error: "subagent_not_found" }),
+            }),
+          },
+        ],
+        ...(cancelled ? {} : { isError: true }),
+      };
     },
   });
 
@@ -960,172 +1010,92 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     parameters: CodemodeParams,
     async execute(args, api) {
       const convId = String(api.conversationId);
-      const allowedMcp = deps.getChannelForSession(convId)?.config.allowedMcp ?? null;
+      const channelInfo = deps.getChannelForSession(convId);
+      const allowedMcp = channelInfo?.config.allowedMcp ?? null;
       const res = await deps.djs.runCode(args.code, args.params ?? {}, {
         readOnly: deps.isBackgroundSession(convId),
         allowedMcp,
+        channelId: channelInfo?.threadId ?? null,
       });
       // A run that threw is a failed tool call, so the work log marks it failed instead of showing the error as output.
       return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
     },
   });
 
-  const fsReadTool = defineTool({
-    name: "fs_read",
-    description: "Read a text file from the durable /workspace filesystem.",
-    parameters: obj({ path: str({ minLength: 1 }) }),
-    replay: "safe",
-    async execute(args) {
-      const text = deps.workspace.read(args.path);
-      return {
-        output: [
-          {
-            type: "text",
-            text: text === null ? JSON.stringify({ error: "not_found", path: args.path }) : clipToolResult(text),
-          },
-        ],
-      };
-    },
-  });
-
-  const fsWriteTool = defineTool({
-    name: "fs_write",
-    description: "Write a text file (or reusable script under /workspace/scripts/*.ts) to /workspace.",
-    parameters: obj({ path: str({ minLength: 1 }), content: str() }),
-    async execute(args) {
-      const entry = deps.workspace.write(args.path, args.content);
-      return { output: [{ type: "text", text: JSON.stringify(entry) }] };
-    },
-  });
-
-  const fsEditTool = defineTool({
-    name: "fs_edit",
-    description: "Replace text inside an existing file in /workspace.",
+  const channelTool = defineTool({
+    name: "channel",
+    description:
+      "Manage channels: action 'list' lists channels, 'create' creates a topic channel (title, optional folder/brief/emailAlias), and 'post' sends a handoff message to a channelId.",
     parameters: obj({
-      path: str({ minLength: 1 }),
-      oldString: str({ minLength: 1 }),
-      newString: str(),
-      replaceAll: opt(bool()),
-    }),
-    async execute(args) {
-      const entry = deps.workspace.edit(args.path, args.oldString, args.newString, args.replaceAll ?? false);
-      return { output: [{ type: "text", text: JSON.stringify(entry) }] };
-    },
-  });
-
-  const fsListTool = defineTool({
-    name: "fs_list",
-    description: "List or glob files in the durable /workspace filesystem.",
-    parameters: obj({ prefix: opt(str()), glob: opt(str()) }),
-    replay: "safe",
-    async execute(args) {
-      const entries = args.glob ? deps.workspace.glob(args.glob) : deps.workspace.list(args.prefix);
-      return { output: [{ type: "text", text: JSON.stringify({ files: entries }) }] };
-    },
-  });
-
-  const channelListTool = defineTool({
-    name: "channel_list",
-    description: "List the owner's channels with their ids, titles, previews, and unread flags.",
-    parameters: obj({}),
-    replay: "safe",
-    async execute() {
-      const channels = deps.listChannels().map((c) => ({
-        id: c.id,
-        title: c.meta.title ?? c.title,
-        preview: c.preview,
-        folder: c.meta.folder,
-        unread: c.meta.unread,
-        archived: c.meta.archived,
-      }));
-      return { output: [{ type: "text", text: JSON.stringify({ channels }) }] };
-    },
-  });
-
-  const channelPostTool = defineTool({
-    name: "channel_post",
-    description: "Send a follow-up message or handoff note into another channel by its id.",
-    parameters: obj({ channelId: str({ minLength: 1 }), text: str({ minLength: 1 }) }),
-    async execute(args) {
-      const res = await deps.postToChannel(args.channelId, args.text);
-      return { output: [{ type: "text", text: JSON.stringify(res) }] };
-    },
-  });
-
-  const channelReadTool = defineTool({
-    name: "channel_read",
-    description: "Read recent messages from another channel by its id.",
-    parameters: obj({
-      channelId: str({ minLength: 1 }),
-      limit: opt(num({ minimum: 1, maximum: 50 })),
-    }),
-    replay: "safe",
-    async execute(args) {
-      const messages = await deps.readChannelHistory(args.channelId, args.limit ?? 15);
-      return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ channelId: args.channelId, messages })) }] };
-    },
-  });
-
-  const searchHistoryTool = defineTool({
-    name: "search_history",
-    description: "Search older messages across all channels (or one channel) by keyword.",
-    parameters: obj({
-      query: str({ minLength: 1 }),
+      action: union([lit("list"), lit("create"), lit("post")]),
+      title: opt(str({ minLength: 1 })),
+      folder: opt(str()),
+      brief: opt(str()),
+      emailAlias: opt(str()),
       channelId: opt(str({ minLength: 1 })),
-      limit: opt(num({ minimum: 1, maximum: 30 })),
+      text: opt(str({ minLength: 1 })),
     }),
-    replay: "safe",
     async execute(args) {
-      const hits = await deps.searchHistory(args.query, args.channelId, args.limit ?? 10);
-      return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ query: args.query, hits })) }] };
+      switch (args.action) {
+        case "list": {
+          const channels = deps.listChannels().map((c) => ({
+            id: c.id,
+            title: c.meta.title ?? c.title,
+            preview: c.preview,
+            folder: c.meta.folder,
+            unread: c.meta.unread,
+            archived: c.meta.archived,
+          }));
+          return { output: [{ type: "text", text: JSON.stringify({ channels }) }] };
+        }
+        case "create": {
+          if (!args.title) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "title_required" }) }], isError: true };
+          }
+          const created = await deps.createChannel({
+            title: args.title,
+            folder: args.folder,
+            brief: args.brief,
+            emailAlias: args.emailAlias,
+          });
+          return { output: [{ type: "text", text: JSON.stringify(created) }] };
+        }
+        case "post": {
+          if (!args.channelId || !args.text) {
+            return {
+              output: [{ type: "text", text: JSON.stringify({ error: "channel_id_and_text_required" }) }],
+              isError: true,
+            };
+          }
+          const res = await deps.postToChannel(args.channelId, args.text);
+          return { output: [{ type: "text", text: JSON.stringify(res) }] };
+        }
+        default: {
+          const _exhaustive: never = args.action;
+          throw new Error(`unsupported_channel_action:${String(_exhaustive)}`);
+        }
+      }
     },
   });
 
   const readHistoryTool = defineTool({
     name: "read_history",
-    description: "Read recent messages from the current channel or a specified channel.",
+    description:
+      "Read recent messages from the current channel or a specified channelId, or pass query to search older messages across channels (or one channelId).",
     parameters: obj({
       channelId: opt(str({ minLength: 1 })),
+      query: opt(str({ minLength: 1 })),
       limit: opt(num({ minimum: 1, maximum: 50 })),
     }),
     replay: "safe",
     async execute(args, api) {
+      if (args.query) {
+        const hits = await deps.searchHistory(args.query, args.channelId, args.limit ?? 10);
+        return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ query: args.query, hits })) }] };
+      }
       const ch = args.channelId ?? deps.getChannelForSession(String(api.conversationId))?.threadId ?? "";
       const messages = await deps.readChannelHistory(ch, args.limit ?? 20);
       return { output: [{ type: "text", text: clipToolResult(JSON.stringify({ channelId: ch, messages })) }] };
-    },
-  });
-
-  const wasReportedTool = defineTool({
-    name: "was_reported",
-    description: "Check whether an alert, event, or item key was already reported to the owner.",
-    parameters: obj({ key: str({ minLength: 1 }) }),
-    replay: "safe",
-    async execute(args) {
-      const existing = deps.reports.wasReported(args.key);
-      return {
-        output: [{ type: "text", text: JSON.stringify({ reported: Boolean(existing), item: existing }) }],
-      };
-    },
-  });
-
-  const markReportedTool = defineTool({
-    name: "mark_reported",
-    description: "Record that an alert or item key has been reported so routines and heartbeats do not repeat it.",
-    parameters: obj({
-      key: str({ minLength: 1 }),
-      summary: opt(str()),
-      ttlSeconds: opt(num({ minimum: 60 })),
-    }),
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const item = deps.reports.markReported({
-        key: args.key,
-        summary: args.summary,
-        channelId,
-        ttlSeconds: args.ttlSeconds,
-      });
-      return { output: [{ type: "text", text: JSON.stringify(item) }] };
     },
   });
 
@@ -1239,211 +1209,171 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
-  const surfaceListTool = defineTool({
-    name: "surface_list",
-    description: "List active persistent live surfaces.",
-    parameters: obj({ status: opt(union([lit("open"), lit("closed"), lit("all")])) }),
-    replay: "safe",
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const items = deps.surfaces.list({ channelId, status: args.status ?? "open" }).map((s) => ({
-        id: s.id,
-        title: s.title,
-        channelId: s.channelId,
-        status: s.status,
-        version: s.version,
-        updatedAt: s.updatedAt,
-      }));
-      return { output: [{ type: "text", text: JSON.stringify({ surfaces: items }) }] };
-    },
-  });
-
   const sendEmailTool = defineTool({
     name: "send_email",
-    description: "Send an outbound plain-text email via Cloudflare Email Sending from this channel's configured address.",
-    parameters: obj({
-      to: str({ minLength: 3 }),
-      subject: str({ minLength: 1 }),
-      body: str({ minLength: 1 }),
-    }),
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const res = await deps.sendEmail({ channelId, to: args.to, subject: args.subject, body: args.body });
-      return { output: [{ type: "text", text: JSON.stringify(res) }], isError: !res.ok };
-    },
-  });
-
-  const replyEmailTool = defineTool({
-    name: "reply_email",
-    description: "Reply to the latest inbound email in this channel (or a specific emailId) with proper threading headers.",
+    description:
+      "Send an outbound plain-text email (pass to, subject, body, optional inReplyTo Message-ID) or reply to an inbound email in this channel (pass body with emailId or replyToLatest: true).",
     parameters: obj({
       body: str({ minLength: 1 }),
+      to: opt(str({ minLength: 3 })),
+      subject: opt(str({ minLength: 1 })),
       emailId: opt(str({ minLength: 1 })),
+      inReplyTo: opt(str({ minLength: 1 })),
+      replyToLatest: opt(bool()),
     }),
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const res = await deps.replyEmail({ channelId, emailId: args.emailId, body: args.body });
-      return { output: [{ type: "text", text: JSON.stringify(res) }], isError: !res.ok };
-    },
-  });
-
-  const mcpWatchEventTool = defineTool({
-    name: "mcp_watch_event",
-    description: "Subscribe this channel to an opt-in MCP server SEP-3415 event stream (minimum 5-minute interval with exponential backoff on empty/error polls).",
-    parameters: obj({
-      server: str({ minLength: 1 }),
-      event: str({ minLength: 1 }),
-      note: str({ minLength: 1 }),
-      args: opt(map(unknown())),
-      ttlMs: opt(num({ minimum: 60_000 })),
-      pollIntervalSeconds: opt(num({ minimum: MIN_EVENT_POLL_INTERVAL_S })),
-    }),
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? "";
-      const watch = deps.mcp.watchEvent({
-        serverName: args.server,
-        channelId,
-        eventName: args.event,
-        args: args.args,
-        note: args.note,
-        ttlMs: args.ttlMs,
-        pollIntervalSeconds: args.pollIntervalSeconds,
-      });
-      await deps.scheduleEventPoll();
-      return { output: [{ type: "text", text: JSON.stringify(watch) }] };
-    },
-  });
-
-  const mcpUnwatchEventTool = defineTool({
-    name: "mcp_unwatch_event",
-    description: "Stop an active MCP event watch by its watch id.",
-    parameters: obj({ watchId: str({ minLength: 1 }) }),
-    async execute(args) {
+      if (args.to && (args.emailId || args.replyToLatest)) {
+        return {
+          output: [{ type: "text", text: JSON.stringify({ ok: false, error: "ambiguous_send_and_reply" }) }],
+          isError: true,
+        };
+      }
+      if (args.emailId || args.replyToLatest) {
+        const res = await deps.replyEmail({ channelId, emailId: args.emailId, body: args.body });
+        return { output: [{ type: "text", text: JSON.stringify(res) }], isError: !res.ok };
+      }
+      if (args.to) {
+        if (!args.subject) {
+          return { output: [{ type: "text", text: JSON.stringify({ ok: false, error: "subject_required" }) }], isError: true };
+        }
+        const res = await deps.sendEmail({
+          channelId,
+          to: args.to,
+          subject: args.subject,
+          body: args.body,
+          inReplyTo: args.inReplyTo ?? null,
+          references: args.inReplyTo ?? null,
+        });
+        return { output: [{ type: "text", text: JSON.stringify(res) }], isError: !res.ok };
+      }
+      if (args.inReplyTo) {
+        const res = await deps.replyEmail({
+          channelId,
+          emailId: args.inReplyTo,
+          body: args.body,
+        });
+        return { output: [{ type: "text", text: JSON.stringify(res) }], isError: !res.ok };
+      }
       return {
-        output: [{ type: "text", text: JSON.stringify({ removed: deps.mcp.unwatchEvent(args.watchId) }) }],
+        output: [{ type: "text", text: JSON.stringify({ ok: false, error: "recipient_or_reply_target_required" }) }],
+        isError: true,
       };
     },
   });
 
-  const pipelineListTool = defineTool({
-    name: "pipeline_list",
-    description: "List configured multi-step channel pipelines.",
-    parameters: obj({}),
-    replay: "safe",
-    async execute() {
-      return { output: [{ type: "text", text: JSON.stringify({ pipelines: deps.listPipelines() }) }] };
-    },
-  });
-
-  const pipelineRunTool = defineTool({
-    name: "pipeline_run",
-    description: "Run a configured multi-step channel pipeline with optional input text.",
+  const pipelineTool = defineTool({
+    name: "pipeline",
+    description:
+      "Manage multi-step channel pipelines: action 'list' lists pipelines, 'run' starts pipelineId with optional input, and 'resume' approves or rejects a paused runId (requires explicit approved boolean).",
     parameters: obj({
-      pipelineId: str({ minLength: 1 }),
+      action: union([lit("list"), lit("run"), lit("resume")]),
+      pipelineId: opt(str({ minLength: 1 })),
       input: opt(str()),
-    }),
-    async execute(args) {
-      const run = await deps.runPipeline(args.pipelineId, args.input ?? "");
-      return { output: [{ type: "text", text: clipToolResult(JSON.stringify(run)) }] };
-    },
-  });
-
-  const pipelineResumeTool = defineTool({
-    name: "pipeline_resume",
-    description: "Resume a pipeline run paused at a waiting_approval step (approve or reject).",
-    parameters: obj({
-      runId: str({ minLength: 1 }),
+      runId: opt(str({ minLength: 1 })),
       approved: opt(bool()),
       note: opt(str()),
     }),
     async execute(args) {
-      if (!deps.resumePipeline) {
-        return { output: [{ type: "text", text: JSON.stringify({ error: "pipeline_resume_unavailable" }) }], isError: true };
+      switch (args.action) {
+        case "list":
+          return { output: [{ type: "text", text: JSON.stringify({ pipelines: deps.listPipelines() }) }] };
+        case "run": {
+          if (!args.pipelineId) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "pipeline_id_required" }) }], isError: true };
+          }
+          const run = await deps.runPipeline(args.pipelineId, args.input ?? "");
+          return { output: [{ type: "text", text: clipToolResult(JSON.stringify(run)) }] };
+        }
+        case "resume": {
+          if (!args.runId) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "run_id_required" }) }], isError: true };
+          }
+          if (typeof args.approved !== "boolean") {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "approved_boolean_required" }) }], isError: true };
+          }
+          if (!deps.resumePipeline) {
+            return { output: [{ type: "text", text: JSON.stringify({ error: "pipeline_resume_unavailable" }) }], isError: true };
+          }
+          const run = await deps.resumePipeline(args.runId, args.approved, args.note);
+          return { output: [{ type: "text", text: clipToolResult(JSON.stringify(run)) }] };
+        }
+        default: {
+          const _exhaustive: never = args.action;
+          throw new Error(`unsupported_pipeline_action:${String(_exhaustive)}`);
+        }
       }
-      const run = await deps.resumePipeline(args.runId, args.approved ?? true, args.note);
-      return { output: [{ type: "text", text: clipToolResult(JSON.stringify(run)) }] };
     },
   });
 
   const tools: ToolRegistration[] = [
     memorySearchTool,
     memorySaveTool,
-    memoryResetTool,
-    memoryTopicsTool,
-    memoryDeleteTopicTool,
-    taskProposeTool,
-    taskUpdateTool,
-    taskSuggestDoneTool,
-    taskMoveTool,
+    memoryManageTool,
     taskListTool,
-    deliverablePublishTool,
-    deliverableListTool,
+    taskWriteTool,
     httpRequestTool,
-    fileListTool,
     fileReadTool,
     fileWriteTool,
     skillReadTool,
+    saveSkillTool,
     scheduleFollowupTool,
     routineUpsertTool,
-    routineListTool,
-    routineDeleteTool,
+    routineManageTool,
     suggestFollowupsTool,
     askOwnerTool,
     requestSecretTool,
     proposePlanTool,
     draftMessageTool,
+    showSurfaceTool,
+    updateSurfaceTool,
     htmlPreviewTool,
     htmlRenderTool,
     notifyOwnerTool,
     mcpListTool,
     mcpCallTool,
     spawnSubagentTool,
+    cancelSubagentTool,
     codemodeTool,
-    fsReadTool,
-    fsWriteTool,
-    fsEditTool,
-    fsListTool,
-    channelListTool,
-    channelCreateTool,
-    channelPostTool,
-    channelReadTool,
-    searchHistoryTool,
+    channelTool,
     readHistoryTool,
-    wasReportedTool,
-    markReportedTool,
-    saveSkillTool,
-    showSurfaceTool,
-    updateSurfaceTool,
-    surfaceListTool,
     sendEmailTool,
-    replyEmailTool,
-    mcpWatchEventTool,
-    mcpUnwatchEventTool,
-    pipelineListTool,
-    pipelineRunTool,
-    pipelineResumeTool,
+    pipelineTool,
   ];
 
-  const stableContextSection = section("tock_context", (api) => {
+  const staticSection = section("tock_static", (api) => {
+    const sections: string[] = [
+      "## Mentions\nThe owner's messages carry chips as plain text: @helper:<name>, @person:<name>, @file:<file id>/<name>, @folder:<path>, @app:<github|notion|drive>, @date:<ISO time>, #channel:<chat id>, #task:<id> and /<skill>. A value with spaces is quoted, as @file:\"<id>/March numbers.pdf\". When your reply names one of these, write it the same way so it shows as a chip: a chat as #channel:<id>, a file you were given as @file:<id>/<name>, a skill as /<name>, toast as @helper:toast. Only use ids you were given; never invent one. Wrap code symbols in backticks.",
+      "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
+    ];
+    const convId = String(api.conversationId);
+    const isScopedBackground =
+      deps.isBackgroundSession(convId) || deps.subagents.isSubagentConversation(convId);
+    if (!isScopedBackground) {
+      sections.push(
+        "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose.",
+      );
+      sections.push(describeOpenUICatalog());
+      sections.push(describeSurfaceCatalog());
+      sections.push(htmlRenderPrompt());
+    }
+    sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
+    return sections.join("\n\n");
+  });
+
+  const ownerContextSection = section("tock_owner_context", (api) => {
     const sections: string[] = [];
     const cfg = deps.settings.get();
     const channelInfo = deps.getChannelForSession(String(api.conversationId));
     const channelId = channelInfo?.threadId ?? null;
     const channelCfg = channelInfo?.config;
-    if (channelCfg?.brief) {
-      sections.push(`## Channel Brief\n${channelCfg.brief}`);
-    }
     if (!cfg.memoryPaused) {
       const mem = deps.memory.renderStableContext(channelId);
       if (mem) sections.push(mem);
     }
-    const activeTasks = deps.tasks.renderActiveSummary(channelId);
-    if (activeTasks) {
-      sections.push(`## Active Tasks\n${activeTasks}`);
+    if (channelCfg?.brief) {
+      sections.push(`## Channel Brief\n${channelCfg.brief}`);
     }
-    const manifest = deps.vault.renderManifest();
-    if (manifest)
-      sections.push(`## Vault Handles (origin-locked, never ask for values)\n${manifest}`);
     const skillIndex = deps.skills.renderIndex(channelId, channelCfg?.allowedSkills ?? null);
     if (skillIndex) sections.push(`## Installed Skills (call skill_read to load)\n${skillIndex}`);
     const allowedMcp = channelCfg?.allowedMcp ? new Set(channelCfg.allowedMcp) : null;
@@ -1455,34 +1385,30 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
         `## Connected MCP Servers\n${servers.map((s) => `- ${s.name} (${s.url}) [${s.authMode}]`).join("\n")}`,
       );
     }
+    const manifest = deps.vault.renderManifest();
+    if (manifest) {
+      sections.push(`## Vault Handles (origin-locked, never ask for values)\n${manifest}`);
+    }
+    const quietStr = cfg.quietHoursStart && cfg.quietHoursEnd ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}` : "off";
+    sections.push(
+      `## Runtime\n- max_subagents: ${cfg.maxSubagents}\n- timezone: ${cfg.timezone}\n- proactive_heartbeat: ${cfg.proactiveHeartbeat}\n- quiet_hours: ${quietStr}\n- morning_brief: ${cfg.morningBriefTime ?? "off"}`,
+    );
+    return sections.join("\n\n");
+  });
+
+  const activeStateSection = section("tock_active_state", (api) => {
+    const sections: string[] = [];
+    const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+    const activeTasks = deps.tasks.renderActiveSummary(channelId);
+    if (activeTasks) {
+      sections.push(`## Active Tasks\n${activeTasks}`);
+    }
     const activeRoutines = deps.routines.list().filter((r) => r.enabled);
     if (activeRoutines.length > 0) {
       sections.push(
-        `## Active Routines\n${activeRoutines.map((r) => `- ${r.name} [${r.scheduleType}:${r.schedule}]`).join("\n")}`,
+        `## Active Routines\n${activeRoutines.map((r) => `- ${r.name} (id: ${r.id}) [${r.scheduleType}:${r.schedule}]`).join("\n")}`,
       );
     }
-    sections.push(
-      "## Mentions\nThe owner's messages carry chips as plain text: @helper:<name>, @person:<name>, @file:<file id>/<name>, @folder:<path>, @app:<github|notion|drive>, @date:<ISO time>, #channel:<chat id>, #task:<id> and /<skill>. A value with spaces is quoted, as @file:\"<id>/March numbers.pdf\". When your reply names one of these, write it the same way so it shows as a chip: a chat as #channel:<id>, a file you were given as @file:<id>/<name>, a skill as /<name>, toast as @helper:toast. Only use ids you were given; never invent one. Wrap code symbols in backticks.",
-    );
-    sections.push(
-      "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.",
-    );
-    const convId = String(api.conversationId);
-    const isScopedBackground =
-      deps.isBackgroundSession(convId) || deps.subagents.isSubagentConversation(convId);
-    if (!isScopedBackground) {
-      sections.push(
-        "## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind \"question\" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind \"approval\" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose."
-      );
-      sections.push(describeOpenUICatalog());
-      sections.push(describeSurfaceCatalog());
-      sections.push(htmlRenderPrompt());
-    }
-    sections.push(`## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``);
-    const quietStr = cfg.quietHoursStart && cfg.quietHoursEnd ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}` : "off";
-    sections.push(
-      `## Runtime\n- max_subagents: ${cfg.maxSubagents}\n- timezone: ${cfg.timezone}\n- proactive_heartbeat: ${cfg.proactiveHeartbeat}\n- quiet_hours: ${quietStr}\n- morning_brief: ${cfg.morningBriefTime ?? "off"}`
-    );
     return sections.join("\n\n");
   });
 
@@ -1517,12 +1443,26 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       : "";
   });
 
-  const dynamicRecallSection = section("tock_recall", (api) => {
+  const dynamicRecallSection = section("tock_recall", async (api) => {
     if (deps.settings.get().memoryPaused) return "";
     const convId = String(api.conversationId);
-    const query = deps.getLastUserQuery(convId);
+    const query = deps.getLastUserQuery(convId).trim();
+    if (!query) return "";
     const channelId = deps.getChannelForSession(convId)?.threadId ?? null;
-    return deps.memory.renderQueryRecall(query, 6, channelId);
+    try {
+      if (hasHybridRecallRenderer(deps.memory)) {
+        return await deps.memory.renderQueryRecallHybrid(query, 6, channelId);
+      }
+      const hits = await deps.memory.searchHybrid(query, 6, channelId);
+      if (hits.length === 0) return "";
+      const lines = hits.map((h) => {
+        const scope = h.channelId ? "channel" : "global";
+        return `- (${h.kind}, ${scope}) ${h.content}`;
+      });
+      return `## Relevant Memory\n${lines.join("\n")}`;
+    } catch {
+      return deps.memory.renderQueryRecall(query, 6, channelId);
+    }
   });
 
   const guardHooks = hook(ToolTask, {
@@ -1530,7 +1470,7 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
       const convId = String(api.conversationId);
       const channelCfg = deps.getChannelForSession(convId)?.config;
       if (channelCfg?.allowedMcp) {
-        if (call.name === "mcp_call" || call.name === "mcp_watch_event" || call.name === "mcp_discover") {
+        if (call.name === "mcp_call" || call.name === "mcp_discover") {
           const server =
             call.arguments && typeof call.arguments === "object"
               ? String((call.arguments as { server?: unknown }).server ?? "").trim()
@@ -1584,11 +1524,26 @@ export function createTockExtension(deps: TockToolsDeps): Extension {
     },
   });
 
+  const compactionHooks = hook(CompactionTask, {
+    async beforeCompact(_compaction, api) {
+      await deps.onBeforeCompact?.(String(api.conversationId));
+      return undefined;
+    },
+  });
+
   return defineExtension({
     name: "tock.core",
     tools,
-    sections: [stableContextSection, mentionSection, citationSection, visualContextSection, dynamicRecallSection],
-    hooks: [guardHooks, transientRetries],
+    sections: [
+      staticSection,
+      ownerContextSection,
+      activeStateSection,
+      mentionSection,
+      citationSection,
+      visualContextSection,
+      dynamicRecallSection,
+    ],
+    hooks: [guardHooks, compactionHooks, transientRetries],
   });
 }
 

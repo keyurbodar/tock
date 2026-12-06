@@ -13,6 +13,16 @@ export const WRAP_UP_AFTER_MS = 3 * 60_000;
 export const STOP_AFTER_MS = 5 * 60_000;
 export const MAX_TOOL_RESULT_CHARS = 12_000;
 
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "memory_search",
+  "task_list",
+  "file_read",
+  "skill_read",
+  "mcp_discover",
+  "read_history",
+  "html_preview",
+]);
+
 export type BudgetAction =
   | { readonly kind: "update"; readonly note: string }
   | { readonly kind: "wrap_up"; readonly note: string }

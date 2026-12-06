@@ -523,11 +523,9 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         files: (instance as unknown as { files: FileStore }).files,
         skills: doInst.skills,
         workspace: (instance as unknown as { workspace: never }).workspace,
-        reports: (instance as unknown as { reports: never }).reports,
         surfaces: (instance as unknown as { surfaces: SurfaceStore }).surfaces,
         visuals: (instance as unknown as { visuals: HtmlVisualStore }).visuals,
         tasks: (instance as unknown as { tasks: never }).tasks,
-        deliverables: (instance as unknown as { deliverables: never }).deliverables,
         djs: (instance as unknown as { djs: never }).djs,
         getLastUserQuery: () => "",
         isBackgroundSession: (cid) => isBg.has(cid),
@@ -543,10 +541,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         listPipelines: () => doInst.pipelines.list(),
         runPipeline: async () => pausedRun,
         resumePipeline: (id, approved, note) => doInst.resumePipeline(id, approved, note),
-        scheduleEventPoll: async () => {},
         onSurfaceUpdated: () => {},
         onTaskUpdated: () => {},
-        onDeliverablePublished: () => {},
         notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
         scheduleFollowup: async () => "sched-1",
         onAsk: () => {},
@@ -609,7 +605,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const nowMs = Date.now();
       doInst.guards.startTurn("budget-sess", nowMs - 65_000);
       const after1m = toolHook.handlers.afterTool(
-        { name: "file_list", arguments: {} },
+        { name: "file_read", arguments: {} },
         { output: [{ type: "text", text: "[]" }] },
         { conversationId: "budget-sess" },
       );
@@ -617,7 +613,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
       doInst.guards.startTurn("budget-sess", nowMs - 190_000);
       const after3m = toolHook.handlers.afterTool(
-        { name: "file_list", arguments: {} },
+        { name: "file_read", arguments: {} },
         { output: [{ type: "text", text: "[]" }] },
         { conversationId: "budget-sess" },
       );
@@ -625,7 +621,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
       doInst.guards.startTurn("budget-sess", nowMs - 310_000);
       const blocked5m = await toolHook.handlers.beforeTool(
-        { name: "file_list", arguments: {} },
+        { name: "file_read", arguments: {} },
         { conversationId: "budget-sess" },
       );
       expect(blocked5m?.block).toContain("turn_budget_stop");

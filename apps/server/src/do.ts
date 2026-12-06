@@ -24,7 +24,6 @@ import { ExecutionGuards } from "./runtime/guards.js";
 import {
   McpHub,
   mcpServerView,
-  MIN_EVENT_POLL_INTERVAL_S,
   type McpToolDef,
   type McpToolPolicy,
 } from "./mcp/mcp.js";
@@ -314,11 +313,9 @@ export class TockDO extends DurableObject<Env> {
         files: this.files,
         skills: this.skills,
         workspace: this.workspace,
-        reports: this.reports,
         surfaces: this.surfaces,
         visuals: this.visuals,
         tasks: this.tasks,
-        deliverables: this.deliverables,
         djs: this.djs,
         getLastUserQuery: (convId) => this.readRunContext(convId).lastUserQuery,
         getVisualContext: (convId) => this.readRunContext(convId).lastVisualContext,
@@ -334,27 +331,37 @@ export class TockDO extends DurableObject<Env> {
         listPipelines: () => this.pipelines.list(),
         runPipeline: (pipelineId, input) => this.executePipeline(pipelineId, input ?? ""),
         resumePipeline: (runId, approved, note) => this.resumePipeline(runId, approved, note),
-        scheduleEventPoll: async () => {
-          const delay = this.mcp.nextEventPollDelaySeconds() ?? MIN_EVENT_POLL_INTERVAL_S;
-          await this.scheduler.set(delay, "pollMcpEvents", {}, { idempotent: true });
-        },
         onSurfaceUpdated: (surface: SurfaceRecord) => {
           this.announce("surface.updated", surface);
         },
         onTaskUpdated: (task: TaskRecord) => {
           this.announce("task.updated", task);
         },
-        onDeliverablePublished: (deliverable: DeliverableRecord) => {
-          this.announce("deliverable.published", deliverable);
-        },
         notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
         scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
         describeMention: (mention) => this.describeMention(mention),
+        onBeforeCompact: async (sessionId) => {
+          await this.consolidateSessionMemory(sessionId).catch((cause) =>
+            this.warn(`beforeCompact:${sessionId}`, "consolidateSessionMemory failed", cause),
+          );
+        },
+        cancelSubagent: (taskId, conversationId) => this.cancelSubagentTask(taskId, conversationId),
+        configureSubagentBackgroundModel: (conversationId) =>
+          this.configureSubagentBackgroundModel(conversationId),
       });
       registry.install(ext);
       await this.modelsReadyNow();
-      return Harness.open(storage, { models: this.models, registry, onWake }, context);
+      return Harness.open(
+        storage,
+        {
+          models: this.models,
+          registry,
+          onWake,
+          settings: { compaction: { enabled: true } },
+        },
+        context,
+      );
     },
   });
 
@@ -378,7 +385,9 @@ export class TockDO extends DurableObject<Env> {
     );
     this.guards = new ExecutionGuards();
     this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager);
-    this.subagents = new SubagentPool(ctx.storage.sql, this.settingsStore);
+    this.subagents = new SubagentPool(ctx.storage.sql, this.settingsStore, (event) => {
+      this.announce("subagent.status", event);
+    });
     this.files = new FileStore(ctx.storage.sql, env.FILES);
     this.skills = new SkillStore(ctx.storage.sql, this.guards);
     this.workspace = new WorkspaceStore(ctx.storage.sql);
@@ -407,6 +416,11 @@ export class TockDO extends DurableObject<Env> {
       guards: this.guards,
       files: this.files,
       workspace: this.workspace,
+      reports: this.reports,
+      deliverables: this.deliverables,
+      onDeliverablePublished: (deliverable: DeliverableRecord) => {
+        this.announce("deliverable.published", deliverable);
+      },
       notifyOwner: (title, body, urgency) => this.notifyOwner(title, body, urgency),
       scheduleFollowup: (delay, note) => this.scheduleFollowup(delay, note),
       callMcpTool: (server, tool, args) => this.mcp.callTool(server, tool, args),
@@ -773,15 +787,20 @@ export class TockDO extends DurableObject<Env> {
   }
 
   /**
-   * Names a chat from its first message, once, off the reply's path: one small structured call on the chat's own model,
-   * the keyword classifier when that fails, times out, or the chat runs on a scripted (faux) model such as the demo. Never overwrites the owner's rename.
+   * Names a chat from its first message, once, off the reply's path: one small structured call preferring backgroundModel
+   * (falling back to the chat model), or the keyword classifier when that fails, times out, or runs on a scripted (faux) model. Never overwrites the owner's rename.
    */
-  private async nameThread(sessionId: string, text: string, spec: string): Promise<void> {
+  private async nameThread(sessionId: string, text: string, preferredModel?: string): Promise<void> {
     const threadId = this.threads.thread(sessionId);
     if (threadId === MAIN_THREAD_ID || this.threads.named(threadId) || this.naming.has(threadId)) return;
     this.naming.add(threadId);
     try {
       await this.modelsReadyNow();
+      const cfg = this.settingsStore.get();
+      const spec = chatModelSpec(
+        this.env,
+        cfg.backgroundModel || this.env.BACKGROUND_MODEL || preferredModel || cfg.model,
+      );
       const resolved = resolveModel(this.models, spec, this.env);
       const model = resolved && !String(resolved.api).startsWith("faux") ? resolved : undefined;
       const plain = splitMentions(text).map((part) => (typeof part === "string" ? part : part.kind === "file" ? fileParts(part.value).name : part.kind === "channel" ? "" : part.value)).join("");
@@ -885,7 +904,7 @@ export class TockDO extends DurableObject<Env> {
           operationId: frame.operationId,
           onAbort: "keep",
         });
-        void this.nameThread(sessionId, frame.text, chatModelSpec(this.env, frame.model ?? this.settingsStore.get().model)).catch((err) => {
+        void this.nameThread(sessionId, frame.text, frame.model).catch((err) => {
           console.warn(`nameThread(${sessionId}) failed:`, err);
         });
         return { ...receipt, queued: await this.announceQueue(sessionId) };
@@ -1696,7 +1715,7 @@ export class TockDO extends DurableObject<Env> {
             const server = parts[1]?.trim() ?? "";
             const tool = parts.slice(2).join(":").trim();
             if (server && tool) {
-              if (readOnly && !this.mcp.isToolReadOnly(server, tool)) {
+              if (readOnly && !(await this.mcp.isToolReadOnly(server, tool))) {
                 return fail(403, `openui_query_mcp_not_readonly:${server}:${tool}`);
               }
               const data = await this.mcp.callTool(server, tool, safeArgs);
@@ -2730,6 +2749,37 @@ export class TockDO extends DurableObject<Env> {
       }
       return { ran: true, skippedUnchanged: false, wokeModel: false };
     }
+  }
+
+  private async cancelSubagentTask(taskId: string, conversationId?: string): Promise<boolean> {
+    const pi = await this.harness.pi();
+    let cancelled = false;
+    if (conversationId) {
+      const numericConv = Number(conversationId);
+      if (Number.isSafeInteger(numericConv) && numericConv >= 1) {
+        const conv = await pi.conversation(numericConv as ConversationId, BACKGROUND_CONTEXT);
+        if (conv) {
+          await conv.abort(BACKGROUND_CONTEXT, { background: true });
+          cancelled = true;
+        }
+      }
+    }
+    const numericTask = Number(taskId);
+    if (Number.isSafeInteger(numericTask) && numericTask >= 1) {
+      const res = await pi.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT);
+      if (res === "marked") cancelled = true;
+    }
+    return cancelled;
+  }
+
+  private async configureSubagentBackgroundModel(conversationId: string): Promise<void> {
+    const bgSpec = allowedSpec(
+      this.env,
+      this.settingsStore.get().backgroundModel || this.env.BACKGROUND_MODEL,
+    );
+    const parsed = parseModelSpec(bgSpec);
+    if (!parsed) return;
+    await this.harness.session(conversationId).setModel(parsed);
   }
 
   private async consolidateSessionMemory(sessionId: string): Promise<void> {

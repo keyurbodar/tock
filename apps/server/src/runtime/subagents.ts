@@ -8,14 +8,31 @@ export interface SubagentSlot {
   readonly startedAt: number;
 }
 
+export type SubagentStatus = "started" | "completed" | "cancelled" | "failed";
+
+export interface SubagentStatusEvent {
+  readonly taskId: string;
+  readonly conversationId: string;
+  readonly status: SubagentStatus;
+  readonly summary?: string;
+}
+
+export type SubagentStatusListener = (event: SubagentStatusEvent) => void;
+
 export class SubagentPool {
   private readonly sql: SqlStorage;
   private readonly settings: SettingsStore;
+  private readonly onStatus?: SubagentStatusListener;
   private readonly waiters: Array<() => void> = [];
 
-  constructor(sql: SqlStorage, settings: SettingsStore) {
+  constructor(sql: SqlStorage, settings: SettingsStore, onStatus?: SubagentStatusListener) {
     this.sql = sql;
     this.settings = settings;
+    this.onStatus = onStatus;
+  }
+
+  emitStatus(event: SubagentStatusEvent): void {
+    this.onStatus?.(event);
   }
 
   get limit(): number {
@@ -49,6 +66,22 @@ export class SubagentPool {
         conversationId: String(r.conversation_id),
         startedAt: Number(r.started_at),
       }));
+  }
+
+  getSlot(taskId: string): SubagentSlot | undefined {
+    this.pruneStale();
+    const row = this.sql
+      .exec(
+        `SELECT task_id, conversation_id, started_at FROM tock_subagents WHERE task_id = ? LIMIT 1`,
+        taskId,
+      )
+      .toArray()[0];
+    if (!row) return undefined;
+    return {
+      taskId: String(row.task_id),
+      conversationId: String(row.conversation_id),
+      startedAt: Number(row.started_at),
+    };
   }
 
   isSubagentConversation(conversationId: string): boolean {
@@ -93,14 +126,27 @@ export class SubagentPool {
       conversationId,
       Date.now(),
     );
+    this.emitStatus({ taskId, conversationId, status: "started" });
   }
 
-  release(taskId: string): void {
+  release(
+    taskId: string,
+    outcome?: { readonly status?: Exclude<SubagentStatus, "started">; readonly summary?: string },
+  ): void {
     const existing = this.sql
-      .exec(`SELECT task_id FROM tock_subagents WHERE task_id = ?`, taskId)
-      .toArray();
-    if (existing.length === 0) return;
+      .exec<{ conversation_id: string }>(
+        `SELECT conversation_id FROM tock_subagents WHERE task_id = ?`,
+        taskId,
+      )
+      .toArray()[0];
+    if (!existing) return;
     this.sql.exec(`DELETE FROM tock_subagents WHERE task_id = ?`, taskId);
+    this.emitStatus({
+      taskId,
+      conversationId: String(existing.conversation_id),
+      status: outcome?.status ?? "completed",
+      ...(outcome?.summary !== undefined ? { summary: outcome.summary } : {}),
+    });
     while (this.runningCount < this.limit && this.waiters.length > 0) {
       const next = this.waiters.shift();
       next?.();
