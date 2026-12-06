@@ -136,7 +136,7 @@ const RoutineUpsertParams = obj({
   id: opt(str({ minLength: 1 })),
   name: opt(str()),
   schedule: opt(str()),
-  scheduleType: opt(union([lit("cron"), lit("interval"), lit("delayed"), lit("daily")])),
+  scheduleType: opt(union([lit("cron"), lit("interval"), lit("delayed"), lit("daily"), lit("rrule")])),
   prompt: opt(str()),
   checkScript: opt(str()),
   quietIfUnchanged: opt(bool()),

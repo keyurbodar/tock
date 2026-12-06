@@ -2275,12 +2275,18 @@ export class TockDO extends DurableObject<Env> {
     subject: string,
     rawBody: string,
     messageId?: string | null,
-  ): Promise<{ accepted: boolean; channelId?: string; emailId: string; attachmentIds?: string[] }> {
+  ): Promise<{
+    accepted: boolean;
+    channelId?: string;
+    emailId: string;
+    attachmentIds?: string[];
+    skippedAutoReply?: boolean;
+  }> {
     await this.lifecycle.start();
     const localPart = to.split("@")[0]?.trim().toLowerCase() ?? "";
     const routed = localPart ? this.threads.findByEmailAlias(localPart) : undefined;
     const targetSession = routed?.session ?? ROOT_SESSION;
-    const parsed = parseMimeEmail(rawBody);
+    const parsed = await parseMimeEmail(rawBody);
     const cleanSubject = parsed.subject || subject;
     const recorded = this.emails.recordInbound({
       channelId: routed?.threadId ?? null,
@@ -2289,10 +2295,25 @@ export class TockDO extends DurableObject<Env> {
       toAddr: to,
       subject: cleanSubject,
     });
+    if (parsed.isAutoReply) {
+      return {
+        accepted: true,
+        emailId: recorded.id,
+        ...(routed ? { channelId: routed.threadId } : {}),
+        skippedAutoReply: true,
+      };
+    }
+    const [storedAttachments] = await Promise.all([
+      Promise.all(
+        parsed.attachments.map((att) =>
+          this.files.put(att.filename, att.mime, att.bytes, targetSession),
+        ),
+      ),
+      this.syncSessionModel(targetSession),
+    ]);
     const attachmentRefs: string[] = [];
     const attachmentIds: string[] = [];
-    for (const att of parsed.attachments) {
-      const stored = await this.files.put(att.filename, att.mime, att.bytes, targetSession);
+    for (const stored of storedAttachments) {
       attachmentIds.push(stored.id);
       const refValue = `${stored.id}/${stored.name}`;
       attachmentRefs.push(/\s/.test(refValue) ? `@file:"${refValue}"` : `@file:${refValue}`);
@@ -2303,7 +2324,6 @@ export class TockDO extends DurableObject<Env> {
     this.backgroundSessions.add(targetSession);
     const text = `[inbound-email:${recorded.id}]\nFrom: ${from}\nTo: ${to}\nSubject: ${cleanSubject}\n\n${cleanText}${attachmentBlock}`;
     this.writeRunContext(targetSession, `${cleanSubject} ${cleanText.slice(0, 200)}`);
-    await this.syncSessionModel(targetSession);
     this.guards.startTurn(targetSession);
     await this.harness.submit(text, {
       session: targetSession,
@@ -2739,6 +2759,8 @@ export class TockDO extends DurableObject<Env> {
     const cfg = this.settingsStore.get();
     if (routine.scheduleType === "daily") {
       await this.routines.rescheduleDaily(routine.id, cfg.timezone);
+    } else if (routine.scheduleType === "rrule") {
+      await this.routines.rescheduleRrule(routine.id, cfg.timezone);
     }
     const runId = this.routines.startRun(routineId);
     if (
