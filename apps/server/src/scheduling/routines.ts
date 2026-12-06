@@ -1,4 +1,7 @@
-import type { OwnerSettings, RoutineRecord } from "../types.js";
+import type { OwnerSettings, QueuedNotificationRecord, RoutineRecord } from "../types.js";
+import type { TaskRecord } from "../duet/tasks.js";
+import type { EmailThreadRecord } from "../channels/email.js";
+import type { WebhookErrorRecord } from "../webhooks/store.js";
 
 export const TRIAGE_SESSION_PREFIX = "triage:";
 export const HEARTBEAT_ROUTINE_ID = "builtin:heartbeat";
@@ -97,6 +100,36 @@ function timezoneOffsetMs(instantMs: number, timezone: string): number {
   return localAsUtc - actualUtc;
 }
 
+function wallClockToUtcMs(
+  parts: {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second?: number;
+    ms?: number;
+  },
+  timezone: string,
+): number {
+  const guessUtc = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second ?? 0,
+    parts.ms ?? 0,
+  );
+  const offset1 = timezoneOffsetMs(guessUtc, timezone);
+  let candidate = guessUtc - offset1;
+  const offset2 = timezoneOffsetMs(candidate, timezone);
+  if (offset2 !== offset1) {
+    candidate = guessUtc - offset2;
+  }
+  return candidate;
+}
+
 export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Date()): Date {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
   if (!m) {
@@ -107,18 +140,186 @@ export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Da
   const base = localPartsInZone(now, timezone);
 
   for (let dayOffset = 0; dayOffset <= 2; dayOffset++) {
-    const guessUtc = Date.UTC(base.year, base.month - 1, base.day + dayOffset, targetH, targetM);
-    const offset1 = timezoneOffsetMs(guessUtc, timezone);
-    let candidate = guessUtc - offset1;
-    const offset2 = timezoneOffsetMs(candidate, timezone);
-    if (offset2 !== offset1) {
-      candidate = guessUtc - offset2;
-    }
+    const candidate = wallClockToUtcMs(
+      { year: base.year, month: base.month, day: base.day + dayOffset, hour: targetH, minute: targetM },
+      timezone,
+    );
     if (candidate > now.getTime()) {
       return new Date(candidate);
     }
   }
   return new Date(now.getTime() + 24 * 60 * 60_000);
+}
+
+export interface FollowupWhenInput {
+  readonly delaySeconds?: number;
+  readonly runAt?: string;
+}
+
+export interface FollowupRecord {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly note: string;
+  readonly runAt: number;
+  readonly type: "scheduled" | "delayed";
+}
+
+const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+const EXPLICIT_OFFSET_RE = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
+const TIME_OF_DAY_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function resolveFollowupWhen(
+  input: FollowupWhenInput,
+  timezone: string,
+  now = new Date(),
+): Date | number {
+  const rawRunAt = input.runAt?.trim() ?? "";
+  const hasRunAt = rawRunAt.length > 0;
+  const hasDelay = input.delaySeconds !== undefined;
+
+  if (!hasRunAt && !hasDelay) {
+    throw new Error("followup_schedule_required");
+  }
+  if (hasRunAt && hasDelay) {
+    throw new Error("followup_schedule_ambiguous");
+  }
+  if (hasDelay) {
+    const secs = input.delaySeconds!;
+    if (!Number.isFinite(secs) || secs <= 0) {
+      throw new Error(`invalid_followup_delay:${secs}`);
+    }
+    return Math.max(5, Math.min(86_400, Math.floor(secs)));
+  }
+
+  let target: Date;
+  if (EXPLICIT_OFFSET_RE.test(rawRunAt)) {
+    const normalized = rawRunAt.includes(" ") ? rawRunAt.replace(" ", "T") : rawRunAt;
+    target = new Date(normalized);
+    if (Number.isNaN(target.getTime())) {
+      throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+    }
+  } else if (WALL_CLOCK_RE.test(rawRunAt)) {
+    const m = WALL_CLOCK_RE.exec(rawRunAt)!;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const hour = Number(m[4]);
+    const minute = Number(m[5]);
+    const second = m[6] ? Number(m[6]) : 0;
+    const ms = m[7] ? Number(m[7].padEnd(3, "0")) : 0;
+    const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+    if (
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31 ||
+      hour > 23 ||
+      minute > 59 ||
+      second > 59 ||
+      calendarCheck.getUTCFullYear() !== year ||
+      calendarCheck.getUTCMonth() !== month - 1 ||
+      calendarCheck.getUTCDate() !== day
+    ) {
+      throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+    }
+    target = new Date(
+      wallClockToUtcMs({ year, month, day, hour, minute, second, ms }, timezone),
+    );
+  } else if (TIME_OF_DAY_RE.test(rawRunAt)) {
+    target = nextLocalOccurrence(rawRunAt, timezone, now);
+  } else {
+    throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+  }
+
+  if (target.getTime() <= now.getTime()) {
+    throw new Error(`followup_run_at_in_past:${rawRunAt}`);
+  }
+  return target;
+}
+
+export interface MorningBriefSnapshotInput {
+  readonly queuedNotifications: readonly Pick<QueuedNotificationRecord, "title" | "body" | "urgency">[];
+  readonly dueTasks: readonly Pick<TaskRecord, "id" | "title" | "status" | "dueAt">[];
+  readonly recentEmails: readonly Pick<EmailThreadRecord, "fromAddr" | "subject" | "receivedAt">[];
+  readonly webhookErrors: readonly Pick<WebhookErrorRecord, "hookId" | "error" | "createdAt">[];
+}
+
+export interface MorningBriefSnapshot {
+  readonly isEmpty: boolean;
+  readonly counts: {
+    readonly queuedNotifications: number;
+    readonly dueTasks: number;
+    readonly recentEmails: number;
+    readonly webhookErrors: number;
+  };
+  readonly text: string;
+}
+
+const BRIEF_BUCKET_LIMIT = 10;
+
+function clipBriefText(value: string, max: number): string {
+  const clean = value.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+}
+
+function formatBriefBucket<T>(
+  heading: string,
+  items: readonly T[],
+  formatItem: (item: T) => string,
+): string | null {
+  if (items.length === 0) return null;
+  const shown = items.slice(0, BRIEF_BUCKET_LIMIT).map(formatItem);
+  if (items.length > BRIEF_BUCKET_LIMIT) {
+    shown.push(`- ...and ${items.length - BRIEF_BUCKET_LIMIT} more`);
+  }
+  return `${heading} (${items.length}):\n${shown.join("\n")}`;
+}
+
+export function assembleMorningBriefSnapshot(
+  input: MorningBriefSnapshotInput,
+): MorningBriefSnapshot {
+  const counts = {
+    queuedNotifications: input.queuedNotifications.length,
+    dueTasks: input.dueTasks.length,
+    recentEmails: input.recentEmails.length,
+    webhookErrors: input.webhookErrors.length,
+  };
+  const isEmpty =
+    counts.queuedNotifications === 0 &&
+    counts.dueTasks === 0 &&
+    counts.recentEmails === 0 &&
+    counts.webhookErrors === 0;
+  if (isEmpty) {
+    return { isEmpty: true, counts, text: "" };
+  }
+
+  const sections = [
+    formatBriefBucket(
+      "Overnight queued notifications",
+      input.queuedNotifications,
+      (n) => `- [${n.urgency}] ${clipBriefText(n.title, 80)}: ${clipBriefText(n.body, 160)}`,
+    ),
+    formatBriefBucket("Due tasks", input.dueTasks, (t) => {
+      const due = t.dueAt !== null ? ` (due ${new Date(t.dueAt).toISOString()})` : "";
+      return `- [${t.status}] ${clipBriefText(t.title, 120)}${due}`;
+    }),
+    formatBriefBucket(
+      "Recent emails",
+      input.recentEmails,
+      (e) => `- ${clipBriefText(e.fromAddr, 80)}: ${clipBriefText(e.subject, 120)}`,
+    ),
+    formatBriefBucket(
+      "Webhook errors",
+      input.webhookErrors,
+      (w) => `- [${w.hookId}] ${clipBriefText(w.error, 160)}`,
+    ),
+  ].filter((section): section is string => section !== null);
+
+  return {
+    isEmpty: false,
+    counts,
+    text: `Morning brief snapshot:\n${sections.join("\n\n")}`,
+  };
 }
 
 const COLUMNS =

@@ -19,7 +19,7 @@ import { ensureSchema } from "./db/schema.js";
 import { ConversationSqliteStorage } from "./db/conversation-storage.js";
 import { SettingsStore } from "./persistence/settings.js";
 import { Vault } from "./secrets/vault.js";
-import { createWorkersAiEmbedder, UnifiedMemory } from "./memory/memory.js";
+import { createProviderEmbedder, UnifiedMemory } from "./memory/memory.js";
 import { ExecutionGuards } from "./runtime/guards.js";
 import {
   McpHub,
@@ -33,12 +33,17 @@ import { extractDeliveryId, verifyWebhookAuth } from "./webhooks/verify.js";
 import { searchMcpRegistry } from "./mcp/mcp-catalog.js";
 import { SubagentPool } from "./runtime/subagents.js";
 import {
+  assembleMorningBriefSnapshot,
   HEARTBEAT_ROUTINE_ID,
   HEARTBEAT_TRIAGE_SESSION,
   MORNING_BRIEF_ROUTINE_ID,
+  resolveFollowupWhen,
   ROUTINE_RETRY_DELAY_S,
   RoutineStore,
   sha256Hex,
+  type FollowupRecord,
+  type FollowupWhenInput,
+  type MorningBriefSnapshot,
   type RoutineInput,
 } from "./scheduling/routines.js";
 import { isWithinQuietHours, PushNotifier } from "./scheduling/push.js";
@@ -173,6 +178,19 @@ function extractSurfacePatches(
     }
   }
   return null;
+}
+
+function isFollowupPayload(
+  payload: unknown,
+): payload is { readonly sessionId: string; readonly note: string } {
+  return (
+    typeof payload === "object" &&
+    payload !== null &&
+    "sessionId" in payload &&
+    "note" in payload &&
+    typeof payload.sessionId === "string" &&
+    typeof payload.note === "string"
+  );
 }
 
 export class TockDO extends DurableObject<Env> {
@@ -348,7 +366,7 @@ export class TockDO extends DurableObject<Env> {
           this.announce("deliverable.published", deliverable);
         },
         notifyOwner: (title, body, urgency, sessionId) => this.notifyOwner(title, body, urgency, sessionId),
-        scheduleFollowup: (delay, note, sid) => this.scheduleFollowup(delay, note, sid),
+        scheduleFollowup: (delay, note, sid) => this.scheduleFollowup({ delaySeconds: delay }, note, sid),
         onAsk: (sessionId, taskId, ask) => this.trackAsk(sessionId, taskId, ask),
         describeMention: (mention) => this.describeMention(mention),
       });
@@ -372,9 +390,12 @@ export class TockDO extends DurableObject<Env> {
     this.threads.thread(ROOT_SESSION);
     this.settingsStore = new SettingsStore(ctx.storage.sql);
     this.vault = new Vault(ctx.storage.sql, env.VAULT_MASTER_KEY ?? "");
+    const built = buildModels(this.vault);
+    this.models = built.models;
+    this.credentials = built.credentials;
     this.memory = new UnifiedMemory(
       ctx.storage,
-      env.AI ? createWorkersAiEmbedder(env.AI, env.EMBEDDING_MODEL) : null,
+      createProviderEmbedder(this.credentials, env),
     );
     this.guards = new ExecutionGuards();
     this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager);
@@ -398,9 +419,6 @@ export class TockDO extends DurableObject<Env> {
       privateKey: env.VAPID_PRIVATE_KEY,
       subject: env.VAPID_SUBJECT,
     });
-    const built = buildModels(this.vault);
-    this.models = built.models;
-    this.credentials = built.credentials;
     this.djs = new DjsRuntime(ctx.storage.sql, {
       vault: this.vault,
       memory: this.memory,
@@ -408,7 +426,7 @@ export class TockDO extends DurableObject<Env> {
       files: this.files,
       workspace: this.workspace,
       notifyOwner: (title, body, urgency) => this.notifyOwner(title, body, urgency),
-      scheduleFollowup: (delay, note) => this.scheduleFollowup(delay, note),
+      scheduleFollowup: (delay, note) => this.scheduleFollowup({ delaySeconds: delay }, note),
       callMcpTool: (server, tool, args) => this.mcp.callTool(server, tool, args),
       isMcpToolReadOnly: (server, tool) => this.mcp.isToolReadOnly(server, tool),
       isMemoryPaused: () => this.settingsStore.get().memoryPaused,
@@ -2542,14 +2560,39 @@ export class TockDO extends DurableObject<Env> {
     return run;
   }
 
-  private async scheduleFollowup(
-    delaySeconds: number,
+  async scheduleFollowup(
+    when: FollowupWhenInput,
     note: string,
     sessionId = ROOT_SESSION,
   ): Promise<string> {
-    const clamped = Math.max(5, Math.min(86_400, Math.floor(delaySeconds)));
-    const job = await this.scheduler.set(clamped, "runFollowup", { sessionId, note });
+    const resolved = resolveFollowupWhen(when, this.settingsStore.get().timezone);
+    const job = await this.scheduler.set(resolved, "runFollowup", { sessionId, note });
     return job.id;
+  }
+
+  async listFollowups(sessionId?: string): Promise<FollowupRecord[]> {
+    const schedules = await this.scheduler.list();
+    const out: FollowupRecord[] = [];
+    for (const schedule of schedules) {
+      if (schedule.callback !== "runFollowup") continue;
+      if (!isFollowupPayload(schedule.payload)) continue;
+      if (sessionId && schedule.payload.sessionId !== sessionId) continue;
+      out.push({
+        id: schedule.id,
+        sessionId: schedule.payload.sessionId,
+        note: schedule.payload.note,
+        runAt: schedule.time * 1000,
+        type: schedule.type === "delayed" ? "delayed" : "scheduled",
+      });
+    }
+    out.sort((a, b) => a.runAt - b.runAt);
+    return out;
+  }
+
+  async cancelFollowup(scheduleId: string): Promise<boolean> {
+    const existing = await this.scheduler.get(scheduleId);
+    if (!existing || existing.callback !== "runFollowup") return false;
+    return this.scheduler.cancel(scheduleId);
   }
 
   private async executeFollowup(sessionId: string, note: string): Promise<void> {
@@ -2599,6 +2642,38 @@ export class TockDO extends DurableObject<Env> {
         : ((routine.channelId ? this.threads.session(routine.channelId) : undefined) ?? ROOT_SESSION);
 
     try {
+      let morningBriefSnapshot: MorningBriefSnapshot | null = null;
+      if (routine.id === MORNING_BRIEF_ROUTINE_ID) {
+        const now = Date.now();
+        const lookbackStart = now - 24 * 60 * 60_000;
+        const sinceMs = routine.lastRunAt ? Math.max(lookbackStart, routine.lastRunAt) : lookbackStart;
+        const dueHorizon = now + 24 * 60 * 60_000;
+        const queuedNotifications = this.push.listQueued();
+        const dueTasks = this.tasks
+          .list({ status: "active", limit: 50 })
+          .filter((t) => t.dueAt !== null && t.dueAt <= dueHorizon)
+          .sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
+        const recentEmails = this.emails.listRecent(sinceMs, 50);
+        const webhookErrors = this.webhooks
+          .listErrors(undefined, 50)
+          .filter((e) => e.createdAt >= sinceMs);
+        morningBriefSnapshot = assembleMorningBriefSnapshot({
+          queuedNotifications,
+          dueTasks,
+          recentEmails,
+          webhookErrors,
+        });
+        if (morningBriefSnapshot.isEmpty) {
+          this.routines.finishRun(runId, {
+            status: "done",
+            changed: false,
+            wokeModel: false,
+            summary: "morning_brief_empty_skipped",
+          });
+          return { ran: true, skippedUnchanged: false, wokeModel: false };
+        }
+      }
+
       let checkPayload = "";
       const scriptSource =
         routine.watchKind === "script" && routine.watchTarget
@@ -2695,14 +2770,14 @@ export class TockDO extends DurableObject<Env> {
         await this.harness.session(targetSession).setModel(bgModel);
       }
       let digestBlock = "";
-      if (routine.id === MORNING_BRIEF_ROUTINE_ID) {
-        const queued = this.push.drainQueued();
-        if (queued.length > 0) {
-          this.announce("notification.digest", { count: queued.length, items: queued, ts: Date.now() });
-          digestBlock = `\nOvernight queued notifications (${queued.length}):\n${queued
-            .map((n) => `- [${n.urgency}] ${n.title}: ${n.body}`)
-            .join("\n")}`;
+      if (routine.id === MORNING_BRIEF_ROUTINE_ID && morningBriefSnapshot) {
+        if (morningBriefSnapshot.counts.queuedNotifications > 0) {
+          const queued = this.push.drainQueued();
+          if (queued.length > 0) {
+            this.announce("notification.digest", { count: queued.length, items: queued, ts: Date.now() });
+          }
         }
+        digestBlock = `\n\n${morningBriefSnapshot.text}`;
       }
       const promptBody = checkPayload
         ? `[routine:${routine.name}] Change detected.\nCheck output: ${checkPayload.slice(0, 3000)}\nInstruction: ${routine.prompt}${digestBlock}`

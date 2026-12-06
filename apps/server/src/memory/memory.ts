@@ -1,25 +1,132 @@
-import { contentText, type Api, type Model, type Models } from "@earendil-works/pi-ai";
-import { arr, compile, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
-import type { MemoryItem, WorkersAiBinding } from "../types.js";
+import {
+  contentText,
+  type Api,
+  type Credential,
+  type CredentialStore,
+  type Model,
+  type Models,
+} from "@earendil-works/pi-ai";
+import { arr, compile, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
+import type { Env, MemoryItem } from "../types.js";
 
 const MAX_REVISIONS = 50;
 const MAX_CONSOLIDATION_FAILURES = 30;
-const DEFAULT_EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5";
+const DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-small";
+const OPENAI_EMBEDDINGS_URL = "https://api.openai.com/v1/embeddings";
 const RRF_K = 60;
 
 export type EmbeddingFn = (texts: readonly string[]) => Promise<readonly Float32Array[]>;
 
-export function createWorkersAiEmbedder(
-  ai: WorkersAiBinding,
-  model = DEFAULT_EMBEDDING_MODEL,
-): EmbeddingFn {
+const embeddingResponseSchema = obj({
+  data: arr(
+    obj({
+      index: opt(num()),
+      embedding: arr(num()),
+    }),
+  ),
+});
+
+const embeddingResponseValidator = compile(embeddingResponseSchema);
+
+function extractBearerToken(credential: Credential | undefined): string | null {
+  if (!credential) return null;
+  switch (credential.type) {
+    case "api_key":
+      return credential.key?.trim() || null;
+    case "oauth":
+      return credential.access.trim() || null;
+    default: {
+      const _exhaustive: never = credential;
+      return _exhaustive;
+    }
+  }
+}
+
+function parseEmbeddingTarget(
+  env: Pick<Env, "EMBEDDING_MODEL" | "EMBEDDING_URL">,
+): { provider: string; model: string; url: string } | null {
+  const configuredModel = env.EMBEDDING_MODEL?.trim();
+  const configuredUrl = env.EMBEDDING_URL?.trim();
+  if (!configuredModel && !configuredUrl) return null;
+
+  let provider = "openai";
+  let model = DEFAULT_OPENAI_EMBEDDING_MODEL;
+  if (configuredModel) {
+    const slash = configuredModel.indexOf("/");
+    if (slash >= 0) {
+      provider = configuredModel.slice(0, slash).trim();
+      model = configuredModel.slice(slash + 1).trim();
+      if (!provider || !model) {
+        throw new Error(`invalid_embedding_model:${configuredModel}`);
+      }
+    } else {
+      model = configuredModel;
+    }
+  }
+
+  const url = configuredUrl || (provider === "openai" ? OPENAI_EMBEDDINGS_URL : "");
+  if (!url) {
+    throw new Error(`embedding_url_required_for_provider:${provider}`);
+  }
+  return { provider, model, url };
+}
+
+export function createProviderEmbedder(
+  credentials: CredentialStore,
+  env: Pick<Env, "EMBEDDING_MODEL" | "EMBEDDING_URL">,
+): EmbeddingFn | null {
+  const target = parseEmbeddingTarget(env);
+  if (!target) return null;
+
   return async (texts) => {
     if (texts.length === 0) return [];
-    const res = await ai.run(model, { text: [...texts] });
-    if (!Array.isArray(res.data) || res.data.length !== texts.length) {
+    const credential = await credentials.read(target.provider);
+    const token = extractBearerToken(credential);
+    if (!token) {
+      throw new Error(`embedding_credential_missing:${target.provider}`);
+    }
+
+    const res = await fetch(target.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        model: target.model,
+        input: [...texts],
+      }),
+    });
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300);
+      throw new Error(`embedding_http_${res.status}:${detail}`);
+    }
+
+    let rawJson: unknown;
+    try {
+      rawJson = await res.json();
+    } catch (err) {
+      throw new Error(
+        `embedding_invalid_json:${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const validated = embeddingResponseValidator.validate(rawJson);
+    if (!validated.ok) {
+      throw new Error("embedding_response_invalid");
+    }
+    const rows = validated.value.data;
+    if (rows.length !== texts.length) {
       throw new Error(`embedding_response_mismatch:expected_${texts.length}`);
     }
-    return res.data.map((row) => new Float32Array(row));
+    const ordered = rows.every((row) => typeof row.index === "number")
+      ? [...rows].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+      : rows;
+    return ordered.map((row) => {
+      if (row.embedding.length === 0 || row.embedding.some((n) => !Number.isFinite(n))) {
+        throw new Error("embedding_vector_invalid");
+      }
+      return new Float32Array(row.embedding);
+    });
   };
 }
 
@@ -118,6 +225,7 @@ export interface MemoryBatchInput {
     kind: MemoryItem["kind"];
     topic?: MemoryTopic;
     content: string;
+    keywords?: string;
     sourceSessionId?: string | null;
     channelId?: string | null;
     supersedesId?: string;
@@ -143,6 +251,7 @@ const consolidationSchema = obj({
         kind: union([lit("fact"), lit("decision"), lit("summary"), lit("preference")]),
         topic: opt(MemoryTopicSchema),
         content: str({ minLength: 1 }),
+        keywords: opt(str()),
         scope: opt(union([lit("global"), lit("channel")])),
         supersedesId: opt(str()),
       }),
@@ -303,7 +412,7 @@ export class UnifiedMemory {
     const rows = channelId
       ? this.sql
           .exec(
-            `SELECT m.id, m.kind, m.topic, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
+            `SELECT m.id, m.kind, m.topic, m.content, m.keywords, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
              FROM tock_memory_fts f
              JOIN tock_memory_items m ON m.id = f.id
              WHERE tock_memory_fts MATCH ? AND m.superseded_by IS NULL
@@ -318,7 +427,7 @@ export class UnifiedMemory {
           .toArray()
       : this.sql
           .exec(
-            `SELECT m.id, m.kind, m.topic, m.content, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
+            `SELECT m.id, m.kind, m.topic, m.content, m.keywords, m.source_session_id, m.channel_id, m.superseded_by, m.created_at
              FROM tock_memory_fts f
              JOIN tock_memory_items m ON m.id = f.id
              WHERE tock_memory_fts MATCH ? AND m.superseded_by IS NULL
@@ -348,7 +457,7 @@ export class UnifiedMemory {
     const rows = channelId
       ? this.sql
           .exec(
-            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at, embedding
+            `SELECT id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at, embedding
              FROM tock_memory_items
              WHERE superseded_by IS NULL AND embedding IS NOT NULL
                AND (channel_id IS NULL OR channel_id = ?)
@@ -359,7 +468,7 @@ export class UnifiedMemory {
           .toArray()
       : this.sql
           .exec(
-            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at, embedding
+            `SELECT id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at, embedding
              FROM tock_memory_items
              WHERE superseded_by IS NULL AND embedding IS NOT NULL
              ORDER BY created_at DESC
@@ -504,7 +613,7 @@ export class UnifiedMemory {
     const rows = channelId
       ? this.sql
           .exec(
-            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
+            `SELECT id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at
              FROM tock_memory_items
              WHERE superseded_by IS NULL AND (channel_id IS NULL OR channel_id = ?)
              ORDER BY CASE WHEN channel_id = ? THEN 0 ELSE 1 END, created_at DESC LIMIT ?`,
@@ -515,7 +624,7 @@ export class UnifiedMemory {
           .toArray()
       : this.sql
           .exec(
-            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
+            `SELECT id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at
              FROM tock_memory_items WHERE superseded_by IS NULL ORDER BY created_at DESC LIMIT ?`,
             limit,
           )
@@ -527,7 +636,7 @@ export class UnifiedMemory {
     const rows = channelId
       ? this.sql
           .exec(
-            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
+            `SELECT id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at
              FROM tock_memory_items
              WHERE superseded_by IS NULL AND (channel_id IS NULL OR channel_id = ?)
              ORDER BY topic ASC, created_at DESC LIMIT 100`,
@@ -536,7 +645,7 @@ export class UnifiedMemory {
           .toArray()
       : this.sql
           .exec(
-            `SELECT id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at
+            `SELECT id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at
              FROM tock_memory_items WHERE superseded_by IS NULL ORDER BY topic ASC, created_at DESC LIMIT 100`,
           )
           .toArray();
@@ -591,11 +700,51 @@ export class UnifiedMemory {
       kind: (String(r.kind) as MemoryItem["kind"]) || "fact",
       topic,
       content: String(r.content),
+      keywords: r.keywords ? String(r.keywords) : "",
       sourceSessionId: r.source_session_id ? String(r.source_session_id) : null,
       channelId: r.channel_id ? String(r.channel_id) : null,
       supersededBy: r.superseded_by ? String(r.superseded_by) : null,
       createdAt: Number(r.created_at),
     };
+  }
+
+  private insertMemoryItem(
+    item: NonNullable<MemoryBatchInput["addItems"]>[number],
+    now: number,
+  ): string {
+    const id = crypto.randomUUID();
+    const itemChannelId = item.channelId ?? null;
+    const supersedesId = item.supersedesId?.trim() || undefined;
+    const keywords = (item.keywords ?? "").trim();
+    const embeddingBlob = item.embedding ? encodeEmbedding(item.embedding) : null;
+    this.sql.exec(
+      `INSERT INTO tock_memory_items (id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at, embedding)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      id,
+      item.kind,
+      item.topic ?? "other",
+      item.content,
+      keywords,
+      item.sourceSessionId ?? null,
+      itemChannelId,
+      now,
+      embeddingBlob,
+    );
+    this.sql.exec(
+      `INSERT INTO tock_memory_fts (id, content, keywords) VALUES (?, ?, ?)`,
+      id,
+      item.content,
+      keywords,
+    );
+    if (supersedesId) {
+      this.sql.exec(
+        `UPDATE tock_memory_items SET superseded_by = ? WHERE id = ?`,
+        id,
+        supersedesId,
+      );
+      this.sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, supersedesId);
+    }
+    return id;
   }
 
   applyBatch(batch: MemoryBatchInput): { addedIds: string[] } {
@@ -696,33 +845,11 @@ export class UnifiedMemory {
         );
         for (const item of batch.addItems ?? []) {
           const itemChannelId = item.channelId ?? null;
+          const supersedesId = item.supersedesId?.trim() || undefined;
           const normKey = `${itemChannelId ?? ""}:${normalizeFact(item.content)}`;
-          if (!item.supersedesId && existingNorm.has(normKey)) continue;
+          if (!supersedesId && existingNorm.has(normKey)) continue;
           existingNorm.add(normKey);
-          const id = crypto.randomUUID();
-          const embeddingBlob = item.embedding ? encodeEmbedding(item.embedding) : null;
-          this.sql.exec(
-            `INSERT INTO tock_memory_items (id, kind, topic, content, source_session_id, channel_id, superseded_by, created_at, embedding)
-             VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-            id,
-            item.kind,
-            item.topic ?? "other",
-            item.content,
-            item.sourceSessionId ?? null,
-            itemChannelId,
-            now,
-            embeddingBlob,
-          );
-          this.sql.exec(`INSERT INTO tock_memory_fts (id, content) VALUES (?, ?)`, id, item.content);
-          if (item.supersedesId) {
-            this.sql.exec(
-              `UPDATE tock_memory_items SET superseded_by = ? WHERE id = ?`,
-              id,
-              item.supersedesId,
-            );
-            this.sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, item.supersedesId);
-          }
-          addedIds.push(id);
+          addedIds.push(this.insertMemoryItem(item, now));
         }
       }
     });
@@ -745,16 +872,30 @@ export class UnifiedMemory {
     return parts.join("\n\n");
   }
 
-  renderQueryRecall(queryText: string, limit = 6, channelId?: string | null): string {
-    const trimmed = queryText.trim();
-    if (!trimmed) return "";
-    const hits = this.search(trimmed, limit, channelId);
+  private formatRecallHits(hits: readonly MemoryItem[]): string {
     if (hits.length === 0) return "";
     const lines = hits.map((h) => {
       const scope = h.channelId ? "channel" : "global";
       return `- (${h.kind}, ${scope}) ${h.content}`;
     });
     return `## Relevant Memory\n${lines.join("\n")}`;
+  }
+
+  renderQueryRecall(queryText: string, limit = 6, channelId?: string | null): string {
+    const trimmed = queryText.trim();
+    if (!trimmed) return "";
+    return this.formatRecallHits(this.search(trimmed, limit, channelId));
+  }
+
+  async renderQueryRecallHybrid(
+    queryText: string,
+    limit = 6,
+    channelId?: string | null,
+  ): Promise<string> {
+    const trimmed = queryText.trim();
+    if (!trimmed) return "";
+    const hits = await this.searchHybrid(trimmed, limit, channelId);
+    return this.formatRecallHits(hits);
   }
 
   renderAutoContext(queryText: string, channelId?: string | null): string {
@@ -764,6 +905,19 @@ export class UnifiedMemory {
     const recall = this.renderQueryRecall(queryText, 6, channelId);
     if (recall) parts.push(recall);
     return parts.join("\n\n");
+  }
+
+  private topActiveForConsolidation(transcriptText: string, channelId?: string | null): MemoryItem[] {
+    const relevant = this.search(transcriptText.slice(-2000), 15, channelId);
+    const recent = this.recent(15, channelId);
+    const seen = new Map<string, MemoryItem>();
+    for (const item of [...relevant, ...recent]) {
+      if (!seen.has(item.id)) {
+        seen.set(item.id, item);
+        if (seen.size >= 15) break;
+      }
+    }
+    return [...seen.values()];
   }
 
   async consolidateWithModel(
@@ -777,15 +931,31 @@ export class UnifiedMemory {
     const scrubbedTranscript = redact ? await redact(transcriptText) : transcriptText;
     const currentCore = this.getCore().content;
     const currentChannel = channelId ? this.getChannelMemory(channelId).content : "";
+    const existingActive = this.topActiveForConsolidation(scrubbedTranscript, channelId);
+    const activeFactsBlock =
+      existingActive.length > 0
+        ? existingActive
+            .map((item) => {
+              const scope = item.channelId ? "channel" : "global";
+              const kw = item.keywords ? ` | keywords: ${item.keywords}` : "";
+              return `- [id:${item.id}] (${item.kind}, ${item.topic ?? "other"}, ${scope}) ${item.content}${kw}`;
+            })
+            .join("\n")
+        : "(none)";
+
     const systemPrompt = [
       "You consolidate personal agent memory across channels. Return strict JSON only with shape:",
-      '{"coreContent":"optional updated compact global owner dossier under 1200 words","channelContent":"optional updated compact channel-specific summary under 600 words","addItems":[{"kind":"fact|decision|summary|preference","topic":"role|people|preferences|projects|channel_rules|other","content":"...","scope":"global|channel"}]}',
-      "Put owner-wide facts/preferences in global scope and project/channel-specific details in channel scope. Never store secrets or tokens. Omit unchanged fields.",
+      '{"coreContent":"optional updated compact global owner dossier under 1200 words","channelContent":"optional updated compact channel-specific summary under 600 words","addItems":[{"kind":"fact|decision|summary|preference","topic":"role|people|preferences|projects|channel_rules|other","content":"...","keywords":"comma-separated conceptual synonyms/aliases for search recall","scope":"global|channel","supersedesId":"optional exact id from Existing Active Memory when replacing a stale or contradicted fact"}]}',
+      "Put owner-wide facts/preferences in global scope and project/channel-specific details in channel scope.",
+      'Include conceptual keywords/aliases on each added item so conceptual queries match full-text search (e.g. "coffee, oat milk, drink order, usual").',
+      "When a new fact updates or contradicts an item in Existing Active Memory, set supersedesId to that item's exact id instead of duplicating contradictions.",
+      "Never store secrets or tokens. Omit unchanged fields.",
     ].join("\n");
 
     const userPrompt = [
       `Current Global Core Memory:\n${currentCore || "(empty)"}`,
       ...(channelId ? [`Current Channel Memory (${channelId}):\n${currentChannel || "(empty)"}`] : []),
+      `Existing Active Memory (top 15):\n${activeFactsBlock}`,
       `Recent Transcript (session ${sessionId}):\n${scrubbedTranscript.slice(-8000)}`,
     ].join("\n\n");
 
@@ -833,7 +1003,12 @@ export class UnifiedMemory {
         kind: i.kind,
         topic: i.topic ?? ("other" as const),
         content: redact ? await redact(i.content) : i.content,
-        supersedesId: i.supersedesId,
+        keywords: i.keywords
+          ? redact
+            ? await redact(i.keywords.trim())
+            : i.keywords.trim()
+          : "",
+        supersedesId: i.supersedesId?.trim() || undefined,
         sourceSessionId: sessionId,
         channelId: i.scope === "channel" && channelId ? channelId : null,
       })),
