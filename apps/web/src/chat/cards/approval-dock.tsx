@@ -29,21 +29,21 @@ function ComposerPendingApprovalActions(props: {
 }) {
   const primaryOptions = () => (props.options ?? DEFAULT_OPTIONS).filter((option) => option.decision === "decline" || option.decision === "accept")
   return (
-    <For each={primaryOptions()}>
+    <For each={primaryOptions()} keyed={(option) => `${option.decision}:${option.label}`}>
       {(option) => (
         <Button
           size="xs"
-          variant={option.decision === "accept" ? "default" : "outline"}
+          variant={option().decision === "accept" ? "default" : "outline"}
           disabled={props.isResponding || !props.canRespond}
-          aria-description={option.warning}
+          aria-description={option().warning}
           onClick={() => {
-            if (!props.isResponding && props.canRespond) props.onRespondToApproval(props.requestId, option.decision)
+            if (!props.isResponding && props.canRespond) props.onRespondToApproval(props.requestId, option().decision)
           }}
         >
-          <Show when={option.warning}>
+          <Show when={option().warning}>
             <Icon name="warning" class="size-3 shrink-0" />
           </Show>
-          <span class="max-w-40 truncate">{option.label}</span>
+          <span class="max-w-40 truncate">{option().label}</span>
         </Button>
       )}
     </For>

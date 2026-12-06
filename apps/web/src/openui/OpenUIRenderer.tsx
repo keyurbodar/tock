@@ -250,62 +250,95 @@ export function OpenUIRenderer(props: {
 
   const arrivedWhileStreaming = new Set<string>()
   const wasStreamingAtMount = untrack(() => Boolean(props.streaming))
-  let lastValidRoot: ElementNode | null = null
   let lastDefaults: Record<string, unknown> = {}
 
-  const parseResult = createMemo<ParseResult | null>(() => {
+  /**
+   * The parse, and what follows from the source alone: the card's title, where its state is stored, and its state
+   * declarations as a string to compare. It computes; it writes nothing outside itself except the streaming parser it
+   * feeds, which is its own incremental cache. Hydrating the store, reading storage and reporting to the visual
+   * context happen in the effect below.
+   */
+  interface Parsed {
+    readonly res: ParseResult
+    readonly title: string
+    readonly storageKey: string | null
+    readonly declJson: string
+    readonly prefix: string
+    readonly settled: boolean
+  }
+  const parsed = createMemo<Parsed | null>(() => {
     const src = props.code
-    if (!src.trim()) {
-      lastValidRoot = null
-      lastRootPrefix = ""
-      lastStateDeclJson = ""
-      lastKnownSnapshot = {}
-      userEditedKeys.clear()
-      return null
-    }
-    if (lastRootPrefix && !src.startsWith(lastRootPrefix)) {
-      lastValidRoot = null
-      hydratedStorageKey = null
-      lastStateDeclJson = ""
-      lastKnownSnapshot = {}
-      userEditedKeys.clear()
-    }
+    if (!src.trim()) return null
     try {
-      const activeParser = parser ?? (parser = createTockOpenUIParser())
-      const res = activeParser.set(src, !props.streaming)
-      // Release streaming parser once settled to keep memory lean across long threads.
-      if (!props.streaming) parser = null
-      lastDefaults = { ...res.stateDeclarations }
-      declaredStateKeys = Object.keys(res.stateDeclarations)
-      const nextDeclJson = JSON.stringify(res.stateDeclarations)
+      const res = (parser ??= createTockOpenUIParser()).set(src, !props.streaming)
       const firstNestedTitle = Array.isArray(res.root?.props.children)
         ? res.root.props.children.find((c): c is ElementNode => isElementNode(c) && c.typeName === "Card")
         : undefined
-      const rootTitle =
+      const title =
         res.root?.typeName === "Card"
           ? asString(res.root.props.title)
           : firstNestedTitle
             ? asString(firstNestedTitle.props.title)
             : ""
-      lastCardTitle = rootTitle
-      const nextKey = !props.streaming
-        ? openuiStateStorageKey(res.stateDeclarations, rootTitle, src, props.cacheId)
-        : null
-      activeStorageKey = nextKey
+      return {
+        res,
+        title,
+        storageKey: props.streaming ? null : openuiStateStorageKey(res.stateDeclarations, title, src, props.cacheId),
+        declJson: JSON.stringify(res.stateDeclarations),
+        prefix: src.slice(0, 40),
+        settled: !props.streaming,
+      }
+    } catch {
+      return null
+    }
+  })
+  const parseResult = () => parsed()?.res ?? null
 
-      const needsHydrate = Boolean(nextKey && hydratedStorageKey !== nextKey)
-      const declsChanged = nextDeclJson !== lastStateDeclJson
+  /** The state declarations the store was last initialised with: the root is evaluated only against a store that holds them. */
+  const [readyDecl, setReadyDecl] = createSignal<string | null>(null)
 
+  const forgetState = () => {
+    hydratedStorageKey = null
+    lastStateDeclJson = ""
+    lastKnownSnapshot = {}
+    userEditedKeys.clear()
+  }
+
+  // Declared before the query and mutation effects, so they see an initialised store.
+  createEffect(
+    () => ({ next: parsed(), blank: !props.code.trim() }),
+    ({ next, blank }) => {
+      if (!next) {
+        if (blank) {
+          lastRootPrefix = ""
+          forgetState()
+          setReadyDecl(null)
+        }
+        return
+      }
+      // A card whose source no longer continues the last one is a different card: its state starts over.
+      if (lastRootPrefix && !next.prefix.startsWith(lastRootPrefix) && !lastRootPrefix.startsWith(next.prefix)) forgetState()
+      lastRootPrefix = next.prefix
+      // Release the streaming parser once settled, to keep memory lean across long threads.
+      if (next.settled) parser = null
+      const { res } = next
+      lastDefaults = { ...res.stateDeclarations }
+      declaredStateKeys = Object.keys(res.stateDeclarations)
+      lastCardTitle = next.title
+      activeStorageKey = next.storageKey
+
+      const needsHydrate = Boolean(next.storageKey && hydratedStorageKey !== next.storageKey)
+      const declsChanged = next.declJson !== lastStateDeclJson
       if (needsHydrate || declsChanged) {
-        const persistedRaw = needsHydrate && nextKey ? loadPersistedOpenUIState(nextKey, declaredStateKeys) : {}
-        if (nextKey) hydratedStorageKey = nextKey
+        const persistedRaw = needsHydrate && next.storageKey ? loadPersistedOpenUIState(next.storageKey, declaredStateKeys) : {}
+        if (next.storageKey) hydratedStorageKey = next.storageKey
         // Filter out keys the user already edited mid-stream so local live edits win over stale storage,
         // while relying on lang-core's pristine tracking to update partial streamed defaults in place.
         const persistedOverrides: Record<string, unknown> = {}
         for (const [k, v] of Object.entries(persistedRaw)) {
           if (!userEditedKeys.has(k)) persistedOverrides[k] = v
         }
-        lastStateDeclJson = nextDeclJson
+        lastStateDeclJson = next.declJson
         hydrating = true
         try {
           store.initialize(res.stateDeclarations, persistedOverrides)
@@ -313,6 +346,8 @@ export function OpenUIRenderer(props: {
         } finally {
           hydrating = false
         }
+        // The store changed without its subscriber (it is silenced while hydrating): the root reads it again.
+        setStateTick((t) => t + 1)
         if (needsHydrate && Object.keys(computeChangedState(lastKnownSnapshot)).length > 0) {
           syncVisualContext()
         }
@@ -320,11 +355,9 @@ export function OpenUIRenderer(props: {
           schedulePersist()
         }
       }
-      return res
-    } catch {
-      return null
-    }
-  })
+      setReadyDecl(next.declJson)
+    },
+  )
 
   createEffect(
     () => parseResult(),
@@ -355,26 +388,29 @@ export function OpenUIRenderer(props: {
     return queryManager.isAnyLoading()
   })
 
-  const evaluatedRoot = createMemo<ElementNode | null>(
-    () => {
+  /**
+   * The evaluated root with the source prefix it came from. While a later parse fails or the store is not yet
+   * initialised for it, the last good root of the same card stays; a different card never inherits it.
+   */
+  const rooted = createMemo<{ readonly root: ElementNode; readonly prefix: string } | null>(
+    (prev) => {
       void stateTick()
       void queryTick()
-      const res = parseResult()
-      if (!res) return lastValidRoot
+      const src = props.code
+      if (!src.trim()) return null
+      const kept = prev && (src.startsWith(prev.prefix) || prev.prefix.startsWith(src.slice(0, 40))) ? prev : null
+      const next = parsed()
+      if (!next || next.declJson !== readyDecl()) return kept
       try {
-        const next = evaluateTockOpenUIRoot(res, evalCtx)
-        if (next) {
-          lastValidRoot = next
-          lastRootPrefix = props.code.slice(0, 40)
-          return next
-        }
-        return lastValidRoot
+        const root = evaluateTockOpenUIRoot(next.res, evalCtx)
+        return root ? { root, prefix: next.prefix } : kept
       } catch {
-        return lastValidRoot
+        return kept
       }
     },
-    { equals: rendersSame },
+    { equals: (a, b) => a === b || (!!a && !!b && rendersSame(a.root, b.root)) },
   )
+  const evaluatedRoot = () => rooted()?.root ?? null
 
   const rootPalette = createMemo<SurfacePalette | undefined>(
     () => findRootPalette(evaluatedRoot()),

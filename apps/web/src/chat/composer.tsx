@@ -691,10 +691,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
         const untouched = editor.isEmpty || (early !== "" && editor.getText({ blockSeparator: "\n\n" }) === early.replace(/\r\n?/g, "\n"))
         if (!untouched) return
         keepDraft(forKey, stored)
+        // The early text sits at the draft's end either way, so the caret keeps its distance from the end.
         const focused = editor.isFocused
+        const fromEnd = editor.state.doc.content.size - editor.state.selection.to
         load(stored)
         appendEarly(early)
-        if (focused) editor.commands.focus("end")
+        if (focused) editor.commands.focus(Math.max(1, editor.state.doc.content.size - fromEnd))
       })
   }
 
