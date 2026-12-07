@@ -32,9 +32,9 @@ export function reloadWhenIdle() {
   attempt()
 }
 
-const SHELL_CACHE = "tock-shell-v7"
-const ASSETS_CACHE = "tock-assets-v7"
-const VISUALS_CACHE = "tock-visuals-v7"
+const SHELL_CACHE = "tock-shell-v8"
+const ASSETS_CACHE = "tock-assets-v8"
+const VISUALS_CACHE = "tock-visuals-v8"
 
 /**
  * This page is running a build whose files are gone (a deploy replaced them). The reload has to land on the new build,

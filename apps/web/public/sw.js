@@ -4,9 +4,9 @@
  * - Hashed `/assets/*` (including `.wasm` and split SVG sprites), same-origin `.wasm` binaries, and immutable `/api/visuals/*`
  *   artifacts are served Cache-First with bounded retention.
  * - Live `/api` (except `/api/visuals/`), `/ws`, `/mcp`, `/oauth`, and `/.well-known` never touch a cache. */
-const SHELL = "tock-shell-v7"
-const ASSETS = "tock-assets-v7"
-const VISUALS = "tock-visuals-v7"
+const SHELL = "tock-shell-v8"
+const ASSETS = "tock-assets-v8"
+const VISUALS = "tock-visuals-v8"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
@@ -103,26 +103,39 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         const cached = await caches.match("/", { cacheName: SHELL })
-        const revalidate = async () => {
+        const network = (async () => {
           const response = await fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
           if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) {
-            const prevHtml = cached ? await cached.clone().text().catch(() => null) : null
-            const nextHtml = await keepShell(response.clone())
-            if (prevHtml !== null && prevHtml !== nextHtml) {
-              await notifyShellUpdated()
-            }
+            await keepShell(response.clone())
             return response
           }
           return cached ?? response
-        }
-        if (cached) {
-          event.waitUntil(revalidate().catch(() => undefined))
-          return cached
+        })()
+        if (!cached) {
+          try {
+            return await network
+          } catch {
+            return Response.error()
+          }
         }
         try {
-          return await revalidate()
+          const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+          const fresh = await Promise.race([network.catch(() => null), timeout])
+          if (fresh) return fresh
+          event.waitUntil(
+            network
+              .then(async (res) => {
+                const prevHtml = await cached.clone().text().catch(() => null)
+                const nextHtml = await res.clone().text().catch(() => null)
+                if (prevHtml !== null && nextHtml !== null && prevHtml !== nextHtml) {
+                  await notifyShellUpdated()
+                }
+              })
+              .catch(() => undefined),
+          )
+          return cached
         } catch {
-          return Response.error()
+          return cached
         }
       })(),
     )
