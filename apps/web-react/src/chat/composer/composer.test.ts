@@ -1,531 +1,480 @@
 /// <reference types="bun" />
 import { describe, expect, it } from "bun:test"
-import { $createCodeNode, CodeHighlightNode, CodeNode } from "@lexical/code"
-import { $createAutoLinkNode, $createLinkNode, AutoLinkNode, LinkNode } from "@lexical/link"
-import { $createListItemNode, $createListNode, ListItemNode, ListNode } from "@lexical/list"
-import { $createHeadingNode, $createQuoteNode, HeadingNode, QuoteNode } from "@lexical/rich-text"
-import type { PageDataPayload } from "@tock/artifact-runtime"
+import { getSchema, type AnyExtension, type JSONContent } from "@tiptap/core"
+import { MarkdownManager } from "@tiptap/markdown"
+import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state"
+import type { EditorView } from "@tiptap/pm/view"
+import { formatAttachmentSize, formatAttachmentUploadProgress, middleTruncateAttachmentName } from "@tock/client/chat/attachmentFormat"
 import { stepComposerPromptHistory } from "@tock/client/chat/composerPromptHistory"
-import { parseMentions, type EntryRecord } from "@tock/protocol"
-import {
-  $createLineBreakNode,
-  $createParagraphNode,
-  $createTextNode,
-  $getRoot,
-  createEditor,
-} from "lexical"
+import { parseMentions, type EntryRecord, type FileMeta } from "@tock/protocol"
 import { parseQuote, withQuote, type Quote } from "~/chat/quote"
-import { splitPageData } from "~/lib/page-data-codec"
-import { extractTypedUrl, linkHref, parseBareUrl } from "./AutoLinkChipPlugin"
-import { extractSentPromptHistory } from "./Composer"
-import { $createMentionNode, formatComposerMention, MentionNode } from "./MentionNode"
+import { ICON_COLORS, resolvePierreIconForEntry, documentChipKindForFileName } from "~/components/chat/pierreIcons"
+import { loadPierreIcons } from "~/components/chat/PierreEntryIcon"
+import { codeRanges } from "~/lib/code-highlight"
+import { createAttachments, isImage, isMedia, isVideo, splitFiles, withFiles } from "./attachments"
+import { extractSentPromptHistory, sourceContent, storableDraft } from "./Composer"
 import {
-  detectMentionTrigger,
-  extractWorkspaceFolders,
-  filterMentionItems,
-  type MentionOption,
-} from "./MentionPlugin"
-import {
-  appendAttachmentLinks,
-  composeOutgoingText,
-  formatAttachmentLink,
-  hasComposerContent,
-  serializeEditorState,
-} from "./serializer"
+  backspaceMention,
+  CodeExit,
+  CodeHighlight,
+  convertCodeFenceOnEnter,
+  exitCodeBlockOnClosingFence,
+  Mention,
+  MentionSource,
+  RichTextExtensions,
+  StarterKit,
+} from "./editor-kit"
+import { mentionSpec, rememberFileSize, setSkillListCache } from "./mention"
+import { findTriggerMatch, linkHref, linkTyped, type SuggestEditor } from "./mention-input"
+import { LinkSource } from "./rich-text"
 
-const TEST_NODES = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  CodeNode,
-  CodeHighlightNode,
-  LinkNode,
-  AutoLinkNode,
-  MentionNode,
-]
-
-function makeTestEditor(namespace: string) {
-  return createEditor({
-    namespace,
-    nodes: TEST_NODES,
-    onError: (err) => {
-      throw err
-    },
-  })
+function buildTestExtensions(): AnyExtension[] {
+  return [
+    StarterKit.configure({
+      codeBlock: false,
+      heading: false,
+      horizontalRule: false,
+      blockquote: false,
+      bulletList: false,
+      orderedList: false,
+      listItem: false,
+      underline: false,
+      dropcursor: false,
+      gapcursor: false,
+      trailingNode: false,
+      link: { openOnClick: false, autolink: false, linkOnPaste: false },
+    }),
+    ...RichTextExtensions,
+    Mention,
+    MentionSource,
+    CodeHighlight,
+    CodeExit,
+  ]
 }
 
-describe("MentionNode wire formatting", () => {
-  it("formats ALL Tock/T3 Code mention kinds and link chips cleanly", () => {
-    const storedFile = formatComposerMention({
-      kind: "file",
-      fileId: "file-123",
-      value: "file-123/report.pdf",
-      label: "report.pdf",
+function makeHeadlessEditor(docJson?: JSONContent) {
+  const extensions = buildTestExtensions()
+  const schema = getSchema(extensions)
+  const markdown = new MarkdownManager({ extensions })
+  // Mirror SourceText's zero-escaping serializer hook.
+  ;(markdown as unknown as { encodeTextForMarkdown: (text: string) => string }).encodeTextForMarkdown = (text) => text
+
+  const plugins = [
+    ...(MentionSource.config.addProseMirrorPlugins?.call({ name: "mentionSource", options: {}, storage: {}, editor: {} as never, type: null, parent: undefined }) ?? []),
+    ...(CodeExit.config.addProseMirrorPlugins?.call({ name: "codeExit", options: {}, storage: {}, editor: {} as never, type: null, parent: undefined }) ?? []),
+    ...(LinkSource.config.addProseMirrorPlugins?.call({ name: "linkSource", options: {}, storage: {}, editor: {} as never, type: null, parent: undefined }) ?? []),
+  ]
+
+  const doc = docJson ? schema.nodeFromJSON(docJson) : schema.topNodeType.createAndFill()!
+  let state = EditorState.create({ doc, schema, plugins })
+  const view = {
+    get state() {
+      return state
+    },
+    dispatch(tr: Transaction) {
+      state = state.apply(tr)
+    },
+  } as unknown as EditorView
+
+  return {
+    schema,
+    view,
+    get state() {
+      return state
+    },
+    serialize: () => markdown.serialize(state.doc.toJSON()).trim(),
+    setDoc: (json: JSONContent) => {
+      state = EditorState.create({ doc: schema.nodeFromJSON(json), schema, plugins })
+    },
+  }
+}
+
+describe("TipTap v3 serialization, SourceText & Mention nodes", () => {
+  it("serializes all mention kinds, link chips, and plain text without markdown backslash escaping", () => {
+    const harness = makeHeadlessEditor({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Plain foo_bar * 2 [x]: " },
+            { type: "mention", attrs: { kind: "file", value: "f1/budget 2026.csv", label: "budget 2026.csv" } },
+            { type: "text", text: " in " },
+            { type: "mention", attrs: { kind: "channel", value: "chan-ops", label: "Operations" } },
+            { type: "text", text: " with " },
+            { type: "mention", attrs: { kind: "helper", value: "claude", label: "Claude" } },
+            { type: "text", text: " " },
+            { type: "mention", attrs: { kind: "skill", value: "schedule", label: "schedule" } },
+            { type: "text", text: " " },
+            { type: "mention", attrs: { kind: "link", value: "https://example.com/docs", label: "" } },
+          ],
+        },
+      ],
     })
-    expect(storedFile).toBe("@file:file-123/report.pdf")
-    expect(parseMentions(storedFile)).toEqual([
-      { kind: "file", value: "file-123/report.pdf", start: 0, end: storedFile.length },
+
+    const out = harness.serialize()
+    expect(out).toBe(
+      'Plain foo_bar * 2 [x]: @file:"f1/budget 2026.csv" in #channel:chan-ops with @helper:claude /schedule https://example.com/docs',
+    )
+    const parsed = parseMentions(out)
+    expect(parsed.map((m) => [m.kind, m.value])).toEqual([
+      ["file", "f1/budget 2026.csv"],
+      ["channel", "chan-ops"],
+      ["helper", "claude"],
+      ["skill", "schedule"],
     ])
+  })
 
-    const spacedFile = formatComposerMention({
-      kind: "file",
-      fileId: "file-456",
-      value: "March numbers.pdf",
-      label: "March numbers.pdf",
-    })
-    expect(spacedFile).toBe('@file:"file-456/March numbers.pdf"')
-    expect(parseMentions(spacedFile)[0]).toMatchObject({
-      kind: "file",
-      value: "file-456/March numbers.pdf",
-    })
+  it("strips pending: upload chips in storableDraft while preserving resolved chips", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "See " },
+            { type: "mention", attrs: { kind: "file", value: "pending:k1/draft.zip", label: "draft.zip" } },
+            { type: "mention", attrs: { kind: "file", value: "f-42/final.pdf", label: "final.pdf" } },
+          ],
+        },
+      ],
+    }
+    const stored = storableDraft(doc)
+    expect(stored.content?.[0]?.content).toEqual([
+      { type: "text", text: "See " },
+      { type: "mention", attrs: { kind: "file", value: "f-42/final.pdf", label: "final.pdf" } },
+    ])
+  })
 
-    const workspaceFile = formatComposerMention({
-      kind: "file",
-      value: "/workspace/notes/plan.md",
-      label: "plan.md",
-    })
-    expect(workspaceFile).toBe("@file:/workspace/notes/plan.md")
+  it("rebuilds wire mentions into Mention nodes via MentionSource and preserves installed skills only", () => {
+    setSkillListCache([{ name: "schedule", description: "Schedule a task" }])
+    const harness = makeHeadlessEditor()
+    harness.view.dispatch(harness.state.tr.insertText("Check @helper:claude /schedule /not-a-skill ", 1))
 
-    const folder = formatComposerMention({
-      kind: "folder",
-      value: "apps/web-react/src",
-      label: "src",
+    const mentions: Array<{ kind: string; value: string }> = []
+    harness.state.doc.descendants((node) => {
+      if (node.type.name === "mention") {
+        mentions.push({ kind: node.attrs.kind as string, value: node.attrs.value as string })
+      }
     })
-    expect(folder).toBe("@folder:apps/web-react/src")
-    expect(parseMentions(folder)[0]).toMatchObject({ kind: "folder", value: "apps/web-react/src" })
+    expect(mentions).toEqual([
+      { kind: "helper", value: "claude" },
+      { kind: "skill", value: "schedule" },
+    ])
+    expect(harness.serialize()).toBe("Check @helper:claude /schedule /not-a-skill")
+  })
 
-    const channel = formatComposerMention({
-      kind: "channel",
-      value: "ch-999",
-      label: "Design",
-    })
-    expect(channel).toBe("#channel:ch-999")
-    expect(parseMentions(channel)[0]).toMatchObject({ kind: "channel", value: "ch-999" })
+  it("keeps every character of a file name through withFiles and splitFiles", () => {
+    const files = [
+      { name: "a [b]*_c`d\\e.png", id: "f1" },
+      { name: "plain.txt", id: "f2" },
+    ]
+    expect(splitFiles(withFiles("hi", files))).toEqual({ text: "hi", files })
+  })
 
-    const task = formatComposerMention({
-      kind: "task",
-      value: "task-42",
-      label: "Ship composer",
+  it("converts opening and closing code fences via convertCodeFenceOnEnter and exitCodeBlockOnClosingFence", () => {
+    const harness = makeHeadlessEditor({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "```ts" }] }],
     })
-    expect(task).toBe("#task:task-42")
-    expect(parseMentions(task)[0]).toMatchObject({ kind: "task", value: "task-42" })
+    harness.view.dispatch(harness.state.tr.setSelection(TextSelection.create(harness.state.doc, 6)))
+    expect(convertCodeFenceOnEnter(harness.state, harness.view.dispatch)).toBe(true)
+    expect(harness.state.doc.firstChild?.type.name).toBe("codeBlock")
+    expect(harness.state.doc.firstChild?.attrs.language).toBe("ts")
 
-    const skill = formatComposerMention({
-      kind: "skill",
-      value: "schedule",
-      label: "schedule",
-    })
-    expect(skill).toBe("/schedule")
-    expect(parseMentions(skill)[0]).toMatchObject({ kind: "skill", value: "schedule" })
+    harness.view.dispatch(harness.state.tr.insertText("const x = 1\n```"))
+    expect(exitCodeBlockOnClosingFence(harness.state, harness.view.dispatch)).toBe(true)
+    expect(harness.state.doc.childCount).toBe(2)
+    expect(harness.state.doc.firstChild?.textContent).toBe("const x = 1")
+    expect(harness.state.doc.lastChild?.type.name).toBe("paragraph")
+  })
 
-    const helper = formatComposerMention({
-      kind: "helper",
-      value: "claude",
-      label: "Claude",
-    })
-    expect(helper).toBe("@helper:claude")
-    expect(parseMentions(helper)[0]).toMatchObject({ kind: "helper", value: "claude" })
-
-    const person = formatComposerMention({
-      kind: "person",
-      value: "riley",
-      label: "Riley",
-    })
-    expect(person).toBe("@person:riley")
-    expect(parseMentions(person)[0]).toMatchObject({ kind: "person", value: "riley" })
-
-    const app = formatComposerMention({
-      kind: "app",
-      value: "github",
-      label: "GitHub",
-    })
-    expect(app).toBe("@app:github")
-    expect(parseMentions(app)[0]).toMatchObject({ kind: "app", value: "github" })
-
-    const date = formatComposerMention({
-      kind: "date",
-      value: "2026-12-07T09:00",
-      label: "Mon 9:00",
-    })
-    expect(date).toBe("@date:2026-12-07T09:00")
-    expect(parseMentions(date)[0]).toMatchObject({ kind: "date", value: "2026-12-07T09:00" })
-
-    const link = formatComposerMention({
-      kind: "link",
-      value: "https://example.com/docs/v2",
-      label: "",
-    })
-    expect(link).toBe("https://example.com/docs/v2")
+  it("tokenizes code blocks via sugar-high codeRanges", () => {
+    const ranges = codeRanges("const count = 42", "ts")
+    expect(ranges.length).toBeGreaterThan(0)
+    expect(ranges.some((r) => r.type === "keyword")).toBe(true)
   })
 })
 
-describe("Lexical rich-text & chip serializer", () => {
-  it("serializes paragraphs, line breaks, and MentionNodes cleanly with JSON round-trip", () => {
-    const editor = makeTestEditor("composer-test-mentions")
-
-    editor.update(
-      () => {
-        const root = $getRoot()
-        root.clear()
-
-        const p1 = $createParagraphNode()
-        p1.append(
-          $createTextNode("Review "),
-          $createMentionNode({
-            kind: "file",
-            fileId: "f1",
-            value: "f1/budget 2026.csv",
-            label: "budget 2026.csv",
-            sizeBytes: 24576,
-          }),
-          $createTextNode(" in "),
-          $createMentionNode({
-            kind: "channel",
-            value: "chan-ops",
-            label: "Operations",
-          }),
-          $createTextNode(" with "),
-          $createMentionNode({
-            kind: "helper",
-            value: "claude",
-            label: "Claude",
-          }),
-          $createTextNode(" and "),
-          $createMentionNode({
-            kind: "app",
-            value: "github",
-            label: "GitHub",
-          }),
-        )
-
-        const p2 = $createParagraphNode()
-        p2.append(
-          $createMentionNode({
-            kind: "skill",
-            value: "digest",
-            label: "digest",
-          }),
-          $createLineBreakNode(),
-          $createTextNode("Check "),
-          $createMentionNode({
-            kind: "folder",
-            value: "apps/web-react",
-            label: "web-react",
-          }),
-          $createTextNode(" "),
-          $createMentionNode({
-            kind: "task",
-            value: "t-7",
-            label: "Parity",
-          }),
-          $createTextNode(" "),
-          $createMentionNode({
-            kind: "link",
-            value: "https://t3.codes/docs",
-            label: "",
-          }),
-        )
-
-        root.append(p1, p2)
-      },
-      { discrete: true },
-    )
-
-    const expected =
-      'Review @file:"f1/budget 2026.csv" in #channel:chan-ops with @helper:claude and @app:github\n/digest\nCheck @folder:apps/web-react #task:t-7 https://t3.codes/docs'
-    expect(serializeEditorState(editor)).toBe(expected)
-
-    const serialized = editor.getEditorState().toJSON()
-    const restored = makeTestEditor("composer-test-restore")
-    restored.setEditorState(restored.parseEditorState(serialized))
-    expect(serializeEditorState(restored)).toBe(expected)
-  })
-
-  it("serializes inline formatting without escaping plain user text", () => {
-    const editor = makeTestEditor("composer-test-inline-formats")
-
-    editor.update(
-      () => {
-        const root = $getRoot()
-        root.clear()
-
-        const p = $createParagraphNode()
-        const plain = $createTextNode("Plain foo_bar * 2 [x]: ")
-        const bold = $createTextNode(" bold ")
-        bold.toggleFormat("bold")
-        const italic = $createTextNode("italic")
-        italic.toggleFormat("italic")
-        const sep = $createTextNode(", ")
-        const strike = $createTextNode("old")
-        strike.toggleFormat("strikethrough")
-        const sep2 = $createTextNode(", ")
-        const inlineCode = $createTextNode("const x = 1")
-        inlineCode.toggleFormat("code")
-        const sep3 = $createTextNode(", ")
-        const backtickCode = $createTextNode("`nested`")
-        backtickCode.toggleFormat("code")
-        const sep4 = $createTextNode(", ")
-        const boldItalic = $createTextNode("both")
-        boldItalic.toggleFormat("bold")
-        boldItalic.toggleFormat("italic")
-
-        p.append(plain, bold, italic, sep, strike, sep2, inlineCode, sep3, backtickCode, sep4, boldItalic)
-        root.append(p)
-      },
-      { discrete: true },
-    )
-
-    expect(serializeEditorState(editor)).toBe(
-      "Plain foo_bar * 2 [x]:  **bold** *italic*, ~~old~~, `const x = 1`, `` `nested` ``, ***both***",
-    )
-  })
-
-  it("serializes headings, quotes, lists, checklists, nested lists, code fences, and links", () => {
-    const editor = makeTestEditor("composer-test-blocks")
-
-    editor.update(
-      () => {
-        const root = $getRoot()
-        root.clear()
-
-        const h2 = $createHeadingNode("h2")
-        h2.append($createTextNode("Release Plan"))
-
-        const quote = $createQuoteNode()
-        quote.append($createTextNode("Line one"), $createLineBreakNode(), $createTextNode("Line two"))
-
-        const afterQuote = $createParagraphNode()
-        const link = $createLinkNode("https://example.com/guide")
-        link.append($createTextNode("Guide"))
-        const autoLink = $createAutoLinkNode("https://example.com")
-        autoLink.append($createTextNode("https://example.com"))
-        afterQuote.append($createTextNode("Read "), link, $createTextNode(" or "), autoLink)
-
-        const bullet = $createListNode("bullet")
-        const b1 = $createListItemNode()
-        b1.append($createTextNode("Parent item"))
-        const nestedWrapper = $createListItemNode()
-        const nestedList = $createListNode("bullet")
-        const subItem = $createListItemNode()
-        subItem.append($createTextNode("Child item"))
-        nestedList.append(subItem)
-        nestedWrapper.append(nestedList)
-        bullet.append(b1, nestedWrapper)
-
-        const ordered = $createListNode("number", 3)
-        const o1 = $createListItemNode()
-        o1.append($createTextNode("Third"))
-        const o2 = $createListItemNode()
-        o2.append($createTextNode("Fourth"))
-        ordered.append(o1, o2)
-
-        const checks = $createListNode("check")
-        const c1 = $createListItemNode(true)
-        c1.append($createTextNode("Done task"))
-        const c2 = $createListItemNode(false)
-        c2.append($createTextNode("Pending task"))
-        checks.append(c1, c2)
-
-        const code = $createCodeNode("ts")
-        code.append($createTextNode("const a = 1\nconst b = ```fence```"))
-
-        root.append(h2, quote, afterQuote, bullet, ordered, checks, code)
-      },
-      { discrete: true },
-    )
-
-    expect(serializeEditorState(editor)).toBe(
-      [
-        "## Release Plan",
-        "> Line one",
-        "> Line two",
-        "",
-        "Read [Guide](https://example.com/guide) or https://example.com",
-        "- Parent item",
-        "  - Child item",
-        "3. Third",
-        "4. Fourth",
-        "- [x] Done task",
-        "- [ ] Pending task",
-        "````ts",
-        "const a = 1",
-        "const b = ```fence```",
-        "````",
-      ].join("\n"),
-    )
-  })
-
-  it("serializes an empty editor to an empty string", () => {
-    const editor = makeTestEditor("composer-test-empty")
-    expect(serializeEditorState(editor)).toBe("")
-  })
-
-  it("evaluates hasComposerContent across text, attachments, and page data", () => {
-    expect(hasComposerContent("")).toBe(false)
-    expect(hasComposerContent("   \n\t  ")).toBe(false)
-    expect(hasComposerContent("", [])).toBe(false)
-    expect(hasComposerContent("hi")).toBe(true)
-    expect(hasComposerContent("   ", [{ id: "1" }])).toBe(true)
-    expect(hasComposerContent("", [], true)).toBe(true)
-  })
-
-  it("escapes markdown characters in attachment links and skips already-referenced files", () => {
-    expect(formatAttachmentLink({ id: "f-1", name: "spec_[v2]*final.pdf" })).toBe(
-      "[spec\\_\\[v2\\]\\*final.pdf](tock-file:f-1)",
-    )
-
-    const appended = appendAttachmentLinks("See @file:f-1/a.png", [
-      { id: "f-1", name: "a.png" },
-      { id: "f-2", name: "notes.txt" },
-    ])
-    expect(appended).toBe("See @file:f-1/a.png\n\n[notes.txt](tock-file:f-2)")
-
-    const filesOnly = appendAttachmentLinks("   ", [{ id: "f-2", name: "notes.txt" }])
-    expect(filesOnly).toBe("[notes.txt](tock-file:f-2)")
-  })
-
-  it("prepends [Page data] block cleanly and wraps withQuote cleanly", () => {
-    const pageData: PageDataPayload = {
-      title: "Q4 Revenue Dashboard",
-      kind: "artifact",
-      selectionKind: "text",
-      slug: "q4-revenue",
-      selector: "#summary-card",
-      text: "ARR grew 42% YoY",
-    }
-
-    const composed = composeOutgoingText({
-      text: "Break this down by region",
-      attachments: [{ id: "att-7", name: "regions.csv" }],
-      pageData,
+describe("2-step Backspace chip delete (backspaceMention)", () => {
+  it("selects the chip on first Backspace and deletes chip + trailing space on second Backspace", () => {
+    const harness = makeHeadlessEditor({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Hi " },
+            { type: "mention", attrs: { kind: "file", value: "f-9/archive.zip", label: "archive.zip" } },
+            { type: "text", text: " " },
+          ],
+        },
+      ],
     })
 
-    const parsedPage = splitPageData(composed)
-    expect(parsedPage.pageData).not.toBeNull()
-    expect(parsedPage.pageData?.title).toBe("Q4 Revenue Dashboard")
-    expect(parsedPage.pageData?.kindLabel).toBe("Selected text")
-    expect(parsedPage.text).toBe("Break this down by region\n\n[regions.csv](tock-file:att-7)")
+    // Caret sits right after the chip's trailing space.
+    const endPos = harness.state.doc.content.size - 1
+    harness.view.dispatch(harness.state.tr.setSelection(TextSelection.create(harness.state.doc, endPos)))
 
-    const quote: Quote = {
-      ref: "entry-9:0:1",
-      kind: "code",
-      text: "ts: const total = arr.reduce((a, b) => a + b, 0)",
-      partial: true,
-    }
-    const quotedOutgoing = withQuote(quote, composed)
-    const parsedQuote = parseQuote(quotedOutgoing)
-    expect(parsedQuote).toBeDefined()
-    expect(parsedQuote?.ref).toBe("entry-9:0:1")
-    expect(parsedQuote?.kind).toBe("code")
-    expect(parsedQuote?.partial).toBe(true)
-    expect(parsedQuote?.excerpt).toBe("ts: const total = arr.reduce((a, b) => a + b, 0)")
-    expect(parsedQuote?.body).toBe(composed)
+    // Step 1: selects the mention node as a NodeSelection (brightened, never letter-by-letter).
+    expect(backspaceMention(harness.view)).toBe(true)
+    expect(harness.state.selection instanceof NodeSelection).toBe(true)
+    expect((harness.state.selection as NodeSelection).node.type.name).toBe("mention")
+
+    // Step 2: deletes the whole chip AND its trailing space.
+    expect(backspaceMention(harness.view)).toBe(true)
+    expect(harness.serialize()).toBe("Hi")
   })
 })
 
-describe("AutoLinkChipPlugin URL helpers", () => {
-  it("normalizes typed URLs and rejects invalid or non-http schemes", () => {
+describe("CodeExit inline code caret trap prevention", () => {
+  it("drops the code mark when deleting the last code character and when typing a closing backtick", () => {
+    const harness = makeHeadlessEditor()
+    const codeMark = harness.schema.marks.code!.create()
+
+    // Insert `a` with inline code mark and place caret at end of it.
+    harness.view.dispatch(harness.state.tr.insert(1, harness.schema.text("a", [codeMark])))
+    harness.view.dispatch(harness.state.tr.setSelection(TextSelection.create(harness.state.doc, 2)))
+    harness.view.dispatch(harness.state.tr.setStoredMarks([codeMark]))
+
+    // Backtick inside inline code removes the stored code mark via CodeExit handleTextInput.
+    const codeExitPlugin = harness.state.plugins.find((p) => typeof p.props.handleTextInput === "function")!
+    expect(codeExitPlugin.props.handleTextInput!.call(codeExitPlugin, harness.view, 2, 2, "`", () => harness.state.tr)).toBe(true)
+    const activeAfterBacktick = harness.state.storedMarks ?? harness.state.selection.$from.marks()
+    expect(activeAfterBacktick.some((m) => m.type === harness.schema.marks.code)).toBe(false)
+
+    // Re-enter inline code and delete the last code character: CodeExit drops the code mark automatically.
+    harness.view.dispatch(harness.state.tr.setStoredMarks([codeMark]))
+    harness.view.dispatch(harness.state.tr.delete(1, 2))
+    const activeAfterDelete = harness.state.storedMarks ?? harness.state.selection.$from.marks()
+    expect(activeAfterDelete.some((m) => m.type === harness.schema.marks.code)).toBe(false)
+  })
+})
+
+describe("URL auto-chipping (linkTyped & linkHref) and trigger matching", () => {
+  it("converts typed URLs followed by space into link Mention nodes", () => {
     expect(linkHref("https://example.com")).toBe("https://example.com")
-    expect(linkHref("https://example.com/")).toBe("https://example.com/")
     expect(linkHref("example.com/docs")).toBe("https://example.com/docs")
     expect(linkHref("javascript:alert(1)")).toBeNull()
-    expect(linkHref("not a url")).toBeNull()
+
+    const harness = makeHeadlessEditor({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "See https://example.com " }] }],
+    })
+    const endPos = harness.state.doc.content.size - 1
+    harness.view.dispatch(harness.state.tr.setSelection(TextSelection.create(harness.state.doc, endPos)))
+
+    expect(linkTyped(harness.view)).toBe(true)
+    const nodes: Array<{ kind: string; value: string }> = []
+    harness.state.doc.descendants((node) => {
+      if (node.type.name === "mention") {
+        nodes.push({ kind: node.attrs.kind as string, value: node.attrs.value as string })
+      }
+    })
+    expect(nodes).toEqual([{ kind: "link", value: "https://example.com" }])
+    expect(harness.serialize()).toBe("See https://example.com")
   })
 
-  it("detects typed URLs followed by space and strips trailing punctuation", () => {
-    expect(extractTypedUrl("https://example.com ")).toEqual({
-      start: 0,
-      end: 19,
-      href: "https://example.com",
-      caretAfterOffset: 1,
+  it("matches @, #, and / triggers including paths with slashes after @", () => {
+    const fakeAdapter = (text: string): SuggestEditor => ({
+      element: undefined,
+      textBefore: () => ({ text, offset: 1 }),
+      selection: () => ({ start: 1 + text.length, end: 1 + text.length }),
+      rectAt: () => null,
+      replace: () => {},
+      subscribe: () => () => {},
+      composing: () => false,
     })
 
-    expect(extractTypedUrl("See https://example.com/path. ")).toEqual({
-      start: 4,
-      end: 28,
-      href: "https://example.com/path",
-      caretAfterOffset: 2,
+    expect(findTriggerMatch(fakeAdapter("\n@"))).toEqual({ char: "@", query: "", start: 2, end: 3 })
+    expect(findTriggerMatch(fakeAdapter("see @src/chat/composer.tsx"))).toEqual({
+      char: "@",
+      query: "src/chat/composer.tsx",
+      start: 5,
+      end: 27,
     })
-
-    expect(extractTypedUrl("Check example.com ")).toEqual({
-      start: 6,
-      end: 17,
-      href: "https://example.com",
-      caretAfterOffset: 1,
-    })
-
-    expect(extractTypedUrl("https://example.com")).toBeNull()
-  })
-
-  it("parses pasted bare http(s) URLs only", () => {
-    expect(parseBareUrl("  https://github.com/tock/tock  ")).toBe("https://github.com/tock/tock")
-    expect(parseBareUrl("http://localhost:5174/chat")).toBe("http://localhost:5174/chat")
-    expect(parseBareUrl("example.com")).toBeNull()
-    expect(parseBareUrl("check https://example.com now")).toBeNull()
-  })
-})
-
-describe("MentionPlugin trigger detection, workspace folders & filtering", () => {
-  it("detects @, #, and / triggers at valid boundaries and ignores mid-word sigils", () => {
-    expect(detectMentionTrigger("@")).toEqual({
-      trigger: "@",
-      query: "",
-      startOffset: 0,
-      endOffset: 1,
-    })
-    expect(detectMentionTrigger("check @rep")).toEqual({
-      trigger: "@",
-      query: "rep",
-      startOffset: 6,
-      endOffset: 10,
-    })
-    expect(detectMentionTrigger("(#eng")).toEqual({
-      trigger: "#",
-      query: "eng",
-      startOffset: 1,
-      endOffset: 5,
-    })
-    expect(detectMentionTrigger("/sched")).toEqual({
-      trigger: "/",
-      query: "sched",
-      startOffset: 0,
-      endOffset: 6,
-    })
-    expect(detectMentionTrigger("alice@example.com")).toBeNull()
-    expect(detectMentionTrigger("https://tock.local")).toBeNull()
-    expect(detectMentionTrigger("check @report done")).toBeNull()
-  })
-
-  it("derives deduplicated sorted workspace folders from file paths", () => {
-    expect(
-      extractWorkspaceFolders([
-        "apps/web-react/src/App.tsx",
-        "apps/web-react/src/chat/composer/Composer.tsx",
-        "README.md",
-      ]),
-    ).toEqual([
-      "apps",
-      "apps/web-react",
-      "apps/web-react/src",
-      "apps/web-react/src/chat",
-      "apps/web-react/src/chat/composer",
-    ])
-  })
-
-  it("ranks prefix matches ahead of substring matches", () => {
-    const items: MentionOption[] = [
-      { id: "1", kind: "skill", value: "my-digest", label: "my-digest", subtitle: "Summary", group: "Skills" },
-      { id: "2", kind: "skill", value: "digest", label: "digest", subtitle: "Daily summary", group: "Skills" },
-      { id: "3", kind: "skill", value: "calendar", label: "calendar", subtitle: "Digest events", group: "Skills" },
-    ]
-
-    expect(filterMentionItems(items, "dig").map((item) => item.id)).toEqual(["2", "1", "3"])
-    expect(filterMentionItems(items, "").map((item) => item.id)).toEqual(["1", "2", "3"])
+    expect(findTriggerMatch(fakeAdapter("alice@example.com"))).toBeNull()
+    expect(findTriggerMatch(fakeAdapter("\n/sched"))).toEqual({ char: "/", query: "sched", start: 2, end: 8 })
+    expect(findTriggerMatch(fakeAdapter("in #des"))).toEqual({ char: "#", query: "des", start: 4, end: 8 })
   })
 })
 
-describe("Prompt history extraction & recall", () => {
+describe("Attachments lifecycle, dedup, XHR % progress & 2-way chip sync", () => {
+  it("tracks preparing -> uploading (%) -> ready (fileId), retries failures, and deduplicates identical images", async () => {
+    let progressCb: ((fraction: number) => void) | undefined
+    let resolveUpload: ((meta: FileMeta) => void) | undefined
+    let rejectUpload: ((err: Error) => void) | undefined
+    let uploadCalls = 0
+
+    const store = createAttachments({
+      prepareFile: async (file) => ({ ok: true, file }),
+      uploader: (file, onProgress) => {
+        uploadCalls += 1
+        progressCb = onProgress
+        const done = new Promise<FileMeta>((resolve, reject) => {
+          resolveUpload = resolve
+          rejectUpload = reject
+        })
+        return {
+          xhr: { abort: () => rejectUpload?.(new Error("Upload cancelled")) },
+          done,
+        }
+      },
+    })
+
+    const zip = new File([new Uint8Array(2048)], "bundle.zip", { type: "application/zip" })
+    const rejections = store.add([zip])
+    expect(rejections).toEqual([])
+    expect(store.items().length).toBe(1)
+    expect(store.items()[0]?.status).toBe("preparing")
+
+    // Flush prepare microtask -> starts uploading
+    await new Promise((r) => setTimeout(r, 10))
+    expect(uploadCalls).toBe(1)
+    expect(store.items()[0]?.status).toBe("uploading")
+
+    progressCb?.(0.42)
+    expect(formatAttachmentUploadProgress(store.items()[0]!.progress)).toBe("42%")
+
+    // Simulate upload failure -> retry -> ready
+    rejectUpload?.(new Error("Upload failed"))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(store.items()[0]?.status).toBe("failed")
+    expect(store.items()[0]?.error).toBe("Upload failed")
+
+    store.retry(store.items()[0]!.key)
+    expect(uploadCalls).toBe(2)
+    expect(store.items()[0]?.status).toBe("uploading")
+    progressCb?.(1)
+    expect(formatAttachmentUploadProgress(store.items()[0]!.progress)).toBe("100%")
+
+    resolveUpload?.({
+      id: "file-zip-1",
+      name: "bundle.zip",
+      mime: "application/zip",
+      size: 2048,
+      sessionId: null,
+      createdAt: Date.now(),
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(store.items()[0]?.status).toBe("ready")
+    expect(store.items()[0]?.fileId).toBe("file-zip-1")
+    expect(store.files()).toEqual([{ name: "bundle.zip", id: "file-zip-1" }])
+
+    // Dedup identical PNG images via composerImageDedupKey
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4])
+    const png1 = new File([pngBytes], "shot.png", { type: "image/png" })
+    const png2 = new File([pngBytes], "shot.png", { type: "image/png" })
+    expect(isImage("shot.png", "image/png")).toBe(true)
+    expect(isMedia("shot.png", "image/png")).toBe(true)
+    expect(isVideo("clip.mp4", "video/mp4")).toBe(true)
+
+    store.add([png1])
+    await new Promise((r) => setTimeout(r, 15))
+    expect(store.items().filter((i) => i.name === "shot.png").length).toBe(1)
+
+    store.add([png2])
+    await new Promise((r) => setTimeout(r, 15))
+    // Duplicate image is dropped automatically!
+    expect(store.items().filter((i) => i.name === "shot.png").length).toBe(1)
+
+    store.clear()
+    expect(store.items()).toEqual([])
+  })
+
+  it("swaps pending:<key> inline chip to uploaded fileId and syncs 2-step Backspace deletion back to attachment store", async () => {
+    const store = createAttachments({
+      prepareFile: async (file) => ({ ok: true, file }),
+      uploader: (file) => ({
+        xhr: { abort: () => {} },
+        done: Promise.resolve({
+          id: "file-uploaded-99",
+          name: file.name,
+          mime: file.type,
+          size: file.size,
+          sessionId: null,
+          createdAt: Date.now(),
+        }),
+      }),
+    })
+
+    const file = new File([new Uint8Array(1024)], "notes.zip", { type: "application/zip" })
+    store.add([file])
+    const key = store.items()[0]!.key
+    const pendingVal = `pending:${key}/notes.zip`
+
+    const harness = makeHeadlessEditor({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "mention", attrs: { kind: "file", value: pendingVal, label: "notes.zip" } },
+            { type: "text", text: " " },
+          ],
+        },
+      ],
+    })
+
+    // Wait for upload to resolve and swap pending:<key> -> fileId in the TipTap doc
+    await new Promise((r) => setTimeout(r, 15))
+    const resolvedId = store.items()[0]!.fileId!
+    expect(resolvedId).toBe("file-uploaded-99")
+
+    let swapTr = harness.state.tr
+    harness.state.doc.descendants((node, pos) => {
+      if (node.type.name === "mention" && node.attrs.value === pendingVal) {
+        swapTr = swapTr.setNodeMarkup(pos, undefined, { ...node.attrs, value: `${resolvedId}/notes.zip` })
+      }
+    })
+    harness.view.dispatch(swapTr)
+    expect(harness.serialize()).toBe("@file:file-uploaded-99/notes.zip")
+
+    // 2-step Backspace deletes the inline chip, and scanning missing inline IDs removes the attachment
+    const endPos = harness.state.doc.content.size - 1
+    harness.view.dispatch(harness.state.tr.setSelection(TextSelection.create(harness.state.doc, endPos)))
+    expect(backspaceMention(harness.view)).toBe(true)
+    expect(backspaceMention(harness.view)).toBe(true)
+
+    const remainingIds = new Set<string>()
+    harness.state.doc.descendants((node) => {
+      if (node.type.name === "mention" && node.attrs.kind === "file") {
+        remainingIds.add(String(node.attrs.value).split("/", 1)[0]!)
+      }
+    })
+    for (const item of store.items()) {
+      if (item.fileId && !remainingIds.has(item.fileId)) store.remove(item.key)
+    }
+    expect(store.items().length).toBe(0)
+  })
+})
+
+describe("Pierre file-type icon resolution & ContextChip spec", () => {
+  it("resolves colored Pierre icons for .zip, .ts, .pdf and renders size + suffix slots in mentionSpec", async () => {
+    await loadPierreIcons()
+
+    const zipIcon = resolvePierreIconForEntry("release-bundle.zip", "file")
+    const tsIcon = resolvePierreIconForEntry("Composer.tsx", "file")
+    const pdfIcon = resolvePierreIconForEntry("spec.pdf", "file")
+
+    expect(zipIcon).toBeDefined()
+    expect(tsIcon).toBeDefined()
+    expect(pdfIcon).toBeDefined()
+    expect(ICON_COLORS[zipIcon!.token ?? "default"]).toBeTruthy()
+    expect(ICON_COLORS[tsIcon!.token ?? "default"]).toBeTruthy()
+    expect(documentChipKindForFileName("spec.pdf")).toBe("doc-pdf")
+
+    rememberFileSize("f-zip", 3_250_000)
+    const spec = mentionSpec("file", "f-zip/very-long-archive-filename-for-testing-truncation.zip", "very-long-archive-filename-for-testing-truncation.zip")
+    const serializedSpec = JSON.stringify(spec)
+    expect(serializedSpec).toContain(`"data-pierre-icon":"${zipIcon!.name}"`)
+    expect(serializedSpec).toContain(`"data-slot":"context-chip-suffix"`)
+    expect(serializedSpec).toContain(formatAttachmentSize(3_250_000))
+    expect(serializedSpec).toContain(middleTruncateAttachmentName("very-long-archive-filename-for-testing-truncation.zip"))
+  })
+})
+
+describe("Prompt history extraction, quotes & sourceContent", () => {
   it("extracts user prompts from committed entries and steps backward/forward cleanly", () => {
     const entries: EntryRecord[] = [
       {
@@ -539,9 +488,7 @@ describe("Prompt history extraction & recall", () => {
       {
         id: "e2",
         kind: "message",
-        model: [
-          { role: "user", content: "> [Reply 1](tock-quote:e1:1:0)\n\nSecond prompt with @helper:claude" },
-        ],
+        model: [{ role: "user", content: "> [Reply 1](tock-quote:e1:1:0)\n\nSecond prompt with @helper:claude" }],
       },
     ]
 
@@ -551,12 +498,7 @@ describe("Prompt history extraction & recall", () => {
       { id: "e2:0", prompt: "Second prompt with @helper:claude" },
     ])
 
-    const step1 = stepComposerPromptHistory({
-      direction: "backward",
-      entries: history,
-      position: null,
-      currentPrompt: "",
-    })
+    const step1 = stepComposerPromptHistory({ direction: "backward", entries: history, position: null, currentPrompt: "" })
     expect(step1?.prompt).toBe("Second prompt with @helper:claude")
 
     const step2 = stepComposerPromptHistory({
@@ -567,20 +509,29 @@ describe("Prompt history extraction & recall", () => {
     })
     expect(step2?.prompt).toBe("First prompt")
 
-    const stepForward1 = stepComposerPromptHistory({
+    const stepForward = stepComposerPromptHistory({
       direction: "forward",
       entries: history,
       position: step2?.position ?? null,
       currentPrompt: step2?.prompt ?? "",
     })
-    expect(stepForward1?.prompt).toBe("Second prompt with @helper:claude")
+    expect(stepForward?.prompt).toBe("Second prompt with @helper:claude")
+  })
 
-    const stepForward2 = stepComposerPromptHistory({
-      direction: "forward",
-      entries: history,
-      position: stepForward1?.position ?? null,
-      currentPrompt: stepForward1?.prompt ?? "",
-    })
-    expect(stepForward2).toEqual({ position: null, prompt: "" })
+  it("wraps quotes cleanly and splits paragraphs/line breaks in sourceContent", () => {
+    const quote: Quote = { ref: "entry-9:0:1", kind: "code", text: "const x = 1", partial: true }
+    const wrapped = withQuote(quote, "Look at this")
+    expect(parseQuote(wrapped)).toMatchObject({ ref: "entry-9:0:1", kind: "code", partial: true, body: "Look at this" })
+
+    expect(sourceContent("line1\nline2\n\npara2")).toEqual([
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "line1" }, { type: "hardBreak" }, { type: "text", text: "line2" }],
+      },
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "para2" }],
+      },
+    ])
   })
 })

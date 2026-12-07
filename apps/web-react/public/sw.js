@@ -1,11 +1,11 @@
-/* Tock React v9 Service Worker:
- * - Bumps cache version (v9) so activate() immediately deletes stale v8 Solid caches.
+/* Tock React v10 Service Worker:
+ * - Bumps cache version (v10) so activate() immediately deletes stale v9 caches.
  * - Navigations use Network-First (falling back to cached shell offline), so every new deploy
  *   appears on the very first page load instead of serving a stale shell.
  * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First. */
-const SHELL = "tock-shell-v9"
-const ASSETS = "tock-assets-v9"
-const VISUALS = "tock-visuals-v9"
+const SHELL = "tock-shell-v10"
+const ASSETS = "tock-assets-v10"
+const VISUALS = "tock-visuals-v10"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/

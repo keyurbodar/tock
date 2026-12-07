@@ -4,19 +4,16 @@ import {
   CheckCircle2,
   CircleDashed,
   Clock,
-  FileCode2,
-  FileSpreadsheet,
-  FileText,
   Film,
   Folder,
   Globe,
   Hash,
   Image as ImageIcon,
   Plug,
-  Presentation,
   Quote,
 } from "lucide-react"
 import { useState, type MouseEvent, type ReactNode } from "react"
+import { PierreEntryIcon, pierreIcons, usePierreIcons } from "~/components/chat/PierreEntryIcon"
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip"
 import { cn } from "~/lib/utils"
 
@@ -39,6 +36,7 @@ const CONTEXT_CHIP_KIND = {
   thread: "[--context-chip-accent:var(--context-chip-thread)]",
   environment: "[--context-chip-accent:var(--context-chip-environment)]",
   citation: "[--context-chip-accent:var(--context-chip-citation)]",
+  // PDF red reads as the invalid state, so only the icon carries it.
   "doc-pdf":
     "[--context-chip-accent:var(--context-chip-doc-pdf)] [--context-chip-ink:var(--context-chip-message-ink,currentColor)] [--document-icon-stroke:var(--context-chip-message-ink,var(--context-chip-accent))]",
   "doc-word": "[--context-chip-accent:var(--context-chip-doc-word)]",
@@ -49,25 +47,50 @@ const CONTEXT_CHIP_KIND = {
 
 export type ContextChipKind = keyof typeof CONTEXT_CHIP_KIND
 
+/** t3code's chip states: unresolved falls back to the text colour; invalid takes the invalid accent. */
 export const CONTEXT_CHIP_STATE_CLASS =
   "data-[state=unresolved]:[--context-chip-accent:currentColor] data-[state=invalid]:[--context-chip-accent:var(--context-chip-invalid,var(--cds-text-danger))] data-[state=invalid]:[--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))]"
+
+export const contextChipStateClass = CONTEXT_CHIP_STATE_CLASS
+
+/**
+ * Tock's chip leads, sized to the chip's 1em icon box and selected as t3code's composer chips are.
+ */
+export const chipLead = {
+  slot: "inline-grid size-[1em] flex-none place-items-center self-center",
+  avatar: "rounded-full bg-context-chip text-[0.6em] font-semibold",
+  thumb: "rounded-sm object-cover",
+  slash: "text-secondary",
+  favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-sm [&>svg]:absolute [&>svg]:inset-0",
+  selected: "[&.ProseMirror-selectednode]:bg-context-chip [&.ProseMirror-selectednode]:outline-none",
+} as const
 
 export const CONTEXT_CHIP_LABEL_CLASS =
   "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors [:is(button:enabled,a,[data-mention]):hover>&]:decoration-current"
 
+export const contextChipLabelClass = CONTEXT_CHIP_LABEL_CLASS
+
+/** t3code:components/contextChipParts.tsx ImageChipButton/FileChipContent's label: middle-truncated name, size and suffix in text-3xs. */
+export const FILE_CHIP_LABEL_CLASS = "flex items-baseline gap-[0.33em]"
+export const FILE_CHIP_NAME_CLASS = "min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap"
+export const FILE_CHIP_SIZE_CLASS = "shrink-0 text-3xs text-current"
+
 export const contextChipClass = (kind: ContextChipKind = "neutral", extra?: string): string =>
   cn(CONTEXT_CHIP_BASE, CONTEXT_CHIP_KIND[kind], CONTEXT_CHIP_STATE_CLASS, extra)
 
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp|heic)$/i
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|heic|heif)$/i
 const VIDEO_EXT = /\.(mp4|mov|webm|m4v|mkv|avi)$/i
 const PDF_EXT = /\.pdf$/i
 const WORD_EXT = /\.(docx?|rtf|odt|pages)$/i
 const SHEET_EXT = /\.(xlsx?|csv|tsv|ods|numbers)$/i
 const SLIDES_EXT = /\.(pptx?|key|odp)$/i
 const EPUB_EXT = /\.epub$/i
-const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|c|cpp|h|hpp|cs|rb|php|sh|bash|zsh|sql|json|ya?ml|toml|xml|html?|css|scss|md|mdx)$/i
 
 export function documentChipKindForFileName(fileName: string): ContextChipKind | undefined {
+  const fromPierre = pierreIcons()?.documentChipKindForFileName(fileName) as
+    | Extract<ContextChipKind, `doc-${string}`>
+    | undefined
+  if (fromPierre) return fromPierre
   if (PDF_EXT.test(fileName)) return "doc-pdf"
   if (WORD_EXT.test(fileName)) return "doc-word"
   if (SHEET_EXT.test(fileName)) return "doc-spreadsheet"
@@ -75,6 +98,8 @@ export function documentChipKindForFileName(fileName: string): ContextChipKind |
   if (EPUB_EXT.test(fileName)) return "doc-epub"
   return undefined
 }
+
+export const documentChipKind = documentChipKindForFileName
 
 export function chipKindForMention(
   kind: MentionKind | "link" | "citation" | "code",
@@ -124,14 +149,8 @@ export function formatMentionDate(value: string): string {
 }
 
 export function shortLinkHost(href: string): string {
-  try {
-    const u = new URL(href)
-    const host = u.hostname.replace(/^www\./, "")
-    const path = u.pathname === "/" ? "" : u.pathname.replace(/\/$/, "")
-    return path ? `${host}${path.length > 22 ? `${path.slice(0, 22)}…` : path}` : host
-  } catch {
-    return href
-  }
+  const bare = href.replace(/^https?:\/\//i, "").replace(/^www\./, "").replace(/\/$/, "")
+  return bare.length > 26 ? `${bare.slice(0, 26).replace(/[./-]+$/, "")}…` : bare
 }
 
 function FaviconLead({ href }: { readonly href: string }) {
@@ -146,12 +165,16 @@ function FaviconLead({ href }: { readonly href: string }) {
     return <Globe className="size-[1em] shrink-0" aria-hidden="true" />
   }
   return (
-    <span className="relative inline-grid size-[1em] shrink-0 place-items-center self-center" aria-hidden="true">
+    <span className={cn(chipLead.slot, chipLead.favicon)} aria-hidden="true">
+      <Globe data-fav-glyph="" className="size-[1em] shrink-0" />
       <img
         src={`/api/link/icon?host=${encodeURIComponent(host)}`}
         alt=""
         decoding="async"
         draggable={false}
+        onLoad={(event) => {
+          event.currentTarget.parentElement?.querySelector<SVGElement>("[data-fav-glyph]")?.style.setProperty("opacity", "0")
+        }}
         onError={() => setFailed(true)}
         className="size-[1em] rounded-xs object-cover"
       />
@@ -185,10 +208,11 @@ function FileLeadIcon({ name, gone, thumbSrc }: { readonly name: string; readonl
     return <ImageIcon className="size-[1em] shrink-0" aria-hidden="true" />
   }
   if (VIDEO_EXT.test(name)) return <Film className="size-[1em] shrink-0" aria-hidden="true" />
-  if (SHEET_EXT.test(name)) return <FileSpreadsheet className="size-[1em] shrink-0" aria-hidden="true" />
-  if (SLIDES_EXT.test(name)) return <Presentation className="size-[1em] shrink-0" aria-hidden="true" />
-  if (CODE_EXT.test(name)) return <FileCode2 className="size-[1em] shrink-0" aria-hidden="true" />
-  return <FileText className="size-[1em] shrink-0" aria-hidden="true" />
+  return (
+    <span className={chipLead.slot} data-lead="pierre" aria-hidden="true">
+      <PierreEntryIcon pathValue={name} kind="file" className="size-[1em]" />
+    </span>
+  )
 }
 
 export interface ContextChipProps {
@@ -201,6 +225,7 @@ export interface ContextChipProps {
   readonly href?: string
   readonly external?: boolean
   readonly gone?: boolean
+  readonly invalid?: boolean
   readonly selected?: boolean
   readonly suffix?: string
   readonly onClick?: (event: MouseEvent<HTMLElement>) => void
@@ -217,11 +242,13 @@ export function ContextChip({
   href,
   external,
   gone,
+  invalid,
   selected,
   suffix,
   onClick,
   className,
 }: ContextChipProps) {
+  usePierreIcons()
   const fileInfo = kind === "file" ? fileParts(value) : null
   const resolvedLabel =
     explicitLabel ??
@@ -280,7 +307,7 @@ export function ContextChip({
       break
     case "skill":
       lead = (
-        <span className="inline-grid size-[1em] shrink-0 place-items-center font-mono opacity-80" aria-hidden="true">
+        <span className={cn(chipLead.slot, chipLead.slash)} aria-hidden="true">
           /
         </span>
       )
@@ -288,10 +315,7 @@ export function ContextChip({
     case "helper":
     case "person":
       lead = (
-        <span
-          className="inline-grid size-[1em] shrink-0 place-items-center rounded-full bg-context-chip text-[0.6em] font-semibold"
-          aria-hidden="true"
-        >
+        <span className={cn(chipLead.slot, chipLead.avatar)} aria-hidden="true">
           {initialsOf(resolvedLabel)}
         </span>
       )
@@ -320,14 +344,22 @@ export function ContextChip({
         data-slot="context-chip-label"
         className={cn(
           CONTEXT_CHIP_LABEL_CLASS,
-          kind === "file" && "flex items-baseline gap-[0.33em]",
+          kind === "file" && FILE_CHIP_LABEL_CLASS,
         )}
       >
-        <span className={kind === "file" ? "min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap" : undefined}>
+        <span className={kind === "file" ? FILE_CHIP_NAME_CLASS : undefined}>
           {kind === "citation" ? `“${displayName}”` : displayName}
         </span>
-        {sizeText && <span className="shrink-0 text-3xs text-current opacity-75">{sizeText}</span>}
-        {suffix && <span className="shrink-0 text-3xs text-current opacity-75">{suffix}</span>}
+        {sizeText && <span className={FILE_CHIP_SIZE_CLASS}>{sizeText}</span>}
+        {kind === "file" ? (
+          <span className="text-3xs text-current empty:hidden" data-slot="context-chip-suffix">
+            {suffix ?? ""}
+          </span>
+        ) : suffix ? (
+          <span className="text-3xs text-current" data-slot="context-chip-suffix">
+            {suffix}
+          </span>
+        ) : null}
       </span>
     </>
   )
@@ -336,6 +368,7 @@ export function ContextChip({
     chipKind,
     cn(
       "align-baseline",
+      chipLead.selected,
       selected && "bg-context-chip px-1",
       className,
     ),
@@ -346,7 +379,8 @@ export function ContextChip({
     "data-mention": "",
     "data-kind": kind,
     "data-value": value,
-    "data-state": gone ? "unresolved" : undefined,
+    ...(kind === "file" ? { "data-label": resolvedLabel } : {}),
+    "data-state": gone ? "unresolved" : invalid ? "invalid" : undefined,
     className: sharedClass,
   }
 

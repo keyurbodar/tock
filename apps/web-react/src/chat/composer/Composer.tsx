@@ -6,29 +6,16 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type CSSProperties,
-  type DragEvent,
   type FormEvent,
-  type KeyboardEvent,
-  type PointerEvent,
-  type RefObject,
 } from "react"
-import { CodeHighlightNode, CodeNode } from "@lexical/code"
-import { AutoLinkNode, LinkNode } from "@lexical/link"
-import { ListItemNode, ListNode } from "@lexical/list"
-import { CHECK_LIST, TRANSFORMERS } from "@lexical/markdown"
-import { CheckListPlugin } from "@lexical/react/LexicalCheckListPlugin"
-import { LexicalComposer, type InitialConfigType } from "@lexical/react/LexicalComposer"
-import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
-import { ContentEditable } from "@lexical/react/LexicalContentEditable"
-import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary"
-import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin"
-import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin"
-import { ListPlugin } from "@lexical/react/LexicalListPlugin"
-import { MarkdownShortcutPlugin } from "@lexical/react/LexicalMarkdownShortcutPlugin"
-import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin"
-import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin"
-import { HeadingNode, QuoteNode } from "@lexical/rich-text"
+import { createPortal } from "react-dom"
+import { useNavigate } from "@tanstack/react-router"
+import type { Editor, JSONContent } from "@tiptap/core"
+import {
+  clipboardHtmlImageContent,
+  imagesToAttachBesidePastedText,
+  shouldHandleComposerAttachmentPaste,
+} from "@tock/client/chat/composerAttachmentFiles"
 import {
   buildComposerPromptHistoryEntries,
   stepComposerPromptHistory,
@@ -36,122 +23,94 @@ import {
   type ComposerPromptHistoryMessage,
   type ComposerPromptHistoryPosition,
 } from "@tock/client/chat/composerPromptHistory"
-import {
-  fileParts,
-  MAIN_THREAD_ID,
-  splitMentions,
-  type EntryRecord,
-  type MentionKind,
-} from "@tock/protocol"
-import {
-  $createParagraphNode,
-  $createTextNode,
-  $getRoot,
-  $getSelection,
-  $isLineBreakNode,
-  $isRangeSelection,
-  $isTextNode,
-  COMMAND_PRIORITY_HIGH,
-  COMMAND_PRIORITY_LOW,
-  COMMAND_PRIORITY_NORMAL,
-  FORMAT_TEXT_COMMAND,
-  KEY_ARROW_DOWN_COMMAND,
-  KEY_ARROW_UP_COMMAND,
-  KEY_DOWN_COMMAND,
-  KEY_ENTER_COMMAND,
-  KEY_ESCAPE_COMMAND,
-  PASTE_COMMAND,
-  type EditorState,
-  type LexicalNode,
-} from "lexical"
+import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
+import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
+import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
+import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
+import { MAIN_THREAD_ID, type EntryRecord, type MentionKind } from "@tock/protocol"
 import {
   ArrowUp,
   AtSign,
+  Bookmark,
   CornerUpLeft,
-  Loader2,
+  FileText,
+  Image as ImageIcon,
+  Keyboard,
   Paperclip,
   Plus,
   Square,
   WifiOff,
 } from "lucide-react"
 import { clearQuote, excerpt, quoteFor, useQuote, withQuote } from "~/chat/quote"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui"
-import { splitPageData } from "~/lib/page-data-codec"
+import { Lightbox, type LightboxImage } from "~/chat/transcript/Lightbox"
+import {
+  ComposerAttachmentFileList,
+  ComposerAttachmentMediaRow,
+  ComposerChipUploadStatus,
+  fileAttachments,
+  mediaAttachments,
+  videoAttachments,
+} from "~/components/chat/ComposerAttachmentStrip"
+import {
+  ComposerCommandMenu,
+  type ComposerCommandIcon,
+  type ComposerCommandItem,
+  type ComposerMenuController,
+  type ComposerTriggerMatch,
+} from "~/components/chat/ComposerCommandMenu"
+import { ComposerStash } from "~/components/chat/ComposerStash"
+import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
+import { usePierreIcons } from "~/components/chat/PierreEntryIcon"
+import { Button, Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui"
+import { behavior } from "~/lib/behavior"
+import { idb } from "~/lib/idb"
+import { limits } from "~/lib/limits"
+import { formatPageDataForPrompt, splitPageData } from "~/lib/page-data-codec"
+import { rpc } from "~/lib/rpc"
+import { STATUS_LABEL, statusOf } from "~/lib/status"
 import { cn } from "~/lib/utils"
 import {
   abortThread,
-  pushAppToast,
   sendMessage,
   titleOf,
   useAppStore,
   useConnection,
   useSessionById,
+  useSessions,
   useThreadLive,
 } from "~/state/app-store"
+import { useSkillsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import {
-  AttachmentStrip,
-  extractClipboardFiles,
-  extractDroppedFiles,
-  useComposerAttachments,
-} from "./AttachmentStrip"
-import { AutoLinkChipPlugin, linkHref, PROGRAMMATIC_EDIT_TAG } from "./AutoLinkChipPlugin"
-import { $createMentionNode, MentionNode } from "./MentionNode"
-import { MentionPlugin } from "./MentionPlugin"
+  extension,
+  getAttachmentsForSession,
+  isMedia,
+  useAttachmentItems,
+  withFiles,
+  type Attachment,
+  type AttachmentsStore,
+  type Rejection,
+} from "./attachments"
+import type { ExpandedImagePreview } from "./ExpandedImagePreview"
+import {
+  APPS,
+  GROUP_NAMES,
+  HELPERS,
+  rememberFileSize,
+  setSkillListCache,
+  skillList,
+  upgradePendingPierreChips,
+  viewOf,
+} from "./mention"
+import { editorAdapter, linkHref, linkTyped, opensLine, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
 import { PageDataChip } from "./PageDataChip"
 import { QueueStrip } from "./QueueStrip"
-import {
-  composeOutgoingText,
-  hasComposerContent,
-  serializeEditorState,
-  serializeLexicalState,
-} from "./serializer"
 
-const COMPOSER_NODES = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  CodeNode,
-  CodeHighlightNode,
-  LinkNode,
-  AutoLinkNode,
-  MentionNode,
-]
+type Kit = typeof import("./editor-kit")
 
-const COMPOSER_MARKDOWN_TRANSFORMERS = [CHECK_LIST, ...TRANSFORMERS]
-
-const COMPOSER_THEME = {
-  paragraph: "m-0",
-  heading: {
-    h1: "m-0 text-base font-semibold leading-snug text-primary",
-    h2: "m-0 text-base font-semibold leading-snug text-primary",
-    h3: "m-0 text-footnote font-semibold leading-snug text-primary",
-  },
-  quote: "m-0 pl-2.5 text-secondary shadow-[inset_2px_0_0_var(--cds-fill-secondary)]",
-  list: {
-    ul: "m-0 list-disc pl-5",
-    ol: "m-0 list-decimal pl-5",
-    checklist: "m-0 list-none pl-0",
-    listitem: "my-0.5",
-    listitemChecked:
-      "relative cursor-pointer pl-5 text-secondary line-through outline-none before:absolute before:left-0 before:top-[0.22em] before:size-3.5 before:rounded-xs before:border before:border-(--cds-fill-accent) before:bg-fill-accent before:content-[''] after:absolute after:left-[0.28rem] after:top-[0.38em] after:h-2 after:w-1 after:rotate-45 after:border-r-2 after:border-b-2 after:border-(--cds-on-primary) after:content-['']",
-    listitemUnchecked:
-      "relative cursor-pointer pl-5 outline-none before:absolute before:left-0 before:top-[0.22em] before:size-3.5 before:rounded-xs before:border before:border-(--cds-border-line) before:bg-surface-0 before:content-['']",
-    nested: {
-      listitem: "list-none",
-    },
-  },
-  code: "my-1 block overflow-x-auto rounded-lg bg-fill-secondary/70 px-2.5 py-1.5 font-mono text-caption leading-relaxed text-primary",
-  link: "text-primary underline decoration-(--cds-text-accent) decoration-dotted underline-offset-[3px]",
-  text: {
-    bold: "font-semibold",
-    italic: "italic",
-    strikethrough: "line-through",
-    underline: "underline",
-    code: "rounded-sm bg-fill-secondary px-1 py-px font-mono text-[0.9em] text-primary",
-  },
-}
+const C = behavior.composer
+const plural = new Intl.PluralRules("en")
+const messageCount = (n: number) => `${n} ${plural.select(n) === "one" ? "message" : "messages"}`
 
 const OVERLAY_SELECTORS = [
   '[role="dialog"]',
@@ -161,21 +120,85 @@ const OVERLAY_SELECTORS = [
   '[data-slot="menu-content"]',
   '[data-slot="popover-content"]',
   '[data-slot="dialog-content"]',
-  "[data-sheet]",
+  "[data-composer-suggestions]",
 ].join(", ")
 
-const SINGLE_LINE_HEIGHT_PX = 48
-const COMPACT_SNAP_PX = 52
-const DEFAULT_EXPANDED_MAX_PX = 448
+const overlayOpen = () => typeof document !== "undefined" && document.querySelector(OVERLAY_SELECTORS) !== null
 
-function isSafeLinkUrl(url: string): boolean {
-  return linkHref(url) !== null
+const pressable = (el: Element | null) =>
+  el instanceof HTMLElement &&
+  (el.tagName === "BUTTON" ||
+    el.tagName === "A" ||
+    el.getAttribute("role") === "button" ||
+    el.getAttribute("role") === "link")
+
+/**
+ * The draft's rich text, in t3code's values: marks, code, lists, quotes, links, headings, rules and task lists, and long
+ * unbroken input that wraps inside the field instead of running under Send.
+ */
+const inputRich =
+  "composer-tiptap min-h-7 ps-1.5 py-[calc((--spacing(7)-1lh)/2)] text-base pointer-fine:text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through"
+
+const commands: readonly {
+  readonly key: "new" | "stash" | "files" | "paste" | "shortcuts"
+  readonly label: string
+  readonly hint: string
+  readonly icon: ComposerCommandIcon
+}[] = [
+  { key: "new", label: "new", hint: "Start a new chat", icon: "note-pencil" },
+  { key: "stash", label: "stash", hint: "Stash current draft for later", icon: "bookmark-simple" },
+  { key: "files", label: "files", hint: "Add photos and files", icon: "paperclip" },
+  { key: "paste", label: "paste", hint: "Paste from clipboard", icon: "clipboard-text" },
+  { key: "shortcuts", label: "shortcuts", hint: "Keyboard shortcuts", icon: "keyboard" },
+]
+
+/** Each chat's draft as document JSON, newest last (evicted drafts stay in IndexedDB). */
+const drafts = new Map<string, JSONContent>()
+const DRAFTS_KEPT = 32
+const keepDraft = (key: string, json: JSONContent) => {
+  drafts.delete(key)
+  drafts.set(key, json)
+  for (const oldest of drafts.keys()) {
+    if (drafts.size <= DRAFTS_KEPT) break
+    drafts.delete(oldest)
+  }
 }
 
+const PENDING_REF = "pending:"
+const pendingRefId = (key: string) => `${PENDING_REF}${key}`
+const isPendingChip = (node: JSONContent) =>
+  node.type === "mention" &&
+  node.attrs?.kind === "file" &&
+  typeof node.attrs.value === "string" &&
+  node.attrs.value.startsWith(PENDING_REF)
+
+/** A draft as it is stored: a chip for an upload still in flight names nothing a later session can resolve, so it is left out. */
+export const storableDraft = (node: JSONContent): JSONContent =>
+  node.content ? { ...node, content: node.content.filter((child) => !isPendingChip(child)).map(storableDraft) } : node
+
+/** Text as the document it was typed as: a blank line starts a paragraph and a single newline is a line break. */
+export const sourceContent = (value: string): JSONContent[] =>
+  value
+    .replace(/\r\n?/g, "\n")
+    .split(/\n{2,}/)
+    .map((block) => ({
+      type: "paragraph",
+      content: block
+        .split("\n")
+        .flatMap((line, index) => [...(index > 0 ? [{ type: "hardBreak" }] : []), ...(line ? [{ type: "text", text: line }] : [])]),
+    }))
+
+const URL_ONLY = /^https?:\/\/\S+$/
+const STRUCTURED_HTML = /<(table|h[1-6]|ul|ol|blockquote|pre|hr)[\s>]/i
+const MARKDOWN =
+  /(^|\n)(#{1,6} |[-*+] |\d+\. |> |```|---)|~~[^~\n]+~~|\*\*[^*\n]+\*\*|(^|\s)_[^_\n]+_(\s|$)|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)/
+const TABLE_ROW = /^\s*\|.*\|\s*$/
+const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/
+const hasTable = (markdown: string) =>
+  markdown.split("\n").some((line, index, lines) => TABLE_ROW.test(line) && TABLE_RULE.test(lines[index + 1] ?? ""))
+
 /** Extract recallable user prompts from committed transcript entries (oldest first). */
-export function extractSentPromptHistory(
-  entries: readonly EntryRecord[],
-): ComposerPromptHistoryEntry[] {
+export function extractSentPromptHistory(entries: readonly EntryRecord[]): ComposerPromptHistoryEntry[] {
   const messages: ComposerPromptHistoryMessage[] = []
   for (const entry of entries) {
     for (const [index, message] of (entry.model ?? []).entries()) {
@@ -183,9 +206,7 @@ export function extractSentPromptHistory(
       const rawText =
         typeof message.content === "string"
           ? message.content
-          : message.content
-              .flatMap((block) => (block.type === "text" ? [block.text] : []))
-              .join("\n")
+          : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
       messages.push({
         id: `${entry.id}:${index}`,
         role: message.role,
@@ -196,328 +217,109 @@ export function extractSentPromptHistory(
   return buildComposerPromptHistoryEntries(messages)
 }
 
-function resolveHydratedMentionLabel(kind: MentionKind, value: string): string {
-  if (kind === "file") {
-    const { name } = fileParts(value)
-    return name || value
-  }
-  if (kind === "channel") {
-    const session = useAppStore.getState().sessions.find((entry) => entry.id === value)
-    return session ? titleOf(session) : value
-  }
-  if (kind === "helper" || kind === "app" || kind === "date") {
-    return ""
-  }
-  return value
-}
-
-function $isCaretOnFirstLine(): boolean {
-  const selection = $getSelection()
-  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return false
-  const root = $getRoot()
-  const firstBlock = root.getFirstChild()
-  if (!firstBlock) return true
-  const anchorNode = selection.anchor.getNode()
-  if (anchorNode === root) return selection.anchor.offset === 0
-  const topLevel = anchorNode.getTopLevelElement()
-  if (topLevel !== firstBlock) return false
-
-  if ($isTextNode(anchorNode)) {
-    const textBefore = anchorNode.getTextContent().slice(0, selection.anchor.offset)
-    if (textBefore.includes("\n")) return false
-  }
-
-  let cursor: LexicalNode | null = anchorNode
-  while (cursor && cursor !== firstBlock) {
-    let sibling = cursor.getPreviousSibling()
-    while (sibling) {
-      if ($isLineBreakNode(sibling) || sibling.getTextContent().includes("\n")) {
-        return false
-      }
-      sibling = sibling.getPreviousSibling()
-    }
-    cursor = cursor.getParent()
-  }
-  return true
-}
-
-function $isCaretOnLastLine(): boolean {
-  const selection = $getSelection()
-  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return false
-  const root = $getRoot()
-  const lastBlock = root.getLastChild()
-  if (!lastBlock) return true
-  const anchorNode = selection.anchor.getNode()
-  if (anchorNode === root) return selection.anchor.offset >= root.getChildrenSize()
-  const topLevel = anchorNode.getTopLevelElement()
-  if (topLevel !== lastBlock) return false
-
-  if ($isTextNode(anchorNode)) {
-    const textAfter = anchorNode.getTextContent().slice(selection.anchor.offset)
-    if (textAfter.includes("\n")) return false
-  }
-
-  let cursor: LexicalNode | null = anchorNode
-  while (cursor && cursor !== lastBlock) {
-    let sibling = cursor.getNextSibling()
-    while (sibling) {
-      if ($isLineBreakNode(sibling) || sibling.getTextContent().includes("\n")) {
-        return false
-      }
-      sibling = sibling.getNextSibling()
-    }
-    cursor = cursor.getParent()
-  }
-  return true
-}
-
-interface ComposerBridge {
-  readText: () => string
-  setText: (text: string) => void
-  clear: () => void
-  focus: () => void
-  insertAtTrigger: () => void
-}
-
-function ComposerBridgePlugin({
-  bridgeRef,
-  menuOpenRef,
-  onSubmitRef,
-  onPasteFilesRef,
-  onEscapeRef,
-  onHistoryStepRef,
-}: {
-  readonly bridgeRef: RefObject<ComposerBridge | null>
-  readonly menuOpenRef: RefObject<boolean>
-  readonly onSubmitRef: RefObject<() => void>
-  readonly onPasteFilesRef: RefObject<(files: File[]) => void>
-  readonly onEscapeRef: RefObject<() => boolean>
-  readonly onHistoryStepRef: RefObject<(direction: "backward" | "forward") => boolean>
-}) {
-  const [editor] = useLexicalComposerContext()
+/**
+ * Full-pane native HTML5 drag-and-drop bound directly to `#main`, matching apps/web/src/chat/thread.tsx:100-126.
+ * Dropping files anywhere on the chat pane attaches them immediately without needing edits to AppShell or Transcript.
+ */
+function useMainPaneFileDrop(onDropFiles: (files: File[]) => void) {
+  const [dragging, setDragging] = useState(false)
+  const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
+  const onDropRef = useRef(onDropFiles)
+  onDropRef.current = onDropFiles
 
   useEffect(() => {
-    bridgeRef.current = {
-      readText: () => serializeEditorState(editor),
-      setText: (text: string) => {
-        editor.update(
-          () => {
-            const root = $getRoot()
-            root.clear()
-            const lines = text.length > 0 ? text.split("\n") : [""]
-            let lastParagraph = $createParagraphNode()
-            for (const line of lines) {
-              const paragraph = $createParagraphNode()
-              for (const part of splitMentions(line)) {
-                if (typeof part === "string") {
-                  if (part.length > 0) {
-                    paragraph.append($createTextNode(part))
-                  }
-                } else {
-                  paragraph.append(
-                    $createMentionNode({
-                      kind: part.kind,
-                      value: part.value,
-                      label: resolveHydratedMentionLabel(part.kind, part.value),
-                    }),
-                  )
-                }
-              }
-              root.append(paragraph)
-              lastParagraph = paragraph
-            }
-            lastParagraph.selectEnd()
-          },
-          { tag: PROGRAMMATIC_EDIT_TAG, discrete: true },
-        )
-      },
-      clear: () => {
-        editor.update(
-          () => {
-            const root = $getRoot()
-            root.clear()
-            const paragraph = $createParagraphNode()
-            root.append(paragraph)
-            paragraph.select()
-          },
-          { tag: PROGRAMMATIC_EDIT_TAG },
-        )
-      },
-      focus: () => {
-        editor.focus()
-      },
-      insertAtTrigger: () => {
-        editor.focus()
-        editor.update(() => {
-          let selection = $getSelection()
-          if (!$isRangeSelection(selection)) {
-            const root = $getRoot()
-            root.selectEnd()
-            selection = $getSelection()
-          }
-          if (!$isRangeSelection(selection)) return
-          const anchorNode = selection.anchor.getNode()
-          const textBefore = anchorNode.getTextContent().slice(0, selection.anchor.offset)
-          const needsSpace = textBefore.length > 0 && !/[\s(]$/.test(textBefore)
-          selection.insertText(needsSpace ? " @" : "@")
-        })
-      },
+    const el = document.getElementById("main")
+    setMainEl(el)
+    if (!el) return
+
+    let depth = 0
+    const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth += 1
+      setDragging(true)
     }
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"
+    }
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth -= 1
+      if (depth <= 0) {
+        depth = 0
+        setDragging(false)
+      }
+    }
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDragging(false)
+      const files = [...(e.dataTransfer?.files ?? [])]
+      if (files.length > 0) onDropRef.current(files)
+    }
+
+    el.addEventListener("dragenter", onDragEnter)
+    el.addEventListener("dragover", onDragOver)
+    el.addEventListener("dragleave", onDragLeave)
+    el.addEventListener("drop", onDrop)
     return () => {
-      bridgeRef.current = null
+      el.removeEventListener("dragenter", onDragEnter)
+      el.removeEventListener("dragover", onDragOver)
+      el.removeEventListener("dragleave", onDragLeave)
+      el.removeEventListener("drop", onDrop)
     }
-  }, [bridgeRef, editor])
+  }, [])
 
-  useEffect(() => {
-    const unregisterFormatKeys = editor.registerCommand(
-      KEY_DOWN_COMMAND,
-      (event) => {
-        if (event.isComposing || event.altKey) return false
-        const hasMod = event.metaKey || event.ctrlKey
-        if (!hasMod) return false
-        const key = event.key.toLowerCase()
-        if (!event.shiftKey && key === "b") {
-          event.preventDefault()
-          editor.dispatchCommand(FORMAT_TEXT_COMMAND, "bold")
-          return true
-        }
-        if (!event.shiftKey && key === "i") {
-          event.preventDefault()
-          editor.dispatchCommand(FORMAT_TEXT_COMMAND, "italic")
-          return true
-        }
-        if (!event.shiftKey && key === "e") {
-          event.preventDefault()
-          editor.dispatchCommand(FORMAT_TEXT_COMMAND, "code")
-          return true
-        }
-        if (event.shiftKey && key === "x") {
-          event.preventDefault()
-          editor.dispatchCommand(FORMAT_TEXT_COMMAND, "strikethrough")
-          return true
-        }
-        return false
-      },
-      COMMAND_PRIORITY_NORMAL,
-    )
-
-    const unregisterArrowUp = editor.registerCommand(
-      KEY_ARROW_UP_COMMAND,
-      (event) => {
-        if (
-          menuOpenRef.current ||
-          !event ||
-          event.shiftKey ||
-          event.altKey ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.isComposing
-        ) {
-          return false
-        }
-        if (!$isCaretOnFirstLine()) return false
-        if (!onHistoryStepRef.current("backward")) return false
-        event.preventDefault()
-        return true
-      },
-      COMMAND_PRIORITY_LOW,
-    )
-
-    const unregisterArrowDown = editor.registerCommand(
-      KEY_ARROW_DOWN_COMMAND,
-      (event) => {
-        if (
-          menuOpenRef.current ||
-          !event ||
-          event.shiftKey ||
-          event.altKey ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.isComposing
-        ) {
-          return false
-        }
-        if (!$isCaretOnLastLine()) return false
-        if (!onHistoryStepRef.current("forward")) return false
-        event.preventDefault()
-        return true
-      },
-      COMMAND_PRIORITY_LOW,
-    )
-
-    const unregisterEnter = editor.registerCommand(
-      KEY_ENTER_COMMAND,
-      (event) => {
-        if (!event || event.shiftKey || event.isComposing || menuOpenRef.current) {
-          return false
-        }
-        event.preventDefault()
-        onSubmitRef.current()
-        return true
-      },
-      COMMAND_PRIORITY_LOW,
-    )
-
-    const unregisterEscape = editor.registerCommand(
-      KEY_ESCAPE_COMMAND,
-      (event) => {
-        if (menuOpenRef.current) return false
-        if (!onEscapeRef.current()) return false
-        event?.preventDefault()
-        return true
-      },
-      COMMAND_PRIORITY_LOW,
-    )
-
-    const unregisterPaste = editor.registerCommand(
-      PASTE_COMMAND,
-      (event) => {
-        if (!(event instanceof ClipboardEvent)) return false
-        const files = extractClipboardFiles(event.clipboardData)
-        if (files.length === 0) return false
-        onPasteFilesRef.current(files)
-        const plain = event.clipboardData?.getData("text/plain") ?? ""
-        if (!plain) {
-          event.preventDefault()
-          return true
-        }
-        return false
-      },
-      COMMAND_PRIORITY_HIGH,
-    )
-
-    return () => {
-      unregisterFormatKeys()
-      unregisterArrowUp()
-      unregisterArrowDown()
-      unregisterEnter()
-      unregisterEscape()
-      unregisterPaste()
-    }
-  }, [editor, menuOpenRef, onEscapeRef, onHistoryStepRef, onPasteFilesRef, onSubmitRef])
-
-  return null
+  return { dragging, mainEl }
 }
 
-const ConnectionStatus = memo(function ConnectionStatus() {
+const ConnectionNotice = memo(function ConnectionNotice() {
   const connection = useConnection()
-  if (connection === "open") return null
-  const label =
-    connection === "connecting"
-      ? "Reconnecting…"
-      : connection === "unauthorized"
-        ? "Sign in required"
-        : "Offline"
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine))
+  const [graceElapsed, setGraceElapsed] = useState(false)
+  const seenOpenRef = useRef(connection === "open")
+
+  useEffect(() => {
+    const onNet = () => setOnline(navigator.onLine)
+    window.addEventListener("online", onNet)
+    window.addEventListener("offline", onNet)
+    return () => {
+      window.removeEventListener("online", onNet)
+      window.removeEventListener("offline", onNet)
+    }
+  }, [])
+
+  useEffect(() => {
+    setGraceElapsed(false)
+    if (connection === "open") {
+      seenOpenRef.current = true
+      return
+    }
+    const timer = window.setTimeout(() => setGraceElapsed(true), behavior.reconnectGraceMs)
+    return () => window.clearTimeout(timer)
+  }, [connection])
+
+  if (connection === "open" || connection === "unauthorized") return null
+  const phase = !online ? "offline" : seenOpenRef.current && graceElapsed ? "reconnecting" : null
+  if (!phase) return null
+
   return (
-    <div className="mb-2 flex items-center">
-      <span
-        data-connection-status={connection}
-        className="inline-flex items-center gap-1 rounded-full bg-warning px-2.5 py-0.5 text-caption font-medium text-warning"
-      >
-        <WifiOff className="size-3 shrink-0" aria-hidden="true" />
-        <span>{label}</span>
-      </span>
-    </div>
+    <ComposerBannerAttachment>
+      <ComposerNotice
+        variant="warning"
+        icon={<WifiOff className="size-3.5" aria-hidden="true" />}
+        title={phase === "offline" ? "Tock is offline" : "Tock is reconnecting"}
+        actions={
+          <Button type="button" size="xs" variant="ghost" onClick={() => rpc.reconnectNow()}>
+            {phase === "offline" ? "Reconnect" : "Retry now"}
+          </Button>
+        }
+      />
+    </ComposerBannerAttachment>
   )
 })
 
@@ -542,7 +344,7 @@ const ReplyBar = memo(function ReplyBar({
       <button
         type="button"
         onClick={onCancel}
-        className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-caption font-medium text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary"
+        className="shrink-0 cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.5 text-caption font-medium text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary"
       >
         Cancel reply
       </button>
@@ -552,18 +354,17 @@ const ReplyBar = memo(function ReplyBar({
 
 const ComposerSubmitActions = memo(function ComposerSubmitActions({
   sessionId,
-  canSend,
-  hasUploading,
+  blank,
+  tooLong,
+  held,
 }: {
   readonly sessionId: string
-  readonly canSend: boolean
-  readonly hasUploading: boolean
+  readonly blank: boolean
+  readonly tooLong: boolean
+  readonly held: boolean
 }) {
   const { runActive } = useThreadLive(sessionId)
-
-  const handleStop = () => {
-    void abortThread(sessionId)
-  }
+  const canSend = !blank && !tooLong
 
   return (
     <div className="relative z-1 my-2 me-2 flex items-center gap-1.5 justify-self-end [grid-area:send]">
@@ -572,25 +373,21 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
           {canSend ? (
             <button
               type="submit"
-              disabled={hasUploading}
-              aria-label="Queue follow-up message"
-              title="Queue follow-up (Enter)"
-              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-fill-primary text-on-primary transition-colors duration-fast hover:bg-fill-primary-hover disabled:pointer-events-none disabled:bg-fill-disabled disabled:text-button-disabled"
+              aria-label={held ? "Sending when files finish" : "Queue follow-up message"}
+              title={held ? "Sending when files finish" : "Queue follow-up (Enter)"}
+              data-held={held ? "" : undefined}
+              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-fill-primary text-on-primary transition-colors duration-fast hover:bg-fill-primary-hover data-held:bg-fill-accent"
             >
-              {hasUploading ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <ArrowUp className="size-4" aria-hidden="true" />
-              )}
+              <ArrowUp className="size-4" aria-hidden="true" />
             </button>
           ) : null}
           <button
             type="button"
-            onClick={handleStop}
+            onClick={() => void abortThread(sessionId)}
             aria-label="Stop response"
             title="Stop response"
             className={cn(
-              "inline-flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors duration-fast",
+              "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 transition-colors duration-fast",
               canSend
                 ? "bg-fill-secondary text-primary hover:bg-fill-secondary-hover"
                 : "bg-fill-primary text-on-primary hover:bg-fill-primary-hover",
@@ -602,22 +399,21 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
       ) : (
         <button
           type="submit"
-          disabled={!canSend || hasUploading}
+          disabled={!canSend}
           data-empty={!canSend ? "" : undefined}
-          aria-label="Send message"
-          title="Send message (Enter)"
+          data-held={held ? "" : undefined}
+          aria-label={held ? "Sending when files finish" : "Send message"}
+          title={held ? "Sending when files finish" : "Send message (Enter)"}
           className={cn(
-            "inline-flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors duration-fast",
-            canSend && !hasUploading
-              ? "bg-fill-primary text-on-primary hover:bg-fill-primary-hover"
-              : "pointer-events-none bg-fill-disabled text-button-disabled",
+            "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 transition-colors duration-fast",
+            held
+              ? "bg-fill-accent text-on-accent"
+              : canSend
+                ? "bg-fill-primary text-on-primary hover:bg-fill-primary-hover"
+                : "pointer-events-none bg-fill-disabled text-button-disabled",
           )}
         >
-          {hasUploading ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <ArrowUp className="size-4" aria-hidden="true" />
-          )}
+          <ArrowUp className="size-4" aria-hidden="true" />
         </button>
       )}
     </div>
@@ -633,32 +429,75 @@ export function Composer({
   readonly channel?: string
   readonly onFocus?: () => void
 }) {
-  const [hasText, setHasText] = useState(false)
-  const [isDragging, setIsDragging] = useState(false)
-  const [plusOpen, setPlusOpen] = useState(false)
-  const [isExpanded, setIsExpanded] = useState(false)
-  const [customHeight, setCustomHeight] = useState<number | null>(null)
-  const [isOverflowTall, setIsOverflowTall] = useState(false)
+  const navigate = useNavigate()
+  const session = useSessionById(sessionId)
+  const sessions = useSessions()
+  const hasPageData = useWorkspaceStore((s) => s.pageDataAttachment !== null)
+  const openShortcuts = useWorkspaceStore((s) => s.setShortcutsOpen)
+  const openFileTab = useWorkspaceStore((s) => s.openFileTab)
+  const { data: storedFiles = [] } = useStoredFilesQuery()
+  const { data: workspaceFiles = [] } = useWorkspaceFilesQuery()
+  const { data: skillsData = [] } = useSkillsQuery()
+  const pierreLoaded = usePierreIcons()
 
-  const dragDepthRef = useRef(0)
-  const menuOpenRef = useRef(false)
-  const bridgeRef = useRef<ComposerBridge | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
-  const historyPosRef = useRef<ComposerPromptHistoryPosition | null>(null)
-  const draftStashRef = useRef("")
-  const expandDragRef = useRef<{
-    pointerId: number
-    startY: number
-    startHeight: number
-    dragged: boolean
-    lastHeight: number
+  useEffect(() => {
+    if (skillsData.length > 0) {
+      setSkillListCache(skillsData)
+    }
+  }, [skillsData])
+
+  const attachments: AttachmentsStore = useMemo(() => getAttachmentsForSession(sessionId), [sessionId])
+  const attachmentItems = useAttachmentItems(attachments)
+
+  const [empty, setEmpty] = useState(true)
+  const [chars, setChars] = useState(0)
+  const [tooLong, setTooLong] = useState<string | null>(null)
+  const [note, setNote] = useState<{ readonly text: string; readonly tone: "failed" | "mono" } | null>(null)
+  const [held, setHeld] = useState(false)
+  const [plusOpen, setPlusOpen] = useState(false)
+  const [sheet, setSheet] = useState(false)
+  const [adapter, setAdapter] = useState<EditorAdapter | undefined>(undefined)
+  const [trigger, setTrigger] = useState<(ComposerTriggerMatch & { readonly lineStart: boolean }) | null>(null)
+  const [inlineFileIds, setInlineFileIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [stashed, setStashed] = useState<readonly PromptStashEntry[]>(() => loadStash())
+  const [stashOpen, setStashOpen] = useState(false)
+  const [editorReady, setEditorReady] = useState(false)
+  const [lightboxState, setLightboxState] = useState<{
+    readonly images: readonly LightboxImage[]
+    readonly ownedUrls: readonly string[]
+    readonly index: number
   } | null>(null)
 
-  const session = useSessionById(sessionId)
-  const hasPageData = useWorkspaceStore((s) => s.pageDataAttachment !== null)
-  const activeQuote = useQuote(sessionId)
-  const attachments = useComposerAttachments(sessionId)
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const editorHostRef = useRef<HTMLDivElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const editorRef = useRef<Editor | null>(null)
+  const kitRef = useRef<Kit | null>(null)
+  const adapterRef = useRef<EditorAdapter | undefined>(undefined)
+  const noteTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const menuControllerRef = useRef<ComposerMenuController>({
+    isOpen: () => false,
+    close: () => {},
+    getMatch: () => null,
+  })
+  const historyRef = useRef<ComposerPromptHistoryPosition | null>(null)
+  const stashDraftTextRef = useRef("")
+  const recalledRef = useRef("")
+  const recallingRef = useRef(false)
+  const heldRef = useRef(held)
+  heldRef.current = held
+  const sheetRef = useRef(sheet)
+  sheetRef.current = sheet
+  const sessionIdRef = useRef(sessionId)
+  sessionIdRef.current = sessionId
+  const attachmentsRef = useRef(attachments)
+  attachmentsRef.current = attachments
+  const shownKeyRef = useRef("")
+  const insertedAttachmentsRef = useRef<Set<string>>(new Set())
+  const resolvedAttachmentsRef = useRef<Set<string>>(new Set())
+  const prevInlineIdsRef = useRef<Set<string>>(new Set())
+  const programmaticAttachmentSyncRef = useRef(false)
 
   const channelName =
     channel ??
@@ -667,504 +506,1197 @@ export function Composer({
       ? titleOf(session)
       : undefined)
   const placeholderText = channelName ? `Message #${channelName}` : "Message Claude"
+  const placeholderRef = useRef(placeholderText)
+  placeholderRef.current = placeholderText
 
-  const initialConfig = useMemo<InitialConfigType>(
-    () => ({
-      namespace: "tock-composer",
-      nodes: COMPOSER_NODES,
-      theme: COMPOSER_THEME,
-      onError: (error: Error) => {
-        pushAppToast({
-          type: "error",
-          title: "Editor error",
-          description: error.message,
-        })
-      },
-    }),
-    [],
+  const pendingItems = useMemo(
+    () => attachmentItems.filter((item) => item.status === "preparing" || item.status === "uploading"),
+    [attachmentItems],
   )
+  const failedItems = useMemo(
+    () => attachmentItems.filter((item) => item.status === "failed"),
+    [attachmentItems],
+  )
+  const blank = empty && attachmentItems.length === 0 && !hasPageData
 
-  useEffect(() => {
-    historyPosRef.current = null
-    draftStashRef.current = ""
-  }, [sessionId])
-
-  useEffect(() => {
-    const el = scrollRef.current
-    if (!el || typeof ResizeObserver === "undefined") return
-    const check = () => {
-      const next = el.scrollHeight > SINGLE_LINE_HEIGHT_PX
-      setIsOverflowTall((prev) => (prev === next ? prev : next))
-    }
-    check()
-    const observer = new ResizeObserver(check)
-    observer.observe(el)
-    if (el.firstElementChild) observer.observe(el.firstElementChild)
-    return () => observer.disconnect()
+  const noteComposer = useCallback((text: string, tone: "failed" | "mono" = "failed") => {
+    setNote({ text, tone })
+    clearTimeout(noteTimerRef.current)
+    noteTimerRef.current = setTimeout(() => setNote(null), tone === "failed" ? C.noteErrorMs : C.noteMs)
   }, [])
 
+  const refuse = useCallback(
+    (rejected: readonly Rejection[]) => {
+      if (rejected.length === 0) return
+      const first = rejected[0]!
+      noteComposer(
+        rejected.length > 1 ? `${first.title}, and ${rejected.length - 1} more. ${first.hint}` : `${first.title}. ${first.hint}`,
+      )
+    },
+    [noteComposer],
+  )
+
+  const addFiles = useCallback(
+    (files: Iterable<File>) => {
+      refuse(attachmentsRef.current.add(files))
+    },
+    [refuse],
+  )
+
+  const { dragging, mainEl } = useMainPaneFileDrop(addFiles)
+
+  const readMarkdown = useCallback(() => {
+    const ed = editorRef.current
+    if (!ed || ed.isEmpty) return ""
+    return ed.getMarkdown().replace(/&nbsp;|\u00a0/g, " ").trim()
+  }, [])
+
+  const syncEditorMetrics = useCallback(() => {
+    const ed = editorRef.current
+    if (!ed) return
+    setEmpty(ed.isEmpty)
+    const value = ed.getText()
+    setChars(value.length)
+    setTooLong(getComposerPromptLengthValidationMessage(value, limits["prompt-chars"]))
+  }, [])
+
+  const scanInlineFiles = useCallback((syncDeletions = false) => {
+    const ed = editorRef.current
+    const ids = new Set<string>()
+    ed?.state.doc.descendants((node) => {
+      if (node.type.name === "mention" && node.attrs.kind === "file" && typeof node.attrs.value === "string") {
+        const id = node.attrs.value.split("/", 1)[0]
+        if (id) ids.add(id)
+      }
+    })
+    if (syncDeletions && !programmaticAttachmentSyncRef.current) {
+      const prevIds = prevInlineIdsRef.current
+      for (const oldId of prevIds) {
+        if (ids.has(oldId)) continue
+        const target = attachmentsRef.current
+          .items()
+          .find((entry) => pendingRefId(entry.key) === oldId || entry.fileId === oldId)
+        if (target) {
+          insertedAttachmentsRef.current.delete(target.key)
+          resolvedAttachmentsRef.current.delete(target.key)
+          attachmentsRef.current.remove(target.key)
+        }
+      }
+    }
+    prevInlineIdsRef.current = ids
+    setInlineFileIds(ids)
+    return ids
+  }, [])
+
+  const saveDraft = useCallback((forKey: string) => {
+    clearTimeout(saveTimerRef.current)
+    const ed = editorRef.current
+    if (!ed || !forKey) return
+    if (ed.isEmpty) {
+      drafts.delete(forKey)
+      void idb.del("drafts", forKey)
+      return
+    }
+    const json = ed.getJSON()
+    keepDraft(forKey, json)
+    void idb.put("drafts", forKey, storableDraft(json))
+  }, [])
+
+  const adoptInlineAttachments = useCallback(() => {
+    const ids = scanInlineFiles(false)
+    insertedAttachmentsRef.current.clear()
+    resolvedAttachmentsRef.current.clear()
+    for (const item of attachmentsRef.current.items()) {
+      if (ids.has(pendingRefId(item.key))) insertedAttachmentsRef.current.add(item.key)
+      if (item.fileId && ids.has(item.fileId)) {
+        insertedAttachmentsRef.current.add(item.key)
+        resolvedAttachmentsRef.current.add(item.key)
+      }
+    }
+  }, [scanInlineFiles])
+
+  const loadDraftDoc = useCallback(
+    (content: JSONContent | undefined) => {
+      const ed = editorRef.current
+      const kit = kitRef.current
+      if (!ed || !kit) return
+      let doc = ed.schema.topNodeType.createAndFill()!
+      try {
+        if (content) doc = ed.schema.nodeFromJSON(content)
+      } catch {
+        // Drop drafts from an older schema rather than crashing.
+      }
+      programmaticAttachmentSyncRef.current = true
+      ed.view.updateState(kit.EditorState.create({ doc, plugins: ed.state.plugins }))
+      programmaticAttachmentSyncRef.current = false
+      menuControllerRef.current.close()
+      setTrigger(null)
+      syncEditorMetrics()
+      adoptInlineAttachments()
+    },
+    [adoptInlineAttachments, syncEditorMetrics],
+  )
+
+  const setText = useCallback((value: string) => {
+    const ed = editorRef.current
+    if (!ed) return
+    programmaticAttachmentSyncRef.current = true
+    ed.chain()
+      .setMeta(PROGRAM_EDIT, true)
+      .setContent({ type: "doc", content: sourceContent(value) }, { emitUpdate: true })
+      .focus("end")
+      .run()
+    programmaticAttachmentSyncRef.current = false
+  }, [])
+
+  const removeInlineFileChip = useCallback(
+    (fileId: string | null | undefined, pendingKey?: string) => {
+      const ed = editorRef.current
+      if (!ed) return
+      const prefixes = [fileId ? `${fileId}/` : null, pendingKey ? `${pendingRefId(pendingKey)}/` : null].filter(
+        (p): p is string => p !== null,
+      )
+      if (prefixes.length === 0) return
+      const { state } = ed
+      let tr = state.tr
+      const ranges: Array<[number, number]> = []
+      state.doc.descendants((node, pos) => {
+        if (
+          node.type.name === "mention" &&
+          node.attrs.kind === "file" &&
+          typeof node.attrs.value === "string" &&
+          prefixes.some((prefix) => node.attrs.value.startsWith(prefix))
+        ) {
+          ranges.push([pos, pos + node.nodeSize])
+        }
+      })
+      for (let i = ranges.length - 1; i >= 0; i -= 1) {
+        const [from, to] = ranges[i]!
+        const end = state.doc.textBetween(to, Math.min(to + 1, state.doc.content.size), "", "") === " " ? to + 1 : to
+        tr = tr.delete(from, end)
+      }
+      if (tr.docChanged) {
+        programmaticAttachmentSyncRef.current = true
+        ed.view.dispatch(tr.setMeta(PROGRAM_EDIT, true))
+        programmaticAttachmentSyncRef.current = false
+        scanInlineFiles(false)
+      }
+    },
+    [scanInlineFiles],
+  )
+
+  const insertInlineAttachment = useCallback(
+    (refId: string, name: string, size?: number, preview?: string | null) => {
+      const ed = editorRef.current
+      if (!ed) return false
+      if (size) rememberFileSize(refId, size, preview)
+      const value = `${refId}/${name}`
+      programmaticAttachmentSyncRef.current = true
+      ed.chain()
+        .setMeta(PROGRAM_EDIT, true)
+        .focus()
+        .insertContent([
+          { type: "mention", attrs: { kind: "file", value, label: name } },
+          { type: "text", text: " " },
+        ])
+        .run()
+      programmaticAttachmentSyncRef.current = false
+      scanInlineFiles(false)
+      return true
+    },
+    [scanInlineFiles],
+  )
+
+  const resolveInlineAttachment = useCallback(
+    (key: string, fileId: string, name: string, size?: number, preview?: string | null) => {
+      const ed = editorRef.current
+      if (!ed) return
+      if (size) rememberFileSize(fileId, size, preview)
+      const oldPrefix = `${pendingRefId(key)}/`
+      const nextValue = `${fileId}/${name}`
+      const { state } = ed
+      let tr = state.tr
+      state.doc.descendants((node, pos) => {
+        if (
+          node.type.name === "mention" &&
+          node.attrs.kind === "file" &&
+          typeof node.attrs.value === "string" &&
+          node.attrs.value.startsWith(oldPrefix)
+        ) {
+          tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, value: nextValue })
+        }
+      })
+      if (tr.docChanged) {
+        programmaticAttachmentSyncRef.current = true
+        ed.view.dispatch(tr.setMeta(PROGRAM_EDIT, true))
+        programmaticAttachmentSyncRef.current = false
+        scanInlineFiles(false)
+      }
+    },
+    [scanInlineFiles],
+  )
+
+  const submitRef = useRef<() => void>(() => {})
+
+  const submit = useCallback(() => {
+    const ed = editorRef.current
+    if (!ed) return
+    const body = readMarkdown()
+    const currentAttachments = attachmentsRef.current
+    const items = currentAttachments.items()
+    const { pageDataAttachment, setPageDataAttachment } = useWorkspaceStore.getState()
+    const lengthErr = getComposerPromptLengthValidationMessage(ed.getText(), limits["prompt-chars"])
+    if ((!body && items.length === 0 && pageDataAttachment === null) || lengthErr) {
+      return
+    }
+    const broken = items.filter((item) => item.status === "failed")
+    for (const item of broken) currentAttachments.retry(item.key)
+    const waiting = currentAttachments
+      .items()
+      .filter((item) => item.status === "preparing" || item.status === "uploading")
+    if (waiting.length > 0) {
+      setHeld(true)
+      return
+    }
+    setHeld(false)
+    const inline = scanInlineFiles(false)
+    const uploadedFiles = currentAttachments.files()
+    const unreferenced = uploadedFiles.filter((file) => !inline.has(file.id) || isMedia(file.name))
+    const bodyText = withFiles(body, unreferenced)
+    const withPageData = pageDataAttachment
+      ? `[Page data]\n${formatPageDataForPrompt(pageDataAttachment)}\n\n${bodyText}`.trimEnd()
+      : bodyText
+    const quote = quoteFor(sessionIdRef.current)
+    const outgoing = withQuote(quote, withPageData)
+
+    const readyMeta = currentAttachments
+      .items()
+      .flatMap((item) => (item.fileId ? [{ id: item.fileId, name: item.name, mime: item.mime || "application/octet-stream" }] : []))
+
+    void sendMessage(
+      sessionIdRef.current,
+      outgoing,
+      readyMeta.length > 0 ? { attachments: readyMeta } : undefined,
+    )
+
+    if (quote) clearQuote(sessionIdRef.current)
+    if (pageDataAttachment) setPageDataAttachment(null)
+    insertedAttachmentsRef.current.clear()
+    resolvedAttachmentsRef.current.clear()
+    currentAttachments.clear()
+    historyRef.current = null
+    stashDraftTextRef.current = ""
+    loadDraftDoc(undefined)
+    saveDraft(sessionIdRef.current)
+    if (sheetRef.current) setSheet(false)
+    ed.view.focus()
+  }, [loadDraftDoc, readMarkdown, saveDraft, scanInlineFiles])
+  submitRef.current = submit
+
   useEffect(() => {
-    if (!activeQuote) return
-    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return
-      if (menuOpenRef.current || isExpanded || customHeight !== null) return
+    if (!held || pendingItems.length > 0) return
+    if (failedItems.length > 0) {
+      setHeld(false)
+    } else {
+      submit()
+    }
+  }, [held, pendingItems.length, failedItems.length, submit])
+
+  // Sync attachments into inline TipTap chips & swap pending:<key> -> fileId on upload completion.
+  useEffect(() => {
+    if (!editorReady || !editorRef.current) return
+    if (shownKeyRef.current !== sessionId) return
+    const ed = editorRef.current
+    // Process non-media files before media files when dropped together so non-media chips insert cleanly.
+    const ordered = [
+      ...attachmentItems.filter((item) => !isMedia(item.name, item.mime)),
+      ...attachmentItems.filter((item) => isMedia(item.name, item.mime)),
+    ]
+    for (const item of ordered) {
+      if (item.status === "failed") continue
+      if (!insertedAttachmentsRef.current.has(item.key)) {
+        insertedAttachmentsRef.current.add(item.key)
+        // t3code (useComposerAttachmentIntake): a photo or video gets an inline chip when the prompt already holds
+        // text or another inline chip; on its own in an empty composer it is just the thumbnail tile.
+        if (isMedia(item.name, item.mime) && ed.isEmpty) continue
+        const refId = item.fileId ?? pendingRefId(item.key)
+        if (item.fileId) resolvedAttachmentsRef.current.add(item.key)
+        insertInlineAttachment(refId, item.name, item.size, item.preview)
+      } else if (item.fileId && !resolvedAttachmentsRef.current.has(item.key)) {
+        resolvedAttachmentsRef.current.add(item.key)
+        resolveInlineAttachment(item.key, item.fileId, item.name, item.size, item.preview)
+      }
+    }
+  }, [attachmentItems, editorReady, sessionId, insertInlineAttachment, resolveInlineAttachment])
+
+  // Upgrade any inline Pierre chips once the Pierre icons chunk finishes loading.
+  useEffect(() => {
+    if (pierreLoaded && editorHostRef.current) {
+      upgradePendingPierreChips(editorHostRef.current)
+    }
+  }, [pierreLoaded, inlineFileIds])
+
+  const stashDraft = useCallback(() => {
+    const body = readMarkdown()
+    if (!body) {
+      if (stashed.length > 0) setStashOpen((open) => !open)
+      else noteComposer("Type a prompt first to stash it", "mono")
+      return
+    }
+    const res = pushStash(body)
+    if (!res.ok) {
+      noteComposer("Could not save stash", "failed")
+      return
+    }
+    setStashed(res.entries)
+    loadDraftDoc(undefined)
+    saveDraft(sessionIdRef.current)
+    editorRef.current?.view.focus()
+  }, [loadDraftDoc, noteComposer, readMarkdown, saveDraft, stashed.length])
+
+  const restoreStash = useCallback(
+    (entry: PromptStashEntry) => {
+      const current = readMarkdown()
+      if (current) {
+        const pushed = pushStash(current)
+        setStashed(pushed.entries)
+      }
+      const res = removeStash(entry.id)
+      setStashed(res.entries)
+      setStashOpen(false)
+      setText(entry.prompt)
+    },
+    [readMarkdown, setText],
+  )
+
+  const deleteStash = useCallback((entry: PromptStashEntry) => {
+    const res = removeStash(entry.id)
+    setStashed(res.entries)
+  }, [])
+
+  const longPaste = useCallback(
+    (value: string) => {
+      const lines = value.split("\n").length
+      if (lines <= limits["paste-lines"] && value.length <= limits["paste-chars"]) return false
+      addFiles([new File([value], "Pasted text.txt", { type: "text/plain" })])
+      noteComposer(`${lines} pasted lines became a file, so your message stays readable`, "mono")
+      return true
+    },
+    [addFiles, noteComposer],
+  )
+
+  const pasteSource = useCallback((value: string) => {
+    const ed = editorRef.current
+    const kit = kitRef.current
+    if (!ed || !kit) return false
+    const { schema } = ed.state
+    const blocks = value
+      .replace(/\r\n?/g, "\n")
+      .split(/\n{2,}/)
+      .map((block) =>
+        schema.nodes.paragraph!.create(
+          null,
+          block
+            .split("\n")
+            .flatMap((line, index) => [
+              ...(index > 0 ? [schema.nodes.hardBreak!.create()] : []),
+              ...(line ? [schema.text(line)] : []),
+            ]),
+        ),
+      )
+    ed.view.dispatch(ed.state.tr.replaceSelection(new kit.Slice(kit.Fragment.from(blocks), 1, 1)).scrollIntoView())
+    return true
+  }, [])
+
+  const pasteMarkdown = useCallback(
+    (value: string) => {
+      const ed = editorRef.current
+      if (!ed || !value) return false
+      if (hasTable(value) || !MARKDOWN.test(value)) return pasteSource(value)
+      try {
+        return ed.commands.insertContent(value, { contentType: "markdown" }) || pasteSource(value)
+      } catch {
+        return pasteSource(value)
+      }
+    },
+    [pasteSource],
+  )
+
+  const pasteLink = useCallback((value: string) => {
+    const ed = editorRef.current
+    const url = value.trim()
+    if (!ed || !URL_ONLY.test(url)) return false
+    const href = linkHref(url)
+    if (!href) return false
+    ed.chain()
+      .focus()
+      .insertContent([
+        { type: "mention", attrs: { kind: "link", value: href, label: "" } },
+        { type: "text", text: " " },
+      ])
+      .run()
+    return true
+  }, [])
+
+  const pasteClipboard = useCallback(async () => {
+    const ed = editorRef.current
+    if (!ed) return
+    try {
+      const files: File[] = []
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((entry) => entry !== "text/plain" && entry !== "text/html")
+        if (type) files.push(new File([await item.getType(type)], `pasted.${type.split("/")[1] ?? "bin"}`, { type }))
+        else if (item.types.includes("text/plain")) {
+          const value = await (await item.getType("text/plain")).text()
+          if (!longPaste(value) && !pasteLink(value)) pasteMarkdown(value)
+        }
+      }
+      if (files.length > 0) addFiles(files)
+    } catch {
+      noteComposer("Tock couldn’t read the clipboard. Paste with the keyboard instead.", "mono")
+    }
+    ed.commands.focus("end")
+  }, [addFiles, longPaste, noteComposer, pasteLink, pasteMarkdown])
+
+  const runCommand = useCallback(
+    (command: (typeof commands)[number]["key"]) => {
+      if (command === "new") void navigate({ to: "/t/$id", params: { id: crypto.randomUUID() } })
+      if (command === "stash") stashDraft()
+      if (command === "files") fileInputRef.current?.click()
+      if (command === "paste") void pasteClipboard()
+      if (command === "shortcuts") openShortcuts(true)
+    },
+    [navigate, openShortcuts, pasteClipboard, stashDraft],
+  )
+
+  // Mount TipTap v3 editor once using the lazy editor-kit chunk.
+  useEffect(() => {
+    const host = editorHostRef.current
+    if (!host) return
+    let cancelled = false
+
+    void import("./editor-kit").then((kit) => {
+      if (cancelled || !host.isConnected) return
+      kitRef.current = kit
+      const {
+        Editor: TipTapEditor,
+        StarterKit,
+        Markdown,
+        Placeholder,
+        Mention,
+        MentionSource,
+        CodeHighlight,
+        CodeExit,
+        RichTextExtensions,
+        backspaceMention,
+        linkSelection,
+        exitCodeBlockOnClosingFence,
+        convertCodeFenceOnEnter,
+        splitOrLiftListItem,
+      } = kit
+
+      const ed = new TipTapEditor({
+        element: host,
+        extensions: [
+          StarterKit.configure({
+            codeBlock: false,
+            heading: false,
+            horizontalRule: false,
+            blockquote: false,
+            bulletList: false,
+            orderedList: false,
+            listItem: false,
+            underline: false,
+            dropcursor: false,
+            gapcursor: false,
+            trailingNode: false,
+            link: { openOnClick: false, autolink: false, linkOnPaste: false },
+          }),
+          ...RichTextExtensions,
+          Markdown,
+          Mention,
+          MentionSource,
+          CodeHighlight,
+          CodeExit,
+          Placeholder.configure({ placeholder: () => placeholderRef.current }),
+        ],
+        editorProps: {
+          handlePaste: (_view, event) => {
+            const files = [...(event.clipboardData?.files ?? [])]
+            const value = event.clipboardData?.getData("text/plain") ?? ""
+            const html = event.clipboardData?.getData("text/html") ?? ""
+            const htmlContent = clipboardHtmlImageContent(html)
+            if (files.length > 0) {
+              if (
+                shouldHandleComposerAttachmentPaste({
+                  files,
+                  plainText: value,
+                  htmlIsOnlyImage: htmlContent === "only-image",
+                })
+              ) {
+                addFiles(files)
+                return true
+              }
+              const beside = imagesToAttachBesidePastedText({
+                files,
+                plainText: value,
+                htmlHasImageAndText: htmlContent === "image-and-text",
+              })
+              if (beside.length > 0) addFiles(beside)
+            }
+            if (longPaste(value) || pasteLink(value)) return true
+            if (!html) return pasteMarkdown(value)
+            if (!STRUCTURED_HTML.test(html)) return false
+            void import("@tock/client/timeline/markdown-clipboard").then(
+              (module) =>
+                pasteMarkdown(
+                  module.serializeRenderedMarkdownFragment(new DOMParser().parseFromString(html, "text/html").body),
+                ),
+              () => pasteMarkdown(value),
+            )
+            return true
+          },
+          attributes: {
+            class: inputRich,
+            role: "textbox",
+            "aria-multiline": "true",
+            "aria-label": placeholderRef.current,
+            enterkeyhint: "send",
+          },
+          handleKeyDown: (view, event) => {
+            if (event.isComposing || event.keyCode === 229) return false
+            if (event.defaultPrevented) return true
+            if (
+              (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !menuControllerRef.current.isOpen()
+            ) {
+              const current = ed.getMarkdown() ?? ""
+              const committed = useAppStore.getState().committed[sessionIdRef.current]
+              const entries = extractSentPromptHistory(committed?.entries ?? [])
+              const step = stepComposerPromptHistory({
+                direction: event.key === "ArrowUp" ? "backward" : "forward",
+                entries,
+                position: historyRef.current,
+                currentPrompt: current,
+              })
+              if (step) {
+                event.preventDefault()
+                if (!historyRef.current) stashDraftTextRef.current = current
+                historyRef.current = step.position
+                recallingRef.current = true
+                setText(step.prompt)
+                recallingRef.current = false
+                recalledRef.current = ed.getMarkdown() ?? step.prompt
+                return true
+              }
+              if (step === null && historyRef.current && event.key === "ArrowDown" && current === "") {
+                event.preventDefault()
+                const restored = stashDraftTextRef.current
+                historyRef.current = null
+                stashDraftTextRef.current = ""
+                recallingRef.current = true
+                setText(restored)
+                recallingRef.current = false
+                recalledRef.current = ed.getMarkdown() ?? restored
+                return true
+              }
+            }
+            if (event.key === "Escape") {
+              if (menuControllerRef.current.isOpen()) return true
+              if (heldRef.current) {
+                setHeld(false)
+                return true
+              }
+              if (sheetRef.current) {
+                setSheet(false)
+                return true
+              }
+              if (quoteFor(sessionIdRef.current)) {
+                clearQuote(sessionIdRef.current)
+                return true
+              }
+              return false
+            }
+            if (event.key === "Backspace" && backspaceMention(view)) return true
+            if (
+              (event.metaKey || event.ctrlKey) &&
+              !event.altKey &&
+              !event.shiftKey &&
+              event.key.toLowerCase() === "k" &&
+              !view.state.selection.empty
+            ) {
+              event.preventDefault()
+              event.stopPropagation()
+              return linkSelection(ed)
+            }
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault()
+              submitRef.current()
+              return true
+            }
+            if (event.key !== "Enter") return false
+            if (ed.isActive("codeBlock")) return !event.shiftKey && exitCodeBlockOnClosingFence(view.state, view.dispatch)
+            if (convertCodeFenceOnEnter(view.state, view.dispatch)) {
+              event.preventDefault()
+              return true
+            }
+            if (event.shiftKey && ed.isActive("blockquote") && view.state.selection.$from.parent.content.size === 0) {
+              return ed.commands.lift("blockquote")
+            }
+            if (event.shiftKey) return splitOrLiftListItem(ed) || ed.commands.splitBlock()
+            event.preventDefault()
+            submitRef.current()
+            return true
+          },
+        },
+        onFocus: () => onFocus?.(),
+        onTransaction: ({ editor: next, transaction }) => {
+          adapterRef.current?.transaction(transaction, transaction.before, next.state.doc)
+        },
+        onUpdate: ({ editor: next, transaction }) => {
+          if (historyRef.current && !recallingRef.current && next.getMarkdown() !== recalledRef.current) {
+            historyRef.current = null
+          }
+          if (transaction.docChanged && linkTyped(next.view)) return
+          if (heldRef.current) setHeld(false)
+          if (transaction.docChanged) {
+            const isProgram = Boolean(transaction.getMeta(PROGRAM_EDIT))
+            scanInlineFiles(!isProgram)
+          }
+          syncEditorMetrics()
+          clearTimeout(saveTimerRef.current)
+          const forKey = sessionIdRef.current
+          saveTimerRef.current = setTimeout(() => saveDraft(forKey), C.draftSaveMs)
+        },
+      })
+
+      editorRef.current = ed
+      const nextAdapter = editorAdapter(ed.view)
+      adapterRef.current = nextAdapter
+      setAdapter(nextAdapter)
+      setEditorReady(true)
+    })
+
+    return () => {
+      cancelled = true
+      saveDraft(sessionIdRef.current)
+      clearTimeout(saveTimerRef.current)
+      clearTimeout(noteTimerRef.current)
+      editorRef.current?.destroy()
+      editorRef.current = null
+      adapterRef.current = undefined
+      setAdapter(undefined)
+      setEditorReady(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Update TipTap placeholder when channel name changes.
+  useEffect(() => {
+    const ed = editorRef.current
+    if (!ed) return
+    ed.view.dom.setAttribute("aria-label", placeholderText)
+    ed.view.dispatch(ed.state.tr.setMeta("addToHistory", false))
+  }, [placeholderText, editorReady])
+
+  // Switch drafts cleanly when sessionId changes or when the editor finishes booting.
+  useEffect(() => {
+    if (!editorReady || !editorRef.current) return
+    const prevKey = shownKeyRef.current
+    if (prevKey && prevKey !== sessionId) {
+      saveDraft(prevKey)
+    }
+    setHeld(false)
+    historyRef.current = null
+    stashDraftTextRef.current = ""
+    shownKeyRef.current = sessionId
+    const cached = drafts.get(sessionId)
+    loadDraftDoc(cached)
+    if (!cached) {
+      void idb.get<JSONContent>("drafts", sessionId).then((stored) => {
+        if (!stored || sessionIdRef.current !== sessionId || !editorRef.current) return
+        if (!editorRef.current.isEmpty) return
+        keepDraft(sessionId, stored)
+        loadDraftDoc(stored)
+      })
+    }
+  }, [sessionId, editorReady, loadDraftDoc, saveDraft])
+
+  // Global composer interactions: type-to-focus, paste-to-focus, PageUp/PageDown, Mod+S stash, custom fill event.
+  useEffect(() => {
+    const onTypeToFocus = (event: KeyboardEvent) => {
+      if (!shouldTypeToFocusComposer(event) || event.keyCode === 229 || !wrapRef.current?.isConnected) return
+      if (event.key === "?" || overlayOpen()) return
+      if (event.key === " " && pressable(document.activeElement)) return
+      const ed = editorRef.current
+      if (!ed) return
+      event.preventDefault()
+      ed.chain().focus("end").insertContent({ type: "text", text: event.key }).run()
+    }
+
+    let forwarding = false
+    const onPasteToFocus = (event: ClipboardEvent) => {
+      if (forwarding || !wrapRef.current?.isConnected || event.clipboardData === null) return
+      const text = pasteTextToFocusComposer(event)
+      if (text === null) return
+      const ed = editorRef.current
+      if (!ed) return
+      event.preventDefault()
+      event.stopPropagation()
+      ed.commands.focus("end")
+      forwarding = true
+      ed.view.dom.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: event.clipboardData, bubbles: true, cancelable: true }),
+      )
+      forwarding = false
+    }
+
+    const onPageKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".ProseMirror") : null
+      if (!target) return
+      if (event.key !== "PageUp" && event.key !== "PageDown") return
+      const key = getTimelinePageScrollKey({
+        altKey: event.altKey,
+        clientHeight: target.clientHeight,
+        ctrlKey: event.ctrlKey,
+        defaultPrevented: event.defaultPrevented,
+        isComposing: event.isComposing,
+        key: event.key,
+        keyCode: event.keyCode,
+        metaKey: event.metaKey,
+        scrollHeight: target.scrollHeight,
+        scrollTop: target.scrollTop,
+        shiftKey: event.shiftKey,
+      })
+      if (!key) return
+      event.preventDefault()
+      window.dispatchEvent(new CustomEvent("tock:composer-page-scroll", { detail: { phase: "down", key } }))
+    }
+
+    const onStashHotkey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return
+      if (event.defaultPrevented || event.isComposing || !wrapRef.current?.isConnected) return
+      if (!stashOpen && overlayOpen()) return
       if (
         event.target instanceof Element &&
-        event.target.closest("input, textarea, select") &&
-        !event.target.closest("[data-composer-dock]")
+        event.target.closest("input, textarea, select, [contenteditable]") &&
+        !event.target.closest("[data-composer-wrap]")
       ) {
         return
       }
-      if (document.querySelector(OVERLAY_SELECTORS)) return
       event.preventDefault()
-      clearQuote(sessionId)
+      if (!blank) stashDraft()
+      else if (stashed.length > 0) setStashOpen((open) => !open)
     }
-    window.addEventListener("keydown", onWindowKeyDown)
-    return () => window.removeEventListener("keydown", onWindowKeyDown)
-  }, [activeQuote, customHeight, isExpanded, sessionId])
 
-  const handleEditorChange = useCallback((editorState: EditorState) => {
-    const serialized = serializeLexicalState(editorState)
-    const nextHasText = serialized.length > 0
-    setHasText((prev) => (prev === nextHasText ? prev : nextHasText))
-    const pos = historyPosRef.current
-    if (pos && pos.recalled !== serialized) {
-      historyPosRef.current = null
+    const onFill = (event: Event) => {
+      setText((event as CustomEvent<string>).detail)
     }
-    const el = scrollRef.current
-    if (el) {
-      const nextTall = el.scrollHeight > SINGLE_LINE_HEIGHT_PX
-      setIsOverflowTall((prev) => (prev === nextTall ? prev : nextTall))
+
+    window.addEventListener("keydown", onTypeToFocus, true)
+    window.addEventListener("paste", onPasteToFocus, true)
+    window.addEventListener("keydown", onPageKeyDown, true)
+    window.addEventListener("keydown", onStashHotkey)
+    window.addEventListener("tock:composer-fill", onFill)
+    return () => {
+      window.removeEventListener("keydown", onTypeToFocus, true)
+      window.removeEventListener("paste", onPasteToFocus, true)
+      window.removeEventListener("keydown", onPageKeyDown, true)
+      window.removeEventListener("keydown", onStashHotkey)
+      window.removeEventListener("tock:composer-fill", onFill)
     }
+  }, [blank, setText, stashDraft, stashOpen, stashed.length])
+
+  const handleMatchChange = useCallback((match: ComposerTriggerMatch | null) => {
+    const ed = editorRef.current
+    setTrigger(match && ed ? { ...match, lineStart: opensLine(ed.view, match.start) } : null)
   }, [])
 
-  const handleMenuOpenChange = useCallback((open: boolean) => {
-    menuOpenRef.current = open
-  }, [])
-
-  const handleHistoryStep = useCallback(
-    (direction: "backward" | "forward"): boolean => {
-      const bridge = bridgeRef.current
-      if (!bridge) return false
-      const currentPrompt = bridge.readText()
-      const committed = useAppStore.getState().committed[sessionId]
-      const entries = extractSentPromptHistory(committed?.entries ?? [])
-      const currentPos = historyPosRef.current
-
-      const step = stepComposerPromptHistory({
-        direction,
-        entries,
-        position: currentPos,
-        currentPrompt,
-      })
-
-      if (step) {
-        if (!currentPos) {
-          draftStashRef.current = currentPrompt
-        }
-        const nextText = step.position === null ? draftStashRef.current : step.prompt
-        if (step.position === null) {
-          historyPosRef.current = null
-          draftStashRef.current = ""
-        } else {
-          historyPosRef.current = step.position
-        }
-        bridge.setText(nextText)
-        if (step.position !== null) {
-          const actual = bridge.readText()
-          historyPosRef.current = { entryId: step.position.entryId, recalled: actual }
-        }
-        return true
+  const suggestions = useMemo<ComposerCommandItem[]>(() => {
+    if (!trigger) return []
+    const query = trigger.query.toLowerCase()
+    const hit = (label: string) => label.toLowerCase().includes(query)
+    const item = (kind: MentionKind, value: string, meta: string): ComposerCommandItem => {
+      const view = viewOf(kind, value)
+      const label = kind === "skill" ? `/${view.label}` : view.label
+      return {
+        id: `${kind}:${value}`,
+        kind: kind === "file" ? "path" : kind === "channel" ? "thread" : kind === "skill" ? "slash-command" : "mention",
+        group: GROUP_NAMES[kind],
+        label,
+        description: meta,
+        path: kind === "file" ? label : undefined,
+        view,
+        mention: { kind, value, label: view.label },
       }
+    }
+    const limit = limits["mention-results"]
+    if (trigger.char === "/") {
+      const skills = (skillsData.length > 0 ? skillsData : skillList())
+        .filter((skill) => hit(skill.name))
+        .slice(0, limit)
+        .map((skill) => item("skill", skill.name, skill.description || "skill"))
+      const runs = trigger.lineStart
+        ? commands
+            .filter((command) => command.label.startsWith(query))
+            .map(
+              (command): ComposerCommandItem => ({
+                id: command.key,
+                kind: "slash-command",
+                group: "Commands",
+                label: `/${command.label}`,
+                description: command.hint,
+                icon: command.icon,
+                run: () => runCommand(command.key),
+              }),
+            )
+        : []
+      return [...skills, ...runs]
+    }
+    if (trigger.char === "#") {
+      return sessions
+        .filter((s) => s.id !== sessionId && !s.meta.archived && hit(titleOf(s)))
+        .slice(0, limit)
+        .map((s) =>
+          item(
+            "channel",
+            s.id,
+            statusOf(s) === "idle" ? messageCount(s.messageCount) : STATUS_LABEL[statusOf(s)],
+          ),
+        )
+    }
 
-      if (direction === "forward" && currentPos && currentPrompt === "") {
-        const restored = draftStashRef.current
-        historyPosRef.current = null
-        draftStashRef.current = ""
-        bridge.setText(restored)
-        return true
-      }
+    const storedEntries = storedFiles
+      .filter((file) => hit(file.name))
+      .sort((a, b) => Number(b.sessionId === sessionId) - Number(a.sessionId === sessionId))
+      .map((file) => [file.id, file.name] as const)
 
-      return false
+    const wsPaths = workspaceFiles
+      .map((entry) => entry.path)
+      .filter((p) => hit(p))
+      .slice(0, limit)
+
+    return [
+      ...Object.keys(HELPERS)
+        .filter(hit)
+        .map((key) => item("helper", key, "helper")),
+      ...storedEntries.slice(0, limit).map(([id, name]) => item("file", `${id}/${name}`, extension(name).toLowerCase())),
+      ...wsPaths.slice(0, Math.max(0, limit - storedEntries.length)).map((path) => item("file", path, extension(path).toLowerCase())),
+      ...Object.entries(APPS)
+        .filter(([key, entry]) => hit(entry.label) || hit(key))
+        .map(([key]) => item("app", key, "app")),
+    ]
+  }, [runCommand, sessionId, sessions, skillsData, storedFiles, trigger, workspaceFiles])
+
+  const mediaList = useMemo(() => mediaAttachments(attachmentItems), [attachmentItems])
+  const videoList = useMemo(() => videoAttachments(attachmentItems), [attachmentItems])
+  const uninlinedFiles = useMemo(
+    () =>
+      fileAttachments(attachmentItems).filter(
+        (f) => !inlineFileIds.has(pendingRefId(f.key)) && (!f.fileId || !inlineFileIds.has(f.fileId)),
+      ),
+    [attachmentItems, inlineFileIds],
+  )
+  const showAttachmentStrip = mediaList.length > 0 || videoList.length > 0 || uninlinedFiles.length > 0
+
+  const handleRemoveAttachment = useCallback(
+    (key: string) => {
+      const target = attachments.items().find((entry) => entry.key === key)
+      insertedAttachmentsRef.current.delete(key)
+      resolvedAttachmentsRef.current.delete(key)
+      removeInlineFileChip(target?.fileId, key)
+      attachments.remove(key)
     },
-    [sessionId],
+    [attachments, removeInlineFileChip],
   )
 
-  const handleCancelReply = useCallback(() => {
-    clearQuote(sessionId)
-    bridgeRef.current?.focus()
-  }, [sessionId])
-
-  const handleSend = useCallback(() => {
-    if (attachments.hasUploading) {
-      pushAppToast({
-        type: "info",
-        title: "Uploads in progress",
-        description: "Wait a moment for attachments to finish uploading before sending.",
-      })
-      return
-    }
-    const rawText = bridgeRef.current?.readText() ?? ""
-    const { pageDataAttachment, setPageDataAttachment } = useWorkspaceStore.getState()
-    if (!hasComposerContent(rawText, attachments.readyAttachments, pageDataAttachment !== null)) {
-      return
-    }
-
-    const quote = quoteFor(sessionId)
-    const composedText = composeOutgoingText({
-      text: rawText,
-      attachments: attachments.readyAttachments,
-      pageData: pageDataAttachment,
+  const handleExpandPreview = useCallback((preview: ExpandedImagePreview) => {
+    const ownedUrls = preview.images.flatMap((img) => (img.ownsSrc && img.src ? [img.src] : []))
+    setLightboxState({
+      images: preview.images.flatMap((img) => (img.src ? [{ src: img.src, alt: img.name }] : [])),
+      ownedUrls,
+      index: preview.index,
     })
-    const outgoingText = withQuote(quote, composedText)
+  }, [])
 
-    void sendMessage(
-      sessionId,
-      outgoingText,
-      attachments.readyAttachments.length > 0 ? { attachments: attachments.readyAttachments } : undefined,
-    )
+  const closeLightbox = useCallback(() => {
+    setLightboxState((prev) => {
+      if (prev) {
+        for (const url of prev.ownedUrls) URL.revokeObjectURL(url)
+      }
+      return null
+    })
+  }, [])
 
-    bridgeRef.current?.clear()
-    historyPosRef.current = null
-    draftStashRef.current = ""
-    if (quote) {
-      clearQuote(sessionId)
-    }
-    setHasText(false)
-    setIsExpanded(false)
-    setCustomHeight(null)
-    setIsOverflowTall(false)
-    attachments.clearAttachments()
-    if (pageDataAttachment) {
-      setPageDataAttachment(null)
-    }
-    bridgeRef.current?.focus()
-  }, [attachments, sessionId])
-
-  const onSubmitRef = useRef(handleSend)
-  onSubmitRef.current = handleSend
-
-  const onPasteFilesRef = useRef(attachments.addFiles)
-  onPasteFilesRef.current = attachments.addFiles
-
-  const onHistoryStepRef = useRef(handleHistoryStep)
-  onHistoryStepRef.current = handleHistoryStep
-
-  const handleEscape = useCallback(() => {
-    if (isExpanded || customHeight !== null) {
-      setIsExpanded(false)
-      setCustomHeight(null)
-      return true
-    }
-    if (quoteFor(sessionId)) {
-      clearQuote(sessionId)
-      return true
-    }
-    return false
-  }, [customHeight, isExpanded, sessionId])
-
-  const onEscapeRef = useRef(handleEscape)
-  onEscapeRef.current = handleEscape
-
-  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    handleSend()
-  }
+  const handlePreviewFile = useCallback(
+    (key: string) => {
+      const item: Attachment | undefined = attachments.items().find((entry) => entry.key === key)
+      if (!item?.fileId) return
+      openFileTab({
+        id: `file:${item.fileId}`,
+        title: item.name,
+        fileUrl: `/api/files/${encodeURIComponent(item.fileId)}`,
+        mime: item.mime || undefined,
+      })
+    },
+    [attachments, openFileTab],
+  )
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files ? Array.from(event.target.files) : []
-    if (files.length > 0) {
-      attachments.addFiles(files)
-    }
+    if (files.length > 0) addFiles(files)
     event.target.value = ""
-    bridgeRef.current?.focus()
+    editorRef.current?.commands.focus("end")
   }
 
-  const handleMentionMenuClick = () => {
+  const handleInsertAt = () => {
+    const ed = editorRef.current
+    if (!ed) return
     requestAnimationFrame(() => {
-      bridgeRef.current?.insertAtTrigger()
+      ed.chain().focus().insertContent({ type: "text", text: ed.isEmpty ? "@" : " @" }).run()
     })
   }
 
-  const toggleExpanded = useCallback(() => {
-    if (isExpanded || customHeight !== null) {
-      setIsExpanded(false)
-      setCustomHeight(null)
-    } else {
-      setIsExpanded(true)
-      bridgeRef.current?.focus()
-    }
-  }, [customHeight, isExpanded])
-
-  const handleExpandPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) return
+  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    const currentHeight = scrollRef.current?.getBoundingClientRect().height ?? 40
-    expandDragRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      startHeight: currentHeight,
-      dragged: false,
-      lastHeight: currentHeight,
-    }
+    submit()
   }
-
-  const handleExpandPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
-    const drag = expandDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    const deltaY = drag.startY - event.clientY
-    if (!drag.dragged && Math.abs(deltaY) < 4) return
-    drag.dragged = true
-    const viewportHeight = window.visualViewport?.height ?? window.innerHeight
-    const maxHeight = Math.max(224, Math.floor(viewportHeight * 0.6))
-    const nextHeight = Math.min(maxHeight, Math.max(40, Math.round(drag.startHeight + deltaY)))
-    drag.lastHeight = nextHeight
-    setCustomHeight(nextHeight)
-    setIsExpanded(nextHeight > 224)
-  }
-
-  const handleExpandPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
-    const drag = expandDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    expandDragRef.current = null
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    if (!drag.dragged) {
-      toggleExpanded()
-      return
-    }
-    if (drag.lastHeight <= COMPACT_SNAP_PX) {
-      setCustomHeight(null)
-      setIsExpanded(false)
-    }
-    bridgeRef.current?.focus()
-  }
-
-  const handleExpandPointerCancel = (event: PointerEvent<HTMLButtonElement>) => {
-    const drag = expandDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    expandDragRef.current = null
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-  }
-
-  const handleExpandKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault()
-      toggleExpanded()
-    }
-  }
-
-  const handleDragEnter = (event: DragEvent<HTMLFormElement>) => {
-    if (!event.dataTransfer?.types.includes("Files")) return
-    event.preventDefault()
-    dragDepthRef.current += 1
-    setIsDragging(true)
-  }
-
-  const handleDragOver = (event: DragEvent<HTMLFormElement>) => {
-    if (!event.dataTransfer?.types.includes("Files")) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = "copy"
-  }
-
-  const handleDragLeave = (event: DragEvent<HTMLFormElement>) => {
-    if (!event.dataTransfer?.types.includes("Files")) return
-    event.preventDefault()
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
-    if (dragDepthRef.current === 0) {
-      setIsDragging(false)
-    }
-  }
-
-  const handleDrop = (event: DragEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    dragDepthRef.current = 0
-    setIsDragging(false)
-    const files = extractDroppedFiles(event.dataTransfer)
-    if (files.length > 0) {
-      attachments.addFiles(files)
-    }
-  }
-
-  const hasAttachments = attachments.items.length > 0
-  const isSheet = isExpanded || customHeight !== null
-  const isTall = isOverflowTall || hasAttachments || isSheet
-
-  const editorHeightStyle: CSSProperties | undefined =
-    customHeight !== null
-      ? { height: `${customHeight}px` }
-      : isExpanded
-        ? { height: `min(${DEFAULT_EXPANDED_MAX_PX}px, 56dvh)` }
-        : undefined
-
-  const canSend = hasComposerContent(
-    hasText ? "x" : "",
-    attachments.readyAttachments,
-    hasPageData,
-  )
 
   return (
     <div
+      ref={wrapRef}
       data-composer-dock=""
-      className="glass-composer-dock mx-auto w-full max-w-(--chat-content-max-width) shrink-0 px-3 pb-3 sm:px-5"
+      data-composer-wrap=""
+      className="group/composer glass-composer-dock mx-auto w-full max-w-(--chat-content-max-width) shrink-0 px-3 pb-3 sm:px-5 [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)]"
     >
-      <ConnectionStatus />
+      <ComposerCommandMenu
+        editor={adapter}
+        controllerRef={menuControllerRef}
+        items={suggestions}
+        label={
+          trigger?.char === "@"
+            ? "Mention a helper, file or app"
+            : trigger?.char === "#"
+              ? "Mention a channel"
+              : "Skills and commands"
+        }
+        onMatchChange={handleMatchChange}
+      />
+
+      {held && pendingItems.length > 0 ? (
+        <ComposerBannerAttachment>
+          <ComposerNotice
+            icon={<Paperclip className="size-3.5" aria-hidden="true" />}
+            title={`Waiting for ${pendingItems.length === 1 ? "attachment" : `${pendingItems.length} attachments`} to finish uploading…`}
+            actions={
+              <Button type="button" variant="ghost-muted" size="xs" onClick={() => setHeld(false)}>
+                Cancel
+              </Button>
+            }
+          />
+        </ComposerBannerAttachment>
+      ) : null}
+
+      {tooLong ? (
+        <p className="mb-2 text-caption text-danger" role="alert">
+          {tooLong}
+        </p>
+      ) : null}
+
+      {!tooLong && chars > limits["prompt-chars"] * 0.9 ? (
+        <p className="mb-2 text-caption text-secondary tabular-nums">
+          {`${chars.toLocaleString()} / ${limits["prompt-chars"].toLocaleString()}`}
+        </p>
+      ) : null}
+
+      {note ? (
+        <p
+          className="mb-2 text-caption text-danger data-[tone=mono]:text-secondary"
+          data-tone={note.tone}
+          role="status"
+        >
+          {note.text}
+        </p>
+      ) : null}
+
+      <ConnectionNotice />
+      <ReplyBar
+        sessionId={sessionId}
+        onCancel={() => {
+          clearQuote(sessionId)
+          editorRef.current?.commands.focus()
+        }}
+      />
       <PageDataChip />
       <QueueStrip sessionId={sessionId} />
-      <ReplyBar sessionId={sessionId} onCancel={handleCancelReply} />
 
-      <LexicalComposer initialConfig={initialConfig}>
-        <div className="relative">
-          <MentionPlugin onMenuOpenChange={handleMenuOpenChange} />
-          <AutoLinkChipPlugin />
-          <MarkdownShortcutPlugin transformers={COMPOSER_MARKDOWN_TRANSFORMERS} />
-          <ListPlugin />
-          <CheckListPlugin />
-          <LinkPlugin validateUrl={isSafeLinkUrl} />
-          <HistoryPlugin />
-          <OnChangePlugin onChange={handleEditorChange} ignoreSelectionChange />
-          <ComposerBridgePlugin
-            bridgeRef={bridgeRef}
-            menuOpenRef={menuOpenRef}
-            onSubmitRef={onSubmitRef}
-            onPasteFilesRef={onPasteFilesRef}
-            onEscapeRef={onEscapeRef}
-            onHistoryStepRef={onHistoryStepRef}
+      {stashed.length > 0 ? (
+        <ComposerBannerDock className="justify-end">
+          <ComposerStash
+            entries={stashed}
+            open={stashOpen}
+            onOpenChange={setStashOpen}
+            onRestore={restoreStash}
+            onDelete={deleteStash}
           />
+        </ComposerBannerDock>
+      ) : null}
 
-          <form
-            data-chat-composer-form="true"
-            onSubmit={handleFormSubmit}
-            onDragEnter={handleDragEnter}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            className="group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-end gap-0 [grid-template-areas:'field_send'_'plus_plus']"
+      <form
+        data-chat-composer-form="true"
+        onSubmit={handleFormSubmit}
+        className="group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-end gap-0 [grid-template-areas:'field_send'_'plus_plus']"
+      >
+        <div
+          aria-hidden="true"
+          className={cn(
+            "glass-composer pointer-events-none self-stretch rounded-composer transition-shadow duration-fast [grid-area:1/1/2/3]",
+            tooLong && "bg-tint-red",
+            dragging && "ring-2 ring-fill-accent/60",
+          )}
+        />
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={handleFileInputChange}
+        />
+
+        <Menu open={plusOpen} onOpenChange={setPlusOpen}>
+          <MenuTrigger
+            type="button"
+            data-composer-plus=""
+            aria-label="Add context"
+            title="Add"
+            className="hit-coarse relative ms-[7px] mt-1.5 inline-flex size-7 cursor-pointer items-center justify-center justify-self-start rounded-md border-0 bg-transparent text-secondary transition-colors duration-fast outline-none [grid-area:plus] hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover aria-expanded:text-primary"
           >
-            <div
-              aria-hidden="true"
-              className={cn(
-                "glass-composer pointer-events-none self-stretch rounded-composer transition-shadow duration-fast [grid-area:1/1/2/3]",
-                isDragging && "ring-2 ring-fill-accent/60",
-              )}
+            <Plus className="size-4" aria-hidden="true" />
+          </MenuTrigger>
+          <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
+            <MenuItem onClick={() => fileInputRef.current?.click()}>
+              <Paperclip className="size-4" aria-hidden="true" />
+              <span>Add files</span>
+            </MenuItem>
+            <MenuItem onClick={handleInsertAt}>
+              <AtSign className="size-4" aria-hidden="true" />
+              <span>Mention (@)</span>
+            </MenuItem>
+            <MenuItem onClick={stashDraft}>
+              <Bookmark className="size-4" aria-hidden="true" />
+              <span>Stash draft</span>
+            </MenuItem>
+            <MenuItem onClick={() => openShortcuts(true)}>
+              <Keyboard className="size-4" aria-hidden="true" />
+              <span>Shortcuts</span>
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSheet((prev) => !prev)
+            editorRef.current?.commands.focus()
+          }}
+          aria-label={sheet ? "Collapse composer" : "Expand composer"}
+          aria-expanded={sheet}
+          className="hit-coarse absolute -top-4.25 left-1/2 z-20 grid h-6 w-15 -translate-x-1/2 cursor-pointer place-items-center border-0 bg-transparent opacity-0 transition-opacity duration-snap ease-out outline-none before:h-1 before:w-9 before:rounded-full before:bg-fill-ghost-hover before:content-[''] hover:before:bg-fill-secondary group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100"
+        />
+
+        <div
+          data-sheet={sheet ? "" : undefined}
+          data-invalid={tooLong ? "" : undefined}
+          data-tall={showAttachmentStrip || sheet ? "" : undefined}
+          className="group/field relative z-1 my-2 ms-2 flex min-w-0 flex-col items-stretch justify-end overflow-hidden [grid-area:field]"
+        >
+          {attachmentItems.map((item) => (
+            <ComposerChipUploadStatus
+              key={item.key}
+              item={item}
+              refId={item.fileId ?? pendingRefId(item.key)}
+              root={editorHostRef.current}
             />
+          ))}
 
-            {isDragging ? (
-              <div className="pointer-events-none z-20 flex items-center justify-center self-stretch rounded-composer bg-accent-layer text-footnote font-medium text-accent [grid-area:1/1/2/3]">
-                Drop files to attach
-              </div>
-            ) : null}
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={handleFileInputChange}
-            />
-
-            <Menu open={plusOpen} onOpenChange={setPlusOpen}>
-              <MenuTrigger
-                type="button"
-                data-composer-plus=""
-                aria-label="Add context"
-                title="Add"
-                className="hit-coarse relative ms-[7px] mt-1.5 inline-flex size-7 cursor-pointer items-center justify-center justify-self-start rounded-md text-secondary transition-colors duration-fast outline-none [grid-area:plus] hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover aria-expanded:text-primary"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-              </MenuTrigger>
-              <MenuContent side="top" align="start" sideOffset={4}>
-                <MenuItem onClick={() => fileInputRef.current?.click()}>
-                  <Paperclip className="size-4" aria-hidden="true" />
-                  <span>Add files</span>
-                </MenuItem>
-                <MenuItem onClick={handleMentionMenuClick}>
-                  <AtSign className="size-4" aria-hidden="true" />
-                  <span>Mention (@)</span>
-                </MenuItem>
-              </MenuContent>
-            </Menu>
-
-            <button
-              type="button"
-              onPointerDown={handleExpandPointerDown}
-              onPointerMove={handleExpandPointerMove}
-              onPointerUp={handleExpandPointerUp}
-              onPointerCancel={handleExpandPointerCancel}
-              onKeyDown={handleExpandKeyDown}
-              aria-label={isSheet ? "Collapse composer" : "Expand composer"}
-              aria-expanded={isSheet}
-              className="hit-coarse absolute -top-4.25 left-1/2 z-20 grid h-6 w-15 -translate-x-1/2 cursor-ns-resize place-items-center opacity-0 transition-opacity duration-snap ease-out outline-none before:h-1 before:w-9 before:rounded-full before:bg-fill-ghost-hover before:content-[''] hover:before:bg-fill-secondary group-has-data-sheet/row:opacity-100 group-has-data-tall/row:opacity-100 focus-visible:opacity-100 pointer-fine:group-hover/row:opacity-100"
-            />
-
-            <div
-              data-sheet={isSheet ? "" : undefined}
-              data-tall={isTall ? "" : undefined}
-              className="group/field relative z-1 my-1 flex min-w-0 flex-col items-stretch justify-end overflow-hidden [grid-area:field]"
-            >
-              {hasAttachments ? (
-                <div className="flex-none px-3.5 pt-2.5" data-composer-attachments="">
-                  <AttachmentStrip
-                    items={attachments.items}
-                    onRemove={attachments.removeAttachment}
-                    onRetry={attachments.retryAttachment}
-                  />
-                </div>
-              ) : null}
-
-              <div
-                ref={scrollRef}
-                onMouseDown={(event) => {
-                  if (event.target === event.currentTarget) {
-                    event.preventDefault()
-                    bridgeRef.current?.focus()
-                  }
-                }}
-                style={editorHeightStyle}
-                className={cn(
-                  "tk-scroll relative min-w-0 flex-1 cursor-text overflow-y-auto [scrollbar-gutter:stable]",
-                  !isSheet && "max-h-[min(14rem,40dvh)]",
-                )}
-              >
-                <RichTextPlugin
-                  contentEditable={
-                    <ContentEditable
-                      aria-label={placeholderText}
-                      onFocus={onFocus}
-                      className={cn(
-                        "lexical-composer-input min-h-[24px] w-full ps-4 pe-1.5",
-                        hasAttachments ? "pt-0.5 pb-2.5" : "py-2.5",
-                        isSheet && "min-h-full",
-                      )}
-                    />
-                  }
-                  placeholder={
-                    <div
-                      className={cn(
-                        "pointer-events-none absolute right-1.5 left-4 truncate select-none text-body text-muted",
-                        hasAttachments ? "top-0.5" : "top-2.5",
-                      )}
-                    >
-                      {placeholderText}
-                    </div>
-                  }
-                  ErrorBoundary={LexicalErrorBoundary}
-                />
-              </div>
+          {showAttachmentStrip ? (
+            <div className="flex-none px-3.25 pt-2" data-composer-attachments="">
+              <ComposerAttachmentMediaRow
+                images={mediaList}
+                videos={videoList}
+                onRemoveFile={handleRemoveAttachment}
+                onExpandImage={(preview) => handleExpandPreview(preview)}
+                onRemoveImage={handleRemoveAttachment}
+                onRetry={(key) => attachments.retry(key)}
+              />
+              <ComposerAttachmentFileList
+                files={uninlinedFiles}
+                onPreviewFile={(key) => handlePreviewFile(key)}
+                onRemoveFile={handleRemoveAttachment}
+                onRetry={(key) => attachments.retry(key)}
+              />
             </div>
+          ) : null}
 
-            <ComposerSubmitActions
-              sessionId={sessionId}
-              canSend={canSend}
-              hasUploading={attachments.hasUploading}
+          <div className="flex min-w-0 flex-1 items-end ps-3.5 pe-1.5 pt-1 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch">
+            <div
+              ref={editorHostRef}
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  event.preventDefault()
+                  editorRef.current?.commands.focus("end")
+                }
+              }}
+              className={cn(
+                "tk-scroll [scrollbar-gutter:stable] min-w-0 flex-1 cursor-text overflow-y-auto pe-2",
+                sheet ? "h-[min(28rem,56dvh)] max-h-none" : "max-h-[min(14rem,40dvh)]",
+              )}
+              data-edge-fade="y"
             />
-          </form>
+          </div>
         </div>
-      </LexicalComposer>
+
+        <ComposerSubmitActions sessionId={sessionId} blank={blank} tooLong={Boolean(tooLong)} held={held} />
+      </form>
+
+      {dragging && mainEl
+        ? createPortal(
+            <div
+              data-drop-overlay=""
+              className="bg-backdrop pointer-events-none absolute inset-1.5 z-35 flex flex-col items-center justify-center gap-1 rounded-3xl text-center backdrop-blur-sm [&_b]:text-body [&_b]:font-medium [&_b]:text-accent [&>span:last-child]:text-caption [&>span:last-child]:text-secondary"
+              aria-hidden="true"
+            >
+              <span className="mb-2 flex gap-0 [&_i]:-mx-1 [&_i]:grid [&_i]:h-14 [&_i]:w-11.5 [&_i]:place-items-center [&_i]:rounded-xl [&_i]:bg-neutral [&_i]:text-primary [&_i]:shadow-md [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10">
+                <i>
+                  <FileText className="size-4" />
+                </i>
+                <i>
+                  <ImageIcon className="size-4" />
+                </i>
+                <i>
+                  <FileText className="size-4" />
+                </i>
+              </span>
+              <b>Drop files here</b>
+              <span>{`Images, PDFs, docs, code, audio and video, up to ${limits["file-mb"]} MB each`}</span>
+            </div>,
+            mainEl,
+          )
+        : null}
+
+      {lightboxState ? (
+        <Lightbox
+          images={lightboxState.images}
+          index={lightboxState.index}
+          onClose={closeLightbox}
+          onIndexChange={(next) => setLightboxState((prev) => (prev ? { ...prev, index: next } : null))}
+        />
+      ) : null}
     </div>
   )
 }

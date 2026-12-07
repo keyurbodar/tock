@@ -28,6 +28,10 @@ export const buttonVariants = cva(buttonBase, {
       ),
       danger:
         "bg-fill-danger text-on-danger font-medium hover:bg-fill-danger-hover disabled:bg-fill-disabled",
+      "media-close":
+        "bg-scrim-control text-on-scrim shadow-sm hover:bg-scrim-control-hover focus-visible:ring-on-scrim",
+      overlay:
+        "bg-scrim-control text-on-scrim-muted hover:bg-scrim-control-hover",
     },
     size: {
       xs: cn("cds-size-xs", textSize),

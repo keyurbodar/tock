@@ -31,7 +31,27 @@ export default defineConfig({
       ? [
           {
             name: "tock-fixtures-preload-stub",
-            configureServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: { setHeader: (k: string, v: string) => void; end: (b: string) => void }, next: () => void) => void) => void } }) {
+            configureServer(server: {
+              middlewares: {
+                use: (
+                  fn: (
+                    req: {
+                      url?: string
+                      method?: string
+                      headers?: Record<string, string | string[] | undefined>
+                      on?: (event: string, cb: (chunk?: Uint8Array) => void) => void
+                    },
+                    res: {
+                      statusCode: number
+                      setHeader: (k: string, v: string) => void
+                      end: (b: string) => void
+                    },
+                    next: () => void,
+                  ) => void,
+                ) => void
+              }
+            }) {
+              let uploadSeq = 0
               server.middlewares.use((req, res, next) => {
                 if (req.url === "/api/sessions") {
                   res.setHeader("content-type", "application/json")
@@ -41,6 +61,32 @@ export default defineConfig({
                 if (req.url?.startsWith("/api/link/icon")) {
                   res.setHeader("content-type", "image/svg+xml")
                   res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#888" stroke-width="1.5"/></svg>')
+                  return
+                }
+                if (req.method === "POST" && req.url?.startsWith("/api/files")) {
+                  let total = 0
+                  req.on?.("data", (chunk) => {
+                    total += chunk?.length ?? 0
+                  })
+                  req.on?.("end", () => {
+                    const rawName = req.headers?.["x-file-name"]
+                    const nameHeader = Array.isArray(rawName) ? rawName[0] : rawName
+                    const name = nameHeader ? decodeURIComponent(nameHeader) : "attachment"
+                    const rawMime = req.headers?.["content-type"]
+                    const mime = (Array.isArray(rawMime) ? rawMime[0] : rawMime) || "application/octet-stream"
+                    res.statusCode = 201
+                    res.setHeader("content-type", "application/json")
+                    res.end(
+                      JSON.stringify({
+                        id: `fx-upload-${++uploadSeq}`,
+                        name,
+                        mime,
+                        size: total,
+                        sessionId: null,
+                        createdAt: Date.now(),
+                      }),
+                    )
+                  })
                   return
                 }
                 next()
@@ -78,7 +124,7 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes("node_modules/shiki")) return "shiki"
           if (id.includes("node_modules/pdfjs-dist")) return "pdfjs"
-          if (id.includes("node_modules/lexical") || id.includes("node_modules/@lexical")) return "lexical"
+          if (id.includes("node_modules/@tiptap") || id.includes("node_modules/prosemirror")) return "tiptap"
         },
       },
     },

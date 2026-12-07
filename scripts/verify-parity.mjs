@@ -536,13 +536,13 @@ async function run() {
     )
     record("Gate 3", "Reply action opens quote preview bar above composer", replyBarOk, "")
 
-    // Type rich-text **bold** and auto-link URL into Lexical composer -> verify live rich formatting + link chip!
-    const editor = page.locator('[contenteditable="true"]').first()
+    // Type rich-text **bold** and auto-link URL into TipTap v3 composer -> verify live rich formatting + link chip!
+    const editor = page.locator('.ProseMirror[contenteditable="true"]').first()
     await editor.click()
     await page.keyboard.type("**bold** check https://example.com ")
     await page.waitForTimeout(200)
     const richComposerState = await page.evaluate(() => {
-      const ed = document.querySelector('[data-lexical-editor="true"]')
+      const ed = document.querySelector('.ProseMirror[contenteditable="true"]')
       return {
         hasBold: Boolean(ed?.querySelector("strong")),
         hasLinkChip: Boolean(ed?.querySelector('[data-slot="context-chip"][data-kind="link"]')),
@@ -550,7 +550,7 @@ async function run() {
     })
     record(
       "Gate 3",
-      "Lexical composer live-formats **bold** and converts typed URL into T3 Code link ContextChip",
+      "TipTap v3 composer live-formats **bold** and converts typed URL into T3 Code link ContextChip",
       richComposerState.hasBold && richComposerState.hasLinkChip,
       JSON.stringify(richComposerState),
     )
@@ -570,7 +570,7 @@ async function run() {
     })
     record(
       "Gate 3",
-      "Lexical send creates .tk-bubble-me[data-tail='true'] with clean quoted reply card & rendered bold",
+      "TipTap v3 send creates .tk-bubble-me[data-tail='true'] with clean quoted reply card & rendered bold",
       sentOk.found && !sentOk.hasRawQuote && sentOk.hasQuoteCard && !sentOk.quoteHasRawMention && sentOk.hasRenderedBold,
       JSON.stringify(sentOk),
     )

@@ -522,21 +522,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   }
 }
 
-/* Lexical composer contenteditable inside Duet's sleek pill */
-.lexical-composer-input {
-  outline: none;
-  min-height: 24px;
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
-  color: var(--cds-text-primary);
-  caret-color: var(--cds-text-primary);
-}
-.lexical-composer-input p {
-  margin: 0;
-}
-.lexical-composer-input p + p {
-  margin-top: 0.3em;
-}
 .tk-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--cds-fill-control-hover) transparent;

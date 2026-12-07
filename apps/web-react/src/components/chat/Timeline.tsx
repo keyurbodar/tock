@@ -57,9 +57,7 @@ import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
 import type { OrbState } from "thinking-orbs/engine"
 import { MiddleTruncate } from "~/components/ui/middle-truncate"
 import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
-import { behavior } from "~/lib/behavior"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
-import { morphWidth } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
 import { ThinkingOrb } from "./ThinkingOrb"
@@ -252,23 +250,6 @@ function toolOrbState(iconName: WorkEntryIconName | undefined): OrbState {
   }
 }
 
-function ExpandChipIcon() {
-  return (
-    <svg
-      className="size-3.5 text-muted transition-colors"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9.5 2.5h4v4M13.5 2.5 9.25 6.75M6.5 13.5h-4v-4M2.5 13.5l4.25-4.25" />
-    </svg>
-  )
-}
-
 export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
   const match = /^(Worked for)\s+(.+)$/i.exec(row.label.trim())
@@ -282,10 +263,10 @@ export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> })
         aria-expanded={row.expanded}
         data-scroll-anchor-ignore=""
         onClick={() => ctx.onToggleTurnFold(row.runId)}
-        className="tk-chip tk-chip-done focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+        className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md px-1 py-0.5 text-small text-muted transition-colors hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
       >
-        <span className="tk-wl">{lead}</span>
-        {time && <span className="tk-clk">{time}</span>}
+        <span>{lead}</span>
+        {time && <span className="tabular-nums text-secondary">{time}</span>}
         <ChevronRightIcon
           className={cn(
             "size-3 text-muted transition-transform duration-snap ease-in-out",
@@ -666,13 +647,6 @@ function Shim({
   )
 }
 
-/** One typing dot, paused while off screen. */
-function Dot() {
-  const ref = useRef<HTMLElement | null>(null)
-  useEffect(() => observeVisibleAnimation(ref.current), [])
-  return <i ref={ref} />
-}
-
 function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
   const now = useTicker()
   const startedAtMs = Date.parse(createdAt)
@@ -684,53 +658,27 @@ function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
         ? `${(elapsedMs / 1000).toFixed(1)}s`
         : formatDuration(Math.floor(elapsedMs / 1000) * 1_000, m)
   }
-  return <span className="tk-clk inline-block min-w-[4ch] tabular-nums">{text}</span>
+  return <span className="shrink-0 text-small tabular-nums text-muted">{text}</span>
 }
 
 export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
   const ctx = useRowCtx()
-  const chipRef = useRef<HTMLSpanElement | null>(null)
-  const [morphed, setMorphed] = useState(() =>
-    row.createdAt ? Date.now() - Date.parse(row.createdAt) >= behavior.workingMorphMs : false,
-  )
-
-  useEffect(() => {
-    if (morphed) return
-    const t = setTimeout(() => {
-      const prevWidth = chipRef.current?.getBoundingClientRect().width ?? 0
-      setMorphed(true)
-      requestAnimationFrame(() => morphWidth(chipRef.current, prevWidth))
-    }, behavior.workingMorphMs)
-    return () => clearTimeout(t)
-  }, [morphed])
-
   if (ctx.hasLiveWork) return null
 
   return (
-    <div className="tk-chips pb-1 pt-0.5">
-      <span
-        ref={chipRef}
-        className={cn("tk-chip", morphed ? "tk-chip-live" : "tk-chip-typing")}
-        role="status"
-        aria-label={morphed ? undefined : m(msg("Working..."))}
-      >
-        {morphed ? (
-          <span className="contents *:animate-fade-in">
-            <ThinkingOrb state="working" size={20} />
-            <Shim live className="tk-roll-in">
-              {m(msg("Thinking"))}
-            </Shim>
-            {row.createdAt && <WorkingTimer createdAt={row.createdAt} />}
-          </span>
-        ) : (
-          <>
-            <Dot />
-            <Dot />
-            <Dot />
-          </>
-        )}
-      </span>
-    </div>
+    <WorkLogBlock layout="standalone">
+      <WorkLogRow
+        role="group"
+        aria-label={m(msg("Working..."))}
+        icon={<ThinkingOrb state="working" size={20} />}
+        label={
+          <Shim live className="text-secondary">
+            {m(msg("Thinking"))}
+          </Shim>
+        }
+        trailing={row.createdAt ? <WorkingTimer createdAt={row.createdAt} /> : undefined}
+      />
+    </WorkLogBlock>
   )
 }
 
@@ -738,71 +686,45 @@ export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) 
   const ctx = useRowCtx()
   const live = ctx.pendingApprovals.size === 0 && !ctx.hasLiveStep
   const label = row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))
-  const chipRef = useRef<HTMLElement | null>(null)
-  const lastWidthRef = useRef(0)
-
-  useEffect(() => {
-    const prev = lastWidthRef.current
-    const raf = requestAnimationFrame(() => {
-      if (chipRef.current) {
-        lastWidthRef.current =
-          prev > 0 ? morphWidth(chipRef.current, prev) : chipRef.current.getBoundingClientRect().width
-      }
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [label])
-
-  const content = (
-    <>
-      {live && <ThinkingOrb state="working" size={20} />}
-      {label && (
-        <Shim key={label} live={live} className="tk-roll-in max-w-[320px] truncate">
-          {label}
-        </Shim>
-      )}
+  const icon = live ? (
+    <ThinkingOrb state="working" size={20} />
+  ) : (
+    <ToolActivityIconView icon={undefined} fallbackName="brain" className="size-3.5 text-secondary" muted />
+  )
+  const labelNode = (
+    <Shim key={label} live={live} className="truncate text-secondary">
+      {label}
+    </Shim>
+  )
+  const trailing = (
+    <span className="inline-flex shrink-0 items-center gap-1.5">
       {live && ctx.activeTurnStartedAt && <WorkingTimer createdAt={ctx.activeTurnStartedAt} />}
-    </>
+      {row.groupId && (
+        <ChevronRightIcon
+          className={cn(
+            "size-3 shrink-0 text-muted transition-transform duration-150",
+            row.expanded === true && "rotate-90",
+          )}
+        />
+      )}
+    </span>
   )
 
   return (
-    <div className="tk-chips pb-1 pt-0.5">
+    <WorkLogBlock layout={row.expanded ? "group-header" : "standalone"}>
       {row.groupId ? (
-        <button
-          ref={(el) => {
-            chipRef.current = el
-          }}
-          type="button"
-          className={cn(
-            "tk-chip cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
-            live ? "tk-chip-live" : "tk-chip-done",
-          )}
+        <WorkLogButton
           aria-expanded={row.expanded === true}
           onClick={() => ctx.onToggleWorkGroup(row.groupId!, row.id)}
-        >
-          {content}
-        </button>
+          icon={icon}
+          label={labelNode}
+          trailing={trailing}
+        />
       ) : (
-        <span
-          ref={(el) => {
-            chipRef.current = el
-          }}
-          className={cn("tk-chip", live ? "tk-chip-live" : "tk-chip-done")}
-        >
-          {content}
-        </span>
+        <WorkLogRow icon={icon} label={labelNode} trailing={trailing} />
       )}
-    </div>
+    </WorkLogBlock>
   )
-}
-
-/** Step chips seen live in this session: a remount or a return to the chat shows them in place instead of sliding again. */
-const slidSteps = new Set<string>()
-const rememberSlidStep = (id: string) => {
-  slidSteps.add(id)
-  if (slidSteps.size > 500) {
-    const oldest = slidSteps.values().next().value
-    if (oldest !== undefined) slidSteps.delete(oldest)
-  }
 }
 
 export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live"> }) {
@@ -816,77 +738,48 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
   const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought
   const orbState = toolOrbState(workEntryIconName(row.entry))
   const stepText = thoughtIsStatus
-    ? row.active
-      ? m(msg("Thinking"))
-      : m(msg("Thought"))
+    ? thoughtLine || (row.active ? m(msg("Thinking")) : m(msg("Thought")))
     : label
   const stepLive = row.active && !failed
-  const thoughtLive = row.active && thoughtIsStatus
 
-  const isNewRef = useRef<boolean | null>(null)
-  if (isNewRef.current === null) {
-    isNewRef.current = row.active && !slidSteps.has(row.entry.id)
-    rememberSlidStep(row.entry.id)
-  }
-
-  const stepChipRef = useRef<HTMLButtonElement | null>(null)
-  const lastStepWidthRef = useRef(0)
-
-  useEffect(() => {
-    const prev = lastStepWidthRef.current
-    const raf = requestAnimationFrame(() => {
-      if (!stepChipRef.current) return
-      lastStepWidthRef.current =
-        prev > 0
-          ? morphWidth(stepChipRef.current, prev)
-          : stepChipRef.current.getBoundingClientRect().width
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [stepText])
+  const icon = stepLive ? (
+    <ThinkingOrb state={orbState} size={20} />
+  ) : failed ? (
+    <XIcon className={cn("size-3.5 shrink-0", failedToolIconClassName)} />
+  ) : (
+    <ToolActivityIconView
+      icon={row.entry.toolIcon}
+      fallbackName={workEntryIconName(row.entry)}
+      className="size-3.5 text-secondary"
+      muted
+    />
+  )
 
   return (
-    <div className="tk-chips pb-1 pt-0.5">
-      <button
-        type="button"
+    <WorkLogBlock layout={row.expanded ? "group-header" : "standalone"}>
+      <WorkLogButton
+        aria-label={failed ? m(msg("{label}, tool call failed", { label: stepText })) : stepText}
         aria-expanded={row.expanded}
         onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
-        className={cn("tk-chip", thoughtLive ? "tk-chip-live" : "tk-chip-done")}
-      >
-        {thoughtLive && <ThinkingOrb state="working" size={20} />}
-        <Shim live={thoughtLive} className="max-w-[180px] truncate">
-          {thoughtLine || m(msg("Thinking"))}
-        </Shim>
-        {row.active && ctx.activeTurnStartedAt && <WorkingTimer createdAt={ctx.activeTurnStartedAt} />}
-      </button>
-      {!thoughtIsStatus && (
-        <button
-          ref={(el) => {
-            stepChipRef.current = el
-            if (el && lastStepWidthRef.current === 0) {
-              lastStepWidthRef.current = el.getBoundingClientRect().width
-            }
-          }}
-          type="button"
-          title={stepText}
-          data-new={isNewRef.current ? "" : undefined}
-          aria-label={failed ? m(msg("{label}, tool call failed", { label: stepText })) : stepText}
-          aria-expanded={row.expanded}
-          onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
-          className={cn(
-            "tk-chip tk-chip-slide-in max-w-[360px]",
-            stepLive ? "tk-chip-live" : "tk-chip-done",
-          )}
-        >
-          {stepLive ? (
-            <ThinkingOrb state={orbState} size={20} />
-          ) : failed ? (
-            <XIcon className={cn("size-3.5 shrink-0", failedToolIconClassName)} />
-          ) : null}
-          {stepText && <MiddleTruncate key={stepText} text={stepText} split="path" className="tk-roll-in" />}
-          <ExpandChipIcon />
-        </button>
-      )}
-    </div>
+        icon={icon}
+        label={
+          <Shim live={stepLive} className={cn("block min-w-0 truncate", failed ? "text-danger" : "text-secondary")}>
+            <MiddleTruncate key={stepText} text={stepText} split="path" />
+          </Shim>
+        }
+        trailing={
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            {row.active && ctx.activeTurnStartedAt && <WorkingTimer createdAt={ctx.activeTurnStartedAt} />}
+            <ChevronRightIcon
+              className={cn(
+                "size-3 shrink-0 text-muted transition-transform duration-150",
+                row.expanded && "rotate-90",
+              )}
+            />
+          </span>
+        }
+      />
+    </WorkLogBlock>
   )
 }
 
