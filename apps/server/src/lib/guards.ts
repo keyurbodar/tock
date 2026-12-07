@@ -19,6 +19,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "mcp_discover",
   "read_history",
   "html_preview",
+  "web_fetch",
 ]);
 
 export type BudgetStopAction = { readonly kind: "stop"; readonly note: string };

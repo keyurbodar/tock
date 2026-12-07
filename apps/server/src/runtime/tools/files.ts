@@ -73,7 +73,7 @@ const SaveSkillParams = obj({
 });
 
 const VISION_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-const MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_VISION_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export function isVisionImageMime(mime: string): boolean {
   return VISION_IMAGE_MIMES.has(mime.toLowerCase().split(";")[0]!.trim());

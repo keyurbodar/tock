@@ -1,5 +1,6 @@
 import { raceFirstFound } from "../lib/effect.js";
-import { readCapped } from "../lib/http.js";
+import { publicUrl, readCapped } from "../lib/http.js";
+export { publicUrl };
 import { decodeEntities } from "../lib/text.js";
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
@@ -18,44 +19,6 @@ const ICON_CAP = 64 * 1024;
 const MAX_REDIRECTS = 3;
 const TTL_S = 60 * 60 * 24;
 const FAIL_TTL_S = 60;
-const MAX_URL = 2048;
-
-const PRIVATE_V4: readonly [number, number][] = [
-  [0x00000000, 8],
-  [0x0a000000, 8],
-  [0x64400000, 10],
-  [0x7f000000, 8],
-  [0xa9fe0000, 16],
-  [0xac100000, 12],
-  [0xc0000000, 24],
-  [0xc0a80000, 16],
-  [0xc6120000, 15],
-  [0xe0000000, 3],
-];
-
-function privateV4(host: string): boolean {
-  const parts = host.split(".");
-  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p))) return false;
-  const ip = parts.reduce((acc, p) => acc * 256 + Number(p), 0);
-  return PRIVATE_V4.some(([base, bits]) => Math.floor(ip / 2 ** (32 - bits)) === Math.floor(base / 2 ** (32 - bits)));
-}
-
-export function publicUrl(raw: string): URL | null {
-  if (raw.length > MAX_URL) return null;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (url.username || url.password || url.port) return null;
-  const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host.includes(".") || host.startsWith("[")) return null;
-  if (/(^|\.)(localhost|local|internal|home\.arpa|localdomain)$/.test(host)) return null;
-  if (privateV4(host)) return null;
-  return url;
-}
 
 const decode = (text: string): string => decodeEntities(text).replace(/\s+/g, " ").trim();
 

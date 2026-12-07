@@ -1,3 +1,4 @@
+import { parseSkill, parseSkillName } from "agents/skills";
 import * as Yaml from "effect/encoding/Yaml";
 import * as Result from "effect/Result";
 import { sha256Hex } from "../lib/crypto.js";
@@ -40,7 +41,18 @@ export function parseFrontmatter(md: string): ParsedSkillFrontmatter {
   if (!isRecord(parsed)) {
     throw new Error("invalid_skill_frontmatter:expected_mapping");
   }
-  const name = typeof parsed.name === "string" ? parsed.name.trim() || undefined : undefined;
+  const spec = parseSkill(md);
+  if (spec.ok) {
+    return {
+      name: spec.value.name,
+      description: spec.value.description,
+      fields: parsed,
+      body: spec.value.body,
+    };
+  }
+  const rawName = typeof parsed.name === "string" ? parsed.name.trim() || undefined : undefined;
+  const specName = rawName ? parseSkillName(rawName) : null;
+  const name = specName && specName.ok ? specName.value : rawName;
   const description =
     typeof parsed.description === "string" ? parsed.description.trim() || undefined : undefined;
   return { name, description, fields: parsed, body };

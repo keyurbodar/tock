@@ -4,6 +4,8 @@ import { Scheduler } from "agents/schedules";
 import { PiHarness, ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import { MCPClientManager } from "agents/mcp/client";
 import { createRegistry, Harness, type ConversationView } from "@earendil-works/pi-durable";
+import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
+import { createFitImagesExtension, fitImage } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import type { RequestTag, ThreadMeta } from "@tock/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
@@ -68,8 +70,8 @@ import type {
   ThinkingLevelOption,
   WakeSessionOptions,
 } from "../types.js";
-import { bytesToBase64 } from "../lib/crypto.js";
 import { isVisionImageMime } from "../runtime/tools/files.js";
+import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildTockExtension, createDjsRuntime, openPiStorage, type TockContext } from "./context.js";
 import { callOpenUITool as runOpenUITool } from "./openui.js";
 import { dispatchRpcRequest, publicPayload } from "./rpc.js";
@@ -80,6 +82,9 @@ import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment
 
 const MCP_IDLE_GRACE_MS = 60_000;
 const CONSOLIDATE_EVERY_MESSAGES = 10;
+const USER_IMAGE_LIMITS = { maxWidth: 2000, maxHeight: 2000, maxBytes: Math.floor(4.5 * 1024 * 1024) } as const;
+const MAX_RAW_USER_IMAGE_BYTES = 20 * 1024 * 1024;
+const photonImages = createCloudflarePhotonImages();
 
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
@@ -160,6 +165,8 @@ export class TockDO extends DurableObject<Env> {
     harness: async ({ storage, context, onWake }) => {
       const registry = createRegistry();
       registry.install(buildTockExtension(this.tockCtx));
+      registry.install(createFitImagesExtension(photonImages));
+      registry.install(createWebFetchExtension());
       await this.modelsReadyNow();
       return Harness.open(storage, { models: this.models, registry, onWake, settings: { compaction: { enabled: true } } }, context);
     },
@@ -358,18 +365,22 @@ export class TockDO extends DurableObject<Env> {
     if (fileIds.length === 0) return text;
 
     const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
+    const notes: string[] = [];
     for (const id of fileIds) {
       const loaded = await this.files.get(id).catch(() => null);
       if (!loaded) continue;
-      if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > 5 * 1024 * 1024) continue;
-      images.push({
-        type: "image",
-        data: bytesToBase64(loaded.bytes),
-        mimeType: loaded.meta.mime,
-      });
+      if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > MAX_RAW_USER_IMAGE_BYTES) continue;
+      const fitted = await fitImage(loaded.bytes, loaded.meta.mime, USER_IMAGE_LIMITS, photonImages);
+      if (fitted.kind === "fitted") {
+        images.push(fitted.image);
+        notes.push(...fitted.notes);
+      } else {
+        notes.push(fitted.note);
+      }
     }
     if (images.length === 0) return text;
-    return [{ type: "text", text }, ...images];
+    const contentText = notes.length > 0 ? `${text}\n\n[Image notes: ${notes.join("; ")}]` : text;
+    return [{ type: "text", text: contentText }, ...images];
   }
 
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt> {
