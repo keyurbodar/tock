@@ -1,10 +1,32 @@
+import { fileURLToPath } from "node:url"
 import { join } from "node:path"
 import react from "@vitejs/plugin-react"
 import tailwind from "@tailwindcss/vite"
-import { defineConfig } from "vite"
+import { defineConfig, type Plugin } from "vite"
+
+const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
+
+/**
+ * Resolves `@pierre/words/wasm` to an emitted immutable `.wasm` asset URL instead of the base64-inlined
+ * `words.wasm.mjs` wrapper, enabling zero-blocking `WebAssembly.instantiateStreaming(fetch(url))`.
+ */
+function wordsWasmUrl(): Plugin {
+  const virtualId = "\0tock:words-wasm-url"
+  return {
+    name: "tock-words-wasm-url",
+    enforce: "pre",
+    resolveId(id) {
+      if (id === "@pierre/words/wasm") return virtualId
+    },
+    load(id) {
+      if (id === virtualId) return `import wasmUrl from ${JSON.stringify(`${WORDS_WASM_FILE}?url`)};\nexport default wasmUrl;\n`
+    },
+  }
+}
 
 export default defineConfig({
   plugins: [
+    wordsWasmUrl(),
     ...(process.env.VITE_FIXTURES
       ? [
           {
@@ -37,6 +59,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "~": join(import.meta.dirname, "src"),
+      "@pierre/words/core": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/core.js", import.meta.url)),
     },
   },
   server: {

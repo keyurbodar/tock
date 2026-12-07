@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 import { ArrowUp, Square } from "lucide-react"
+import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
+import {
+  CHAT_TIMELINE_ANCHOR_OFFSET,
+  resolveDisclosureRevealScrollDelta,
+} from "@tock/client/timeline/timelineScrollAnchoring"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
   abortThread,
   clearThreadDock,
+  isThreadWorking,
   sendMessage,
   useSessionById,
   useThreadLive,
@@ -16,7 +22,7 @@ import { InteractiveCards } from "./InteractiveCards"
 import { Lightbox, type LightboxImage } from "./Lightbox"
 import { LiveTurn } from "./LiveTurn"
 import { ScrollPill } from "./ScrollPill"
-import type { OpenFileTarget, TranscriptCallbacks } from "./types"
+import type { DisclosureRevealTarget, OpenFileTarget, TranscriptCallbacks } from "./types"
 import { useChatScroller } from "./useChatScroller"
 
 export interface TranscriptProps extends TranscriptCallbacks {
@@ -95,8 +101,9 @@ function DefaultComposerFallback({
  * Full chat transcript surface:
  * - Frosted `.glass-header` top bar
  * - `[data-tone={tone}]` channel color scope for Duet bubbles
- * - Virtualized `<CommittedList>` (subscribes ONLY to committed state)
- * - Streaming `<LiveTurn>` (subscribes ONLY to live state, 0 cascade into CommittedList)
+ * - Virtualized `<CommittedList>` (T3 Code `@tock/client` projection, subscribes ONLY to committed state)
+ * - Streaming `<LiveTurn>` (T3 Code `@tock/client` projection, subscribes ONLY to live state, 0 cascade into CommittedList)
+ * - T3 Code disclosure scroll anchoring (`CHAT_TIMELINE_ANCHOR_OFFSET`, `resolveDisclosureRevealScrollDelta`, `preserveReadingPosition`)
  * - `<InteractiveCards>` for pending questions, approvals, and secret requests
  * - Floating frosted `<ScrollPill>` when scrolled up
  * - Bottom `.glass-composer-dock` rendering `renderComposer(sessionId)`
@@ -115,8 +122,14 @@ export function Transcript({
   const tone = channelToneName(session?.meta?.tone, sessionId)
 
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
-  const [lightbox, setLightbox] = useState<{ readonly images: readonly LightboxImage[]; readonly index: number } | null>(null)
+  const columnRef = useRef<HTMLDivElement | null>(null)
+  const [lightbox, setLightbox] = useState<{
+    readonly images: readonly LightboxImage[]
+    readonly index: number
+  } | null>(null)
   const scroller = useChatScroller(sessionId)
+  const followingRef = useRef(scroller.following)
+  followingRef.current = scroller.following
 
   const handleOpenImage = useCallback((src: string, alt: string) => {
     setLightbox({ images: [{ src, alt }], index: 0 })
@@ -128,6 +141,68 @@ export function Transcript({
       scroller.attach(node)
     },
     [scroller.attach],
+  )
+
+  const setColumnRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      columnRef.current = node
+      scroller.attachContent(node)
+    },
+    [scroller.attachContent],
+  )
+
+  // Preserve reading line across container width changes when scrolled up (t3code preserveReadingPosition).
+  useEffect(() => {
+    if (!scrollElement) return
+    const stop = preserveReadingPosition(scrollElement, () => !followingRef.current)
+    return () => stop()
+  }, [scrollElement])
+
+  // t3code's preserveDisclosurePosition (apps/web/src/chat/transcript.tsx:307-332).
+  const preserveDisclosure = useCallback(
+    (anchorKey: string, reveal?: DisclosureRevealTarget) => {
+      const column = columnRef.current
+      if (!column || !scrollElement) return
+      if (isThreadWorking(sessionId) && followingRef.current) return
+      const escape = (val: string) =>
+        typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(val) : val
+      const anchorRow = column.querySelector<HTMLElement>(
+        `[data-timeline-row-id="${escape(anchorKey)}"]`,
+      )
+      if (anchorRow) scroller.anchor(anchorRow)
+      else scroller.releaseFollow()
+      if (!reveal) return
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const col = columnRef.current
+          if (!col || !scrollElement) return
+          const row = col.querySelector<HTMLElement>(
+            `[data-timeline-row-id="${escape(anchorKey)}"]`,
+          )
+          if (!row) return
+          const entry = reveal.entryId
+            ? row.querySelector<HTMLElement>(`[data-work-entry-id="${escape(reveal.entryId)}"]`)
+            : null
+          const content = reveal.contentKey
+            ? col.querySelector<HTMLElement>(
+                `[data-timeline-row-id="${escape(reveal.contentKey)}"]`,
+              )
+            : null
+          const bounds = (entry ?? row).getBoundingClientRect()
+          const viewportRect = scrollElement.getBoundingClientRect()
+          const delta = resolveDisclosureRevealScrollDelta({
+            rowTop: bounds.top,
+            rowBottom: content?.getBoundingClientRect().bottom ?? bounds.bottom,
+            viewportTop: viewportRect.top,
+            viewportBottom: viewportRect.bottom,
+            composerOverlayHeight: parseFloat(getComputedStyle(col).paddingBottom) || 0,
+            anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+          })
+          scroller.reveal(delta)
+        }),
+      )
+    },
+    [scrollElement, scroller, sessionId],
   )
 
   // Clear thread dock state when switching away or unmounting.
@@ -182,7 +257,7 @@ export function Transcript({
         className="tk-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
         <div
-          ref={scroller.attachContent}
+          ref={setColumnRef}
           data-timeline-column=""
           className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-3 pb-6 sm:px-5"
         >
@@ -196,23 +271,23 @@ export function Transcript({
             onOpenArtifact={handleOpenArtifact}
             onOpenThread={onOpenThread}
             onOpenImage={handleOpenImage}
+            onPreserveDisclosure={preserveDisclosure}
             onRowCountChange={scroller.pinToEnd}
           />
 
           <LiveTurn
             sessionId={sessionId}
             renderMarkdown={renderMarkdown}
+            renderSurface={renderSurface}
             onOpenFile={handleOpenFile}
             onOpenArtifact={handleOpenArtifact}
             onOpenThread={onOpenThread}
             onOpenImage={handleOpenImage}
+            onPreserveDisclosure={preserveDisclosure}
             onContentChange={scroller.pinToEnd}
           />
 
-          <InteractiveCards
-            sessionId={sessionId}
-            onContentChange={scroller.pinToEnd}
-          />
+          <InteractiveCards sessionId={sessionId} onContentChange={scroller.pinToEnd} />
         </div>
       </div>
 

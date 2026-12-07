@@ -5,6 +5,7 @@
 import { MAIN_THREAD_ID, type EntryRecord, type ThreadRow } from "@tock/protocol"
 
 export const DESIGN_THREAD_ID = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5"
+export const WORKLOG_THREAD_ID = "7a2b3c4d-5e6f-4a8b-9c0d-112233445566"
 
 /** Today at a time; each call a second later than the last at the same minute, so every message keeps its own id. */
 let tick = 0
@@ -51,6 +52,130 @@ export const fixtureEntries: Record<string, EntryRecord[]> = {
       today(17, 22),
     ),
   ],
+  [WORKLOG_THREAD_ID]: [
+    user("Audit the API latency spike and check which handler is timing out.", today(16, 40)),
+    {
+      id: "fx-wl-turn1",
+      kind: "message",
+      model: [
+        {
+          role: "assistant",
+          stopReason: "toolUse",
+          timestamp: today(16, 40),
+          content: [
+            { type: "thinking", thinking: "Checking the gateway router and timeout config to find which handler stalls under burst traffic." },
+            { type: "toolCall", id: "wl-t1-read-1", name: "file_read", arguments: { path: "src/server/gateway.ts" } },
+            { type: "toolCall", id: "wl-t1-read-2", name: "file_read", arguments: { path: "src/server/timeouts.ts" } },
+          ],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "wl-t1-read-1",
+          toolName: "file_read",
+          isError: false,
+          timestamp: today(16, 40),
+          content: [{ type: "text", text: "export const GATEWAY_TIMEOUT_MS = 1200\nexport async function handleQuery(req: Request) { return fetchUpstream(req) }" }],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "wl-t1-read-2",
+          toolName: "file_read",
+          isError: false,
+          timestamp: today(16, 40),
+          content: [{ type: "text", text: "export const RETRY_BUDGET = { attempts: 3, backoffMs: 250 }" }],
+        },
+        {
+          role: "assistant",
+          stopReason: "stop",
+          timestamp: today(16, 41),
+          content: [{ type: "text", text: "Found it: `GATEWAY_TIMEOUT_MS` is 1200ms while upstream p99 peaks at 1850ms during cold starts." }],
+        },
+      ],
+    },
+    user("Raise the timeout budget, probe the staging health endpoint, and verify the test suite.", today(16, 45)),
+    {
+      id: "fx-wl-turn2",
+      kind: "message",
+      model: [
+        {
+          role: "assistant",
+          stopReason: "toolUse",
+          timestamp: today(16, 45),
+          content: [
+            { type: "thinking", thinking: "Patching timeouts.ts to 3500ms, probing staging health, and running the unit suite to confirm zero regressions." },
+            { type: "toolCall", id: "wl-t2-read", name: "file_read", arguments: { path: "src/server/timeouts.ts" } },
+            {
+              type: "toolCall",
+              id: "wl-t2-edit",
+              name: "file_write",
+              arguments: {
+                name: "src/server/timeouts.ts",
+                content: "export const GATEWAY_TIMEOUT_MS = 3500\nexport const RETRY_BUDGET = { attempts: 3, backoffMs: 250 }\n",
+              },
+            },
+            {
+              type: "toolCall",
+              id: "wl-t2-cmd",
+              name: "codemode",
+              arguments: {
+                description: "Run gateway timeout tests",
+                code: "const res = await runTests('gateway.test.ts');\nconsole.log(JSON.stringify(res));",
+              },
+            },
+            {
+              type: "toolCall",
+              id: "wl-t2-err",
+              name: "http_request",
+              arguments: { url: "https://staging.internal/health", method: "GET" },
+            },
+          ],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "wl-t2-read",
+          toolName: "file_read",
+          isError: false,
+          timestamp: today(16, 45),
+          content: [{ type: "text", text: "export const RETRY_BUDGET = { attempts: 3, backoffMs: 250 }" }],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "wl-t2-edit",
+          toolName: "file_write",
+          isError: false,
+          timestamp: today(16, 45),
+          content: [{ type: "text", text: "Updated src/server/timeouts.ts (2 lines)" }],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "wl-t2-cmd",
+          toolName: "codemode",
+          isError: false,
+          timestamp: today(16, 45),
+          content: [{ type: "text", text: '{"passed": 18, "failed": 0, "durationMs": 412}' }],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "wl-t2-err",
+          toolName: "http_request",
+          isError: true,
+          timestamp: today(16, 46),
+          content: [{ type: "text", text: '{"status": 503, "error": "staging health check unavailable in sandbox"}' }],
+        },
+        {
+          role: "assistant",
+          stopReason: "stop",
+          timestamp: today(16, 46),
+          content: [
+            {
+              type: "text",
+              text: "Raised `GATEWAY_TIMEOUT_MS` to 3500ms and all 18 gateway tests passed. The staging health probe returned 503 inside the sandbox, so verify staging once deployed.",
+            },
+          ],
+        },
+      ],
+    },
+  ],
 }
 
 export const fixtureThreads: ThreadRow[] = [
@@ -75,6 +200,17 @@ export const fixtureThreads: ThreadRow[] = [
     needs: null,
     needsKind: null,
     meta: { title: "design", titleSource: "user", icon: "pencil-simple", tone: "rose", readAt: today(17, 22), pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null },
+  },
+  {
+    id: WORKLOG_THREAD_ID,
+    title: "engineering",
+    preview: "Raised GATEWAY_TIMEOUT_MS to 3500ms…",
+    messageCount: fixtureEntries[WORKLOG_THREAD_ID]!.length,
+    updatedAt: today(16, 46),
+    busy: false,
+    needs: null,
+    needsKind: null,
+    meta: { title: "engineering", titleSource: "user", icon: "code", tone: "sky", readAt: today(16, 46), pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null },
   },
 ]
 

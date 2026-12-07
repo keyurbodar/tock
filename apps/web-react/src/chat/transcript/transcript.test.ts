@@ -1,94 +1,222 @@
 import { describe, expect, test } from "bun:test"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import type { EntryRecord } from "@tock/protocol"
+import type { OrchestrationV2TurnItem, RunId } from "@tock/client/contracts/index"
 import { authorOf, parseQuote, withQuote } from "~/chat/quote"
 import { QUICK_REACTIONS, reactionKey, toggleMessageReaction, useReactionStore } from "~/chat/reactions"
 import {
-  BOTTOM_THRESHOLD_PX,
-  computeUserBubbleGrouping,
-  distanceFromBottom,
-  extractLiveAssistantView,
-  INITIAL_SCROLLER_STATE,
-  normalizeCommittedRows,
-  reduceScrollerState,
-  type NormalizedRow,
-  type NormalizedUserRow,
-  type WorkStep,
-} from "./index"
+  SyntaxTokens,
+  TimelineRowContent,
+  TimelineRowCtx,
+  ToolCallBody,
+  V2ItemInspector,
+  WorkEntryDetailRow,
+  type TimelineRowContextValue,
+} from "~/components/chat/Timeline"
+import { TooltipProvider } from "~/components/ui/tooltip"
+import { fixtureEntries, WORKLOG_THREAD_ID } from "~/fixtures/data"
+import { EMPTY_COMMITTED, EMPTY_LIVE, useAppStore } from "~/state/app-store"
 import {
-  formatWorkDuration,
-  stepIconName,
-  stepToPresentationEntry,
-  summarizeWorkSteps,
-} from "./WorkLog"
+  BOTTOM_THRESHOLD_PX,
+  createTimelineProjector,
+  distanceFromBottom,
+  INITIAL_SCROLLER_STATE,
+  reduceScrollerState,
+  toggleSetItem,
+} from "./index"
 
-function userRow(id: string, text = id): NormalizedUserRow {
+function makeRowCtx(overrides: Partial<TimelineRowContextValue> = {}): TimelineRowContextValue {
   return {
-    kind: "user",
-    id,
-    text,
-    attachments: [],
-    tail: false,
-    groupNext: false,
+    sessionId: "test-session",
+    workspaceRoot: undefined,
+    isWorking: false,
+    hasLiveWork: false,
+    hasLiveStep: false,
+    activeTurnStartedAt: null,
+    latestRunId: null,
+    liveAnswerPreview: null,
+    pendingApprovals: new Map(),
+    workGroupViewState: {
+      scrollPositions: new Map(),
+      expandedEntries: new Set(),
+    },
+    onToggleWorkGroup: () => {},
+    onToggleTurnFold: () => {},
+    onToggleWorkEntry: () => {},
+    Markdown: ({ text, inline }) =>
+      inline ? createElement("span", null, text) : createElement("div", null, text),
+    renderMessage: (row) => createElement("div", { "data-test-msg": row.message.id }, row.message.text),
+    renderAssistantMeta: (row) => createElement("div", { "data-test-meta": row.message.id }),
+    ...overrides,
   }
 }
 
-describe("computeUserBubbleGrouping", () => {
-  test("gives a standalone user bubble a tail and no groupNext", () => {
-    const rows: NormalizedRow[] = [userRow("u1"), { kind: "assistant", id: "a1", text: "Hi" }]
-    const grouped = computeUserBubbleGrouping(rows)
-    const u1 = grouped[0] as NormalizedUserRow
-    expect(u1.tail).toBe(true)
-    expect(u1.groupNext).toBe(false)
+describe("T3 Code @tock/client projection pipeline", () => {
+  test("produces turn-fold, work-toggle, work, message, and assistant-meta rows from multi-turn fixtures", () => {
+    const projector = createTimelineProjector()
+    const entries = fixtureEntries[WORKLOG_THREAD_ID]!
+    const baseInput = {
+      sessionId: WORKLOG_THREAD_ID,
+      entries,
+      live: null,
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set<string>(),
+      expandedRunIds: new Set<RunId>(),
+      expandedAttemptIds: new Set<never>(),
+      now: Date.now(),
+    }
+
+    const collapsed = projector.project(baseInput)
+    const kinds = collapsed.rows.map((r) => r.kind)
+    expect(kinds).toContain("message")
+    expect(kinds).toContain("turn-fold")
+
+    // Both multi-step turns start collapsed behind T3 Code turn-fold chips ("Worked for ...")
+    const turnFolds = collapsed.rows.filter(
+      (r): r is Extract<(typeof collapsed.rows)[number], { kind: "turn-fold" }> =>
+        r.kind === "turn-fold",
+    )
+    expect(turnFolds.length).toBe(2)
+
+    // Expand the second turn fold -> reveals its work-toggle row
+    const latestTurnFold = turnFolds[1]!
+    const expandedRun = projector.project({
+      ...baseInput,
+      expandedRunIds: new Set([latestTurnFold.runId]),
+    })
+    const expandedTurnFold = expandedRun.rows.find((r) => r.id === latestTurnFold.id)
+    expect(expandedTurnFold?.kind === "turn-fold" && expandedTurnFold.expanded).toBe(true)
+
+    const workToggle = expandedRun.rows.find(
+      (r): r is Extract<(typeof expandedRun.rows)[number], { kind: "work-toggle" }> =>
+        r.kind === "work-toggle",
+    )!
+    expect(workToggle).toBeDefined()
+    expect(workToggle.expanded).toBe(false)
+    expect(workToggle.hasFailure).toBe(true)
+
+    // Expand the work-toggle group -> emits an expanded `work` row with all groupedEntries
+    const expandedGroup = projector.project({
+      ...baseInput,
+      expandedRunIds: new Set([latestTurnFold.runId]),
+      expandedWorkGroupIds: toggleSetItem(baseInput.expandedWorkGroupIds, workToggle.groupId),
+    })
+    const expandedToggle = expandedGroup.rows.find((r) => r.id === workToggle.id)
+    expect(expandedToggle?.kind === "work-toggle" && expandedToggle.expanded).toBe(true)
+
+    const expandedWorkRow = expandedGroup.rows.find(
+      (r) => r.kind === "work" && r.isExpandedToolGroup,
+    )
+    expect(expandedWorkRow).toBeDefined()
+    expect(expandedWorkRow!.kind).toBe("work")
+    if (expandedWorkRow!.kind === "work") {
+      expect(expandedWorkRow!.groupedEntries.length).toBeGreaterThanOrEqual(4)
+      const itemTypes = expandedWorkRow!.groupedEntries.map((e) => e.projectedItem?.item.type)
+      expect(itemTypes).toContain("reasoning")
+      expect(itemTypes).toContain("file_change")
+      expect(itemTypes).toContain("command_execution")
+      expect(itemTypes).toContain("dynamic_tool")
+    }
   })
 
-  test("only puts data-tail on the last bubble in a consecutive user run", () => {
-    const rows: NormalizedRow[] = [
-      userRow("u1"),
-      userRow("u2"),
-      userRow("u3"),
-      { kind: "assistant", id: "a1", text: "Got all three" },
-      userRow("u4"),
+  test("projects thinking, working, and assistant-meta rows for live turns and trailing tool calls", () => {
+    const projector = createTimelineProjector()
+    const now = Date.UTC(2026, 5, 10, 12, 0, 0)
+
+    // Live run with no text yet -> emits thinking row
+    const thinkingRes = projector.project({
+      sessionId: "live-session",
+      entries: [],
+      live: { run: { taskId: "task-1", turns: 1 } },
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set(),
+      expandedAttemptIds: new Set(),
+      fallbackActiveTurnStartedAt: new Date(now).toISOString(),
+      now,
+    })
+    expect(thinkingRes.rows.some((r) => r.kind === "thinking" || r.kind === "working")).toBe(true)
+    expect(thinkingRes.input.isWorking).toBe(true)
+
+    // Committed turn where assistant text is followed by a trailing tool call -> emits assistant-meta row
+    const trailingToolEntries: EntryRecord[] = [
+      {
+        id: "e-u1",
+        kind: "message",
+        model: [{ role: "user", content: "Check status", timestamp: now }],
+      },
+      {
+        id: "e-a1",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            stopReason: "stop",
+            timestamp: now + 1000,
+            content: [
+              { type: "text", text: "Checking now." },
+              { type: "toolCall", id: "tc-1", name: "file_read", arguments: { path: "README.md" } },
+            ],
+          },
+          {
+            role: "toolResult",
+            toolCallId: "tc-1",
+            toolName: "file_read",
+            isError: false,
+            timestamp: now + 1500,
+            content: [{ type: "text", text: "# README" }],
+          },
+        ],
+      },
     ]
-    const grouped = computeUserBubbleGrouping(rows)
-    const [u1, u2, u3, , u4] = grouped as [
-      NormalizedUserRow,
-      NormalizedUserRow,
-      NormalizedUserRow,
-      NormalizedRow,
-      NormalizedUserRow,
-    ]
-
-    expect(u1.tail).toBe(false)
-    expect(u1.groupNext).toBe(true)
-
-    expect(u2.tail).toBe(false)
-    expect(u2.groupNext).toBe(true)
-
-    expect(u3.tail).toBe(true)
-    expect(u3.groupNext).toBe(false)
-
-    expect(u4.tail).toBe(true)
-    expect(u4.groupNext).toBe(false)
+    const metaProjector = createTimelineProjector()
+    const metaCollapsed = metaProjector.project({
+      sessionId: "meta-session",
+      entries: trailingToolEntries,
+      live: null,
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set(),
+      expandedAttemptIds: new Set(),
+      now: now + 2000,
+    })
+    const metaFold = metaCollapsed.rows.find(
+      (r): r is Extract<(typeof metaCollapsed.rows)[number], { kind: "turn-fold" }> =>
+        r.kind === "turn-fold",
+    )!
+    expect(metaFold).toBeDefined()
+    const metaRes = metaProjector.project({
+      sessionId: "meta-session",
+      entries: trailingToolEntries,
+      live: null,
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set([metaFold.runId]),
+      expandedAttemptIds: new Set(),
+      now: now + 2000,
+    })
+    expect(metaRes.rows.some((r) => r.kind === "assistant-meta")).toBe(true)
   })
 
-  test("breaks user runs across day separators and worklogs", () => {
-    const rows: NormalizedRow[] = [
-      userRow("u1"),
-      { kind: "day", id: "d1", label: "Today" },
-      userRow("u2"),
-      { kind: "worklog", id: "w1", steps: [] },
-      userRow("u3"),
-    ]
-    const grouped = computeUserBubbleGrouping(rows)
-    expect((grouped[0] as NormalizedUserRow).tail).toBe(true)
-    expect((grouped[0] as NormalizedUserRow).groupNext).toBe(false)
-    expect((grouped[2] as NormalizedUserRow).tail).toBe(true)
-    expect((grouped[2] as NormalizedUserRow).groupNext).toBe(false)
-    expect((grouped[4] as NormalizedUserRow).tail).toBe(true)
-    expect((grouped[4] as NormalizedUserRow).groupNext).toBe(false)
-  })
-
-  test("groups committed user messages seamlessly with trailing pending sends", () => {
+  test("groups consecutive user messages and pending optimistic sends natively via MessagesTimeline.logic", () => {
+    const projector = createTimelineProjector()
     const now = Date.UTC(2026, 5, 10, 12, 0, 0)
     const entries: EntryRecord[] = [
       {
@@ -97,23 +225,231 @@ describe("computeUserBubbleGrouping", () => {
         model: [{ role: "user", content: "First message", timestamp: now }],
       },
     ]
-    const { rows } = normalizeCommittedRows({
-      sessionId: "thread-1",
+    const projected = projector.project({
+      sessionId: "group-session",
       entries,
+      live: null,
       steps: {},
       placed: {},
+      parting: null,
       pending: [{ id: "op-2", text: "Second pending", status: "sending" }],
-      error: null,
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set(),
+      expandedAttemptIds: new Set(),
       now,
     })
-
-    const userRows = rows.filter((r): r is NormalizedUserRow => r.kind === "user")
+    const userRows = projected.rows.filter(
+      (r): r is Extract<(typeof projected.rows)[number], { kind: "message" }> =>
+        r.kind === "message" && r.message.role === "user",
+    )
     expect(userRows).toHaveLength(2)
-    expect(userRows[0]!.tail).toBe(false)
-    expect(userRows[0]!.groupNext).toBe(true)
-    expect(userRows[1]!.tail).toBe(true)
-    expect(userRows[1]!.groupNext).toBe(false)
-    expect(userRows[1]!.status).toBe("sending")
+    expect(userRows[0]!.groupedWithNext).toBe(true)
+    expect(userRows[1]!.groupedWithNext).toBeFalsy()
+  })
+})
+
+describe("T3 Code Timeline, WorkEntryDetailRow & V2ItemInspector rendering", () => {
+  test("renders WorkGroupToggle, WorkEntryDetailRow, V2ItemInspector, ToolCallBody, and SyntaxTokens with exact T3 Code attributes", () => {
+    const projector = createTimelineProjector()
+    const entries = fixtureEntries[WORKLOG_THREAD_ID]!
+    const initial = projector.project({
+      sessionId: WORKLOG_THREAD_ID,
+      entries,
+      live: null,
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set(),
+      expandedAttemptIds: new Set(),
+    })
+
+    const turnFolds = initial.rows.filter(
+      (r): r is Extract<(typeof initial.rows)[number], { kind: "turn-fold" }> =>
+        r.kind === "turn-fold",
+    )
+    const latestTurnFold = turnFolds.at(-1)!
+    const runExpanded = projector.project({
+      sessionId: WORKLOG_THREAD_ID,
+      entries,
+      live: null,
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set([latestTurnFold.runId]),
+      expandedAttemptIds: new Set(),
+    })
+
+    const toggleRow = runExpanded.rows.find(
+      (r): r is Extract<(typeof runExpanded.rows)[number], { kind: "work-toggle" }> =>
+        r.kind === "work-toggle",
+    )!
+    expect(toggleRow.kind).toBe("work-toggle")
+    const expanded = projector.project({
+      sessionId: WORKLOG_THREAD_ID,
+      entries,
+      live: null,
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set([toggleRow.groupId]),
+      expandedRunIds: new Set([latestTurnFold.runId]),
+      expandedAttemptIds: new Set(),
+    })
+    const expandedWorkRow = expanded.rows.find(
+      (r): r is Extract<(typeof expanded.rows)[number], { kind: "work" }> =>
+        r.kind === "work" && r.isExpandedToolGroup,
+    )!
+
+    const ctx = makeRowCtx({ sessionId: WORKLOG_THREAD_ID })
+    const toggleHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(
+          TimelineRowCtx,
+          { value: ctx },
+          createElement(TimelineRowContent, { row: toggleRow }),
+        ),
+      ),
+    )
+    expect(toggleHtml).toContain('data-timeline-row-kind="work-toggle"')
+    expect(toggleHtml).toContain('aria-expanded="false"')
+
+    // Render an expanded WorkEntryDetailRow for the dynamic_tool (http_request error with JSON output)
+    const dynamicEntry = expandedWorkRow.groupedEntries.find(
+      (e) => e.projectedItem?.item.type === "dynamic_tool" && e.toolLifecycleStatus === "failed",
+    )!
+    expect(dynamicEntry).toBeDefined()
+
+    const detailHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(
+          TimelineRowCtx,
+          { value: ctx },
+          createElement(WorkEntryDetailRow, {
+            workEntry: dynamicEntry,
+            expanded: true,
+            toggle: () => {},
+          }),
+        ),
+      ),
+    )
+    expect(detailHtml).toContain(`data-work-entry-id="${dynamicEntry.id}"`)
+    expect(detailHtml).toContain('data-v2-item-type="dynamic_tool"')
+    expect(detailHtml).toContain('data-v2-item-visibility="local"')
+    expect(detailHtml).toContain('data-v2-item-inspector="dynamic_tool"')
+    // SyntaxTokens highlights JSON output with sugar-high spans
+    expect(detailHtml).toContain("sh__token--")
+
+    // Render CommandCallBody via V2ItemInspector directly
+    const cmdEntry = expandedWorkRow.groupedEntries.find(
+      (e) => e.projectedItem?.item.type === "command_execution",
+    )!
+    const cmdHtml = renderToStaticMarkup(
+      createElement(V2ItemInspector, { item: cmdEntry.projectedItem!.item }),
+    )
+    expect(cmdHtml).toContain('data-v2-item-inspector="command_execution"')
+    expect(cmdHtml).toContain("sh__token--")
+
+    // Render ToolCallBody and SyntaxTokens directly
+    const toolItem = dynamicEntry.projectedItem!.item as Extract<
+      OrchestrationV2TurnItem,
+      { type: "dynamic_tool" }
+    >
+    const toolBodyHtml = renderToStaticMarkup(createElement(ToolCallBody, { item: toolItem }))
+    expect(toolBodyHtml).toContain("https://staging.internal/health")
+    expect(toolBodyHtml).toContain("sh__token--")
+
+    const syntaxHtml = renderToStaticMarkup(
+      createElement(SyntaxTokens, { text: '{"ok": true}', language: "json" }),
+    )
+    expect(syntaxHtml).toContain("--sh-keyword")
+    expect(syntaxHtml).toContain("sh__token--")
+  })
+})
+
+describe("60Hz streaming isolation (CommittedList vs LiveTurn)", () => {
+  test("live token ticks mutate ONLY the live slice and trigger 0 committed slice notifications", () => {
+    const sessionId = "isolation-test-session"
+    useAppStore.setState((prev) => ({
+      committed: {
+        ...prev.committed,
+        [sessionId]: {
+          ...EMPTY_COMMITTED,
+          entries: fixtureEntries[WORKLOG_THREAD_ID]!,
+          loaded: true,
+        },
+      },
+      live: {
+        ...prev.live,
+        [sessionId]: EMPTY_LIVE,
+      },
+    }))
+
+    let committedNotifications = 0
+    let prevCommitted = useAppStore.getState().committed[sessionId]
+    const unsubCommitted = useAppStore.subscribe((state) => {
+      const next = state.committed[sessionId]
+      if (next !== prevCommitted) {
+        prevCommitted = next
+        committedNotifications += 1
+      }
+    })
+
+    let liveNotifications = 0
+    let prevLive = useAppStore.getState().live[sessionId]
+    const unsubLive = useAppStore.subscribe((state) => {
+      const next = state.live[sessionId]
+      if (next !== prevLive) {
+        prevLive = next
+        liveNotifications += 1
+      }
+    })
+
+    // Simulate 60 rapid streaming token updates on the live slice
+    for (let tick = 1; tick <= 60; tick += 1) {
+      useAppStore.setState((prev) => ({
+        live: {
+          ...prev.live,
+          [sessionId]: {
+            live: {
+              run: { taskId: "stream-run", turns: 1 },
+              generation: {
+                attempt: 1,
+                message: {
+                  role: "assistant",
+                  stopReason: "stop",
+                  timestamp: 1700000000000,
+                  content: [{ type: "text", text: `Token stream ${tick}` }],
+                },
+              },
+            },
+            streaming: null,
+            streamingRev: tick,
+            streamingOutputs: {},
+            parting: null,
+            runActive: true,
+          },
+        },
+      }))
+    }
+
+    unsubCommitted()
+    unsubLive()
+
+    expect(liveNotifications).toBe(60)
+    expect(committedNotifications).toBe(0)
   })
 })
 
@@ -123,7 +459,6 @@ describe("reduceScrollerState", () => {
     expect(state.following).toBe(true)
     expect(state.scrolledUp).toBe(false)
 
-    // Scroll container starts at bottom: scrollHeight=1000, clientHeight=600, scrollTop=400.
     state = reduceScrollerState(state, {
       type: "scroll",
       scrollTop: 400,
@@ -134,7 +469,6 @@ describe("reduceScrollerState", () => {
     expect(state.following).toBe(true)
     expect(state.scrolledUp).toBe(false)
 
-    // Content grows to 1300px while scrollTop is still 400 (before rAF pins to bottom).
     state = reduceScrollerState(state, {
       type: "content_growth",
       scrollHeight: 1300,
@@ -143,7 +477,6 @@ describe("reduceScrollerState", () => {
     expect(state.following).toBe(true)
     expect(state.scrolledUp).toBe(false)
 
-    // Browser fires scroll event with unchanged scrollTop=400 while scrollHeight grew.
     state = reduceScrollerState(state, {
       type: "scroll",
       scrollTop: 400,
@@ -166,7 +499,6 @@ describe("reduceScrollerState", () => {
     expect(state.following).toBe(false)
     expect(state.scrolledUp).toBe(true)
 
-    // Streaming appends more content while user is reading history -> MUST NOT re-pin.
     state = reduceScrollerState(state, {
       type: "content_growth",
       scrollHeight: 2400,
@@ -185,7 +517,6 @@ describe("reduceScrollerState", () => {
       programmatic: true,
     })
 
-    // User drags scrollbar upward from 500 -> 300.
     state = reduceScrollerState(state, {
       type: "scroll",
       scrollTop: 300,
@@ -196,7 +527,6 @@ describe("reduceScrollerState", () => {
     expect(state.following).toBe(false)
     expect(state.scrolledUp).toBe(true)
 
-    // Reset and test touch drag downward (scrolling content up).
     state = reduceScrollerState(state, { type: "reset" })
     expect(state.following).toBe(true)
 
@@ -218,9 +548,10 @@ describe("reduceScrollerState", () => {
     expect(state.following).toBe(false)
     expect(state.scrolledUp).toBe(true)
 
-    // Scroll back within BOTTOM_THRESHOLD_PX (e.g., 20px from bottom).
     const scrollTopNearBottom = 1500 - 600 - Math.min(20, BOTTOM_THRESHOLD_PX)
-    expect(distanceFromBottom(scrollTopNearBottom, 1500, 600)).toBeLessThanOrEqual(BOTTOM_THRESHOLD_PX)
+    expect(distanceFromBottom(scrollTopNearBottom, 1500, 600)).toBeLessThanOrEqual(
+      BOTTOM_THRESHOLD_PX,
+    )
 
     state = reduceScrollerState(state, {
       type: "scroll",
@@ -232,7 +563,6 @@ describe("reduceScrollerState", () => {
     expect(state.following).toBe(true)
     expect(state.scrolledUp).toBe(false)
 
-    // Scroll up again and click Jump to bottom.
     state = reduceScrollerState(state, {
       type: "wheel",
       deltaY: -50,
@@ -243,50 +573,6 @@ describe("reduceScrollerState", () => {
     state = reduceScrollerState(state, { type: "jump_to_bottom" })
     expect(state.following).toBe(true)
     expect(state.scrolledUp).toBe(false)
-  })
-})
-
-describe("extractLiveAssistantView", () => {
-  test("extracts streaming thinking, tools with live output, and streaming text", () => {
-    const view = extractLiveAssistantView({
-      live: {
-        run: { taskId: "t1", turns: 1 },
-        tools: [{ callId: "call-1", name: "file_read", status: "running" }],
-      },
-      streaming: {
-        role: "assistant",
-        content: [
-          { type: "thinking", thinking: "Inspecting file" },
-          { type: "toolCall", id: "call-1", name: "file_read", arguments: { path: "README.md" } },
-          { type: "text", text: "Here is what I found" },
-        ],
-      },
-      streamingOutputs: { "call-1": "hello world" },
-      parting: null,
-    })
-
-    expect(view.steps).toHaveLength(2)
-    expect(view.steps[0]!.kind).toBe("thinking")
-    expect(view.steps[1]!.toolName).toBe("file_read")
-    expect(view.steps[1]!.status).toBe("running")
-    expect(view.steps[1]!.output).toBe("hello world")
-    expect(view.text).toBe("Here is what I found")
-    expect(view.isStreamingText).toBe(true)
-  })
-
-  test("falls back to parting reply when streaming is cleared", () => {
-    const view = extractLiveAssistantView({
-      live: null,
-      streaming: null,
-      streamingOutputs: {},
-      parting: {
-        role: "assistant",
-        content: [{ type: "text", text: "Final parting response" }],
-      },
-    })
-
-    expect(view.text).toBe("Final parting response")
-    expect(view.isStreamingText).toBe(false)
   })
 })
 
@@ -340,121 +626,5 @@ describe("tapback reactions", () => {
 
     toggleMessageReaction(sessionId, ref, "👍")
     expect(useReactionStore.getState().entries[key]).toBeUndefined()
-  })
-})
-
-describe("WorkLog step classification & summaries", () => {
-  test("formats thought-only groups with duration when settled and Thinking when running", () => {
-    const settledSteps: WorkStep[] = [
-      {
-        id: "t1",
-        kind: "thinking",
-        title: "Thought",
-        status: "completed",
-        output: "Analyzing options",
-        startedAt: 1000,
-        endedAt: 3100,
-      },
-    ]
-    const settled = summarizeWorkSteps(settledSteps)
-    expect(settled.summary).toBe("Thought for 2.1s")
-    expect(settled.iconName).toBe("brain")
-    expect(settled.hasRunning).toBe(false)
-    expect(settled.hasFailure).toBe(false)
-
-    const running = summarizeWorkSteps([
-      {
-        id: "t2",
-        kind: "thinking",
-        title: "Thinking",
-        status: "running",
-        output: "Still thinking…",
-      },
-    ])
-    expect(running.summary).toBe("Thinking")
-    expect(running.iconName).toBe("brain")
-    expect(running.hasRunning).toBe(true)
-  })
-
-  test("classifies read, edit, command, search, codemode, and failed steps accurately", () => {
-    const reads: WorkStep[] = [
-      { id: "r1", kind: "tool", toolName: "file_read", title: "Read a.ts", status: "completed" },
-      { id: "r2", kind: "tool", toolName: "file_read", title: "Read b.ts", status: "completed" },
-      { id: "r3", kind: "tool", toolName: "file_read", title: "Read c.ts", status: "completed" },
-    ]
-    const readSummary = summarizeWorkSteps(reads)
-    expect(readSummary.summary).toBe("Read 3 files")
-    expect(readSummary.iconName).toBe("eye")
-
-    const cmdSteps: WorkStep[] = [
-      {
-        id: "c1",
-        kind: "tool",
-        toolName: "command",
-        itemType: "command_execution",
-        title: "Ran tests",
-        status: "completed",
-        input: "bun test",
-      },
-    ]
-    const cmdSummary = summarizeWorkSteps(cmdSteps)
-    expect(cmdSummary.summary).toBe("Ran 1 command")
-    expect(cmdSummary.iconName).toBe("terminal")
-
-    const mixedSteps: WorkStep[] = [
-      ...reads.slice(0, 1),
-      {
-        id: "e1",
-        kind: "tool",
-        toolName: "file_write",
-        itemType: "file_change",
-        fileName: "src/app.ts",
-        title: "Updated src/app.ts",
-        status: "completed",
-      },
-    ]
-    const mixedSummary = summarizeWorkSteps(mixedSteps)
-    expect(mixedSummary.iconName).toBe("hammer")
-    expect(mixedSummary.summary).toBe("Read 1 file and changed 1 file")
-
-    const codeStep: WorkStep = {
-      id: "cm1",
-      kind: "tool",
-      toolName: "codemode",
-      title: "Ran JS",
-      status: "completed",
-    }
-    expect(stepIconName(codeStep, stepToPresentationEntry(codeStep))).toBe("code")
-
-    const webSearchStep: WorkStep = {
-      id: "ws1",
-      kind: "tool",
-      toolName: "web_search",
-      title: "Searched web",
-      status: "completed",
-    }
-    expect(stepIconName(webSearchStep, stepToPresentationEntry(webSearchStep))).toBe("globe")
-
-    const grepStep: WorkStep = {
-      id: "g1",
-      kind: "tool",
-      toolName: "grep",
-      title: "Searched code",
-      status: "completed",
-    }
-    expect(stepIconName(grepStep, stepToPresentationEntry(grepStep))).toBe("search")
-
-    const failedStep: WorkStep = {
-      id: "f1",
-      kind: "tool",
-      toolName: "command",
-      itemType: "command_execution",
-      title: "Ran command",
-      status: "failed",
-      exitCode: 1,
-    }
-    expect(stepIconName(failedStep, stepToPresentationEntry(failedStep))).toBe("circle-alert")
-    expect(summarizeWorkSteps([failedStep]).hasFailure).toBe(true)
-    expect(formatWorkDuration(0, 65_000)).toBe("1m 5s")
   })
 })

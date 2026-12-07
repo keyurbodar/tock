@@ -30,6 +30,7 @@
     "scroll-check": "bun scripts/scroll-drift.ts",
     "stability-check": "node scripts/stability-check.mjs",
     "verify:parity": "node scripts/verify-parity.mjs",
+    "verify:worklog-parity": "node scripts/verify-worklog-parity.mjs",
     "check": "bun test apps/web/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
   },

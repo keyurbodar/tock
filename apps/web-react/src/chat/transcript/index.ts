@@ -8,9 +8,18 @@ export {
   type UserMessageBubbleProps,
   type AssistantMessageBubbleProps,
 } from "./MessageBubble"
-export { WorkLog, type WorkLogProps } from "./WorkLog"
 export { InteractiveCards, type InteractiveCardsProps } from "./InteractiveCards"
 export { ScrollPill, type ScrollPillProps } from "./ScrollPill"
+export {
+  createTimelineProjector,
+  useTimelineProjection,
+  keepUnchanged,
+  sameValue,
+  toggleSetItem,
+  type TimelineProjectionInput,
+  type TimelineProjectionResult,
+  type TimelineProjector,
+} from "./projection"
 export {
   useChatScroller,
   reduceScrollerState,
@@ -21,25 +30,13 @@ export {
   type ScrollerState,
   type ScrollerEvent,
 } from "./useChatScroller"
-export {
-  computeUserBubbleGrouping,
-  normalizeCommittedRows,
-  extractLiveAssistantView,
-  type MarkdownRenderProps,
-  type SurfaceRenderProps,
-  type TranscriptCallbacks,
-  type OpenFileTarget,
-  type MessageAttachment,
-  type WorkStep,
-  type WorkStepStatus,
-  type PendingSecretRequest,
-  type NormalizedRow,
-  type NormalizedUserRow,
-  type NormalizedAssistantRow,
-  type NormalizedWorkLogRow,
-  type NormalizedCardRow,
-  type NormalizedDayRow,
-  type NormalizedErrorRow,
-  type NormalizedInterruptRow,
-  type NormalizedPlanRow,
+export type {
+  MarkdownRenderProps,
+  SurfaceRenderProps,
+  TranscriptCallbacks,
+  OpenFileTarget,
+  MessageAttachment,
+  PendingSecretRequest,
+  DisclosureRevealTarget,
+  PreserveDisclosureFn,
 } from "./types"

@@ -135,6 +135,9 @@ export interface ChatScroller {
   readonly following: boolean
   readonly scrolledUp: boolean
   readonly pinToEnd: () => void
+  readonly releaseFollow: () => void
+  readonly anchor: (rowEl: HTMLElement) => void
+  readonly reveal: (delta: number) => void
   readonly scrollToBottom: (behavior?: ScrollBehavior) => void
   readonly onScroll: (event?: UIEvent<HTMLElement>) => void
   readonly attach: (element: HTMLElement | null) => void
@@ -192,6 +195,43 @@ export function useChatScroller(resetKey?: string): ChatScroller {
     },
     [commitState, performScrollToBottom],
   )
+
+  const releaseFollow = useCallback(() => {
+    const el = scrollElRef.current
+    const canScroll = el ? el.scrollHeight > el.clientHeight + BOTTOM_THRESHOLD_PX : false
+    commitState({
+      ...stateRef.current,
+      following: false,
+      scrolledUp: canScroll,
+    })
+  }, [commitState])
+
+  const anchor = useCallback(
+    (rowEl: HTMLElement) => {
+      const el = scrollElRef.current
+      if (!el) return
+      const beforeTop = rowEl.getBoundingClientRect().top
+      releaseFollow()
+      requestAnimationFrame(() => {
+        if (!rowEl.isConnected || scrollElRef.current !== el) return
+        const delta = rowEl.getBoundingClientRect().top - beforeTop
+        if (Math.abs(delta) > 0.5) {
+          programmaticUntilRef.current = performance.now() + 80
+          el.scrollTop += delta
+          stateRef.current = { ...stateRef.current, lastScrollTop: el.scrollTop }
+        }
+      })
+    },
+    [releaseFollow],
+  )
+
+  const reveal = useCallback((delta: number) => {
+    const el = scrollElRef.current
+    if (!el || !(delta > 0.5)) return
+    programmaticUntilRef.current = performance.now() + 80
+    el.scrollTop += delta
+    stateRef.current = { ...stateRef.current, lastScrollTop: el.scrollTop }
+  }, [])
 
   const onScroll = useCallback(
     (event?: UIEvent<HTMLElement>) => {
@@ -319,6 +359,9 @@ export function useChatScroller(resetKey?: string): ChatScroller {
     following: view.following,
     scrolledUp: view.scrolledUp,
     pinToEnd,
+    releaseFollow,
+    anchor,
+    reveal,
     scrollToBottom,
     onScroll,
     attach,

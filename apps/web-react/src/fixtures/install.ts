@@ -333,6 +333,7 @@ class FixtureRpcTransport implements RpcTransport {
     })
 
     const stepSize = Math.max(1, Math.ceil(fullText.length / chunks))
+    const msgTimestamp = Date.now()
     let rev = 0
     let pos = 0
     while (pos < fullText.length) {
@@ -344,7 +345,7 @@ class FixtureRpcTransport implements RpcTransport {
         message: {
           role: "assistant",
           stopReason: "stop",
-          timestamp: Date.now(),
+          timestamp: msgTimestamp,
           content: [{ type: "text", text: fullText.slice(0, pos) }],
         },
         rev,

@@ -11,6 +11,9 @@
       ],
       "@pierre/words/core": [
         "../../packages/client/node_modules/@pierre/words/dist/core"
+      ],
+      "@pierre/words/wasm": [
+        "../../packages/client/node_modules/@pierre/words/dist/words.wasm.mjs"
       ]
     }
   },

@@ -1,18 +1,32 @@
-import { useEffect, useMemo, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { AlertCircle, CalendarClock, FileText, Mail, Sparkles, Square } from "lucide-react"
-import type { TockTimelineCard } from "@tock/client/tock/turnItems"
-import { cn } from "~/lib/utils"
-import { useThreadCommitted } from "~/state/app-store"
-import { MessageBubble } from "./MessageBubble"
+import { AlertCircle } from "lucide-react"
+import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
+import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
+import type { Pending } from "@tock/client/tock/pending"
 import {
-  normalizeCommittedRows,
-  type MarkdownRenderProps,
-  type NormalizedRow,
-  type OpenFileTarget,
-  type SurfaceRenderProps,
+  TimelineRowContent,
+  TimelineRowCtx,
+  type TimelineRowContextValue,
+  type WorkGroupViewState,
+} from "~/components/chat/Timeline"
+import { cn } from "~/lib/utils"
+import { useConnection, useThreadCommitted } from "~/state/app-store"
+import { toggleSetItem, useTimelineProjection } from "./projection"
+import {
+  renderTimelineAssistantMeta,
+  renderTimelineHtmlRender,
+  renderTimelineMarkdown,
+  renderTimelineMessage,
+  renderTimelineProposedPlan,
+  renderTimelineSentMessage,
+} from "./renderers"
+import type {
+  MarkdownRenderProps,
+  OpenFileTarget,
+  PreserveDisclosureFn,
+  SurfaceRenderProps,
 } from "./types"
-import { WorkLog } from "./WorkLog"
 
 export interface CommittedListProps {
   readonly sessionId: string
@@ -24,130 +38,44 @@ export interface CommittedListProps {
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
+  readonly onPreserveDisclosure?: PreserveDisclosureFn
   readonly onRowCountChange?: () => void
   readonly className?: string
 }
 
-function estimateRowHeight(row: NormalizedRow | undefined): number {
-  if (!row) return 72
+function estimateRowHeight(row: MessagesTimelineRow | undefined): number {
+  if (!row) return 64
   switch (row.kind) {
-    case "day":
-      return 40
-    case "user":
-      return Math.min(280, 48 + Math.ceil(row.text.length / 48) * 20 + (row.attachments.length > 0 ? 44 : 0))
-    case "assistant":
-      return Math.min(480, 56 + Math.ceil(row.text.length / 64) * 22)
-    case "worklog":
-      return 40
-    case "card":
-      return 180
-    case "plan":
-      return 160
-    case "error":
-      return 76
-    case "interrupt":
-      return 36
-    default: {
-      const _exhaustive: never = row
-      return _exhaustive
-    }
-  }
-}
-
-function CardFallback({
-  card,
-  sessionId,
-  renderSurface,
-}: {
-  readonly card: TockTimelineCard
-  readonly sessionId: string
-  readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
-}) {
-  switch (card.type) {
-    case "surface": {
-      if (renderSurface) {
-        return <>{renderSurface({ surface: card.surface, sessionId })}</>
+    case "message":
+      if (row.message.role === "user") {
+        return Math.min(280, 48 + Math.ceil(row.message.text.length / 48) * 20)
       }
-      return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-body font-medium text-primary">
-              {card.surface.title || "Interactive Card"}
-            </span>
-            <span className="rounded-full bg-fill-control px-2 py-0.5 text-3xs font-medium text-muted">
-              {card.surface.status}
-            </span>
-          </div>
-          <p className="mt-1 text-caption text-secondary">
-            {card.surface.layout.length} block{card.surface.layout.length === 1 ? "" : "s"}
-          </p>
-        </div>
-      )
-    }
-
-    case "draft":
-      return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="flex items-center gap-2 text-caption font-medium text-secondary">
-            <Mail className="size-3.5 text-muted" />
-            <span>{card.channel || "Draft"}</span>
-            {card.to && <span className="truncate text-muted">→ {card.to}</span>}
-          </div>
-          {card.subject && (
-            <div className="mt-1 text-body font-medium text-primary">{card.subject}</div>
-          )}
-          <div className="mt-2 whitespace-pre-wrap break-words text-footnote text-secondary">
-            {card.body}
-          </div>
-        </div>
-      )
-
-    case "routine":
-      return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-body font-medium text-primary">
-              <CalendarClock className="size-4 text-secondary" />
-              <span>{card.name}</span>
-            </div>
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-3xs font-medium",
-                card.enabled !== false ? "bg-success text-success" : "bg-fill-control text-muted",
-              )}
-            >
-              {card.enabled !== false ? "Enabled" : "Paused"}
-            </span>
-          </div>
-          <div className="mt-1 font-mono text-caption text-muted">
-            {card.scheduleType}: {card.schedule}
-          </div>
-          {card.prompt && (
-            <p className="mt-1.5 text-footnote text-secondary break-words">{card.prompt}</p>
-          )}
-        </div>
-      )
-
-    case "skill":
-      return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="flex items-center gap-2 text-body font-medium text-primary">
-            <Sparkles className="size-4 text-secondary" />
-            <span>/{card.name}</span>
-          </div>
-          {card.description && (
-            <p className="mt-1 text-footnote text-secondary break-words">{card.description}</p>
-          )}
-        </div>
-      )
+      return Math.min(480, 56 + Math.ceil(row.message.text.length / 64) * 22)
+    case "turn-fold":
+    case "attempt-fold":
+    case "work-toggle":
+    case "work-live":
+    case "thinking":
+    case "working":
+    case "assistant-meta":
+      return 36
+    case "work":
+      return row.isExpandedToolGroup ? Math.min(320, row.groupedEntries.length * 28 + 16) : 32
+    case "sent-message":
+    case "proposed-plan":
+    case "html-render":
+      return 160
+    default:
+      return 48
   }
 }
 
 /**
  * CRITICAL PERFORMANCE INVARIANT:
- * `<CommittedList>` subscribes ONLY to `useThreadCommitted(sessionId)`.
+ * `<CommittedList>` subscribes ONLY to `useThreadCommitted(sessionId)` (and connection state).
  * It MUST NEVER subscribe to `useThreadLive(sessionId)`.
- * Virtualized with `@tanstack/react-virtual` using dynamic `measureElement`.
+ * Every row is projected directly via T3 Code's `@tock/client` pipeline and rendered via
+ * `<TimelineRowContent>` with `@tanstack/react-virtual`.
  */
 export function CommittedList({
   sessionId,
@@ -159,23 +87,176 @@ export function CommittedList({
   onOpenArtifact,
   onOpenThread,
   onOpenImage,
+  onPreserveDisclosure,
   onRowCountChange,
   className,
 }: CommittedListProps) {
   const committed = useThreadCommitted(sessionId)
+  const connection = useConnection()
+  const online = connection === "open"
 
-  const { rows } = useMemo(
-    () =>
-      normalizeCommittedRows({
-        sessionId,
-        entries: committed.entries,
-        steps: committed.steps,
-        placed: committed.placed,
-        pending: committed.pending,
-        error: committed.error,
-      }),
-    [sessionId, committed.entries, committed.steps, committed.placed, committed.pending, committed.error],
+  const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
   )
+  const [expandedRunIds, setExpandedRunIds] = useState<ReadonlySet<RunId>>(() => new Set())
+  const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
+    () => new Set(),
+  )
+
+  const workGroupViewStateRef = useRef<WorkGroupViewState>({
+    scrollPositions: new Map(),
+    expandedEntries: new Set(),
+  })
+
+  useEffect(() => {
+    setExpandedWorkGroupIds(new Set())
+    setExpandedRunIds(new Set())
+    setExpandedAttemptIds(new Set())
+    workGroupViewStateRef.current = {
+      scrollPositions: new Map(),
+      expandedEntries: new Set(),
+    }
+  }, [sessionId])
+
+  const projected = useTimelineProjection({
+    sessionId,
+    entries: committed.entries,
+    live: null,
+    steps: committed.steps,
+    placed: committed.placed,
+    parting: null,
+    pending: committed.pending,
+    online,
+    expandedWorkGroupIds,
+    expandedRunIds,
+    expandedAttemptIds,
+  })
+
+  const pendingById = useMemo(() => {
+    const map = new Map<string, Pending>()
+    for (const item of committed.pending) map.set(item.id, item)
+    return map
+  }, [committed.pending])
+
+  const onToggleWorkGroup = useCallback(
+    (groupId: string, rowId: string) => {
+      onPreserveDisclosure?.(
+        rowId,
+        expandedWorkGroupIds.has(groupId) ? undefined : { contentKey: `${groupId}:details` },
+      )
+      setExpandedWorkGroupIds((prev) => toggleSetItem(prev, groupId))
+    },
+    [expandedWorkGroupIds, onPreserveDisclosure],
+  )
+
+  const onToggleTurnFold = useCallback(
+    (runId: RunId) => {
+      onPreserveDisclosure?.(`turn-fold:${runId}`)
+      setExpandedRunIds((prev) => toggleSetItem(prev, runId))
+    },
+    [onPreserveDisclosure],
+  )
+
+  const onToggleAttemptFold = useCallback(
+    (attemptId: string) => {
+      onPreserveDisclosure?.(`attempt-fold:${attemptId}`)
+      setExpandedAttemptIds((prev) => toggleSetItem(prev, attemptId as RunAttemptId))
+    },
+    [onPreserveDisclosure],
+  )
+
+  const onToggleWorkEntry = useCallback(
+    (entryId: string, collapsed: boolean) => {
+      if (typeof document === "undefined") return
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(entryId)
+          : entryId
+      const rowId = scrollElement
+        ?.querySelector(`[data-work-entry-id="${escaped}"]`)
+        ?.closest("[data-timeline-row-id]")
+        ?.getAttribute("data-timeline-row-id")
+      if (rowId) onPreserveDisclosure?.(rowId, collapsed ? undefined : { entryId })
+    },
+    [onPreserveDisclosure, scrollElement],
+  )
+
+  const rowCtx = useMemo<TimelineRowContextValue>(
+    () => ({
+      sessionId,
+      workspaceRoot: undefined,
+      isWorking: projected.input.isWorking,
+      hasLiveWork: projected.hasLiveWork,
+      hasLiveStep: projected.hasLiveStep,
+      activeTurnStartedAt: projected.input.activeTurnStartedAt,
+      latestRunId: projected.input.latestRun?.runId ?? null,
+      liveAnswerPreview: projected.liveAnswerPreview,
+      pendingApprovals: projected.pendingApprovals,
+      workGroupViewState: workGroupViewStateRef.current,
+      onToggleWorkGroup,
+      onToggleTurnFold,
+      onToggleAttemptFold,
+      onToggleWorkEntry,
+      Markdown: (markdownProps) =>
+        renderTimelineMarkdown(markdownProps, {
+          sessionId,
+          renderMarkdown,
+          onOpenFile,
+          onOpenArtifact,
+          onOpenThread,
+          onOpenImage,
+        }),
+      renderMessage: (row) =>
+        renderTimelineMessage(row, {
+          sessionId,
+          timelineInput: projected.input,
+          pendingById,
+          renderMarkdown,
+          renderSurface,
+          onOpenFile,
+          onOpenArtifact,
+          onOpenThread,
+          onOpenImage,
+        }),
+      renderAssistantMeta: (row) => renderTimelineAssistantMeta(row, sessionId),
+      renderProposedPlan: (row) =>
+        renderTimelineProposedPlan(row, {
+          sessionId,
+          renderMarkdown,
+          onOpenFile,
+          onOpenArtifact,
+          onOpenThread,
+        }),
+      renderHtmlRender: (row) => renderTimelineHtmlRender(row),
+      renderSentMessage: (row) =>
+        renderTimelineSentMessage(row, {
+          sessionId,
+          timelineInput: projected.input,
+          renderSurface,
+        }),
+    }),
+    [
+      onOpenArtifact,
+      onOpenFile,
+      onOpenImage,
+      onOpenThread,
+      onToggleAttemptFold,
+      onToggleTurnFold,
+      onToggleWorkEntry,
+      onToggleWorkGroup,
+      pendingById,
+      projected.hasLiveStep,
+      projected.hasLiveWork,
+      projected.input,
+      projected.liveAnswerPreview,
+      projected.pendingApprovals,
+      renderMarkdown,
+      renderSurface,
+      sessionId,
+    ],
+  )
+
+  const rows = projected.rows
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -184,6 +265,7 @@ export function CommittedList({
     getItemKey: (index) => rows[index]?.id ?? index,
     overscan: 8,
     paddingStart: topPadding,
+    initialRect: { width: 720, height: 800 },
   })
 
   const totalSize = virtualizer.getTotalSize()
@@ -196,7 +278,7 @@ export function CommittedList({
 
   const virtualItems = virtualizer.getVirtualItems()
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && !committed.error) {
     if (!committed.loaded) {
       return (
         <div className={cn("flex flex-col gap-3 pt-16 pb-4", className)} aria-busy="true">
@@ -209,160 +291,43 @@ export function CommittedList({
   }
 
   return (
-    <div
-      data-committed-list=""
-      className={cn("relative w-full", className)}
-      style={{ height: `${virtualizer.getTotalSize()}px` }}
-      role="log"
-      aria-live="off"
-    >
-      {virtualItems.map((virtualRow) => {
-        const row = rows[virtualRow.index]
-        if (!row) return null
-
-        return (
-          <div
-            key={virtualRow.key}
-            data-index={virtualRow.index}
-            ref={virtualizer.measureElement}
-            className="absolute top-0 left-0 w-full"
-            style={{ transform: `translateY(${virtualRow.start}px)` }}
-          >
-            {renderRow(row, {
-              sessionId,
-              renderMarkdown,
-              renderSurface,
-              onOpenFile,
-              onOpenArtifact,
-              onOpenThread,
-              onOpenImage,
-            })}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function renderRow(
-  row: NormalizedRow,
-  ctx: {
-    readonly sessionId: string
-    readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
-    readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
-    readonly onOpenFile?: (file: OpenFileTarget) => void
-    readonly onOpenArtifact?: (artifactId: string, title?: string) => void
-    readonly onOpenThread?: (threadId: string) => void
-    readonly onOpenImage?: (src: string, alt: string) => void
-  },
-): ReactNode {
-  switch (row.kind) {
-    case "day":
-      return (
-        <div className="my-3 flex items-center justify-center">
-          <span className="rounded-full bg-fill-control px-3 py-0.5 text-2xs font-medium text-muted">
-            {row.label}
-          </span>
-        </div>
-      )
-
-    case "user":
-      return (
-        <MessageBubble
-          role="user"
-          text={row.text}
-          messageRef={row.id}
-          sessionId={ctx.sessionId}
-          timestamp={row.timestamp}
-          attachments={row.attachments}
-          tail={row.tail}
-          groupNext={row.groupNext}
-          status={row.status}
-          isRoutine={row.isRoutine}
-          renderMarkdown={ctx.renderMarkdown}
-          onOpenFile={ctx.onOpenFile}
-          onOpenThread={ctx.onOpenThread}
-          onOpenImage={ctx.onOpenImage}
-        />
-      )
-
-    case "assistant":
-      return (
-        <MessageBubble
-          role="assistant"
-          text={row.text}
-          messageRef={row.id}
-          timestamp={row.timestamp}
-          sessionId={ctx.sessionId}
-          renderMarkdown={ctx.renderMarkdown}
-          onOpenFile={ctx.onOpenFile}
-          onOpenArtifact={ctx.onOpenArtifact}
-          onOpenThread={ctx.onOpenThread}
-          onOpenImage={ctx.onOpenImage}
-        />
-      )
-
-    case "worklog":
-      return <WorkLog steps={row.steps} />
-
-    case "card":
-      return (
-        <CardFallback
-          card={row.card}
-          sessionId={ctx.sessionId}
-          renderSurface={ctx.renderSurface}
-        />
-      )
-
-    case "plan":
-      return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="mb-2 flex items-center gap-1.5 text-caption font-medium text-secondary">
-            <FileText className="size-3.5 text-muted" />
-            <span>Proposed plan</span>
-          </div>
-          {ctx.renderMarkdown ? (
-            ctx.renderMarkdown({
-              content: row.markdown,
-              isStreaming: false,
-              sessionId: ctx.sessionId,
-              onOpenFile: ctx.onOpenFile,
-              onOpenArtifact: ctx.onOpenArtifact,
-              onOpenThread: ctx.onOpenThread,
-            })
-          ) : (
-            <div className="chat-markdown whitespace-pre-wrap break-words text-body text-primary">
-              {row.markdown}
+    <TimelineRowCtx value={rowCtx}>
+      <div
+        data-committed-list=""
+        className={cn("relative w-full", className)}
+        style={{ height: `${virtualizer.getTotalSize()}px` }}
+        role="log"
+        aria-live="off"
+      >
+        {virtualItems.map((virtualRow) => {
+          const row = rows[virtualRow.index]
+          if (!row) return null
+          return (
+            <div
+              key={virtualRow.key}
+              data-index={virtualRow.index}
+              ref={virtualizer.measureElement}
+              className="absolute top-0 left-0 w-full"
+              style={{ transform: `translateY(${virtualRow.start}px)` }}
+            >
+              <TimelineRowContent row={row} />
             </div>
-          )}
-        </div>
-      )
+          )
+        })}
+      </div>
 
-    case "error":
-      return (
+      {committed.error && (
         <div
           role="alert"
           className="tk-viz-in mb-3 flex max-w-[min(100%,44rem)] items-start gap-2.5 rounded-card border border-danger bg-danger p-3 text-footnote text-danger"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <div className="min-w-0">
-            {row.title && <div className="font-medium">{row.title}</div>}
-            <div className="text-caption opacity-90 break-words">{row.message}</div>
+            <div className="font-medium">Error</div>
+            <div className="break-words text-caption opacity-90">{committed.error}</div>
           </div>
         </div>
-      )
-
-    case "interrupt":
-      return (
-        <div className="mb-3 flex items-center gap-1.5 pl-1 text-caption text-muted">
-          <Square className="size-3" />
-          <span>{row.message}</span>
-        </div>
-      )
-
-    default: {
-      const _exhaustive: never = row
-      return _exhaustive
-    }
-  }
+      )}
+    </TimelineRowCtx>
+  )
 }
