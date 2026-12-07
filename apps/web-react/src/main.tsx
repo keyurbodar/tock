@@ -124,6 +124,10 @@ hydrateFromHotSnapshot()
 installHotSnapshotSync()
 bootApp()
 
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/sw.js").catch(() => undefined)
+}
+
 const rootEl = document.getElementById("app")
 if (rootEl) {
   rootEl.innerHTML = ""

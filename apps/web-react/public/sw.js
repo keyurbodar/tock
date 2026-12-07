@@ -1,12 +1,11 @@
-/* App shell for instant offline/repeat reloads:
- * - Navigations use Stale-While-Revalidate (<2 ms cached HTML shell) and revalidate in the background; when a new deploy
- *   changes the shell HTML, clients receive `{ type: "tock:shell-updated" }` to reload when idle.
- * - Hashed `/assets/*` (including `.wasm` and split SVG sprites), same-origin `.wasm` binaries, and immutable `/api/visuals/*`
- *   artifacts are served Cache-First with bounded retention.
- * - Live `/api` (except `/api/visuals/`), `/ws`, `/mcp`, `/oauth`, and `/.well-known` never touch a cache. */
-const SHELL = "tock-shell-v8"
-const ASSETS = "tock-assets-v8"
-const VISUALS = "tock-visuals-v8"
+/* Tock React v9 Service Worker:
+ * - Bumps cache version (v9) so activate() immediately deletes stale v8 Solid caches.
+ * - Navigations use Network-First (falling back to cached shell offline), so every new deploy
+ *   appears on the very first page load instead of serving a stale shell.
+ * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First. */
+const SHELL = "tock-shell-v9"
+const ASSETS = "tock-assets-v9"
+const VISUALS = "tock-visuals-v9"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
@@ -65,7 +64,8 @@ self.addEventListener("activate", (event) => {
             .map((name) => caches.delete(name)),
         ),
       )
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(() => notifyShellUpdated()),
   )
 })
 
@@ -75,7 +75,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url)
   if (url.origin !== location.origin) return
 
-  // Immutable rendered visuals under /api/visuals/* are safe to cache-first.
   if (url.pathname.startsWith("/api/visuals/")) {
     event.respondWith(
       caches.match(request, { cacheName: VISUALS }).then(
@@ -102,40 +101,17 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
-        const cached = await caches.match("/", { cacheName: SHELL })
-        const network = (async () => {
+        try {
           const response = await fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
           if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) {
-            await keepShell(response.clone())
+            event.waitUntil(keepShell(response.clone()))
             return response
           }
+          const cached = await caches.match("/", { cacheName: SHELL })
           return cached ?? response
-        })()
-        if (!cached) {
-          try {
-            return await network
-          } catch {
-            return Response.error()
-          }
-        }
-        try {
-          const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 2500))
-          const fresh = await Promise.race([network.catch(() => null), timeout])
-          if (fresh) return fresh
-          event.waitUntil(
-            network
-              .then(async (res) => {
-                const prevHtml = await cached.clone().text().catch(() => null)
-                const nextHtml = await res.clone().text().catch(() => null)
-                if (prevHtml !== null && nextHtml !== null && prevHtml !== nextHtml) {
-                  await notifyShellUpdated()
-                }
-              })
-              .catch(() => undefined),
-          )
-          return cached
         } catch {
-          return cached
+          const cached = await caches.match("/", { cacheName: SHELL })
+          return cached ?? Response.error()
         }
       })(),
     )
@@ -147,43 +123,13 @@ self.addEventListener("fetch", (event) => {
       caches.match(request, { cacheName: ASSETS }).then(
         (cached) =>
           cached ??
-          fetch(request).then((response) => {
-            if (response.ok) event.waitUntil(caches.open(ASSETS).then((cache) => cache.put(request, response.clone())))
+          fetch(request, { credentials: "same-origin" }).then((response) => {
+            if (response.ok) {
+              event.waitUntil(caches.open(ASSETS).then((cache) => cache.put(request, response.clone())))
+            }
             return response
           }),
       ),
-    )
-    return
-  }
-
-  if (url.pathname.startsWith("/vendor/")) {
-    event.respondWith(
-      (async () => {
-        const cached = await caches.match(request, { cacheName: SHELL })
-        const network = fetch(request)
-          .then((response) => {
-            if (response.ok) event.waitUntil(caches.open(SHELL).then((cache) => cache.put(request, response.clone())))
-            return response
-          })
-          .catch(() => cached ?? Response.error())
-        if (cached) {
-          event.waitUntil(network)
-          return cached
-        }
-        return network
-      })(),
-    )
-    return
-  }
-
-  if (url.pathname.startsWith("/brand/")) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) event.waitUntil(caches.open(SHELL).then((cache) => cache.put(request, response.clone())))
-          return response
-        })
-        .catch(async () => (await caches.match(request, { cacheName: SHELL })) ?? Response.error()),
     )
   }
 })
