@@ -3,7 +3,7 @@ import * as Yaml from "effect/encoding/Yaml";
 import * as Result from "effect/Result";
 import { sha256Hex } from "../lib/crypto.js";
 import { runBounded } from "../lib/effect.js";
-import { deleteReturningChanged, parseJsonStringList } from "../lib/sql.js";
+import { deleteReturningChanged, parseJsonStringList, type StoreChangeListener } from "../lib/sql.js";
 import type { ExecutionGuards } from "../lib/guards.js";
 import type { SkillRecord } from "../types.js";
 
@@ -94,10 +94,15 @@ const SKILL_COLUMNS =
 export class SkillStore {
   private readonly sql: SqlStorage;
   private readonly guards: ExecutionGuards;
+  private onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage, guards: ExecutionGuards) {
     this.sql = sql;
     this.guards = guards;
+  }
+
+  setOnChange(listener: StoreChangeListener | undefined): void {
+    this.onChange = listener;
   }
 
   private reserveUpTo(wanted: number): number {
@@ -185,6 +190,7 @@ export class SkillStore {
       now,
       channelsJson,
     );
+    this.onChange?.({ action: "upsert", id: name });
     return this.get(name)!;
   }
 
@@ -217,11 +223,14 @@ export class SkillStore {
         name,
       );
     }
+    this.onChange?.({ action: "upsert", id: name });
     return this.get(name)!;
   }
 
   delete(name: string): boolean {
-    return deleteReturningChanged(this.sql, `DELETE FROM tock_skills WHERE name = ?`, name);
+    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_skills WHERE name = ?`, name);
+    if (deleted) this.onChange?.({ action: "delete", id: name });
+    return deleted;
   }
 
   async importSource(source: string): Promise<SkillRecord[]> {

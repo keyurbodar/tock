@@ -1,5 +1,5 @@
 import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol";
-import { parseJsonStringList } from "../lib/sql.js";
+import { parseJsonStringList, type StoreChangeListener } from "../lib/sql.js";
 import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";
 
@@ -112,9 +112,14 @@ export class ThreadIds {
   readonly #sql: SqlStorage;
   readonly #pendingSent = new Map<string, PendingSummary>();
   readonly #sessionToThread = new Map<string, string>();
+  #onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage) {
     this.#sql = sql;
+  }
+
+  setOnChange(listener: StoreChangeListener | undefined): void {
+    this.#onChange = listener;
   }
 
   #byId(threadId: string): Row | undefined {
@@ -168,6 +173,7 @@ export class ThreadIds {
     );
     if (res.rowsWritten > 0) {
       this.#sessionToThread.set(session, threadId);
+      if (!isTriageSession(session)) this.#onChange?.({ action: "upsert", id: threadId });
     }
   }
 
@@ -476,6 +482,7 @@ export class ThreadIds {
       next.email_alias,
       next.id,
     );
+    if (!isTriageSession(row.session)) this.#onChange?.({ action: "upsert", id: threadId });
     return this.channelConfig(threadId)!;
   }
 
@@ -485,6 +492,7 @@ export class ThreadIds {
     this.#pendingSent.delete(threadId);
     this.#sessionToThread.delete(row.session);
     this.#sql.exec("UPDATE tock_threads SET deleted = 1 WHERE id = ?", threadId);
+    if (!isTriageSession(row.session)) this.#onChange?.({ action: "delete", id: threadId });
     return true;
   }
 
@@ -513,6 +521,7 @@ export class ThreadIds {
       next.summary_at,
       next.id,
     );
+    if (!isTriageSession(next.session)) this.#onChange?.({ action: "upsert", id: next.id });
     return toMeta(next);
   }
 }

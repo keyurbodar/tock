@@ -394,6 +394,32 @@ function handleAppEvent(ev: AppEvent): void {
     case "artifact.updated":
       receiveArtifactUpdate(ev.payload)
       return
+    case "domain.changed": {
+      const { domain, action, id } = ev.payload
+      if (domain === "threads") {
+        if (action === "delete" && id) {
+          streams.get(id)?.()
+          streams.delete(id)
+          chats.delete(id)
+          setApp((s) => {
+            const idx = s.sessions.findIndex((session) => session.id === id)
+            if (idx >= 0) s.sessions.splice(idx, 1)
+            delete s.threads[id]
+          })
+          saveSessionsSoon()
+          void idb.del("threads", id)
+          return
+        }
+        if (!id || action === "refresh" || !app.sessions.some((session) => session.id === id)) {
+          void refreshSessions()
+        }
+        return
+      }
+      if (domain === "files") {
+        invalidateFileList()
+      }
+      return
+    }
     case "notification.push": {
       const p = ev.payload as { title?: string; body?: string; urgency?: string } | null
       if (p?.title) {
@@ -1192,8 +1218,19 @@ export interface FileRow {
 }
 const [fileRows, setFileRows] = createSignal<readonly FileRow[]>([])
 let filesAt = -Infinity
-/** Every file the owner has, newest first, for the @ menu: fetched when the menu asks, at most once per files-stale window. */
+let filesLoadedOnce = false
+function invalidateFileList(): void {
+  filesAt = -Infinity
+  if (!filesLoadedOnce) return
+  filesAt = performance.now()
+  void rpc.call("file.list", {}).then(
+    (rows) => setFileRows(() => [...rows].sort((a, b) => b.createdAt - a.createdAt)),
+    () => (filesAt = -Infinity),
+  )
+}
+/** Every file the owner has, newest first, for the @ menu: fetched when the menu asks, then kept live via domain.changed. */
 export function fileList(): readonly FileRow[] {
+  filesLoadedOnce = true
   if (performance.now() - filesAt > behavior.filesStaleMs) {
     filesAt = performance.now()
     void rpc.call("file.list", {}).then(

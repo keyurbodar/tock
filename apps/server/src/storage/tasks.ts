@@ -1,5 +1,5 @@
 import { TASK_STATUSES, type TaskStatus } from "@tock/protocol";
-import { deleteReturningChanged } from "../lib/sql.js";
+import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
 
 export type { TaskStatus };
 
@@ -33,9 +33,14 @@ const COLUMNS =
 
 export class TaskStore {
   private readonly sql: SqlStorage;
+  private onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
+  }
+
+  setOnChange(listener: StoreChangeListener | undefined): void {
+    this.onChange = listener;
   }
 
   get(id: string): TaskRecord | undefined {
@@ -124,6 +129,7 @@ export class TaskStore {
       record.createdAt,
       record.updatedAt,
     );
+    this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
     return record;
   }
 
@@ -185,7 +191,9 @@ export class TaskStore {
   }
 
   delete(id: string): boolean {
-    return deleteReturningChanged(this.sql, `DELETE FROM tock_tasks WHERE id = ?`, id);
+    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_tasks WHERE id = ?`, id);
+    if (deleted) this.onChange?.({ action: "delete", id });
+    return deleted;
   }
 
   renderActiveSummary(channelId?: string | null): string {
@@ -214,6 +222,7 @@ export class TaskStore {
       record.completedAt,
       record.id,
     );
+    this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): TaskRecord {

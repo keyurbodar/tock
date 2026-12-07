@@ -79,3 +79,11 @@ export function deleteReturningChanged(
 ): boolean {
   return sql.exec(query, ...params).rowsWritten > 0;
 }
+
+export type StoreChange = {
+  readonly action: "upsert" | "delete" | "refresh";
+  readonly id?: string | null;
+  readonly channelId?: string | null;
+};
+
+export type StoreChangeListener = (change: StoreChange) => void;

@@ -1,6 +1,6 @@
 import { formatMention } from "@tock/protocol";
 import { FileTooLargeError } from "../lib/effect.js";
-import { sanitizeFtsQuery } from "../lib/sql.js";
+import { sanitizeFtsQuery, type StoreChangeListener } from "../lib/sql.js";
 import { capUtf8Bytes } from "../lib/text.js";
 import type { FileMeta } from "../types.js";
 import {
@@ -258,11 +258,12 @@ function blobToBytes(blob: unknown): Uint8Array | null {
 export class FileStore {
   private readonly sql: SqlStorage;
   private readonly bucket: R2Bucket | undefined;
-
+  private onChange?: StoreChangeListener;
   constructor(sql: SqlStorage, bucket?: R2Bucket) {
     this.sql = sql;
     this.bucket = bucket;
   }
+  setOnChange(listener: StoreChangeListener | undefined): void { this.onChange = listener; }
 
   private indexFts(
     id: string,
@@ -382,6 +383,7 @@ export class FileStore {
       } else if (shouldDefer && opts?.deferBackground) {
         opts.deferBackground(this.extractAndIndexDeferred(id, name, mime, bytes, now));
       }
+      this.onChange?.({ action: "upsert", id, channelId: sessionId });
       return { id, name, mime, size, storageKind: "r2", sessionId, createdAt: now };
     }
 
@@ -421,6 +423,7 @@ export class FileStore {
     } else if (shouldDefer && opts?.deferBackground) {
       opts.deferBackground(this.extractAndIndexDeferred(id, name, mime, bytes, now));
     }
+    this.onChange?.({ action: "upsert", id, channelId: sessionId });
     return { id, name, mime, size, storageKind: "sqlite", sessionId, createdAt: now };
   }
 
@@ -639,6 +642,7 @@ export class FileStore {
     }
     this.sql.exec(`DELETE FROM tock_files WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM tock_files_fts WHERE file_id = ?`, id);
+    this.onChange?.({ action: "delete", id });
     return true;
   }
 
@@ -662,6 +666,7 @@ export class FileStore {
       sessionId,
       now,
     );
+    this.onChange?.({ action: "upsert", id: input.id, channelId: sessionId });
     const work = this.readExtracted(input.id)
       .then((extracted) => {
         const text = extracted?.text?.trim();

@@ -3,13 +3,14 @@ import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { useAsyncOptions } from "~/components/ui/async-options"
+import { useDomainInvalidation } from "~/lib/live-sync"
 import { rpc } from "../lib/rpc"
 import { Dialog, DialogTitle } from "~/components/ui/dialog"
 import { Command, CommandDialogPopup, CommandEmpty, CommandFoot, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandItemTime, CommandItemTitle, CommandList, CommandShortcut, CommandStatus } from "~/components/ui/command"
 import { useShortcut } from "~/components/ui/shortcuts"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { Orb } from "~/components/ui/orb"
-import { MAKE_KINDS, openPage, openTask, workspace } from "../state/workspace"
+import { MAKE_KINDS, openPage, openRightTab, openTask, selectRightTab, setWorkspace, workspace } from "../state/workspace"
 import { TaskMark } from "./panes"
 import { app, newThreadId, plainText, titleOf, warmSync, type Session } from "../state/app"
 import { glyphOf } from "../lib/glyph"
@@ -33,6 +34,10 @@ const actions: readonly { value: string; label: string; icon: IconName; keys: st
 const RECENT_THREAD_LIMIT = 12
 /** The tasks an empty search lists. */
 const RECENT_TASK_LIMIT = 6
+/** The artifacts and files an empty search lists. */
+const RECENT_ARTIFACT_LIMIT = 6
+const RECENT_FILE_LIMIT = 6
+const RECENT_SCHEDULE_LIMIT = 4
 /** Results the server's search returns for a typed search. */
 const SEARCH_LIMIT = 20
 
@@ -70,10 +75,62 @@ export function Palette() {
     if (value === "action:shortcuts") return setShortcutsOpen(true)
     if (value.startsWith("task:")) return openTask(value.slice("task:".length))
     if (value.startsWith("page:")) return openPage(value.slice("page:".length))
+    if (value.startsWith("artifact:")) {
+      const artifactId = value.slice("artifact:".length)
+      const artifact = workspace.artifacts.find((item) => item.id === artifactId)
+      return openRightTab({
+        id: `artifact:${artifactId}`,
+        kind: "artifact",
+        title: artifact?.title ?? "Artifact",
+        subtitle: artifact?.kind,
+        icon: "sparkle",
+        artifactId,
+      })
+    }
+    if (value.startsWith("wsfile:")) {
+      const filePath = value.slice("wsfile:".length)
+      const name = filePath.split("/").filter(Boolean).at(-1) || filePath
+      return openRightTab({
+        id: `file:${filePath}`,
+        kind: "file",
+        title: name,
+        subtitle: filePath,
+        filePath,
+      })
+    }
+    if (value.startsWith("file:")) {
+      const fileId = value.slice("file:".length)
+      const file = workspace.files.find((item) => item.id === fileId)
+      if (!file) return selectRightTab("files")
+      return openRightTab({
+        id: `file:${file.id}`,
+        kind: "file",
+        title: file.name,
+        subtitle: file.meta,
+        fileUrl: `/api/files/${encodeURIComponent(file.id)}`,
+        mime: file.mime,
+      })
+    }
+    if (value.startsWith("schedule:")) {
+      setWorkspace({ tab: "scheduled" })
+      return selectRightTab("tasks")
+    }
     const id = value.slice("chat:".length)
     warmSync(id)
     navigate("/t/" + id)
   }
+
+  // Keep server-backed typed thread search live while the palette is open.
+  useDomainInvalidation(
+    "threads",
+    () => {
+      const current = query().trim()
+      if (!current) return
+      found.setQuery("")
+      found.setQuery(current)
+    },
+    { enabled: () => open() && typed() },
+  )
 
   let input: HTMLInputElement | undefined
   useShortcut(appHotkeys["chats.search"], () => show(true))
@@ -97,7 +154,48 @@ export function Palette() {
   /** The words Command's filter matches a chat on beside its title. A chat the server found carries the search itself, so the filter keeps it. */
   const keywords = (session: Session) => [plainText(session.preview), ...(matched().has(session.id) ? [query()] : [])]
   const tasks = createMemo(() => (open() ? (typed() ? workspace.tasks : workspace.tasks.slice(0, RECENT_TASK_LIMIT)) : []))
-  const pages = createMemo(() => (open() ? workspace.changed : []))
+  const artifacts = createMemo(() =>
+    open() ? (typed() ? workspace.artifacts : workspace.artifacts.slice(0, RECENT_ARTIFACT_LIMIT)) : [],
+  )
+  const paletteFiles = createMemo(() => {
+    if (!open()) return []
+    const items: {
+      readonly value: string
+      readonly label: string
+      readonly detail: string
+      readonly keywords: readonly string[]
+      readonly updatedAt: number
+    }[] = []
+    for (const entry of workspace.workspaceFiles) {
+      const name = entry.path.split("/").filter(Boolean).at(-1) || entry.path
+      items.push({
+        value: `wsfile:${entry.path}`,
+        label: name,
+        detail: entry.path,
+        keywords: [entry.path],
+        updatedAt: entry.updatedAt,
+      })
+    }
+    for (const file of workspace.files) {
+      items.push({
+        value: `file:${file.id}`,
+        label: file.name,
+        detail: file.meta,
+        keywords: [file.kind, file.meta],
+        updatedAt: file.updatedAt ?? 0,
+      })
+    }
+    items.sort((a, b) => b.updatedAt - a.updatedAt)
+    return typed() ? items : items.slice(0, RECENT_FILE_LIMIT)
+  })
+  const schedules = createMemo(() =>
+    open() ? (typed() ? workspace.schedules : workspace.schedules.slice(0, RECENT_SCHEDULE_LIMIT)) : [],
+  )
+  const pages = createMemo(() => {
+    if (!open()) return []
+    const artifactIds = new Set(workspace.artifacts.map((item) => item.id))
+    return workspace.changed.filter((item) => !artifactIds.has(item.id))
+  })
 
   return (
     <Dialog open={open()} onOpenChange={show}>
@@ -166,6 +264,54 @@ export function Palette() {
                       <Show when={task().status === "needs-input"}>
                         <span class="shrink-0 text-caption text-accent">Needs input</span>
                       </Show>
+                    </CommandItem>
+                  )}
+                </For>
+              </CommandGroup>
+            </Show>
+            <Show when={artifacts().length > 0}>
+              <CommandGroup>
+                <CommandGroupLabel>Artifacts</CommandGroupLabel>
+                <For each={artifacts()} keyed={(artifact) => artifact.id}>
+                  {(artifact) => (
+                    <CommandItem value={"artifact:" + artifact().id} label={artifact().title} keywords={[artifact().kind, artifact().slug]}>
+                      <CommandItemIcon>
+                        <Icon name="sparkle" class="size-4" />
+                      </CommandItemIcon>
+                      <CommandItemTitle dir={dirOf(artifact().title)}>{artifact().title}</CommandItemTitle>
+                      <CommandItemTime>{shortTime(artifact().updatedAt, minute())}</CommandItemTime>
+                    </CommandItem>
+                  )}
+                </For>
+              </CommandGroup>
+            </Show>
+            <Show when={paletteFiles().length > 0}>
+              <CommandGroup>
+                <CommandGroupLabel>Files</CommandGroupLabel>
+                <For each={paletteFiles()} keyed={(item) => item.value}>
+                  {(item) => (
+                    <CommandItem value={item().value} label={item().label} keywords={[...item().keywords]}>
+                      <CommandItemIcon>
+                        <Icon name="file-text" class="size-4" />
+                      </CommandItemIcon>
+                      <CommandItemTitle dir={dirOf(item().label)}>{item().label}</CommandItemTitle>
+                      <span class="max-w-44 shrink-0 truncate text-caption text-muted">{item().detail}</span>
+                    </CommandItem>
+                  )}
+                </For>
+              </CommandGroup>
+            </Show>
+            <Show when={schedules().length > 0}>
+              <CommandGroup>
+                <CommandGroupLabel>Schedules</CommandGroupLabel>
+                <For each={schedules()} keyed={(entry) => entry.id}>
+                  {(entry) => (
+                    <CommandItem value={"schedule:" + entry().id} label={entry().name} keywords={[entry().humanSchedule, entry().cron]}>
+                      <CommandItemIcon>
+                        <Icon name="clock" class="size-4" />
+                      </CommandItemIcon>
+                      <CommandItemTitle dir={dirOf(entry().name)}>{entry().name}</CommandItemTitle>
+                      <span class="shrink-0 text-caption text-muted">{entry().humanSchedule}</span>
                     </CommandItem>
                   )}
                 </For>

@@ -73,6 +73,7 @@ import type {
 } from "../types.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildArtifactsExtension, buildTockExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type TockContext } from "./context.js";
+import { attachDomainSync } from "./domain-sync.js";
 import { callOpenUITool as runOpenUITool } from "./openui.js";
 import { dispatchRpcRequest, publicPayload } from "./rpc.js";
 import { RunStateStore, type PendingAskRecord } from "./run-state.js";
@@ -271,6 +272,7 @@ export class TockDO extends DurableObject<Env> {
       consolidateSessionMemory: (sid, entries) => ops.consolidateSessionMemory(this.tockCtx, sid, entries),
       warn: (k, m, c) => this.warn(k, m, c),
     };
+    attachDomainSync(this.tockCtx, (ev, p) => this.stream.announce(ev, p));
   }
 
   async onStart(): Promise<void> {

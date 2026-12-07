@@ -1,5 +1,6 @@
 import type { ArtifactRecord } from "@tock/protocol"
 import type { IconName } from "~/components/ui/icon"
+import type { DomainChangeEvent } from "~/lib/live-sync"
 
 export type PinnedTabId = "tasks" | "files"
 export type RightSidebarTabKind = "task" | "artifact" | "file"
@@ -156,6 +157,7 @@ export interface WorkspaceSource {
   readonly onDeliverableEvent?: (payload: unknown) => void
   readonly onWorkspaceEvent?: (payload: unknown) => void
   readonly onArtifactEvent?: (payload: unknown) => void
+  readonly onDomainEvent?: (event: DomainChangeEvent) => void
   readonly toggleScheduleEnabled?: (id: string, enabled: boolean) => Promise<void>
   readonly createScheduleItem?: (input: CreateScheduleInput) => Promise<void>
   readonly refreshArtifactById?: (id: string) => Promise<void>

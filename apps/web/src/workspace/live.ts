@@ -4,6 +4,7 @@
  * `artifact.updated`, and `workspace.updated` announcements.
  */
 import type { ArtifactRefreshPolicy, ArtifactTheme, ArtifactThemePatch } from "@tock/protocol"
+import { createDomainCoalescer, type DomainChangeEvent } from "~/lib/live-sync"
 import { rpc } from "~/lib/rpc"
 import {
   setWorkspace,
@@ -243,13 +244,9 @@ function upsertArtifactInStore(artifact: ArtifactSummary): void {
 }
 
 export function createLiveWorkspaceSource(): WorkspaceSource {
-  let inflight: Promise<void> | null = null
-  let pendingRefresh = false
-  let wsInflight: Promise<void> | null = null
-  let wsPendingRefresh = false
   const routinesById = new Map<string, ServerRoutine>()
 
-  const runWorkspaceFilesOnce = async (): Promise<void> => {
+  const refreshWorkspaceFiles = createDomainCoalescer(async () => {
     try {
       const res = await rpc.call("workspace.list", {})
       if (!res || !Array.isArray(res.files)) return
@@ -266,25 +263,88 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
     } catch {
       // Best-effort refresh; keep current workspace files.
     }
-  }
+  })
 
-  const refreshWorkspaceFiles = (): Promise<void> => {
-    if (wsInflight) {
-      wsPendingRefresh = true
-      return wsInflight
+  const refreshStoredFiles = createDomainCoalescer(async () => {
+    try {
+      const res = await rpc.call("file.list", {})
+      if (!Array.isArray(res)) return
+      setWorkspace((s) => {
+        s.files = (res as ServerFile[])
+          .filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string")
+          .map(toWorkspaceFile)
+      })
+    } catch {
+      // Best-effort refresh; keep current stored files.
     }
-    wsInflight = (async () => {
-      try {
-        do {
-          wsPendingRefresh = false
-          await runWorkspaceFilesOnce()
-        } while (wsPendingRefresh)
-      } finally {
-        wsInflight = null
+  })
+
+  const refreshSchedules = createDomainCoalescer(async () => {
+    try {
+      const res = await rpc.call("routine.list", {})
+      const list = unwrapArray(res, "routines")
+      setWorkspace((s) => {
+        routinesById.clear()
+        const entries: ScheduleEntry[] = []
+        for (const item of list) {
+          if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string") continue
+          const routine = item as unknown as ServerRoutine
+          routinesById.set(routine.id, routine)
+          entries.push(toScheduleEntry(routine))
+        }
+        s.schedules = entries
+      })
+    } catch {
+      // Best-effort refresh; keep current schedules.
+    }
+  })
+
+  const refreshTasks = createDomainCoalescer(async () => {
+    try {
+      const res = await rpc.call("task.list", { status: "all", limit: 50 })
+      const list = unwrapArray(res, "tasks")
+      setWorkspace((s) => {
+        s.tasks = (list as ServerTask[])
+          .filter((t) => isRecord(t) && typeof t.id === "string" && typeof t.title === "string")
+          .map(toTask)
+      })
+    } catch {
+      // Best-effort refresh; keep current tasks.
+    }
+  })
+
+  const refreshDeliverables = createDomainCoalescer(async () => {
+    try {
+      const res = await rpc.call("deliverable.list", { limit: 50 })
+      const valid = (unwrapArray(res, "deliverables") as ServerDeliverable[]).filter(
+        (d) => isRecord(d) && typeof d.id === "string" && typeof d.title === "string",
+      )
+      setWorkspace((s) => {
+        s.makes = valid.map(toMakeItem)
+        s.changed = valid.map(toChangedItem)
+      })
+    } catch {
+      // Best-effort refresh; keep current deliverables.
+    }
+  })
+
+  const refreshArtifacts = createDomainCoalescer(async () => {
+    try {
+      const res = await rpc.call("artifact.list", {})
+      if (!res || !Array.isArray(res.artifacts)) return
+      const summaries: ArtifactSummary[] = []
+      for (const item of res.artifacts) {
+        if (!isRecord(item)) continue
+        const summary = toArtifactSummary(item)
+        if (summary) summaries.push(summary)
       }
-    })()
-    return wsInflight
-  }
+      setWorkspace((s) => {
+        s.artifacts = summaries
+      })
+    } catch {
+      // Best-effort refresh; keep current artifacts.
+    }
+  })
 
   const runRefreshOnce = async (): Promise<void> => {
     const [tasksRes, routinesRes, artifactsRes, delivRes, filesRes, wsRes] = await Promise.allSettled([
@@ -347,22 +407,89 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
     })
   }
 
-  const refresh = (): Promise<void> => {
-    if (inflight) {
-      pendingRefresh = true
-      return inflight
+  const refresh = createDomainCoalescer(runRefreshOnce)
+
+  const handleDomainEvent = (event: DomainChangeEvent): void => {
+    // Legacy rich events already run through onTaskEvent / onDeliverableEvent / onWorkspaceEvent / onArtifactEvent.
+    if (event.sourceEvent !== "domain.changed") return
+    switch (event.domain) {
+      case "workspace":
+        if (event.action === "delete" && event.id) {
+          const deletedPath = event.id
+          setWorkspace((s) => {
+            s.workspaceFiles = s.workspaceFiles.filter((f) => f.path !== deletedPath)
+          })
+        }
+        void refreshWorkspaceFiles()
+        return
+      case "files":
+        if (event.action === "delete" && event.id) {
+          const deletedId = event.id
+          setWorkspace((s) => {
+            s.files = s.files.filter((f) => f.id !== deletedId)
+          })
+        }
+        void refreshStoredFiles()
+        return
+      case "schedules":
+        if (event.action === "delete" && event.id) {
+          const deletedId = event.id
+          routinesById.delete(deletedId)
+          setWorkspace((s) => {
+            s.schedules = s.schedules.filter((entry) => entry.id !== deletedId)
+          })
+        }
+        void refreshSchedules()
+        return
+      case "tasks":
+        if (event.action === "delete" && event.id) {
+          const deletedId = event.id
+          setWorkspace((s) => {
+            s.tasks = s.tasks.filter((t) => t.id !== deletedId)
+          })
+        }
+        void refreshTasks()
+        return
+      case "deliverables":
+        if (event.action === "delete" && event.id) {
+          const deletedId = event.id
+          setWorkspace((s) => {
+            s.makes = s.makes.filter((m) => m.id !== deletedId)
+            s.changed = s.changed.filter((c) => c.id !== deletedId)
+          })
+        }
+        void refreshDeliverables()
+        return
+      case "artifacts":
+        if (event.action === "delete" && event.id) {
+          const deletedId = event.id
+          setWorkspace((s) => {
+            s.artifacts = s.artifacts.filter((a) => a.id !== deletedId)
+          })
+          return
+        }
+        if (event.id) {
+          const artifactId = event.id
+          void rpc
+            .call("artifact.get", { artifactId })
+            .then((res) => {
+              if (res && isRecord(res.artifact)) {
+                const summary = toArtifactSummary(res.artifact as unknown as Record<string, unknown>)
+                if (summary) {
+                  upsertArtifactInStore(summary)
+                  return
+                }
+              }
+              return refreshArtifacts()
+            })
+            .catch(() => refreshArtifacts())
+          return
+        }
+        void refreshArtifacts()
+        return
+      default:
+        return
     }
-    inflight = (async () => {
-      try {
-        do {
-          pendingRefresh = false
-          await runRefreshOnce()
-        } while (pendingRefresh)
-      } finally {
-        inflight = null
-      }
-    })()
-    return inflight
   }
 
   return {
@@ -434,6 +561,7 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
       }
       void refreshWorkspaceFiles()
     },
+    onDomainEvent: handleDomainEvent,
     onArtifactEvent(payload) {
       if (!isRecord(payload)) return
       const artifactId = typeof payload.artifactId === "string" ? payload.artifactId : null

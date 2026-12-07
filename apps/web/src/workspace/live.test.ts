@@ -340,4 +340,53 @@ describe("createLiveWorkspaceSource", () => {
     expect(workspace.tasks[0]?.status).toBe("idle")
     expect(workspace.tasks[0]?.note).toBe("Couldn’t send to chat")
   })
+
+  it("updates workspace files, stored files, schedules, and deletions live on domain.changed", async () => {
+    installMockRpc((async (tag: RequestTag) => {
+      if (tag === "workspace.list") {
+        return { files: [{ path: "/workspace/codemode.md", size: 42, updatedAt: 1000 }] }
+      }
+      if (tag === "file.list") {
+        return [{ id: "file-9", name: "deck.pdf", mime: "application/pdf", size: 2048, sessionId: null, createdAt: 2000 }]
+      }
+      if (tag === "routine.list") {
+        return [
+          {
+            id: "sched-9",
+            name: "Daily Digest",
+            schedule: "09:00",
+            scheduleType: "daily",
+            prompt: "Summarize updates",
+            enabled: true,
+            channelId: null,
+          },
+        ]
+      }
+      if (tag === "task.list") return { tasks: [] }
+      if (tag === "deliverable.list") return { deliverables: [] }
+      return {} as never
+    }) as CallHandler)
+
+    setWorkspace({
+      tasks: [{ id: "t-del", title: "Old task", status: "idle", note: "", age: "1h" }],
+      makes: [{ id: "d-del", title: "Old doc", type: "Document", when: "1h" }],
+      changed: [{ id: "d-del", title: "Old doc", type: "Document", when: "1h" }],
+    })
+
+    const source = createLiveWorkspaceSource()
+    source.onDomainEvent!({ domain: "workspace", action: "upsert", id: "/workspace/codemode.md", sourceEvent: "domain.changed" })
+    source.onDomainEvent!({ domain: "files", action: "upsert", id: "file-9", sourceEvent: "domain.changed" })
+    source.onDomainEvent!({ domain: "schedules", action: "upsert", id: "sched-9", sourceEvent: "domain.changed" })
+    source.onDomainEvent!({ domain: "tasks", action: "delete", id: "t-del", sourceEvent: "domain.changed" })
+    source.onDomainEvent!({ domain: "deliverables", action: "delete", id: "d-del", sourceEvent: "domain.changed" })
+
+    await flushMicrotasks(12)
+
+    expect(workspace.workspaceFiles.map((f) => f.path)).toEqual(["/workspace/codemode.md"])
+    expect(workspace.files.map((f) => f.name)).toEqual(["deck.pdf"])
+    expect(workspace.schedules.map((s) => s.name)).toEqual(["Daily Digest"])
+    expect(workspace.tasks).toEqual([])
+    expect(workspace.makes).toEqual([])
+    expect(workspace.changed).toEqual([])
+  })
 })

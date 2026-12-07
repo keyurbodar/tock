@@ -1,4 +1,5 @@
 import { CLOCK_TIME_RE } from "@tock/protocol";
+import type { StoreChangeListener } from "../lib/sql.js";
 import type { OwnerSettings } from "../types.js";
 
 function normalizeHHMM(value: string | null | undefined, fallback: string | null): string | null {
@@ -14,9 +15,14 @@ function normalizeHHMM(value: string | null | undefined, fallback: string | null
 export class SettingsStore {
   private readonly sql: SqlStorage;
   private cache: OwnerSettings | null = null;
+  private onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
+  }
+
+  setOnChange(listener: StoreChangeListener | undefined): void {
+    this.onChange = listener;
   }
 
   get(): OwnerSettings {
@@ -76,6 +82,7 @@ export class SettingsStore {
       next.updatedAt,
     );
     this.cache = next;
+    this.onChange?.({ action: "upsert" });
     return next;
   }
 }

@@ -8,7 +8,7 @@ import {
   type SurfaceNode,
   type SurfacePalette,
 } from "@tock/protocol/surface";
-import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
+import { deleteReturningChanged, pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 
 const MAX_OPEN_SURFACES = 50;
 const MAX_CLOSED_SURFACES = 200;
@@ -51,9 +51,14 @@ const SURFACE_COLUMNS = "id, channel_id, title, spec_json, status, version, upda
 
 export class SurfaceStore {
   private readonly sql: SqlStorage;
+  private onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
+  }
+
+  setOnChange(listener: StoreChangeListener | undefined): void {
+    this.onChange = listener;
   }
 
   get(id: string): SurfaceRecord | undefined {
@@ -174,6 +179,7 @@ export class SurfaceStore {
         where: "status = 'closed'",
       });
     }
+    this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
     return { ok: true, surface: record, warnings: checked.warnings };
   }
 
@@ -240,6 +246,7 @@ export class SurfaceStore {
       version,
       updatedAt: now,
     };
+    this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
     return { ok: true, surface: record, warnings };
   }
 
@@ -289,7 +296,7 @@ export class SurfaceStore {
       surface.id,
     );
     const updated: SurfaceRecord = { ...surface, version: nextVersion, updatedAt: now };
-
+    this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
     return { ok: true, surface: updated, event: resolved.action.event, values: filtered };
   }
 
@@ -302,11 +309,14 @@ export class SurfaceStore {
       now,
       id,
     );
+    this.onChange?.({ action: "upsert", id: existing.id, channelId: existing.channelId });
     return { ...existing, status: "closed", updatedAt: now };
   }
 
   delete(id: string): boolean {
-    return deleteReturningChanged(this.sql, `DELETE FROM tock_surfaces WHERE id = ?`, id);
+    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_surfaces WHERE id = ?`, id);
+    if (deleted) this.onChange?.({ action: "delete", id });
+    return deleted;
   }
 
   private mapRow(r: Record<string, unknown>): SurfaceRecord {

@@ -10,7 +10,7 @@ import {
 } from "@tock/protocol";
 import { sha256Hex } from "../lib/crypto.js";
 import { publicUrl, readCapped } from "../lib/http.js";
-import { deleteReturningChanged } from "../lib/sql.js";
+import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
 import { compileArtifactHtml, DEFAULT_ARTIFACT_PALETTE, resolveArtifactTheme } from "./artifact-render.js";
 
 export type { ArtifactRecord, ArtifactRefreshPolicy, ArtifactRefreshResult, ArtifactTheme, ArtifactThemePatch, ArtifactVersion };
@@ -158,6 +158,7 @@ export class ArtifactStore {
   private readonly workspace?: ArtifactWorkspaceLike;
   private readonly scheduler?: ArtifactSchedulerLike;
   private readonly fetchFn: ArtifactFetchFn;
+  private onChange?: StoreChangeListener;
 
   constructor(
     sql: SqlStorage,
@@ -172,6 +173,8 @@ export class ArtifactStore {
     this.scheduler = opts?.scheduler;
     this.fetchFn = opts?.fetchFn ?? ((input, init) => fetch(input, init));
   }
+
+  setOnChange(listener: StoreChangeListener | undefined): void { this.onChange = listener; }
 
   list(channelId?: string): ArtifactRecord[] {
     const rows = channelId
@@ -252,6 +255,7 @@ export class ArtifactStore {
 
     const record = this.get(id)!;
     this.writeDraftToWorkspace(record, draftId);
+    this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
     return record;
   }
 
@@ -282,12 +286,14 @@ export class ArtifactStore {
       );
       const updated = this.get(id)!;
       this.writePublishedToWorkspace(updated, html);
+      this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
       return updated;
     }
 
     this.sql.exec(`UPDATE tock_artifacts SET theme_json = ?, updated_at = ? WHERE id = ?`, JSON.stringify(nextTheme), now, existing.id);
     const updated = this.get(id)!;
     if (updated.activeDraftId) this.writeDraftToWorkspace(updated, updated.activeDraftId);
+    this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
     return updated;
   }
 
@@ -329,6 +335,7 @@ export class ArtifactStore {
 
     const updated = this.get(id)!;
     this.writePublishedToWorkspace(updated, html);
+    this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
     return this.getVersion(id, nextVersion)!;
   }
 
@@ -375,6 +382,7 @@ export class ArtifactStore {
 
     const updated = this.get(id)!;
     this.writePublishedToWorkspace(updated, target.html);
+    this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
     return this.getVersion(id, nextVersion)!;
   }
 
@@ -456,6 +464,7 @@ export class ArtifactStore {
         existing.id,
       );
       this.writePublishedToWorkspace(this.get(id)!, html);
+      this.onChange?.({ action: "upsert", id, channelId: existing.channelId });
       return { artifactId: id, changed: true, skipped: false, version: nextVersion, hash: nextHash, refreshedAt: now };
     }
 
@@ -469,6 +478,7 @@ export class ArtifactStore {
     );
     const updated = this.get(id)!;
     if (updated.activeDraftId) this.writeDraftToWorkspace(updated, updated.activeDraftId);
+    this.onChange?.({ action: "upsert", id, channelId: updated.channelId });
     return { artifactId: id, changed: true, skipped: false, version: 0, hash: nextHash, refreshedAt: now };
   }
 
@@ -488,6 +498,7 @@ export class ArtifactStore {
         }
       }
     }
+    if (deleted) this.onChange?.({ action: "delete", id, channelId: existing.channelId });
     return deleted;
   }
 

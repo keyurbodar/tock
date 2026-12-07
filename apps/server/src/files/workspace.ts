@@ -1,7 +1,7 @@
 import * as Result from "effect/Result";
 import * as Glob from "effect/Glob";
 import * as TextDiff from "effect/TextDiff";
-import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
+import { deleteReturningChanged, pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 import {
   channelIdFromWorkspacePath,
   folderFromWorkspacePath,
@@ -276,11 +276,14 @@ export class WorkspaceStore {
   private readonly sql: SqlStorage;
   private readonly storage?: Pick<DurableObjectStorage, "transactionSync">;
   private scratchWrites = 0;
+  private onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage, storage?: Pick<DurableObjectStorage, "transactionSync">) {
     this.sql = sql;
     this.storage = storage;
   }
+
+  setOnChange(listener: StoreChangeListener | undefined): void { this.onChange = listener; }
 
   private runAtomic<T>(fn: () => T): T {
     return this.storage ? this.storage.transactionSync(fn) : fn();
@@ -379,6 +382,7 @@ export class WorkspaceStore {
       size,
       now,
     );
+    if (!isScratchPrefix(norm)) this.onChange?.({ action: "upsert", id: norm, channelId: channelIdFromWorkspacePath(norm) });
     return { path: norm, size, updatedAt: now };
   }
 
@@ -431,6 +435,7 @@ export class WorkspaceStore {
     );
     if (!deleted) return false;
     this.sql.exec(`DELETE FROM tock_workspace_revisions WHERE path = ?`, norm);
+    if (!isScratchPrefix(norm)) this.onChange?.({ action: "delete", id: norm, channelId: channelIdFromWorkspacePath(norm) });
     return true;
   }
 
@@ -480,7 +485,9 @@ export class WorkspaceStore {
         for (const p of pairs) moveRow(p.oldPath, p.newPath, true);
       }
     });
-
+    if (!isScratchPrefix(from) || !isScratchPrefix(to)) {
+      this.onChange?.({ action: "refresh", id: to, channelId: channelIdFromWorkspacePath(to) ?? channelIdFromWorkspacePath(from) });
+    }
     return {
       from,
       to,

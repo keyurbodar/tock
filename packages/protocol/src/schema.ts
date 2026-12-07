@@ -375,3 +375,28 @@ export const ArtifactUpdatedPayload = Open({
   artifact: LenientOptionalNullOr(ArtifactRecordSchema, null),
 })
 export type ArtifactUpdatedPayload = typeof ArtifactUpdatedPayload.Type
+
+export const SYNC_DOMAINS = [
+  "threads",
+  "tasks",
+  "schedules",
+  "workspace",
+  "files",
+  "artifacts",
+  "deliverables",
+  "surfaces",
+  "skills",
+  "mcp",
+  "memory",
+  "settings",
+] as const
+export const SyncDomain = Schema.Literals(SYNC_DOMAINS)
+export type SyncDomain = typeof SyncDomain.Type
+
+export const DomainChangedPayload = Open({
+  domain: SyncDomain,
+  action: Fallback(Schema.Literals(["upsert", "delete", "refresh"]), "refresh"),
+  id: LenientOptionalNullOr(Schema.String, null),
+  channelId: LenientOptionalNullOr(Schema.String, null),
+})
+export type DomainChangedPayload = typeof DomainChangedPayload.Type

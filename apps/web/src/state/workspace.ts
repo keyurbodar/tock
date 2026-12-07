@@ -48,6 +48,7 @@ export {
 }
 import { speed } from "~/lib/motion"
 import { behavior } from "~/lib/behavior"
+import { onDomainChange } from "~/lib/live-sync"
 
 export type Pane = "tasks" | "make" | "sessions" | "page"
 export type TaskTab = "today" | "upcoming" | "all" | "scheduled"
@@ -375,6 +376,10 @@ export const receiveTaskUpdate = (payload: unknown): void => activeSource.onTask
 export const receiveDeliverablePublished = (payload: unknown): void => activeSource.onDeliverableEvent?.(payload)
 export const receiveWorkspaceUpdate = (payload: unknown): void => activeSource.onWorkspaceEvent?.(payload)
 export const receiveArtifactUpdate = (payload: unknown): void => activeSource.onArtifactEvent?.(payload)
+
+onDomainChange(["workspace", "files", "schedules", "tasks", "deliverables", "artifacts"], (event) => {
+  activeSource.onDomainEvent?.(event)
+})
 
 export const toggleScheduleEnabled = (id: string, enabled: boolean): Promise<void> =>
   activeSource.toggleScheduleEnabled?.(id, enabled) ?? Promise.resolve()

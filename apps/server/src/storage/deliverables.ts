@@ -1,4 +1,4 @@
-import { deleteReturningChanged, parseJsonStringList } from "../lib/sql.js";
+import { deleteReturningChanged, parseJsonStringList, type StoreChangeListener } from "../lib/sql.js";
 
 export type DeliverableKind = "workspace" | "file" | "surface";
 
@@ -19,9 +19,14 @@ const COLUMNS = "id, task_id, channel_id, kind, ref_id, title, summary, sources_
 
 export class DeliverableStore {
   private readonly sql: SqlStorage;
+  private onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage) {
     this.sql = sql;
+  }
+
+  setOnChange(listener: StoreChangeListener | undefined): void {
+    this.onChange = listener;
   }
 
   get(id: string): DeliverableRecord | undefined {
@@ -101,11 +106,14 @@ export class DeliverableStore {
       record.createdAt,
       record.updatedAt,
     );
+    this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
     return record;
   }
 
   delete(id: string): boolean {
-    return deleteReturningChanged(this.sql, `DELETE FROM tock_deliverables WHERE id = ?`, id);
+    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_deliverables WHERE id = ?`, id);
+    if (deleted) this.onChange?.({ action: "delete", id });
+    return deleted;
   }
 
   private mapRow(r: Record<string, SqlStorageValue>): DeliverableRecord {

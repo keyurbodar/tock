@@ -25,6 +25,7 @@ import { toast } from "~/components/ui/toast"
 import { TooltipLabel } from "~/components/ui/tooltip"
 import { previewKind } from "~/chat/preview-kind"
 import { behavior } from "~/lib/behavior"
+import { useDomainInvalidation } from "~/lib/live-sync"
 import { rpc } from "~/lib/rpc"
 import { shortTime } from "~/lib/time"
 import { cn } from "~/lib/utils"
@@ -162,6 +163,21 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
         }
       }
     },
+  )
+
+  let latestLoadToken = 0
+
+  useDomainInvalidation(
+    "artifacts",
+    (ev) => {
+      if (ev?.action === "delete") return
+      const token = ++latestLoadToken
+      if (selectedVersion() === null) {
+        setCacheBust((n) => n + 1)
+      }
+      void loadMetadata(props.artifactId, () => token === latestLoadToken)
+    },
+    { match: (ev) => !ev.id || ev.id === props.artifactId },
   )
 
   createEffect(
@@ -513,8 +529,27 @@ function FilePane(props: { tab: RightSidebarTab }) {
 
   onCleanup(() => clearTimeout(copiedTimer))
 
+  const [reloadTick, setReloadTick] = createSignal(0)
+  let loadedSourceKey = ""
+
+  useDomainInvalidation(
+    ["workspace", "files"],
+    () => setReloadTick((n) => n + 1),
+    {
+      enabled: () => Boolean(filePath() || fileUrl()),
+      match: (ev) => {
+        if (ev.domain === "workspace") return Boolean(filePath()) && (!ev.id || ev.id === filePath())
+        if (ev.domain === "files") {
+          const url = fileUrl()
+          return Boolean(url) && (!ev.id || url.includes(encodeURIComponent(ev.id)) || url.includes(ev.id))
+        }
+        return false
+      },
+    },
+  )
+
   createEffect(
-    () => [filePath(), fileUrl(), kind()] as const,
+    () => [filePath(), fileUrl(), kind(), reloadTick()] as const,
     ([path, url, fileKind]) => {
       if (fileKind === "image" || fileKind === "pdf") {
         setContent(null)
@@ -528,9 +563,15 @@ function FilePane(props: { tab: RightSidebarTab }) {
         return
       }
 
+      const sourceKey = `${path}|${url}|${fileKind}`
+      const isInitialLoad = sourceKey !== loadedSourceKey
+      loadedSourceKey = sourceKey
+
       let alive = true
-      setLoading(true)
-      setError(null)
+      if (isInitialLoad) {
+        setLoading(true)
+        setError(null)
+      }
 
       const load = async () => {
         try {
@@ -541,6 +582,7 @@ function FilePane(props: { tab: RightSidebarTab }) {
               setError("File not found in workspace.")
               setContent(null)
             } else {
+              setError(null)
               setContent(result.content)
             }
           } else if (url) {
@@ -550,13 +592,16 @@ function FilePane(props: { tab: RightSidebarTab }) {
               setError(`Failed to load file (${response.status}).`)
               setContent(null)
             } else {
+              setError(null)
               setContent(await response.text())
             }
           }
         } catch (err) {
           if (!alive) return
-          setError(err instanceof Error ? err.message : "Couldn't read file.")
-          setContent(null)
+          if (isInitialLoad) {
+            setError(err instanceof Error ? err.message : "Couldn't read file.")
+            setContent(null)
+          }
         } finally {
           if (alive) setLoading(false)
         }

@@ -4,6 +4,7 @@ import { Button, buttonClass, IconButton } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { Icon, type IconName } from "~/components/ui/icon"
 import { ScrollArea } from "~/components/ui/scroll-area"
+import { useDomainInvalidation } from "~/lib/live-sync"
 import { rpc } from "~/lib/rpc"
 import {
   closeQuickPeek,
@@ -54,20 +55,50 @@ function TextFilePreview(props: { tab: RightSidebarTab }) {
   const [text, setText] = createSignal<string | null>(null)
   const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal<string | null>(null)
+  const [reloadTick, setReloadTick] = createSignal(0)
+  let loadedSourceKey = ""
+
+  useDomainInvalidation(
+    ["workspace", "files"],
+    () => setReloadTick((n) => n + 1),
+    {
+      enabled: () => Boolean(props.tab.filePath || props.tab.fileUrl),
+      match: (ev) => {
+        if (ev.domain === "workspace") return Boolean(props.tab.filePath) && (!ev.id || ev.id === props.tab.filePath)
+        if (ev.domain === "files") {
+          const url = props.tab.fileUrl ?? ""
+          return Boolean(url) && (!ev.id || url.includes(encodeURIComponent(ev.id)) || url.includes(ev.id))
+        }
+        return false
+      },
+    },
+  )
 
   createEffect(
-    () => [props.tab.filePath, props.tab.fileUrl] as const,
+    () => [props.tab.filePath, props.tab.fileUrl, reloadTick()] as const,
     ([filePath, fileUrl]) => {
+      const sourceKey = `${filePath ?? ""}|${fileUrl ?? ""}`
+      const isInitialLoad = sourceKey !== loadedSourceKey
+      loadedSourceKey = sourceKey
+
       let cancelled = false
-      setLoading(true)
-      setError(null)
-      setText(null)
+      if (isInitialLoad) {
+        setLoading(true)
+        setError(null)
+        setText(null)
+      }
 
       const load = async () => {
         if (filePath) {
           const res = await rpc.call("workspace.read", { path: filePath })
           if (!cancelled) {
-            setText(res.content ?? "")
+            if (res.content === null) {
+              setError("File not found in workspace.")
+              setText(null)
+            } else {
+              setError(null)
+              setText(res.content)
+            }
             setLoading(false)
           }
           return
@@ -77,6 +108,7 @@ function TextFilePreview(props: { tab: RightSidebarTab }) {
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
           const body = await resp.text()
           if (!cancelled) {
+            setError(null)
             setText(body)
             setLoading(false)
           }
@@ -89,7 +121,7 @@ function TextFilePreview(props: { tab: RightSidebarTab }) {
       }
 
       void load().catch(() => {
-        if (!cancelled) {
+        if (!cancelled && isInitialLoad) {
           setError("Unable to load file preview.")
           setLoading(false)
         }
@@ -146,6 +178,16 @@ export function QuickPeekDialog() {
   const currentIndex = () => quickPeek()?.index ?? 0
   const currentItem = createMemo<RightSidebarTab | undefined>(() => items()[currentIndex()])
   const canStep = () => items().length > 1
+  const [artifactRev, setArtifactRev] = createSignal(0)
+
+  useDomainInvalidation(
+    "artifacts",
+    () => setArtifactRev((n) => n + 1),
+    {
+      enabled: () => Boolean(isOpen() && currentItem()?.kind === "artifact" && currentItem()?.artifactId),
+      match: (ev) => !ev.id || ev.id === currentItem()?.artifactId,
+    },
+  )
 
   const promoteToTab = () => {
     const item = currentItem()
@@ -229,7 +271,7 @@ export function QuickPeekDialog() {
                 <Switch>
                   <Match when={item().kind === "artifact" && item().artifactId}>
                     <iframe
-                      src={`/api/artifacts/${encodeURIComponent(item().artifactId!)}`}
+                      src={`/api/artifacts/${encodeURIComponent(item().artifactId!)}${artifactRev() > 0 ? `?r=${artifactRev()}` : ""}`}
                       title={item().title}
                       sandbox="allow-scripts allow-forms"
                       referrerpolicy="no-referrer"

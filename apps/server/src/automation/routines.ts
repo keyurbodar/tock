@@ -1,4 +1,4 @@
-import { pruneByCutoff } from "../lib/sql.js";
+import { pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 import type { OwnerSettings, RoutineRecord } from "../types.js";
 import {
   DTSTART_LINE_RE,
@@ -89,10 +89,15 @@ export class RoutineStore {
   private readonly sql: SqlStorage;
   private readonly scheduler: RoutineSchedulerLike;
   private runInserts = 0;
+  private onChange?: StoreChangeListener;
 
   constructor(sql: SqlStorage, scheduler: RoutineSchedulerLike) {
     this.sql = sql;
     this.scheduler = scheduler;
+  }
+
+  setOnChange(listener: StoreChangeListener | undefined): void {
+    this.onChange = listener;
   }
 
   list(): RoutineRecord[] {
@@ -205,6 +210,7 @@ export class RoutineStore {
       input.surfaceId ?? null,
     );
 
+    this.onChange?.({ action: "upsert", id, channelId: input.channelId ?? null });
     return this.get(id)!;
   }
 
@@ -242,6 +248,7 @@ export class RoutineStore {
         Date.now(),
         id,
       );
+      this.onChange?.({ action: "upsert", id, channelId: routine.channelId });
       return this.get(id);
     }
     const job = await this.scheduler.set(next, "runRoutine", { routineId: routine.id });
@@ -254,6 +261,7 @@ export class RoutineStore {
       Date.now(),
       id,
     );
+    this.onChange?.({ action: "upsert", id, channelId: routine.channelId });
     return this.get(id);
   }
 
@@ -337,6 +345,7 @@ export class RoutineStore {
     }
     this.sql.exec(`DELETE FROM tock_routines WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM tock_routine_runs WHERE routine_id = ?`, id);
+    this.onChange?.({ action: "delete", id, channelId: existing.channelId });
     return true;
   }
 
@@ -353,6 +362,7 @@ export class RoutineStore {
       now,
       id,
     );
+    this.onChange?.({ action: "upsert", id, channelId: existing.channelId });
     return { changed, isFirstRun };
   }
 
