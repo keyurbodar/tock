@@ -263,13 +263,19 @@ export class ArtifactStore {
 
     if (existing.publishedVersion > 0) {
       const { html, manifestHash } = await this.compileAndHash(existing, nextTheme, existing.manifest);
-      const nextVersion = existing.publishedVersion + 1;
       const nextProvenance = { ...existing.provenance, lastPublishedHash: manifestHash };
-      this.insertVersionRow(existing.id, nextVersion, "Theme updated", existing.manifest, nextTheme, html, nextProvenance, manifestHash, now);
       this.sql.exec(
-        `UPDATE tock_artifacts SET theme_json = ?, published_version = ?, provenance_json = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE tock_artifact_versions SET theme_json = ?, html = ?, provenance_json = ?, manifest_hash = ? WHERE artifact_id = ? AND version = ?`,
         JSON.stringify(nextTheme),
-        nextVersion,
+        html,
+        JSON.stringify(nextProvenance),
+        manifestHash,
+        existing.id,
+        existing.publishedVersion,
+      );
+      this.sql.exec(
+        `UPDATE tock_artifacts SET theme_json = ?, provenance_json = ?, updated_at = ? WHERE id = ?`,
+        JSON.stringify(nextTheme),
         JSON.stringify(nextProvenance),
         now,
         existing.id,
@@ -285,19 +291,38 @@ export class ArtifactStore {
     return updated;
   }
 
-  async publish(id: string, summary = ""): Promise<ArtifactVersion> {
+  async publish(id: string, summary = "", runFormulaFn?: ArtifactFormulaRunner): Promise<ArtifactVersion> {
     const existing = this.get(id);
     if (!existing) throw new Error(`artifact_not_found:${id}`);
     const now = Date.now();
-    const { html, manifestHash } = await this.compileAndHash(existing, existing.theme, existing.manifest);
+
+    let resolvedManifest = existing.manifest;
+    const sources = Array.isArray(existing.manifest.sources) ? (existing.manifest.sources as ArtifactSourceSpec[]) : [];
+    const formulas = Array.isArray(existing.manifest.formulas) ? (existing.manifest.formulas as ArtifactFormulaSpec[]) : [];
+    if (sources.length > 0 || (formulas.length > 0 && runFormulaFn)) {
+      const sourceData = await this.evaluateSources(sources);
+      const computedData =
+        formulas.length > 0 && runFormulaFn
+          ? await this.evaluateFormulas(existing, formulas, sourceData, runFormulaFn)
+          : {};
+      const prevData = isRecord(existing.manifest.data) ? existing.manifest.data : {};
+      resolvedManifest = {
+        ...existing.manifest,
+        data: { ...prevData, ...sourceData, ...computedData },
+      };
+    }
+
+    const { html, manifestHash } = await this.compileAndHash(existing, existing.theme, resolvedManifest);
     const nextVersion = existing.publishedVersion + 1;
     const nextProvenance = { ...existing.provenance, lastPublishedHash: manifestHash };
 
-    this.insertVersionRow(existing.id, nextVersion, summary.trim().slice(0, 500), existing.manifest, existing.theme, html, nextProvenance, manifestHash, now);
+    this.insertVersionRow(existing.id, nextVersion, summary.trim().slice(0, 500), resolvedManifest, existing.theme, html, nextProvenance, manifestHash, now);
     this.sql.exec(
-      `UPDATE tock_artifacts SET published_version = ?, active_draft_id = NULL, provenance_json = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE tock_artifacts SET manifest_json = ?, published_version = ?, active_draft_id = NULL, provenance_json = ?, last_refreshed_at = ?, updated_at = ? WHERE id = ?`,
+      JSON.stringify(resolvedManifest),
       nextVersion,
       JSON.stringify(nextProvenance),
+      now,
       now,
       existing.id,
     );

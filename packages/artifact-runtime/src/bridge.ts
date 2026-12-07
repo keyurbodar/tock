@@ -101,6 +101,9 @@ export interface PageDataPayload {
   readonly selector?: string;
   readonly text?: string;
   readonly sources?: readonly string[];
+  readonly visible?: boolean;
+  readonly childCount?: number;
+  readonly box?: { readonly w: number; readonly h: number };
   readonly pageContext?: PageDataContext;
 }
 
@@ -213,6 +216,17 @@ export function parsePageDataPayload(value: unknown): PageDataPayload | null {
     pageContext = parsedContext;
   }
 
+  const rawVisible = value["visible"];
+  const rawChildCount = value["childCount"];
+  const rawBox = value["box"];
+  if (rawVisible !== undefined && typeof rawVisible !== "boolean") return null;
+  if (rawChildCount !== undefined && !isFiniteNumber(rawChildCount)) return null;
+  let box: { readonly w: number; readonly h: number } | undefined;
+  if (rawBox !== undefined) {
+    if (!isRecord(rawBox) || !isFiniteNumber(rawBox["w"]) || !isFiniteNumber(rawBox["h"])) return null;
+    box = { w: rawBox["w"], h: rawBox["h"] };
+  }
+
   return {
     ...(artifactId !== undefined ? { artifactId } : {}),
     ...(slug !== undefined ? { slug } : {}),
@@ -224,6 +238,9 @@ export function parsePageDataPayload(value: unknown): PageDataPayload | null {
     ...(selector !== undefined ? { selector } : {}),
     ...(text !== undefined ? { text } : {}),
     ...(sources !== undefined ? { sources } : {}),
+    ...(rawVisible !== undefined ? { visible: rawVisible } : {}),
+    ...(rawChildCount !== undefined ? { childCount: rawChildCount } : {}),
+    ...(box !== undefined ? { box } : {}),
     ...(pageContext !== undefined ? { pageContext } : {}),
   };
 }

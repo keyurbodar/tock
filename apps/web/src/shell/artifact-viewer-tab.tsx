@@ -145,12 +145,18 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
   )
 
   createEffect(
-    () => storeArtifact()?.updatedAt,
-    () => {
+    () => [storeArtifact()?.publishedVersion, storeArtifact()?.updatedAt] as const,
+    ([nextVer, nextUpdated], prev) => {
       const latest = storeArtifact()
       if (!latest) return
-      setTheme((prev) => ({ ...prev, ...latest.theme }))
+      setTheme((p) => ({ ...p, ...latest.theme }))
       setRefreshPolicy(latest.refreshPolicy)
+      if (prev && (nextVer !== prev[0] || nextUpdated !== prev[1])) {
+        if (selectedVersion() === null) {
+          setCacheBust((n) => n + 1)
+        }
+        void loadMetadata(props.artifactId, () => true)
+      }
     },
   )
 

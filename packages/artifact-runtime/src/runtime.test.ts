@@ -1060,6 +1060,9 @@ describe("PageDataPayload validation, selector generation, and Ask Tock roundtri
         selectionKind: "text",
         selector: "#hero-panel > div.metric-card > p",
         text: "Revenue grew 24% QoQ",
+        visible: true,
+        childCount: 0,
+        box: { w: 200, h: 32 },
         pageContext: {
           mode: "view",
           dirty: false,

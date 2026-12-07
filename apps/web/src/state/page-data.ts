@@ -72,5 +72,12 @@ export function formatPageDataForPrompt(item: PageDataAttachment): string {
   if (item.sources && item.sources.length > 0) {
     lines.push(`Sources: ${item.sources.join(", ")}`)
   }
+  if (item.box || item.visible !== undefined || item.childCount !== undefined) {
+    const parts: string[] = []
+    if (item.visible !== undefined) parts.push(`visible=${item.visible}`)
+    if (item.childCount !== undefined) parts.push(`children=${item.childCount}`)
+    if (item.box) parts.push(`box=${Math.round(item.box.w)}x${Math.round(item.box.h)}px`)
+    lines.push(`Element diagnostics: ${parts.join(", ")}`)
+  }
   return lines.join("\n")
 }

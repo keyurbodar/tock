@@ -548,13 +548,15 @@ export class SessionStreamHub {
     writeAttachment(ws, { ...attachment, appSubIds: [...attachment.appSubIds, requestId] });
   }
 
-  unsubscribeSocket(ws: WebSocket, requestId: RpcRequestId): void {
+  unsubscribeSocket(ws: WebSocket, requestId: RpcRequestId): string[] {
     const attachment = readAttachment(ws);
+    const removed = attachment.chatSubs.filter((sub) => sub.requestId === requestId).map((sub) => sub.threadId);
     const chatSubs = attachment.chatSubs.filter((sub) => sub.requestId !== requestId);
     const appSubIds = attachment.appSubIds.filter((id) => id !== requestId);
     if (chatSubs.length !== attachment.chatSubs.length || appSubIds.length !== attachment.appSubIds.length) {
       writeAttachment(ws, { ...attachment, chatSubs, appSubIds });
     }
+    return removed;
   }
 
   async subscribeChat(ws: WebSocket, requestId: RpcRequestId, payload: ChatSubscribePayload): Promise<void> {
@@ -595,15 +597,7 @@ export class SessionStreamHub {
 
     if (session !== undefined) {
       try {
-        const hasLiveRun =
-          this.deps.runningSessions.has(session) ||
-          snapshot?.live?.run !== undefined ||
-          (resumed &&
-            ((await this.conversationDoc(session, "pi.live").catch(() => undefined)) as LiveState | undefined)?.run !==
-              undefined);
-        if (hasLiveRun) {
-          await this.ensureSessionWatch(session);
-        }
+        await this.ensureSessionWatch(session);
       } catch (cause) {
         this.deps.warn(`subscribeChat-watch:${session}`, `post-snapshot watch attach failed for ${session}`, cause);
       }

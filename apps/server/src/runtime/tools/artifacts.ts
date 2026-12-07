@@ -1,5 +1,5 @@
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
-import { arr, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
+import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { ARTIFACT_REFERENCE_SPECS } from "@tock/artifact-runtime";
 import {
   ARTIFACT_REFRESH_POLICIES,
@@ -7,6 +7,7 @@ import {
   type ArtifactThemePatch,
   type ArtifactUpdatedPayload,
 } from "@tock/protocol";
+import { validateArtifactBindings } from "../../storage/artifact-render.js";
 import {
   artifactDraftDir,
   artifactWorkspaceDir,
@@ -119,6 +120,7 @@ const ArtifactManageParams = obj({
   data: opt(map(unknown())),
   summary: opt(str()),
   version: opt(num({ minimum: 1 })),
+  includeHtml: opt(bool()),
 });
 
 export function createArtifactsExtension(deps: ArtifactToolsDeps): Extension {
@@ -144,10 +146,22 @@ export function createArtifactsExtension(deps: ArtifactToolsDeps): Extension {
           if (!targetId) return errJson("artifact_id_required");
           const artifact = deps.artifacts.get(targetId);
           if (!artifact) return errJson(`artifact_not_found:${targetId}`);
+          const versions = deps.artifacts.listVersions(targetId);
+          const latest = artifact.publishedVersion > 0 ? deps.artifacts.getVersion(targetId, artifact.publishedVersion) : undefined;
+          const dataMap = artifact.manifest.data && typeof artifact.manifest.data === "object" && !Array.isArray(artifact.manifest.data)
+            ? (artifact.manifest.data as Record<string, unknown>)
+            : {};
           return okJson({
             ok: true,
             artifact,
-            versions: deps.artifacts.listVersions(targetId),
+            versions: versions.map((v) => ({
+              version: v.version,
+              summary: v.summary,
+              bytes: v.html.length,
+              createdAt: v.createdAt,
+            })),
+            resolvedSources: Object.keys(dataMap),
+            ...(args.includeHtml && latest ? { html: latest.html } : {}),
             workspaceDir: artifactWorkspaceDir(artifact.channelId, artifact.slug),
           });
         }
@@ -192,8 +206,12 @@ export function createArtifactsExtension(deps: ArtifactToolsDeps): Extension {
         case "publish": {
           if (!targetId) return errJson("artifact_id_required");
           try {
-            const version = await deps.artifacts.publish(targetId, args.summary ?? "");
+            const version = await deps.artifacts.publish(targetId, args.summary ?? "", deps.runFormula);
             const artifact = deps.artifacts.get(targetId)!;
+            const dataMap = artifact.manifest.data && typeof artifact.manifest.data === "object" && !Array.isArray(artifact.manifest.data)
+              ? (artifact.manifest.data as Record<string, unknown>)
+              : {};
+            const warnings = validateArtifactBindings(version.html, dataMap);
             deps.onArtifactUpdated({
               artifactId: artifact.id,
               action: "publish",
@@ -203,8 +221,12 @@ export function createArtifactsExtension(deps: ArtifactToolsDeps): Extension {
             });
             return okJson({
               ok: true,
-              version,
-              artifact,
+              artifactId: artifact.id,
+              version: version.version,
+              summary: version.summary,
+              bytes: version.html.length,
+              resolvedSources: Object.keys(dataMap),
+              warnings,
               urlPath: `/api/artifacts/${encodeURIComponent(artifact.id)}`,
               immutableUrlPath: `/api/artifacts/${encodeURIComponent(artifact.id)}/v/${version.version}`,
             });

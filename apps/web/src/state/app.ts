@@ -351,9 +351,41 @@ function markRead(sessionId: string, immediate = true) {
 
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return
     const open = openChat()
-    if (open) markRead(open)
+    if (open) {
+      markRead(open)
+      if (rpc.state === "open" && streams.has(open)) {
+        const chat = chats.get(open)
+        if (chat && (chat.live?.run !== undefined || chat.sends.length > 0)) {
+          streamChat(open, false)
+        }
+      }
+    }
+    if (rpc.state === "open") void refreshWorkspace()
   })
+}
+
+const lastChatEventAt = new Map<string, number>()
+const STREAM_STALL_MS = 12_000
+const STREAM_STALL_POLL_MS = 4_000
+
+if (typeof setInterval !== "undefined") {
+  setInterval(() => {
+    if (rpc.state !== "open") return
+    const now = Date.now()
+    for (const sessionId of streams.keys()) {
+      const chat = chats.get(sessionId)
+      if (!chat) continue
+      const working = chat.live?.run !== undefined || chat.sends.some((s) => s.acked)
+      if (!working) continue
+      const lastAt = lastChatEventAt.get(sessionId) ?? 0
+      if (lastAt > 0 && now - lastAt >= STREAM_STALL_MS) {
+        lastChatEventAt.set(sessionId, now)
+        streamChat(sessionId, false)
+      }
+    }
+  }, STREAM_STALL_POLL_MS)
 }
 
 function handleAppEvent(ev: AppEvent): void {
@@ -688,6 +720,7 @@ function streamChat(sessionId: string, reset: boolean) {
         return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
       },
       (event) => {
+        lastChatEventAt.set(sessionId, Date.now())
         const prev = chatOf(sessionId)
         const next = applyServerEvent(prev, event)
         const sameSnapshot =
@@ -830,6 +863,7 @@ export async function send(sessionId: string, text: string) {
   if (!streams.has(sessionId)) streamChat(sessionId, false)
   const item: Pending = { id: crypto.randomUUID(), text, status: "sending" }
   chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId: item.id, text, at: Date.now() }))
+  lastChatEventAt.set(sessionId, Date.now())
   readFrom.set(sessionId, null)
   markChatDirty(sessionId)
   const known = app.sessions.find((session) => session.id === sessionId)

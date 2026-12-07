@@ -1,8 +1,7 @@
 import type { ArtifactAppearance, ArtifactKind, ArtifactMode, ProvenanceMap } from "./bridge";
 import { ARTIFACT_RUNTIME_CSS, ARTIFACT_RUNTIME_SCRIPT } from "./elements";
 
-export const DEFAULT_ECHARTS_CDN_URL =
-  "https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js";
+export const DEFAULT_ECHARTS_CDN_URL = "/vendor/echarts.min.js";
 
 export interface CompileArtifactOptions {
   readonly title: string;

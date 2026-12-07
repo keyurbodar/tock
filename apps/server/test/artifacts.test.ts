@@ -106,6 +106,7 @@ describe("Server Artifact Engine", () => {
       expect(v1.theme.palette).toBe("sunset");
       expect(v1.html).toContain("Revenue Dashboard");
       expect(v1.html).toContain('data-artifact-palette="sunset"');
+      expect(v1.html).toContain('"metrics"');
       expect(v1.manifestHash).toMatch(/^[a-f0-9]{64}$/);
 
       const afterPublish = store.get("rev-dash")!;
@@ -114,18 +115,16 @@ describe("Server Artifact Engine", () => {
       const pubDir = artifactWorkspaceDir("ch-analytics", "revenue-dashboard");
       expect(workspace.read(`${pubDir}/index.html`)).toBe(v1.html);
 
-      // 3. Zero-LLM theme patch (creates immutable v2 while preserving v1)
+      // 3. Zero-LLM theme patch updates in-place WITHOUT creating fake checkpoint version churn!
       const themed = await store.updateTheme("rev-dash", { palette: "ocean", accent: "#0284c7", mode: "dark" });
       expect(themed.theme.palette).toBe("ocean");
       expect(themed.theme.accent).toBe("#0284c7");
-      expect(themed.publishedVersion).toBe(2);
+      expect(themed.publishedVersion).toBe(1);
 
-      const v1Check = store.getVersion("rev-dash", 1)!;
-      const v2Check = store.getVersion("rev-dash", 2)!;
-      expect(v1Check.theme.palette).toBe("sunset");
-      expect(v2Check.theme.palette).toBe("ocean");
-      expect(v2Check.html).toContain("#0284c7");
-      expect(v2Check.manifestHash).not.toBe(v1Check.manifestHash);
+      const v1Themed = store.getVersion("rev-dash", 1)!;
+      expect(v1Themed.theme.palette).toBe("ocean");
+      expect(v1Themed.html).toContain("#0284c7");
+      expect(v1Themed.manifestHash).not.toBe(v1.manifestHash);
 
       // 4. Zero-LLM refresh with formula execution + SHA-256 unchanged skip (0 SQLite writes!)
       const runFormula = async (_code: string, params: Record<string, unknown>) => {
@@ -136,10 +135,10 @@ describe("Server Artifact Engine", () => {
       const r1 = await store.refresh("rev-dash", runFormula);
       expect(r1.changed).toBe(true);
       expect(r1.skipped).toBe(false);
-      expect(r1.version).toBe(3);
-      const v3 = store.getVersion("rev-dash", 3)!;
-      expect((v3.manifest.data as Record<string, unknown>).profit).toBe(60);
-      expect(v3.html).toContain("60");
+      expect(r1.version).toBe(2);
+      const v2 = store.getVersion("rev-dash", 2)!;
+      expect((v2.manifest.data as Record<string, unknown>).profit).toBe(60);
+      expect(v2.html).toContain("60");
 
       // Unchanged refresh MUST execute 0 SQLite writes!
       const counter = installWriteCounter(sql);
@@ -147,29 +146,29 @@ describe("Server Artifact Engine", () => {
         const r2 = await store.refresh("rev-dash", runFormula);
         expect(r2.changed).toBe(false);
         expect(r2.skipped).toBe(true);
-        expect(r2.version).toBe(3);
+        expect(r2.version).toBe(2);
         expect(r2.hash).toBe(r1.hash);
         expect(counter.rowsWritten()).toBe(0);
       } finally {
         counter.restore();
       }
 
-      // Mutate source data -> refresh detects SHA-256 change and writes v4
+      // Mutate source data -> refresh detects SHA-256 change and writes v3
       workspace.write("/workspace/channels/ch-analytics/data/metrics.json", JSON.stringify({ revenue: 150, cost: 40 }));
       const r3 = await store.refresh("rev-dash", runFormula);
       expect(r3.changed).toBe(true);
       expect(r3.skipped).toBe(false);
-      expect(r3.version).toBe(4);
+      expect(r3.version).toBe(3);
       expect(r3.hash).not.toBe(r1.hash);
-      expect((store.getVersion("rev-dash", 4)!.manifest.data as Record<string, unknown>).profit).toBe(110);
+      expect((store.getVersion("rev-dash", 3)!.manifest.data as Record<string, unknown>).profit).toBe(110);
 
-      // 5. Rollback to v1 restores sunset palette cleanly as v5 without mutating v1..v4
+      // 5. Rollback to v1 creates new version v4 cleanly without mutating v1..v3
       const rolled = await store.rollback("rev-dash", 1);
-      expect(rolled.version).toBe(5);
-      expect(rolled.theme.palette).toBe("sunset");
-      expect(rolled.manifestHash).toBe(v1.manifestHash);
-      expect(store.get("rev-dash")!.theme.palette).toBe("sunset");
-      expect(store.listVersions("rev-dash").map((v) => v.version)).toEqual([5, 4, 3, 2, 1]);
+      expect(rolled.version).toBe(4);
+      expect(rolled.theme.palette).toBe("ocean");
+      expect(rolled.manifestHash).toBe(v1Themed.manifestHash);
+      expect(store.get("rev-dash")!.theme.palette).toBe("ocean");
+      expect(store.listVersions("rev-dash").map((v) => v.version)).toEqual([4, 3, 2, 1]);
 
       // 6. Refresh policy scheduling: only 5m/1h/1d/1w schedule alarms; on-visit cancels
       await store.createOrUpdateDraft({
@@ -324,20 +323,20 @@ describe("Server Artifact Engine", () => {
     expect(v2Res.status).toBe(200);
     expect(await v2Res.text()).toContain("67");
 
-    // Patch theme via WS RPC -> v3
+    // Patch theme via WS RPC -> updates in-place (still v2, zero version churn!)
     const themed = await tock.call("artifact.theme.update", {
       artifactId: "kpi-page",
       theme: { palette: "forest", density: "compact" },
     });
     expect(themed.artifact.theme.palette).toBe("forest");
-    expect(themed.artifact.publishedVersion).toBe(3);
+    expect(themed.artifact.publishedVersion).toBe(2);
 
-    // List versions & rollback to v1 -> v4
+    // List versions & rollback to v1 -> v3
     const versions = await tock.call("artifact.versions", { artifactId: "kpi-page" });
-    expect(versions.versions.map((v) => v.version)).toEqual([3, 2, 1]);
+    expect(versions.versions.map((v) => v.version)).toEqual([2, 1]);
 
     const rolled = await tock.call("artifact.rollback", { artifactId: "kpi-page", version: 1 });
-    expect(rolled.version.version).toBe(4);
+    expect(rolled.version.version).toBe(3);
     expect(rolled.artifact.theme.palette).toBe("sunset");
 
     // Delete via WS RPC and verify broadcast + 404

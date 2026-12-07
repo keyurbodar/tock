@@ -572,28 +572,28 @@ export function TasksTab() {
 
   return (
     <div class="flex h-full min-h-0 flex-col">
-      <div class="flex flex-none items-center justify-between gap-2 px-lg pt-sm pb-sm">
+      <div class="flex min-w-0 flex-none flex-wrap items-center justify-between gap-1.5 px-md pt-sm pb-sm">
         <Tabs
           value={workspace.tab}
           onValueChange={(value: unknown) => setWorkspace({ tab: value as TaskTab })}
         >
           <PillTabsList aria-label="Which tasks to show" class="mx-0 flex-wrap gap-0.5">
-            <PillTab value="today" class="px-sm">
+            <PillTab value="today" class="px-2">
               <span>Today</span>
               <Show when={todayActive().length > 0}>
                 <span class="text-caption text-secondary tabular-nums">{todayActive().length}</span>
               </Show>
             </PillTab>
-            <PillTab value="upcoming" class="px-sm">
+            <PillTab value="upcoming" class="px-2">
               <span>Upcoming</span>
               <Show when={upcomingTasks().length > 0}>
                 <span class="text-caption text-secondary tabular-nums">{upcomingTasks().length}</span>
               </Show>
             </PillTab>
-            <PillTab value="all" class="px-sm">
+            <PillTab value="all" class="px-2">
               All
             </PillTab>
-            <PillTab value="scheduled" class="px-sm">
+            <PillTab value="scheduled" class="px-2">
               Scheduled
             </PillTab>
           </PillTabsList>

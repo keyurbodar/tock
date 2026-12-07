@@ -135,6 +135,13 @@ export const ARTIFACT_RUNTIME_CSS = `
     transition: border-color var(--art-transition-fast), background-color var(--art-transition-base);
   }
 
+  :where(.tock-card art-chart, .card art-chart, [data-card] art-chart) {
+    background: transparent;
+    border: none;
+    padding: 0;
+    box-shadow: none;
+  }
+
   :where(art-kpi .art-kpi-label) {
     font-size: 12px;
     font-weight: 500;
@@ -191,6 +198,13 @@ export const ARTIFACT_RUNTIME_CSS = `
     transition: border-color var(--art-transition-fast), background-color var(--art-transition-base);
   }
 
+  :where(.tock-card art-chart, .card art-chart, [data-card] art-chart) {
+    background: transparent;
+    border: none;
+    padding: 0;
+    box-shadow: none;
+  }
+
   :where(art-chart .art-chart-title) {
     font-size: 13px;
     font-weight: 600;
@@ -220,6 +234,13 @@ export const ARTIFACT_RUNTIME_CSS = `
     overflow: hidden;
     box-shadow: var(--art-shadow-sm);
     transition: border-color var(--art-transition-fast), background-color var(--art-transition-base);
+  }
+
+  :where(.tock-card art-chart, .card art-chart, [data-card] art-chart) {
+    background: transparent;
+    border: none;
+    padding: 0;
+    box-shadow: none;
   }
 
   :where(art-table .art-table-toolbar) {
@@ -586,10 +607,32 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     return String(value);
   }
 
+  function normalizeTable(raw) {
+    if (!raw) return { columns: [], rows: [] };
+    if (Array.isArray(raw)) {
+      const rows = raw.filter((r) => r && typeof r === "object");
+      const cols = rows.length > 0 ? Array.from(new Set(rows.flatMap((r) => Object.keys(r)))) : [];
+      return { columns: cols, rows };
+    }
+    if (typeof raw === "object" && Array.isArray(raw.rows)) {
+      const rows = raw.rows;
+      const cols = Array.isArray(raw.columns) && raw.columns.length > 0
+        ? raw.columns
+        : (rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : []);
+      return { columns: cols, rows };
+    }
+    if (typeof raw === "object") {
+      return { columns: Object.keys(raw), rows: [raw] };
+    }
+    return { columns: ["value"], rows: [{ value: raw }] };
+  }
+
   function lookupCell(sourceId, rowIndex, colName) {
     if (!sourceId || !colName) return undefined;
-    const table = window.__TOCK_DATA__[sourceId];
-    if (!table || !Array.isArray(table.rows)) return undefined;
+    const raw = window.__TOCK_DATA__[sourceId];
+    if (!raw) return undefined;
+    const table = normalizeTable(raw);
+    if (!Array.isArray(table.rows) || table.rows.length === 0) return undefined;
     const idx = Number.isFinite(rowIndex) ? rowIndex : 0;
     const row = table.rows[idx];
     if (!row || typeof row !== "object") return undefined;
@@ -613,6 +656,10 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     }
     if (appearance === "dark" || appearance === "light") {
       root.dataset.artAppearance = appearance;
+      root.dataset.theme = appearance;
+      if (root.classList && typeof root.classList.toggle === "function") {
+        root.classList.toggle("light", appearance === "light");
+      }
       root.style.colorScheme = appearance;
     }
     for (const fn of themeSubscribers) {
@@ -731,50 +778,123 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
 
   function renderSvgFallbackChart(stage, el, table, heightPx) {
     const rows = Array.isArray(table.rows) ? table.rows : [];
+    const sourceId = el.getAttribute("source") || "";
     if (rows.length === 0) {
-      stage.innerHTML = '<div class="art-chart-empty">No data</div>';
+      stage.innerHTML = '<div class="art-chart-empty">No data' + (sourceId ? ' for "' + escapeHtml(sourceId) + '"' : "") + "</div>";
       return;
     }
+    const chartType = (el.getAttribute("type") || "bar").toLowerCase();
     const columns = Array.isArray(table.columns) && table.columns.length > 0
       ? table.columns
       : Object.keys(rows[0] || {});
     const xCol = el.getAttribute("x") || columns[0] || "";
     const yAttr = el.getAttribute("y");
-    const yCol = yAttr ? yAttr.split(",")[0].trim() : (columns.find((c) => c !== xCol) || xCol);
-    const sourceId = el.getAttribute("source") || "";
-    const values = rows.map((r) => Number(r[yCol]) || 0);
-    const maxVal = Math.max(1, ...values.map((v) => Math.abs(v)));
+    const yCols = yAttr
+      ? yAttr.split(",").map((s) => s.trim()).filter(Boolean)
+      : [columns.find((c) => c !== xCol) || xCol];
     const width = 560;
     const height = Math.max(120, heightPx);
-    const padL = 36;
+    const padL = 40;
     const padR = 16;
     const padT = 16;
     const padB = 28;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
-    const barGap = 8;
-    const barW = Math.max(8, (plotW - barGap * (rows.length - 1)) / Math.max(1, rows.length));
-    const bars = rows.map((row, idx) => {
-      const val = Number(row[yCol]) || 0;
-      const barH = Math.max(2, (Math.max(0, val) / maxVal) * plotH);
-      const x = padL + idx * (barW + barGap);
-      const y = padT + (plotH - barH);
-      const label = escapeHtml(String(row[xCol] ?? ""));
-      return (
-        '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) +
-        '" height="' + barH.toFixed(1) + '" rx="4" fill="var(--art-chart-' + ((idx % 5) + 1) +
-        ')" data-art-source="' + escapeHtml(sourceId) + '" data-art-row="' + idx +
-        '" data-art-col="' + escapeHtml(yCol) + '"><title>' + label + ": " + escapeHtml(String(val)) + "</title></rect>" +
-        '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (height - 8) +
-        '" text-anchor="middle" font-size="11" fill="var(--art-fg-muted)">' + label.slice(0, 12) + "</text>"
-      );
+    const labelAttr = escapeHtml(el.getAttribute("title") || sourceId || "Chart");
+
+    if (chartType === "pie" || chartType === "donut") {
+      const yCol = yCols[0] || xCol;
+      const vals = rows.map((r) => Math.max(0, Number(r[yCol]) || 0));
+      const total = vals.reduce((a, b) => a + b, 0) || 1;
+      const cx = width / 2;
+      const cy = height / 2;
+      const rOuter = Math.min(plotW, plotH) * 0.44;
+      const rInner = chartType === "donut" ? rOuter * 0.56 : 0;
+      let angle = -Math.PI / 2;
+      const slices = rows.map((row, idx) => {
+        const val = vals[idx];
+        const sweep = (val / total) * Math.PI * 2;
+        const a0 = angle;
+        const a1 = angle + sweep;
+        angle = a1;
+        const large = sweep > Math.PI ? 1 : 0;
+        const x0 = cx + Math.cos(a0) * rOuter;
+        const y0 = cy + Math.sin(a0) * rOuter;
+        const x1 = cx + Math.cos(a1) * rOuter;
+        const y1 = cy + Math.sin(a1) * rOuter;
+        let d;
+        if (rInner > 0) {
+          const ix0 = cx + Math.cos(a1) * rInner;
+          const iy0 = cy + Math.sin(a1) * rInner;
+          const ix1 = cx + Math.cos(a0) * rInner;
+          const iy1 = cy + Math.sin(a0) * rInner;
+          d = "M" + x0.toFixed(1) + " " + y0.toFixed(1) + " A" + rOuter.toFixed(1) + " " + rOuter.toFixed(1) + " 0 " + large + " 1 " + x1.toFixed(1) + " " + y1.toFixed(1) +
+            " L" + ix0.toFixed(1) + " " + iy0.toFixed(1) + " A" + rInner.toFixed(1) + " " + rInner.toFixed(1) + " 0 " + large + " 0 " + ix1.toFixed(1) + " " + iy1.toFixed(1) + " Z";
+        } else {
+          d = "M" + cx.toFixed(1) + " " + cy.toFixed(1) + " L" + x0.toFixed(1) + " " + y0.toFixed(1) +
+            " A" + rOuter.toFixed(1) + " " + rOuter.toFixed(1) + " 0 " + large + " 1 " + x1.toFixed(1) + " " + y1.toFixed(1) + " Z";
+        }
+        return '<path d="' + d + '" fill="var(--art-chart-' + ((idx % 5) + 1) + ')" data-art-source="' + escapeHtml(sourceId) + '" data-art-row="' + idx + '" data-art-col="' + escapeHtml(yCol) + '"><title>' + escapeHtml(String(row[xCol] ?? "")) + ": " + escapeHtml(String(val)) + "</title></path>";
+      }).join("");
+      stage.innerHTML = '<svg viewBox="0 0 ' + width + " " + height + '" width="100%" height="' + height + '" role="img" aria-label="' + labelAttr + '">' + slices + "</svg>";
+      return;
+    }
+
+    const allVals = yCols.flatMap((col) => rows.map((r) => Number(r[col]) || 0));
+    const maxVal = Math.max(1, ...allVals.map((v) => Math.abs(v)));
+    const xLabels = rows.map((row, idx) => {
+      const step = rows.length > 1 ? plotW / (rows.length - 1) : 0;
+      const cx = chartType === "line" || chartType === "area"
+        ? padL + idx * step
+        : padL + (idx + 0.5) * (plotW / Math.max(1, rows.length));
+      if (rows.length > 10 && idx % Math.ceil(rows.length / 8) !== 0 && idx !== rows.length - 1) return "";
+      return '<text x="' + cx.toFixed(1) + '" y="' + (height - 8) + '" text-anchor="middle" font-size="11" fill="var(--art-fg-muted)">' + escapeHtml(String(row[xCol] ?? "")).slice(0, 12) + "</text>";
     }).join("");
+
+    let body = "";
+    if (chartType === "line" || chartType === "area") {
+      const step = rows.length > 1 ? plotW / (rows.length - 1) : 0;
+      body = yCols.map((col, sIdx) => {
+        const colorVar = "var(--art-chart-" + ((sIdx % 5) + 1) + ")";
+        const pts = rows.map((row, idx) => {
+          const val = Number(row[col]) || 0;
+          const x = padL + idx * step;
+          const y = padT + plotH - (Math.max(0, val) / maxVal) * plotH;
+          return { x, y, val, idx };
+        });
+        const poly = pts.map((p) => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
+        const areaPath = chartType === "area" && pts.length > 1
+          ? '<polygon points="' + padL + "," + (padT + plotH) + " " + poly + " " + pts[pts.length - 1].x.toFixed(1) + "," + (padT + plotH) + '" fill="' + colorVar + '" fill-opacity="0.18" />'
+          : "";
+        const linePath = '<polyline fill="none" stroke="' + colorVar + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="' + poly + '" />';
+        const dots = pts.map((p) =>
+          '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3" fill="' + colorVar + '" data-art-source="' + escapeHtml(sourceId) + '" data-art-row="' + p.idx + '" data-art-col="' + escapeHtml(col) + '"><title>' + escapeHtml(String(rows[p.idx][xCol] ?? "")) + " · " + escapeHtml(col) + ": " + escapeHtml(String(p.val)) + "</title></circle>"
+        ).join("");
+        return areaPath + linePath + dots;
+      }).join("");
+    } else {
+      const groupW = plotW / Math.max(1, rows.length);
+      const innerPad = Math.min(8, groupW * 0.16);
+      const barW = Math.max(4, (groupW - innerPad) / Math.max(1, yCols.length));
+      body = rows.map((row, idx) => {
+        const gx = padL + idx * groupW + innerPad / 2;
+        return yCols.map((col, sIdx) => {
+          const val = Number(row[col]) || 0;
+          const barH = Math.max(2, (Math.max(0, val) / maxVal) * plotH);
+          const x = gx + sIdx * barW;
+          const y = padT + (plotH - barH);
+          const colorVar = "var(--art-chart-" + (((yCols.length > 1 ? sIdx : idx) % 5) + 1) + ")";
+          return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(2, barW - 2).toFixed(1) + '" height="' + barH.toFixed(1) + '" rx="3" fill="' + colorVar + '" data-art-source="' + escapeHtml(sourceId) + '" data-art-row="' + idx + '" data-art-col="' + escapeHtml(col) + '"><title>' + escapeHtml(String(row[xCol] ?? "")) + " · " + escapeHtml(col) + ": " + escapeHtml(String(val)) + "</title></rect>";
+        }).join("");
+      }).join("");
+    }
+
     stage.innerHTML =
       '<svg viewBox="0 0 ' + width + " " + height + '" width="100%" height="' + height +
-      '" role="img" aria-label="' + escapeHtml(el.getAttribute("title") || sourceId || "Chart") + '">' +
+      '" role="img" aria-label="' + labelAttr + '">' +
       '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (width - padR) + '" y2="' + (padT + plotH) +
       '" stroke="var(--art-border)" stroke-width="1" />' +
-      bars + "</svg>";
+      body + xLabels + "</svg>";
   }
 
   if (!customElements.get("art-val")) {
@@ -899,7 +1019,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         const sourceId = this.getAttribute("source") || "";
         const title = this.getAttribute("title") || "";
         const heightPx = Math.max(120, Number.parseInt(this.getAttribute("height") || "280", 10) || 280);
-        const table = window.__TOCK_DATA__[sourceId] || { columns: [], rows: [] };
+        const table = normalizeTable(window.__TOCK_DATA__[sourceId]);
 
         let stage = this.querySelector(".art-chart-stage");
         if (!stage) {
@@ -913,6 +1033,17 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         }
         if (!stage) return;
         stage.style.height = heightPx + "px";
+
+        if (!table.rows || table.rows.length === 0) {
+          runtimeWarnings += 1;
+          if (this._chart) {
+            echartsInstances.delete(this._chart);
+            try { this._chart.dispose(); } catch (_) {}
+            this._chart = null;
+          }
+          stage.innerHTML = '<div class="art-chart-empty">No data' + (sourceId ? ' for "' + escapeHtml(sourceId) + '"' : "") + "</div>";
+          return;
+        }
 
         const echartsLib = window.echarts;
         if (echartsLib && typeof echartsLib.init === "function") {
@@ -979,7 +1110,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
       }
       render() {
         const sourceId = this.getAttribute("source") || "";
-        const table = window.__TOCK_DATA__[sourceId];
+        const table = normalizeTable(window.__TOCK_DATA__[sourceId]);
         const rawRows = table && Array.isArray(table.rows) ? table.rows : [];
         const colsAttr = this.getAttribute("columns");
         const columns = colsAttr
@@ -1277,6 +1408,12 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         failures: runtimeFailures + meta.failures,
       },
     };
+    if (opts.element && typeof opts.element.getBoundingClientRect === "function") {
+      const b = opts.element.getBoundingClientRect();
+      payload.box = { w: Math.round(b.width), h: Math.round(b.height) };
+      payload.visible = b.width > 0 && b.height > 0;
+      payload.childCount = opts.element.children ? opts.element.children.length : 0;
+    }
     if (meta.artifactId) payload.artifactId = meta.artifactId;
     if (meta.slug) payload.slug = meta.slug;
     if (typeof meta.version === "number") payload.version = meta.version;
@@ -1555,6 +1692,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
       selector: selector || undefined,
       text: selectedText,
       sources,
+      element: containerEl,
     });
     const promptText = "Ask about selected text: " + selectedText;
     showAskButtonAt(rect, {
@@ -1617,6 +1755,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         selector: selector || undefined,
         text,
         sources: info.source ? [info.source] : [],
+        element: bound,
       });
       const promptText = "Explain " + info.source + "[" + info.row + "]." + info.col + " (" + text + ")";
       showAskButtonAt(bound.getBoundingClientRect(), {
@@ -1661,6 +1800,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         selector: selector || undefined,
         text: text || undefined,
         sources,
+        element: target,
       });
       const promptText = text ? "Follow up on: " + text : ("Follow up on element: " + (selector || buildElementLabel(target)));
       showAskButtonAt(rect, {

@@ -429,11 +429,16 @@ export function resolveThemeVars(
     "--art-surface": page.surface,
     "--art-border": page.border,
     "--art-text": page.text,
+    "--art-fg": page.text,
     "--art-muted": page.muted,
+    "--art-fg-muted": page.muted,
     "--art-font": font.sans,
+    "--art-font-sans": font.sans,
     "--art-mono": font.mono,
+    "--art-font-mono": font.mono,
     "--art-radius": `${corners}px`,
     "--art-scale": scale,
+    "--art-accent": palette["chart-1"],
     "--art-chart-1": palette["chart-1"],
     "--art-chart-2": palette["chart-2"],
     "--art-chart-3": palette["chart-3"],
@@ -456,6 +461,6 @@ export function buildArtifactThemeCss(
   const lightVars = resolveThemeVars(theme, "light");
   return [
     formatCssBlock(":root", darkVars),
-    formatCssBlock('.light, [data-theme="light"]', lightVars),
+    formatCssBlock(':root[data-art-appearance="light"], .light, [data-theme="light"]', lightVars),
   ].join("\n\n");
 }

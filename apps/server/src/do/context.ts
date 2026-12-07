@@ -111,6 +111,8 @@ export interface TockContext {
   readonly announce: (event: string, payload: unknown) => void;
   readonly broadcastMeta: (threadId: string, meta: ThreadMeta) => void;
   readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
+  readonly beginWake: (sessionId: string) => void;
+  readonly endWake: (sessionId: string) => void;
   readonly chatPrompt: (
     text: string,
     sessionId: string,

@@ -21,7 +21,48 @@ import type {
   QueuedNotificationRecord,
   ThinkingLevelOption,
 } from "../types.js";
+import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
+import { fitImage } from "@earendil-works/pi-durable/images/fit";
+import { isVisionImageMime } from "../runtime/tools/files.js";
 import type { TockContext } from "./context.js";
+
+const USER_IMAGE_LIMITS = { maxWidth: 2000, maxHeight: 2000, maxBytes: Math.floor(4.5 * 1024 * 1024) } as const;
+const MAX_RAW_USER_IMAGE_BYTES = 20 * 1024 * 1024;
+const photonImages = createCloudflarePhotonImages();
+
+export async function buildUserInput(
+  ctx: TockContext,
+  text: string,
+): Promise<string | Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>> {
+  const fileIds: string[] = [];
+  const seen = new Set<string>();
+  const addId = (id: string | undefined) => {
+    if (!id || seen.has(id) || fileIds.length >= 4) return;
+    seen.add(id);
+    fileIds.push(id);
+  };
+  for (const m of text.matchAll(/\(tock-file:([\w-]+)\)/g)) addId(m[1]);
+  for (const m of text.matchAll(/@file:"?([\w-]+)\//g)) addId(m[1]);
+  if (fileIds.length === 0) return text;
+
+  const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
+  const notes: string[] = [];
+  for (const id of fileIds) {
+    const loaded = await ctx.files.get(id).catch(() => null);
+    if (!loaded) continue;
+    if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > MAX_RAW_USER_IMAGE_BYTES) continue;
+    const fitted = await fitImage(loaded.bytes, loaded.meta.mime, USER_IMAGE_LIMITS, photonImages);
+    if (fitted.kind === "fitted") {
+      images.push(fitted.image);
+      notes.push(...fitted.notes);
+    } else {
+      notes.push(fitted.note);
+    }
+  }
+  if (images.length === 0) return text;
+  const contentText = notes.length > 0 ? `${text}\n\n[Image notes: ${notes.join("; ")}]` : text;
+  return [{ type: "text", text: contentText }, ...images];
+}
 
 const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 

@@ -99,6 +99,10 @@ async function takeOverAndFoldBacklog(
   await Promise.all(
     backlog.map((send) => ctx.harness.abort({ session: sessionId, operationId: send.operationId })),
   );
+  const foldedPlaced = backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" }));
+  if (foldedPlaced.length > 0) {
+    ctx.stream.change(ctx.threads.thread(sessionId), { placed: foldedPlaced, queued: [] });
+  }
   return [...backlog.map((send) => send.text), text].join("\n\n");
 }
 
@@ -144,17 +148,23 @@ export async function dispatchRpcRequest(
       if (resumed) ctx.broadcastMeta(threadId, resumed);
       const ask = ctx.runState.getPendingAsk(sessionId);
       const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
-      const text = await takeOverAndFoldBacklog(ctx, sessionId, frame.text, { answeredAsk: justAnswered });
-      const receipt = await ctx.wakeSession({
-        sessionId,
-        text,
-        runContextQuery: frame.text,
-        visualContext: cleanCtx,
-        model: frame.model,
-        thinkingLevel: frame.thinkingLevel,
-        operationId: frame.operationId,
-        onAbort: "keep",
-      });
+      ctx.beginWake(sessionId);
+      let receipt: Awaited<ReturnType<TockContext["wakeSession"]>>;
+      try {
+        const text = await takeOverAndFoldBacklog(ctx, sessionId, frame.text, { answeredAsk: justAnswered });
+        receipt = await ctx.wakeSession({
+          sessionId,
+          text,
+          runContextQuery: frame.text,
+          visualContext: cleanCtx,
+          model: frame.model,
+          thinkingLevel: frame.thinkingLevel,
+          operationId: frame.operationId,
+          onAbort: "keep",
+        });
+      } finally {
+        ctx.endWake(sessionId);
+      }
       ctx.ctx.waitUntil(
         ops.nameThread(ctx, sessionId, frame.text, frame.model).catch((err) => {
           console.warn(`nameThread(${sessionId}) failed:`, err);
@@ -182,15 +192,21 @@ export async function dispatchRpcRequest(
       const queued = await ctx.stream.queuedSends(sessionId);
       const target = queued.find((q) => q.operationId === frame.operationId);
       if (!target) return { accepted: false, queued };
-      await ctx.harness.abort({ session: sessionId, operationId: frame.operationId });
-      await ctx.harness.abort({ session: sessionId });
-      const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
-      const receipt = await ctx.wakeSession({
-        sessionId,
-        text: target.text,
-        operationId: steeredOpId,
-        onAbort: "keep",
-      });
+      ctx.beginWake(sessionId);
+      let receipt: Awaited<ReturnType<TockContext["wakeSession"]>>;
+      try {
+        await ctx.harness.abort({ session: sessionId, operationId: frame.operationId });
+        await ctx.harness.abort({ session: sessionId });
+        const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
+        receipt = await ctx.wakeSession({
+          sessionId,
+          text: target.text,
+          operationId: steeredOpId,
+          onAbort: "keep",
+        });
+      } finally {
+        ctx.endWake(sessionId);
+      }
       return { ...receipt, queued: await ctx.stream.announceQueue(sessionId) };
     }
     case "session.list":

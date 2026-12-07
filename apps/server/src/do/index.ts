@@ -5,7 +5,7 @@ import { PiHarness, ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import { MCPClientManager } from "agents/mcp/client";
 import { createRegistry, Harness, type ConversationView } from "@earendil-works/pi-durable";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
-import { createFitImagesExtension, fitImage } from "@earendil-works/pi-durable/images/fit";
+import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import type { RequestTag, ThreadMeta } from "@tock/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
@@ -71,7 +71,6 @@ import type {
   ThinkingLevelOption,
   WakeSessionOptions,
 } from "../types.js";
-import { isVisionImageMime } from "../runtime/tools/files.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildArtifactsExtension, buildTockExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type TockContext } from "./context.js";
 import { callOpenUITool as runOpenUITool } from "./openui.js";
@@ -83,8 +82,6 @@ import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment
 
 const MCP_IDLE_GRACE_MS = 60_000;
 const CONSOLIDATE_EVERY_MESSAGES = 10;
-const USER_IMAGE_LIMITS = { maxWidth: 2000, maxHeight: 2000, maxBytes: Math.floor(4.5 * 1024 * 1024) } as const;
-const MAX_RAW_USER_IMAGE_BYTES = 20 * 1024 * 1024;
 const photonImages = createCloudflarePhotonImages();
 
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
@@ -127,6 +124,7 @@ export class TockDO extends DurableObject<Env> {
   private owner: string;
   private readonly runningSessions = new Set<string>();
   private readonly queuedSessions = new Set<string>();
+  private readonly wakingSessions = new Set<string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
   private mcpIdleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -260,6 +258,8 @@ export class TockDO extends DurableObject<Env> {
       announce: (ev, p) => this.stream.announce(ev, p),
       broadcastMeta: (tid, meta) => this.broadcastMeta(tid, meta),
       wakeSession: (o) => this.wakeSession(o),
+      beginWake: (sid) => { this.wakingSessions.add(sid); },
+      endWake: (sid) => { this.wakingSessions.delete(sid); },
       chatPrompt: (t, sid) => this.chatPrompt(t, sid),
       endRun: (sid) => this.endRun(sid),
       listSessionSummaries: () => this.listSessionSummaries(),
@@ -321,13 +321,28 @@ export class TockDO extends DurableObject<Env> {
       request: (tag, payload) => this.request(tag, payload),
       subscribeChat: (s, id, p) => this.stream.subscribeChat(s, id, p),
       subscribeEvents: (s, id) => this.stream.subscribeEvents(s, id),
-      unsubscribe: (s, id) => this.stream.unsubscribeSocket(s, id),
+      unsubscribe: (s, id) => {
+        const removedThreads = this.stream.unsubscribeSocket(s, id);
+        for (const threadId of removedThreads) {
+          const sid = this.threads.session(threadId);
+          if (sid && this.canStopSessionWatch(sid)) {
+            void this.stream.stopSessionWatch(sid);
+          }
+        }
+      },
     });
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    const attachment = readAttachment(ws);
     if (ws.readyState === 1 || ws.readyState === 2) {
       try { ws.close(code, reason); } catch (cause) { this.warn("ws:close", "webSocketClose failed", cause); }
+    }
+    for (const sub of attachment.chatSubs) {
+      const sid = this.threads.session(sub.threadId);
+      if (sid && this.canStopSessionWatch(sid)) {
+        void this.stream.stopSessionWatch(sid);
+      }
     }
   }
 
@@ -357,48 +372,32 @@ export class TockDO extends DurableObject<Env> {
     this.guards.startTurn(opts.sessionId);
   }
 
-  private async buildUserInput(text: string): Promise<string | Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>> {
-    const fileIds: string[] = [];
-    const seen = new Set<string>();
-    const addId = (id: string | undefined) => {
-      if (!id || seen.has(id) || fileIds.length >= 4) return;
-      seen.add(id);
-      fileIds.push(id);
-    };
-    for (const m of text.matchAll(/\(tock-file:([\w-]+)\)/g)) addId(m[1]);
-    for (const m of text.matchAll(/@file:"?([\w-]+)\//g)) addId(m[1]);
-    if (fileIds.length === 0) return text;
-
-    const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
-    const notes: string[] = [];
-    for (const id of fileIds) {
-      const loaded = await this.files.get(id).catch(() => null);
-      if (!loaded) continue;
-      if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > MAX_RAW_USER_IMAGE_BYTES) continue;
-      const fitted = await fitImage(loaded.bytes, loaded.meta.mime, USER_IMAGE_LIMITS, photonImages);
-      if (fitted.kind === "fitted") {
-        images.push(fitted.image);
-        notes.push(...fitted.notes);
-      } else {
-        notes.push(fitted.note);
-      }
-    }
-    if (images.length === 0) return text;
-    const contentText = notes.length > 0 ? `${text}\n\n[Image notes: ${notes.join("; ")}]` : text;
-    return [{ type: "text", text: contentText }, ...images];
+  private canStopSessionWatch(sessionId: string): boolean {
+    return (
+      !this.runningSessions.has(sessionId) &&
+      !this.queuedSessions.has(sessionId) &&
+      !this.wakingSessions.has(sessionId) &&
+      !this.stream.viewed(sessionId)
+    );
   }
 
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt> {
-    await this.prepareWake(opts, true);
-    const input = await this.buildUserInput(opts.text);
-    const receipt = await this.harness.submit(input, {
-      session: opts.sessionId,
-      ...(opts.operationId ? { operationId: opts.operationId } : {}),
-      ...(opts.onAbort ? { onAbort: opts.onAbort } : {}),
-      ...(opts.entry ? { entry: opts.entry } : {}),
-    });
-    this.lastOperationId.set(opts.sessionId, String(receipt.operationId));
-    return receipt;
+    this.wakingSessions.add(opts.sessionId);
+    try {
+      await this.prepareWake(opts, true);
+      const input = await ops.buildUserInput(this.tockCtx, opts.text);
+      const receipt = await this.harness.submit(input, {
+        session: opts.sessionId,
+        ...(opts.operationId ? { operationId: opts.operationId } : {}),
+        ...(opts.onAbort ? { onAbort: opts.onAbort } : {}),
+        ...(opts.entry ? { entry: opts.entry } : {}),
+      });
+      this.lastOperationId.set(opts.sessionId, String(receipt.operationId));
+      await this.stream.ensureSessionWatch(opts.sessionId);
+      return receipt;
+    } finally {
+      this.wakingSessions.delete(opts.sessionId);
+    }
   }
 
   private announceRun(sessionId: string, view: ConversationView): void {
@@ -441,8 +440,10 @@ export class TockDO extends DurableObject<Env> {
       sessionId,
       failure ? { status: "failed", error: failure.detail ?? failure.reason } : { status: "done", summary: summary.preview || null },
     );
-    if (!this.runningSessions.has(sessionId) && !this.queuedSessions.has(sessionId)) {
+    if (this.canStopSessionWatch(sessionId)) {
       await this.stream.stopSessionWatch(sessionId);
+    }
+    if (!this.runningSessions.has(sessionId) && !this.queuedSessions.has(sessionId)) {
       this.scheduleMcpIdleDisconnect();
     }
     if (failure?.reason !== "aborted" && !this.stream.viewed(sessionId) && this.stream.watchers() === 0 && !this.backgroundSessions.has(sessionId)) {

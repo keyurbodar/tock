@@ -185,6 +185,48 @@ function toRuntimeKind(kind: string): RuntimeArtifactKind {
   return "page";
 }
 
+function mergeInlineSourcesAndData(manifest: Record<string, unknown>): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  if (Array.isArray(manifest.sources)) {
+    for (const src of manifest.sources) {
+      if (src && typeof src === "object" && !Array.isArray(src)) {
+        const rec = src as Record<string, unknown>;
+        if (typeof rec.id === "string" && rec.id && rec.kind === "inline" && rec.data !== undefined) {
+          merged[rec.id] = rec.data;
+        }
+      }
+    }
+  }
+  if (manifest.data && typeof manifest.data === "object" && !Array.isArray(manifest.data)) {
+    Object.assign(merged, manifest.data as Record<string, unknown>);
+  }
+  return merged;
+}
+
+export function validateArtifactBindings(
+  html: string,
+  data: Record<string, unknown>,
+): string[] {
+  const warnings: string[] = [];
+  const referenced = new Map<string, number>();
+  const re = /<(?:art-val|art-kpi|art-chart|art-table)\b[^>]*\bsource=["']([^"']+)["']/gi;
+  for (const m of html.matchAll(re)) {
+    const id = m[1]?.trim();
+    if (id) referenced.set(id, (referenced.get(id) ?? 0) + 1);
+  }
+  for (const [id, count] of referenced) {
+    const raw = data[id];
+    if (raw === undefined) {
+      warnings.push(`${count} element(s) reference source "${id}", which is missing from resolved data.`);
+    } else if (Array.isArray(raw) && raw.length === 0) {
+      warnings.push(`${count} element(s) reference source "${id}", which resolved to 0 rows.`);
+    } else if (raw && typeof raw === "object" && Array.isArray((raw as { rows?: unknown }).rows) && (raw as { rows: unknown[] }).rows.length === 0) {
+      warnings.push(`${count} element(s) reference source "${id}", which resolved to 0 rows.`);
+    }
+  }
+  return warnings;
+}
+
 export function compileArtifactHtml(input: {
   readonly id: string;
   readonly slug: string;
@@ -197,10 +239,7 @@ export function compileArtifactHtml(input: {
   const theme = resolveArtifactTheme(input.theme);
   const css = buildArtifactThemeCss(theme);
   const safeTitle = escapeHtml(input.title);
-  const dataObj =
-    input.manifest.data && typeof input.manifest.data === "object" && !Array.isArray(input.manifest.data)
-      ? (input.manifest.data as Record<string, unknown>)
-      : {};
+  const dataObj = mergeInlineSourcesAndData(input.manifest);
   const embeddedState = JSON.stringify({
     id: input.id,
     slug: input.slug,
@@ -212,12 +251,14 @@ export function compileArtifactHtml(input: {
 
   const bodyHtml = typeof input.manifest.bodyHtml === "string" ? input.manifest.bodyHtml.trim() : "";
   if (bodyHtml && /<!doctype|<html[\s>]/i.test(bodyHtml)) {
+    const provenanceFull = buildProvenanceFromData(dataObj);
+    const provenanceJson = JSON.stringify(provenanceFull.runtime).replace(/</g, "\\u003c");
     const headMatch = /<head(?:\s[^>]*)?>/i.exec(bodyHtml);
     if (headMatch) {
       const at = headMatch.index + headMatch[0].length;
-      return `${bodyHtml.slice(0, at)}<style id="tock-artifact-theme">${css}</style><script>window.__TOCK_ARTIFACT__=${embeddedState};</script>${bodyHtml.slice(at)}`;
+      return `${bodyHtml.slice(0, at)}<style id="tock-artifact-theme">${css}</style><script data-art-data>window.__TOCK_DATA__=${provenanceJson};</script><script>window.__TOCK_ARTIFACT__=${embeddedState};</script>${bodyHtml.slice(at)}`;
     }
-    return `<!doctype html><html data-artifact-palette="${escapeHtml(theme.palette)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style id="tock-artifact-theme">${css}</style><script>window.__TOCK_ARTIFACT__=${embeddedState};</script></head><body>${bodyHtml}</body></html>`;
+    return `<!doctype html><html data-artifact-palette="${escapeHtml(theme.palette)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style id="tock-artifact-theme">${css}</style><script data-art-data>window.__TOCK_DATA__=${provenanceJson};</script><script>window.__TOCK_ARTIFACT__=${embeddedState};</script></head><body>${bodyHtml}</body></html>`;
   }
 
   const provenance = buildProvenanceFromData(dataObj);
@@ -238,7 +279,11 @@ export function compileArtifactHtml(input: {
     sections.push(`<div class="tock-card"><p>${safeTitle}</p></div>`);
   }
 
-  const mainBody = `<main class="tock-artifact" data-artifact-palette="${escapeHtml(theme.palette)}"><header class="tock-artifact-header"><h1>${safeTitle}</h1><div class="tock-artifact-meta">${escapeHtml(input.kind)} · ${escapeHtml(theme.palette)}</div></header>${sections.join("\n")}</main>`;
+  const hasOwnHeader = /<(?:header|h1)\b/i.test(bodyHtml);
+  const hostHeader = hasOwnHeader
+    ? ""
+    : `<header class="tock-artifact-header"><h1>${safeTitle}</h1><div class="tock-artifact-meta">${escapeHtml(input.kind)} · ${escapeHtml(theme.palette)}</div></header>`;
+  const mainBody = `<main class="tock-artifact" data-artifact-palette="${escapeHtml(theme.palette)}">${hostHeader}${sections.join("\n")}</main>`;
 
   return compileRuntimeHtml({
     title: input.title,
@@ -248,6 +293,6 @@ export function compileArtifactHtml(input: {
     customScript: `window.__TOCK_ARTIFACT__=${embeddedState};`,
     provenance: provenance.runtime,
     appearance: theme.mode === "light" ? "light" : "dark",
-    includeEchartsCdn: bodyHtml.includes("<art-chart"),
+    includeEchartsCdn: bodyHtml.includes("<art-chart") || markdown.includes("<art-chart"),
   });
 }
