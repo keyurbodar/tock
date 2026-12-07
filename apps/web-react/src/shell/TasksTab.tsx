@@ -22,7 +22,6 @@ import {
   Presentation,
   RefreshCw,
   Trash2,
-  X,
   type LucideIcon,
 } from "lucide-react"
 import { useMemo, useState, type FormEvent } from "react"
@@ -33,6 +32,9 @@ import {
   Dialog,
   DialogClose,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog"
@@ -483,20 +485,15 @@ function NewScheduleDialog({
         else resetAndClose()
       }}
     >
-      <DialogPopup className="max-w-110" showCloseButton={false}>
-        <form className="flex flex-col" onSubmit={handleSubmit}>
-          <div className="flex items-start gap-xs ps-6 pe-4.5 pt-4.5">
-            <DialogTitle className="min-w-0 flex-1 text-title font-header text-primary">
-              New schedule
-            </DialogTitle>
-            <DialogClose aria-label="Close" className={buttonClass("ghost", "icon-sm")}>
-              <X className="size-5" />
-            </DialogClose>
-          </div>
-          <div className="flex flex-col gap-md px-6 pt-1 pb-6">
+      <DialogPopup className="max-w-110">
+        <form className="flex min-h-0 flex-col" onSubmit={handleSubmit}>
+          <DialogHeader>
+            <DialogTitle>New schedule</DialogTitle>
             <DialogDescription>
               Run a recurring prompt automatically on a cadence.
             </DialogDescription>
+          </DialogHeader>
+          <DialogPanel scrollFade={false}>
             <label className="flex flex-col gap-1.5">
               <span className="text-footnote font-control text-primary">Name</span>
               <Input
@@ -538,8 +535,8 @@ function NewScheduleDialog({
                 onChange={(e) => setPrompt(e.target.value)}
               />
             </label>
-          </div>
-          <div className="flex justify-end gap-xs px-6 pb-6">
+          </DialogPanel>
+          <DialogFooter>
             <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
             <Button
               type="submit"
@@ -549,7 +546,7 @@ function NewScheduleDialog({
             >
               Create schedule
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogPopup>
     </Dialog>

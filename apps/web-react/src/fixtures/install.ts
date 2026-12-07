@@ -346,6 +346,7 @@ export interface TockVerifyHandle {
     intervalMs?: number,
   ) => Promise<{ readonly deltas: number }>
   injectMentionMessage: (sessionId: string) => void
+  injectWorkLogTurn: (sessionId: string) => void
   mutateWorkspaceFile: (path: string, content: string) => void
   addFixtureTask: (title: string) => void
   addFixtureSchedule: (name: string) => void
@@ -406,6 +407,53 @@ export function installFixtures(): void {
               "assistant",
               `Verified \`lookupCell\` bindings across @file:f-brief and #channel:${DESIGN_THREAD_ID} with /schedule enabled.`,
             ),
+          ],
+          null,
+        )
+      },
+      injectWorkLogTurn: (sessionId) => {
+        const now = Date.now()
+        transport.push(
+          resolveSessionId(sessionId),
+          [
+            {
+              id: `fx-wl-${now}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "toolUse",
+                  timestamp: now - 2500,
+                  content: [
+                    { type: "thinking", thinking: "Inspecting workspace metrics and checking formulas before answering." },
+                    { type: "toolCall", id: `tc-read-${now}`, name: "read", arguments: { path: "/workspace/channels/main/notes.md" } },
+                    { type: "toolCall", id: `tc-bash-${now}`, name: "bash", arguments: { command: "bun test" } },
+                  ],
+                },
+                {
+                  role: "toolResult",
+                  toolCallId: `tc-read-${now}`,
+                  toolName: "read",
+                  isError: false,
+                  timestamp: now - 1600,
+                  content: [{ type: "text", text: "# Daily Notes\nAll metrics verified." }],
+                },
+                {
+                  role: "toolResult",
+                  toolCallId: `tc-bash-${now}`,
+                  toolName: "bash",
+                  isError: false,
+                  timestamp: now - 800,
+                  content: [{ type: "text", text: "16 pass, 0 fail" }],
+                },
+                {
+                  role: "assistant",
+                  stopReason: "stop",
+                  timestamp: now,
+                  content: [{ type: "text", text: "Checked your notes and ran the suite — everything is green." }],
+                },
+              ],
+            },
           ],
           null,
         )

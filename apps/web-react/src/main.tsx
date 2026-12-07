@@ -14,6 +14,7 @@ import {
   type HotEntryPreview,
   type HotSessionSummary,
 } from "~/lib/hot-snapshot"
+import { installContextChipPalette } from "~/lib/context-chips"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { queryClient } from "~/lib/query-client"
 import { router } from "~/router"
@@ -120,6 +121,7 @@ function installHotSnapshotSync(): void {
 }
 
 async function start(): Promise<void> {
+  installContextChipPalette()
   if (import.meta.env.VITE_FIXTURES) {
     const { installFixtures } = await import("./fixtures/install")
     installFixtures()

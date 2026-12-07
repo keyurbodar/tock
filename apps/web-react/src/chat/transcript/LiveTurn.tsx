@@ -1,10 +1,10 @@
 import { useEffect, type ReactNode } from "react"
-import { AlertCircle, RefreshCw } from "lucide-react"
+import { AlertCircle, Loader2, RefreshCw } from "lucide-react"
 import { cn } from "~/lib/utils"
 import { useThreadLive } from "~/state/app-store"
 import { MessageBubble } from "./MessageBubble"
 import { extractLiveAssistantView, type MarkdownRenderProps, type OpenFileTarget } from "./types"
-import { WorkLog } from "./WorkLog"
+import { WorkLog, WorkLogBlock, WorkLogRow } from "./WorkLog"
 
 export interface LiveTurnProps {
   readonly sessionId: string
@@ -45,21 +45,22 @@ export function LiveTurn({
 
   const retry = live?.generation?.retry
   const failure = !runActive && live?.runFailure && live.runFailure.reason !== "aborted" ? live.runFailure : null
-  const showTypingDots = runActive && text.length === 0 && !retry
+  const hasRunningStep = steps.some((step) => step.status === "running" || step.status === "waiting")
+  const showThinkingRow = runActive && text.length === 0 && !retry && !hasRunningStep
 
-  const hasContent = steps.length > 0 || text.length > 0 || showTypingDots || Boolean(retry) || Boolean(failure)
+  const hasContent = steps.length > 0 || text.length > 0 || showThinkingRow || Boolean(retry) || Boolean(failure)
 
   useEffect(() => {
     if (hasContent) {
       onContentChange?.()
     }
-  }, [hasContent, onContentChange, streamingRev, steps.length, text.length, showTypingDots])
+  }, [hasContent, onContentChange, streamingRev, steps.length, text.length, showThinkingRow])
 
   if (!hasContent) return null
 
   return (
     <div className={cn("flex w-full flex-col items-start", className)} data-live-turn="true">
-      {steps.length > 0 && <WorkLog steps={steps} />}
+      {steps.length > 0 && <WorkLog steps={steps} live />}
 
       {text.length > 0 && (
         <MessageBubble
@@ -75,23 +76,25 @@ export function LiveTurn({
         />
       )}
 
-      {showTypingDots && (
-        <div className="mb-3 tk-chips" role="status" aria-label="Agent is thinking">
-          <span className="tk-chip tk-chip-typing">
-            <i />
-            <i />
-            <i />
-          </span>
-        </div>
+      {showThinkingRow && (
+        <WorkLogBlock className="w-full max-w-[min(100%,44rem)]">
+          <WorkLogRow
+            role="status"
+            aria-label="Agent is thinking"
+            icon={<Loader2 className="size-3.5 shrink-0 animate-spin text-secondary" aria-hidden="true" />}
+            label={<span className="tk-shim text-body text-secondary">Thinking…</span>}
+          />
+        </WorkLogBlock>
       )}
 
       {retry && (
-        <div className="mb-3 tk-chips" role="status">
-          <span className="tk-chip cursor-default">
-            <RefreshCw className="size-3.5 shrink-0 animate-spin text-warning" />
-            <span className="tk-shim truncate">Retrying… {retry.error}</span>
-          </span>
-        </div>
+        <WorkLogBlock className="w-full max-w-[min(100%,44rem)]">
+          <WorkLogRow
+            role="status"
+            icon={<RefreshCw className="size-3.5 shrink-0 animate-spin text-warning" aria-hidden="true" />}
+            label={<span className="tk-shim truncate text-body text-warning">Retrying… {retry.error}</span>}
+          />
+        </WorkLogBlock>
       )}
 
       {failure && (

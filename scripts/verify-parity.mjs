@@ -453,9 +453,9 @@ async function run() {
     )
     record(
       "Gate 2",
-      "Zero raw @file:/#channel:/tock-file: text; mentions render as resolved Duet chips",
+      "Zero raw @file:/#channel:/tock-file: text; mentions render as resolved T3 Code ContextChips",
       !structural.hasRawMention &&
-        structural.fileChipText === "mascot-brief.md" &&
+        Boolean(structural.fileChipText?.startsWith("mascot-brief.md")) &&
         structural.channelChipText === "design",
       `raw=${structural.hasRawMention}, fileChip=${JSON.stringify(structural.fileChipText)}, channelChip=${JSON.stringify(structural.channelChipText)}`,
     )
@@ -485,18 +485,142 @@ async function run() {
 
     console.log("\n=== GATE 3: Live Behavior, 60Hz Streaming Isolation & Domain Live Sync ===")
 
-    // 3a. Send message via Lexical composer
+    // 3a. Send message via Lexical composer + rich-text bold & auto-link chip + Reply quote
+    const contextChipPaletteVar = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--context-chip-file").trim(),
+    )
+    record(
+      "Gate 2",
+      "T3 Code --context-chip-* palette variables applied on :root",
+      contextChipPaletteVar.length > 0,
+      `--context-chip-file=${contextChipPaletteVar}`,
+    )
+
+    // Test 6-Tapback Reactions popover (ONLY 6 emojis, NO '+' full emoji picker) + Reply button
+    const firstAgentBubble = page.locator(".tk-bubble-agent").last()
+    await firstAgentBubble.hover()
+    await page.waitForTimeout(150)
+    const reactBtn = page.locator('button[aria-label="React"]').last()
+    await reactBtn.click({ force: true })
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: path.join(OUT_DIR, "reactions-tapback.png") })
+
+    const tapbackCheck = await page.evaluate(() => {
+      const buttons = Array.from(document.querySelectorAll('button[aria-label^="React with "]'))
+      const emojis = buttons.map((b) => b.textContent?.trim() ?? "")
+      const hasMorePicker = Boolean(document.querySelector('button[aria-label="More emojis"]'))
+      return { emojis, hasMorePicker }
+    })
+    record(
+      "Gate 3",
+      "Reaction popover has ONLY exact 6 tapbacks (❤️ 👍 👎 😂 ‼️ ❓) & zero full emoji picker",
+      tapbackCheck.emojis.length === 6 &&
+        !tapbackCheck.hasMorePicker &&
+        tapbackCheck.emojis.join(",") === "❤️,👍,👎,😂,‼️,❓",
+      JSON.stringify(tapbackCheck),
+    )
+
+    // Pick ❤️ reaction and verify badge appears
+    await page.locator('button[aria-label="React with ❤️"]').first().click()
+    await page.waitForTimeout(150)
+    const badgeOk = await page.evaluate(() => Boolean(document.querySelector(".tk-react-badge")?.textContent?.includes("❤️")))
+    record("Gate 3", "Clicking tapback places .tk-react-badge on message bubble", badgeOk, "")
+
+    // Click Reply button on bubble -> verify Reply bar appears above composer
+    await firstAgentBubble.hover()
+    await page.waitForTimeout(120)
+    await page.locator('button[aria-label="Reply"]').last().click({ force: true })
+    await page.waitForTimeout(150)
+    const replyBarOk = await page.evaluate(() =>
+      Boolean(document.querySelector("[data-composer-dock]")?.textContent?.includes("Replying to")),
+    )
+    record("Gate 3", "Reply action opens quote preview bar above composer", replyBarOk, "")
+
+    // Type rich-text **bold** and auto-link URL into Lexical composer -> verify live rich formatting + link chip!
     const editor = page.locator('[contenteditable="true"]').first()
     await editor.click()
+    await page.keyboard.type("**bold** check https://example.com ")
+    await page.waitForTimeout(200)
+    const richComposerState = await page.evaluate(() => {
+      const ed = document.querySelector('[data-lexical-editor="true"]')
+      return {
+        hasBold: Boolean(ed?.querySelector("strong")),
+        hasLinkChip: Boolean(ed?.querySelector('[data-slot="context-chip"][data-kind="link"]')),
+      }
+    })
+    record(
+      "Gate 3",
+      "Lexical composer live-formats **bold** and converts typed URL into T3 Code link ContextChip",
+      richComposerState.hasBold && richComposerState.hasLinkChip,
+      JSON.stringify(richComposerState),
+    )
+
     await page.keyboard.type("Verify bubble tail parity")
     await page.keyboard.press("Enter")
     await page.waitForTimeout(500)
 
     const sentOk = await page.evaluate(() => {
       const bubbles = Array.from(document.querySelectorAll('.tk-bubble-me[data-tail="true"]'))
-      return bubbles.some((el) => el.textContent?.includes("Verify bubble tail parity"))
+      const match = bubbles.find((el) => el.textContent?.includes("Verify bubble tail parity"))
+      const hasRawQuote = Boolean(match?.textContent?.includes("tock-quote:"))
+      const hasQuoteCard = Boolean(match?.querySelector('[data-quote-card="true"], button[aria-label*="Jump to"]'))
+      const quoteHasRawMention = Boolean(match?.querySelector('[data-quote-card="true"]')?.textContent?.includes("@file:"))
+      const hasRenderedBold = Boolean(match?.querySelector("strong"))
+      return { found: Boolean(match), hasRawQuote, hasQuoteCard, quoteHasRawMention, hasRenderedBold }
     })
-    record("Gate 3", "Lexical composer send creates .tk-bubble-me[data-tail='true']", sentOk, "")
+    record(
+      "Gate 3",
+      "Lexical send creates .tk-bubble-me[data-tail='true'] with clean quoted reply card & rendered bold",
+      sentOk.found && !sentOk.hasRawQuote && sentOk.hasQuoteCard && !sentOk.quoteHasRawMention && sentOk.hasRenderedBold,
+      JSON.stringify(sentOk),
+    )
+
+    // Test T3 Code WorkLog (ZERO .tk-chips!)
+    await page.evaluate(() => {
+      window.__tockVerify.injectWorkLogTurn("main")
+    })
+    await page.waitForTimeout(350)
+    const workLogCheck = await page.evaluate(() => {
+      const legacyChips = document.querySelectorAll(".tk-chip, .tk-chips").length
+      const workLogRow = document.querySelector('[data-work-log-toggle="true"], .group\\/timeline-row')
+      return { legacyChips, hasWorkLogRow: Boolean(workLogRow) }
+    })
+    // Expand the worklog group and capture screenshot
+    const wlToggle = page.locator('.group\\/timeline-row').last()
+    if (await wlToggle.count()) {
+      await wlToggle.click()
+      await page.waitForTimeout(200)
+    }
+    await page.screenshot({ path: path.join(OUT_DIR, "worklog-t3code.png") })
+    record(
+      "Gate 3",
+      "Exact T3 Code WorkLog renders inline timeline rows with 0 legacy .tk-chips pills",
+      workLogCheck.legacyChips === 0 && workLogCheck.hasWorkLogRow,
+      JSON.stringify(workLogCheck),
+    )
+
+    // Test unified Base UI Dialog layout (New channel menu -> New channel dialog has padded DialogHeader/Panel/Footer)
+    await page.locator('aside[data-app-sidebar] button:has-text("New channel")').first().click()
+    await page.waitForSelector('[role="menuitem"]:has-text("New channel")', { timeout: 5000 })
+    await page.locator('[role="menuitem"]:has-text("New channel")').first().click()
+    await page.waitForSelector('[data-slot="dialog-popup"]', { timeout: 5000 })
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: path.join(OUT_DIR, "dialog-unified.png") })
+    const dialogCheck = await page.evaluate(() => {
+      const header = document.querySelector('[data-slot="dialog-header"]')
+      const panel = document.querySelector('[data-slot="dialog-panel"]')
+      const footer = document.querySelector('[data-slot="dialog-footer"]')
+      const padLeft = header ? Number.parseFloat(getComputedStyle(header).paddingLeft) : 0
+      return { hasHeader: Boolean(header), hasPanel: Boolean(panel), hasFooter: Boolean(footer), padLeft }
+    })
+    await page.keyboard.press("Escape")
+    await page.waitForSelector('[data-slot="dialog-popup"]', { state: "detached", timeout: 5000 }).catch(() => null)
+    record(
+      "Gate 2",
+      "Dialogs uniformly use Base UI DialogHeader/Panel/Footer with >=16px padding",
+      dialogCheck.hasHeader && dialogCheck.hasPanel && dialogCheck.hasFooter && dialogCheck.padLeft >= 16,
+      JSON.stringify(dialogCheck),
+    )
 
     // Wait for fixture auto-reply to finish before 60Hz test
     await page.waitForTimeout(600)

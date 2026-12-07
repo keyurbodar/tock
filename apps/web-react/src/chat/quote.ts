@@ -1,0 +1,106 @@
+import { create } from "zustand"
+import { limits } from "~/lib/limits"
+
+export type QuoteKind = "text" | "code" | "media"
+
+export interface Quote {
+  readonly ref: string
+  readonly text: string
+  readonly kind?: QuoteKind
+  readonly partial?: boolean
+}
+
+interface QuoteStoreState {
+  readonly quotes: Readonly<Record<string, Quote | undefined>>
+  readonly setQuote: (sessionId: string, quote: Quote | undefined) => void
+  readonly clearQuote: (sessionId: string) => void
+}
+
+export const useQuoteStore = create<QuoteStoreState>()((set) => ({
+  quotes: {},
+  setQuote: (sessionId, quote) =>
+    set((state) => ({ quotes: { ...state.quotes, [sessionId]: quote } })),
+  clearQuote: (sessionId) =>
+    set((state) => {
+      if (!state.quotes[sessionId]) return state
+      const next = { ...state.quotes }
+      delete next[sessionId]
+      return { quotes: next }
+    }),
+}))
+
+export const useQuote = (sessionId: string): Quote | undefined =>
+  useQuoteStore((s) => s.quotes[sessionId])
+
+export const quoteFor = (sessionId: string): Quote | undefined =>
+  useQuoteStore.getState().quotes[sessionId]
+
+export const setQuote = (sessionId: string, quote: Quote | undefined): void =>
+  useQuoteStore.getState().setQuote(sessionId, quote)
+
+export const clearQuote = (sessionId: string): void =>
+  useQuoteStore.getState().clearQuote(sessionId)
+
+export function focusComposer(): void {
+  const editor = document.querySelector<HTMLElement>(
+    "[data-composer-dock] [data-lexical-editor='true'], [data-composer-dock] [contenteditable='true']",
+  )
+  editor?.focus()
+}
+
+export function replyToMessage(sessionId: string, quote: Quote): void {
+  setQuote(sessionId, quote)
+  requestAnimationFrame(focusComposer)
+}
+
+/** Agent text refs carry a block index ("<entry>:<message>:<block>"); user messages don't. */
+export const authorOf = (ref: string): "Claude" | "You" =>
+  ref.split(":").length > 2 ? "Claude" : "You"
+
+/** One line of the quoted words, cut at limit.quote-chars with one ellipsis. */
+export const excerpt = (text: string): string => {
+  const line = text.replace(/\s+/g, " ").trim()
+  const max = limits["quote-chars"]
+  return line.length > max ? `${line.slice(0, max).trimEnd()}…` : line
+}
+
+const escapeQuote = (text: string) => text.replace(/[\\[\]]/g, (char) => `\\${char}`)
+const unescapeQuote = (text: string) => text.replace(/\\([\\[\]])/g, "$1")
+
+const quoteTag = (quote: Quote) =>
+  [quote.kind && quote.kind !== "text" ? quote.kind : "", quote.partial ? "part" : ""]
+    .filter(Boolean)
+    .join(",")
+
+export const withQuote = (quote: Quote | undefined, body: string): string =>
+  quote
+    ? `> [${escapeQuote(excerpt(quote.text))}](tock-quote:${quote.ref}${quoteTag(quote) ? `#${quoteTag(quote)}` : ""})\n\n${body}`
+    : body
+
+const QUOTE_LEAD = /^> \[((?:\\.|[^\]\\\n])*)\]\(tock-quote:([^)\s]+)\)[ \t]*(?:\n+|$)/
+
+export interface ParsedQuote {
+  readonly ref: string
+  readonly excerpt: string
+  readonly body: string
+  readonly kind: QuoteKind
+  readonly partial: boolean
+}
+
+export function parseQuote(text: string): ParsedQuote | undefined {
+  const match = QUOTE_LEAD.exec(text)
+  if (!match) return undefined
+  const [ref = "", flags = ""] = match[2]!.split("#")
+  const kind: QuoteKind = flags.includes("code")
+    ? "code"
+    : flags.includes("media")
+      ? "media"
+      : "text"
+  return {
+    ref,
+    excerpt: unescapeQuote(match[1]!),
+    body: text.slice(match[0].length),
+    kind,
+    partial: flags.includes("part"),
+  }
+}

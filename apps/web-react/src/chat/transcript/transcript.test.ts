@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { EntryRecord } from "@tock/protocol"
+import { authorOf, parseQuote, withQuote } from "~/chat/quote"
+import { QUICK_REACTIONS, reactionKey, toggleMessageReaction, useReactionStore } from "~/chat/reactions"
 import {
   BOTTOM_THRESHOLD_PX,
   computeUserBubbleGrouping,
@@ -10,7 +12,14 @@ import {
   reduceScrollerState,
   type NormalizedRow,
   type NormalizedUserRow,
+  type WorkStep,
 } from "./index"
+import {
+  formatWorkDuration,
+  stepIconName,
+  stepToPresentationEntry,
+  summarizeWorkSteps,
+} from "./WorkLog"
 
 function userRow(id: string, text = id): NormalizedUserRow {
   return {
@@ -278,5 +287,174 @@ describe("extractLiveAssistantView", () => {
 
     expect(view.text).toBe("Final parting response")
     expect(view.isStreamingText).toBe(false)
+  })
+})
+
+describe("quoted replies (parseQuote / withQuote / authorOf)", () => {
+  test("round-trips user and assistant quotes without leaking raw markup into body", () => {
+    const userQuoted = withQuote(
+      { ref: "entry-1:0", text: "Check [this] item please" },
+      "Will do right away",
+    )
+    const parsedUser = parseQuote(userQuoted)
+    expect(parsedUser).toBeDefined()
+    expect(parsedUser!.ref).toBe("entry-1:0")
+    expect(authorOf(parsedUser!.ref)).toBe("You")
+    expect(parsedUser!.excerpt).toBe("Check [this] item please")
+    expect(parsedUser!.body).toBe("Will do right away")
+    expect(parsedUser!.body).not.toContain("tock-quote:")
+
+    const agentQuoted = withQuote(
+      { ref: "text:1700000000:0", text: "const x = 1", kind: "code", partial: true },
+      "Why is x 1?",
+    )
+    const parsedAgent = parseQuote(agentQuoted)
+    expect(parsedAgent).toBeDefined()
+    expect(authorOf(parsedAgent!.ref)).toBe("Claude")
+    expect(parsedAgent!.kind).toBe("code")
+    expect(parsedAgent!.partial).toBe(true)
+    expect(parsedAgent!.body).toBe("Why is x 1?")
+  })
+
+  test("returns undefined for plain messages without a quote lead", () => {
+    expect(parseQuote("Just a normal message")).toBeUndefined()
+  })
+})
+
+describe("tapback reactions", () => {
+  test("exposes exact 6 iMessage-style quick tapback reactions", () => {
+    expect(QUICK_REACTIONS).toEqual(["❤️", "👍", "👎", "😂", "‼️", "❓"])
+    expect(QUICK_REACTIONS).toHaveLength(6)
+  })
+
+  test("toggles, switches, and clears message reactions per session and ref", () => {
+    const sessionId = "test-session-react"
+    const ref = "entry-42:0"
+    const key = reactionKey(sessionId, ref)
+
+    toggleMessageReaction(sessionId, ref, "❤️")
+    expect(useReactionStore.getState().entries[key]?.emoji).toBe("❤️")
+
+    toggleMessageReaction(sessionId, ref, "👍")
+    expect(useReactionStore.getState().entries[key]?.emoji).toBe("👍")
+
+    toggleMessageReaction(sessionId, ref, "👍")
+    expect(useReactionStore.getState().entries[key]).toBeUndefined()
+  })
+})
+
+describe("WorkLog step classification & summaries", () => {
+  test("formats thought-only groups with duration when settled and Thinking when running", () => {
+    const settledSteps: WorkStep[] = [
+      {
+        id: "t1",
+        kind: "thinking",
+        title: "Thought",
+        status: "completed",
+        output: "Analyzing options",
+        startedAt: 1000,
+        endedAt: 3100,
+      },
+    ]
+    const settled = summarizeWorkSteps(settledSteps)
+    expect(settled.summary).toBe("Thought for 2.1s")
+    expect(settled.iconName).toBe("brain")
+    expect(settled.hasRunning).toBe(false)
+    expect(settled.hasFailure).toBe(false)
+
+    const running = summarizeWorkSteps([
+      {
+        id: "t2",
+        kind: "thinking",
+        title: "Thinking",
+        status: "running",
+        output: "Still thinking…",
+      },
+    ])
+    expect(running.summary).toBe("Thinking")
+    expect(running.iconName).toBe("brain")
+    expect(running.hasRunning).toBe(true)
+  })
+
+  test("classifies read, edit, command, search, codemode, and failed steps accurately", () => {
+    const reads: WorkStep[] = [
+      { id: "r1", kind: "tool", toolName: "file_read", title: "Read a.ts", status: "completed" },
+      { id: "r2", kind: "tool", toolName: "file_read", title: "Read b.ts", status: "completed" },
+      { id: "r3", kind: "tool", toolName: "file_read", title: "Read c.ts", status: "completed" },
+    ]
+    const readSummary = summarizeWorkSteps(reads)
+    expect(readSummary.summary).toBe("Read 3 files")
+    expect(readSummary.iconName).toBe("eye")
+
+    const cmdSteps: WorkStep[] = [
+      {
+        id: "c1",
+        kind: "tool",
+        toolName: "command",
+        itemType: "command_execution",
+        title: "Ran tests",
+        status: "completed",
+        input: "bun test",
+      },
+    ]
+    const cmdSummary = summarizeWorkSteps(cmdSteps)
+    expect(cmdSummary.summary).toBe("Ran 1 command")
+    expect(cmdSummary.iconName).toBe("terminal")
+
+    const mixedSteps: WorkStep[] = [
+      ...reads.slice(0, 1),
+      {
+        id: "e1",
+        kind: "tool",
+        toolName: "file_write",
+        itemType: "file_change",
+        fileName: "src/app.ts",
+        title: "Updated src/app.ts",
+        status: "completed",
+      },
+    ]
+    const mixedSummary = summarizeWorkSteps(mixedSteps)
+    expect(mixedSummary.iconName).toBe("hammer")
+    expect(mixedSummary.summary).toBe("Read 1 file and changed 1 file")
+
+    const codeStep: WorkStep = {
+      id: "cm1",
+      kind: "tool",
+      toolName: "codemode",
+      title: "Ran JS",
+      status: "completed",
+    }
+    expect(stepIconName(codeStep, stepToPresentationEntry(codeStep))).toBe("code")
+
+    const webSearchStep: WorkStep = {
+      id: "ws1",
+      kind: "tool",
+      toolName: "web_search",
+      title: "Searched web",
+      status: "completed",
+    }
+    expect(stepIconName(webSearchStep, stepToPresentationEntry(webSearchStep))).toBe("globe")
+
+    const grepStep: WorkStep = {
+      id: "g1",
+      kind: "tool",
+      toolName: "grep",
+      title: "Searched code",
+      status: "completed",
+    }
+    expect(stepIconName(grepStep, stepToPresentationEntry(grepStep))).toBe("search")
+
+    const failedStep: WorkStep = {
+      id: "f1",
+      kind: "tool",
+      toolName: "command",
+      itemType: "command_execution",
+      title: "Ran command",
+      status: "failed",
+      exitCode: 1,
+    }
+    expect(stepIconName(failedStep, stepToPresentationEntry(failedStep))).toBe("circle-alert")
+    expect(summarizeWorkSteps([failedStep]).hasFailure).toBe(true)
+    expect(formatWorkDuration(0, 65_000)).toBe("1m 5s")
   })
 })

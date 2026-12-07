@@ -271,12 +271,15 @@ function renderRow(
         <MessageBubble
           role="user"
           text={row.text}
+          messageRef={row.id}
+          sessionId={ctx.sessionId}
           timestamp={row.timestamp}
           attachments={row.attachments}
           tail={row.tail}
           groupNext={row.groupNext}
           status={row.status}
           isRoutine={row.isRoutine}
+          renderMarkdown={ctx.renderMarkdown}
           onOpenFile={ctx.onOpenFile}
           onOpenThread={ctx.onOpenThread}
           onOpenImage={ctx.onOpenImage}
@@ -288,6 +291,7 @@ function renderRow(
         <MessageBubble
           role="assistant"
           text={row.text}
+          messageRef={row.id}
           timestamp={row.timestamp}
           sessionId={ctx.sessionId}
           renderMarkdown={ctx.renderMarkdown}

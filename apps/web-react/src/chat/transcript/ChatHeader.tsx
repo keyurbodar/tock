@@ -18,7 +18,15 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { Button, buttonClass, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/controls"
-import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import {
+  Dialog,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { dirOf } from "~/lib/dir"
 import { glyphOf } from "~/lib/glyph"
@@ -192,20 +200,24 @@ function RenameChannelDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-sm">
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <DialogTitle>Rename channel</DialogTitle>
-          <Input
-            autoFocus
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Channel name"
-          />
-          <div className="flex justify-end gap-2">
+        <form onSubmit={submit} className="flex min-h-0 flex-col">
+          <DialogHeader>
+            <DialogTitle>Rename channel</DialogTitle>
+          </DialogHeader>
+          <DialogPanel scrollFade={false}>
+            <Input
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Channel name"
+            />
+          </DialogPanel>
+          <DialogFooter>
             <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
             <Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>
               Save
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogPopup>
     </Dialog>

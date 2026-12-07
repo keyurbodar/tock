@@ -9,6 +9,11 @@ import type {
   ToolSlot,
 } from "@tock/protocol"
 import { fillSentence, FOLLOWUPS_TOOL, TOOL_SENTENCES } from "@tock/protocol"
+import type {
+  OrchestrationV2TurnItem,
+  ToolActivityIcon,
+  ToolActivitySurface,
+} from "@tock/client/contracts/index"
 import { ASK_TOOLS, tockTimelineInput, type TockTimelineCard } from "@tock/client/tock/turnItems"
 import type { Pending } from "@tock/client/tock/pending"
 import { presentToolText } from "@tock/client/tock/toolText"
@@ -25,6 +30,7 @@ export interface OpenFileTarget {
 export interface MarkdownRenderProps {
   readonly content: string
   readonly isStreaming?: boolean
+  readonly side?: "me" | "agent"
   readonly sessionId?: string
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void
@@ -64,6 +70,13 @@ export interface WorkStep {
   readonly status: WorkStepStatus
   readonly input?: unknown
   readonly output?: string
+  readonly rawOutput?: unknown
+  readonly exitCode?: number
+  readonly fileName?: string
+  readonly itemType?: OrchestrationV2TurnItem["type"]
+  readonly toolSurface?: ToolActivitySurface
+  readonly toolIcon?: ToolActivityIcon
+  readonly structuredItem?: OrchestrationV2TurnItem
   readonly startedAt?: number
   readonly endedAt?: number
 }
@@ -327,6 +340,8 @@ export function normalizeCommittedRows(input: {
           title: item.status === "running" ? "Thinking" : "Thought",
           status: mapTurnItemStatus(item.status),
           output: item.text,
+          itemType: "reasoning",
+          structuredItem: item,
           startedAt: ts,
           endedAt: toEpochMs(item.completedAt),
         })
@@ -367,6 +382,11 @@ export function normalizeCommittedRows(input: {
           status: mapTurnItemStatus(item.status),
           input: item.input,
           output: formatToolOutput(item.output),
+          rawOutput: item.output,
+          itemType: "dynamic_tool",
+          toolSurface: item.toolSurface,
+          toolIcon: item.toolIcon,
+          structuredItem: item,
           startedAt: ts,
           endedAt: toEpochMs(item.completedAt),
         })
@@ -379,10 +399,14 @@ export function normalizeCommittedRows(input: {
           id: String(item.id),
           kind: "tool",
           toolName: "command",
-          title: item.title || "Ran code",
+          title: item.title || "Ran command",
           status: mapTurnItemStatus(item.status),
           input: item.input,
           output: formatToolOutput(item.output),
+          rawOutput: item.output,
+          exitCode: item.exitCode,
+          itemType: "command_execution",
+          structuredItem: item,
           startedAt: ts,
           endedAt: toEpochMs(item.completedAt),
         })
@@ -399,6 +423,9 @@ export function normalizeCommittedRows(input: {
           status: mapTurnItemStatus(item.status),
           input: { file: item.fileName, additions: item.additions },
           output: item.newStr,
+          fileName: item.fileName,
+          itemType: "file_change",
+          structuredItem: item,
           startedAt: ts,
           endedAt: toEpochMs(item.completedAt),
         })
@@ -433,6 +460,8 @@ export function normalizeCommittedRows(input: {
             toolName: "request_secret",
             title: item.title || `Secret: ${item.label}`,
             status: mapTurnItemStatus(item.status),
+            itemType: "secret_request",
+            structuredItem: item,
             startedAt: ts,
             endedAt: toEpochMs(item.completedAt),
           })
@@ -450,6 +479,8 @@ export function normalizeCommittedRows(input: {
             toolName: "ask_owner",
             title: item.title || (item.type === "approval_request" ? "Requested approval" : "Asked you"),
             status: mapTurnItemStatus(item.status),
+            itemType: item.type,
+            structuredItem: item,
             startedAt: ts,
             endedAt: toEpochMs(item.completedAt),
           })
@@ -582,6 +613,7 @@ export function extractLiveAssistantView(input: {
           title: running ? "Thinking" : "Thought",
           status: running ? "running" : "completed",
           output: block.thinking,
+          itemType: "reasoning",
         })
         return
       }
@@ -595,6 +627,13 @@ export function extractLiveAssistantView(input: {
           ? "running"
           : "completed"
       const output = input.streamingOutputs[call.id] ?? slot?.output
+      const sentenceKind = TOOL_SENTENCES[call.name]?.kind
+      const itemType: OrchestrationV2TurnItem["type"] =
+        sentenceKind === "run"
+          ? "command_execution"
+          : sentenceKind === "write"
+            ? "file_change"
+            : "dynamic_tool"
       steps.push({
         id: call.id,
         kind: "tool",
@@ -603,6 +642,8 @@ export function extractLiveAssistantView(input: {
         status: stepStatus,
         input: call.arguments,
         output: output ? presentToolText(output) : undefined,
+        rawOutput: output,
+        itemType,
       })
     })
   }
@@ -611,6 +652,13 @@ export function extractLiveAssistantView(input: {
     if (seenCallIds.has(slot.callId) || slot.name === FOLLOWUPS_TOOL || ASK_TOOLS.has(slot.name)) continue
     const stepStatus = slotStatusToWorkStepStatus(slot.status)
     const output = input.streamingOutputs[slot.callId] ?? slot.output
+    const sentenceKind = TOOL_SENTENCES[slot.name]?.kind
+    const itemType: OrchestrationV2TurnItem["type"] =
+      sentenceKind === "run"
+        ? "command_execution"
+        : sentenceKind === "write"
+          ? "file_change"
+          : "dynamic_tool"
     steps.push({
       id: slot.callId,
       kind: "tool",
@@ -618,6 +666,8 @@ export function extractLiveAssistantView(input: {
       title: sentenceForLiveTool(slot.name, {}, stepStatus),
       status: stepStatus,
       output: output ? presentToolText(output) : undefined,
+      rawOutput: output,
+      itemType,
     })
   }
 

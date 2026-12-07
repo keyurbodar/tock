@@ -20,7 +20,6 @@ import {
   Settings,
   Smartphone,
   Trash2,
-  X,
 } from "lucide-react"
 import {
   useEffect,
@@ -36,6 +35,9 @@ import {
   Dialog,
   DialogClose,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
   DialogPopup,
   DialogTitle,
   IconButton,
@@ -372,22 +374,17 @@ function NewChannelDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogPopup className="max-w-100" showCloseButton={false}>
-        <form ref={formRef} className="flex flex-col" onSubmit={handleSubmit}>
-          <div className="flex items-start gap-xs ps-6 pe-4.5 pt-4.5">
-            <DialogTitle className="min-w-0 flex-1 text-title font-header text-primary">
-              New channel
-            </DialogTitle>
-            <DialogClose aria-label="Close" className={buttonClass("ghost", "icon-sm")}>
-              <X className="size-5" />
-            </DialogClose>
-          </div>
-          <div className="flex flex-col gap-lg px-6 pt-1 pb-6">
+      <DialogPopup className="max-w-100">
+        <form ref={formRef} className="flex min-h-0 flex-col" onSubmit={handleSubmit}>
+          <DialogHeader>
+            <DialogTitle>New channel</DialogTitle>
             <DialogDescription>
               A place to talk about one topic. Your main channel stays as it is.
             </DialogDescription>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="new-channel-name" className="text-body font-control text-primary">
+          </DialogHeader>
+          <DialogPanel scrollFade={false}>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="new-channel-name" className="text-footnote font-control text-primary">
                 Name
               </label>
               <Input
@@ -398,13 +395,13 @@ function NewChannelDialog({
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
-          </div>
-          <div className="flex justify-end gap-xs px-6 pb-6">
+          </DialogPanel>
+          <DialogFooter>
             <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
             <Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>
               Create
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogPopup>
     </Dialog>

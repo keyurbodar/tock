@@ -1,20 +1,7 @@
 import { assistantCitationLabel, parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
 import { parseMarkdownFileLink } from "@tock/client/shared/markdownLinks"
 import { fileParts, splitMentions, type MentionKind } from "@tock/protocol"
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  FileText,
-  Folder,
-  Hash,
-  MessageSquare,
-  Plug,
-  Quote,
-  Sparkles,
-  User,
-} from "lucide-react"
+import { ChevronDown, ChevronRight, Sparkles } from "lucide-react"
 import {
   createContext,
   memo,
@@ -28,10 +15,11 @@ import {
 } from "react"
 import Markdown, { type Components, type ExtraProps, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { ContextChip } from "~/components/chat/ContextChip"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { titleOf, useSessions } from "~/state/app-store"
-import { useArtifactsQuery, useStoredFilesQuery } from "~/state/queries"
+import { useArtifactsQuery, useSkillsQuery, useStoredFilesQuery } from "~/state/queries"
 import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreamingText"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
@@ -298,27 +286,16 @@ function MarkdownAnchor({
   const citation = parseAssistantCitationHref(rawHref)
   if (citation) {
     const label = assistantCitationLabel(citation)
-    const title = citation.comment ? `${citation.text} — ${citation.comment}` : citation.text
-    const pillClass =
-      "inline-flex max-w-full items-center gap-1 rounded-chip bg-accent px-1.5 py-0.5 align-baseline text-footnote font-medium text-accent transition-colors duration-snap ease-out hover:bg-accent-muted"
-    if (actions.hasOpenThread) {
-      return (
-        <button
-          type="button"
-          title={title}
-          onClick={() => actions.openThread(citation.threadId)}
-          className={pillClass}
-        >
-          <Quote className="size-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">“{label}”</span>
-        </button>
-      )
-    }
+    const tip = citation.comment ? `${citation.text} — ${citation.comment}` : citation.text
     return (
-      <a href={`/t/${encodeURIComponent(citation.threadId)}`} title={title} className={pillClass}>
-        <Quote className="size-3 shrink-0" aria-hidden="true" />
-        <span className="truncate">“{label}”</span>
-      </a>
+      <ContextChip
+        kind="citation"
+        value={citation.threadId}
+        label={label}
+        tooltip={tip}
+        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(citation.threadId)}`}
+        onClick={actions.hasOpenThread ? () => actions.openThread(citation.threadId) : undefined}
+      />
     )
   }
 
@@ -326,42 +303,31 @@ function MarkdownAnchor({
   if (fileMatch) {
     const fileId = fileMatch[1]!
     const label = hastPlainText(node).trim() || fileId
-    const chipClass =
-      "inline-flex max-w-full items-center gap-1 rounded-chip border border-hairline bg-fill-control px-1.5 py-0.5 align-baseline text-footnote font-medium text-primary transition-colors duration-snap ease-out hover:bg-fill-control-hover"
-    if (actions.hasOpenFile) {
-      return (
-        <button type="button" onClick={() => actions.openFile(fileId, label)} className={chipClass}>
-          <FileText className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-          <span className="truncate">{children}</span>
-        </button>
-      )
-    }
     return (
-      <a href={`/api/files/${encodeURIComponent(fileId)}`} target="_blank" rel="noopener noreferrer" className={chipClass}>
-        <FileText className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-        <span className="truncate">{children}</span>
-      </a>
+      <ContextChip
+        kind="file"
+        value={`${fileId}/${label}`}
+        label={label}
+        className="chat-markdown-file-link"
+        href={actions.hasOpenFile ? undefined : `/api/files/${encodeURIComponent(fileId)}`}
+        external={!actions.hasOpenFile}
+        onClick={actions.hasOpenFile ? () => actions.openFile(fileId, label) : undefined}
+      />
     )
   }
 
   const threadMatch = TOCK_THREAD_HREF.exec(rawHref)
   if (threadMatch) {
     const threadId = threadMatch[1]!
-    const chipClass =
-      "inline-flex max-w-full items-center gap-1 rounded-chip border border-hairline bg-fill-control px-1.5 py-0.5 align-baseline text-footnote font-medium text-primary transition-colors duration-snap ease-out hover:bg-fill-control-hover"
-    if (actions.hasOpenThread) {
-      return (
-        <button type="button" onClick={() => actions.openThread(threadId)} className={chipClass}>
-          <MessageSquare className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-          <span className="truncate">{children}</span>
-        </button>
-      )
-    }
+    const label = hastPlainText(node).trim() || threadId
     return (
-      <a href={`/t/${encodeURIComponent(threadId)}`} className={chipClass}>
-        <MessageSquare className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-        <span className="truncate">{children}</span>
-      </a>
+      <ContextChip
+        kind="channel"
+        value={threadId}
+        label={label}
+        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(threadId)}`}
+        onClick={actions.hasOpenThread ? () => actions.openThread(threadId) : undefined}
+      />
     )
   }
 
@@ -378,6 +344,10 @@ function MarkdownAnchor({
 
   const safeExternal = safeHref(rawHref) ?? (MAILTO_RE.test(rawHref) ? rawHref : undefined)
   if (safeExternal) {
+    const text = hastPlainText(node).trim()
+    if (!MAILTO_RE.test(safeExternal) && (!text || text === safeExternal || text.startsWith("http"))) {
+      return <ContextChip kind="link" value={safeExternal} href={safeExternal} external />
+    }
     return (
       <a
         href={safeExternal}
@@ -394,14 +364,13 @@ function MarkdownAnchor({
   if (fileLink && actions.hasOpenFile) {
     const label = hastPlainText(node).trim() || fileLink.path
     return (
-      <button
-        type="button"
+      <ContextChip
+        kind="file"
+        value={fileLink.path}
+        label={label}
+        className="chat-markdown-file-link"
         onClick={() => actions.openFile(fileLink.path, label)}
-        className="inline-flex max-w-full items-center gap-1 rounded-chip border border-hairline bg-fill-control px-1.5 py-0.5 align-baseline text-footnote font-medium text-primary transition-colors duration-snap ease-out hover:bg-fill-control-hover"
-      >
-        <FileText className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-        <span className="truncate">{children}</span>
-      </button>
+      />
     )
   }
 
@@ -427,9 +396,7 @@ function MarkdownMentionChip({
   const sessions = useSessions()
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const { data: artifacts = [] } = useArtifactsQuery()
-
-  const baseChip =
-    "inline-flex max-w-full items-center gap-1 rounded-chip bg-fill-control px-1.5 py-0.5 align-baseline text-footnote font-medium text-primary transition-colors duration-snap ease-out hover:bg-fill-control-hover"
+  const { data: skills = [] } = useSkillsQuery()
 
   if (kind === "file") {
     const parts = fileParts(value)
@@ -439,120 +406,52 @@ function MarkdownMentionChip({
       parts.name !== parts.id
         ? parts.name
         : matchedFile?.name ?? matchedArtifact?.title ?? `file-${parts.id.slice(0, 8)}`
-
-    if (actions.hasOpenFile) {
-      return (
-        <button
-          type="button"
-          data-slot="context-chip"
-          data-mention=""
-          data-kind="file"
-          data-value={value}
-          onClick={() => actions.openFile(parts.id, label)}
-          className={cn(baseChip, "cursor-pointer")}
-          title={label}
-        >
-          <FileText className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-          <span className="truncate">{label}</span>
-        </button>
-      )
-    }
+    const thumbSrc =
+      matchedFile?.kind === "image" ? `/api/files/${encodeURIComponent(parts.id)}` : undefined
 
     return (
-      <a
-        href={`/api/files/${encodeURIComponent(parts.id)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-slot="context-chip"
-        data-mention=""
-        data-kind="file"
-        data-value={value}
-        className={baseChip}
-        title={label}
-      >
-        <FileText className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-        <span className="truncate">{label}</span>
-      </a>
+      <ContextChip
+        kind="file"
+        value={value}
+        label={label}
+        sizeBytes={matchedFile?.size}
+        thumbSrc={thumbSrc}
+        href={actions.hasOpenFile ? undefined : `/api/files/${encodeURIComponent(parts.id)}`}
+        external={!actions.hasOpenFile}
+        onClick={actions.hasOpenFile ? () => actions.openFile(parts.id, label) : undefined}
+      />
     )
   }
 
   if (kind === "channel") {
     const session = sessions.find((s) => s.id === value)
-    const label = session ? titleOf(session) : value
-    if (actions.hasOpenThread) {
-      return (
-        <button
-          type="button"
-          data-slot="context-chip"
-          data-mention=""
-          data-kind="channel"
-          data-value={value}
-          onClick={() => actions.openThread(value)}
-          className={cn(baseChip, "cursor-pointer")}
-          title={`#${label}`}
-        >
-          <Hash className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-          <span className="truncate">{label}</span>
-        </button>
-      )
-    }
+    const label = session ? titleOf(session) : "Deleted chat"
+    const gone = !session && sessions.length > 0
     return (
-      <a
-        href={`/t/${encodeURIComponent(value)}`}
-        data-slot="context-chip"
-        data-mention=""
-        data-kind="channel"
-        data-value={value}
-        className={baseChip}
-      >
-        <Hash className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-        <span className="truncate">{label}</span>
-      </a>
+      <ContextChip
+        kind="channel"
+        value={value}
+        label={label}
+        gone={gone}
+        href={!gone && !actions.hasOpenThread ? `/t/${encodeURIComponent(value)}` : undefined}
+        onClick={!gone && actions.hasOpenThread ? () => actions.openThread(value) : undefined}
+      />
     )
   }
 
   if (kind === "skill") {
+    const skill = skills.find((s) => s.name === value)
     return (
-      <span
-        data-slot="context-chip"
-        data-mention=""
-        data-kind="skill"
-        data-value={value}
-        className={baseChip}
-      >
-        <span className="font-mono text-secondary" aria-hidden="true">
-          /
-        </span>
-        <span className="truncate">{value}</span>
-      </span>
+      <ContextChip
+        kind="skill"
+        value={value}
+        label={value}
+        tooltip={skill?.description || `/${value}`}
+      />
     )
   }
 
-  const icon =
-    kind === "folder" ? (
-      <Folder className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-    ) : kind === "task" ? (
-      <CheckCircle2 className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-    ) : kind === "date" ? (
-      <Clock className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-    ) : kind === "app" ? (
-      <Plug className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-    ) : (
-      <User className="size-3 shrink-0 text-secondary" aria-hidden="true" />
-    )
-
-  return (
-    <span
-      data-slot="context-chip"
-      data-mention=""
-      data-kind={kind}
-      data-value={value}
-      className={baseChip}
-    >
-      {icon}
-      <span className="truncate">{value}</span>
-    </span>
-  )
+  return <ContextChip kind={kind} value={value} />
 }
 
 function MarkdownImage({ src, alt, title }: ComponentPropsWithoutRef<"img"> & ExtraProps) {

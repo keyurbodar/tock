@@ -16,6 +16,11 @@ export default defineConfig({
                   res.end(JSON.stringify({ threads: [], olderSettled: null }))
                   return
                 }
+                if (req.url?.startsWith("/api/link/icon")) {
+                  res.setHeader("content-type", "image/svg+xml")
+                  res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#888" stroke-width="1.5"/></svg>')
+                  return
+                }
                 next()
               })
             },

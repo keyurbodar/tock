@@ -106,7 +106,7 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
       <ChatMarkdown
         text={props.content}
         isStreaming={props.isStreaming}
-        side="agent"
+        side={props.side ?? "agent"}
         onSend={(msg) => void sendMessage(sessionId, msg)}
         onOpenFile={(fileId, label) => {
           if (fileId.startsWith("/")) {
