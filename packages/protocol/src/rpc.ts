@@ -1,6 +1,8 @@
+import * as Option from "effect/Option"
 import * as Rpc from "effect/rpc/Rpc"
 import * as RpcGroup from "effect/rpc/RpcGroup"
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 import { ChatEvent } from "./chat"
 import { Fallback, Open } from "./lenient"
@@ -133,13 +135,45 @@ const UnknownAppEvent = Schema.Struct({
   ),
 )
 
+const LenientOptional = <S extends Schema.Codec<any, any, never, never>>(schema: S) => {
+  const decodeValue = Schema.decodeUnknownOption(schema)
+  const encodeValue = Schema.encodeUnknownOption(schema)
+  return Schema.optional(
+    Schema.Unknown.pipe(
+      Schema.decodeTo(Schema.UndefinedOr(Schema.toType(schema)), {
+        decode: SchemaGetter.transform((value: unknown) =>
+          value === undefined || value === null ? undefined : Option.getOrUndefined(decodeValue(value)),
+        ),
+        encode: SchemaGetter.transform((value: S["Type"] | undefined) =>
+          value === undefined ? undefined : Option.getOrElse(encodeValue(value), () => value as unknown),
+        ),
+      }),
+    ),
+  )
+}
+
+const emptyThreadMeta: ThreadMeta = {
+  title: null,
+  titleSource: null,
+  icon: null,
+  tone: null,
+  readAt: 0,
+  pinned: false,
+  pinnedAt: null,
+  archived: false,
+  settledAt: null,
+  unread: false,
+  folder: null,
+  snoozedUntil: null,
+}
+
 /** One app-wide announcement (a thread row, a surface, a run starting): outside any chat's stream, and never replayed. */
 export const AppEvent = Schema.Union([
   Schema.Struct({ seq: Schema.Int, event: Schema.Literal("surface.updated"), payload: SurfaceDocumentPayload }),
   Schema.Struct({
     seq: Schema.Int,
     event: Schema.Literal("thread.meta"),
-    payload: Schema.Struct({ threadId: Schema.String, meta: ThreadMeta }),
+    payload: Schema.Struct({ threadId: Schema.String, meta: Fallback(ThreadMeta, emptyThreadMeta) }),
   }),
   Schema.Struct({
     seq: Schema.Int,
@@ -155,17 +189,17 @@ export const AppEvent = Schema.Union([
     event: Schema.Literal("session.status"),
     payload: Open({
       sessionId: Schema.String,
-      busy: Schema.Boolean,
-      failure: Schema.optional(RunFailure),
-      failureKind: Schema.optional(Schema.String),
-      failureHint: Schema.optional(Schema.String),
-      retryable: Schema.optional(Schema.Boolean),
+      busy: Fallback(Schema.Boolean, false),
+      failure: LenientOptional(RunFailure),
+      failureKind: LenientOptional(Schema.String),
+      failureHint: LenientOptional(Schema.String),
+      retryable: LenientOptional(Schema.Boolean),
     }),
   }),
   Schema.Struct({
     seq: Schema.Int,
     event: Schema.Literal("session.error"),
-    payload: Open({ sessionId: Schema.String, error: Schema.String }),
+    payload: Open({ sessionId: Schema.String, error: Fallback(Schema.String, "") }),
   }),
   Schema.Struct({
     seq: Schema.Int,

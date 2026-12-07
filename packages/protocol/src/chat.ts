@@ -1,6 +1,45 @@
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
 import { Fallback, LenientArray } from "./lenient"
 import { AssistantMessage, Entries, LiveState, QueuedSend, StepRecord } from "./schema"
+
+const LenientOptional = <S extends Schema.Codec<any, any, never, never>>(schema: S) => {
+  const decodeValue = Schema.decodeUnknownOption(schema)
+  const encodeValue = Schema.encodeUnknownOption(schema)
+  return Schema.optional(
+    Schema.Unknown.pipe(
+      Schema.decodeTo(Schema.UndefinedOr(Schema.toType(schema)), {
+        decode: SchemaGetter.transform((value: unknown) =>
+          value === undefined || value === null ? undefined : Option.getOrUndefined(decodeValue(value)),
+        ),
+        encode: SchemaGetter.transform((value: S["Type"] | undefined) =>
+          value === undefined ? undefined : Option.getOrElse(encodeValue(value), () => value as unknown),
+        ),
+      }),
+    ),
+  )
+}
+
+const LenientOptionalNullOr = <S extends Schema.Codec<any, any, never, never>>(schema: S, onInvalid: S["Type"] | null | undefined) => {
+  const decodeValue = Schema.decodeUnknownOption(schema)
+  const encodeValue = Schema.encodeUnknownOption(schema)
+  return Schema.optional(
+    Schema.Unknown.pipe(
+      Schema.decodeTo(Schema.UndefinedOr(Schema.NullOr(Schema.toType(schema))), {
+        decode: SchemaGetter.transform((value: unknown) => {
+          if (value === undefined) return undefined
+          if (value === null) return null
+          return Option.getOrElse(decodeValue(value), () => onInvalid)
+        }),
+        encode: SchemaGetter.transform((value: S["Type"] | null | undefined) => {
+          if (value === undefined || value === null) return value
+          return Option.getOrElse(encodeValue(value), () => value as unknown)
+        }),
+      }),
+    ),
+  )
+}
 
 /** A send the server placed into the transcript: the operationId the client minted, and the entry that carries it. */
 const Placed = Schema.Struct({ operationId: Schema.String, entryId: Schema.String })
@@ -36,12 +75,12 @@ export type ChatSnapshot = typeof ChatSnapshot.Type
 export const ChatUpdate = Schema.Struct({
   type: Schema.Literal("update"),
   seq: Seq,
-  entries: Schema.optional(Entries),
-  live: Schema.optional(Schema.NullOr(LiveState)),
-  steps: Schema.optional(LenientArray(StepRecord)),
-  queued: Schema.optional(LenientArray(QueuedSend)),
-  placed: Schema.optional(LenientArray(Placed)),
-  error: Schema.optional(Schema.NullOr(Schema.String)),
+  entries: LenientOptional(Entries),
+  live: LenientOptionalNullOr(LiveState, undefined),
+  steps: LenientOptional(LenientArray(StepRecord)),
+  queued: LenientOptional(LenientArray(QueuedSend)),
+  placed: LenientOptional(LenientArray(Placed)),
+  error: LenientOptionalNullOr(Schema.String, null),
 })
 export type ChatUpdate = typeof ChatUpdate.Type
 
@@ -54,9 +93,9 @@ const ChatStreaming = Schema.Struct({
   type: Schema.Literal("streaming"),
   seq: Seq,
   rev: Seq,
-  message: Schema.optional(Schema.NullOr(AssistantMessage)),
-  append: Schema.optional(Schema.Array(Schema.Struct({ index: Seq, text: Schema.String }))),
-  outputs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  message: LenientOptionalNullOr(AssistantMessage, null),
+  append: LenientOptional(LenientArray(Schema.Struct({ index: Seq, text: Schema.String }))),
+  outputs: LenientOptional(Schema.Record(Schema.String, Schema.String)),
 })
 export type ChatStreaming = typeof ChatStreaming.Type
 

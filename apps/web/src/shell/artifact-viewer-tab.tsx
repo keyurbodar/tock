@@ -481,8 +481,12 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
           }}
           refreshPolicy={refreshPolicy()}
           onRefreshPolicyChange={(policy) => {
-            setRefreshPolicy(policy)
-            toast({ type: "info", title: "Refresh cadence updated" })
+            if (policy === refreshPolicy()) return
+            toast({
+              type: "info",
+              title: "Refresh cadence is managed by the artifact",
+              description: "Ask Tock in chat to change this artifact’s refresh schedule.",
+            })
           }}
           onRefreshNow={() => void handleRefresh()}
           refreshing={refreshing()}

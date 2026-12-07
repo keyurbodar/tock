@@ -1,4 +1,3 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { TaskId } from "@earendil-works/pi-durable";
 import type { PiHarness } from "agents/harness/pi";
 import { OwnerAnswer, type OwnerAsk } from "../runtime/tools/index.js";
@@ -60,6 +59,7 @@ export interface RunStateDeps {
     sessionId?: string,
   ) => Promise<NotifyResult>;
   readonly endRun: (sessionId: string) => Promise<void>;
+  readonly ensureSessionWatch?: (sessionId: string) => Promise<void>;
   readonly queuedSends: (sessionId: string) => Promise<QueuedSend[]>;
   readonly announceQueue: (sessionId: string) => Promise<QueuedSend[]>;
   readonly warn: (key: string, message: string, cause: unknown) => void;
@@ -160,13 +160,13 @@ export class RunStateStore {
   async answerAsk(sessionId: string, answer: string): Promise<{ answered: boolean }> {
     const pending = this.getPendingAsk(sessionId);
     if (!pending) throw new Error("no_pending_ask");
-    const pi = await this.deps.harness.pi();
-    const result = await pi.signal(
+    await this.deps.ensureSessionWatch?.(sessionId);
+    // Use harness.signal (not pi().signal) so PiHarness schedules the wake job before signaling.
+    const result = await this.deps.harness.signal(
       pending.taskId,
       OwnerAnswer,
       "answer",
       { answer },
-      BACKGROUND_CONTEXT,
     );
     const answered = result === "delivered" || result === "duplicate";
     if (answered) {

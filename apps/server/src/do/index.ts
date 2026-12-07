@@ -204,7 +204,7 @@ export class TockDO extends DurableObject<Env> {
       sql: ctx.storage.sql, scheduler: this.scheduler, harness: this.harness,
       announce: (ev, p) => this.stream.announce(ev, p),
       notifyOwner: (t, b, u, sid) => ops.notifyOwner(this.tockCtx, t, b, u, sid),
-      endRun: (sid) => this.endRun(sid),
+      endRun: (sid) => this.endRun(sid), ensureSessionWatch: (sid) => this.stream.ensureSessionWatch(sid),
       queuedSends: (sid) => this.stream.queuedSends(sid),
       announceQueue: (sid) => this.stream.announceQueue(sid),
       warn: (k, m, c) => this.warn(k, m, c),
@@ -275,9 +275,10 @@ export class TockDO extends DurableObject<Env> {
 
   async onStart(): Promise<void> {
     await this.seedCredentials();
+    await this.busySessions();
+    await this.stream.restoreSubscribedWatches();
     this.ctx.waitUntil(
       Promise.allSettled([
-        this.busySessions(),
         this.mcp.dropOrphanServers(),
         this.routines.syncBuiltins(this.settingsStore.get()),
       ]),
@@ -488,14 +489,16 @@ export class TockDO extends DurableObject<Env> {
 
   private async busySessions(): Promise<ReadonlySet<string>> {
     const sessions = await this.harness.sessions.list().catch((c) => { this.warn("session.list", "pi sessions could not be listed", c); return []; });
+    const busyWatches: Promise<void>[] = [];
     for (const s of sessions) {
       const sid = String(s.id);
       this.threads.thread(sid);
       if (s.busy) {
         this.runningSessions.add(sid);
-        void this.stream.ensureSessionWatch(sid).catch((e) => this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e));
+        busyWatches.push(this.stream.ensureSessionWatch(sid, { reconcileInitial: true }).catch((e) => this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e)));
       }
     }
+    if (busyWatches.length) await Promise.allSettled(busyWatches);
     return new Set(sessions.filter((s) => s.busy).map((s) => String(s.id)));
   }
 

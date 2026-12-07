@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as FiberHandle from "effect/FiberHandle"
@@ -167,9 +168,9 @@ function markSession(s: AppState, sessionId: string) {
   const session = s.sessions.find((item) => item.id === sessionId)
   if (!session) return
   const state = s.threads[sessionId]
-  const busy = state?.live?.run !== undefined
-  const status = statusNow(session, state)
+  const busy = state?.live?.run !== undefined || (!fresh.has(sessionId) && state?.live === null && session.busy)
   if (session.busy !== busy) session.busy = busy
+  const status = statusNow(session, state)
   if (session.status !== status) session.status = status
 }
 
@@ -269,6 +270,7 @@ Effect.runFork(
       Effect.sync(() => {
         setApp((s) => {
           s.connection = connection
+          for (const session of s.sessions) markSession(s, session.id)
         })
         if (connection !== "open") return
         void refreshSessions()
@@ -282,7 +284,12 @@ Effect.runFork(
         const open = openChat()
         if (open && !streams.has(open)) void subscribe(open)
         void flushOutbox()
-      }),
+      }).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => Effect.logError("[app] connection transition failed", cause),
+        ),
+      ),
     ),
   ),
 )
@@ -342,7 +349,15 @@ function markRead(sessionId: string, immediate = true) {
 
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) return
+    if (document.hidden) {
+      // If a rAF flush was queued right before tab hide, browsers suspend rAF: flush via microtask immediately.
+      if (flushRafId !== 0) {
+        cancelAnimationFrame(flushRafId)
+        flushRafId = 0
+        queueMicrotask(flushChats)
+      }
+      return
+    }
     const open = openChat()
     if (open) markRead(open)
   })
@@ -422,6 +437,7 @@ function handleAppEvent(ev: AppEvent): void {
       const exists = app.sessions.some((session) => session.id === sessionId)
       if (!exists) void refreshSessions()
       // Never clobber `chats` live state out-of-band here; resync the stream if it drifted from server truth.
+      const driftedIdle = !busy && chats.get(sessionId)?.live?.run !== undefined
       setApp((s) => {
         const known = s.sessions.find((session) => session.id === sessionId)
         if (!known) return
@@ -429,6 +445,11 @@ function handleAppEvent(ev: AppEvent): void {
         const status = statusNow(known, s.threads[sessionId])
         if (known.status !== status) known.status = status
       })
+      if (driftedIdle) {
+        streamChat(sessionId, true)
+      } else if (busy && openChat() === sessionId && !streams.has(sessionId)) {
+        void subscribe(sessionId)
+      }
       if (!busy) {
         markRead(sessionId)
         void refreshSessions().then(() => noteFinished(sessionId, failure, failureHint))
@@ -439,26 +460,45 @@ function handleAppEvent(ev: AppEvent): void {
       const { sessionId, error } = ev.payload
       announce(`Error: ${error}`)
       toast({ type: "error", title: titleOf(app.sessions.find((item) => item.id === sessionId)), description: error })
-      const current = chatOf(sessionId)
-      chats.set(sessionId, { ...current, error })
-      markChatDirty(sessionId)
+      if (chats.has(sessionId) || openChat() === sessionId) {
+        const current = chatOf(sessionId)
+        chats.set(sessionId, { ...current, error })
+        markChatDirty(sessionId)
+      }
       return
     }
   }
 }
 
 // Single typed consumer of the shared `events.subscribe` PubSub.
-Effect.runFork(Stream.fromPubSub(rpc.appEvents).pipe(Stream.runForEach((ev) => Effect.sync(() => handleAppEvent(ev)))))
+Effect.runFork(
+  Stream.fromPubSub(rpc.appEvents).pipe(
+    Stream.runForEach((ev) =>
+      Effect.sync(() => handleAppEvent(ev)).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => Effect.logError(`[app] handleAppEvent(${ev.event}) failed`, cause),
+        ),
+      ),
+    ),
+  ),
+)
+
+let sessionsFromServer = false
 
 export async function boot() {
   // Start the RPC transport immediately — never block socket dial on IndexedDB reads.
   rpc.start()
 
-  // Single-TX IDB v3 boot snapshot (sessions + active thread tail + outbox) in Dedicated Worker.
-  void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(openChat()).then((snap) => {
+  const bootActiveId =
+    openChat() ?? (typeof location !== "undefined" ? location.pathname.match(/^\/t\/([^/?#]+)/)?.[1] : undefined)
+
+  // Single-TX IDB boot snapshot (sessions + active thread tail + outbox) in Dedicated Worker.
+  void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(bootActiveId).then((snap) => {
     const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]
-    if (cached?.length && !app.sessionsLoaded) {
+    if (cached?.length && !sessionsFromServer) {
       setApp((s) => {
+        if (sessionsFromServer) return
         s.sessions = cached.map((session) => ({ ...session, status: session.status ?? "idle", meta: { ...noMeta, ...session.meta } }))
         for (const session of s.sessions) markSession(s, session.id)
         // A cached list is a list: the shell opens on it while the server's RPC copy is on its way.
@@ -512,6 +552,13 @@ const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function
     plainTitle: plainTitle(session.title),
     meta: { ...noMeta, ...session.meta },
   }))
+  sessionsFromServer = true
+  const drifted: string[] = []
+  for (const session of fromServer) {
+    if (!session.busy && chats.get(session.id)?.live?.run !== undefined) {
+      drifted.push(session.id)
+    }
+  }
   const sessions = ordered(mergeSessions(fromServer, snapshot(app.sessions), asked, (id) => (app.threads[id]?.pending.length ?? 0) > 0))
   for (const session of sessions) session.status = statusNow(session, app.threads[session.id])
   setApp((s) => {
@@ -519,6 +566,7 @@ const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function
     s.sessionsLoaded = true
   })
   void idb.putSessions(sessions)
+  for (const sessionId of drifted) streamChat(sessionId, true)
 })
 
 export function refreshSessions(): Promise<void> {
@@ -554,6 +602,7 @@ const chats = new Map<string, ChatState>()
 const streams = new Map<string, () => void>()
 const dirty = new Set<string>()
 let flushingChats = false
+let flushRafId = 0
 
 /** The fields the reducer does not hold: the read divider as it stood when the chat opened, and whether the server answered. */
 const readFrom = new Map<string, number | null>()
@@ -570,8 +619,14 @@ function markChatDirty(sessionId: string) {
   dirty.add(sessionId)
   if (flushingChats) return
   flushingChats = true
-  if (document.hidden) queueMicrotask(flushChats)
-  else requestAnimationFrame(flushChats)
+  if (document.hidden) {
+    queueMicrotask(flushChats)
+  } else {
+    flushRafId = requestAnimationFrame(() => {
+      flushRafId = 0
+      flushChats()
+    })
+  }
 }
 
 /** The reducer's state as the views read it: every field here is derived, none of them written by the transport. */
@@ -593,6 +648,10 @@ function project(chat: ChatState, from: number | null, isFresh: boolean): Thread
 
 function flushChats() {
   flushingChats = false
+  if (flushRafId !== 0) {
+    cancelAnimationFrame(flushRafId)
+    flushRafId = 0
+  }
   if (dirty.size === 0) return
   const batch = [...dirty]
   dirty.clear()
@@ -600,8 +659,12 @@ function flushChats() {
     for (const sessionId of batch) {
       const chat = chats.get(sessionId)
       if (!chat) continue
-      s.threads[sessionId] = project(chat, readFrom.get(sessionId) ?? null, fresh.has(sessionId))
-      markSession(s, sessionId)
+      try {
+        s.threads[sessionId] = project(chat, readFrom.get(sessionId) ?? null, fresh.has(sessionId))
+        markSession(s, sessionId)
+      } catch (err) {
+        console.error(`[app] flushChats(${sessionId}) failed:`, err)
+      }
     }
   })
   for (const sessionId of batch) if (chats.get(sessionId)?.live?.run === undefined) cacheThread(sessionId)
@@ -612,8 +675,8 @@ function flushChats() {
 /** A chat painted from the cache as a snapshot at the sequence it was cached at: the server's own snapshot replaces it. */
 function paintCached(sessionId: string, entries: readonly EntryRecord[], stream: SessionStream | null, immediate = false) {
   const chat = chatOf(sessionId)
-  if (chat.entries.length > 0) return
-  const next = applyServerEvent(chat, {
+  if (chat.entries.length > 0 || chat.phase === "ready" || chat.live !== null || chat.streamId !== null) return
+  const applied = applyServerEvent(chat, {
     type: "snapshot",
     streamId: stream?.streamId ?? "",
     seq: stream?.seq ?? 0,
@@ -625,6 +688,7 @@ function paintCached(sessionId: string, entries: readonly EntryRecord[], stream:
     queued: [],
     placed: [],
   })
+  const next: ChatState = stream === null ? { ...applied, streamId: null } : applied
   chats.set(sessionId, next)
   if (immediate) {
     setApp((s) => {
@@ -673,34 +737,37 @@ function streamChat(sessionId: string, reset: boolean) {
   } else {
     void warm(sessionId)
   }
-  streams.set(
-    sessionId,
-    rpc.subscribe(
-      `chat:${sessionId}`,
-      "chat.subscribe",
-      () => {
-        const state = chatOf(sessionId)
-        return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
-      },
-      (event) => {
-        const prev = chatOf(sessionId)
-        const next = applyServerEvent(prev, event)
-        chats.set(sessionId, next)
-        if (next.stale) {
-          streamChat(sessionId, true)
-          return
-        }
-        if (event.type === "snapshot") {
-          fresh.add(sessionId)
-          markRead(sessionId)
-        }
-        // A resumed stream (cached chat, reconnect) ends its catch-up with synced instead of a snapshot: the server has
-        // answered just the same, so a waiting ask may dock.
-        if (event.type === "synced") fresh.add(sessionId)
-        markChatDirty(sessionId)
-      },
-    ),
+  let cancelled = false
+  const unsub = rpc.subscribe(
+    `chat:${sessionId}`,
+    "chat.subscribe",
+    () => {
+      const state = chatOf(sessionId)
+      return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
+    },
+    (event) => {
+      if (cancelled) return
+      const prev = chatOf(sessionId)
+      const next = applyServerEvent(prev, event)
+      chats.set(sessionId, next)
+      if (next.stale) {
+        streamChat(sessionId, true)
+        return
+      }
+      if (event.type === "snapshot") {
+        fresh.add(sessionId)
+        markRead(sessionId)
+      }
+      // A resumed stream (cached chat, reconnect) ends its catch-up with synced instead of a snapshot: the server has
+      // answered just the same, so a waiting ask may dock.
+      if (event.type === "synced") fresh.add(sessionId)
+      markChatDirty(sessionId)
+    },
   )
+  streams.set(sessionId, () => {
+    cancelled = true
+    unsub()
+  })
 }
 
 async function warm(sessionId: string) {
@@ -728,6 +795,14 @@ export function preload(sessionId: string) {
   if (last && last !== openChat() && !recent.includes(last)) {
     streams.get(last)?.()
     streams.delete(last)
+    if ((chats.get(last)?.sends.length ?? 0) === 0) {
+      chats.delete(last)
+      fresh.delete(last)
+      setApp((s) => {
+        delete s.threads[last]
+        markSession(s, last)
+      })
+    }
   }
   previewing = sessionId
   streamChat(sessionId, false)
@@ -763,8 +838,7 @@ function deliverOne(item: Outgoing): Effect.Effect<void> {
           markChatDirty(item.sessionId)
           emitUiEvent({ type: "send-failed", sessionId: item.sessionId, text: item.text })
           setApp((s) => {
-            const known = s.sessions.find((session) => session.id === item.sessionId)
-            if (known) Object.assign(known, { busy: false })
+            markSession(s, item.sessionId)
           })
           void refreshSessions()
           return
@@ -776,15 +850,24 @@ function deliverOne(item: Outgoing): Effect.Effect<void> {
     }).pipe(
       Effect.catch((cause) =>
         Effect.sync(() => {
-          if (cause.code === "disconnected") return
+          if (cause.code === "disconnected") {
+            // If `chat.send` timed out while the socket stayed open, retry outbox delivery once liveness settles.
+            if (rpc.state === "open") {
+              Effect.runFork(
+                Effect.sleep("2 seconds").pipe(
+                  Effect.andThen(Effect.sync(() => { if (rpc.state === "open") void flushOutbox() })),
+                ),
+              )
+            }
+            return
+          }
           void idb.del("outbox", item.id)
           const error = cause.message || "Failed to send message."
           chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error }))
           markChatDirty(item.sessionId)
           emitUiEvent({ type: "send-failed", sessionId: item.sessionId, text: item.text })
           setApp((s) => {
-            const known = s.sessions.find((session) => session.id === item.sessionId)
-            if (known) Object.assign(known, { busy: false })
+            markSession(s, item.sessionId)
           })
           void refreshSessions()
         }),
@@ -876,6 +959,7 @@ export async function abort(sessionId: string) {
       void refreshSessions()
     }
   } catch {
+    streamChat(sessionId, true)
     void refreshSessions()
   }
 }
@@ -906,7 +990,11 @@ export async function updateThread(threadId: string, patch: Partial<ThreadMeta>)
       const target = s.sessions.find((session) => session.id === threadId) as { meta: ThreadMeta } | undefined
       if (!target) return
       const next: Record<string, unknown> = { ...target.meta }
-      for (const key of keys) if (!rollback || target.meta[key] === optimistic[key]) next[key] = values[key]
+      for (const key of keys) {
+        if (key in values && values[key] !== undefined && (!rollback || target.meta[key] === optimistic[key])) {
+          next[key] = values[key]
+        }
+      }
       target.meta = next as unknown as ThreadMeta
       ordered(s.sessions)
     })

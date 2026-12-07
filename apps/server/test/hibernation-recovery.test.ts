@@ -1,0 +1,208 @@
+import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { fauxAssistantMessage, fauxText, fauxToolCall, type MutableModels, fauxProvider } from "@earendil-works/pi-ai";
+import type { ChatEvent } from "@tock/protocol";
+import type { TockDO } from "../src/do/index.js";
+import { readAttachment, writeAttachment } from "../src/do/ws-codec.js";
+import { connect, pendingAsk, until } from "./support/rpc.js";
+
+const askTool = () =>
+  fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "question", question: "Continue?" })], {
+    stopReason: "toolUse",
+  });
+
+describe("DO hibernation, eviction, and watch recovery", () => {
+  it("persists pi.live across DO eviction so busySessions() stays true and ask.answer resumes via harness.signal", async () => {
+    const owner = "hibernation-live@test";
+    const tock = await connect(owner, [askTool()]);
+    const threadId = crypto.randomUUID();
+    await tock.chat(threadId);
+    await tock.call("chat.send", { sessionId: threadId, text: "start task", operationId: "op-live-1" });
+    await until(() => tock.messages(threadId).then(pendingAsk), "pending ask before eviction");
+    tock.close();
+
+    // Evict the Durable Object completely (wipes all RAM including #convCache and activeWatches).
+    await evictDurableObject(tock.stub);
+
+    // Reconnect a fresh client with a scripted reply for after the ask is answered.
+    const again = await connect(owner, [fauxAssistantMessage(fauxText("Completed after eviction."))]);
+    const listAfterEvict = await again.call("session.list");
+    const row = listAfterEvict.threads.find((t) => t.id === threadId);
+    // CRITICAL: pi.live survived eviction so busySessions() knows the run is still active!
+    expect(row?.busy).toBe(true);
+
+    const feed = await again.chat(threadId);
+    const snap = feed.last("snapshot");
+    expect(snap?.live?.run).toBeDefined();
+
+    // Answer the ask (must arm watch and schedule PiHarness wake via harness.signal).
+    const ans = await again.call("ask.answer", { sessionId: threadId, answer: "yes" });
+    expect(ans.answered).toBe(true);
+
+    // Wait for the live update delivering the final reply and settling live.run!
+    await feed.until(
+      () =>
+        feed.events.find(
+          (ev) =>
+            ev.type === "update" &&
+            ev.entries?.some((entry) => JSON.stringify(entry).includes("Completed after eviction.")),
+        ),
+      "final reply pushed live over chat.subscribe after eviction + ask.answer",
+    );
+    await feed.until(
+      () => feed.events.find((ev) => ev.type === "update" && ev.live !== undefined && ev.live?.run === undefined),
+      "idle live state pushed live",
+    );
+    again.close();
+  }, 30_000);
+
+  it("reconciles a hibernated WebSocket after DO wake without requiring reconnect or refresh", async () => {
+    const owner = "hibernation-ws-reconcile@test";
+    const tock = await connect(owner, [fauxAssistantMessage(fauxText("First reply.")), fauxAssistantMessage(fauxText("Second reply."))]);
+    const threadId = crypto.randomUUID();
+    const feed = await tock.chat(threadId);
+
+    // Run turn 1 normally so the WebSocket attachment has chatSubs with seenSeq > 0.
+    await tock.call("chat.send", { sessionId: threadId, text: "hello 1", operationId: "op-rec-1" });
+    await feed.until(
+      () =>
+        feed.events.find(
+          (ev) =>
+            ev.type === "update" &&
+            ev.entries?.some((entry) => JSON.stringify(entry).includes("First reply.")),
+        ),
+      "first reply delivered",
+    );
+
+    // Simulate DO hibernation/watch loss: drop in-memory watches, advance pi while unwatched,
+    // then invoke restoreSubscribedWatches() (as onStart() does on DO wake).
+    await runInDurableObject(tock.stub, async (instance: TockDO) => {
+      const inner = instance as unknown as {
+        stream: {
+          activeWatches: Map<string, { stop(): Promise<void> }>;
+          liveSent: Map<string, string>;
+          restoreSubscribedWatches(): Promise<void>;
+        };
+        threads: { session(id: string): string | undefined };
+        harness: { prompt(text: string, opts: { session: string }): Promise<unknown> };
+      };
+      const sid = inner.threads.session(threadId)!;
+      for (const watch of inner.stream.activeWatches.values()) {
+        await watch.stop().catch(() => undefined);
+      }
+      inner.stream.activeWatches.clear();
+      inner.stream.liveSent.clear();
+
+      // Complete a turn while NO watch is attached (exact state when alarm completes before watch re-attach).
+      await inner.harness.prompt("unwatched turn", { session: sid });
+
+      // Wake reconciliation restores watches and immediately reconciles watch.value to hibernated sockets!
+      await inner.stream.restoreSubscribedWatches();
+    });
+
+    // The EXISTING WebSocket (never reconnected!) MUST receive the missed reply + idle live state!
+    await feed.until(
+      () =>
+        feed.events.find(
+          (ev) =>
+            ev.type === "update" &&
+            ev.entries?.some((entry) => JSON.stringify(entry).includes("Second reply.")),
+        ),
+      "missed reply reconciled onto existing hibernated WebSocket",
+    );
+    tock.close();
+  }, 30_000);
+
+  it("forces a fresh snapshot instead of stale synced when resuming a cursor after DO eviction", async () => {
+    const owner = "hibernation-stale-resume@test";
+    const tock = await connect(owner, [fauxAssistantMessage(fauxText("Before evict.")), fauxAssistantMessage(fauxText("While unwatched."))]);
+    const threadId = crypto.randomUUID();
+    const feed = await tock.chat(threadId);
+    await tock.call("chat.send", { sessionId: threadId, text: "turn 1", operationId: "op-sr-1" });
+    await feed.until(
+      () =>
+        feed.events.find(
+          (ev) =>
+            ev.type === "update" &&
+            ev.entries?.some((entry) => JSON.stringify(entry).includes("Before evict.")),
+        ),
+      "turn 1 reply",
+    );
+    const snap = feed.last("snapshot")!;
+    const lastUpdate = feed.last("update")!;
+    tock.close();
+
+    // Evict DO, run a turn unwatched, then reconnect with the OLD (streamId, seq) cursor.
+    await evictDurableObject(tock.stub);
+    await runInDurableObject(tock.stub, async (instance: TockDO) => {
+      const faux = fauxProvider();
+      (instance as unknown as { models: MutableModels }).models.setProvider(faux.provider);
+      faux.setResponses([fauxAssistantMessage(fauxText("While unwatched."))]);
+      const model = faux.getModel();
+      await instance.updateSettings({ model: `${model.provider}/${model.id}` });
+      const sid = (instance as unknown as { threads: { session(id: string): string | undefined } }).threads.session(threadId)!;
+      await instance.chatPrompt("turn 2 while unwatched", sid);
+    });
+
+    // Raw WS subscribe passing the OLD streamId + seq cursor: server MUST send a fresh snapshot (not just `synced`)!
+    const res = await SELF.fetch("https://tock.local/ws", {
+      headers: { upgrade: "websocket", "x-tock-owner": owner },
+    });
+    const ws = res.webSocket!;
+    ws.accept();
+    const received: ChatEvent[] = [];
+    ws.addEventListener("message", (ev) => {
+      const frame = JSON.parse(String(ev.data)) as { _tag?: string; values?: ChatEvent[] };
+      if (frame._tag === "Chunk" && Array.isArray(frame.values)) received.push(...frame.values);
+    });
+    ws.send(
+      JSON.stringify({
+        _tag: "Request",
+        id: "resume-1",
+        tag: "chat.subscribe",
+        payload: { sessionId: threadId, streamId: snap.streamId, seq: lastUpdate.seq },
+      }),
+    );
+
+    const freshSnap = await until(
+      () => received.find((ev): ev is Extract<ChatEvent, { type: "snapshot" }> => ev.type === "snapshot"),
+      "fresh snapshot on stale post-eviction cursor",
+    );
+    expect(JSON.stringify(freshSnap.entries)).toContain("While unwatched.");
+    ws.close();
+  }, 30_000);
+
+  it("compacts duplicate threadIds and stays under Cloudflare 2048-byte WebSocket attachment limit", () => {
+    let stored: unknown = null;
+    const fakeWs = {
+      readyState: 1,
+      serializeAttachment: (value: unknown) => {
+        const size = JSON.stringify(value).length;
+        if (size > 2048) throw new Error(`Attachment exceeds 2048 bytes: ${size}`);
+        stored = value;
+      },
+      deserializeAttachment: () => stored,
+    } as unknown as WebSocket;
+
+    const manySubs = Array.from({ length: 40 }, (_, i) => ({
+      requestId: `req-${i}-${"x".repeat(12)}`,
+      threadId: i < 10 ? "dup-thread" : `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`,
+      seenSeq: i,
+      seenRev: i,
+    }));
+
+    expect(() =>
+      writeAttachment(fakeWs, {
+        owner: "owner@example.com",
+        chatSubs: manySubs,
+        appSubIds: ["app-1", "app-1", "app-2", "app-3", "app-4", "app-5"],
+      }),
+    ).not.toThrow();
+
+    const readBack = readAttachment(fakeWs);
+    expect(JSON.stringify(readBack).length).toBeLessThanOrEqual(1750);
+    // Duplicate threadIds are deduplicated, and appSubIds are deduplicated & capped.
+    expect(readBack.chatSubs.filter((s) => s.threadId === "dup-thread").length).toBeLessThanOrEqual(1);
+    expect(readBack.appSubIds.length).toBeLessThanOrEqual(4);
+  });
+});

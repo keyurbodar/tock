@@ -58,7 +58,9 @@ const frameProblem = (frame: unknown): { readonly id: RpcRequestId } | null => {
   if (value === null) return { id: "invalid_frame" }
   const id: RpcRequestId = isRequestId(value.id) ? value.id : "invalid_frame"
   if (typeof value._tag !== "string" || !ENVELOPE.has(value._tag)) return { id }
-  if (value._tag === "Request" && (typeof value.tag !== "string" || !RpcProtocol.requests.has(value.tag))) return { id }
+  if (value._tag === "Request" && (!isRequestId(value.id) || typeof value.tag !== "string" || !RpcProtocol.requests.has(value.tag))) {
+    return { id }
+  }
   return null
 }
 
@@ -120,21 +122,56 @@ export const safeSend = (ws: WebSocket, data: string): boolean => {
   }
 }
 
+/** Cloudflare WebSocket serializeAttachment hard limit is 2,048 bytes (structured clone); stay comfortably under it. */
+const MAX_ATTACHMENT_JSON_BYTES = 1_750
+
+const compactAttachment = (attachment: SocketAttachment): SocketAttachment => {
+  // Deduplicate chatSubs by threadId (keeping newest entry) and appSubIds.
+  const byThread = new Map<string, ChatSubEntry>()
+  for (const sub of attachment.chatSubs) byThread.set(sub.threadId, sub)
+  let chatSubs = [...byThread.values()]
+  const appSubIds = [...new Set(attachment.appSubIds)].slice(-4)
+  let next: SocketAttachment = { owner: attachment.owner, chatSubs, appSubIds }
+  while (chatSubs.length > 1 && JSON.stringify(next).length > MAX_ATTACHMENT_JSON_BYTES) {
+    chatSubs = chatSubs.slice(1)
+    next = { owner: attachment.owner, chatSubs, appSubIds }
+  }
+  return next
+}
+
 export const readAttachment = (ws: WebSocket): SocketAttachment => {
-  const raw = ws.deserializeAttachment() as Partial<SocketAttachment> | null | undefined
-  if (raw && typeof raw === "object") {
-    return {
-      owner: typeof raw.owner === "string" ? raw.owner : "",
-      chatSubs: Array.isArray(raw.chatSubs) ? raw.chatSubs : [],
-      appSubIds: Array.isArray(raw.appSubIds) ? raw.appSubIds : [],
+  try {
+    const raw = ws.deserializeAttachment() as Partial<SocketAttachment> | null | undefined
+    if (raw && typeof raw === "object") {
+      return {
+        owner: typeof raw.owner === "string" ? raw.owner : "",
+        chatSubs: Array.isArray(raw.chatSubs) ? raw.chatSubs : [],
+        appSubIds: Array.isArray(raw.appSubIds) ? raw.appSubIds : [],
+      }
     }
+  } catch {
+    // Corrupted or closed socket attachment falls back cleanly to empty state.
   }
   return { owner: "", chatSubs: [], appSubIds: [] }
 }
 
 export const writeAttachment = (ws: WebSocket, attachment: SocketAttachment): void => {
   if (ws.readyState !== 1) return
-  ws.serializeAttachment(attachment)
+  const compacted = compactAttachment(attachment)
+  try {
+    ws.serializeAttachment(compacted)
+  } catch {
+    // Last-resort minimal write keeping only the most recent sub so we never crash broadcasts or onView.
+    try {
+      ws.serializeAttachment({
+        owner: compacted.owner.slice(0, 128),
+        chatSubs: compacted.chatSubs.slice(-1),
+        appSubIds: compacted.appSubIds.slice(-1),
+      })
+    } catch {
+      // Socket closed or unrecoverable; ignore.
+    }
+  }
 }
 
 const errorDetails = (cause: unknown): { readonly code: string; readonly message: string } => ({
@@ -220,7 +257,12 @@ export const dispatchWebSocketMessage = async (
         }
 
         if (tag === "events.subscribe") {
-          commands.subscribeEvents(ws, id)
+          try {
+            commands.subscribeEvents(ws, id)
+          } catch (cause) {
+            const err = errorDetails(cause)
+            safeSend(ws, encodeFailure(id, err.code, err.message))
+          }
           break
         }
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
-import { ChatEvent, type AssistantMessage, type EntryRecord, type LiveState, type StepRecord } from "@tock/protocol"
-import { applyLocalEvent, applyServerEvent, initialChatState, isWorking, liveView, partingAnswer, pendingSends, snapshotOf, type ChatState, type LocalEvent } from "./chat"
+import { AppEvent, ChatEvent, type AssistantMessage, type EntryRecord, type LiveState, type StepRecord } from "@tock/protocol"
+import { applyLocalEvent, applyServerEvent, initialChatState, isWorking, liveView, partingAnswer, pendingSends, saved, snapshotOf, type ChatState, type LocalEvent } from "./chat"
 import { tockTimelineInput } from "../tock/turnItems"
 
 type Event = ChatEvent | LocalEvent
@@ -253,5 +253,338 @@ describe("the bugs this reducer makes impossible", () => {
     ])
     const view = liveView(state)
     expect(view?.generation?.message?.content).toEqual([{ type: "text", text: "Streaming live!" }])
+  })
+
+  it("clears streaming.outputs when a run stops even if streaming.message was already null", () => {
+    let state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "run")], live: { run: { taskId: "t1", turns: 1 }, tools: [{ callId: "c1", name: "codemode", status: "running" }] } },
+      { type: "streaming", seq: 1, rev: 1, outputs: { c1: "partial stdout" } },
+    ])
+    expect(state.streaming.message).toBeNull()
+    expect(state.streaming.outputs).toEqual({ c1: "partial stdout" })
+    state = applyServerEvent(state, { type: "update", seq: 2, live: null })
+    expect(state.streaming.outputs).toEqual({})
+    // Starting a new run must not carry over prior turn tool outputs
+    state = applyServerEvent(state, { type: "update", seq: 3, live: { run: { taskId: "t2", turns: 1 }, tools: [{ callId: "c1", name: "codemode", status: "running" }] } })
+    expect(liveView(state)?.tools?.[0]?.output).toBeUndefined()
+  })
+
+  it("prunes stale unsaved parting answers on new run start, taskId change, or subsequent assistant entry", () => {
+    // Case 1: new run starts after idle
+    let state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "hi")], live: { run: { taskId: "t1", turns: 1 }, generation: { attempt: 1 } } },
+      { type: "streaming", seq: 1, rev: 1, message: streamed(99, "Ghost reply") },
+      { type: "update", seq: 2, live: null },
+    ])
+    expect(partingAnswer(state)).toEqual(streamed(99, "Ghost reply"))
+    state = applyServerEvent(state, { type: "update", seq: 3, live: { run: { taskId: "t2", turns: 1 } } })
+    expect(partingAnswer(state)).toBeNull()
+    expect(state.streaming.unsaved).toEqual([])
+
+    // Case 2: subsequent assistant entry with drifted timestamp prunes unsaved
+    state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "hi")], live: { run: { taskId: "t1", turns: 1 }, generation: { attempt: 1 } } },
+      { type: "streaming", seq: 1, rev: 1, message: streamed(99, "Reply") },
+      { type: "update", seq: 2, live: null },
+    ])
+    expect(partingAnswer(state)).toEqual(streamed(99, "Reply"))
+    state = applyServerEvent(state, { type: "update", seq: 3, entries: [answer(2, 105, "Reply")] })
+    expect(partingAnswer(state)).toBeNull()
+
+    // Case 3: unstamped message in unsaved is evicted when saved or when a subsequent assistant lands
+    const unstamped: AssistantMessage = { role: "assistant", content: [{ type: "text", text: "No timestamp" }] }
+    expect(saved([{ id: "a1", kind: "pi.assistant", model: [unstamped] }], unstamped)).toBe(true)
+    const manyEntries: EntryRecord[] = [
+      answer(1, 500, "Old saved answer"),
+      ...Array.from({ length: 30 }, (_, i) => user(i + 2, `msg ${i}`)),
+    ]
+    expect(saved(manyEntries, streamed(500, "Old saved answer"))).toBe(true)
+
+    // Case 4: local abort leaves partial in unsaved, cleared when next run starts
+    state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "hi")], live: { run: { taskId: "t1", turns: 1 }, generation: { attempt: 1 } } },
+      { type: "streaming", seq: 1, rev: 1, message: streamed(99, "Partial") },
+    ])
+    state = applyLocalEvent(state, { type: "abort" })
+    expect(partingAnswer(state)).toEqual(streamed(99, "Partial"))
+    state = applyServerEvent(state, { type: "update", seq: 2, live: { run: { taskId: "t2", turns: 1 } } })
+    expect(partingAnswer(state)).toBeNull()
+  })
+
+  it("accepts full streaming replacement after DO hibernation rev reset and avoids stale resync loops on seq races", () => {
+    // DO hibernation rev reset: streaming.rev was 10, server restarts at rev 1 with full message
+    let state = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "hi")], live: { run: { taskId: "t1", turns: 1 }, generation: { attempt: 1 } } },
+      { type: "streaming", seq: 1, rev: 10, message: streamed(50, "Before hibernate") },
+    ])
+    state = applyServerEvent(state, { type: "streaming", seq: 1, rev: 1, message: streamed(60, "After") })
+    expect(state.stale).toBe(false)
+    expect(state.streaming.rev).toBe(1)
+    state = applyServerEvent(state, { type: "streaming", seq: 1, rev: 2, append: [{ index: 0, text: " wakeup" }] })
+    expect(state.stale).toBe(false)
+    expect(state.streaming.message?.content).toEqual([{ type: "text", text: "After wakeup" }])
+
+    // Stale append/outputs frame with rev <= streaming.rev is ignored
+    const beforeStaleAppend = state
+    state = applyServerEvent(state, { type: "streaming", seq: 1, rev: 2, append: [{ index: 0, text: " dup" }] })
+    expect(state).toBe(beforeStaleAppend)
+
+    // Race: update(seq: 2) arrives before streaming(seq: 1, rev: 1, message) then streaming(seq: 2, rev: 2, append)
+    let raced = fold([
+      start,
+      { type: "update", seq: 1, entries: [user(1, "hi")], live: { run: { taskId: "t1", turns: 1 }, generation: { attempt: 1 } } },
+      { type: "update", seq: 2, steps: [{ id: "s1", kind: "thinking", startedAt: 1, status: "running" }] },
+    ])
+    raced = applyServerEvent(raced, { type: "streaming", seq: 1, rev: 1, message: streamed(70, "Hel") })
+    expect(raced.stale).toBe(false)
+    expect(raced.streaming.rev).toBe(1)
+    raced = applyServerEvent(raced, { type: "streaming", seq: 2, rev: 2, append: [{ index: 0, text: "lo" }] })
+    expect(raced.stale).toBe(false)
+    expect(raced.streaming.message?.content).toEqual([{ type: "text", text: "Hello" }])
+
+    // Genuine gap on append still marks stale: true
+    const gapped = applyServerEvent(raced, { type: "streaming", seq: 2, rev: 5, append: [{ index: 0, text: "!" }] })
+    expect(gapped.stale).toBe(true)
+  })
+
+  it("settles multi-block, deep-history, and unacked reconnect sends cleanly without false positives", () => {
+    const multiBlockEntry: EntryRecord = {
+      id: "u-multi",
+      kind: "pi.user",
+      model: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Line one" },
+            { type: "text", text: "Line two" },
+          ],
+          timestamp: 10_000,
+        },
+      ],
+    }
+
+    // Acked send with multi-block text & CRLF/whitespace settles even 25 entries back (> 16)
+    const filler = Array.from({ length: 25 }, (_, i) => answer(i + 10, 11_000 + i, `reply ${i}`))
+    let state = fold([start, { type: "send", operationId: "op-multi", text: "Line one\r\nLine two  ", at: 9_500 }, { type: "acked", operationId: "op-multi" }])
+    state = applyServerEvent(state, {
+      type: "snapshot",
+      streamId: "s",
+      seq: 5,
+      entries: [multiBlockEntry, ...filler],
+      live: null,
+      streaming: null,
+      rev: 0,
+      steps: [],
+      queued: [],
+      placed: [],
+    })
+    expect(pendingSends(state)).toEqual([])
+    expect(isWorking(state, true)).toBe(false)
+
+    // Unacked local send settles on fresh snapshot when entry timestamp >= send.at - 5_000
+    let unacked = fold([start, { type: "send", operationId: "op-unacked", text: "Line one\nLine two", at: 12_000 }])
+    expect(isWorking(unacked, true)).toBe(true)
+    unacked = applyServerEvent(unacked, {
+      type: "snapshot",
+      streamId: "s",
+      seq: 2,
+      entries: [multiBlockEntry],
+      live: null,
+      streaming: null,
+      rev: 0,
+      steps: [],
+      queued: [],
+      placed: [],
+    })
+    expect(pendingSends(unacked)).toEqual([])
+    expect(isWorking(unacked, true)).toBe(false)
+
+    // Unacked local send does NOT settle against a much older entry (> 5_000ms earlier)
+    let tooOld = fold([start, { type: "send", operationId: "op-new", text: "Line one\nLine two", at: 20_000 }])
+    tooOld = applyServerEvent(tooOld, {
+      type: "snapshot",
+      streamId: "s",
+      seq: 2,
+      entries: [multiBlockEntry],
+      live: null,
+      streaming: null,
+      rev: 0,
+      steps: [],
+      queued: [],
+      placed: [],
+    })
+    expect(pendingSends(tooOld)).toHaveLength(1)
+
+    // Unacked local send does NOT settle on an unrelated update with no new entries even if prior entry was recent
+    let repeated = fold([
+      {
+        type: "snapshot",
+        streamId: "s",
+        seq: 1,
+        entries: [{ id: "u1", kind: "pi.user", model: [{ role: "user", content: "ok", timestamp: 10_000 }] }],
+        live: null,
+        streaming: null,
+        rev: 0,
+        steps: [],
+        queued: [],
+        placed: [],
+      },
+      { type: "send", operationId: "op-again", text: "ok", at: 11_000 },
+    ])
+    repeated = applyServerEvent(repeated, { type: "update", seq: 2, queued: [] })
+    expect(pendingSends(repeated)).toHaveLength(1)
+  })
+
+  it("clears stale local error on a fresh idle server snapshot", () => {
+    let state = fold([start, { type: "send", operationId: "op", text: "hey", at: 1 }, { type: "failed", operationId: "op", error: "Network blip" }])
+    expect(state.error).toBe("Network blip")
+    state = applyServerEvent(state, {
+      type: "snapshot",
+      streamId: "s",
+      seq: 1,
+      entries: [],
+      live: null,
+      streaming: null,
+      rev: 0,
+      steps: [],
+      queued: [],
+      placed: [],
+    })
+    expect(state.error).toBeNull()
+  })
+})
+
+describe("lenient protocol decoding", () => {
+  const decodeChat = Schema.decodeUnknownSync(ChatEvent)
+  const decodeApp = Schema.decodeUnknownSync(AppEvent)
+
+  it("decodes ChatUpdate.live leniently while keeping absent distinct from null", () => {
+    const absent = decodeChat({ type: "update", seq: 1 })
+    expect(absent.type === "update" && absent.live).toBeUndefined()
+    expect("live" in absent).toBe(false)
+
+    const cleared = decodeChat({ type: "update", seq: 2, live: null })
+    expect(cleared.type === "update" && cleared.live).toBeNull()
+
+    const withNullFields = decodeChat({
+      type: "update",
+      seq: 3,
+      live: {
+        run: null,
+        generation: { attempt: null, message: null, retry: null },
+        tools: [{ callId: "c1", name: "codemode", status: "running", output: null }],
+        runFailure: { reason: "timeout", detail: null },
+      },
+    })
+    expect(withNullFields.type).toBe("update")
+    if (withNullFields.type === "update") {
+      expect(withNullFields.live?.run).toBeUndefined()
+      expect(withNullFields.live?.generation).toEqual({ attempt: 1 })
+      expect(withNullFields.live?.tools).toEqual([{ callId: "c1", name: "codemode", status: "running" }])
+      expect(withNullFields.live?.runFailure).toEqual({ reason: "timeout" })
+    }
+
+    const corruptLive = decodeChat({ type: "update", seq: 4, live: "not-an-object" })
+    expect(corruptLive.type === "update" && corruptLive.live).toBeUndefined()
+  })
+
+  it("decodes ChatStreaming.message leniently while keeping append frames distinct", () => {
+    const appendFrame = decodeChat({ type: "streaming", seq: 1, rev: 2, append: [{ index: 0, text: "hi" }] })
+    expect(appendFrame.type === "streaming" && appendFrame.message).toBeUndefined()
+
+    const nullFields = decodeChat({
+      type: "streaming",
+      seq: 1,
+      rev: 1,
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "ok" }],
+        model: null,
+        stopReason: null,
+        errorMessage: null,
+        timestamp: null,
+      },
+    })
+    expect(nullFields.type).toBe("streaming")
+    if (nullFields.type === "streaming") {
+      expect(nullFields.message).toEqual({ role: "assistant", content: [{ type: "text", text: "ok" }] })
+    }
+
+    const corruptMsg = decodeChat({ type: "streaming", seq: 1, rev: 3, message: { role: "broken" } })
+    expect(corruptMsg.type === "streaming" && corruptMsg.message).toBeNull()
+  })
+
+  it("never drops known AppEvents into UnknownAppEvent when optional fields are null", () => {
+    const status = decodeApp({
+      seq: 1,
+      event: "session.status",
+      payload: {
+        sessionId: "s1",
+        busy: false,
+        failure: null,
+        failureKind: null,
+        failureHint: null,
+        retryable: null,
+      },
+    })
+    expect(status.event).toBe("session.status")
+    if (status.event === "session.status") {
+      expect(status.payload.busy).toBe(false)
+      expect(status.payload.failure).toBeUndefined()
+    }
+
+    const statusWithNullDetail = decodeApp({
+      seq: 2,
+      event: "session.status",
+      payload: {
+        sessionId: "s1",
+        busy: false,
+        failure: { reason: "provider", detail: null },
+      },
+    })
+    expect(statusWithNullDetail.event).toBe("session.status")
+    if (statusWithNullDetail.event === "session.status") {
+      expect(statusWithNullDetail.payload.failure).toEqual({ reason: "provider" })
+    }
+
+    const ws = decodeApp({
+      seq: 3,
+      event: "workspace.updated",
+      payload: { path: "notes.md", action: "write", channelId: null, toPath: null },
+    })
+    expect(ws.event).toBe("workspace.updated")
+
+    const artifact = decodeApp({
+      seq: 4,
+      event: "artifact.updated",
+      payload: {
+        artifactId: "a1",
+        action: "theme",
+        channelId: null,
+        publishedVersion: null,
+        artifact: {
+          id: "a1",
+          slug: "dash",
+          title: "Dash",
+          kind: "dashboard",
+          format: "html",
+          theme: { palette: "sunset", mode: null, accent: null },
+          manifest: null,
+          provenance: null,
+        },
+      },
+    })
+    expect(artifact.event).toBe("artifact.updated")
+
+    const meta = decodeApp({ seq: 5, event: "thread.meta", payload: { threadId: "t1", meta: null } })
+    expect(meta.event).toBe("thread.meta")
+
+    const err = decodeApp({ seq: 6, event: "session.error", payload: { sessionId: "s1", error: null } })
+    expect(err.event).toBe("session.error")
   })
 })

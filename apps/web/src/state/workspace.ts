@@ -419,6 +419,9 @@ export const anyWorking = () => workspace.tasks.some(isWorking)
 export const needsYou = () => workspace.tasks.filter((task) => task.status === "needs-input" && !workspace.leaving[task.id]).length
 const patchTask = (id: string, patch: Partial<Task>) => setWorkspace((s) => void Object.assign(s.tasks.find((t) => t.id === id) ?? {}, patch))
 
+const motionMs = (name: Parameters<typeof speed>[0]): number =>
+  typeof getComputedStyle === "undefined" || typeof document === "undefined" ? 0 : speed(name)
+
 export function openTask(id: string) {
   const task = workspace.tasks.find((t) => t.id === id)
   openRightTab({
@@ -431,7 +434,7 @@ export function openTask(id: string) {
   })
   setPane("tasks")
   setWorkspace({ openTask: id, taskLoading: true })
-  later("task-load", speed("sheet") * 2, () => setWorkspace({ taskLoading: false }))
+  later("task-load", motionMs("sheet") * 2, () => setWorkspace({ taskLoading: false }))
 }
 
 /** Ticking a task off: it shows done with Undo, then leaves the list unless Undo came first. */
@@ -463,16 +466,18 @@ export function addTask(title: string, onAsk: (task: Task) => void) {
     s.tasks = [...s.tasks, task]
   })
   activeSource.onTaskAdded?.(task)
-  later("rise-" + task.id, speed("slow") + speed("base"), () =>
+  later("rise-" + task.id, motionMs("slow") + motionMs("base"), () =>
     setWorkspace((s) => void (s.tasks = [...s.tasks.filter((t) => t.id === task.id), ...s.tasks.filter((t) => t.id !== task.id)])),
   )
-  later("settle-" + task.id, speed("slow") * 3, () => patchTask(task.id, { fresh: false }))
-  later("ask-" + task.id, behavior.taskAskMs, () => {
-    if (!workspace.tasks.some((t) => t.id === task.id)) return
-    const note = "Is there anything you’d like done here, or is this another test?"
-    patchTask(task.id, { status: "needs-input", note })
-    onAsk({ ...task, status: "needs-input", note })
-  })
+  later("settle-" + task.id, motionMs("slow") * 3, () => patchTask(task.id, { fresh: false }))
+  if (import.meta.env.VITE_FIXTURES && !activeSource.onTaskAdded) {
+    later("ask-" + task.id, behavior.taskAskMs, () => {
+      if (!workspace.tasks.some((t) => t.id === task.id)) return
+      const note = "Is there anything you’d like done here, or is this another test?"
+      patchTask(task.id, { status: "needs-input", note })
+      onAsk({ ...task, status: "needs-input", note })
+    })
+  }
 }
 
 export function startMake(type: MakeKind, title: string) {

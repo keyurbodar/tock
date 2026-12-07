@@ -1,0 +1,81 @@
+import { SystemEntry } from "@earendil-works/pi-durable";
+import type { AssistantMessage, EntryRecord, LiveState } from "@tock/protocol";
+
+export const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly EntryRecord[] =>
+  entries
+    .filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]))
+    .map((entry) => ({ ...entry, id: String(entry.id) }) as EntryRecord);
+
+export const loggedLive = (live: LiveState | null): LiveState | null => {
+  if (live === null) return null;
+  const run = live.run === undefined ? undefined : { ...live.run, taskId: String(live.run.taskId) };
+  const withRun = run === undefined ? live : { ...live, run };
+  if (withRun.generation?.message === undefined) return withRun;
+  const { message: _message, ...generation } = withRun.generation;
+  return { ...withRun, generation };
+};
+
+export const inputText = (content: unknown): string =>
+  typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content
+          .map((part) => (part && typeof part === "object" && part.type === "text" ? String(part.text) : ""))
+          .join("")
+      : "";
+
+export const liveMarker = (logged: LiveState | null): string => {
+  const toolSig = (logged?.tools ?? []).map((slot) => `${slot.callId}:${slot.status}`).join(",");
+  const retrySig = logged?.generation?.retry?.error ?? null;
+  return JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null, toolSig, retrySig]);
+};
+
+export const blockLengthsOf = (message: AssistantMessage): readonly number[] =>
+  message.content.map((block) =>
+    block.type === "text" ? block.text.length : block.type === "thinking" ? block.thinking.length : -1,
+  );
+
+export type StreamingEmitted = {
+  readonly message: AssistantMessage | null;
+  readonly blockLengths: readonly number[];
+};
+
+export type StreamingDiff =
+  | { readonly kind: "same" }
+  | { readonly kind: "append"; readonly append: ReadonlyArray<{ readonly index: number; readonly text: string }> }
+  | { readonly kind: "full" };
+
+export function computeStreamingDiff(prev: StreamingEmitted | undefined, next: AssistantMessage): StreamingDiff {
+  const before = prev?.message;
+  if (!before) return { kind: "full" };
+  if (
+    before.role !== next.role ||
+    before.model !== next.model ||
+    before.stopReason !== next.stopReason ||
+    before.errorMessage !== next.errorMessage ||
+    before.timestamp !== next.timestamp ||
+    before.content.length !== next.content.length
+  ) {
+    return { kind: "full" };
+  }
+  const append: Array<{ readonly index: number; readonly text: string }> = [];
+  for (let index = 0; index < next.content.length; index += 1) {
+    const prevBlock = before.content[index]!;
+    const nextBlock = next.content[index]!;
+    if (prevBlock.type !== nextBlock.type) return { kind: "full" };
+    if (nextBlock.type === "text" && prevBlock.type === "text") {
+      const emittedLen = prev.blockLengths[index] ?? prevBlock.text.length;
+      if (nextBlock.text.length < emittedLen || !nextBlock.text.startsWith(prevBlock.text)) return { kind: "full" };
+      if (nextBlock.text.length > emittedLen) append.push({ index, text: nextBlock.text.slice(emittedLen) });
+    } else if (nextBlock.type === "thinking" && prevBlock.type === "thinking") {
+      const emittedLen = prev.blockLengths[index] ?? prevBlock.thinking.length;
+      if (nextBlock.thinking.length < emittedLen || !nextBlock.thinking.startsWith(prevBlock.thinking)) {
+        return { kind: "full" };
+      }
+      if (nextBlock.thinking.length > emittedLen) append.push({ index, text: nextBlock.thinking.slice(emittedLen) });
+    } else if (JSON.stringify(prevBlock) !== JSON.stringify(nextBlock)) {
+      return { kind: "full" };
+    }
+  }
+  return append.length === 0 ? { kind: "same" } : { kind: "append", append };
+}

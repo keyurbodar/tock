@@ -178,6 +178,7 @@ export async function dispatchRpcRequest(
       const ask = ctx.runState.getPendingAsk(sessionId);
       if (ask && frame.operationId === undefined) ctx.runState.trackAsk(sessionId, ask.taskId, null);
       if (frame.operationId === undefined && (await ctx.stream.queuedSends(sessionId)).length > 0) {
+        await ctx.stream.ensureSessionWatch(sessionId);
         await ctx.harness.session(sessionId).continue();
       }
       if (frame.operationId === undefined && !aborted) {

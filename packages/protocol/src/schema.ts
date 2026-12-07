@@ -1,6 +1,45 @@
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
 import { CHANNEL_ICONS, CHANNEL_TONES } from "./channels"
 import { Fallback, LenientArray, Open } from "./lenient"
+
+const LenientOptional = <S extends Schema.Codec<any, any, never, never>>(schema: S) => {
+  const decodeValue = Schema.decodeUnknownOption(schema)
+  const encodeValue = Schema.encodeUnknownOption(schema)
+  return Schema.optional(
+    Schema.Unknown.pipe(
+      Schema.decodeTo(Schema.UndefinedOr(Schema.toType(schema)), {
+        decode: SchemaGetter.transform((value: unknown) =>
+          value === undefined || value === null ? undefined : Option.getOrUndefined(decodeValue(value)),
+        ),
+        encode: SchemaGetter.transform((value: S["Type"] | undefined) =>
+          value === undefined ? undefined : Option.getOrElse(encodeValue(value), () => value as unknown),
+        ),
+      }),
+    ),
+  )
+}
+
+const LenientOptionalNullOr = <S extends Schema.Codec<any, any, never, never>>(schema: S, onInvalid: S["Type"] | null | undefined) => {
+  const decodeValue = Schema.decodeUnknownOption(schema)
+  const encodeValue = Schema.encodeUnknownOption(schema)
+  return Schema.optional(
+    Schema.Unknown.pipe(
+      Schema.decodeTo(Schema.UndefinedOr(Schema.NullOr(Schema.toType(schema))), {
+        decode: SchemaGetter.transform((value: unknown) => {
+          if (value === undefined) return undefined
+          if (value === null) return null
+          return Option.getOrElse(decodeValue(value), () => onInvalid)
+        }),
+        encode: SchemaGetter.transform((value: S["Type"] | null | undefined) => {
+          if (value === undefined || value === null) return value
+          return Option.getOrElse(encodeValue(value), () => value as unknown)
+        }),
+      }),
+    ),
+  )
+}
 
 export const ThinkingLevel = Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
 export type ThinkingLevel = typeof ThinkingLevel.Type
@@ -11,23 +50,28 @@ const ThinkingBlock = Open({ type: Schema.Literal("thinking"), thinking: Schema.
 export type ThinkingBlock = typeof ThinkingBlock.Type
 export const ImageBlock = Open({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String })
 export type ImageBlock = typeof ImageBlock.Type
-const ToolCallBlock = Open({ type: Schema.Literal("toolCall"), id: Schema.String, name: Schema.String, arguments: Schema.Record(Schema.String, Schema.Unknown) })
+const ToolCallBlock = Open({
+  type: Schema.Literal("toolCall"),
+  id: Schema.String,
+  name: Schema.String,
+  arguments: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
+})
 export type ToolCallBlock = typeof ToolCallBlock.Type
 
 const UserMessage = Open({
   role: Schema.Literal("user"),
   content: Schema.Union([Schema.String, LenientArray(Schema.Union([TextBlock, ImageBlock]))]),
-  timestamp: Schema.optional(Schema.Number),
+  timestamp: LenientOptional(Schema.Number),
 })
 export type UserMessage = typeof UserMessage.Type
 
 export const AssistantMessage = Open({
   role: Schema.Literal("assistant"),
-  content: LenientArray(Schema.Union([TextBlock, ThinkingBlock, ToolCallBlock])),
-  model: Schema.optional(Schema.String),
-  stopReason: Schema.optional(Schema.String),
-  errorMessage: Schema.optional(Schema.String),
-  timestamp: Schema.optional(Schema.Number),
+  content: Fallback(LenientArray(Schema.Union([TextBlock, ThinkingBlock, ToolCallBlock])), []),
+  model: LenientOptional(Schema.String),
+  stopReason: LenientOptional(Schema.String),
+  errorMessage: LenientOptional(Schema.String),
+  timestamp: LenientOptional(Schema.Number),
 })
 export type AssistantMessage = typeof AssistantMessage.Type
 
@@ -35,9 +79,9 @@ export const ToolResultMessage = Open({
   role: Schema.Literal("toolResult"),
   toolCallId: Schema.String,
   toolName: Schema.String,
-  content: LenientArray(Schema.Union([TextBlock, ImageBlock])),
-  isError: Schema.Boolean,
-  timestamp: Schema.optional(Schema.Number),
+  content: Fallback(LenientArray(Schema.Union([TextBlock, ImageBlock])), []),
+  isError: Fallback(Schema.Boolean, false),
+  timestamp: LenientOptional(Schema.Number),
 })
 export type ToolResultMessage = typeof ToolResultMessage.Type
 
@@ -58,7 +102,7 @@ export const ToolSlot = Open({
   callId: Schema.String,
   name: Schema.String,
   status: Schema.Literals(["pending", "running", "sleeping", "waiting", "done"]),
-  output: Schema.optional(Schema.String),
+  output: LenientOptional(Schema.String),
 })
 export type ToolSlot = typeof ToolSlot.Type
 
@@ -71,27 +115,27 @@ export const StepRecord = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["thinking", "tool", "message"]),
   startedAt: Schema.Number,
-  endedAt: Schema.optional(Schema.Number),
+  endedAt: LenientOptional(Schema.Number),
   status: Schema.Literals(["running", "done", "cancelled"]),
 })
 export type StepRecord = typeof StepRecord.Type
 export type StepsById = Readonly<Record<string, StepRecord>>
 
-export const RunFailure = Schema.Struct({ reason: Schema.String, detail: Schema.optional(Schema.String) })
+export const RunFailure = Schema.Struct({ reason: Schema.String, detail: LenientOptional(Schema.String) })
 export type RunFailure = typeof RunFailure.Type
 
 /** pi's live document for a chat: the run, the answer being generated, running tools, and how the last run failed. */
 export const LiveState = Open({
-  run: Schema.optional(Schema.Struct({ taskId: Schema.String, turns: Schema.Number })),
-  generation: Schema.optional(
+  run: LenientOptional(Schema.Struct({ taskId: Schema.String, turns: Fallback(Schema.Number, 0) })),
+  generation: LenientOptional(
     Open({
-      attempt: Schema.Number,
-      message: Schema.optional(AssistantMessage),
-      retry: Schema.optional(Schema.Struct({ at: Schema.Number, error: Schema.String })),
+      attempt: Fallback(Schema.Number, 1),
+      message: LenientOptional(AssistantMessage),
+      retry: LenientOptional(Schema.Struct({ at: Schema.Number, error: Schema.String })),
     }),
   ),
-  tools: Schema.optional(LenientArray(ToolSlot)),
-  runFailure: Schema.optional(RunFailure),
+  tools: LenientOptional(LenientArray(ToolSlot)),
+  runFailure: LenientOptional(RunFailure),
 })
 export type LiveState = typeof LiveState.Type
 
@@ -232,7 +276,7 @@ export const WorkspaceUpdatedPayload = Open({
   path: Schema.String,
   action: Schema.Literals(["write", "delete", "move"]),
   channelId: Fallback(Schema.NullOr(Schema.String), null),
-  toPath: Schema.optional(Schema.String),
+  toPath: LenientOptional(Schema.String),
 })
 export type WorkspaceUpdatedPayload = typeof WorkspaceUpdatedPayload.Type
 
@@ -250,16 +294,16 @@ export type ArtifactRefreshPolicy = typeof ArtifactRefreshPolicy.Type
 
 export const ArtifactTheme = Open({
   palette: Fallback(Schema.String, "sunset"),
-  mode: Schema.optional(Schema.Literals(["light", "dark", "auto"])),
-  accent: Schema.optional(Schema.String),
-  background: Schema.optional(Schema.String),
-  surface: Schema.optional(Schema.String),
-  foreground: Schema.optional(Schema.String),
-  fontSans: Schema.optional(Schema.String),
-  fontMono: Schema.optional(Schema.String),
-  radius: Schema.optional(Schema.String),
-  density: Schema.optional(Schema.Literals(["compact", "comfortable", "spacious"])),
-  customVars: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  mode: LenientOptional(Schema.Literals(["light", "dark", "auto"])),
+  accent: LenientOptional(Schema.String),
+  background: LenientOptional(Schema.String),
+  surface: LenientOptional(Schema.String),
+  foreground: LenientOptional(Schema.String),
+  fontSans: LenientOptional(Schema.String),
+  fontMono: LenientOptional(Schema.String),
+  radius: LenientOptional(Schema.String),
+  density: LenientOptional(Schema.Literals(["compact", "comfortable", "spacious"])),
+  customVars: LenientOptional(Schema.Record(Schema.String, Schema.String)),
 })
 export type ArtifactTheme = typeof ArtifactTheme.Type
 
@@ -288,9 +332,9 @@ export const ArtifactRecordSchema = Open({
   refreshPolicy: Fallback(ArtifactRefreshPolicy, "on-visit"),
   publishedVersion: Fallback(Schema.Number, 0),
   activeDraftId: Fallback(Schema.NullOr(Schema.String), null),
-  theme: ArtifactTheme,
-  manifest: Schema.Record(Schema.String, Schema.Unknown),
-  provenance: Schema.Record(Schema.String, Schema.Unknown),
+  theme: Fallback(ArtifactTheme, { palette: "sunset" }),
+  manifest: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
+  provenance: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
   lastRefreshedAt: Fallback(Schema.NullOr(Schema.Number), null),
   createdAt: Fallback(Schema.Number, 0),
   updatedAt: Fallback(Schema.Number, 0),
@@ -302,10 +346,10 @@ export const ArtifactVersionSchema = Open({
   artifactId: Schema.String,
   version: Schema.Number,
   summary: Fallback(Schema.String, ""),
-  manifest: Schema.Record(Schema.String, Schema.Unknown),
-  theme: ArtifactTheme,
+  manifest: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
+  theme: Fallback(ArtifactTheme, { palette: "sunset" }),
   html: Schema.String,
-  provenance: Schema.Record(Schema.String, Schema.Unknown),
+  provenance: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
   manifestHash: Schema.String,
   createdAt: Fallback(Schema.Number, 0),
 })
@@ -319,7 +363,7 @@ export const ArtifactRefreshResultSchema = Open({
   version: Schema.Number,
   hash: Schema.String,
   refreshedAt: Schema.Number,
-  error: Schema.optional(Schema.String),
+  error: LenientOptional(Schema.String),
 })
 export type ArtifactRefreshResult = typeof ArtifactRefreshResultSchema.Type
 
@@ -327,7 +371,7 @@ export const ArtifactUpdatedPayload = Open({
   artifactId: Schema.String,
   action: Schema.Literals(["draft", "publish", "theme", "refresh", "rollback", "delete"]),
   channelId: Fallback(Schema.NullOr(Schema.String), null),
-  publishedVersion: Schema.optional(Schema.Number),
-  artifact: Schema.optional(Schema.NullOr(ArtifactRecordSchema)),
+  publishedVersion: LenientOptional(Schema.Number),
+  artifact: LenientOptionalNullOr(ArtifactRecordSchema, null),
 })
 export type ArtifactUpdatedPayload = typeof ArtifactUpdatedPayload.Type

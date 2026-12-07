@@ -607,4 +607,168 @@ describe("O(1) append-only projection and canonical keys", () => {
   });
 });
 
+describe("orphaned tool calls and orphaned asks from crashed earlier turns", () => {
+  it("never renders a historical orphaned toolCall as running when a future run starts", () => {
+    const entries: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "First try", timestamp: at(0) }] },
+      {
+        id: "a1",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(1),
+            stopReason: "toolUse",
+            content: [{ type: "toolCall", id: "orphan-call", name: "codemode", arguments: { code: "hang()" } }],
+          },
+        ],
+      },
+      { id: "u2", kind: "message", model: [{ role: "user", content: "Try again", timestamp: at(20) }] },
+    ];
+    const input = tockTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-2", turns: 1 } } }));
+    const orphanItem = input.visibleTurnItems.find(({ item }) => item.id === "orphan-call")?.item;
+    expect(orphanItem?.type).toBe("command_execution");
+    expect(orphanItem?.status).not.toBe("running");
+    expect(orphanItem?.status).toBe("completed");
+  });
+
+  it("keeps a toolCall in the current active run's latest assistant message running even before live.tools populates", () => {
+    const entries: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "Run it", timestamp: at(0) }] },
+      {
+        id: "a1",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(1),
+            stopReason: "toolUse",
+            content: [{ type: "toolCall", id: "active-call", name: "codemode", arguments: { code: "run()" } }],
+          },
+        ],
+      },
+    ];
+    const input = tockTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-1", turns: 1 } } }));
+    const activeItem = input.visibleTurnItems.find(({ item }) => item.id === "active-call")?.item;
+    expect(activeItem?.status).toBe("running");
+  });
+
+  it("does not mark an earlier orphaned toolCall running when a later turn reuses the same callId in live.tools", () => {
+    const entries: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "First", timestamp: at(0) }] },
+      {
+        id: "a1",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(1),
+            stopReason: "toolUse",
+            content: [{ type: "toolCall", id: "call-1", name: "codemode", arguments: { code: "old()" } }],
+          },
+        ],
+      },
+      { id: "u2", kind: "message", model: [{ role: "user", content: "Second", timestamp: at(20) }] },
+      {
+        id: "a2",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(21),
+            stopReason: "toolUse",
+            content: [{ type: "toolCall", id: "call-1", name: "codemode", arguments: { code: "new()" } }],
+          },
+        ],
+      },
+    ];
+    const input = tockTimelineInput(
+      source({
+        entries,
+        steps: {},
+        live: { run: { taskId: "task-2", turns: 1 }, tools: [{ callId: "call-1", name: "codemode", status: "running" }] },
+      }),
+    );
+    const cmds = input.visibleTurnItems.filter(({ item }) => item.type === "command_execution").map(({ item }) => item);
+    expect(cmds.map((c) => [c.id, c.status])).toEqual([
+      ["call-1", "completed"],
+      ["call-1#1", "running"],
+    ]);
+  });
+
+  it("never lets an orphaned ask from an earlier turn lock waitingOnOwner or suppress future Thinking", () => {
+    const entries: EntryRecord[] = [
+      { id: "u1", kind: "message", model: [{ role: "user", content: "Deploy?", timestamp: at(0) }] },
+      {
+        id: "a1",
+        kind: "message",
+        model: [
+          {
+            role: "assistant",
+            timestamp: at(1),
+            stopReason: "toolUse",
+            content: [
+              { type: "toolCall", id: "ask-old-approval", name: "ask_owner", arguments: { kind: "approval", question: "Approve?" } },
+              { type: "toolCall", id: "ask-old-question", name: "ask_owner", arguments: { kind: "question", question: "Which?", options: ["A", "B"] } },
+              { type: "toolCall", id: "ask-old-secret", name: "request_secret", arguments: { name: "API_KEY", purpose: "Auth" } },
+            ],
+          },
+        ],
+      },
+      { id: "u2", kind: "message", model: [{ role: "user", content: "Never mind, do something else", timestamp: at(30) }] },
+    ];
+    const input = tockTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-2", turns: 1 } } }));
+    expect(input.pendingApprovals).toEqual([]);
+    expect(input.pendingQuestions).toEqual([]);
+    expect(input.isWorking).toBe(true);
+    expect(input.activeTurnStartedAt).toBe(new Date(at(30)).toISOString());
+    const oldAskStatuses = input.visibleTurnItems
+      .filter(({ item }) => item.id.startsWith("ask-old-"))
+      .map(({ item }) => [item.id, item.status]);
+    expect(oldAskStatuses).toEqual([
+      ["ask-old-approval", "interrupted"],
+      ["ask-old-question", "interrupted"],
+      ["ask-old-secret", "interrupted"],
+    ]);
+  });
+
+  it("marks an unanswered ask interrupted when followed by a later assistant entry or a runFailure, but keeps an active idle toolUse ask waiting", () => {
+    const askEntry: EntryRecord = {
+      id: "a1",
+      kind: "message",
+      model: [
+        { role: "user", content: "Ship it", timestamp: at(0) },
+        {
+          role: "assistant",
+          timestamp: at(1),
+          stopReason: "toolUse",
+          content: [{ type: "toolCall", id: "call-ask", name: "ask_owner", arguments: { kind: "question", question: "Which?", options: ["a", "b"] } }],
+        },
+      ],
+    };
+
+    // Idle with stopReason: "toolUse" and no runFailure and no subsequent messages -> still waiting
+    const idleWaiting = tockTimelineInput(source({ entries: [askEntry], steps: {}, live: null }));
+    expect(idleWaiting.pendingQuestions).toHaveLength(1);
+    expect(idleWaiting.visibleTurnItems.at(-1)?.item.status).toBe("waiting");
+
+    // Idle with runFailure -> interrupted, not waiting
+    const failedAsk = tockTimelineInput(
+      source({ entries: [askEntry], steps: {}, live: { runFailure: { reason: "error", detail: "crashed" } } }),
+    );
+    expect(failedAsk.pendingQuestions).toEqual([]);
+    expect(failedAsk.visibleTurnItems.find(({ item }) => item.id === "call-ask")?.item.status).toBe("interrupted");
+
+    // Followed by a subsequent assistant message -> interrupted, not waiting
+    const laterAssistant: EntryRecord = {
+      id: "a2",
+      kind: "message",
+      model: [{ role: "assistant", timestamp: at(5), stopReason: "stop", content: [{ type: "text", text: "Moved on." }] }],
+    };
+    const superseded = tockTimelineInput(source({ entries: [askEntry, laterAssistant], steps: {}, live: null }));
+    expect(superseded.pendingQuestions).toEqual([]);
+    expect(superseded.visibleTurnItems.find(({ item }) => item.id === "call-ask")?.item.status).toBe("interrupted");
+  });
+});
+
 

@@ -76,53 +76,147 @@ function appendEntries(entries: readonly EntryRecord[], incoming: readonly Entry
   return [...entries, ...fresh]
 }
 
-/** Whether the transcript holds a streamed answer: its assistant entry has the same timestamp. */
+const RECENT_SCAN_LIMIT = 64
+const UNACKED_MATCH_SKEW_MS = 5_000
+
+function assistantFingerprint(message: AssistantMessage): string {
+  return message.content
+    .map((block) =>
+      block.type === "text"
+        ? `t:${block.text}`
+        : block.type === "thinking"
+          ? `k:${block.thinking}`
+          : `c:${block.id}:${block.name}`,
+    )
+    .join("\0")
+}
+
+/** Whether the transcript holds a streamed answer: its assistant entry has the same timestamp (or identical content when unstamped). */
 export function saved(entries: readonly EntryRecord[], message: AssistantMessage): boolean {
-  if (message.timestamp === undefined) return false
-  for (let at = entries.length - 1, left = 16; at >= 0 && left > 0; at--, left--)
-    if ((entries[at]!.model ?? []).some((m) => m.role === "assistant" && m.timestamp === message.timestamp)) return true
+  if (message.timestamp !== undefined) {
+    for (let at = entries.length - 1, left = RECENT_SCAN_LIMIT; at >= 0 && left > 0; at--, left--)
+      if ((entries[at]!.model ?? []).some((m) => m.role === "assistant" && m.timestamp === message.timestamp)) return true
+    return false
+  }
+  const fp = assistantFingerprint(message)
+  if (fp === "") return false
+  for (let at = entries.length - 1, left = RECENT_SCAN_LIMIT; at >= 0 && left > 0; at--, left--)
+    if ((entries[at]!.model ?? []).some((m) => m.role === "assistant" && assistantFingerprint(m) === fp)) return true
   return false
 }
 
-function entryUserText(entry: EntryRecord): string | null {
-  const first = (entry.model ?? [])[0]
-  if (!first || first.role !== "user") return null
-  if (typeof first.content === "string") return first.content
-  if (Array.isArray(first.content)) {
-    return first.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
+const normalizeSendText = (text: string): string => text.replace(/\r\n?/g, "\n").trim()
+
+function entryUserMessages(entry: EntryRecord): ReadonlyArray<{ readonly text: string; readonly timestamp: number | undefined }> {
+  const out: { readonly text: string; readonly timestamp: number | undefined }[] = []
+  for (const msg of entry.model ?? []) {
+    if (msg.role !== "user") continue
+    const raw =
+      typeof msg.content === "string"
+        ? msg.content
+        : Array.isArray(msg.content)
+          ? msg.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
+          : null
+    if (raw !== null) out.push({ text: normalizeSendText(raw), timestamp: msg.timestamp })
   }
-  return null
+  return out
 }
 
 /** A send leaves once the entry the server placed it into is in the transcript: from then on the transcript draws it. */
-function settleSends(state: ChatState): ChatState {
+function settleSends(state: ChatState, freshEntries?: readonly EntryRecord[] | undefined): ChatState {
   if (state.sends.length === 0) return state
   const ids = new Set(state.entries.map((entry) => entry.id))
   const recentTexts = new Set<string>()
-  for (let at = state.entries.length - 1, left = 16; at >= 0 && left > 0; at--, left--) {
-    const text = entryUserText(state.entries[at]!)
-    if (text !== null) recentTexts.add(text)
+  for (let at = state.entries.length - 1, left = RECENT_SCAN_LIMIT; at >= 0 && left > 0; at--, left--) {
+    for (const user of entryUserMessages(state.entries[at]!)) recentTexts.add(user.text)
+  }
+  let freshTimestampByText: Map<string, number> | undefined
+  if (freshEntries && freshEntries.length > 0) {
+    freshTimestampByText = new Map<string, number>()
+    for (let at = freshEntries.length - 1, left = RECENT_SCAN_LIMIT; at >= 0 && left > 0; at--, left--) {
+      for (const user of entryUserMessages(freshEntries[at]!)) {
+        if (user.timestamp === undefined) continue
+        const prev = freshTimestampByText.get(user.text)
+        if (prev === undefined || user.timestamp > prev) freshTimestampByText.set(user.text, user.timestamp)
+      }
+    }
   }
   const sends = state.sends.filter((send) => {
     const entry = state.placed[send.operationId]
     if (entry !== undefined && ids.has(entry)) return false
+    const normalized = normalizeSendText(send.text)
     // If a DO restart or snapshot dropped in-memory placements, settle an acked send whose exact text is already in recent entries.
-    if (send.acked && entry === undefined && recentTexts.has(send.text)) return false
+    if (send.acked && entry === undefined && recentTexts.has(normalized)) return false
+    // If a fresh snapshot or update already carries this user message (e.g. reload before outbox cleared), settle even if unacked.
+    if (!send.acked && freshTimestampByText !== undefined) {
+      const matchedAt = freshTimestampByText.get(normalized)
+      if (matchedAt !== undefined && matchedAt >= send.at - UNACKED_MATCH_SKEW_MS) return false
+    }
     return true
   })
   return sends.length === state.sends.length ? state : { ...state, sends }
 }
 
+function incomingAssistantInfo(entries: readonly EntryRecord[] | undefined): { readonly hasAssistant: boolean; readonly maxTs: number | undefined } {
+  if (!entries || entries.length === 0) return { hasAssistant: false, maxTs: undefined }
+  let hasAssistant = false
+  let maxTs: number | undefined
+  for (const entry of entries) {
+    for (const msg of entry.model ?? []) {
+      if (msg.role !== "assistant") continue
+      hasAssistant = true
+      if (msg.timestamp !== undefined && (maxTs === undefined || msg.timestamp > maxTs)) maxTs = msg.timestamp
+    }
+  }
+  return { hasAssistant, maxTs }
+}
+
+function appendUnsaved(
+  unsaved: readonly AssistantMessage[],
+  message: AssistantMessage,
+  entries: readonly EntryRecord[],
+): readonly AssistantMessage[] {
+  if (saved(entries, message)) return unsaved
+  if (message.timestamp !== undefined && unsaved.some((answer) => answer.timestamp === message.timestamp)) return unsaved
+  return [...unsaved, message]
+}
+
+function applyBlockAppends(
+  message: AssistantMessage,
+  appends: ReadonlyArray<{ readonly index: number; readonly text: string }>,
+): AssistantMessage {
+  const content = [...message.content]
+  for (const { index, text } of appends) {
+    const block = content[index]
+    if (block?.type === "text") content[index] = { ...block, text: block.text + text }
+    else if (block?.type === "thinking") content[index] = { ...block, thinking: block.thinking + text }
+  }
+  return { ...message, content }
+}
+
 /** Streamed answers drop once saved (matched by timestamp); intermediate entries never evict an unsaved answer early. */
-function settleStreaming(state: ChatState): ChatState {
+function settleStreaming(
+  state: ChatState,
+  options?: { readonly clearUnsaved?: boolean; readonly incomingEntries?: readonly EntryRecord[] | undefined },
+): ChatState {
   const { streaming, entries } = state
   const running = state.live?.run !== undefined
+  const incoming = incomingAssistantInfo(options?.incomingEntries)
+  const supersededByIncoming = (answer: AssistantMessage) =>
+    incoming.hasAssistant &&
+    (answer.timestamp === undefined || incoming.maxTs === undefined || answer.timestamp <= incoming.maxTs)
   let message = streaming.message
-  let unsaved = streaming.unsaved.filter((answer) => !saved(entries, answer))
-  if (message && saved(entries, message)) message = null
-  if (!running && message) (unsaved = [...unsaved, message]), (message = null)
-  if (message === streaming.message && unsaved.length === streaming.unsaved.length) return state
-  return { ...state, streaming: { ...streaming, message, unsaved, outputs: running ? streaming.outputs : {} } }
+  let unsaved: readonly AssistantMessage[] = options?.clearUnsaved
+    ? []
+    : streaming.unsaved.filter((answer) => !saved(entries, answer) && !supersededByIncoming(answer))
+  if (message && (saved(entries, message) || supersededByIncoming(message))) message = null
+  if (!running && message) {
+    unsaved = appendUnsaved(unsaved, message, entries)
+    message = null
+  }
+  const outputs = running ? streaming.outputs : Object.keys(streaming.outputs).length > 0 ? {} : streaming.outputs
+  if (message === streaming.message && unsaved.length === streaming.unsaved.length && outputs === streaming.outputs) return state
+  return { ...state, streaming: { ...streaming, message, unsaved, outputs } }
 }
 
 /** The one place a chat changes in response to the server: a pure fold over its stream (t3code's applyOrchestrationV2ProjectionEvent). */
@@ -142,40 +236,62 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
         steps: Object.fromEntries(event.steps.map((step) => [step.id, step])),
         queued: event.queued,
         placed: { ...state.placed, ...Object.fromEntries(event.placed.map((send) => [send.operationId, send.entryId])) },
-        error: live?.run !== undefined ? null : (state.error ?? failureOf(live)),
+        error: live?.run !== undefined ? null : failureOf(live),
       }
-      return settleStreaming(settleSends(next))
+      return settleStreaming(settleSends(next, event.entries))
     }
     case "update": {
       if (event.seq <= state.seq) return state
       if (event.seq !== state.seq + 1 || state.streamId === null) return state.stale ? state : { ...state, stale: true }
       const live = event.live === undefined ? state.live : loggedLive(event.live)
+      const prevTaskId = state.live?.run?.taskId
+      const nextTaskId = live?.run?.taskId
+      const startedNewRun = nextTaskId !== undefined && nextTaskId !== prevTaskId
       const entries = event.entries ? appendEntries(state.entries, event.entries) : state.entries
       const steps = event.steps?.length ? { ...state.steps, ...Object.fromEntries(event.steps.map((step) => [step.id, step])) } : state.steps
       const placed = event.placed?.length ? { ...state.placed, ...Object.fromEntries(event.placed.map((send) => [send.operationId, send.entryId])) } : state.placed
       const failure = event.live === undefined ? undefined : failureOf(live)
       const error = event.error !== undefined ? event.error : failure ? failure : live?.run !== undefined ? null : state.error
       const next: ChatState = { ...state, seq: event.seq, phase: "ready", entries, live, steps, placed, queued: event.queued ?? state.queued, error }
-      return settleStreaming(settleSends(next))
+      return settleStreaming(settleSends(next, event.entries), { clearUnsaved: startedNewRun, incomingEntries: event.entries })
     }
     case "streaming": {
-      if (state.stale || event.seq < state.seq) return state
+      if (state.stale) return state
       const { streaming } = state
+      if (event.seq < state.seq) {
+        if (state.live?.run === undefined) return state
+        if (event.message !== undefined) {
+          if (event.message === null || saved(state.entries, event.message)) return state
+          if (streaming.message !== null && event.rev <= streaming.rev) return state
+          const unsaved =
+            streaming.message && event.message.timestamp !== streaming.message.timestamp
+              ? appendUnsaved(streaming.unsaved, streaming.message, state.entries)
+              : streaming.unsaved
+          const outputs = event.outputs ? { ...streaming.outputs, ...event.outputs } : streaming.outputs
+          return { ...state, streaming: { rev: event.rev, message: event.message, outputs, unsaved } }
+        }
+        if (event.append?.length) {
+          if (!streaming.message || event.rev !== streaming.rev + 1 || saved(state.entries, streaming.message)) return state
+          const outputs = event.outputs ? { ...streaming.outputs, ...event.outputs } : streaming.outputs
+          return {
+            ...state,
+            streaming: { rev: event.rev, message: applyBlockAppends(streaming.message, event.append), outputs, unsaved: streaming.unsaved },
+          }
+        }
+        if (event.outputs && event.rev > streaming.rev) {
+          return { ...state, streaming: { ...streaming, rev: event.rev, outputs: { ...streaming.outputs, ...event.outputs } } }
+        }
+        return state
+      }
       if (event.message === undefined && event.rev <= streaming.rev) return state
       let message = streaming.message
       let unsaved = streaming.unsaved
       if (event.message !== undefined) {
-        if (message && event.message?.timestamp !== message.timestamp && !saved(state.entries, message)) unsaved = [...unsaved, message]
+        if (message && event.message?.timestamp !== message.timestamp) unsaved = appendUnsaved(unsaved, message, state.entries)
         message = event.message
       } else if (event.append?.length) {
         if (!message || event.rev !== streaming.rev + 1) return state.stale ? state : { ...state, stale: true }
-        const content = [...message.content]
-        for (const { index, text } of event.append) {
-          const block = content[index]
-          if (block?.type === "text") content[index] = { ...block, text: block.text + text }
-          else if (block?.type === "thinking") content[index] = { ...block, thinking: block.thinking + text }
-        }
-        message = { ...message, content }
+        message = applyBlockAppends(message, event.append)
       }
       const outputs = event.outputs ? { ...streaming.outputs, ...event.outputs } : streaming.outputs
       return { ...state, streaming: { rev: event.rev, message, outputs, unsaved } }

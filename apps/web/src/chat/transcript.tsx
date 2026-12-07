@@ -32,7 +32,7 @@ import { ScrollPill } from "~/components/chat/scroll-pill"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { isImage, isVideo, splitFiles } from "./attachments"
 import { isSentMedia, MediaBlock, UserFileCard, UserFileRow, type SentFile } from "./files"
-import { fileParts, parseMentions } from "@tock/protocol"
+import { fileParts, parseMentions, type EntryRecord, type StepsById } from "@tock/protocol"
 import { openLinkMenu } from "./link"
 import { authorOf, parseQuote } from "./quote"
 import { ReplyActions } from "./reply"
@@ -42,6 +42,9 @@ import { cn } from "~/lib/utils"
 import { speed } from "~/lib/motion"
 
 const NO_OPTIMISTIC_MESSAGES: [] = []
+const NO_ENTRIES: readonly EntryRecord[] = []
+const NO_STEPS: StepsById = {}
+const NO_PLACED: Readonly<Record<string, string>> = {}
 const NO_PENDING: ThreadState["pending"] = []
 
 /**
@@ -68,6 +71,52 @@ const sameValue = (a: unknown, b: unknown): boolean => {
   const left = Object.keys(a)
   if (left.length !== Object.keys(b).length) return false
   return left.every((key) => sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+}
+
+const sameEntries = (a: readonly EntryRecord[], b: readonly EntryRecord[]): boolean => {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  if (a.length === 0) return true
+  const last = a.length - 1
+  if (a[last]!.id !== b[last]!.id || a[0]!.id !== b[0]!.id) return false
+  for (let i = last; i >= 0; i--) {
+    if (a[i] !== b[i] && (a[i]!.id !== b[i]!.id || !sameValue(a[i], b[i]))) return false
+  }
+  return true
+}
+
+const sameSteps = (a: StepsById, b: StepsById): boolean => {
+  if (a === b) return true
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys) {
+    const left = a[key]
+    const right = b[key]
+    if (left === right) continue
+    if (!left || !right || left.status !== right.status || left.startedAt !== right.startedAt || left.endedAt !== right.endedAt || left.kind !== right.kind) return false
+  }
+  return true
+}
+
+const samePlaced = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean => {
+  if (a === b) return true
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys) {
+    if (a[key] !== b[key]) return false
+  }
+  return true
+}
+
+const samePending = (a: ThreadState["pending"], b: ThreadState["pending"]): boolean => {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!
+    const right = b[i]!
+    if (left !== right && (left.id !== right.id || left.status !== right.status || left.text !== right.text)) return false
+  }
+  return true
 }
 
 /**
@@ -295,18 +344,20 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   })
 
   createEffect(
-    () => viewportReady() && !positioned() && keys().length > 0,
+    () => viewportReady() && !props.kept && !positioned() && keys().length > 0,
     (ready) => {
       if (!ready) return
       chatScroll.restore()
       setPositioned(true)
       requestAnimationFrame(() => {
-        if (following()) chatScroll.pinToEnd()
+        if (!props.kept && following()) chatScroll.pinToEnd()
       })
     },
   )
 
   onCleanup(() => {
+    setPendingQuestion(props.sessionId, undefined)
+    setPendingApproval(props.sessionId, undefined)
     detachScroll()
     grow.disconnect()
     stopPreserving()
@@ -354,23 +405,24 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const entries = whileShown(
     () => {
       const list = props.state?.entries
-      if (!list) return []
+      if (!list) return NO_ENTRIES
       for (let index = 0; index < list.length; index++) void list[index]
       return snapshot(list)
     },
-    { equals: false },
+    { equals: sameEntries },
   )
   const plain = <T,>(value: T): T => (value === null || typeof value !== "object" ? value : (track(value), snapshot(value)))
   const live = whileShown(() => plain(props.state?.live ?? null), { equals: false })
-  const steps = whileShown(() => plain(props.state?.steps ?? {}), { equals: false })
-  const parting = whileShown(() => plain(props.state?.parting ?? null), { equals: false })
-  const pending = whileShown(() => plain(props.state?.pending ?? NO_PENDING), { equals: false })
+  const steps = whileShown(() => plain(props.state?.steps ?? NO_STEPS), { equals: sameSteps })
+  const placed = whileShown(() => plain(props.state?.placed ?? NO_PLACED), { equals: samePlaced })
+  const parting = whileShown(() => plain(props.state?.parting ?? null), { equals: sameValue })
+  const pending = whileShown(() => plain(props.state?.pending ?? NO_PENDING), { equals: samePending })
   const online = whileShown(() => app.connection === "open")
   const reachable = whileShown(() => app.connection === "open" || app.connection === "connecting")
   const stableTurnItems = keepUnchanged((item: TockTimelineInput["visibleTurnItems"][number]) => item.sourceItemId)
   const timelineInput = createMemo(() => {
     if (!props.state) return null
-    const input = tockTimelineInput({ threadId: props.sessionId, entries: entries(), live: live(), steps: steps(), parting: parting(), now: Date.now() })
+    const input = tockTimelineInput({ threadId: props.sessionId, entries: entries(), live: live(), steps: steps(), placed: placed(), parting: parting(), now: Date.now() })
     return { ...input, visibleTurnItems: stableTurnItems(input.visibleTurnItems) }
   })
   /** t3code's useIncrementalTimelineEntries: a streamed update re-derives only the turn items it changed. */
@@ -410,7 +462,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   const rows = createMemo(() => {
     const input = timelineInput()
     if (!input) return []
-    const sending = online() && pending().some((item) => item.status === "sending")
+    const sending = online() && pending().some((item) => item.status === "sending" || item.status === "queued")
     const rowsInput: MessagesTimelineRowsInput = {
       timelineEntries: timelineEntries(),
       latestRun: input.latestRun,
@@ -625,8 +677,27 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
         : [],
     ),
   )
-  /** The chat's own message items by the id t3code's rows give them: a user message by its ref, agent text by its key. */
-  const messageItems = createMemo(() => new Map<string, Item>(built().flatMap((item): [string, Item][] => (item.kind === "user" || item.kind === "routine" ? (item.ref ? [[item.ref, item]] : []) : item.kind === "text" ? [[item.key, item]] : []))))
+  const placedOpByRef = createMemo(() => {
+    const map = new Map<string, string>()
+    for (const [opId, entryId] of Object.entries(placed())) map.set(`${entryId}:0`, opId)
+    return map
+  })
+  /** The chat's own message items by the id t3code's rows give them: a user message by its ref (and placed operationId), agent text by its key. */
+  const messageItems = createMemo(() => {
+    const aliases = placedOpByRef()
+    const pairs: [string, Item][] = []
+    for (const item of built()) {
+      if (item.kind === "user" || item.kind === "routine") {
+        if (!item.ref) continue
+        pairs.push([item.ref, item])
+        const opId = aliases.get(item.ref)
+        if (opId !== undefined) pairs.push([opId, item])
+      } else if (item.kind === "text") {
+        pairs.push([item.key, item])
+      }
+    }
+    return new Map<string, Item>(pairs)
+  })
   /** Every message's text by its ref, for replies: what a quote of the whole message says, and whether a quote's source is still here. */
   const refs = createMemo(() => new Map(built().flatMap((item) => (item.kind === "user" || item.kind === "text") && item.ref ? [[item.ref, item.kind === "user" ? (() => { const clean = splitFiles(splitPageData(item.text).text).text; return parseQuote(clean)?.body ?? clean })() : item.text] as const] : [])))
   const groupOf = (item: Item) => (item.kind === "text" ? item.key.replace(/:\d+$/, "") : item.kind === "user" ? item.key : undefined)
@@ -743,10 +814,18 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
     const runningRunId = timelineInput()?.runningRunId ?? null
     // A turn that ended without ever getting a run (a failed send) gives its waiting key up.
     if (!rows().some((row) => row.kind === "work-live" || row.kind === "thinking")) waitingTurnKey = undefined
+    const aliases = placedOpByRef()
     const rowIndex = new Map<string, number>(rows().flatMap((row, index): [string, number][] => (row.kind === "message" ? [[row.message.id, index]] : [])))
-    const idOf = (item: Item) => (item.kind === "user" || item.kind === "routine" ? item.ref : item.kind === "text" ? item.key : item.kind === "divider" ? item.before : undefined)
+    const idOf = (item: Item) => (item.kind === "user" || item.kind === "routine" ? (item.ref ? (aliases.get(item.ref) ?? item.ref) : undefined) : item.kind === "text" ? item.key : item.kind === "divider" ? item.before : undefined)
     // A stored send's divider keeps the key its optimistic divider had.
-    const itemKey = (item: Item) => (item.kind === "divider" && item.key.startsWith("divider:") && sends.has(item.key.slice(8)) ? `divider:send:${sends.get(item.key.slice(8))}` : item.key)
+    const itemKey = (item: Item) => {
+      if (item.kind === "divider" && item.key.startsWith("divider:")) {
+        const rawRef = item.key.slice(8)
+        const opId = aliases.get(rawRef) ?? sends.get(rawRef)
+        if (opId !== undefined) return `divider:send:${opId}`
+      }
+      return item.key
+    }
     const before = new Map<number, Item[]>()
     const tail: Item[] = []
     let waiting: Item[] = []

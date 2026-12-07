@@ -41,7 +41,7 @@ const PING_INTERVAL = "15 seconds"
 const PING_TIMEOUT = "15 seconds"
 const CALL_TIMEOUT_MS = 15_000
 const WAIT_OPEN_TIMEOUT_MS = 5_000
-const LIVENESS_TIMEOUT = "3 seconds"
+const LIVENESS_TIMEOUT = "8 seconds"
 
 /** The methods whose answer is a stream, and what each stream carries. */
 interface Streamed {
@@ -57,7 +57,9 @@ type Method = (
 
 /** One connection's client, published for as long as its socket lives (t3code's `RpcSession`). */
 interface Session {
+  readonly id: number
   readonly client: Record<string, Method>
+  readonly closing: { value: boolean }
 }
 
 export interface RpcTransport {
@@ -94,8 +96,14 @@ const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
 const RETRY_STREAM = Symbol("retry-stream")
 
 const probeUnauthorized = (): Promise<boolean> =>
-  fetch("/api/sessions", { credentials: "same-origin", signal: AbortSignal.timeout(5_000) })
-    .then((res) => res.status === 401)
+  fetch("/api/auth", { credentials: "same-origin", redirect: "manual", signal: AbortSignal.timeout(5_000) })
+    .then(async (res) => {
+      if (res.type === "opaqueredirect") return true
+      if (res.status !== 401) return false
+      const body = (await res.json().catch(() => null)) as { error?: unknown } | null
+      // Transient JWKS cert fetch failure is retryable; never wedge the client in "unauthorized".
+      return body?.error !== "access_certs_unavailable"
+    })
     .catch(() => false)
 
 /**
@@ -163,16 +171,23 @@ class Connection implements RpcTransport {
   private readonly subscriptionFibers = Effect.runSync(FiberMap.make<string, void, never>().pipe(Scope.provide(this.scope)))
   private readonly session = Effect.runSync(SubscriptionRef.make<Option.Option<Session>>(Option.none()))
   private client: Record<string, Method> | null = null
+  private sessionSeq = 0
   private listenerSeq = 0
+  private subToken = 0
+  private readonly subTokens = new Map<string, number>()
   private lastHiddenAt: number | null = typeof document !== "undefined" && document.hidden ? Date.now() : null
 
   constructor(
     private readonly url: string,
     readonly stateRef: SubscriptionRef.SubscriptionRef<ConnectionState>,
     readonly appEvents: PubSub.PubSub<AppEvent>,
+    private readonly makeSocketLayer?: () => Layer.Layer<Socket.Socket>,
   ) {
     if (typeof window !== "undefined") {
       addEventListener("online", () => this.reconnectNow(true))
+      addEventListener("pageshow", (event) => {
+        if ((event as PageTransitionEvent).persisted) this.reconnectNow(true)
+      })
     }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
@@ -230,7 +245,14 @@ class Connection implements RpcTransport {
     const key = `__state:${++this.listenerSeq}`
     const stream = SubscriptionRef.changes(this.stateRef).pipe(
       Stream.drop(1),
-      Stream.runForEach((next) => Effect.sync(() => listener(next))),
+      Stream.runForEach((next) =>
+        Effect.sync(() => listener(next)).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            (cause) => Effect.logError("[rpc] onState listener failed", cause),
+          ),
+        ),
+      ),
     )
     Effect.runFork(FiberMap.run(this.subscriptionFibers, key, stream))
     return () => void Effect.runFork(FiberMap.remove(this.subscriptionFibers, key))
@@ -277,17 +299,31 @@ class Connection implements RpcTransport {
     payload: PayloadOf<Tag> | (() => PayloadOf<Tag>),
     onEvent: (event: EventOf<Tag>) => void,
   ): () => void {
+    const token = ++this.subToken
+    this.subTokens.set(key, token)
+    const cancel = () => {
+      if (this.subTokens.get(key) !== token) return
+      this.subTokens.delete(key)
+      void Effect.runFork(FiberMap.remove(this.subscriptionFibers, key))
+    }
     if (tag === "events.subscribe") {
       const program = Stream.fromPubSub(this.appEvents).pipe(
-        Stream.runForEach((event) => Effect.sync(() => onEvent(event as EventOf<Tag>))),
+        Stream.runForEach((event) =>
+          Effect.sync(() => onEvent(event as EventOf<Tag>)).pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) => Effect.logError("[rpc:events.subscribe] listener failed", cause),
+            ),
+          ),
+        ),
       )
       Effect.runFork(FiberMap.run(this.subscriptionFibers, key, program))
-      return () => void Effect.runFork(FiberMap.remove(this.subscriptionFibers, key))
+      return cancel
     }
     const read = typeof payload === "function" ? (payload as () => unknown) : () => payload
     const program = this.watchSessionStream(tag, read, (event) => onEvent(event as EventOf<Tag>))
     Effect.runFork(FiberMap.run(this.subscriptionFibers, key, program))
-    return () => void Effect.runFork(FiberMap.remove(this.subscriptionFibers, key))
+    return cancel
   }
 
   /** One shared `events.subscribe` stream per connection fanning every app announcement into `appEvents`. */
@@ -305,10 +341,31 @@ class Connection implements RpcTransport {
     const subscribeTo = (session: Session): Stream.Stream<void> => {
       const method = session.client[tag]
       if (method === undefined) return Stream.empty
-      return Stream.suspend(() => method(read() as never) as Stream.Stream<unknown, unknown>).pipe(
-        Stream.tap((event) => Effect.sync(() => onEvent(event))),
-        Stream.drain,
+      const isCurrentSession = (): boolean => {
+        if (session.closing.value) return false
+        const cur = SubscriptionRef.getUnsafe(this.session)
+        return Option.isSome(cur) && cur.value.id === session.id
+      }
+      const singleRun = Stream.suspend(() => {
+        if (!isCurrentSession()) return Stream.empty
+        return (method(read() as never) as Stream.Stream<unknown, unknown>).pipe(
+          Stream.tap((event) =>
+            Effect.sync(() => onEvent(event)).pipe(
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                (cause) => Effect.logError(`[rpc:${tag}] onEvent failed`, cause),
+              ),
+            ),
+          ),
+          Stream.drain,
+          // A clean server-side EOF while this session is still open must retry rather than silently dying.
+          Stream.concat(Stream.suspend(() => (isCurrentSession() ? Stream.fail(RETRY_STREAM) : Stream.empty))),
+        )
+      })
+      return singleRun.pipe(
         Stream.catchCause((cause) => {
+          // RpcClient scope teardown interrupts open streams on disconnect/reconnect; exit cleanly so switchMap stays alive.
+          if (!isCurrentSession()) return Stream.empty
           if (Cause.hasInterruptsOnly(cause)) return Stream.failCause(cause)
           return Stream.fail(RETRY_STREAM)
         }),
@@ -338,10 +395,13 @@ class Connection implements RpcTransport {
         })
         .pipe(
           Effect.scoped,
+          Effect.ensuring(
+            Effect.sync(() => {
+              this.client = null
+            }).pipe(Effect.andThen(SubscriptionRef.set(this.session, Option.none()))),
+          ),
           Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void)),
         )
-      yield* SubscriptionRef.set(this.session, Option.none())
-      this.client = null
       if (!opened) {
         const unauth = yield* Effect.tryPromise({
           try: probeUnauthorized,
@@ -368,14 +428,26 @@ class Connection implements RpcTransport {
   private attempt(onOpen: () => void): Effect.Effect<void, never, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const ended = yield* Deferred.make<never, RequestError>()
+      const sessionId = ++this.sessionSeq
+      const closing = { value: false }
       let connected = false
+      let disconnected = false
       let published = false
       let builtClient: Record<string, Method> | null = null
+      const teardownSession = Effect.suspend(() => {
+        closing.value = true
+        const current = SubscriptionRef.getUnsafe(this.session)
+        if (Option.isSome(current) && current.value.id === sessionId) {
+          this.client = null
+          return SubscriptionRef.set(this.session, Option.none())
+        }
+        return Effect.void
+      })
       const publishConnected = Effect.gen({ self: this }, function* () {
-        if (published || !connected || !builtClient) return
+        if (published || disconnected || !connected || !builtClient) return
         published = true
         this.client = builtClient
-        yield* SubscriptionRef.set(this.session, Option.some({ client: builtClient }))
+        yield* SubscriptionRef.set(this.session, Option.some({ id: sessionId, client: builtClient, closing }))
         onOpen()
         yield* SubscriptionRef.set(this.stateRef, "open")
       })
@@ -384,23 +456,33 @@ class Connection implements RpcTransport {
           connected = true
           return publishConnected
         }),
-        onDisconnect: Effect.suspend(() => Deferred.fail(ended, connectionLost())).pipe(Effect.asVoid),
+        onDisconnect: Effect.suspend(() => {
+          disconnected = true
+          return teardownSession.pipe(Effect.andThen(Deferred.fail(ended, connectionLost())), Effect.asVoid)
+        }),
       })
+      const socketLayer = this.makeSocketLayer
+        ? this.makeSocketLayer()
+        : Socket.layerWebSocket(this.url, { openTimeout: "10 seconds" }).pipe(
+            Layer.provide(Socket.layerWebSocketConstructorGlobal),
+          )
       const protocol = Layer.effect(
         RpcClient.Protocol,
         RpcClient.makeProtocolSocket({
           pingInterval: PING_INTERVAL,
           pingTimeout: PING_TIMEOUT,
           retryTransientErrors: false,
+          retryPolicy: Schedule.recurs(0),
         }),
       ).pipe(
-        Layer.provide(Socket.layerWebSocket(this.url, { openTimeout: "10 seconds" })),
-        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+        Layer.provide(socketLayer),
         Layer.provide(RpcSerialization.layerJson),
         Layer.provide(Layer.succeed(RpcClient.ConnectionHooks, hooks)),
       )
       const built = yield* Layer.build(protocol)
       const client = yield* RpcClient.make(RpcProtocol).pipe(Effect.provide(built))
+      // LIFO finalizer: clear `this.session` and set `closing.value = true` BEFORE RpcClient's finalizer interrupts open stream queues.
+      yield* Effect.addFinalizer(() => teardownSession)
       builtClient = client as unknown as Record<string, Method>
       yield* publishConnected
       return yield* Deferred.await(ended).pipe(Effect.ignore)
@@ -459,7 +541,14 @@ class RpcFacade implements RpcTransport {
     const fiber = Effect.runFork(
       SubscriptionRef.changes(this.stateRef).pipe(
         Stream.drop(1),
-        Stream.runForEach((next) => Effect.sync(() => listener(next))),
+        Stream.runForEach((next) =>
+          Effect.sync(() => listener(next)).pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) => Effect.logError("[rpc] onState listener failed", cause),
+            ),
+          ),
+        ),
       ),
     )
     return () => void Effect.runFork(Fiber.interrupt(fiber))
@@ -478,13 +567,27 @@ class RpcFacade implements RpcTransport {
     if (tag === "events.subscribe") {
       const fiber = Effect.runFork(
         Stream.fromPubSub(this.appEvents).pipe(
-          Stream.runForEach((event) => Effect.sync(() => onEvent(event as EventOf<Tag>))),
+          Stream.runForEach((event) =>
+            Effect.sync(() => onEvent(event as EventOf<Tag>)).pipe(
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                (cause) => Effect.logError("[rpc:events.subscribe] listener failed", cause),
+              ),
+            ),
+          ),
         ),
       )
       return () => void Effect.runFork(Fiber.interrupt(fiber))
     }
     return this.active.subscribe(key, tag, payload, onEvent)
   }
+}
+
+/** Factory for tests to instantiate an isolated RPC connection over a custom Socket layer. */
+export function createRpcConnection(makeSocketLayer: () => Layer.Layer<Socket.Socket>): RpcTransport {
+  const stateRef = Effect.runSync(SubscriptionRef.make<ConnectionState>("closed"))
+  const appEvents = Effect.runSync(PubSub.unbounded<AppEvent>())
+  return new Connection("ws://test.local/ws", stateRef, appEvents, makeSocketLayer)
 }
 
 const wsUrl = () => {

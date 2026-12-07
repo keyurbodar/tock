@@ -531,8 +531,33 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     });
   };
 
-  const assistant = (message: AssistantMessage, key: string, streaming: boolean, followedByUser = false, turnKey = key, fromEntries = false) => {
+  const liveMessage = source.live?.generation?.message;
+  const liveCallIds = new Set<string>();
+  if (liveMessage) {
+    for (const block of liveMessage.content) {
+      if (block.type === "toolCall") liveCallIds.add(block.id);
+    }
+  }
+  const lastCallIndexById = new Map<string, number>();
+
+  const assistant = (
+    message: AssistantMessage,
+    key: string,
+    streaming: boolean,
+    followedByUser = false,
+    turnKey = key,
+    fromEntries = false,
+    inCurrentTurn = true,
+    isLatestAssistant = true,
+    flatIndex = -1,
+  ) => {
     const at = message.timestamp;
+    const hasNewerStreamingMessage =
+      !streaming &&
+      liveMessage !== undefined &&
+      liveMessage !== message &&
+      (at === undefined || liveMessage.timestamp !== at);
+    const isActiveRunAssistant = inCurrentTurn && isLatestAssistant && !hasNewerStreamingMessage;
     if (message.stopReason !== "error" && message.content.length > 0) flushErrors("recovered");
     message.content.forEach((block, index) => {
       const last = index === message.content.length - 1;
@@ -554,13 +579,26 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       if (block.name === FOLLOWUPS_TOOL) return;
       const result = resultFor(block.id);
       if (fromEntries && result === undefined) entryHasUnresolvedCall = true;
+      const isLatestCallForId =
+        !fromEntries ||
+        ((lastCallIndexById.get(block.id) ?? flatIndex) === flatIndex && (!hasNewerStreamingMessage || !liveCallIds.has(block.id)));
+      const slot = isLatestCallForId ? slots.get(block.id) : undefined;
       if (ASK_TOOLS.has(block.name)) {
         if (streaming && !slots.has(block.id)) return;
         const answered = result !== undefined;
         const answeredAt = answered ? result.message.timestamp : undefined;
         if (answeredAt !== undefined && answeredAt > (attemptStartedAt ?? 0)) attemptStartedAt = answeredAt;
-        const stopped = !answered && message.stopReason === "aborted";
-        const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : stopped ? "interrupted" : "waiting";
+        const activeAsk =
+          !answered &&
+          inCurrentTurn &&
+          message.stopReason !== "aborted" &&
+          message.stopReason !== "error" &&
+          (running
+            ? slot !== undefined
+              ? slot.status !== "done"
+              : isActiveRunAssistant
+            : isActiveRunAssistant && message.stopReason === "toolUse" && source.live?.runFailure === undefined);
+        const askStatus: OrchestrationV2TurnItemStatus = answered ? (result.aborted ? "interrupted" : "completed") : activeAsk ? "waiting" : "interrupted";
         const record = stepFor(block.id, at);
         const args = block.arguments;
         const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -626,8 +664,13 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           pushPendingQuestion({ requestId: block.id, questions, dismissible: true });
         return;
       }
-      const slot = slots.get(block.id);
-      const unfinished = result === undefined && (streaming || (running && slot?.status !== "done"));
+      const activeSlot = slot !== undefined && slot.status !== "done";
+      const unfinished =
+        result === undefined &&
+        (streaming ||
+          (running &&
+            slot?.status !== "done" &&
+            (activeSlot || (isActiveRunAssistant && message.stopReason !== "aborted" && message.stopReason !== "error"))));
       const cancelled = result === undefined ? !unfinished && message.stopReason === "aborted" : result.aborted;
       const status: OrchestrationV2TurnItemStatus = unfinished ? "running" : cancelled ? "interrupted" : result?.message.isError ? "failed" : "completed";
       const output = unfinished ? slot?.output : result && (result.message.content.some((part) => part.type === "image") ? { content: result.message.content } : resultText(result.message));
@@ -1012,12 +1055,19 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     // O(N) reverse pass to know whether each assistant message is followed by a user message (eliminates O(N^2) flat.slice).
     const followedByUserFlags = new Uint8Array(flat.length);
     let nextRole: "user" | "assistant" | null = null;
+    let lastUserIndex = -1;
+    let lastAssistantIndex = -1;
     for (let i = flat.length - 1; i >= 0; i -= 1) {
-      const role = flat[i]!.message.role;
-      if (role === "assistant") {
+      const msg = flat[i]!.message;
+      if (msg.role === "assistant") {
+        if (lastAssistantIndex === -1) lastAssistantIndex = i;
         if (nextRole === "user") followedByUserFlags[i] = 1;
+        for (const block of msg.content) {
+          if (block.type === "toolCall" && !lastCallIndexById.has(block.id)) lastCallIndexById.set(block.id, i);
+        }
         nextRole = "assistant";
-      } else if (role === "user") {
+      } else if (msg.role === "user") {
+        if (lastUserIndex === -1) lastUserIndex = i;
         nextRole = "user";
       }
     }
@@ -1028,7 +1078,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       reading = position;
       if (message.role === "user") user(entry, message, key, index);
       else if (message.role === "assistant") {
-        assistant(message, key, false, followedByUserFlags[i] === 1, entry.id, true);
+        assistant(message, key, false, followedByUserFlags[i] === 1, entry.id, true, i > lastUserIndex, i === lastAssistantIndex, i);
       }
     }
     // Cache the settled prefix when all historical tool calls are resolved (independent of live/parting/now).

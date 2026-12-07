@@ -1,10 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import {
-  SystemEntry,
-  type ConversationView,
-  type ConversationWatch,
-  type InboxItem,
-} from "@earendil-works/pi-durable";
+import type { ConversationView, ConversationWatch, InboxItem } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
 import type {
   AssistantMessage,
@@ -20,6 +15,15 @@ import type { ExecutionGuards } from "../lib/guards.js";
 import type { StepLog } from "../runtime/steps.js";
 import type { QueuedSend } from "../types.js";
 import {
+  blockLengthsOf,
+  computeStreamingDiff,
+  inputText,
+  liveMarker,
+  loggedLive,
+  publicEntries,
+  type StreamingEmitted,
+} from "./stream-diff.js";
+import {
   encodeChunk,
   encodeChunkPreSerialized,
   readAttachment,
@@ -29,37 +33,10 @@ import {
   type RpcRequestId,
 } from "./ws-codec.js";
 
+export { computeStreamingDiff, inputText, publicEntries };
+
 /** Coalesce streaming text deltas so bursts emit at most one frame per window with the newest text. */
 const STREAMING_WINDOW_MS = 50;
-
-export const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly EntryRecord[] =>
-  entries
-    .filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]))
-    .map((entry) => ({ ...entry, id: String(entry.id) }) as EntryRecord);
-
-const loggedLive = (live: LiveState | null): LiveState | null => {
-  if (live === null) return null;
-  const run = live.run === undefined ? undefined : { ...live.run, taskId: String(live.run.taskId) };
-  const withRun = run === undefined ? live : { ...live, run };
-  if (withRun.generation?.message === undefined) return withRun;
-  const { message: _message, ...generation } = withRun.generation;
-  return { ...withRun, generation };
-};
-
-export const inputText = (content: unknown): string =>
-  typeof content === "string"
-    ? content
-    : Array.isArray(content)
-      ? content
-          .map((part) => (part && typeof part === "object" && part.type === "text" ? String(part.text) : ""))
-          .join("")
-      : "";
-
-const liveMarker = (logged: LiveState | null): string => {
-  const toolSig = (logged?.tools ?? []).map((slot) => `${slot.callId}:${slot.status}`).join(",");
-  const retrySig = logged?.generation?.retry?.error ?? null;
-  return JSON.stringify([logged?.run !== undefined, logged?.runFailure?.reason ?? null, toolSig, retrySig]);
-};
 
 export interface SessionStreamDeps {
   readonly ctx: DurableObjectState;
@@ -76,55 +53,9 @@ export interface SessionStreamDeps {
   readonly warn: (key: string, message: string, cause: unknown) => void;
 }
 
-const blockLengthsOf = (message: AssistantMessage): readonly number[] =>
-  message.content.map((block) =>
-    block.type === "text" ? block.text.length : block.type === "thinking" ? block.thinking.length : -1,
-  );
-
-type StreamingEmitted = { readonly message: AssistantMessage | null; readonly blockLengths: readonly number[] };
-
-type StreamingDiff =
-  | { readonly kind: "same" }
-  | { readonly kind: "append"; readonly append: ReadonlyArray<{ readonly index: number; readonly text: string }> }
-  | { readonly kind: "full" };
-
-export function computeStreamingDiff(prev: StreamingEmitted | undefined, next: AssistantMessage): StreamingDiff {
-  const before = prev?.message;
-  if (!before) return { kind: "full" };
-  if (
-    before.role !== next.role ||
-    before.model !== next.model ||
-    before.stopReason !== next.stopReason ||
-    before.errorMessage !== next.errorMessage ||
-    before.timestamp !== next.timestamp ||
-    before.content.length !== next.content.length
-  ) {
-    return { kind: "full" };
-  }
-  const append: Array<{ readonly index: number; readonly text: string }> = [];
-  for (let index = 0; index < next.content.length; index += 1) {
-    const prevBlock = before.content[index]!;
-    const nextBlock = next.content[index]!;
-    if (prevBlock.type !== nextBlock.type) return { kind: "full" };
-    if (nextBlock.type === "text" && prevBlock.type === "text") {
-      const emittedLen = prev.blockLengths[index] ?? prevBlock.text.length;
-      if (nextBlock.text.length < emittedLen || !nextBlock.text.startsWith(prevBlock.text)) return { kind: "full" };
-      if (nextBlock.text.length > emittedLen) append.push({ index, text: nextBlock.text.slice(emittedLen) });
-    } else if (nextBlock.type === "thinking" && prevBlock.type === "thinking") {
-      const emittedLen = prev.blockLengths[index] ?? prevBlock.thinking.length;
-      if (nextBlock.thinking.length < emittedLen || !nextBlock.thinking.startsWith(prevBlock.thinking)) {
-        return { kind: "full" };
-      }
-      if (nextBlock.thinking.length > emittedLen) append.push({ index, text: nextBlock.thinking.slice(emittedLen) });
-    } else if (JSON.stringify(prevBlock) !== JSON.stringify(nextBlock)) {
-      return { kind: "full" };
-    }
-  }
-  return append.length === 0 ? { kind: "same" } : { kind: "append", append };
-}
-
 export class SessionStreamHub {
   private readonly activeWatches = new Map<string, ConversationWatch>();
+  private readonly closedWatches = new WeakSet<ConversationWatch>();
   private readonly watchStarting = new Map<string, Promise<void>>();
   private readonly revisions = new Map<string, number>();
   private readonly liveSent = new Map<string, string>();
@@ -141,24 +72,59 @@ export class SessionStreamHub {
   private readonly lastProcessedRaw = new Map<string, readonly unknown[]>();
   private readonly socketSeenRev = new WeakMap<WebSocket, Map<string, number>>();
   private readonly socketSeenSeq = new WeakMap<WebSocket, Map<string, number>>();
+  private readonly pendingSubscribes = new WeakMap<WebSocket, Set<RpcRequestId>>();
   private seededFromSockets = false;
   private appSeq = 0;
 
   constructor(private readonly deps: SessionStreamDeps) {}
 
+  private markPendingSubscribe(ws: WebSocket, requestId: RpcRequestId): void {
+    const set = this.pendingSubscribes.get(ws) ?? new Set<RpcRequestId>();
+    this.pendingSubscribes.set(ws, set);
+    set.add(requestId);
+  }
+  private clearPendingSubscribe(ws: WebSocket, requestId: RpcRequestId): void { this.pendingSubscribes.get(ws)?.delete(requestId); }
+  private isPendingSubscribe(ws: WebSocket, requestId: RpcRequestId): boolean { return this.pendingSubscribes.get(ws)?.has(requestId) ?? false; }
+
   private seedFromSockets(): void {
     if (this.seededFromSockets) return;
     this.seededFromSockets = true;
     for (const ws of this.deps.ctx.getWebSockets()) {
-      const attachment = readAttachment(ws);
-      for (const sub of attachment.chatSubs) {
+      for (const sub of readAttachment(ws).chatSubs) {
         const curRev = this.revisions.get(sub.threadId) ?? 0;
         if (sub.seenRev > curRev) this.revisions.set(sub.threadId, sub.seenRev);
-        if (sub.seenSeq > 0) {
-          this.deps.chatLog.advanceSeq(sub.threadId, sub.seenSeq);
-        }
+        if (sub.seenSeq > 0) this.deps.chatLog.advanceSeq(sub.threadId, sub.seenSeq);
       }
     }
+  }
+
+  /**
+   * Re-attaches watches for every thread subscribed on hibernated WebSockets and reconciles
+   * their current SQLite/pi state so clients never stay stuck after DO hibernation or eviction.
+   */
+  async restoreSubscribedWatches(): Promise<void> {
+    this.seedFromSockets();
+    const subscribed = new Map<string, boolean>();
+    for (const ws of this.deps.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      for (const sub of attachment.chatSubs) {
+        subscribed.set(sub.threadId, (subscribed.get(sub.threadId) ?? false) || sub.seenSeq > 0);
+      }
+    }
+    await Promise.allSettled(
+      [...subscribed.entries()].map(async ([threadId, hadSeenSeq]) => {
+        const sessionId = this.deps.threads.session(threadId);
+        if (!sessionId) return;
+        try {
+          await this.ensureSessionWatch(sessionId, { reconcileInitial: true });
+          if (hadSeenSeq && !this.deps.runningSessions.has(sessionId)) {
+            this.announce("session.status", { sessionId, busy: false });
+          }
+        } catch (cause) {
+          this.deps.warn(`restoreWatch:${sessionId}`, `failed to restore watch for ${sessionId}`, cause);
+        }
+      }),
+    );
   }
 
   private getSeen(store: WeakMap<WebSocket, Map<string, number>>, ws: WebSocket, key: string): number {
@@ -191,32 +157,69 @@ export class SessionStreamHub {
     return false;
   }
 
-  async ensureSessionWatch(sessionId: string): Promise<void> {
-    if (this.activeWatches.has(sessionId)) return;
+  private async reconcileView(sessionId: string, value: ConversationView): Promise<void> {
+    try {
+      await this.onView(sessionId, value);
+      this.deps.onRunView(sessionId, value);
+    } catch (cause) {
+      this.deps.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, cause);
+      this.change(
+        this.deps.threads.thread(sessionId),
+        { error: cause instanceof Error ? cause.message : String(cause) },
+        undefined,
+        true,
+      );
+    }
+  }
+
+  private isWatchOpen(watch: ConversationWatch | undefined): watch is ConversationWatch {
+    return watch !== undefined && !this.closedWatches.has(watch);
+  }
+
+  async ensureSessionWatch(sessionId: string, opts?: { readonly reconcileInitial?: boolean }): Promise<void> {
+    const existing = this.activeWatches.get(sessionId);
+    if (existing) {
+      if (this.isWatchOpen(existing)) {
+        if (opts?.reconcileInitial) await this.reconcileView(sessionId, existing.value);
+        return;
+      }
+      this.activeWatches.delete(sessionId);
+    }
     const inflight = this.watchStarting.get(sessionId);
-    if (inflight) return inflight;
+    if (inflight) {
+      await inflight;
+      if (opts?.reconcileInitial) {
+        const current = this.activeWatches.get(sessionId);
+        if (this.isWatchOpen(current)) await this.reconcileView(sessionId, current.value);
+      }
+      return;
+    }
     const task = (async () => {
       const watch = await this.deps.harness.session(sessionId).watch();
       this.activeWatches.set(sessionId, watch);
+      void watch.closed.then((end) => {
+        this.closedWatches.add(watch);
+        if (this.activeWatches.get(sessionId) === watch) {
+          this.activeWatches.delete(sessionId);
+        }
+        if (end.kind !== "stopped" && (this.deps.runningSessions.has(sessionId) || this.viewed(sessionId))) {
+          void this.ensureSessionWatch(sessionId, { reconcileInitial: true }).catch((cause) =>
+            this.deps.warn(`watch-rearm:${sessionId}`, `failed to re-arm closed watch for ${sessionId}`, cause),
+          );
+        }
+      });
       watch.start(async (call) => {
         if (call.kind === "value") {
-          try {
-            await this.onView(sessionId, call.value);
-            this.deps.onRunView(sessionId, call.value);
-          } catch (cause) {
-            this.deps.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, cause);
-            this.change(
-              this.deps.threads.thread(sessionId),
-              { error: cause instanceof Error ? cause.message : String(cause) },
-              undefined,
-              true,
-            );
-          }
+          await this.reconcileView(sessionId, call.value);
         } else {
-          this.activeWatches.delete(sessionId);
+          this.closedWatches.add(watch);
+          if (this.activeWatches.get(sessionId) === watch) {
+            this.activeWatches.delete(sessionId);
+          }
+          void watch.stop().catch(() => undefined);
           this.change(this.deps.threads.thread(sessionId), { error: String(call.error) }, undefined, true);
-          if (this.deps.runningSessions.has(sessionId)) {
-            void this.ensureSessionWatch(sessionId).catch((cause) =>
+          if (this.deps.runningSessions.has(sessionId) || this.viewed(sessionId)) {
+            void this.ensureSessionWatch(sessionId, { reconcileInitial: true }).catch((cause) =>
               this.deps.warn(`watch-rearm:${sessionId}`, `failed to re-arm watch for ${sessionId}`, cause),
             );
           }
@@ -228,6 +231,10 @@ export class SessionStreamHub {
       await task;
     } finally {
       this.watchStarting.delete(sessionId);
+    }
+    if (opts?.reconcileInitial) {
+      const attached = this.activeWatches.get(sessionId);
+      if (this.isWatchOpen(attached)) await this.reconcileView(sessionId, attached.value);
     }
   }
 
@@ -514,31 +521,36 @@ export class SessionStreamHub {
     this.seedFromSockets();
     let encodedValues: string | undefined;
     for (const ws of this.deps.ctx.getWebSockets()) {
-      const attachment = readAttachment(ws);
-      let dirty = false;
-      const nextSubs = attachment.chatSubs.map((sub) => {
-        if (sub.threadId !== threadId) return sub;
-        const subKey = `${String(sub.requestId)}:${threadId}`;
-        if (event.type === "update") {
-          const prevSeq = Math.max(sub.seenSeq, this.getSeen(this.socketSeenSeq, ws, subKey));
-          if (event.seq <= prevSeq) return sub;
-          encodedValues ??= JSON.stringify([event]);
-          safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues));
-          this.setSeen(this.socketSeenSeq, ws, subKey, event.seq);
-          dirty = true;
-          return { ...sub, seenSeq: event.seq };
-        }
-        if (event.type === "streaming") {
-          const prevRev = Math.max(sub.seenRev, this.getSeen(this.socketSeenRev, ws, subKey));
-          if (event.rev <= prevRev) return sub;
-          encodedValues ??= JSON.stringify([event]);
-          safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues));
-          this.setSeen(this.socketSeenRev, ws, subKey, event.rev);
+      try {
+        const attachment = readAttachment(ws);
+        let dirty = false;
+        const nextSubs = attachment.chatSubs.map((sub) => {
+          if (sub.threadId !== threadId) return sub;
+          const subKey = `${String(sub.requestId)}:${threadId}`;
+          if (event.type === "update") {
+            const prevSeq = Math.max(sub.seenSeq, this.getSeen(this.socketSeenSeq, ws, subKey));
+            if (event.seq <= prevSeq) return sub;
+            encodedValues ??= JSON.stringify([event]);
+            safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues));
+            this.setSeen(this.socketSeenSeq, ws, subKey, event.seq);
+            dirty = true;
+            const latestRev = Math.max(sub.seenRev, this.getSeen(this.socketSeenRev, ws, subKey));
+            return { ...sub, seenSeq: event.seq, seenRev: latestRev };
+          }
+          if (event.type === "streaming") {
+            const prevRev = Math.max(sub.seenRev, this.getSeen(this.socketSeenRev, ws, subKey));
+            if (event.rev <= prevRev) return sub;
+            encodedValues ??= JSON.stringify([event]);
+            safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues));
+            this.setSeen(this.socketSeenRev, ws, subKey, event.rev);
+            return sub;
+          }
           return sub;
-        }
-        return sub;
-      });
-      if (dirty) writeAttachment(ws, { ...attachment, chatSubs: nextSubs });
+        });
+        if (dirty) writeAttachment(ws, { ...attachment, chatSubs: nextSubs });
+      } catch (cause) {
+        this.deps.warn("broadcast:ws", "per-socket broadcast failed", cause);
+      }
     }
   }
 
@@ -549,6 +561,7 @@ export class SessionStreamHub {
   }
 
   unsubscribeSocket(ws: WebSocket, requestId: RpcRequestId): string[] {
+    this.clearPendingSubscribe(ws, requestId);
     const attachment = readAttachment(ws);
     const removed = attachment.chatSubs.filter((sub) => sub.requestId === requestId).map((sub) => sub.threadId);
     const chatSubs = attachment.chatSubs.filter((sub) => sub.requestId !== requestId);
@@ -561,74 +574,104 @@ export class SessionStreamHub {
 
   async subscribeChat(ws: WebSocket, requestId: RpcRequestId, payload: ChatSubscribePayload): Promise<void> {
     this.seedFromSockets();
-    const asked = payload.sessionId ?? ROOT_SESSION;
-    const threadId = isThreadId(asked) ? asked : (this.deps.threads.threadOfSession(asked) ?? asked);
-    const session = this.deps.threads.session(threadId);
-    const resumed =
-      payload.streamId !== undefined &&
-      payload.seq !== undefined &&
-      this.deps.chatLog.replayable(threadId, payload.streamId, payload.seq);
-    const snapshot = resumed ? undefined : await this.snapshotFor(threadId);
-    const from = resumed ? payload.seq! : snapshot!.seq;
-    const updates = this.deps.chatLog.after(threadId, from);
-    const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
-    const lastSeq = updates.at(-1)?.seq ?? from;
-    const activeStreaming = resumed ? (this.streamingEmitted.get(threadId)?.message ?? null) : null;
-    const currentRev = this.revisions.get(threadId) ?? 0;
-    const seenRev = snapshot !== undefined ? snapshot.rev : activeStreaming !== null ? currentRev : 0;
+    this.markPendingSubscribe(ws, requestId);
+    try {
+      const asked = payload.sessionId ?? ROOT_SESSION;
+      const threadId = isThreadId(asked) ? asked : (this.deps.threads.threadOfSession(asked) ?? asked);
+      const session = this.deps.threads.session(threadId);
+      const watchWasLive = session === undefined || this.isWatchOpen(this.activeWatches.get(session));
 
-    const subKey = `${String(requestId)}:${threadId}`;
-    this.setSeen(this.socketSeenSeq, ws, subKey, lastSeq);
-    this.setSeen(this.socketSeenRev, ws, subKey, seenRev);
+      // Only resume from ChatLog if the watch was continuously active; after DO eviction/hibernation,
+      // pi's SQLite may have advanced while unwatched, so always send a fresh snapshot.
+      const resumed =
+        watchWasLive &&
+        payload.streamId !== undefined &&
+        payload.seq !== undefined &&
+        this.deps.chatLog.replayable(threadId, payload.streamId, payload.seq);
 
-    const attachment = readAttachment(ws);
-    const chatSubs = [
-      ...attachment.chatSubs.filter((sub) => sub.requestId !== requestId),
-      { requestId, threadId, seenSeq: lastSeq, seenRev },
-    ];
-    writeAttachment(ws, { ...attachment, chatSubs });
-
-    const resumedStreaming: ChatEvent[] =
-      activeStreaming !== null
-        ? [{ type: "streaming", seq: lastSeq, rev: currentRev, message: activeStreaming }]
-        : [];
-    const initial: ChatEvent[] = [...head, ...updates, ...resumedStreaming, { type: "synced", seq: lastSeq }];
-    safeSend(ws, encodeChunk(requestId, initial));
-
-    if (session !== undefined) {
-      try {
+      // Attach the watch BEFORE reading the snapshot so zero commits can slip through between snapshot and live tail.
+      if (session !== undefined && !watchWasLive) {
         await this.ensureSessionWatch(session);
-      } catch (cause) {
-        this.deps.warn(`subscribeChat-watch:${session}`, `post-snapshot watch attach failed for ${session}`, cause);
+        if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
       }
+
+      const snapshot = resumed ? undefined : await this.snapshotFor(threadId, watchWasLive);
+      if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
+
+      const from = resumed ? payload.seq! : snapshot!.seq;
+      const updates = this.deps.chatLog.after(threadId, from);
+      const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
+      const lastSeq = updates.at(-1)?.seq ?? from;
+      const activeStreaming = resumed ? (this.streamingEmitted.get(threadId)?.message ?? null) : null;
+      const currentRev = this.revisions.get(threadId) ?? 0;
+      const seenRev = snapshot !== undefined ? snapshot.rev : activeStreaming !== null ? currentRev : 0;
+
+      const subKey = `${String(requestId)}:${threadId}`;
+      this.setSeen(this.socketSeenSeq, ws, subKey, lastSeq);
+      this.setSeen(this.socketSeenRev, ws, subKey, seenRev);
+
+      const attachment = readAttachment(ws);
+      const chatSubs = [
+        ...attachment.chatSubs.filter((sub) => sub.requestId !== requestId && sub.threadId !== threadId),
+        { requestId, threadId, seenSeq: lastSeq, seenRev },
+      ];
+      writeAttachment(ws, { ...attachment, chatSubs });
+
+      const resumedStreaming: ChatEvent[] =
+        activeStreaming !== null
+          ? [{ type: "streaming", seq: lastSeq, rev: currentRev, message: activeStreaming }]
+          : [];
+      const initial: ChatEvent[] = [...head, ...updates, ...resumedStreaming, { type: "synced", seq: lastSeq }];
+      safeSend(ws, encodeChunk(requestId, initial));
+
+      if (session !== undefined) {
+        await this.ensureSessionWatch(session, { reconcileInitial: !watchWasLive });
+      }
+    } finally {
+      this.clearPendingSubscribe(ws, requestId);
     }
   }
 
-  async snapshotFor(threadId: string): Promise<ChatSnapshot> {
+  async snapshotFor(threadId: string, preserveSharedBaselines = false): Promise<ChatSnapshot> {
     this.seedFromSockets();
     const session = this.deps.threads.session(threadId);
-    const stream = this.deps.chatLog.stream(threadId);
-    const [live, rawEntries, queued] =
-      session === undefined
-        ? [null, [] as readonly { readonly id: unknown }[], [] as QueuedSend[]]
-        : await Promise.all([
-            this.conversationDoc(session, "pi.live").then((doc) => (doc as LiveState | undefined) ?? null).catch(() => null),
-            this.deps.harness.session(session).messages().catch(() => [] as readonly { readonly id: unknown }[]),
-            this.queuedSends(session).catch(() => [] as QueuedSend[]),
-          ]);
-    this.flushStreaming(threadId);
+    let live: LiveState | null = null;
+    let rawEntries: readonly { readonly id: unknown }[] = [];
+    let queued: QueuedSend[] = [];
+    let stream = this.deps.chatLog.stream(threadId);
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const seqBefore = this.deps.chatLog.stream(threadId).seq;
+      [live, rawEntries, queued] =
+        session === undefined
+          ? [null, [] as readonly { readonly id: unknown }[], [] as QueuedSend[]]
+          : await Promise.all([
+              this.conversationDoc(session, "pi.live").then((doc) => (doc as LiveState | undefined) ?? null).catch(() => null),
+              this.deps.harness.session(session).messages().catch(() => [] as readonly { readonly id: unknown }[]),
+              this.queuedSends(session).catch(() => [] as QueuedSend[]),
+            ]);
+      this.flushStreaming(threadId);
+      stream = this.deps.chatLog.stream(threadId);
+      if (stream.seq === seqBefore) break;
+    }
+
     const entries = publicEntries(rawEntries);
-    const streaming = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
+    const stamped = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     const logged = loggedLive(live);
     if (logged === null || logged.run === undefined) {
       this.deps.chatLog.markSent(threadId, entries.at(-1)?.id);
     }
-    this.lastProcessedRaw.delete(threadId);
-    this.liveSent.set(threadId, liveMarker(logged));
-    this.streamingEmitted.set(threadId, {
-      message: streaming,
-      blockLengths: streaming ? blockLengthsOf(streaming) : [],
-    });
+
+    const hasBaseline = preserveSharedBaselines && this.liveSent.has(threadId);
+    const streaming = hasBaseline ? (this.streamingEmitted.get(threadId)?.message ?? stamped) : stamped;
+    if (!hasBaseline) {
+      this.lastProcessedRaw.delete(threadId);
+      this.liveSent.set(threadId, liveMarker(logged));
+      this.streamingEmitted.set(threadId, {
+        message: streaming,
+        blockLengths: streaming ? blockLengthsOf(streaming) : [],
+      });
+    }
     return {
       type: "snapshot",
       streamId: stream.streamId,

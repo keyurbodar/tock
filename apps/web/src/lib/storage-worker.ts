@@ -82,10 +82,23 @@ export function resetIdbConnectionForTests(): void {
   opening = undefined
 }
 
+const isInvalidStateError = (value: unknown): boolean => isRecord(value) && value.name === "InvalidStateError"
+
 function openDb(): Promise<IDBDatabase | null> {
-  opening ??= new Promise((resolve) => {
-    if (typeof indexedDB === "undefined") return resolve(null)
-    const req = indexedDB.open(DB_NAME, DB_VERSION)
+  if (typeof indexedDB === "undefined") return Promise.resolve(null)
+  if (opening) return opening
+  let req: IDBOpenDBRequest
+  try {
+    req = indexedDB.open(DB_NAME, DB_VERSION)
+  } catch {
+    return Promise.resolve(null)
+  }
+  let done = false
+  let failed = false
+  const promise = new Promise<IDBDatabase | null>((resolve) => {
+    const clearIfCurrent = () => {
+      if (opening === promise) opening = undefined
+    }
     req.onupgradeneeded = (event) => {
       const db = req.result
       const oldVersion = event.oldVersion
@@ -108,19 +121,35 @@ function openDb(): Promise<IDBDatabase | null> {
     }
     req.onsuccess = () => {
       const db = req.result
+      if (done) {
+        db.close()
+        return
+      }
+      done = true
       db.onversionchange = () => {
         db.close()
-        opening = undefined
+        clearIfCurrent()
+      }
+      db.onclose = () => {
+        clearIfCurrent()
       }
       resolve(db)
     }
     req.onerror = () => {
-      opening = undefined
+      done = true
+      failed = true
+      clearIfCurrent()
       resolve(null)
     }
-    req.onblocked = () => resolve(null)
+    req.onblocked = () => {
+      done = true
+      failed = true
+      clearIfCurrent()
+      resolve(null)
+    }
   })
-  return opening
+  if (!failed) opening = promise
+  return promise
 }
 
 function createTx(
@@ -132,11 +161,22 @@ function createTx(
   if (mode === "readwrite" && durability) {
     try {
       return db.transaction(stores as string | string[], mode, { durability })
-    } catch {
+    } catch (err) {
+      if (isInvalidStateError(err)) {
+        opening = undefined
+        throw err
+      }
       // Older engines / test shims without IDBTransactionOptions fall back cleanly.
     }
   }
-  return db.transaction(stores as string | string[], mode)
+  try {
+    return db.transaction(stores as string | string[], mode)
+  } catch (err) {
+    if (isInvalidStateError(err)) {
+      opening = undefined
+    }
+    throw err
+  }
 }
 
 function reqPromise<T>(request: IDBRequest<T>): Promise<T> {
@@ -249,7 +289,8 @@ async function execAppendEntries(
   const rootMeta = tx.objectStore("meta")
 
   const existing = await reqPromise<ThreadMetaRecord | undefined>(metaStore.get(sessionId) as IDBRequest<ThreadMetaRecord | undefined>)
-  const nextStream = options && "stream" in options ? (options.stream ?? null) : (existing?.stream ?? null)
+  const requestedStream = options && "stream" in options ? (options.stream ?? null) : (existing?.stream ?? null)
+  let nextStream = requestedStream
   const now = options?.updatedAt ?? Date.now()
   let nextCount: number
 
@@ -263,11 +304,11 @@ async function execAppendEntries(
     !options?.replace &&
     existing &&
     entries.length >= existing.count &&
-    (existing.stream?.streamId ?? null) === (nextStream?.streamId ?? null)
+    (existing.stream?.streamId ?? null) === (requestedStream?.streamId ?? null)
   ) {
     // Full snapshot supplied, stream matches and grew monotonically: write ONLY the newly appended tail (O(delta)),
     // plus the previous tail entry if its stream seq moved (handles in-place streaming completion on the last entry).
-    const sameSeq = (existing.stream?.seq ?? null) === (nextStream?.seq ?? null)
+    const sameSeq = (existing.stream?.seq ?? null) === (requestedStream?.seq ?? null)
     const startSeq =
       entries.length > existing.count
         ? Math.max(0, existing.count - 1)
@@ -278,9 +319,11 @@ async function execAppendEntries(
       entriesStore.put(entries[seq], [sessionId, seq])
     }
     nextCount = entries.length
-  } else if (!options?.replace && existing && entries.length < existing.count && (existing.stream?.streamId ?? null) === (nextStream?.streamId ?? null)) {
-    // Never allow a shorter unanchored slice to silently wipe a longer cached thread on the same stream.
+  } else if (!options?.replace && existing && entries.length < existing.count && (existing.stream?.streamId ?? null) === (requestedStream?.streamId ?? null)) {
+    // Never allow a shorter unanchored slice to silently wipe a longer cached thread on the same stream,
+    // and never advance the stream cursor past entries that were not written.
     nextCount = existing.count
+    nextStream = existing.stream
   } else {
     // Stream reset, compaction, or explicit replace: clear prior entries for this thread and rewrite.
     entriesStore.delete(threadKeyRange(sessionId))
@@ -557,15 +600,24 @@ export async function executeStorageOp(op: StorageOp): Promise<unknown> {
 // Register worker message handler ONLY when executing inside a Dedicated Web Worker.
 if ("DedicatedWorkerGlobalScope" in globalThis && typeof self !== "undefined" && typeof self.addEventListener === "function") {
   self.addEventListener("message", (event: MessageEvent<StorageWorkerMessage>) => {
+    if (!event.data || typeof event.data.id !== "number") return
     const { id, op } = event.data
+    const replyError = (cause: unknown) => {
+      self.postMessage({
+        id,
+        ok: false,
+        error: cause instanceof Error ? cause.message : String(cause),
+      } satisfies StorageWorkerResponse)
+    }
     void executeStorageOp(op).then(
-      (value) => self.postMessage({ id, ok: true, value } satisfies StorageWorkerResponse),
-      (cause: unknown) =>
-        self.postMessage({
-          id,
-          ok: false,
-          error: cause instanceof Error ? cause.message : String(cause),
-        } satisfies StorageWorkerResponse),
+      (value) => {
+        try {
+          self.postMessage({ id, ok: true, value } satisfies StorageWorkerResponse)
+        } catch (cause) {
+          replyError(cause)
+        }
+      },
+      replyError,
     )
   })
 }

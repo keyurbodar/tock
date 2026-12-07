@@ -82,8 +82,6 @@ export class ConversationSqliteStorage implements Storage {
   readonly #options: ConversationSqliteStorageOptions;
   readonly #convRecords = new Map<number, ConversationRecord>();
   readonly #convCache = new Map<number, CachedConvState>();
-  readonly #liveDocs = new Map<number, StoredDocumentState>();
-  readonly #liveAddresses = new Map<string, AddressIndexEntry>();
   readonly #mintedUnused = new Set<number>();
   readonly #taskConvIndex = new Map<number, number>();
   readonly #docConvIndex = new Map<number, number>();
@@ -384,9 +382,6 @@ export class ConversationSqliteStorage implements Storage {
   ): Promise<DocumentRecord | undefined> {
     this.#assertOpen();
     const key = addressKey(address);
-    if (address.kind === EPHEMERAL_DOC_KIND) {
-      return this.#findDocumentInMap(this.#liveDocs, this.#liveAddresses, key, at);
-    }
     const state = this.#stateForScope(address.scope);
     if (state === undefined) return undefined;
     return this.#findDocumentInMap(state.documents, state.documentAddresses, key, at);
@@ -423,15 +418,6 @@ export class ConversationSqliteStorage implements Storage {
     const state = this.#stateForScope(query.scope);
     if (state !== undefined) {
       for (const stored of state.documents.values()) {
-        const record = stored.record;
-        if (scopeKey(record.scope) !== targetScopeKey) continue;
-        if (query.kind !== undefined && record.kind !== query.kind) continue;
-        if (after !== undefined && record.id <= after) continue;
-        if (isAliveAt(record, query.at)) matched.push(record);
-      }
-    }
-    if (query.scope.kind === "conversation") {
-      for (const stored of this.#liveDocs.values()) {
         const record = stored.record;
         if (scopeKey(record.scope) !== targetScopeKey) continue;
         if (query.kind !== undefined && record.kind !== query.kind) continue;
@@ -709,7 +695,6 @@ export class ConversationSqliteStorage implements Storage {
 
   #existingTableForId(id: number, hintConvId?: number): RecordTable | undefined {
     if (this.#mintedUnused.has(id)) return undefined;
-    if (this.#liveDocs.has(id)) return "document";
     if (this.#convRecords.has(id)) return "conversation";
     if (this.#sessionState.documents.has(id)) return "document";
     if (hintConvId !== undefined) {
@@ -817,13 +802,8 @@ export class ConversationSqliteStorage implements Storage {
       }
       const targetRecord = action.create ?? existing!.record;
       const key = recordAddressKey(targetRecord);
-      let currentId: number | undefined;
-      if (targetRecord.kind === EPHEMERAL_DOC_KIND) {
-        currentId = this.#liveAddresses.get(key)?.currentId;
-      } else {
-        const state = this.#stateForScope(targetRecord.scope);
-        currentId = state?.documentAddresses.get(key)?.currentId;
-      }
+      const state = this.#stateForScope(targetRecord.scope);
+      const currentId = state?.documentAddresses.get(key)?.currentId;
       let live = liveCounts.get(key);
       if (live === undefined) live = currentId === undefined ? 0 : 1;
       if (action.retire && currentId === id) live--;
@@ -904,27 +884,21 @@ export class ConversationSqliteStorage implements Storage {
     }
 
     for (const [id, action] of prepared.documentActions) {
-      const isLive =
-        action.create !== undefined
-          ? action.create.kind === EPHEMERAL_DOC_KIND
-          : this.#liveDocs.has(id);
-      if (isLive) {
-        this.#applyDocumentActionToStore(id, action, seq, this.#liveDocs, this.#liveAddresses);
-        if (action.create !== undefined) {
-          this.#mintedUnused.delete(id);
-          this.#advanceNextId(id);
-        }
-      } else {
-        const state = this.#resolveWritableStateForDocument(id, action);
-        this.#applyDocumentActionToStore(id, action, seq, state.documents, state.documentAddresses);
-        state.dirty = true;
-        dirtyStates.add(state);
+      const state = this.#resolveWritableStateForDocument(id, action);
+      const docKind = action.create?.kind ?? state.documents.get(id)?.record.kind;
+      const isLive = docKind === EPHEMERAL_DOC_KIND;
+      this.#applyDocumentActionToStore(id, action, seq, state.documents, state.documentAddresses);
+      state.dirty = true;
+      dirtyStates.add(state);
+      // Piggyback pi.live onto `state` on durable flush boundaries (0 extra SQLite writes for streaming deltas)
+      // while surviving DO eviction across run/tool boundaries.
+      if (!isLive) {
         flushBoundary = true;
-        if (action.create !== undefined) {
-          this.#mintedUnused.delete(id);
-          this.#docConvIndex.set(id, state.conversationId);
-          this.#advanceNextId(id);
-        }
+      }
+      if (action.create !== undefined) {
+        this.#mintedUnused.delete(id);
+        this.#docConvIndex.set(id, state.conversationId);
+        this.#advanceNextId(id);
       }
     }
 
@@ -1320,8 +1294,6 @@ export class ConversationSqliteStorage implements Storage {
   }
 
   #findStoredDocument(id: number): StoredDocumentState | undefined {
-    const live = this.#liveDocs.get(id);
-    if (live !== undefined) return live;
     const sessionDoc = this.#sessionState.documents.get(id);
     if (sessionDoc !== undefined) return sessionDoc;
     return this.#locateInConvStates(

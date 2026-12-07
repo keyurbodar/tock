@@ -244,36 +244,50 @@ function upsertArtifactInStore(artifact: ArtifactSummary): void {
 
 export function createLiveWorkspaceSource(): WorkspaceSource {
   let inflight: Promise<void> | null = null
+  let pendingRefresh = false
   let wsInflight: Promise<void> | null = null
+  let wsPendingRefresh = false
   const routinesById = new Map<string, ServerRoutine>()
 
+  const runWorkspaceFilesOnce = async (): Promise<void> => {
+    try {
+      const res = await rpc.call("workspace.list", {})
+      if (!res || !Array.isArray(res.files)) return
+      const entries: WorkspacePathEntry[] = res.files
+        .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+        .map((entry) => ({
+          path: entry.path,
+          size: typeof entry.size === "number" ? entry.size : 0,
+          updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
+        }))
+      setWorkspace((s) => {
+        s.workspaceFiles = entries
+      })
+    } catch {
+      // Best-effort refresh; keep current workspace files.
+    }
+  }
+
   const refreshWorkspaceFiles = (): Promise<void> => {
-    if (wsInflight) return wsInflight
-    wsInflight = rpc
-      .call("workspace.list", {})
-      .then((res) => {
-        if (!res || !Array.isArray(res.files)) return
-        const entries: WorkspacePathEntry[] = res.files
-          .filter((entry) => isRecord(entry) && typeof entry.path === "string")
-          .map((entry) => ({
-            path: entry.path,
-            size: typeof entry.size === "number" ? entry.size : 0,
-            updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
-          }))
-        setWorkspace((s) => {
-          s.workspaceFiles = entries
-        })
-      })
-      .catch(() => undefined)
-      .finally(() => {
+    if (wsInflight) {
+      wsPendingRefresh = true
+      return wsInflight
+    }
+    wsInflight = (async () => {
+      try {
+        do {
+          wsPendingRefresh = false
+          await runWorkspaceFilesOnce()
+        } while (wsPendingRefresh)
+      } finally {
         wsInflight = null
-      })
+      }
+    })()
     return wsInflight
   }
 
-  const refresh = (): Promise<void> => {
-    if (inflight) return inflight
-    inflight = Promise.allSettled([
+  const runRefreshOnce = async (): Promise<void> => {
+    const [tasksRes, routinesRes, artifactsRes, delivRes, filesRes, wsRes] = await Promise.allSettled([
       rpc.call("task.list", { status: "all", limit: 50 }),
       rpc.call("routine.list", {}),
       rpc.call("artifact.list", {}),
@@ -281,61 +295,73 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
       rpc.call("file.list", {}),
       rpc.call("workspace.list", {}),
     ])
-      .then(([tasksRes, routinesRes, artifactsRes, delivRes, filesRes, wsRes]) => {
-        setWorkspace((s) => {
-          if (tasksRes.status === "fulfilled") {
-            const list = unwrapArray(tasksRes.value, "tasks")
-            s.tasks = (list as ServerTask[])
-              .filter((t) => isRecord(t) && typeof t.id === "string" && typeof t.title === "string")
-              .map(toTask)
-          }
-          if (routinesRes.status === "fulfilled") {
-            const list = unwrapArray(routinesRes.value, "routines")
-            routinesById.clear()
-            const entries: ScheduleEntry[] = []
-            for (const item of list) {
-              if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string") continue
-              const routine = item as unknown as ServerRoutine
-              routinesById.set(routine.id, routine)
-              entries.push(toScheduleEntry(routine))
-            }
-            s.schedules = entries
-          }
-          if (artifactsRes.status === "fulfilled" && artifactsRes.value && Array.isArray(artifactsRes.value.artifacts)) {
-            const summaries: ArtifactSummary[] = []
-            for (const item of artifactsRes.value.artifacts) {
-              if (!isRecord(item)) continue
-              const summary = toArtifactSummary(item)
-              if (summary) summaries.push(summary)
-            }
-            s.artifacts = summaries
-          }
-          if (delivRes.status === "fulfilled") {
-            const valid = (unwrapArray(delivRes.value, "deliverables") as ServerDeliverable[]).filter(
-              (d) => isRecord(d) && typeof d.id === "string" && typeof d.title === "string",
-            )
-            s.makes = valid.map(toMakeItem)
-            s.changed = valid.map(toChangedItem)
-          }
-          if (filesRes.status === "fulfilled" && Array.isArray(filesRes.value)) {
-            s.files = (filesRes.value as ServerFile[])
-              .filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string")
-              .map(toWorkspaceFile)
-          }
-          if (wsRes.status === "fulfilled" && wsRes.value && Array.isArray(wsRes.value.files)) {
-            s.workspaceFiles = wsRes.value.files
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
-              .map((entry) => ({
-                path: entry.path,
-                size: typeof entry.size === "number" ? entry.size : 0,
-                updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
-              }))
-          }
-        })
-      })
-      .finally(() => {
+    setWorkspace((s) => {
+      if (tasksRes.status === "fulfilled") {
+        const list = unwrapArray(tasksRes.value, "tasks")
+        s.tasks = (list as ServerTask[])
+          .filter((t) => isRecord(t) && typeof t.id === "string" && typeof t.title === "string")
+          .map(toTask)
+      }
+      if (routinesRes.status === "fulfilled") {
+        const list = unwrapArray(routinesRes.value, "routines")
+        routinesById.clear()
+        const entries: ScheduleEntry[] = []
+        for (const item of list) {
+          if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string") continue
+          const routine = item as unknown as ServerRoutine
+          routinesById.set(routine.id, routine)
+          entries.push(toScheduleEntry(routine))
+        }
+        s.schedules = entries
+      }
+      if (artifactsRes.status === "fulfilled" && artifactsRes.value && Array.isArray(artifactsRes.value.artifacts)) {
+        const summaries: ArtifactSummary[] = []
+        for (const item of artifactsRes.value.artifacts) {
+          if (!isRecord(item)) continue
+          const summary = toArtifactSummary(item)
+          if (summary) summaries.push(summary)
+        }
+        s.artifacts = summaries
+      }
+      if (delivRes.status === "fulfilled") {
+        const valid = (unwrapArray(delivRes.value, "deliverables") as ServerDeliverable[]).filter(
+          (d) => isRecord(d) && typeof d.id === "string" && typeof d.title === "string",
+        )
+        s.makes = valid.map(toMakeItem)
+        s.changed = valid.map(toChangedItem)
+      }
+      if (filesRes.status === "fulfilled" && Array.isArray(filesRes.value)) {
+        s.files = (filesRes.value as ServerFile[])
+          .filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string")
+          .map(toWorkspaceFile)
+      }
+      if (wsRes.status === "fulfilled" && wsRes.value && Array.isArray(wsRes.value.files)) {
+        s.workspaceFiles = wsRes.value.files
+          .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+          .map((entry) => ({
+            path: entry.path,
+            size: typeof entry.size === "number" ? entry.size : 0,
+            updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
+          }))
+      }
+    })
+  }
+
+  const refresh = (): Promise<void> => {
+    if (inflight) {
+      pendingRefresh = true
+      return inflight
+    }
+    inflight = (async () => {
+      try {
+        do {
+          pendingRefresh = false
+          await runRefreshOnce()
+        } while (pendingRefresh)
+      } finally {
         inflight = null
-      })
+      }
+    })()
     return inflight
   }
 
@@ -345,6 +371,34 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
     initialArtifacts: () => [],
     initialSchedules: () => [],
     refresh,
+    onTaskAdded(task) {
+      const text = task.title.trim()
+      if (!text) return
+      void rpc
+        .call("chat.send", {
+          ...(task.channelId ? { sessionId: task.channelId } : {}),
+          text,
+          operationId: crypto.randomUUID(),
+        })
+        .then(
+          () => {
+            setWorkspace((s) => {
+              const idx = s.tasks.findIndex((t) => t.id === task.id)
+              if (idx >= 0 && !s.tasks[idx]!.note) {
+                s.tasks[idx] = { ...s.tasks[idx]!, note: "Sent to chat" }
+              }
+            })
+          },
+          () => {
+            setWorkspace((s) => {
+              const idx = s.tasks.findIndex((t) => t.id === task.id)
+              if (idx >= 0) {
+                s.tasks[idx] = { ...s.tasks[idx]!, status: "idle", note: "Couldn’t send to chat" }
+              }
+            })
+          },
+        )
+    },
     onTaskChecked(taskId) {
       void rpc.call("task.decide", { taskId, status: "completed" }).catch(() => undefined)
     },
@@ -398,7 +452,9 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
           return
         }
       }
-      if (artifactId && typeof payload.publishedVersion === "number") {
+      if (!artifactId) return
+      const existingIdx = workspace.artifacts.findIndex((a) => a.id === artifactId)
+      if (existingIdx >= 0 && typeof payload.publishedVersion === "number") {
         const publishedVersion = payload.publishedVersion
         setWorkspace((s) => {
           const idx = s.artifacts.findIndex((a) => a.id === artifactId)
@@ -406,27 +462,41 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
             s.artifacts[idx] = { ...s.artifacts[idx]!, publishedVersion, updatedAt: Date.now() }
           }
         })
+        return
       }
+      void rpc
+        .call("artifact.get", { artifactId })
+        .then((res) => {
+          if (res && isRecord(res.artifact)) {
+            const summary = toArtifactSummary(res.artifact as unknown as Record<string, unknown>)
+            if (summary) {
+              upsertArtifactInStore(summary)
+              return
+            }
+          }
+          return refresh()
+        })
+        .catch(() => refresh())
     },
     async toggleScheduleEnabled(id, enabled) {
       const existing = routinesById.get(id)
       const schedule = workspace.schedules.find((entry) => entry.id === id)
+      const name = (existing?.name ?? schedule?.name ?? "").trim()
+      const cron = (existing?.schedule ?? schedule?.cron ?? "").trim()
+      const prompt = (existing?.prompt ?? schedule?.prompt ?? "").trim()
+      if (!name || !cron || !prompt) return
       const prevEnabled = schedule?.enabled ?? existing?.enabled ?? !enabled
       setWorkspace((s) => {
         const idx = s.schedules.findIndex((entry) => entry.id === id)
         if (idx >= 0) s.schedules[idx] = { ...s.schedules[idx]!, enabled }
       })
-      const name = existing?.name ?? schedule?.name
-      const cron = existing?.schedule ?? schedule?.cron
-      const prompt = existing?.prompt ?? schedule?.prompt
-      if (!name || !cron || !prompt) return
       try {
         const res = await rpc.call("routine.upsert", {
           routine: {
             id,
             name,
             schedule: cron,
-            scheduleType: existing?.scheduleType ?? "cron",
+            scheduleType: existing?.scheduleType ?? schedule?.scheduleType ?? "cron",
             prompt,
             checkScript: existing?.checkScript ?? null,
             quietIfUnchanged: existing?.quietIfUnchanged ?? false,

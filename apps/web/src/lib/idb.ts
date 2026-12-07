@@ -26,6 +26,21 @@ let workerUnavailable = false
 let nextRequestId = 1
 const pending = new Map<number, PendingRequest>()
 
+export function resetIdbWorkerForTests(): void {
+  const active = worker
+  worker = null
+  workerUnavailable = false
+  nextRequestId = 1
+  pending.clear()
+  if (active) {
+    try {
+      active.terminate()
+    } catch {
+      // Ignore terminate failures in test cleanup.
+    }
+  }
+}
+
 function fallbackAllPending(): void {
   const inflight = [...pending.values()]
   pending.clear()
@@ -36,6 +51,20 @@ function fallbackAllPending(): void {
   }
 }
 
+function disableWorkerAndFallback(): void {
+  workerUnavailable = true
+  const active = worker
+  worker = null
+  if (active) {
+    try {
+      active.terminate()
+    } catch {
+      // Ignore terminate failures on already-broken workers.
+    }
+  }
+  fallbackAllPending()
+}
+
 function getWorker(): Worker | null {
   if (worker || workerUnavailable) return worker
   // Keep main-thread fallback in environments without Worker or IndexedDB (e.g., Bun/Vitest, SSR).
@@ -43,27 +72,30 @@ function getWorker(): Worker | null {
     workerUnavailable = true
     return null
   }
+  let created: Worker
   try {
-    worker = new Worker(new URL("./storage-worker.ts", import.meta.url), { type: "module" })
+    created = new Worker(new URL("./storage-worker.ts", import.meta.url), { type: "module" })
   } catch {
     workerUnavailable = true
     return null
   }
-  worker.addEventListener("message", (event: MessageEvent<StorageWorkerResponse>) => {
+  worker = created
+  created.addEventListener("message", (event: MessageEvent<StorageWorkerResponse>) => {
     const response = event.data
+    if (!response || typeof response.id !== "number") return
     const entry = pending.get(response.id)
     if (!entry) return
     pending.delete(response.id)
     if (response.ok) entry.resolve(response.value)
     else entry.resolve(undefined)
   })
-  worker.addEventListener("error", () => {
-    workerUnavailable = true
-    worker?.terminate()
-    worker = null
-    fallbackAllPending()
-  })
-  return worker
+  const handleWorkerFailure = () => {
+    if (worker !== created) return
+    disableWorkerAndFallback()
+  }
+  created.addEventListener("error", handleWorkerFailure)
+  created.addEventListener("messageerror", handleWorkerFailure)
+  return created
 }
 
 function dispatch<T>(op: StorageOp, fallbackValue: T): Promise<T> {
@@ -82,13 +114,7 @@ function dispatch<T>(op: StorageOp, fallbackValue: T): Promise<T> {
     try {
       activeWorker.postMessage({ id, op } satisfies StorageWorkerMessage)
     } catch {
-      pending.delete(id)
-      workerUnavailable = true
-      worker?.terminate()
-      worker = null
-      void executeStorageOp(op)
-        .then((value) => resolve(value === undefined ? fallbackValue : (value as T)))
-        .catch(() => resolve(fallbackValue))
+      disableWorkerAndFallback()
     }
   })
 }

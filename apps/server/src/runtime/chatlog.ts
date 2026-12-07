@@ -131,7 +131,7 @@ export class ChatLog {
 
   replayable(sessionId: string, streamId: string | undefined, seq: number): boolean {
     const row = this.stream(sessionId)
-    const minReplayable = Math.max(row.floor, row.nonReplayableBelow)
+    const minReplayable = Math.max(row.floor, row.nonReplayableBelow, Math.max(0, row.seq - KEEP))
     return (streamId === undefined || streamId === row.streamId) && seq >= minReplayable && seq <= row.seq
   }
 

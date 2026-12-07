@@ -11,7 +11,7 @@ import { ScrollArea } from "~/components/ui/scroll-area"
 import { toast } from "~/components/ui/toast"
 import { Toolbar, ToolbarGroup, ToolbarIconButton, ToolbarSeparator } from "~/components/ui/toolbar"
 import { cn } from "~/lib/utils"
-import { app, selectedChat, titleOf } from "~/state/app"
+import { app, selectedChat, send, titleOf } from "~/state/app"
 import {
   checkTask,
   closeRightTab,
@@ -36,7 +36,7 @@ function channelNameFor(channelId: string | null | undefined): string {
   const id = channelId || selectedChat() || MAIN_THREAD_ID
   if (id === MAIN_THREAD_ID) return "Everything"
   const session = app.sessions.find((s) => s.id === id)
-  return session ? titleOf(session) : "design"
+  return session ? titleOf(session) : "channel"
 }
 
 export function TaskDetailTab(props: { taskId: string }) {
@@ -59,6 +59,10 @@ export function TaskDetailTab(props: { taskId: string }) {
     if (!text) return
     setReplies((prev) => [...prev, { id: crypto.randomUUID(), text, at: "now" }])
     setReply("")
+    if (!import.meta.env.VITE_FIXTURES) {
+      const targetChannelId = task()?.channelId || selectedChat() || MAIN_THREAD_ID
+      void send(targetChannelId, text)
+    }
   }
 
   return (
@@ -80,11 +84,11 @@ export function TaskDetailTab(props: { taskId: string }) {
       }
     >
       {(t) => {
-        const opening = () => taskOpening(t)
+        const opening = () => (import.meta.env.VITE_FIXTURES ? taskOpening(t) : null)
         const leaving = () => Boolean(workspace.leaving[t.id])
         const channelId = () => t.channelId || selectedChat() || MAIN_THREAD_ID
         const channelName = () => channelNameFor(t.channelId)
-        const detailText = () => (t.note || `${opening().check}.`).trim()
+        const detailText = () => (t.note || (opening() ? `${opening()!.check}.` : "")).trim()
 
         const handleMenuAction = (action: unknown) => {
           if (action === "copy") {
@@ -184,9 +188,11 @@ export function TaskDetailTab(props: { taskId: string }) {
 
             <ScrollArea class="min-h-0 flex-1">
               <section class="flex flex-col animate-fade-in px-lg py-md">
-                <div class="pb-3">
-                  <p class="m-0 text-body text-primary">{detailText()}</p>
-                </div>
+                <Show when={detailText()}>
+                  <div class="pb-3">
+                    <p class="m-0 text-body text-primary">{detailText()}</p>
+                  </div>
+                </Show>
 
                 <Show when={linkedArtifact()}>
                   {(art) => (
@@ -230,16 +236,26 @@ export function TaskDetailTab(props: { taskId: string }) {
 
                 <div aria-label={`Updates from ${channelName()}`} class="pt-4 pb-2">
                   <ul class="m-0 flex list-none flex-col gap-3 p-0">
-                    <li class="flex flex-col gap-1">
-                      <div class="flex items-center gap-2 px-1 text-footnote text-secondary">
-                        <span>#{channelName()}</span>
-                        <span aria-hidden="true">·</span>
-                        <time class="tabular-nums">{t.age === "now" ? "now" : t.age}</time>
-                      </div>
-                      <p class="tk-bubble-agent m-0 self-start" style={{ "max-width": "min(100%, 34rem)" }}>
-                        {opening().message}
-                      </p>
-                    </li>
+                    <Show when={opening()}>
+                      {(fixtureOpening) => (
+                        <li class="flex flex-col gap-1">
+                          <div class="flex items-center gap-2 px-1 text-footnote text-secondary">
+                            <span>#{channelName()}</span>
+                            <span aria-hidden="true">·</span>
+                            <time class="tabular-nums">{t.age === "now" ? "now" : t.age}</time>
+                          </div>
+                          <p class="tk-bubble-agent m-0 self-start" style={{ "max-width": "min(100%, 34rem)" }}>
+                            {fixtureOpening().message}
+                          </p>
+                        </li>
+                      )}
+                    </Show>
+
+                    <Show when={!opening() && replies().length === 0}>
+                      <li class="px-1 text-footnote text-secondary">
+                        Replies sent here post directly to #{channelName()}.
+                      </li>
+                    </Show>
 
                     <For each={replies()} keyed={(item) => item.id}>
                       {(item) => (

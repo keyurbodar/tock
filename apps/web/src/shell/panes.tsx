@@ -1,8 +1,10 @@
 import { createMemo, createSignal, For, onCleanup, Show, type Component } from "solid-js"
 import { lazyModule } from "~/lib/lazy"
+import { Button } from "~/components/ui/button"
 import { useShortcut } from "~/components/ui/shortcuts"
 import { cn } from "~/lib/utils"
 import {
+  closeQuickPeek,
   cycleRightTab,
   setRightSidebarWidth,
   toggleRightSidebar,
@@ -16,9 +18,47 @@ import { appHotkeys } from "./hotkeys"
 
 function LazyArtifactViewer(props: { tab: RightSidebarTab }) {
   const [Comp, setComp] = createSignal<Component<{ tab: RightSidebarTab }> | null>(null)
-  void loadArtifactViewer().then((m) => setComp(() => m.ArtifactViewerTab))
+  const [failed, setFailed] = createSignal(false)
+  const [loading, setLoading] = createSignal(false)
+  let alive = true
+  onCleanup(() => {
+    alive = false
+  })
+
+  const load = () => {
+    if (loading() || Comp()) return
+    setFailed(false)
+    setLoading(true)
+    void loadArtifactViewer().then(
+      (m) => {
+        if (!alive) return
+        setLoading(false)
+        setComp(() => m.ArtifactViewerTab)
+      },
+      () => {
+        if (!alive) return
+        setLoading(false)
+        setFailed(true)
+      },
+    )
+  }
+
+  load()
+
   return (
-    <Show when={Comp()}>
+    <Show
+      when={Comp()}
+      fallback={
+        <Show when={failed()}>
+          <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+            <p class="m-0 text-body text-secondary">Couldn’t load the viewer.</p>
+            <Button size="sm" variant="secondary" onClick={load}>
+              Retry
+            </Button>
+          </div>
+        </Show>
+      }
+    >
       {(Loaded) => {
         const View = Loaded()
         return <View tab={props.tab} />
@@ -29,7 +69,18 @@ function LazyArtifactViewer(props: { tab: RightSidebarTab }) {
 
 function LazyPreviewDialog() {
   const [Comp, setComp] = createSignal<Component | null>(null)
-  void loadPreviewDialog().then((m) => setComp(() => m.QuickPeekDialog))
+  let alive = true
+  onCleanup(() => {
+    alive = false
+  })
+  void loadPreviewDialog().then(
+    (m) => {
+      if (alive) setComp(() => m.QuickPeekDialog)
+    },
+    () => {
+      if (alive) closeQuickPeek()
+    },
+  )
   return (
     <Show when={Comp()}>
       {(Loaded) => {
