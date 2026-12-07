@@ -1,7 +1,7 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
-import { Icon, type IconName } from "~/components/ui/icon"
-import { anyWorking, needsYou, pane, togglePane, type Pane } from "../state/workspace"
+import { Icon } from "~/components/ui/icon"
+import { selectRightTab, sidebarOpen, toggleRightSidebar, toggleSidebar, workspace } from "~/state/workspace"
 import type { OrbStatus } from "~/components/ui/orb"
 import { MenuTrigger } from "~/components/ui/menu"
 import { useNavigate, useParams } from "@solidjs/router"
@@ -10,10 +10,9 @@ import { Skeleton } from "~/components/ui/skeleton"
 import { app } from "../state/app"
 import { STATUS_LABEL } from "../lib/status"
 import { dirOf } from "../lib/dir"
-import { buttonClass, IconButton } from "~/components/ui/button"
+import { Button, buttonClass, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/field"
 import { threadMenu } from "../shell/thread-menu"
-import { sidebarOpen, toggleSidebar } from "~/state/workspace"
 import { narrow } from "~/lib/narrow"
 import { unfold } from "./fold"
 import { cn } from "~/lib/utils"
@@ -53,9 +52,34 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
       </Skeleton>
     </span>
   )
-  /** Duet's bar, measured: pt-md ps-lg pb-sm pe-1 over a fade from the page, three columns. The channel's name is a
-   * small ghost button (its glyph, the name at the control weight, a 12px chevron at 60%) that opens the channel menu;
-   * on the right sit the Tasks, Make and Sessions toggles, 28px ghosts with 20px icons, 8px apart. */
+  const channelItemCount = () => {
+    const cur = params.id
+    if (!cur) return workspace.artifacts.length + workspace.files.length + workspace.workspaceFiles.length
+    const isMain = cur === MAIN_THREAD_ID
+    const matchesChannel = (id: string | null | undefined) => {
+      if (!id) return false
+      if (isMain) return id === MAIN_THREAD_ID || id === "main" || id === "root"
+      return id === cur
+    }
+    const artifactCount = workspace.artifacts.filter((a) => matchesChannel(a.channelId)).length
+    const slug = isMain ? "main" : cur
+    const prefix = `/workspace/channels/${slug}/`
+    const wsNames = new Set<string>()
+    for (const entry of workspace.workspaceFiles) {
+      const norm = entry.path.startsWith("/workspace/") ? entry.path : `/workspace/${entry.path.replace(/^\/+/, "")}`
+      if (norm.startsWith(prefix)) {
+        const name = norm.slice(prefix.length).split("/").pop()
+        if (name) wsNames.add(name.toLowerCase())
+      }
+    }
+    let fileCount = wsNames.size
+    for (const file of workspace.files) {
+      if (matchesChannel(file.sessionId) && !wsNames.has(file.name.toLowerCase())) {
+        fileCount += 1
+      }
+    }
+    return artifactCount + fileCount
+  }
   return (
     <header
       data-chat-header
@@ -93,34 +117,29 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
         </Show>
         <span class="sr-only" role="status">{status() ? LABEL[status()!] : ""}</span>
       </div>
-      <div class={cn("flex min-w-0 flex-1 items-center justify-end gap-2 ps-3", finding() && "in-data-narrow:flex-1")} data-finding={finding() ? "" : undefined}>
+      <div class={cn("flex min-w-0 flex-1 items-center justify-end gap-1.5 ps-3", finding() && "in-data-narrow:flex-1")} data-finding={finding() ? "" : undefined}>
         <Show when={finding()}>
           <Finder onClose={() => setFinding(false)} />
         </Show>
         <Show when={!(finding() && narrow())}>
-          <PaneToggle pane="tasks" label={needsYou() ? `Tasks, ${needsYou()} needs input` : "Tasks"} icon="list-checks" busy={anyWorking()} dot={needsYou() > 0} />
-          <PaneToggle pane="make" label="Make" icon="shapes" />
-          <PaneToggle pane="sessions" label="Sessions" icon="laptop" />
+          <Button
+            variant="ghost-muted"
+            size="sm-pill"
+            class="h-7 gap-1.5 bg-fill-secondary px-2.5 text-caption tabular-nums hover:bg-fill-control-hover hover:text-primary"
+            aria-label={`Channel files and artifacts (${channelItemCount()})`}
+            onClick={() => selectRightTab("files")}
+          >
+            <Icon class="size-4" name="files" />
+            <span>{channelItemCount()}</span>
+          </Button>
+          <Show when={!workspace.rightSidebarOpen}>
+            <IconButton variant="ghost-muted" label="Show workspace sidebar" side="bottom" onClick={() => toggleRightSidebar(true)}>
+              <Icon class="size-5" name="sidebar-simple" />
+            </IconButton>
+          </Show>
         </Show>
       </div>
     </header>
-  )
-}
-
-/** Duet's header toggles: 28px ghost icon buttons, holding the selected fill while their pane is open. Tasks spins while one
- * works and carries a dot while one needs you. */
-function PaneToggle(props: { pane: Pane; label: string; icon: IconName; busy?: boolean; dot?: boolean }) {
-  return (
-    <IconButton variant="ghost-muted" label={props.label} side="bottom" class="aria-expanded:bg-fill-ghost-selected aria-expanded:text-primary" aria-expanded={pane() === props.pane ? "true" : "false"} onClick={() => togglePane(props.pane)}>
-      <span class="relative grid">
-        <Show when={props.busy} fallback={<Icon class="size-5" name={props.icon} />}>
-          <span class="m-0.5 size-4 animate-spin rounded-full border-[1.5px] border-strong border-t-fill-accent" />
-        </Show>
-        <Show when={props.dot}>
-          <span aria-hidden="true" class="absolute -end-px -top-px size-1.5 rounded-full bg-fill-warning ring-2 ring-(--cds-page-bg)" />
-        </Show>
-      </span>
-    </IconButton>
   )
 }
 

@@ -14,10 +14,12 @@ import {
   listArtifactReferenceSpecs,
   parseArtifactMessage,
   parseHostMessage,
+  parsePageDataPayload,
   type ArtifactToHostMessage,
   type BridgeIframeTarget,
   type BridgeWindowTarget,
   type HostToArtifactMessage,
+  type PageDataPayload,
 } from "./index";
 
 describe("bridge message parsing", () => {
@@ -657,5 +659,464 @@ describe("agent reference specs", () => {
     expect(getArtifactReferenceSpec("markdown-report.md")).toContain("{{source.field | format}}");
     expect(getArtifactReferenceSpec("web-page.md")).toContain("window.tockArtifact.requestAgent");
     expect(getArtifactReferenceSpec("web-page.md")).toContain("/api/files/:id");
+  });
+});
+
+describe("PageDataPayload validation, selector generation, and Ask Tock roundtrip", () => {
+  it("validates well-formed and malformed PageDataPayload objects", () => {
+    const valid: PageDataPayload = {
+      artifactId: "art_123",
+      slug: "hub-block-x-pulse",
+      title: "Hub Block X Pulse",
+      kind: "dashboard",
+      version: 3,
+      writeTo: "artifacts/hub-block-x-pulse/index.html",
+      selectionKind: "text",
+      selector: "#hero > p.lead",
+      text: "$42,800 ARR",
+      sources: ["revenue_q4", "kpis"],
+      pageContext: {
+        mode: "view",
+        dirty: false,
+        scrollPosition: "middle",
+        designSystem: "sunset-dark",
+        warnings: 0,
+        failures: 1,
+      },
+    };
+
+    expect(parsePageDataPayload(valid)).toEqual(valid);
+
+    const parsedMsg = parseArtifactMessage({
+      type: "artifact:request-agent",
+      title: valid.title,
+      selectedText: valid.text,
+      request: "Analyze this metric",
+      prompt: "Analyze this metric",
+      context: "Q4 Pulse",
+      selection: valid.text,
+      pageData: valid,
+    });
+    expect(parsedMsg).toEqual({
+      type: "artifact:request-agent",
+      title: "Hub Block X Pulse",
+      selectedText: "$42,800 ARR",
+      request: "Analyze this metric",
+      prompt: "Analyze this metric",
+      context: "Q4 Pulse",
+      selection: "$42,800 ARR",
+      pageData: valid,
+    });
+
+    // Rejects malformed PageDataPayload values.
+    expect(parsePageDataPayload(null)).toBeNull();
+    expect(parsePageDataPayload({ title: "T", kind: "page", selectionKind: "invalid" })).toBeNull();
+    expect(
+      parsePageDataPayload({ title: "T", kind: "page", selectionKind: "text", sources: [123] }),
+    ).toBeNull();
+    expect(
+      parsePageDataPayload({
+        title: "T",
+        kind: "page",
+        selectionKind: "element",
+        pageContext: {
+          mode: "select",
+          dirty: false,
+          scrollPosition: "nowhere",
+          warnings: 0,
+          failures: 0,
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parsePageDataPayload({
+        title: "T",
+        kind: "page",
+        selectionKind: "provenance",
+        pageContext: {
+          mode: "inspect",
+          dirty: true,
+          scrollPosition: "top",
+          warnings: -1,
+          failures: 0,
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parseArtifactMessage({
+        type: "artifact:request-agent",
+        title: "T",
+        selectedText: "x",
+        request: "y",
+        pageData: { title: "T", kind: "page", selectionKind: "bogus" },
+      }),
+    ).toBeNull();
+  });
+
+  it("computes robust CSS selectors and completes always-on text + element picker roundtrips", () => {
+    const posted: unknown[] = [];
+    const docListeners = new Map<string, Array<(event: unknown) => void>>();
+    const winListeners = new Map<string, Array<(event: unknown) => void>>();
+    const rootClasses = new Set<string>();
+
+    interface MockNode {
+      nodeType: number;
+      tagName: string;
+      id: string;
+      className: string;
+      classList: Set<string>;
+      attrs: Record<string, string>;
+      dataset: Record<string, string>;
+      style: Record<string, string>;
+      children: MockNode[];
+      parentElement: MockNode | null;
+      textContent: string;
+      innerText?: string;
+      innerHTML?: string;
+      type?: string;
+      listeners: Map<string, Array<(event: unknown) => void>>;
+      getAttribute: (name: string) => string | null;
+      setAttribute: (name: string, val: string) => void;
+      removeAttribute: (name: string) => void;
+      appendChild: (child: MockNode) => MockNode;
+      addEventListener: (type: string, fn: (event: unknown) => void) => void;
+      closest: (selector: string) => MockNode | null;
+      querySelectorAll: (selector: string) => MockNode[];
+      getBoundingClientRect: () => {
+        top: number;
+        left: number;
+        width: number;
+        height: number;
+        right: number;
+        bottom: number;
+      };
+    }
+
+    function createMockNode(
+      tagName: string,
+      opts: {
+        id?: string;
+        className?: string;
+        attrs?: Record<string, string>;
+        textContent?: string;
+      } = {},
+    ): MockNode {
+      const attrs: Record<string, string> = { ...opts.attrs };
+      const listeners = new Map<string, Array<(event: unknown) => void>>();
+      const node: MockNode = {
+        nodeType: 1,
+        tagName: tagName.toUpperCase(),
+        id: opts.id ?? "",
+        className: opts.className ?? "",
+        classList: new Set((opts.className ?? "").split(/\s+/).filter(Boolean)),
+        attrs,
+        dataset: {},
+        style: {},
+        children: [],
+        parentElement: null,
+        textContent: opts.textContent ?? "",
+        listeners,
+        getAttribute(name: string) {
+          return name in attrs ? attrs[name]! : null;
+        },
+        setAttribute(name: string, val: string) {
+          attrs[name] = val;
+        },
+        removeAttribute(name: string) {
+          delete attrs[name];
+        },
+        appendChild(child: MockNode) {
+          child.parentElement = node;
+          node.children.push(child);
+          return child;
+        },
+        addEventListener(type: string, fn: (event: unknown) => void) {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        },
+        closest(selector: string) {
+          let cur: MockNode | null = node;
+          while (cur) {
+            if (selector === "[data-art-source]" && cur.getAttribute("data-art-source")) {
+              return cur;
+            }
+            if (
+              selector.includes(".art-ask-tock") &&
+              (cur.className.includes("art-ask-tock") ||
+                cur.className.includes("art-picker-bar") ||
+                cur.className.includes("art-hover-overlay") ||
+                cur.className.includes("art-pinned-overlay") ||
+                cur.className.includes("art-hover-badge"))
+            ) {
+              return cur;
+            }
+            cur = cur.parentElement;
+          }
+          return null;
+        },
+        querySelectorAll(selector: string) {
+          const matches: MockNode[] = [];
+          const walk = (n: MockNode) => {
+            for (const child of n.children) {
+              if (selector === "[data-art-source]" && child.getAttribute("data-art-source")) {
+                matches.push(child);
+              } else if (selector === ".art-picker-btn" && child.className.includes("art-picker-btn")) {
+                matches.push(child);
+              }
+              walk(child);
+            }
+          };
+          walk(node);
+          return matches;
+        },
+        getBoundingClientRect() {
+          return { top: 120, left: 60, width: 200, height: 32, right: 260, bottom: 152 };
+        },
+      };
+      return node;
+    }
+
+    const body = createMockNode("body");
+    const rootEl = {
+      nodeType: 1,
+      tagName: "HTML",
+      dataset: { artMode: "view", artKind: "dashboard" } as Record<string, string>,
+      style: { colorScheme: "", setProperty() {} },
+      classList: {
+        toggle(cls: string, force?: boolean) {
+          const next = force !== undefined ? force : !rootClasses.has(cls);
+          if (next) rootClasses.add(cls);
+          else rootClasses.delete(cls);
+          return next;
+        },
+      },
+      scrollHeight: 1600,
+      scrollTop: 400,
+    };
+
+    const createdNodes: MockNode[] = [];
+    const mockDocument = {
+      title: "Fallback Title",
+      readyState: "complete",
+      documentElement: rootEl,
+      body: Object.assign(body, { scrollHeight: 1600, offsetHeight: 1600 }),
+      addEventListener(type: string, fn: (event: unknown) => void) {
+        const list = docListeners.get(type) ?? [];
+        list.push(fn);
+        docListeners.set(type, list);
+      },
+      querySelectorAll() {
+        return [];
+      },
+      createElement(tag: string) {
+        const el = createMockNode(tag);
+        createdNodes.push(el);
+        return el;
+      },
+    };
+
+    let activeSelection: {
+      isCollapsed: boolean;
+      rangeCount: number;
+      anchorNode: MockNode;
+      toString: () => string;
+      getRangeAt: (i: number) => {
+        commonAncestorContainer: MockNode;
+        getBoundingClientRect: () => {
+          top: number;
+          left: number;
+          width: number;
+          height: number;
+          right: number;
+          bottom: number;
+        };
+      };
+    } | null = null;
+
+    const mockWindow: Record<string, unknown> = {
+      parent: {
+        postMessage(payload: unknown) {
+          posted.push(payload);
+        },
+      },
+      __TOCK_ARTIFACT__: {
+        id: "art_hub_1",
+        slug: "hub-block-x-pulse",
+        title: "Hub Block X Pulse",
+        kind: "dashboard",
+        version: 2,
+        writeTo: "artifacts/hub-block-x-pulse/index.html",
+        theme: { palette: "sunset-dark" },
+      },
+      __TOCK_DATA__: {
+        kpis: { columns: ["arr"], rows: [{ arr: 42800 }] },
+      },
+      addEventListener(type: string, fn: (event: unknown) => void) {
+        const list = winListeners.get(type) ?? [];
+        list.push(fn);
+        winListeners.set(type, list);
+      },
+      getSelection: () => activeSelection,
+      scrollY: 400,
+      innerHeight: 800,
+      innerWidth: 1200,
+    };
+
+    const defined = new Map<string, unknown>();
+    const run = new Function(
+      "window",
+      "document",
+      "customElements",
+      "HTMLElement",
+      "getComputedStyle",
+      "ResizeObserver",
+      "requestAnimationFrame",
+      ARTIFACT_RUNTIME_SCRIPT,
+    );
+    run(
+      mockWindow,
+      mockDocument,
+      { get: (n: string) => defined.get(n), define: (n: string, c: unknown) => defined.set(n, c) },
+      class {},
+      () => ({ getPropertyValue: () => "" }),
+      undefined,
+      (cb: () => void) => {
+        cb();
+        return 1;
+      },
+    );
+
+    const api = mockWindow["tockArtifact"] as {
+      computeSelector: (el: unknown) => string;
+      setMode: (mode: string) => void;
+      togglePauseAnimations: () => boolean;
+    };
+
+    // Build mock DOM tree to verify selector priorities (#id, [data-art-source], tag+class/nth-of-type).
+    const heroSection = createMockNode("section", { id: "hero-panel" });
+    const card1 = createMockNode("div", { className: "metric-card" });
+    const card2 = createMockNode("div", { className: "metric-card" });
+    const paragraph = createMockNode("p", { textContent: "Revenue grew 24% QoQ" });
+    const kpiVal = createMockNode("art-val", {
+      attrs: { "data-art-source": "kpis", "data-art-row": "0", "data-art-col": "arr" },
+      textContent: "$42,800",
+    });
+    body.appendChild(heroSection);
+    heroSection.appendChild(card1);
+    heroSection.appendChild(card2);
+    card2.appendChild(paragraph);
+    card2.appendChild(kpiVal);
+
+    expect(api.computeSelector(heroSection)).toBe("#hero-panel");
+    expect(api.computeSelector(kpiVal)).toBe(
+      'art-val[data-art-source="kpis"][data-art-col="arr"][data-art-row="0"]',
+    );
+    expect(api.computeSelector(paragraph)).toBe("#hero-panel > div.metric-card > p");
+
+    // 1) Always-on text selection works even in "view" mode.
+    activeSelection = {
+      isCollapsed: false,
+      rangeCount: 1,
+      anchorNode: paragraph,
+      toString: () => "Revenue grew 24% QoQ",
+      getRangeAt: () => ({
+        commonAncestorContainer: paragraph,
+        getBoundingClientRect: () => ({
+          top: 200,
+          left: 100,
+          width: 140,
+          height: 20,
+          right: 240,
+          bottom: 220,
+        }),
+      }),
+    };
+    for (const fn of docListeners.get("mouseup") ?? []) fn({});
+
+    const askBtn = createdNodes.find((n) => n.className === "art-ask-tock");
+    expect(askBtn).toBeDefined();
+    expect(askBtn!.dataset["visible"]).toBe("true");
+
+    // Click Ask Tock button -> emits artifact:request-agent with structured PageDataPayload.
+    for (const fn of askBtn!.listeners.get("click") ?? []) fn({ stopPropagation() {} });
+    const textMsg = posted.find(
+      (m) =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as Record<string, unknown>)["type"] === "artifact:request-agent",
+    );
+    const parsedTextMsg = parseArtifactMessage(textMsg);
+    expect(parsedTextMsg).not.toBeNull();
+    expect(parsedTextMsg?.type).toBe("artifact:request-agent");
+    if (parsedTextMsg?.type === "artifact:request-agent") {
+      expect(parsedTextMsg.pageData).toEqual({
+        artifactId: "art_hub_1",
+        slug: "hub-block-x-pulse",
+        title: "Hub Block X Pulse",
+        kind: "dashboard",
+        version: 2,
+        writeTo: "artifacts/hub-block-x-pulse/index.html",
+        selectionKind: "text",
+        selector: "#hero-panel > div.metric-card > p",
+        text: "Revenue grew 24% QoQ",
+        pageContext: {
+          mode: "view",
+          dirty: false,
+          scrollPosition: "middle",
+          designSystem: "sunset-dark",
+          warnings: 0,
+          failures: 0,
+        },
+      });
+    }
+
+    // 2) Element Picker mode pins a [data-art-source] element, emits artifact:inspect AND Ask Tock sends selectionKind: "element".
+    activeSelection = null;
+    posted.length = 0;
+    api.setMode("select");
+    expect(rootEl.dataset["artMode"]).toBe("select");
+
+    // Pause-animations toggle adds/removes .art-animations-paused on <html>.
+    expect(api.togglePauseAnimations()).toBe(true);
+    expect(rootClasses.has("art-animations-paused")).toBe(true);
+    expect(api.togglePauseAnimations()).toBe(false);
+    expect(rootClasses.has("art-animations-paused")).toBe(false);
+
+    for (const fn of docListeners.get("click") ?? []) {
+      fn({ target: kpiVal, preventDefault() {}, stopPropagation() {} });
+    }
+    const inspectMsg = posted.find(
+      (m) =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as Record<string, unknown>)["type"] === "artifact:inspect",
+    );
+    expect(parseArtifactMessage(inspectMsg)).toEqual({
+      type: "artifact:inspect",
+      source: "kpis",
+      row: 0,
+      col: "arr",
+      value: 42800,
+      formatted: "$42,800",
+    });
+
+    for (const fn of askBtn!.listeners.get("click") ?? []) fn({ stopPropagation() {} });
+    const elementMsg = posted.find(
+      (m) =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as Record<string, unknown>)["type"] === "artifact:request-agent",
+    );
+    const parsedElementMsg = parseArtifactMessage(elementMsg);
+    expect(parsedElementMsg?.type).toBe("artifact:request-agent");
+    if (parsedElementMsg?.type === "artifact:request-agent") {
+      expect(parsedElementMsg.pageData?.selectionKind).toBe("element");
+      expect(parsedElementMsg.pageData?.sources).toEqual(["kpis"]);
+      expect(parsedElementMsg.pageData?.selector).toBe(
+        'art-val[data-art-source="kpis"][data-art-col="arr"][data-art-row="0"]',
+      );
+      expect(parsedElementMsg.pageData?.pageContext?.mode).toBe("select");
+    }
   });
 });

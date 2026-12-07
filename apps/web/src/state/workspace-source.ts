@@ -1,4 +1,45 @@
+import type { ArtifactRecord } from "@tock/protocol"
 import type { IconName } from "~/components/ui/icon"
+
+export type PinnedTabId = "tasks" | "files"
+export type RightSidebarTabKind = "task" | "artifact" | "file"
+
+export interface RightSidebarTab {
+  readonly id: string
+  readonly kind: RightSidebarTabKind
+  readonly title: string
+  readonly subtitle?: string
+  readonly icon?: IconName
+  readonly taskId?: string
+  readonly artifactId?: string
+  readonly filePath?: string
+  readonly fileUrl?: string
+  readonly mime?: string
+}
+
+export interface ScheduleEntry {
+  readonly id: string
+  readonly name: string
+  readonly cron: string
+  readonly schedule: string
+  readonly scheduleType?: "cron" | "interval" | "delayed" | "daily" | "rrule"
+  readonly humanSchedule: string
+  readonly channelId: string | null
+  readonly nextRunAt: number | null
+  readonly enabled: boolean
+  readonly prompt: string
+}
+
+export type ArtifactSummary = ArtifactRecord
+
+export interface CreateScheduleInput {
+  readonly name: string
+  readonly cron?: string
+  readonly schedule?: string
+  readonly scheduleType?: "cron" | "interval" | "delayed" | "daily" | "rrule"
+  readonly prompt: string
+  readonly channelId?: string | null
+}
 
 export type TaskStatus = "working" | "needs-input" | "idle" | "ready" | "done"
 
@@ -16,6 +57,10 @@ export interface Task {
   made?: boolean
   /** All tab only: done earlier today. */
   resolved?: boolean
+  channelId?: string | null
+  dueAt?: number | null
+  priority?: "low" | "medium" | "high" | "urgent"
+  artifactId?: string | null
 }
 
 export type MakeKind = "Whiteboard" | "Design" | "Data" | "Presentation" | "Document" | "Web page"
@@ -96,6 +141,8 @@ export const taskOpening = (task: Task) =>
 export interface WorkspaceSource {
   readonly initialTasks: () => readonly Task[]
   readonly initialMakes: () => readonly MakeItem[]
+  readonly initialArtifacts?: () => readonly ArtifactSummary[]
+  readonly initialSchedules?: () => readonly ScheduleEntry[]
   readonly changed?: () => readonly WorkspaceChangedItem[]
   readonly pageBody?: (id: string) => WorkspacePageBody | undefined
   readonly files?: () => readonly WorkspaceFile[]
@@ -108,6 +155,13 @@ export interface WorkspaceSource {
   readonly onTaskEvent?: (payload: unknown) => void
   readonly onDeliverableEvent?: (payload: unknown) => void
   readonly onWorkspaceEvent?: (payload: unknown) => void
+  readonly onArtifactEvent?: (payload: unknown) => void
+  readonly toggleScheduleEnabled?: (id: string, enabled: boolean) => Promise<void>
+  readonly createScheduleItem?: (input: CreateScheduleInput) => Promise<void>
+  readonly refreshArtifactById?: (id: string) => Promise<void>
+  readonly updateArtifactThemeById?: (id: string, patch: Record<string, unknown>) => Promise<void>
+  readonly rollbackArtifactById?: (id: string, version: number) => Promise<void>
+  readonly deleteArtifactById?: (id: string) => Promise<void>
 }
 
 export const EMPTY_WORKSPACE_SOURCE: WorkspaceSource = {

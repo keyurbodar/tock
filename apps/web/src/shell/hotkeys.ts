@@ -15,6 +15,9 @@ export const appHotkeys = {
   "chat.unread": "Mod+U",
   "composer.attach": "Mod+O",
   "sidebar.toggle": "Mod+B",
+  "rightSidebar.toggle": "Mod+Shift+B",
+  "rightSidebar.prevTab": "Mod+Shift+[",
+  "rightSidebar.nextTab": "Mod+Shift+]",
   "help.shortcuts": "?",
 } as const
 
@@ -31,6 +34,8 @@ export const sheet: readonly { label: string; ids: readonly HotkeyId[]; keys?: s
   { label: "Attach files", ids: ["composer.attach"] },
   { label: "Focus notifications", ids: [], keys: "Alt+T" },
   { label: "Show or hide the sidebar", ids: ["sidebar.toggle"] },
+  { label: "Show or hide the workspace", ids: ["rightSidebar.toggle"] },
+  { label: "Previous or next workspace tab", ids: ["rightSidebar.prevTab", "rightSidebar.nextTab"] },
   { label: "Keyboard shortcuts", ids: ["help.shortcuts"] },
 ]
 

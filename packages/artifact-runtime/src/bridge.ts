@@ -77,6 +77,33 @@ export interface ArtifactInspectMessage {
   readonly formatted?: string;
 }
 
+export type PageDataSelectionKind = "text" | "element" | "provenance";
+
+export type PageDataScrollPosition = "top" | "middle" | "bottom";
+
+export interface PageDataContext {
+  readonly mode: ArtifactMode;
+  readonly dirty: boolean;
+  readonly scrollPosition: PageDataScrollPosition;
+  readonly designSystem?: string;
+  readonly warnings: number;
+  readonly failures: number;
+}
+
+export interface PageDataPayload {
+  readonly artifactId?: string;
+  readonly slug?: string;
+  readonly title: string;
+  readonly kind: string;
+  readonly version?: number;
+  readonly writeTo?: string;
+  readonly selectionKind: PageDataSelectionKind;
+  readonly selector?: string;
+  readonly text?: string;
+  readonly sources?: readonly string[];
+  readonly pageContext?: PageDataContext;
+}
+
 export interface ArtifactRequestAgentMessage {
   readonly type: "artifact:request-agent";
   readonly title: string;
@@ -85,6 +112,10 @@ export interface ArtifactRequestAgentMessage {
   readonly draftPath?: string;
   readonly referenceSpec?: string;
   readonly rawData?: unknown;
+  readonly prompt?: string;
+  readonly context?: string;
+  readonly selection?: string;
+  readonly pageData?: PageDataPayload;
 }
 
 export type ArtifactToHostMessage =
@@ -107,6 +138,94 @@ function isArtifactMode(value: unknown): value is ArtifactMode {
 
 function isArtifactAppearance(value: unknown): value is ArtifactAppearance {
   return value === "dark" || value === "light";
+}
+
+function isPageDataSelectionKind(value: unknown): value is PageDataSelectionKind {
+  return value === "text" || value === "element" || value === "provenance";
+}
+
+function isPageDataScrollPosition(value: unknown): value is PageDataScrollPosition {
+  return value === "top" || value === "middle" || value === "bottom";
+}
+
+function parsePageDataContext(value: unknown): PageDataContext | null {
+  if (!isRecord(value)) return null;
+  const mode = value["mode"];
+  const dirty = value["dirty"];
+  const scrollPosition = value["scrollPosition"];
+  const designSystem = value["designSystem"];
+  const warnings = value["warnings"];
+  const failures = value["failures"];
+  if (!isArtifactMode(mode)) return null;
+  if (typeof dirty !== "boolean") return null;
+  if (!isPageDataScrollPosition(scrollPosition)) return null;
+  if (designSystem !== undefined && typeof designSystem !== "string") return null;
+  if (!isFiniteNumber(warnings) || warnings < 0) return null;
+  if (!isFiniteNumber(failures) || failures < 0) return null;
+  return {
+    mode,
+    dirty,
+    scrollPosition,
+    ...(designSystem !== undefined ? { designSystem } : {}),
+    warnings,
+    failures,
+  };
+}
+
+export function parsePageDataPayload(value: unknown): PageDataPayload | null {
+  if (!isRecord(value)) return null;
+  const artifactId = value["artifactId"];
+  const slug = value["slug"];
+  const title = value["title"];
+  const kind = value["kind"];
+  const version = value["version"];
+  const writeTo = value["writeTo"];
+  const selectionKind = value["selectionKind"];
+  const selector = value["selector"];
+  const text = value["text"];
+  const rawSources = value["sources"];
+  const rawPageContext = value["pageContext"];
+
+  if (artifactId !== undefined && typeof artifactId !== "string") return null;
+  if (slug !== undefined && typeof slug !== "string") return null;
+  if (typeof title !== "string") return null;
+  if (typeof kind !== "string") return null;
+  if (version !== undefined && !isFiniteNumber(version)) return null;
+  if (writeTo !== undefined && typeof writeTo !== "string") return null;
+  if (!isPageDataSelectionKind(selectionKind)) return null;
+  if (selector !== undefined && typeof selector !== "string") return null;
+  if (text !== undefined && typeof text !== "string") return null;
+
+  let sources: string[] | undefined;
+  if (rawSources !== undefined) {
+    if (!Array.isArray(rawSources)) return null;
+    sources = [];
+    for (const entry of rawSources) {
+      if (typeof entry !== "string") return null;
+      sources.push(entry);
+    }
+  }
+
+  let pageContext: PageDataContext | undefined;
+  if (rawPageContext !== undefined) {
+    const parsedContext = parsePageDataContext(rawPageContext);
+    if (parsedContext === null) return null;
+    pageContext = parsedContext;
+  }
+
+  return {
+    ...(artifactId !== undefined ? { artifactId } : {}),
+    ...(slug !== undefined ? { slug } : {}),
+    title,
+    kind,
+    ...(version !== undefined ? { version } : {}),
+    ...(writeTo !== undefined ? { writeTo } : {}),
+    selectionKind,
+    ...(selector !== undefined ? { selector } : {}),
+    ...(text !== undefined ? { text } : {}),
+    ...(sources !== undefined ? { sources } : {}),
+    ...(pageContext !== undefined ? { pageContext } : {}),
+  };
 }
 
 function parseStringRecord(value: unknown): Record<string, string> | null {
@@ -241,11 +360,24 @@ export function parseArtifactMessage(input: unknown): ArtifactToHostMessage | nu
       const request = input["request"];
       const draftPath = input["draftPath"];
       const referenceSpec = input["referenceSpec"];
+      const prompt = input["prompt"];
+      const context = input["context"];
+      const selection = input["selection"];
+      const rawPageData = input["pageData"];
       if (typeof title !== "string") return null;
       if (typeof selectedText !== "string") return null;
       if (typeof request !== "string") return null;
       if (draftPath !== undefined && typeof draftPath !== "string") return null;
       if (referenceSpec !== undefined && typeof referenceSpec !== "string") return null;
+      if (prompt !== undefined && typeof prompt !== "string") return null;
+      if (context !== undefined && typeof context !== "string") return null;
+      if (selection !== undefined && typeof selection !== "string") return null;
+      let pageData: PageDataPayload | undefined;
+      if (rawPageData !== undefined) {
+        const parsedPageData = parsePageDataPayload(rawPageData);
+        if (parsedPageData === null) return null;
+        pageData = parsedPageData;
+      }
       return {
         type: "artifact:request-agent",
         title,
@@ -256,6 +388,10 @@ export function parseArtifactMessage(input: unknown): ArtifactToHostMessage | nu
         ...("rawData" in input && input["rawData"] !== undefined
           ? { rawData: input["rawData"] }
           : {}),
+        ...(prompt !== undefined ? { prompt } : {}),
+        ...(context !== undefined ? { context } : {}),
+        ...(selection !== undefined ? { selection } : {}),
+        ...(pageData !== undefined ? { pageData } : {}),
       };
     }
     default:

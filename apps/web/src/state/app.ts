@@ -42,7 +42,7 @@ import { announce } from "~/lib/announce"
 import { receiveSurfaceUpdate } from "~/surface/store"
 import { mergeSessions } from "./sessions"
 import { emitUiEvent } from "./ui-events"
-import { receiveDeliverablePublished, receiveTaskUpdate, receiveWorkspaceUpdate, refreshWorkspace } from "./workspace"
+import { receiveArtifactUpdate, receiveDeliverablePublished, receiveTaskUpdate, receiveWorkspaceUpdate, refreshWorkspace } from "./workspace"
 
 export interface ThreadState {
   phase: "loading" | "ready" | "missing"
@@ -383,6 +383,9 @@ function handleAppEvent(ev: AppEvent): void {
       return
     case "workspace.updated":
       receiveWorkspaceUpdate(ev.payload)
+      return
+    case "artifact.updated":
+      receiveArtifactUpdate(ev.payload)
       return
     case "notification.push": {
       const p = ev.payload as { title?: string; body?: string; urgency?: string } | null

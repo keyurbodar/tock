@@ -42,6 +42,8 @@ import { writeTextToClipboard } from "~/components/ui/copy"
 import { overlayOpen, QuotePreview } from "./reply"
 import { ComposerAttachInput, createComposerAttachPicker, ComposerAttachmentFileList, ComposerChipUploadStatus, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
+import { clearPageDataAttachment, formatPageDataForPrompt, pageDataAttachment } from "~/state/page-data"
+import { PageDataChip } from "./page-data-chip"
 
 type Kit = typeof import("./editor-kit")
 
@@ -419,7 +421,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
   onCleanup(() => mounted === self && (mounted = undefined))
 
   let editorEl: HTMLDivElement | undefined
-  const blank = () => empty() && props.attachments.items().length === 0
+  const blank = () => empty() && props.attachments.items().length === 0 && pageDataAttachment() === null
   const pending = () => props.attachments.items().filter((item) => item.status === "preparing" || item.status === "uploading")
   const failed = () => props.attachments.items().filter((item) => item.status === "failed")
   /** t3code's composerSubmission: the prompt against the server's limit. */
@@ -713,9 +715,10 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       boot()
       return
     }
-    if ((!text() && props.attachments.items().length === 0) || tooLong()) {
+    const pageData = untrack(pageDataAttachment)
+    if ((!text() && props.attachments.items().length === 0 && pageData === null) || tooLong()) {
       // An empty send while a question is docked answers it with the picks made (t3code's Submit).
-      if (!text() && props.attachments.items().length === 0) props.onEmptySend?.()
+      if (!text() && props.attachments.items().length === 0 && pageData === null) props.onEmptySend?.()
       return
     }
     // t3code (attachmentUploadBlockReason): a failed upload never blocks a send; the send retries it and waits.
@@ -733,7 +736,12 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
     // Photos and videos always travel as attachments, so the bubble draws them as thumbnails (t3code) even when the text
     // also carries their chip; other files go as attachments only when no chip names them.
     const unreferenced = props.attachments.files().filter((file) => !inline.has(file.id) || isMedia(file.name))
-    props.onSend(withFiles(text(), unreferenced))
+    const bodyText = withFiles(text(), unreferenced)
+    const outgoing = pageData
+      ? `[Page data]\n${formatPageDataForPrompt(pageData)}\n\n${bodyText}`.trimEnd()
+      : bodyText
+    props.onSend(outgoing)
+    if (pageData) clearPageDataAttachment()
     insertedAttachments.clear()
     resolvedAttachments.clear()
     props.attachments.clear()
@@ -1202,6 +1210,7 @@ export function Composer(props: { draftKey: string; channel?: string; working: b
       </Show>
       <ConnectionNotice />
       <QuotePreview sessionId={props.draftKey} />
+      <PageDataChip />
       {props.dock}
       <Show when={app.threads[props.draftKey]?.fresh === true && pendingApproval(props.draftKey)} keyed>
         {(approval) => <ApprovalDock sessionId={props.draftKey} approval={approval} />}

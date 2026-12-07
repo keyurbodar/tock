@@ -329,6 +329,14 @@ export const ARTIFACT_RUNTIME_CSS = `
 
 [data-art-mode="select"] {
   user-select: text;
+  cursor: crosshair;
+}
+
+:root.art-animations-paused *,
+:root.art-animations-paused *::before,
+:root.art-animations-paused *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0.01ms !important;
 }
 
 [data-art-highlighted="true"],
@@ -338,6 +346,120 @@ export const ARTIFACT_RUNTIME_CSS = `
   border-radius: 4px;
   background: color-mix(in oklab, var(--art-accent) 14%, transparent);
   transition: outline-color var(--art-transition-fast), background-color var(--art-transition-fast);
+}
+
+.art-hover-overlay,
+.art-pinned-overlay {
+  position: fixed;
+  z-index: 2147483635;
+  pointer-events: none;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity var(--art-transition-fast), top 60ms linear, left 60ms linear, width 60ms linear, height 60ms linear;
+}
+
+.art-hover-overlay {
+  border: 1.5px dashed var(--art-accent);
+  background: color-mix(in oklab, var(--art-accent) 8%, transparent);
+}
+
+.art-pinned-overlay {
+  z-index: 2147483636;
+  border: 2px solid var(--art-ring);
+  background: color-mix(in oklab, var(--art-accent) 12%, transparent);
+}
+
+.art-hover-overlay[data-visible="true"],
+.art-pinned-overlay[data-visible="true"] {
+  opacity: 1;
+}
+
+.art-hover-badge {
+  position: fixed;
+  z-index: 2147483637;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 2px 7px;
+  border: 1px solid var(--art-border-strong);
+  border-radius: 6px;
+  background: var(--art-surface);
+  color: var(--art-fg);
+  font-family: var(--art-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--art-shadow-sm);
+  opacity: 0;
+  transition: opacity var(--art-transition-fast);
+}
+
+.art-hover-badge[data-visible="true"] {
+  opacity: 1;
+}
+
+.art-picker-bar {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2147483639;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--art-border-strong);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--art-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--art-shadow-md);
+  font-family: var(--art-font-sans);
+}
+
+.art-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--art-fg-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--art-transition-fast), color var(--art-transition-fast);
+}
+
+.art-picker-btn:hover {
+  background: var(--art-surface-muted);
+  color: var(--art-fg);
+}
+
+.art-picker-btn[data-active="true"] {
+  background: var(--art-accent);
+  color: var(--art-accent-fg);
+}
+
+.art-picker-btn:focus-visible {
+  outline: 2px solid var(--art-ring);
+  outline-offset: 1px;
+}
+
+.art-picker-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--art-border);
+  margin: 0 2px;
 }
 
 .art-ask-tock {
@@ -967,7 +1089,260 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
   }
 
   let askButton = null;
+  let hoverOverlay = null;
+  let pinnedOverlay = null;
+  let hoverBadge = null;
+  let pickerBar = null;
   let pendingAgentPayload = null;
+  let pinnedElement = null;
+  let animationsPaused = false;
+  let selectionTimer = null;
+  let runtimeWarnings = 0;
+  let runtimeFailures = 0;
+
+  window.addEventListener("error", () => {
+    runtimeFailures += 1;
+  });
+  window.addEventListener("unhandledrejection", () => {
+    runtimeFailures += 1;
+  });
+
+  function isElementNode(node) {
+    if (!node || typeof node !== "object") return false;
+    if (typeof Element !== "undefined") return node instanceof Element;
+    return node.nodeType === 1 || typeof node.tagName === "string";
+  }
+
+  function isRuntimeUiElement(el) {
+    if (!el || typeof el.closest !== "function") return false;
+    return Boolean(
+      el.closest(".art-ask-tock, .art-picker-bar, .art-hover-overlay, .art-pinned-overlay, .art-hover-badge")
+    );
+  }
+
+  function currentMode() {
+    const m = root && root.dataset ? root.dataset.artMode : "view";
+    return m === "inspect" || m === "select" ? m : "view";
+  }
+
+  function cssIdentEscape(value) {
+    const str = String(value || "");
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+      return CSS.escape(str);
+    }
+    return str.replace(/([^a-zA-Z0-9_-])/g, "\\\\$1");
+  }
+
+  function getClassNames(el) {
+    if (!el) return [];
+    const list = el.classList && typeof el.classList[Symbol.iterator] === "function"
+      ? Array.from(el.classList)
+      : (typeof el.className === "string" ? el.className.split(/\\s+/) : []);
+    return list.filter((cls) =>
+      cls &&
+      !cls.startsWith("art-highlight") &&
+      !cls.startsWith("art-animations-") &&
+      !cls.startsWith("art-ask-") &&
+      !cls.startsWith("art-hover-") &&
+      !cls.startsWith("art-pinned-") &&
+      !cls.startsWith("art-picker-")
+    );
+  }
+
+  function getSameTagIndex(el) {
+    const parent = el && el.parentElement;
+    if (!parent || !parent.children) return { index: 1, count: 1 };
+    const tag = String(el.tagName || "").toLowerCase();
+    let count = 0;
+    let index = 1;
+    for (const child of Array.from(parent.children)) {
+      if (String(child.tagName || "").toLowerCase() === tag) {
+        count += 1;
+        if (child === el) index = count;
+      }
+    }
+    return { index, count };
+  }
+
+  function computeSelector(el) {
+    if (!isElementNode(el)) return "";
+    const parts = [];
+    let node = el;
+    let depth = 0;
+    while (node && isElementNode(node) && depth < 5) {
+      const tag = String(node.tagName || "").toLowerCase();
+      if (!tag || tag === "html" || tag === "body") {
+        if (parts.length === 0 && tag) parts.unshift(tag);
+        break;
+      }
+      const id = typeof node.id === "string" ? node.id.trim() : "";
+      if (id && !id.startsWith("art-runtime-")) {
+        parts.unshift("#" + cssIdentEscape(id));
+        break;
+      }
+      const source = typeof node.getAttribute === "function" ? node.getAttribute("data-art-source") : null;
+      if (source) {
+        let seg = tag + '[data-art-source="' + source.replace(/"/g, '\\\\"') + '"]';
+        const col = node.getAttribute("data-art-col");
+        if (col) seg += '[data-art-col="' + col.replace(/"/g, '\\\\"') + '"]';
+        const row = node.getAttribute("data-art-row");
+        if (row !== null && row !== "") seg += '[data-art-row="' + row.replace(/"/g, '\\\\"') + '"]';
+        parts.unshift(seg);
+        break;
+      }
+      let seg = tag;
+      const classes = getClassNames(node).slice(0, 2);
+      if (classes.length > 0) {
+        seg += classes.map((c) => "." + cssIdentEscape(c)).join("");
+      }
+      const sib = getSameTagIndex(node);
+      if (sib.count > 1 && classes.length === 0) {
+        seg += ":nth-of-type(" + sib.index + ")";
+      } else if (sib.count > 1 && depth === 0) {
+        seg += ":nth-of-type(" + sib.index + ")";
+      }
+      parts.unshift(seg);
+      node = node.parentElement;
+      depth += 1;
+    }
+    return parts.join(" > ");
+  }
+
+  function collectSources(el) {
+    const found = new Set();
+    if (!isElementNode(el)) return [];
+    let cur = el;
+    while (cur && isElementNode(cur)) {
+      const s = typeof cur.getAttribute === "function" ? cur.getAttribute("data-art-source") : null;
+      if (s) found.add(s);
+      cur = cur.parentElement;
+    }
+    if (typeof el.querySelectorAll === "function") {
+      for (const child of Array.from(el.querySelectorAll("[data-art-source]"))) {
+        const s = typeof child.getAttribute === "function" ? child.getAttribute("data-art-source") : null;
+        if (s) found.add(s);
+      }
+    }
+    return Array.from(found);
+  }
+
+  function getScrollPosition() {
+    const scrollY = typeof window.scrollY === "number" ? window.scrollY : (root && root.scrollTop ? root.scrollTop : 0);
+    const viewH = typeof window.innerHeight === "number" ? window.innerHeight : 0;
+    const bodyH = document.body && typeof document.body.scrollHeight === "number" ? document.body.scrollHeight : 0;
+    const rootH = root && typeof root.scrollHeight === "number" ? root.scrollHeight : 0;
+    const totalH = Math.max(bodyH, rootH);
+    const maxScroll = totalH - viewH;
+    if (maxScroll <= 24 || scrollY <= 24) return "top";
+    if (scrollY >= maxScroll - 24) return "bottom";
+    return "middle";
+  }
+
+  function readArtifactMeta() {
+    const raw = window.__TOCK_ARTIFACT__ && typeof window.__TOCK_ARTIFACT__ === "object"
+      ? window.__TOCK_ARTIFACT__
+      : {};
+    const theme = raw.theme && typeof raw.theme === "object" ? raw.theme : null;
+    const designSystem =
+      (theme && typeof theme.palette === "string" && theme.palette) ||
+      (theme && typeof theme.name === "string" && theme.name) ||
+      (typeof raw.designSystem === "string" && raw.designSystem) ||
+      (root && root.dataset && (root.dataset.artifactPalette || root.dataset.artTheme)) ||
+      undefined;
+    return {
+      artifactId: typeof raw.id === "string" && raw.id ? raw.id : (typeof raw.artifactId === "string" && raw.artifactId ? raw.artifactId : undefined),
+      slug: typeof raw.slug === "string" && raw.slug ? raw.slug : undefined,
+      title: typeof raw.title === "string" && raw.title ? raw.title : (document.title || "Artifact"),
+      kind: typeof raw.kind === "string" && raw.kind ? raw.kind : ((root && root.dataset && root.dataset.artKind) || "page"),
+      version: typeof raw.version === "number" && Number.isFinite(raw.version) ? raw.version : undefined,
+      writeTo: typeof raw.writeTo === "string" && raw.writeTo ? raw.writeTo : undefined,
+      dirty: Boolean(raw.dirty),
+      designSystem,
+      warnings: typeof raw.warnings === "number" && Number.isFinite(raw.warnings) ? Math.max(0, raw.warnings) : 0,
+      failures: typeof raw.failures === "number" && Number.isFinite(raw.failures) ? Math.max(0, raw.failures) : 0,
+    };
+  }
+
+  function buildPageData(opts) {
+    const meta = readArtifactMeta();
+    const payload = {
+      title: meta.title,
+      kind: meta.kind,
+      selectionKind: opts.selectionKind,
+      pageContext: {
+        mode: currentMode(),
+        dirty: meta.dirty,
+        scrollPosition: getScrollPosition(),
+        warnings: runtimeWarnings + meta.warnings,
+        failures: runtimeFailures + meta.failures,
+      },
+    };
+    if (meta.artifactId) payload.artifactId = meta.artifactId;
+    if (meta.slug) payload.slug = meta.slug;
+    if (typeof meta.version === "number") payload.version = meta.version;
+    if (meta.writeTo) payload.writeTo = meta.writeTo;
+    if (meta.designSystem) payload.pageContext.designSystem = meta.designSystem;
+    if (opts.selector) payload.selector = opts.selector;
+    if (opts.text) payload.text = opts.text;
+    if (Array.isArray(opts.sources) && opts.sources.length > 0) payload.sources = opts.sources;
+    return payload;
+  }
+
+  function buildElementLabel(el) {
+    if (!isElementNode(el)) return "";
+    const tag = String(el.tagName || "el").toLowerCase();
+    const id = typeof el.id === "string" && el.id ? "#" + el.id : "";
+    const src = typeof el.getAttribute === "function" ? el.getAttribute("data-art-source") : "";
+    const col = typeof el.getAttribute === "function" ? el.getAttribute("data-art-col") : "";
+    if (src) return tag + " \\u00b7 " + src + (col ? "." + col : "");
+    if (id) return tag + id;
+    const cls = getClassNames(el)[0];
+    return cls ? tag + "." + cls : tag;
+  }
+
+  function positionBoxOverlay(box, rect) {
+    if (!box || !box.style || !rect) return;
+    box.style.top = Math.max(0, rect.top) + "px";
+    box.style.left = Math.max(0, rect.left) + "px";
+    box.style.width = Math.max(0, rect.width) + "px";
+    box.style.height = Math.max(0, rect.height) + "px";
+    if (box.dataset) box.dataset.visible = "true";
+  }
+
+  function ensureHoverElements() {
+    if (!document.body || typeof document.body.appendChild !== "function") return null;
+    if (!hoverOverlay) {
+      hoverOverlay = document.createElement("div");
+      hoverOverlay.className = "art-hover-overlay";
+      document.body.appendChild(hoverOverlay);
+    }
+    if (!hoverBadge) {
+      hoverBadge = document.createElement("div");
+      hoverBadge.className = "art-hover-badge";
+      document.body.appendChild(hoverBadge);
+    }
+    return { overlay: hoverOverlay, badge: hoverBadge };
+  }
+
+  function hideHoverOverlay() {
+    if (hoverOverlay && hoverOverlay.dataset) hoverOverlay.dataset.visible = "false";
+    if (hoverBadge && hoverBadge.dataset) hoverBadge.dataset.visible = "false";
+  }
+
+  function ensurePinnedOverlay() {
+    if (!document.body || typeof document.body.appendChild !== "function") return null;
+    if (!pinnedOverlay) {
+      pinnedOverlay = document.createElement("div");
+      pinnedOverlay.className = "art-pinned-overlay";
+      document.body.appendChild(pinnedOverlay);
+    }
+    return pinnedOverlay;
+  }
+
+  function clearPinnedElement() {
+    pinnedElement = null;
+    if (pinnedOverlay && pinnedOverlay.dataset) pinnedOverlay.dataset.visible = "false";
+  }
 
   function ensureAskButton() {
     if (askButton) return askButton;
@@ -975,30 +1350,146 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     askButton.type = "button";
     askButton.className = "art-ask-tock";
     askButton.textContent = "Ask Tock";
+    askButton.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+    });
     askButton.addEventListener("click", (event) => {
       event.stopPropagation();
       if (pendingAgentPayload) {
         postToHost(pendingAgentPayload);
       }
       hideAskButton();
+      clearPinnedElement();
     });
-    document.body.appendChild(askButton);
+    if (document.body && typeof document.body.appendChild === "function") {
+      document.body.appendChild(askButton);
+    }
     return askButton;
   }
 
   function showAskButtonAt(rect, payload) {
     const btn = ensureAskButton();
     pendingAgentPayload = payload;
-    const top = Math.max(8, Math.min(window.innerHeight - 40, rect.top - 36));
-    const left = Math.max(8, Math.min(window.innerWidth - 110, rect.left + rect.width / 2 - 44));
-    btn.style.top = top + "px";
-    btn.style.left = left + "px";
-    btn.dataset.visible = "true";
+    const viewH = typeof window.innerHeight === "number" ? window.innerHeight : 800;
+    const viewW = typeof window.innerWidth === "number" ? window.innerWidth : 1200;
+    const top = Math.max(8, Math.min(viewH - 40, rect.top - 38));
+    const left = Math.max(8, Math.min(viewW - 110, rect.left + rect.width / 2 - 44));
+    if (btn.style) {
+      btn.style.top = top + "px";
+      btn.style.left = left + "px";
+    }
+    if (btn.dataset) btn.dataset.visible = "true";
   }
 
   function hideAskButton() {
     pendingAgentPayload = null;
-    if (askButton) askButton.dataset.visible = "false";
+    if (askButton && askButton.dataset) askButton.dataset.visible = "false";
+  }
+
+  function updatePickerBarState() {
+    if (!pickerBar || typeof pickerBar.querySelectorAll !== "function") return;
+    const mode = currentMode();
+    for (const btn of Array.from(pickerBar.querySelectorAll(".art-picker-btn"))) {
+      const action = btn.getAttribute("data-art-picker-action");
+      if (action === "view") {
+        btn.dataset.active = mode !== "select" ? "true" : "false";
+        btn.setAttribute("aria-pressed", mode !== "select" ? "true" : "false");
+      } else if (action === "select") {
+        btn.dataset.active = mode === "select" ? "true" : "false";
+        btn.setAttribute("aria-pressed", mode === "select" ? "true" : "false");
+      } else if (action === "pause") {
+        btn.dataset.active = animationsPaused ? "true" : "false";
+        btn.setAttribute("aria-pressed", animationsPaused ? "true" : "false");
+      }
+    }
+  }
+
+  function setArtifactMode(mode) {
+    if (mode !== "view" && mode !== "inspect" && mode !== "select") return;
+    if (root && root.dataset) root.dataset.artMode = mode;
+    if (mode !== "select") {
+      hideHoverOverlay();
+      clearPinnedElement();
+    }
+    if (mode === "view") {
+      hideAskButton();
+      clearHighlights();
+    }
+    updatePickerBarState();
+  }
+
+  function togglePauseAnimations() {
+    animationsPaused = !animationsPaused;
+    if (root && root.classList && typeof root.classList.toggle === "function") {
+      root.classList.toggle("art-animations-paused", animationsPaused);
+    }
+    updatePickerBarState();
+    return animationsPaused;
+  }
+
+  function ensurePickerBar() {
+    if (pickerBar || !document.body || typeof document.body.appendChild !== "function") return;
+    const bar = document.createElement("div");
+    if (!bar || typeof bar.setAttribute !== "function" || typeof bar.appendChild !== "function") return;
+    bar.className = "art-picker-bar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Page interaction mode");
+
+    const makeBtn = (action, label, svgHtml, textLabel) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "art-picker-btn";
+      btn.setAttribute("data-art-picker-action", action);
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
+      btn.innerHTML = svgHtml + (textLabel ? "<span>" + textLabel + "</span>" : "");
+      return btn;
+    };
+
+    const pointerBtn = makeBtn(
+      "view",
+      "Browse page",
+      '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 2.5L12.5 8.2L8.4 9.1L6.6 13L3.5 2.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+      ""
+    );
+    pointerBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setArtifactMode("view");
+    });
+
+    const editBtn = makeBtn(
+      "select",
+      "Pick element to ask Tock",
+      '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1.5"/><path d="M8.5 8.5L13.5 10.6L11.2 11.4L10.4 13.7L8.5 8.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+      ""
+    );
+    editBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setArtifactMode(currentMode() === "select" ? "view" : "select");
+    });
+
+    const sep = document.createElement("span");
+    sep.className = "art-picker-sep";
+    sep.setAttribute("aria-hidden", "true");
+
+    const pauseBtn = makeBtn(
+      "pause",
+      "Pause animations",
+      '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3.5" y="3" width="3" height="10" rx="1" fill="currentColor"/><rect x="9.5" y="3" width="3" height="10" rx="1" fill="currentColor"/></svg>',
+      ""
+    );
+    pauseBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      togglePauseAnimations();
+    });
+
+    bar.appendChild(pointerBtn);
+    bar.appendChild(editBtn);
+    bar.appendChild(sep);
+    bar.appendChild(pauseBtn);
+    document.body.appendChild(bar);
+    pickerBar = bar;
+    updatePickerBarState();
   }
 
   function clearHighlights() {
@@ -1024,75 +1515,207 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     }
   }
 
-  document.addEventListener("click", (event) => {
-    const mode = root.dataset.artMode || "view";
-    const target = event.target instanceof Element ? event.target : null;
-    if (target && target.closest(".art-ask-tock")) return;
+  function emitProvenanceInspect(bound) {
+    const source = bound.getAttribute("data-art-source") || "";
+    const row = Number.parseInt(bound.getAttribute("data-art-row") || "0", 10) || 0;
+    const col = bound.getAttribute("data-art-col") || "";
+    const value = lookupCell(source, row, col);
+    const formatted = (bound.textContent || "").trim();
+    postToHost({
+      type: "artifact:inspect",
+      source,
+      row,
+      col,
+      value,
+      formatted,
+    });
+    return { source, row, col, value, formatted };
+  }
 
-    const bound = target ? target.closest("[data-art-source]") : null;
+  function handleTextSelection() {
+    const sel = typeof window.getSelection === "function" ? window.getSelection() : null;
+    const selectedText = sel ? sel.toString().trim() : "";
+    if (!selectedText || !sel || sel.isCollapsed || sel.rangeCount === 0) {
+      if (!pinnedElement) hideAskButton();
+      return;
+    }
+    const anchorEl = sel.anchorNode ? (isElementNode(sel.anchorNode) ? sel.anchorNode : sel.anchorNode.parentElement) : null;
+    if (isRuntimeUiElement(anchorEl)) return;
+    const range = sel.getRangeAt(0);
+    if (!range || typeof range.getBoundingClientRect !== "function") return;
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    const common = range.commonAncestorContainer;
+    const containerEl = isElementNode(common) ? common : (common ? common.parentElement : anchorEl);
+    if (isRuntimeUiElement(containerEl)) return;
+    const selector = computeSelector(containerEl);
+    const sources = collectSources(containerEl);
+    const pageData = buildPageData({
+      selectionKind: "text",
+      selector: selector || undefined,
+      text: selectedText,
+      sources,
+    });
+    const promptText = "Ask about selected text: " + selectedText;
+    showAskButtonAt(rect, {
+      type: "artifact:request-agent",
+      title: pageData.title,
+      selectedText,
+      request: promptText,
+      prompt: promptText,
+      selection: selectedText,
+      pageData,
+    });
+  }
+
+  document.addEventListener("mousemove", (event) => {
+    if (currentMode() !== "select") {
+      hideHoverOverlay();
+      return;
+    }
+    const target = isElementNode(event.target) ? event.target : null;
+    if (!target || target === document.body || target === root || isRuntimeUiElement(target)) {
+      hideHoverOverlay();
+      return;
+    }
+    if (typeof target.getBoundingClientRect !== "function") return;
+    const rect = target.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      hideHoverOverlay();
+      return;
+    }
+    const ui = ensureHoverElements();
+    if (!ui) return;
+    positionBoxOverlay(ui.overlay, rect);
+    const label = buildElementLabel(target);
+    ui.badge.textContent = label;
+    const badgeTop = rect.top >= 26 ? rect.top - 24 : Math.min((window.innerHeight || 800) - 26, rect.bottom + 4);
+    const badgeLeft = Math.max(8, Math.min((window.innerWidth || 1200) - 180, rect.left));
+    ui.badge.style.top = badgeTop + "px";
+    ui.badge.style.left = badgeLeft + "px";
+    ui.badge.dataset.visible = "true";
+  });
+
+  document.addEventListener("mouseleave", () => {
+    hideHoverOverlay();
+  });
+
+  document.addEventListener("click", (event) => {
+    const mode = currentMode();
+    const target = isElementNode(event.target) ? event.target : null;
+    if (target && isRuntimeUiElement(target)) return;
+
+    const bound = target && typeof target.closest === "function" ? target.closest("[data-art-source]") : null;
     if (mode === "inspect" && bound) {
-      const source = bound.getAttribute("data-art-source") || "";
-      const row = Number.parseInt(bound.getAttribute("data-art-row") || "0", 10) || 0;
-      const col = bound.getAttribute("data-art-col") || "";
-      const value = lookupCell(source, row, col);
-      const formatted = (bound.textContent || "").trim();
+      const info = emitProvenanceInspect(bound);
       clearHighlights();
       bound.setAttribute("data-art-highlighted", "true");
-      postToHost({
-        type: "artifact:inspect",
-        source,
-        row,
-        col,
-        value,
-        formatted,
+      const selector = computeSelector(bound);
+      const text = info.formatted || String(info.value ?? "");
+      const pageData = buildPageData({
+        selectionKind: "provenance",
+        selector: selector || undefined,
+        text,
+        sources: info.source ? [info.source] : [],
       });
+      const promptText = "Explain " + info.source + "[" + info.row + "]." + info.col + " (" + text + ")";
       showAskButtonAt(bound.getBoundingClientRect(), {
         type: "artifact:request-agent",
-        title: document.title || "Artifact",
-        selectedText: formatted || String(value ?? ""),
-        request: "Explain " + source + "[" + row + "]." + col + " (" + (formatted || String(value ?? "")) + ")",
-        rawData: { source, row, col, value },
+        title: pageData.title,
+        selectedText: text,
+        request: promptText,
+        prompt: promptText,
+        selection: text,
+        rawData: { source: info.source, row: info.row, col: info.col, value: info.value },
+        pageData,
       });
       return;
     }
 
-    if (mode === "select" && bound) {
-      const text = (bound.textContent || "").trim();
-      if (text) {
-        showAskButtonAt(bound.getBoundingClientRect(), {
-          type: "artifact:request-agent",
-          title: document.title || "Artifact",
-          selectedText: text,
-          request: "Follow up on: " + text,
-        });
+    if (mode === "select" && target && target !== document.body && target !== root) {
+      const sel = typeof window.getSelection === "function" ? window.getSelection() : null;
+      if (sel && !sel.isCollapsed && sel.toString().trim()) {
         return;
       }
+      if (typeof event.preventDefault === "function") event.preventDefault();
+      if (typeof event.stopPropagation === "function") event.stopPropagation();
+
+      pinnedElement = target;
+      hideHoverOverlay();
+      const rect = typeof target.getBoundingClientRect === "function"
+        ? target.getBoundingClientRect()
+        : { top: 48, left: 48, width: 120, height: 32, bottom: 80, right: 168 };
+      const pinBox = ensurePinnedOverlay();
+      if (pinBox) positionBoxOverlay(pinBox, rect);
+
+      if (bound) {
+        emitProvenanceInspect(bound);
+      }
+
+      const selector = computeSelector(target);
+      const sources = collectSources(target);
+      const rawText = (typeof target.innerText === "string" ? target.innerText : (target.textContent || "")).trim().replace(/\\s+/g, " ");
+      const text = rawText.slice(0, 400);
+      const pageData = buildPageData({
+        selectionKind: "element",
+        selector: selector || undefined,
+        text: text || undefined,
+        sources,
+      });
+      const promptText = text ? "Follow up on: " + text : ("Follow up on element: " + (selector || buildElementLabel(target)));
+      showAskButtonAt(rect, {
+        type: "artifact:request-agent",
+        title: pageData.title,
+        selectedText: text || selector,
+        request: promptText,
+        prompt: promptText,
+        selection: text || selector,
+        pageData,
+      });
+      return;
     }
 
-    hideAskButton();
+    clearPinnedElement();
+    const sel = typeof window.getSelection === "function" ? window.getSelection() : null;
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+      hideAskButton();
+    }
   });
 
   document.addEventListener("mouseup", () => {
-    if ((root.dataset.artMode || "view") !== "select") return;
-    const sel = window.getSelection ? window.getSelection() : null;
-    const selectedText = sel ? sel.toString().trim() : "";
-    if (!selectedText || !sel || sel.rangeCount === 0) return;
-    const rect = sel.getRangeAt(0).getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return;
-    showAskButtonAt(rect, {
-      type: "artifact:request-agent",
-      title: document.title || "Artifact",
-      selectedText,
-      request: "Ask about selected text: " + selectedText,
-    });
+    handleTextSelection();
   });
+
+  document.addEventListener("selectionchange", () => {
+    if (selectionTimer !== null) clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(() => {
+      selectionTimer = null;
+      handleTextSelection();
+    }, 40);
+  });
+
+  window.addEventListener("scroll", () => {
+    if (pinnedElement && typeof pinnedElement.getBoundingClientRect === "function") {
+      const rect = pinnedElement.getBoundingClientRect();
+      if (pinnedOverlay) positionBoxOverlay(pinnedOverlay, rect);
+      if (pendingAgentPayload) showAskButtonAt(rect, pendingAgentPayload);
+    }
+  }, { passive: true });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       hideAskButton();
+      hideHoverOverlay();
+      clearPinnedElement();
       clearHighlights();
     }
   });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", ensurePickerBar, { once: true });
+  } else {
+    ensurePickerBar();
+  }
 
   window.addEventListener("message", (event) => {
     const msg = event.data;
@@ -1105,13 +1728,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         notifyDataUpdate();
       }
     } else if (msg.type === "artifact:mode") {
-      if (msg.mode === "view" || msg.mode === "inspect" || msg.mode === "select") {
-        root.dataset.artMode = msg.mode;
-        if (msg.mode === "view") {
-          hideAskButton();
-          clearHighlights();
-        }
-      }
+      setArtifactMode(msg.mode);
     } else if (msg.type === "artifact:highlight") {
       applyHighlight(msg);
     }
@@ -1177,7 +1794,23 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         draftPath: typeof p.draftPath === "string" ? p.draftPath : undefined,
         referenceSpec: typeof p.referenceSpec === "string" ? p.referenceSpec : undefined,
         rawData: p.rawData,
+        prompt: typeof p.prompt === "string" ? p.prompt : undefined,
+        context: typeof p.context === "string" ? p.context : undefined,
+        selection: typeof p.selection === "string" ? p.selection : undefined,
+        pageData: p.pageData && typeof p.pageData === "object" ? p.pageData : undefined,
       });
+    },
+    setMode(mode) {
+      setArtifactMode(mode);
+    },
+    togglePauseAnimations() {
+      return togglePauseAnimations();
+    },
+    computeSelector(el) {
+      return computeSelector(el);
+    },
+    buildPageData(opts) {
+      return buildPageData(opts || { selectionKind: "element" });
     },
     getData(sourceId) {
       if (typeof sourceId === "string" && sourceId.length > 0) {

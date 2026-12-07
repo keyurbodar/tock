@@ -28,6 +28,8 @@
     "@tiptap/markdown": "^3.35",
     "@tiptap/pm": "^3.35",
     "@tiptap/starter-kit": "^3.35",
+    "@tock/artifact-runtime": "workspace:*",
+    "@tock/artifacts": "workspace:*",
     "@tock/client": "workspace:*",
     "@tock/protocol": "workspace:*",
     "@ui-sdk/core": "0.1.0-beta.20",
