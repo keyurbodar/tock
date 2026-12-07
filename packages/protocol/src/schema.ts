@@ -180,3 +180,58 @@ const FileRow = Schema.Struct({
 })
 export type FileRow = typeof FileRow.Type
 export const FileRows = LenientArray(FileRow)
+
+export const WorkspaceFileEntry = Schema.Struct({
+  path: Schema.String,
+  size: Schema.Number,
+  updatedAt: Schema.Number,
+})
+export type WorkspaceFileEntry = typeof WorkspaceFileEntry.Type
+export const WorkspaceFileEntries = LenientArray(WorkspaceFileEntry)
+
+export const WorkspaceRevision = Schema.Struct({
+  id: Schema.Number,
+  path: Schema.String,
+  createdAt: Schema.Number,
+  patchBytes: Schema.Number,
+})
+export type WorkspaceRevision = typeof WorkspaceRevision.Type
+
+export const WorkspaceReadResult = Schema.Struct({
+  path: Schema.String,
+  content: Schema.NullOr(Schema.String),
+  size: Schema.Number,
+  updatedAt: Schema.Number,
+  revisions: Schema.optional(LenientArray(WorkspaceRevision)),
+})
+export type WorkspaceReadResult = typeof WorkspaceReadResult.Type
+
+export const WorkspaceRollbackResult = Schema.Struct({
+  path: Schema.String,
+  content: Schema.String,
+  size: Schema.Number,
+  updatedAt: Schema.Number,
+})
+export type WorkspaceRollbackResult = typeof WorkspaceRollbackResult.Type
+
+export const WorkspaceSearchHit = Schema.Struct({
+  source: Schema.Literals(["workspace", "file"]),
+  id: Schema.String,
+  name: Schema.String,
+  folder: Schema.String,
+  channelId: Fallback(Schema.NullOr(Schema.String), null),
+  size: Fallback(Schema.Number, 0),
+  updatedAt: Fallback(Schema.Number, 0),
+  snippet: Schema.optional(Schema.String),
+  mime: Schema.optional(Schema.String),
+})
+export type WorkspaceSearchHit = typeof WorkspaceSearchHit.Type
+export const WorkspaceSearchHits = LenientArray(WorkspaceSearchHit)
+
+export const WorkspaceUpdatedPayload = Open({
+  path: Schema.String,
+  action: Schema.Literals(["write", "delete", "move"]),
+  channelId: Fallback(Schema.NullOr(Schema.String), null),
+  toPath: Schema.optional(Schema.String),
+})
+export type WorkspaceUpdatedPayload = typeof WorkspaceUpdatedPayload.Type

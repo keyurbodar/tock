@@ -15,6 +15,7 @@ import {
   type WorkspaceChangedItem,
   type WorkspaceFile,
   type WorkspacePageBody,
+  type WorkspacePathEntry,
   type WorkspaceSource,
 } from "./workspace-source"
 export {
@@ -28,6 +29,7 @@ export {
   type WorkspaceChangedItem,
   type WorkspaceFile,
   type WorkspacePageBody,
+  type WorkspacePathEntry,
   type WorkspaceSource,
 }
 import { speed } from "~/lib/motion"
@@ -70,9 +72,12 @@ interface Workspace {
   make: MakeView
   newMenu: boolean
   file: string | null
+  workspaceFile: string | null
   page: string | null
   changed: WorkspaceChangedItem[]
   files: WorkspaceFile[]
+  workspaceFiles: WorkspacePathEntry[]
+  workspaceVersion: number
 }
 
 let activeSource: WorkspaceSource = EMPTY_WORKSPACE_SOURCE
@@ -87,9 +92,12 @@ const [workspace, setStore] = createStore<Workspace>({
   make: { kind: "home" },
   newMenu: false,
   file: null,
+  workspaceFile: null,
   page: null,
   changed: [...(activeSource.changed?.() ?? [])],
   files: [...(activeSource.files?.() ?? [])],
+  workspaceFiles: [...(activeSource.workspaceFiles?.() ?? [])],
+  workspaceVersion: 0,
 })
 export { workspace }
 
@@ -98,6 +106,7 @@ export const postWorkspaceTaskAsk = (task: Task): void => activeSource.postTaskA
 export const refreshWorkspace = (): Promise<void> => activeSource.refresh?.() ?? Promise.resolve()
 export const receiveTaskUpdate = (payload: unknown): void => activeSource.onTaskEvent?.(payload)
 export const receiveDeliverablePublished = (payload: unknown): void => activeSource.onDeliverableEvent?.(payload)
+export const receiveWorkspaceUpdate = (payload: unknown): void => activeSource.onWorkspaceEvent?.(payload)
 
 /** Registers the active `WorkspaceSource` (fixture or live backend) and hydrates initial tasks & makes. */
 export function registerWorkspaceSource(source: WorkspaceSource): void {
@@ -107,6 +116,7 @@ export function registerWorkspaceSource(source: WorkspaceSource): void {
     makes: [...source.initialMakes()],
     changed: [...(source.changed?.() ?? [])],
     files: [...(source.files?.() ?? [])],
+    workspaceFiles: [...(source.workspaceFiles?.() ?? [])],
   })
 }
 
@@ -189,7 +199,9 @@ export function startMake(type: MakeKind, title: string) {
 
 export const setMakeView = (view: MakeView) => setWorkspace({ make: view, newMenu: false })
 export const setNewMenu = (open: boolean) => setWorkspace({ newMenu: open })
-export const openFile = (id: string) => (setWorkspace({ file: id }), setPane("file"))
+export const openFile = (id: string) => (setWorkspace({ file: id, workspaceFile: null }), setPane("file"))
+export const openWorkspaceFile = (path: string) => (setWorkspace({ workspaceFile: path, file: null }), setPane("file"))
+export const openFilesBrowser = () => (setWorkspace({ file: null, workspaceFile: null }), setPane("file"))
 export const openPage = (id: string) => (setWorkspace({ page: id }), setPane("page"))
 
 /** Back to the task list, from a run or a task's page. */

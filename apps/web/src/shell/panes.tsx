@@ -14,7 +14,7 @@ import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarIconButton, ToolbarSeparat
 import { Input, Textarea } from "~/components/ui/field"
 import { cn } from "~/lib/utils"
 import { prefersReducedMotion, speed } from "~/lib/motion"
-import { FilePreview } from "../chat/file-card"
+import { FilePane } from "./file-pane"
 import {
   addTask,
   anyWorking,
@@ -691,36 +691,6 @@ function SessionsPane() {
         </div>
       </ScrollArea>
     </div>
-  )
-}
-
-function FilePane() {
-  const file = () => workspace.files.find((f) => f.id === workspace.file)
-  return (
-    <Show when={file()}>
-      {(f) => (
-        <div class="flex h-full flex-col">
-          <div class="flex h-13 flex-none items-center gap-1.5 ps-2 pe-2.5">
-            <IconButton label="Back" onClick={closePane}>
-              <Icon class="size-4.5" name="caret-left" />
-            </IconButton>
-            <span class="min-w-0 flex-1 truncate text-heading text-primary">{f().name}</span>
-            <span class="me-1.5 text-caption text-secondary">{f().meta}</span>
-            <IconButton label="Download">
-              <Icon name="download-simple" />
-            </IconButton>
-            <IconButton label="Close file" onClick={closePane}>
-              <Icon class="size-5" name="x" />
-            </IconButton>
-          </div>
-          <ScrollArea class="flex-1">
-            <div class="grid place-items-center p-4">
-              <FilePreview file={f()} large />
-            </div>
-          </ScrollArea>
-        </div>
-      )}
-    </Show>
   )
 }
 

@@ -66,6 +66,7 @@ export interface StoredFileSummary {
 
 export interface StoredFileSearchItem extends StoredFileSummary {
   readonly createdAt: number;
+  readonly sessionId?: string | null;
   readonly snippet?: string;
 }
 
@@ -109,6 +110,7 @@ export function searchStoredFiles(
     results.push({
       ...toStoredFileSummary(hit.meta),
       createdAt: hit.meta.createdAt,
+      sessionId: hit.meta.sessionId,
       ...(hit.snippet ? { snippet: hit.snippet } : {}),
     });
     if (results.length >= safeLimit) return results;
@@ -120,6 +122,7 @@ export function searchStoredFiles(
     results.push({
       ...toStoredFileSummary(meta),
       createdAt: meta.createdAt,
+      sessionId: meta.sessionId,
     });
     if (results.length >= safeLimit) break;
   }

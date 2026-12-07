@@ -8,6 +8,7 @@ import { formatShortcut } from "~/components/ui/shortcuts"
  */
 export const appHotkeys = {
   "chats.search": "Mod+K",
+  "files.search": "Mod+Shift+F",
   "chats.new": "Alt+N",
   "chats.previous": "Alt+ArrowUp",
   "chats.next": "Alt+ArrowDown",
@@ -24,6 +25,7 @@ export type HotkeyId = keyof typeof appHotkeys
  * shortcut a primitive binds itself (the toast region's ⌥T). */
 export const sheet: readonly { label: string; ids: readonly HotkeyId[]; keys?: string }[] = [
   { label: "Search chats", ids: ["chats.search"] },
+  { label: "Search files", ids: ["files.search"] },
   { label: "New chat", ids: ["chats.new"] },
   { label: "Previous or next chat", ids: ["chats.previous", "chats.next"] },
   { label: "Rename the chat", ids: ["chat.rename"] },

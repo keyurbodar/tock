@@ -21,6 +21,13 @@ import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../.
 import { clipToolResult, type ExecutionGuards } from "../../lib/guards.js";
 import type { SubagentPool } from "../subagents.js";
 
+export interface WorkspaceUpdatedEvent {
+  readonly path: string;
+  readonly action: "write" | "delete" | "move";
+  readonly channelId: string | null;
+  readonly toPath?: string;
+}
+
 export interface HistoryExcerpt {
   readonly channelId: string;
   readonly role: string;
@@ -91,6 +98,7 @@ export interface TockToolsDeps {
   resumePipeline?: (runId: string, approved?: boolean, note?: string) => Promise<PipelineRunRecord>;
   onSurfaceUpdated: (surface: SurfaceRecord) => void;
   onTaskUpdated: (task: TaskRecord) => void;
+  onWorkspaceUpdated?: (event: WorkspaceUpdatedEvent) => void;
   notifyOwner: (
     title: string,
     body: string,

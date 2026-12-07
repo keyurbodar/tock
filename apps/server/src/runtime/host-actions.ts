@@ -3,7 +3,7 @@ import { SubrequestBudgetError } from "../lib/effect.js";
 import type { UnifiedMemory } from "../memory/store.js";
 import { inferMimeFromName } from "../files/mime.js";
 import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "../files/store.js";
-import { normalizeWorkspacePath, type WorkspaceStore } from "../files/workspace.js";
+import { normalizeWorkspacePath, resolveWorkspacePath, type WorkspaceStore } from "../files/workspace.js";
 import {
   createArtifactResolvers,
   createStoredArtifacts,
@@ -227,6 +227,7 @@ export type HtmlSourceResult =
 export function resolveHtmlSource(
   workspace: WorkspaceStore | undefined,
   input: { readonly html?: unknown; readonly path?: unknown },
+  channelId?: string | null,
 ): HtmlSourceResult {
   const rawHtml = typeof input.html === "string" && input.html.length > 0 ? input.html : undefined;
   const rawPath =
@@ -242,7 +243,8 @@ export function resolveHtmlSource(
       return { ok: false, error: `Workspace file not found: ${rawPath}` };
     }
     try {
-      const content = workspace.read(rawPath);
+      const resolved = resolveWorkspacePath(rawPath, channelId);
+      const content = workspace.read(resolved) ?? (resolved !== normalizeWorkspacePath(rawPath) ? workspace.read(rawPath) : null);
       if (content === null) {
         return { ok: false, error: `Workspace file not found: ${rawPath}` };
       }

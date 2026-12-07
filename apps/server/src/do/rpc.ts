@@ -1,8 +1,14 @@
 import { ROOT_SESSION } from "agents/harness/pi";
-import type { RequestTag } from "@tock/protocol";
+import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@tock/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor, type ThreadIds } from "../channels/threads.js";
+import { searchStoredFiles } from "../files/store.js";
+import {
+  channelIdFromWorkspacePath,
+  folderFromWorkspacePath,
+  normalizeWorkspacePath,
+} from "../files/workspace.js";
 import { searchMcpRegistry } from "../mcp/catalog.js";
 import { mcpServerView } from "../mcp/hub.js";
 import type { ClientFrame } from "../types.js";
@@ -319,13 +325,121 @@ export async function dispatchRpcRequest(
     case "pipeline.runs":
       return ctx.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
     case "workspace.list":
-      return { files: ctx.workspace.list(frame.prefix) };
-    case "workspace.read":
-      return { path: frame.path, content: ctx.workspace.read(frame.path) };
-    case "workspace.write":
-      return ctx.workspace.write(frame.path, frame.content);
-    case "workspace.delete":
-      return { deleted: ctx.workspace.delete(frame.path) };
+      return {
+        files: ctx.workspace.list(
+          frame.prefix,
+          frame.includeScratch !== undefined ? { includeScratch: frame.includeScratch } : undefined,
+        ),
+      };
+    case "workspace.read": {
+      const norm = normalizeWorkspacePath(frame.path);
+      const entry = ctx.workspace.readEntry(norm);
+      if (!entry) {
+        return {
+          path: norm,
+          content: null,
+          size: 0,
+          updatedAt: 0,
+          ...(frame.includeHistory ? { revisions: [] } : {}),
+        };
+      }
+      return {
+        path: entry.path,
+        content: entry.content,
+        size: entry.size,
+        updatedAt: entry.updatedAt,
+        ...(frame.includeHistory ? { revisions: ctx.workspace.history(entry.path) } : {}),
+      };
+    }
+    case "workspace.write": {
+      const written = ctx.workspace.write(frame.path, frame.content);
+      ctx.announce("workspace.updated", {
+        path: written.path,
+        action: "write",
+        channelId: channelIdFromWorkspacePath(written.path),
+      });
+      return written;
+    }
+    case "workspace.delete": {
+      const norm = normalizeWorkspacePath(frame.path);
+      const deleted = ctx.workspace.delete(norm);
+      if (deleted) {
+        ctx.announce("workspace.updated", {
+          path: norm,
+          action: "delete",
+          channelId: channelIdFromWorkspacePath(norm),
+        });
+      }
+      return { deleted };
+    }
+    case "workspace.rollback": {
+      const entry = ctx.workspace.rollback(frame.path, frame.revisionId);
+      const content = ctx.workspace.read(entry.path) ?? "";
+      ctx.announce("workspace.updated", {
+        path: entry.path,
+        action: "write",
+        channelId: channelIdFromWorkspacePath(entry.path),
+      });
+      return {
+        path: entry.path,
+        content,
+        size: entry.size,
+        updatedAt: entry.updatedAt,
+      };
+    }
+    case "workspace.search": {
+      const limit = frame.limit ?? 20;
+      const toChannelId = (sid: string | null | undefined): string | null => {
+        if (!sid) return null;
+        if (isThreadId(sid)) return sid;
+        return ctx.threads.threadOfSession(sid) ?? (sid === ROOT_SESSION ? MAIN_THREAD_ID : sid);
+      };
+      const wsHits = ctx.workspace.search(frame.query, limit);
+      const fileHits = searchStoredFiles(ctx.files, frame.query, limit);
+      const seenByChannelName = new Set<string>();
+      const hits: WorkspaceSearchHit[] = [];
+
+      for (const hit of wsHits) {
+        const name = hit.path.slice(hit.path.lastIndexOf("/") + 1);
+        const channelId = channelIdFromWorkspacePath(hit.path);
+        const dedupKey = `${channelId ?? "__shared__"}:${name.toLowerCase()}`;
+        seenByChannelName.add(dedupKey);
+        hits.push({
+          source: "workspace",
+          id: hit.path,
+          name,
+          folder: folderFromWorkspacePath(hit.path),
+          channelId,
+          size: hit.size,
+          updatedAt: hit.updatedAt,
+          ...(hit.snippet ? { snippet: hit.snippet } : {}),
+        });
+      }
+
+      for (const item of fileHits) {
+        if (hits.length >= limit) break;
+        const channelId = toChannelId(item.sessionId);
+        const dedupKey = `${channelId ?? "__shared__"}:${item.name.toLowerCase()}`;
+        if (seenByChannelName.has(dedupKey)) continue;
+        seenByChannelName.add(dedupKey);
+        const folder = channelId
+          ? `channels/${channelId === MAIN_THREAD_ID ? "main" : channelId}`
+          : "shared";
+        hits.push({
+          source: "file",
+          id: item.id,
+          name: item.name,
+          folder,
+          channelId,
+          size: item.size,
+          updatedAt: item.createdAt,
+          mime: item.mime,
+          ...(item.snippet ? { snippet: item.snippet } : {}),
+        });
+      }
+
+      return { hits: hits.slice(0, limit) };
+    }
     case "surface.list":
       return { surfaces: ctx.surfaces.list({ channelId: frame.channelId, status: frame.status }) };
     case "surface.get":
@@ -411,7 +525,15 @@ export async function dispatchRpcRequest(
     case "skill.delete":
       return { deleted: ctx.skills.delete(frame.name) };
     case "file.list":
-      return ctx.files.list(frame.sessionId);
+      return ctx.files.list(frame.sessionId).map((f) => ({
+        ...f,
+        sessionId: f.sessionId
+          ? isThreadId(f.sessionId)
+            ? f.sessionId
+            : (ctx.threads.threadOfSession(f.sessionId) ??
+              (f.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : f.sessionId))
+          : null,
+      }));
     case "file.delete":
       return { deleted: await ctx.files.delete(frame.fileId) };
     case "push.subscribe":

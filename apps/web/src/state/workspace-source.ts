@@ -49,6 +49,16 @@ export interface WorkspaceFile {
   /** The one useful fact: words, pages, lines, rows or length, then the size. */
   readonly meta: string
   readonly title?: string
+  readonly sessionId?: string | null
+  readonly size?: number
+  readonly mime?: string
+  readonly updatedAt?: number
+}
+
+export interface WorkspacePathEntry {
+  readonly path: string
+  readonly size: number
+  readonly updatedAt: number
 }
 
 export const MAKE_KINDS: readonly { kind: MakeKind; icon: IconName; tone: "orange" | "purple" | "yellow" | "blue" }[] = [
@@ -89,6 +99,7 @@ export interface WorkspaceSource {
   readonly changed?: () => readonly WorkspaceChangedItem[]
   readonly pageBody?: (id: string) => WorkspacePageBody | undefined
   readonly files?: () => readonly WorkspaceFile[]
+  readonly workspaceFiles?: () => readonly WorkspacePathEntry[]
   readonly postTaskAsk?: (task: Task) => void
   readonly onTaskAdded?: (task: Task) => void
   readonly onTaskChecked?: (taskId: string) => void
@@ -96,6 +107,7 @@ export interface WorkspaceSource {
   readonly refresh?: () => Promise<void>
   readonly onTaskEvent?: (payload: unknown) => void
   readonly onDeliverableEvent?: (payload: unknown) => void
+  readonly onWorkspaceEvent?: (payload: unknown) => void
 }
 
 export const EMPTY_WORKSPACE_SOURCE: WorkspaceSource = {

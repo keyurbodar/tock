@@ -46,20 +46,23 @@ export function Command(props: ComponentProps<typeof C.Command>) {
   return <C.Command {...omit(props, "class")} class="flex min-h-0 flex-1 flex-col" />
 }
 
-/** The search field. With an `icon` it sits at the start, and the text starts after it. */
-export function CommandInput(props: ComponentProps<typeof C.CommandInput> & { icon?: JSX.Element }) {
+/** The search field. With an `icon` it sits at the start, and an optional `badge` sits before the text input. */
+export function CommandInput(props: ComponentProps<typeof C.CommandInput> & { icon?: JSX.Element; badge?: JSX.Element }) {
   return (
     <div class="flex-none border-b border-line">
-      <span data-slot="input-control" class="relative inline-flex w-full text-base text-primary pointer-fine:text-body">
+      <span data-slot="input-control" class="relative inline-flex w-full items-center text-base text-primary pointer-fine:text-body">
         <Show when={props.icon}>
-          <span data-slot="autocomplete-start-addon" class="pointer-events-none absolute inset-y-0 start-4 z-10 flex items-center text-secondary [&_svg:not([class*='size-'])]:size-4" aria-hidden="true">
+          <span data-slot="autocomplete-start-addon" class="pointer-events-none ms-4 flex shrink-0 items-center text-secondary [&_svg:not([class*='size-'])]:size-4" aria-hidden="true">
             {props.icon}
           </span>
         </Show>
+        <Show when={props.badge}>
+          <span class="ms-2 flex shrink-0 items-center">{props.badge}</span>
+        </Show>
         <C.CommandInput
-          {...omit(props, "icon", "class")}
+          {...omit(props, "icon", "badge", "class")}
           data-slot="autocomplete-input"
-          class={cn("h-11 w-full min-w-0 bg-transparent px-4 outline-none placeholder:text-muted", props.icon && "ps-10")}
+          class={cn("h-11 w-full min-w-0 flex-1 bg-transparent px-4 outline-none placeholder:text-muted", (props.icon || props.badge) && "ps-2.5")}
         />
       </span>
     </div>

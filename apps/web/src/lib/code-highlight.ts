@@ -2,6 +2,9 @@ import { highlight, type TokenType } from "sugar-high"
 import { lang } from "sugar-high/lang"
 import { behavior } from "./behavior"
 
+export const SUGAR_HIGH =
+  "[--sh-class:var(--cds-text-tint-violet)] [--sh-identifier:var(--cds-text-primary)] [--sh-sign:var(--cds-text-secondary)] [--sh-property:var(--cds-text-secondary)] [--sh-entity:var(--cds-text-tint-blue)] [--sh-jsxliterals:var(--cds-text-primary)] [--sh-string:var(--cds-text-tint-green)] [--sh-keyword:var(--cds-text-tint-red)] [--sh-comment:var(--cds-text-muted)]"
+
 /** The fence's first word, as T3Code's languageOfInfoString: `ts title=a.ts` is ts. */
 export const fenceLanguage = (info: string | null | undefined) => (info ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? ""
 

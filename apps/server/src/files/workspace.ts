@@ -2,6 +2,35 @@ import * as Result from "effect/Result";
 import * as Glob from "effect/Glob";
 import * as TextDiff from "effect/TextDiff";
 import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
+import {
+  channelIdFromWorkspacePath,
+  folderFromWorkspacePath,
+  isScratchPrefix,
+  normalizeWorkspacePath,
+  normalizeWorkspacePrefix,
+  renderWorkspaceTree,
+  resolveWorkspacePath,
+  SCRATCH_PREFIX,
+  searchWorkspaceRows,
+  workspaceChannelKey,
+  type WorkspaceFileEntry,
+  type WorkspaceMoveResult,
+  type WorkspaceSearchEntry,
+  type WorkspaceTreeOptions,
+} from "./workspace-tree.js";
+
+export {
+  channelIdFromWorkspacePath,
+  folderFromWorkspacePath,
+  normalizeWorkspacePath,
+  normalizeWorkspacePrefix,
+  resolveWorkspacePath,
+  workspaceChannelKey,
+  type WorkspaceFileEntry,
+  type WorkspaceMoveResult,
+  type WorkspaceSearchEntry,
+  type WorkspaceTreeOptions,
+};
 
 export const MAX_WORKSPACE_FILE_BYTES = 512 * 1024;
 const MAX_WORKSPACE_FILES = 500;
@@ -10,15 +39,8 @@ const MAX_REVISION_DIFF_CHARS = 128 * 1024;
 const DEFAULT_GREP_MAX_MATCHES = 100;
 const MAX_GREP_LINE_CHARS = 300;
 const DEFAULT_SCRATCH_TTL_MS = 24 * 60 * 60 * 1000;
-const SCRATCH_PREFIX = "/workspace/.scratch/";
 
 const utf8Encoder = new TextEncoder();
-
-export interface WorkspaceFileEntry {
-  readonly path: string;
-  readonly size: number;
-  readonly updatedAt: number;
-}
 
 export interface WorkspaceGrepMatch {
   readonly path: string;
@@ -38,6 +60,10 @@ export interface WorkspaceWriteOptions {
   readonly now?: number;
 }
 
+export interface WorkspaceReadEntry extends WorkspaceFileEntry {
+  readonly content: string;
+}
+
 interface LineSpan {
   readonly start: number;
   readonly contentEnd: number;
@@ -48,20 +74,6 @@ interface LineSpan {
 interface MatchSpan {
   readonly start: number;
   readonly end: number;
-}
-
-export function normalizeWorkspacePath(raw: string): string {
-  const trimmed = raw.trim().replace(/\\/g, "/");
-  if (!trimmed) throw new Error("workspace_path_empty");
-  const stripped = trimmed.replace(/^\/+/, "").replace(/^workspace\/+/, "");
-  const parts = stripped.split("/").filter(Boolean);
-  if (parts.length === 0) throw new Error("workspace_path_invalid");
-  for (const part of parts) {
-    if (part === "." || part === ".." || /[\0\r\n]/.test(part)) {
-      throw new Error(`workspace_path_invalid:${raw}`);
-    }
-  }
-  return `/workspace/${parts.join("/")}`;
 }
 
 type CompactDiffOp =
@@ -262,10 +274,16 @@ function applySpans(source: string, spans: readonly MatchSpan[], replacement: st
 
 export class WorkspaceStore {
   private readonly sql: SqlStorage;
+  private readonly storage?: Pick<DurableObjectStorage, "transactionSync">;
   private scratchWrites = 0;
 
-  constructor(sql: SqlStorage) {
+  constructor(sql: SqlStorage, storage?: Pick<DurableObjectStorage, "transactionSync">) {
     this.sql = sql;
+    this.storage = storage;
+  }
+
+  private runAtomic<T>(fn: () => T): T {
+    return this.storage ? this.storage.transactionSync(fn) : fn();
   }
 
   read(path: string): string | null {
@@ -274,6 +292,23 @@ export class WorkspaceStore {
       .exec<{ content: string }>(`SELECT content FROM tock_workspace_files WHERE path = ?`, norm)
       .toArray()[0];
     return row ? String(row.content) : null;
+  }
+
+  readEntry(path: string): WorkspaceReadEntry | null {
+    const norm = normalizeWorkspacePath(path);
+    const row = this.sql
+      .exec<{ path: string; content: string; size: number; updated_at: number }>(
+        `SELECT path, content, size, updated_at FROM tock_workspace_files WHERE path = ?`,
+        norm,
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return {
+      path: String(row.path),
+      content: String(row.content),
+      size: Number(row.size),
+      updatedAt: Number(row.updated_at),
+    };
   }
 
   private writeKnownExisting(
@@ -399,24 +434,98 @@ export class WorkspaceStore {
     return true;
   }
 
-  list(prefix?: string): WorkspaceFileEntry[] {
-    const normPrefix = prefix?.trim()
-      ? `${normalizeWorkspacePath(prefix).replace(/\/+$/, "")}`
-      : "/workspace";
+  move(fromPath: string, toPath: string, now = Date.now()): WorkspaceMoveResult {
+    const from = normalizeWorkspacePath(fromPath).replace(/\/+$/, "");
+    const to = normalizeWorkspacePath(toPath).replace(/\/+$/, "");
+    if (from === to) return { from, to, moved: [] };
+    if (to.startsWith(`${from}/`)) {
+      throw new Error(`workspace_move_into_self:${from}:${to}`);
+    }
     const rows = this.sql
-      .exec<{ path: string; size: number; updated_at: number }>(
-        `SELECT path, size, updated_at FROM tock_workspace_files
+      .exec<{ path: string; size: number }>(
+        `SELECT path, size FROM tock_workspace_files
          WHERE path = ? OR path LIKE ?
          ORDER BY path ASC`,
+        from,
+        `${from}/%`,
+      )
+      .toArray();
+    if (rows.length === 0) {
+      throw new Error(`workspace_file_not_found:${from}`);
+    }
+    const pairs = rows.map((row) => {
+      const oldPath = String(row.path);
+      const newPath = oldPath === from ? to : `${to}${oldPath.slice(from.length)}`;
+      return { oldPath, newPath, size: Number(row.size) };
+    });
+    const oldSet = new Set(pairs.map((p) => p.oldPath));
+    const needsStaging = pairs.some((p) => oldSet.has(p.newPath));
+
+    this.runAtomic(() => {
+      const moveRow = (src: string, dst: string, updateTs: boolean) => {
+        this.sql.exec(`DELETE FROM tock_workspace_files WHERE path = ?`, dst);
+        this.sql.exec(`DELETE FROM tock_workspace_revisions WHERE path = ?`, dst);
+        if (updateTs) {
+          this.sql.exec(`UPDATE tock_workspace_files SET path = ?, updated_at = ? WHERE path = ?`, dst, now, src);
+        } else {
+          this.sql.exec(`UPDATE tock_workspace_files SET path = ? WHERE path = ?`, dst, src);
+        }
+        this.sql.exec(`UPDATE tock_workspace_revisions SET path = ? WHERE path = ?`, dst, src);
+      };
+      if (needsStaging) {
+        const tag = `/workspace/.move-tmp-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        pairs.forEach((p, i) => moveRow(p.oldPath, `${tag}/${i}`, false));
+        pairs.forEach((p, i) => moveRow(`${tag}/${i}`, p.newPath, true));
+      } else {
+        for (const p of pairs) moveRow(p.oldPath, p.newPath, true);
+      }
+    });
+
+    return {
+      from,
+      to,
+      moved: pairs.map((p) => ({ from: p.oldPath, to: p.newPath, size: p.size, updatedAt: now })),
+    };
+  }
+
+  list(prefix?: string, opts?: { readonly includeScratch?: boolean }): WorkspaceFileEntry[] {
+    const normPrefix = normalizeWorkspacePrefix(prefix);
+    const includeScratch = opts?.includeScratch ?? isScratchPrefix(normPrefix);
+    const rows = this.sql
+      .exec<{ path: string; size: number; updated_at: number }>(
+        includeScratch
+          ? `SELECT path, size, updated_at FROM tock_workspace_files
+             WHERE path = ? OR path LIKE ?
+             ORDER BY path ASC`
+          : `SELECT path, size, updated_at FROM tock_workspace_files
+             WHERE (path = ? OR path LIKE ?) AND path NOT LIKE '/workspace/.scratch/%'
+             ORDER BY path ASC`,
         normPrefix,
         `${normPrefix}/%`,
       )
       .toArray();
-    return rows.map((r) => ({
-      path: String(r.path),
-      size: Number(r.size),
-      updatedAt: Number(r.updated_at),
-    }));
+    return rows.map((r) => ({ path: String(r.path), size: Number(r.size), updatedAt: Number(r.updated_at) }));
+  }
+
+  tree(prefix?: string, depth?: number, opts?: WorkspaceTreeOptions): string {
+    const normPrefix = normalizeWorkspacePrefix(prefix);
+    const includeScratch = opts?.includeScratch ?? isScratchPrefix(normPrefix);
+    return renderWorkspaceTree(this.list(normPrefix, { includeScratch }), normPrefix, depth, { maxItems: opts?.maxItems });
+  }
+
+  search(query: string, limit = 20): WorkspaceSearchEntry[] {
+    const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return [];
+    const safeLimit = Math.min(50, Math.max(1, Math.trunc(limit)));
+    const includeScratch = query.toLowerCase().includes(".scratch");
+    const rows = this.sql
+      .exec<{ path: string; content: string; size: number; updated_at: number }>(
+        includeScratch
+          ? `SELECT path, content, size, updated_at FROM tock_workspace_files ORDER BY updated_at DESC`
+          : `SELECT path, content, size, updated_at FROM tock_workspace_files WHERE path NOT LIKE '/workspace/.scratch/%' ORDER BY updated_at DESC`,
+      )
+      .toArray();
+    return searchWorkspaceRows(rows, tokens, safeLimit);
   }
 
   glob(pattern: string): WorkspaceFileEntry[] {
@@ -446,9 +555,7 @@ export class WorkspaceStore {
       1,
       Math.min(500, Math.floor(opts?.maxMatches ?? DEFAULT_GREP_MAX_MATCHES)),
     );
-    const normPrefix = prefix?.trim()
-      ? normalizeWorkspacePath(prefix).replace(/\/+$/, "")
-      : "/workspace";
+    const normPrefix = normalizeWorkspacePrefix(prefix);
     const rows = this.sql
       .exec<{ path: string; content: string }>(
         `SELECT path, content FROM tock_workspace_files

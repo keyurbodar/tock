@@ -5,7 +5,22 @@ import * as SchemaTransformation from "effect/SchemaTransformation"
 import { ChatEvent } from "./chat"
 import { Fallback, Open } from "./lenient"
 import { Requests, type RequestTag } from "./requests"
-import { Entries, FileRows, NeedsKind, QueuedSend, RunFailure, SessionList, ThreadMeta, ThreadPage } from "./schema"
+import {
+  Entries,
+  FileRows,
+  NeedsKind,
+  QueuedSend,
+  RunFailure,
+  SessionList,
+  ThreadMeta,
+  ThreadPage,
+  WorkspaceFileEntries,
+  WorkspaceFileEntry,
+  WorkspaceReadResult,
+  WorkspaceRollbackResult,
+  WorkspaceSearchHits,
+  WorkspaceUpdatedPayload,
+} from "./schema"
 import type { SurfaceDocument } from "./surface/types"
 
 /**
@@ -45,6 +60,12 @@ const ResponseSchemas = {
   "thread.delete": Schema.Struct({ deleted: Schema.Boolean }),
   "thread.read": Schema.Struct({ threadId: Schema.String, meta: Schema.NullOr(ThreadMeta) }),
   "file.delete": Schema.Struct({ deleted: Schema.Boolean }),
+  "workspace.list": Schema.Struct({ files: WorkspaceFileEntries }),
+  "workspace.read": WorkspaceReadResult,
+  "workspace.write": WorkspaceFileEntry,
+  "workspace.delete": Schema.Struct({ deleted: Schema.Boolean }),
+  "workspace.rollback": WorkspaceRollbackResult,
+  "workspace.search": Schema.Struct({ hits: WorkspaceSearchHits }),
   "surface.action": Schema.Struct({
     ok: Schema.Boolean,
     event: Schema.optional(Schema.String),
@@ -131,6 +152,11 @@ export const AppEvent = Schema.Union([
     seq: Schema.Int,
     event: Schema.Literal("session.error"),
     payload: Open({ sessionId: Schema.String, error: Schema.String }),
+  }),
+  Schema.Struct({
+    seq: Schema.Int,
+    event: Schema.Literal("workspace.updated"),
+    payload: WorkspaceUpdatedPayload,
   }),
   Schema.Struct({ seq: Schema.Int, event: OtherServerEvent, payload: Schema.Unknown }),
   UnknownAppEvent,

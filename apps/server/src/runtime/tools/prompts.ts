@@ -11,6 +11,7 @@ import {
   type HookRegistration,
   type PromptSection,
 } from "@earendil-works/pi-durable";
+import { workspaceChannelKey } from "../../files/workspace.js";
 import { TOCK_CODEMODE_DTS } from "../djs.js";
 import { isBackgroundReadOnlyViolation } from "../resilience.js";
 import type { TockToolsDeps } from "./helpers.js";
@@ -117,6 +118,15 @@ export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
         `## Active Routines\n${activeRoutines.map((r) => `- ${r.name} (id: ${r.id}) [${r.scheduleType}:${r.schedule}]`).join("\n")}`,
       );
     }
+    const chKey = workspaceChannelKey(channelId) ?? "main";
+    const chPrefix = `/workspace/channels/${chKey}`;
+    const channelTree = deps.workspace.tree(chPrefix, 3, { maxItems: 15 });
+    const layoutNote = `Workspace layout: relative paths default to ${chPrefix}/; use /workspace/shared/ for cross-channel docs and file_read({ tree: true }) to browse all folders.`;
+    sections.push(
+      channelTree
+        ? `## Channel Workspace\n${layoutNote}\n\`\`\`\n${channelTree}\n\`\`\``
+        : `## Channel Workspace\n${layoutNote}`,
+    );
     return sections.join("\n\n");
   });
 

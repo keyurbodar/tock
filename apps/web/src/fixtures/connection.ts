@@ -93,6 +93,16 @@ export class FixtureConnection implements RpcTransport {
         return answer({ threads: [] })
       case "file.list":
         return answer([])
+      case "workspace.list":
+        return answer({ files: [] })
+      case "workspace.read": {
+        const { path } = payload as unknown as { path: string }
+        return answer({ path, content: null, size: 0, updatedAt: 0, revisions: [] })
+      }
+      case "workspace.delete":
+        return answer({ deleted: false })
+      case "workspace.search":
+        return answer({ hits: [] })
       case "owner.get":
         return answer({ email: "keyur@tock.app", name: "keyur" })
       case "chat.abort":

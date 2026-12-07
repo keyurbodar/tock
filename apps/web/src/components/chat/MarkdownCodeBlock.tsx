@@ -6,7 +6,8 @@ import type { JSX } from "@solidjs/web"
 import { IconButton } from "~/components/ui/button"
 import { createCopy } from "~/components/ui/copy"
 import { Icon } from "~/components/ui/icon"
-import { highlightCode } from "~/lib/code-highlight"
+import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
+export { SUGAR_HIGH }
 import { MiddleTruncate } from "~/components/ui/middle-truncate"
 import { narrow } from "~/lib/narrow"
 
@@ -15,14 +16,6 @@ import { narrow } from "~/lib/narrow"
  * Tock keeps its own highlighter (sugar-high, ~/chat/code) in t3code's chat-markdown-shiki slot, and its Phosphor icons;
  * Pierre file icons stay out, so the title is the fence's title or language as text.
  */
-/**
- * Tock's highlighter (sugar-high) paints with these custom properties. Their colours are t3code's dark code theme,
- * pierre-dark (t3code:apps/web/src/lib/diffRendering.ts DIFF_THEME_NAMES; @pierre/theme themes/pierre-dark.json tokenColors):
- * entity.name.type, editor.foreground, punctuation, support.type.property-name, entity.name.function, string, keyword, comment.
- */
-export const SUGAR_HIGH =
-  "[--sh-class:var(--cds-text-tint-violet)] [--sh-identifier:var(--cds-text-primary)] [--sh-sign:var(--cds-text-secondary)] [--sh-property:var(--cds-text-secondary)] [--sh-entity:var(--cds-text-tint-blue)] [--sh-jsxliterals:var(--cds-text-primary)] [--sh-string:var(--cds-text-tint-green)] [--sh-keyword:var(--cds-text-tint-red)] [--sh-comment:var(--cds-text-muted)]"
-
 export function MarkdownCodeBlockFrame(props: { language: string; fenceTitle: string | null; wrapped?: boolean; actions?: JSX.Element; children: JSX.Element }) {
   return (
     <div

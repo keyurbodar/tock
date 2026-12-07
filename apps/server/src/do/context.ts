@@ -332,6 +332,7 @@ export function buildTockExtension(ctx: TockContext) {
     resumePipeline: (id, ok, note) => resumePipeline(ctx, id, ok, note),
     onSurfaceUpdated: (s: SurfaceRecord) => ctx.announce("surface.updated", s),
     onTaskUpdated: (t: TaskRecord) => ctx.announce("task.updated", t),
+    onWorkspaceUpdated: (ev) => ctx.announce("workspace.updated", ev),
     notifyOwner: (t, b, u, sid) => ctx.notifyOwner(t, b, u, sid),
     scheduleFollowup: (w, n, sid) => scheduleFollowup(ctx.scheduler, ctx.settingsStore.get().timezone, w, n, sid),
     listFollowups: (sid) => listFollowups(ctx.scheduler, sid),

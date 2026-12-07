@@ -3,9 +3,13 @@ import { arr, bool, lit, num, obj, opt, str, union, unknown } from "@earendil-wo
 import { ARTIFACT_FORMATS } from "../../files/mime.js";
 import { searchStoredFiles, toStoredFileSummary } from "../../files/store.js";
 import { bytesToBase64 } from "../../lib/crypto.js";
-import { normalizeWorkspacePath } from "../../files/workspace.js";
+import {
+  channelIdFromWorkspacePath,
+  normalizeWorkspacePrefix,
+  resolveWorkspacePath,
+} from "../../files/workspace.js";
 import { createArtifacts, shareFile } from "../host-actions.js";
-import { errJson, okJson, okText, type TockToolsDeps } from "./helpers.js";
+import { channelIdOf, errJson, okJson, okText, type TockToolsDeps } from "./helpers.js";
 
 const ArtifactFormatParam = union(ARTIFACT_FORMATS.map((f) => lit(f)));
 const ArtifactTableParam = obj({
@@ -51,6 +55,8 @@ const FileReadParams = obj({
   grep: opt(str({ minLength: 1 })),
   find: opt(str()),
   history: opt(bool()),
+  tree: opt(bool()),
+  depth: opt(num({ minimum: 1, maximum: 10 })),
 });
 const FileWriteParams = obj({
   name: opt(str({ minLength: 1 })),
@@ -63,6 +69,8 @@ const FileWriteParams = obj({
   newString: opt(str()),
   replaceAll: opt(bool()),
   rollbackRevisionId: opt(num()),
+  moveTo: opt(str({ minLength: 1 })),
+  delete: opt(bool()),
 });
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
 const SaveSkillParams = obj({
@@ -83,10 +91,11 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
   const fileReadTool = defineTool({
     name: "file_read",
     description:
-      "Read a stored file by id (extracts PDF/DOCX/XLSX/CSV/ICS text and returns url + @file: ref for all files including PNG/MP4), search stored files by query (FTS5 content + filename/MIME like 'png' or 'mp4'), read/grep/find/glob /workspace files (pass history=true for revision history), or omit arguments to list stored files (with url + @file: ref) and /workspace files.",
+      "Read a stored file by id (extracts PDF/DOCX/XLSX/CSV/ICS text and returns url + @file: ref for all files including PNG/MP4), search stored files by query (FTS5 content + filename/MIME like 'png' or 'mp4'), browse /workspace as a compact ASCII directory tree (tree=true, optional prefix & depth), read/grep/find/glob /workspace files (relative paths default to the current channel's folder; pass history=true for revision history), or omit arguments to list stored files and /workspace files.",
     parameters: FileReadParams,
     replay: "safe",
-    async execute(args) {
+    async execute(args, api) {
+      const channelId = channelIdOf(deps, api);
       if (args.id) {
         const extracted = await deps.files.readExtracted(args.id);
         if (!extracted) return okJson({ error: "file_not_found" });
@@ -134,17 +143,24 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
           true,
         );
       }
+      if (args.tree) {
+        const rawPrefix = args.prefix?.trim() ? args.prefix : args.path;
+        const prefix = rawPrefix ? normalizeWorkspacePrefix(rawPrefix, channelId) : "/workspace";
+        return okText(deps.workspace.tree(prefix, args.depth) || "(empty)", true);
+      }
       if (args.grep) {
-        return okJson({ grep: args.grep, matches: deps.workspace.grep(args.grep, args.prefix) }, true);
+        const prefix = args.prefix !== undefined ? normalizeWorkspacePrefix(args.prefix, channelId) : undefined;
+        return okJson({ grep: args.grep, matches: deps.workspace.grep(args.grep, prefix) }, true);
       }
       if (args.path && args.history) {
-        const norm = normalizeWorkspacePath(args.path);
+        const norm = resolveWorkspacePath(args.path, channelId);
         return okJson({ path: norm, revisions: deps.workspace.history(norm) });
       }
       if (args.path) {
-        const text = deps.workspace.read(args.path);
+        const norm = resolveWorkspacePath(args.path, channelId);
+        const text = deps.workspace.read(norm);
         return text === null
-          ? okJson({ error: "not_found", path: args.path })
+          ? okJson({ error: "not_found", path: norm })
           : okText(text, true);
       }
       if (args.find !== undefined) {
@@ -153,7 +169,7 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
       if (args.glob || args.prefix !== undefined) {
         const entries = args.glob
           ? deps.workspace.glob(args.glob)
-          : deps.workspace.list(args.prefix);
+          : deps.workspace.list(normalizeWorkspacePrefix(args.prefix, channelId));
         return okJson({ workspace: entries });
       }
       const files = deps.files.list().map((f) => ({ ...f, ...toStoredFileSummary(f) }));
@@ -164,9 +180,10 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
   const fileWriteTool = defineTool({
     name: "file_write",
     description:
-      "Create one or more downloadable files (json, md, text, html, xml, svg, ics, csv, tsv, zip, xlsx, pdf, docx, binary) via single spec or parallel files:[...] batch returning { id, name, mime, size, url, ref }; share an existing backend file via shareFileId (0 bytes copied) or copy a /workspace file via shareWorkspacePath; or write/edit/rollback a /workspace text file via path.",
+      "Create one or more downloadable files (json, md, text, html, xml, svg, ics, csv, tsv, zip, xlsx, pdf, docx, binary) via single spec or parallel files:[...] batch returning { id, name, mime, size, url, ref }; share an existing backend file via shareFileId (0 bytes copied) or copy a /workspace file via shareWorkspacePath; or write/edit/move(moveTo)/delete/rollback a /workspace text file via path (relative paths default to the current channel's folder).",
     parameters: FileWriteParams,
     async execute(args, api) {
+      const channelId = channelIdOf(deps, api);
       const modeCount =
         Number(Boolean(args.path)) +
         Number(Boolean(args.shareFileId)) +
@@ -176,22 +193,60 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
       if (modeCount > 1) return errJson("ambiguous_file_write_mode");
 
       if (args.path) {
+        const norm = resolveWorkspacePath(args.path, channelId);
+        if (args.delete) {
+          const deleted = deps.workspace.delete(norm);
+          if (deleted) {
+            deps.onWorkspaceUpdated?.({
+              path: norm,
+              action: "delete",
+              channelId: channelIdFromWorkspacePath(norm) ?? channelId,
+            });
+          }
+          return okJson({ path: norm, deleted });
+        }
+        if (args.moveTo) {
+          const toNorm = resolveWorkspacePath(args.moveTo, channelId);
+          const moved = deps.workspace.move(norm, toNorm);
+          deps.onWorkspaceUpdated?.({
+            path: norm,
+            toPath: toNorm,
+            action: "move",
+            channelId: channelIdFromWorkspacePath(toNorm) ?? channelId,
+          });
+          return okJson(moved);
+        }
         if (args.rollbackRevisionId !== undefined) {
-          const entry = deps.workspace.rollback(args.path, args.rollbackRevisionId);
+          const entry = deps.workspace.rollback(norm, args.rollbackRevisionId);
+          deps.onWorkspaceUpdated?.({
+            path: entry.path,
+            action: "write",
+            channelId: channelIdFromWorkspacePath(entry.path) ?? channelId,
+          });
           return okJson({ ...entry, rolledBackTo: args.rollbackRevisionId });
         }
         if (args.oldString !== undefined) {
-          return okJson(
-            deps.workspace.edit(
-              args.path,
-              args.oldString,
-              args.newString ?? "",
-              args.replaceAll ?? false,
-            ),
+          const entry = deps.workspace.edit(
+            norm,
+            args.oldString,
+            args.newString ?? "",
+            args.replaceAll ?? false,
           );
+          deps.onWorkspaceUpdated?.({
+            path: entry.path,
+            action: "write",
+            channelId: channelIdFromWorkspacePath(entry.path) ?? channelId,
+          });
+          return okJson(entry);
         }
         if (args.content === undefined) return errJson("content_or_old_string_required");
-        return okJson(deps.workspace.write(args.path, args.content));
+        const entry = deps.workspace.write(norm, args.content);
+        deps.onWorkspaceUpdated?.({
+          path: entry.path,
+          action: "write",
+          channelId: channelIdFromWorkspacePath(entry.path) ?? channelId,
+        });
+        return okJson(entry);
       }
 
       if (args.shareFileId) {
@@ -202,7 +257,7 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
       if (args.shareWorkspacePath) {
         const shared = await shareFile(deps, {
           kind: "workspacePath",
-          path: args.shareWorkspacePath,
+          path: resolveWorkspacePath(args.shareWorkspacePath, channelId),
           name: args.name,
           mime: args.mime,
           sourceSessionId: String(api.conversationId),

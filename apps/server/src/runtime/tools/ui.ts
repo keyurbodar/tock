@@ -155,8 +155,8 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
       "Check an HTML page privately in the Worker before html_render (never shown to the user). Pass inline html or a workspace path (/workspace/*.html). Validates layout rules (no vh / root height:100%), checks every inline <script> for JS syntax errors in the djs WASM sandbox, checks sandbox compatibility and attachments, and returns problems and warnings so you can iterate in code before publishing.",
     parameters: HtmlPreviewParams,
     replay: "safe",
-    async execute(args) {
-      const source = resolveHtmlSource(deps.workspace, args);
+    async execute(args, api) {
+      const source = resolveHtmlSource(deps.workspace, args, deps.getChannelForSession(String(api.conversationId))?.threadId);
       if (!source.ok) {
         return {
           ...okJson({ ok: false, problems: [source.error], warnings: [] }),
@@ -172,7 +172,8 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
     description: `Show a finished HTML page (bespoke illustration, timeline, map, Canvas/SVG/3D visual, simulation, or mockup) inline in this thread, above your final reply. Replaces legacy show_visual. Pass title, optional height (80-2000), optional id to update in place, and exactly one of html or workspace path (/workspace/*.html). Run html_preview first to iterate privately in the Worker. Do not announce or restate the page. Frame fits height to ${HTML_RENDER_MAX_FIT_HEIGHT}px. ${HTML_RENDER_LAYOUT_GUIDE} ${HTML_RENDER_THEME_GUIDE}`,
     parameters: HtmlRenderParams,
     async execute(args, api) {
-      const source = resolveHtmlSource(deps.workspace, args);
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId;
+      const source = resolveHtmlSource(deps.workspace, args, channelId);
       if (!source.ok) return errText(`Not shown. ${source.error}`);
 
       const preview = await deps.djs.previewHtml(source.html);
@@ -183,7 +184,6 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
         );
       }
 
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId;
       const saved = deps.visuals.upsert({
         id: args.id,
         ...(channelId !== undefined ? { channelId } : {}),

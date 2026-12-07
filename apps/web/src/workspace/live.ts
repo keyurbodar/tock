@@ -3,8 +3,18 @@
  * on connect/reconnect and applies real-time `task.updated` / `deliverable.published` announcements.
  */
 import { rpc } from "~/lib/rpc"
-import { setWorkspace, type MakeItem, type MakeKind, type Task, type WorkspaceChangedItem, type WorkspaceFile, type WorkspaceSource } from "~/state/workspace"
-import type { FileKind, TaskStatus } from "~/state/workspace-source"
+import {
+  setWorkspace,
+  type MakeItem,
+  type MakeKind,
+  type Task,
+  type WorkspaceChangedItem,
+  type WorkspaceFile,
+  type WorkspacePathEntry,
+  type WorkspaceSource,
+} from "~/state/workspace"
+import type { TaskStatus } from "~/state/workspace-source"
+import { fileKindFromName, formatFileSize } from "~/state/workspace-tree"
 
 interface ServerTask {
   readonly id: string
@@ -30,6 +40,8 @@ interface ServerFile {
   readonly name: string
   readonly mime?: string
   readonly size?: number
+  readonly sessionId?: string | null
+  readonly createdAt?: number
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
@@ -112,35 +124,46 @@ function toChangedItem(raw: ServerDeliverable): WorkspaceChangedItem {
   }
 }
 
-function fileKindOf(mime: string | undefined, name: string): FileKind {
-  const m = (mime ?? "").toLowerCase()
-  if (m.startsWith("image/")) return "image"
-  if (m.startsWith("video/")) return "video"
-  if (m === "application/pdf" || name.endsWith(".pdf")) return "pdf"
-  if (m.includes("spreadsheet") || m === "text/csv" || /\.(csv|tsv|xlsx)$/i.test(name)) return "table"
-  if (m.includes("json") || m.includes("javascript") || m.includes("typescript") || /\.(ts|tsx|js|jsx|py|rs|go|html|css|json)$/i.test(name)) return "code"
-  if (m.startsWith("text/") || m.includes("word") || /\.(md|txt|docx)$/i.test(name)) return "doc"
-  return "other"
-}
-
-function formatBytes(size: number | undefined): string {
-  if (!size || size <= 0) return "0 B"
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
-
 function toWorkspaceFile(raw: ServerFile): WorkspaceFile {
   return {
     id: raw.id,
-    kind: fileKindOf(raw.mime, raw.name),
+    kind: fileKindFromName(raw.name, raw.mime),
     name: raw.name,
-    meta: formatBytes(raw.size),
+    meta: formatFileSize(raw.size),
+    sessionId: raw.sessionId ?? null,
+    size: raw.size ?? 0,
+    mime: raw.mime,
+    updatedAt: raw.createdAt ?? 0,
   }
 }
 
 export function createLiveWorkspaceSource(): WorkspaceSource {
   let inflight: Promise<void> | null = null
+  let wsInflight: Promise<void> | null = null
+
+  const refreshWorkspaceFiles = (): Promise<void> => {
+    if (wsInflight) return wsInflight
+    wsInflight = rpc
+      .call("workspace.list", {})
+      .then((res) => {
+        if (!res || !Array.isArray(res.files)) return
+        const entries: WorkspacePathEntry[] = res.files
+          .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+          .map((entry) => ({
+            path: entry.path,
+            size: typeof entry.size === "number" ? entry.size : 0,
+            updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
+          }))
+        setWorkspace((s) => {
+          s.workspaceFiles = entries
+        })
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        wsInflight = null
+      })
+    return wsInflight
+  }
 
   const refresh = (): Promise<void> => {
     if (inflight) return inflight
@@ -148,8 +171,9 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
       rpc.call("task.list", { status: "all", limit: 50 }),
       rpc.call("deliverable.list", { limit: 50 }),
       rpc.call("file.list", {}),
+      rpc.call("workspace.list", {}),
     ])
-      .then(([tasksRes, delivRes, filesRes]) => {
+      .then(([tasksRes, delivRes, filesRes, wsRes]) => {
         setWorkspace((s) => {
           if (tasksRes.status === "fulfilled" && Array.isArray(tasksRes.value)) {
             s.tasks = (tasksRes.value as ServerTask[]).filter((t) => isRecord(t) && typeof t.id === "string" && typeof t.title === "string").map(toTask)
@@ -161,6 +185,15 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
           }
           if (filesRes.status === "fulfilled" && Array.isArray(filesRes.value)) {
             s.files = (filesRes.value as ServerFile[]).filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string").map(toWorkspaceFile)
+          }
+          if (wsRes.status === "fulfilled" && wsRes.value && Array.isArray(wsRes.value.files)) {
+            s.workspaceFiles = wsRes.value.files
+              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+              .map((entry) => ({
+                path: entry.path,
+                size: typeof entry.size === "number" ? entry.size : 0,
+                updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
+              }))
           }
         })
       })
@@ -199,6 +232,24 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
         if (ci >= 0) s.changed[ci] = changed
         else s.changed = [changed, ...s.changed]
       })
+    },
+    onWorkspaceEvent(payload) {
+      setWorkspace((s) => {
+        s.workspaceVersion += 1
+        if (isRecord(payload) && payload.action === "delete" && typeof payload.path === "string") {
+          s.workspaceFiles = s.workspaceFiles.filter((f) => f.path !== payload.path)
+          if (s.workspaceFile === payload.path) s.workspaceFile = null
+        } else if (
+          isRecord(payload) &&
+          payload.action === "move" &&
+          typeof payload.path === "string" &&
+          typeof payload.toPath === "string" &&
+          s.workspaceFile === payload.path
+        ) {
+          s.workspaceFile = payload.toPath
+        }
+      })
+      void refreshWorkspaceFiles()
     },
   }
 }

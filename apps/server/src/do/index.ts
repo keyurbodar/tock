@@ -212,7 +212,7 @@ export class TockDO extends DurableObject<Env> {
     this.subagents = new SubagentPool(ctx.storage.sql, this.settingsStore, (ev) => this.stream.announce("subagent.status", ev));
     this.files = new FileStore(ctx.storage.sql, env.FILES);
     this.skills = new SkillStore(ctx.storage.sql, this.guards);
-    this.workspace = new WorkspaceStore(ctx.storage.sql);
+    this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
     this.reports = new ReportLedger(ctx.storage.sql);
