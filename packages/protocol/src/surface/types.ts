@@ -1,3 +1,5 @@
+import type { VisualSpec } from "../visual/patch"
+
 export type SurfaceTone = "neutral" | "good" | "warn" | "bad"
 
 export type ChartVariant =
@@ -280,6 +282,8 @@ export interface SurfaceDocument {
   readonly palette?: SurfacePalette
   readonly layout: readonly SurfaceNode[]
   readonly data: Readonly<Record<string, unknown>>
+  /** Present when backed by Tock's unified @json-render VisualSpec catalog. */
+  readonly visualSpec?: VisualSpec
   readonly status: "open" | "closed"
   readonly updatedAt: number
   /** True while the assistant is still streaming this surface's tool arguments. */

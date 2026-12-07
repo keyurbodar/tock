@@ -1,10 +1,12 @@
 export type OpenUISegment =
   | { readonly kind: "prose"; readonly text: string }
   | { readonly kind: "openui"; readonly code: string; readonly open: boolean }
+  | { readonly kind: "visual"; readonly code: string; readonly open: boolean; readonly lang: string }
 
 export type AssistantSegment = OpenUISegment
 
-const OPENUI_LANG_PREFIX = /^`{3,}[ \t]*(?:o(?:p(?:e(?:n(?:u(?:i(?:-(?:l(?:a(?:n(?:g)?)?)?)?)?)?)?)?)?)?)?$/i
+const OPENUI_LANG_PREFIX =
+  /^`{3,}[ \t]*(?:o(?:p(?:e(?:n(?:u(?:i(?:-(?:l(?:a(?:n(?:g)?)?)?)?)?)?)?)?)?)?|v(?:i(?:s(?:u(?:a(?:l)?)?)?)?)?|j(?:s(?:o(?:n(?:-(?:r(?:e(?:n(?:d(?:e(?:r)?)?)?)?)?)?)?)?)?)?)?$/i
 
 export function splitPendingMarker(text: string): { readonly visible: string; readonly held: string } {
   const lastNl = text.lastIndexOf("\n")
@@ -57,7 +59,7 @@ export function splitPendingMarker(text: string): { readonly visible: string; re
   return { visible: text, held: "" }
 }
 
-const OPENUI_FENCE_OPEN = /^[ \t]*(`{3,})[ \t]*(openui(?:-lang)?)[ \t]*$/i
+const OPENUI_FENCE_OPEN = /^[ \t]*(`{3,})[ \t]*(openui(?:-lang)?|visual|json-render)[ \t]*$/i
 const ANY_FENCE_OPEN = /^[ \t]*(`{3,}|~{3,})[^`~]*$/
 
 export function splitOpenUISegments(raw: string, streaming: boolean): readonly OpenUISegment[] {
@@ -67,7 +69,17 @@ export function splitOpenUISegments(raw: string, streaming: boolean): readonly O
   const segments: OpenUISegment[] = []
   let proseLines: string[] = []
   let inOtherFence: { readonly char: string; readonly len: number } | null = null
-  let inOpenUI: { readonly len: number; readonly lines: string[] } | null = null
+  let inBlock: { readonly len: number; readonly lang: string; readonly lines: string[] } | null = null
+
+  const pushBlock = (block: { readonly lang: string; readonly lines: string[] }, open: boolean) => {
+    const code = block.lines.join("\n")
+    const lower = block.lang.toLowerCase()
+    if (lower.startsWith("openui")) {
+      segments.push({ kind: "openui", code, open })
+    } else {
+      segments.push({ kind: "visual", code, open, lang: lower })
+    }
+  }
 
   const flushProse = (trimTrailingMarker: boolean) => {
     let joined = proseLines.join("\n")
@@ -83,15 +95,15 @@ export function splitOpenUISegments(raw: string, streaming: boolean): readonly O
     const line = lines[i]!
     const isLast = i === lines.length - 1
 
-    if (inOpenUI) {
-      const closeRe = new RegExp(`^[ \\t]*\`{${inOpenUI.len},}[ \\t]*$`)
+    if (inBlock) {
+      const closeRe = new RegExp(`^[ \\t]*\`{${inBlock.len},}[ \\t]*$`)
       if (closeRe.test(line)) {
-        segments.push({ kind: "openui", code: inOpenUI.lines.join("\n"), open: false })
-        inOpenUI = null
+        pushBlock(inBlock, false)
+        inBlock = null
       } else if (streaming && isLast && /^[ \t]*`+[ \t]*$/.test(line)) {
         continue
       } else {
-        inOpenUI.lines.push(line)
+        inBlock.lines.push(line)
       }
       continue
     }
@@ -110,7 +122,7 @@ export function splitOpenUISegments(raw: string, streaming: boolean): readonly O
     const openMatch = OPENUI_FENCE_OPEN.exec(line)
     if (openMatch && (!streaming || !isLast)) {
       flushProse(false)
-      inOpenUI = { len: openMatch[1]!.length, lines: [] }
+      inBlock = { len: openMatch[1]!.length, lang: openMatch[2]!, lines: [] }
       continue
     }
 
@@ -123,8 +135,8 @@ export function splitOpenUISegments(raw: string, streaming: boolean): readonly O
     proseLines.push(line)
   }
 
-  if (inOpenUI) {
-    segments.push({ kind: "openui", code: inOpenUI.lines.join("\n"), open: streaming })
+  if (inBlock) {
+    pushBlock(inBlock, streaming)
   }
   flushProse(streaming && inOtherFence === null)
 

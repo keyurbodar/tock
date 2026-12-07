@@ -826,6 +826,156 @@ async function run() {
       `leftHeaderBtn=${leftCollapsedShowsHeaderBtn}, rightHeaderBtn=${rightCollapsedShowsHeaderBtn}`,
     )
 
+    // 3e. Unified React-Native Visual System: rich card render + live in-place patching with 0 cascade mutations
+    const visualId = await page.evaluate(() => window.__tockVerify.injectLiveVisual("main"))
+    await page.waitForSelector(`[data-visual-root="${visualId}"]`, { timeout: 10_000 })
+    // Wait for lazy D3 chart chunks to resolve and paint SVG charts
+    await page.waitForFunction(
+      (vid) => {
+        const root = document.querySelector(`[data-visual-root="${vid}"]`)
+        if (!root) return false
+        return root.querySelectorAll("[data-visual-chart] svg").length >= 3
+      },
+      visualId,
+      { timeout: 10_000 },
+    )
+    await page.waitForTimeout(350)
+
+    const visualInitial = await page.evaluate((vid) => {
+      const root = document.querySelector(`[data-visual-root="${vid}"]`)
+      return {
+        hasStatusRunning: Boolean(root?.querySelector('[data-visual-status-card="running"]')),
+        hasPipeline: Boolean(root?.querySelector("[data-visual-pipeline]")),
+        metricCount: root?.querySelectorAll("[data-visual-metric]").length ?? 0,
+        chartSvgCount: root?.querySelectorAll("[data-visual-chart] svg").length ?? 0,
+        progressText: root?.querySelector("[data-visual-progress]")?.textContent?.trim() ?? null,
+      }
+    }, visualId)
+
+    record(
+      "Gate 3",
+      "Rich visual card renders StatusCard + StepPipeline + AnimatedMetric + 3 Bklit D3 charts",
+      visualInitial.hasStatusRunning &&
+        visualInitial.hasPipeline &&
+        visualInitial.metricCount >= 3 &&
+        visualInitial.chartSvgCount >= 3 &&
+        visualInitial.progressText === "40%",
+      JSON.stringify(visualInitial),
+    )
+
+    // Patch live visual in place and verify 0 DOM mutations in LeftSidebar, RightSidebar, and unrelated transcript rows!
+    const livePatchResult = await page.evaluate(async (vid) => {
+      const leftAside = document.querySelector("aside[data-app-sidebar]") ?? document.querySelector("aside")
+      const rightAside = document.querySelector('aside[aria-label="Right sidebar"]')
+      const committedRows = Array.from(document.querySelectorAll("[data-committed-list] > div"))
+      const siblingRows = committedRows.filter((row) => !row.querySelector(`[data-visual-root="${vid}"]`))
+
+      let leftMutations = 0
+      let rightMutations = 0
+      let siblingMutations = 0
+
+      const obsLeft = new MutationObserver((m) => {
+        leftMutations += m.length
+      })
+      const obsRight = new MutationObserver((m) => {
+        rightMutations += m.length
+      })
+      const obsSiblings = new MutationObserver((m) => {
+        siblingMutations += m.length
+      })
+
+      if (leftAside) obsLeft.observe(leftAside, { childList: true, subtree: true, characterData: true })
+      if (rightAside) obsRight.observe(rightAside, { childList: true, subtree: true, characterData: true })
+      for (const row of siblingRows) {
+        obsSiblings.observe(row, { childList: true, subtree: true, characterData: true })
+      }
+
+      window.__tockVerify.patchLiveVisual(vid, {
+        statePatches: [
+          { path: "/status", value: "success" },
+          { path: "/phase", value: "All 312 PoPs live" },
+          { path: "/detail", value: "Rollout verified with zero elevated errors" },
+          { path: "/progress", value: 100 },
+          { path: "/throughput", value: 4890 },
+          { path: "/latency", value: 19 },
+          {
+            path: "/steps",
+            value: [
+              { id: "s1", label: "Build React + D3 bundle", status: "completed", duration: "2.4s" },
+              { id: "s2", label: "Deploy Canary Workers", status: "completed", duration: "6.8s" },
+              { id: "s3", label: "Verify edge latency", status: "completed", duration: "1.9s" },
+            ],
+          },
+          {
+            path: "/areaData",
+            value: [
+              { t: "10:00", p50: 28, p95: 72 },
+              { t: "10:05", p50: 21, p95: 44 },
+              { t: "10:10", p50: 14, p95: 26 },
+              { t: "10:15", p50: 11, p95: 19 },
+            ],
+          },
+          {
+            path: "/barData",
+            value: [
+              { region: "US", rps: 2140 },
+              { region: "EU", rps: 1680 },
+              { region: "APAC", rps: 1070 },
+            ],
+          },
+        ],
+      })
+
+      await new Promise((r) => setTimeout(r, 750))
+      obsLeft.disconnect()
+      obsRight.disconnect()
+      obsSiblings.disconnect()
+
+      const root = document.querySelector(`[data-visual-root="${vid}"]`)
+      const throughputText =
+        root?.querySelector('[data-visual-metric="Throughput"]')?.textContent?.trim() ?? ""
+      return {
+        hasStatusSuccess: Boolean(root?.querySelector('[data-visual-status-card="success"]')),
+        progressText: root?.querySelector("[data-visual-progress]")?.textContent?.trim() ?? null,
+        throughputText,
+        leftMutations,
+        rightMutations,
+        siblingMutations,
+        siblingRowCount: siblingRows.length,
+      }
+    }, visualId)
+
+    record(
+      "Gate 3",
+      "patchLiveVisual updates status/progress/metrics/charts in place with 0 mutations in sidebars & sibling rows",
+      livePatchResult.hasStatusSuccess &&
+        livePatchResult.progressText === "100%" &&
+        livePatchResult.throughputText.includes("4,890") &&
+        livePatchResult.leftMutations === 0 &&
+        livePatchResult.rightMutations === 0 &&
+        livePatchResult.siblingMutations === 0,
+      JSON.stringify(livePatchResult),
+    )
+
+    // Also test interactive Tabs & Checklist inside the visual card, then return to Telemetry tab for screenshot
+    const verifTab = page.locator(`[data-visual-root="${visualId}"] button[role="tab"]:has-text("Verification")`).first()
+    if (await verifTab.count()) {
+      await verifTab.click()
+      await page.waitForTimeout(200)
+      const checklistVisible = await page.evaluate((vid) =>
+        Boolean(document.querySelector(`[data-visual-root="${vid}"] [data-visual-checklist]`)),
+      visualId)
+      record("Gate 3", "Visual Tabs switch cleanly to interactive Checklist panel", checklistVisible, "")
+      const telemetryTab = page.locator(`[data-visual-root="${visualId}"] button[role="tab"]:has-text("Telemetry")`).first()
+      await telemetryTab.click()
+      await page.waitForTimeout(300)
+    }
+
+    // Scroll live visual card into view and save screenshot for visual inspection
+    await page.locator(`[data-visual-root="${visualId}"]`).scrollIntoViewIfNeeded()
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: path.join(OUT_DIR, "visual-live-demo.png") })
+
     // Console & page errors
     record(
       "Gate 2",

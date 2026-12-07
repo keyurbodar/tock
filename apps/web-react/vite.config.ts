@@ -54,7 +54,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes("node_modules/shiki")) return "shiki"
-          if (id.includes("node_modules/echarts")) return "echarts"
           if (id.includes("node_modules/pdfjs-dist")) return "pdfjs"
           if (id.includes("node_modules/lexical") || id.includes("node_modules/@lexical")) return "lexical"
         },

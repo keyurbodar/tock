@@ -11,8 +11,16 @@ import {
   type PayloadOf,
   type RequestTag,
   type ResponseOf,
+  type SurfaceDocument,
   type SyncDomain,
 } from "@tock/protocol"
+import {
+  applyVisualSpecPatches,
+  applyVisualStatePatches,
+  type VisualSpec,
+  type VisualSpecPatch,
+  type VisualStatePatch,
+} from "@tock/protocol/visual/patch"
 import { setRpcTransport, type ConnectionState, type EventOf, type RpcTransport } from "~/lib/rpc"
 import {
   DESIGN_THREAD_ID,
@@ -296,6 +304,17 @@ class FixtureRpcTransport implements RpcTransport {
     )
   }
 
+  emitSurfaceUpdated(surface: SurfaceDocument): void {
+    const version = ++this.version
+    Effect.runSync(
+      PubSub.publish(this.appEvents, {
+        seq: version,
+        event: "surface.updated",
+        payload: surface,
+      }),
+    )
+  }
+
   /** Streams a mock assistant reply at ~60Hz for automated fog & isolation verification. */
   async emitStreamingTurn(
     sessionId: string,
@@ -338,6 +357,14 @@ class FixtureRpcTransport implements RpcTransport {
   }
 }
 
+export interface LiveVisualPatchPayload {
+  readonly title?: string
+  readonly status?: "open" | "closed"
+  readonly spec?: VisualSpec
+  readonly statePatches?: readonly VisualStatePatch[]
+  readonly specPatches?: readonly VisualSpecPatch[]
+}
+
 export interface TockVerifyHandle {
   emitStreamingTurn: (
     sessionId: string,
@@ -347,6 +374,8 @@ export interface TockVerifyHandle {
   ) => Promise<{ readonly deltas: number }>
   injectMentionMessage: (sessionId: string) => void
   injectWorkLogTurn: (sessionId: string) => void
+  injectLiveVisual: (sessionId: string) => string
+  patchLiveVisual: (id: string, patch: LiveVisualPatchPayload) => void
   mutateWorkspaceFile: (path: string, content: string) => void
   addFixtureTask: (title: string) => void
   addFixtureSchedule: (name: string) => void
@@ -395,6 +424,7 @@ export function installFixtures(): void {
     }) as typeof fetch
 
     const resolveSessionId = (id: string) => (id === "main" ? MAIN_THREAD_ID : id)
+    const liveVisuals = new Map<string, SurfaceDocument>()
 
     const verifyHandle: TockVerifyHandle = {
       emitStreamingTurn: (sessionId, fullText, chunks = 60, intervalMs = 16) =>
@@ -457,6 +487,270 @@ export function installFixtures(): void {
           ],
           null,
         )
+      },
+      injectLiveVisual: (sessionId) => {
+        const now = Date.now()
+        const id = "vis-live-deploy"
+        const spec: VisualSpec = {
+          root: "statusCard",
+          state: {
+            status: "running",
+            phase: "Canary rollout",
+            detail: "Streaming edge telemetry across global PoPs",
+            progress: 40,
+            throughput: 1420,
+            latency: 64,
+            uptime: 99.94,
+            steps: [
+              { id: "s1", label: "Build React + D3 bundle", status: "completed", duration: "2.4s" },
+              { id: "s2", label: "Deploy Canary Workers", status: "running", detail: "128 / 312 PoPs active" },
+              { id: "s3", label: "Verify edge latency", status: "pending" },
+            ],
+            areaData: [
+              { t: "10:00", p50: 28, p95: 72 },
+              { t: "10:05", p50: 25, p95: 66 },
+              { t: "10:10", p50: 24, p95: 64 },
+              { t: "10:15", p50: 22, p95: 58 },
+            ],
+            barData: [
+              { region: "US", rps: 620 },
+              { region: "EU", rps: 480 },
+              { region: "APAC", rps: 320 },
+            ],
+            donutData: [
+              { label: "Cache Hit", value: 78 },
+              { label: "Edge Compute", value: 16 },
+              { label: "Origin", value: 6 },
+            ],
+            tab: "overview",
+          },
+          elements: {
+            statusCard: {
+              type: "StatusCard",
+              props: {
+                status: { $state: "/status" },
+                title: "Global Edge Rollout",
+                subtitle: "Tock Production · v0.2.0",
+                phase: { $state: "/phase" },
+                detail: { $state: "/detail" },
+                startedAt: now - 14_000,
+                progress: { $state: "/progress" },
+                progressLabel: "Rollout completion",
+                meta: [
+                  { label: "Region", value: "312 PoPs" },
+                  { label: "Engine", value: "D3 + Motion" },
+                ],
+              },
+              children: ["metrics", "pipeline", "tabs"],
+            },
+            metrics: {
+              type: "Grid",
+              props: { columns: 3, gap: "sm" },
+              children: ["m1", "m2", "m3"],
+            },
+            m1: {
+              type: "AnimatedMetric",
+              props: {
+                label: "Throughput",
+                value: { $state: "/throughput" },
+                suffix: " req/s",
+                delta: "+18.4%",
+                deltaTone: "up",
+                sparkline: [820, 960, 1140, 1290, 1420],
+              },
+              children: [],
+            },
+            m2: {
+              type: "AnimatedMetric",
+              props: {
+                label: "p95 Latency",
+                value: { $state: "/latency" },
+                suffix: " ms",
+                delta: "-12%",
+                deltaTone: "up",
+                sparkline: [88, 79, 72, 68, 64],
+              },
+              children: [],
+            },
+            m3: {
+              type: "AnimatedMetric",
+              props: {
+                label: "Availability",
+                value: { $state: "/uptime" },
+                suffix: "%",
+                decimals: 2,
+                delta: "SLA ok",
+                deltaTone: "neutral",
+              },
+              children: [],
+            },
+            pipeline: {
+              type: "StepPipeline",
+              props: {
+                title: "Deployment Pipeline",
+                steps: { $state: "/steps" },
+              },
+              children: [],
+            },
+            tabs: {
+              type: "Tabs",
+              props: {
+                value: { $bindState: "/tab" },
+                tabs: [
+                  { id: "overview", label: "Telemetry", badge: "Live" },
+                  { id: "checklist", label: "Verification" },
+                ],
+              },
+              children: ["tabOverview", "tabChecklist"],
+            },
+            tabOverview: {
+              type: "TabPanel",
+              props: { tabId: "overview" },
+              children: ["areaChart", "splitCharts"],
+            },
+            areaChart: {
+              type: "AreaChart",
+              props: {
+                title: "Edge Latency Trend",
+                subtitle: "p50 vs p95 across active PoPs",
+                data: { $state: "/areaData" },
+                xKey: "t",
+                series: [
+                  { key: "p50", label: "p50" },
+                  { key: "p95", label: "p95" },
+                ],
+                unit: "ms",
+                height: 185,
+              },
+              children: [],
+            },
+            splitCharts: {
+              type: "Split",
+              props: { ratio: "50/50", gap: "sm" },
+              children: ["barChart", "donutChart"],
+            },
+            barChart: {
+              type: "BarChart",
+              props: {
+                title: "Requests by Region",
+                data: { $state: "/barData" },
+                xKey: "region",
+                series: [{ key: "rps", label: "req/s" }],
+                height: 175,
+              },
+              children: [],
+            },
+            donutChart: {
+              type: "DonutChart",
+              props: {
+                title: "Cache Distribution",
+                data: { $state: "/donutData" },
+                centerLabel: "Hit Rate",
+                centerValue: "78%",
+                unit: "%",
+                height: 175,
+              },
+              children: [],
+            },
+            tabChecklist: {
+              type: "TabPanel",
+              props: { tabId: "checklist" },
+              children: ["checklist"],
+            },
+            checklist: {
+              type: "Checklist",
+              props: {
+                title: "Rollout Checks",
+                items: [
+                  { id: "chk-1", label: "Zero console errors", checked: true },
+                  { id: "chk-2", label: "Granular live patching isolated", checked: true },
+                  { id: "chk-3", label: "Promote to 100% traffic", checked: false },
+                ],
+              },
+              children: [],
+            },
+          },
+        }
+
+        const doc: SurfaceDocument = {
+          id,
+          version: 1,
+          title: "Global Edge Rollout",
+          layout: [],
+          data: spec.state ?? {},
+          visualSpec: spec,
+          status: "open",
+          updatedAt: now,
+        }
+        liveVisuals.set(id, doc)
+        transport.emitSurfaceUpdated(doc)
+
+        transport.push(
+          resolveSessionId(sessionId),
+          [
+            {
+              id: `fx-vis-${now}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "toolUse",
+                  timestamp: now - 500,
+                  content: [
+                    {
+                      type: "toolCall",
+                      id: `tc-vis-${now}`,
+                      name: "show_visual",
+                      arguments: { id, title: doc.title, spec },
+                    },
+                  ],
+                },
+                {
+                  role: "toolResult",
+                  toolCallId: `tc-vis-${now}`,
+                  toolName: "show_visual",
+                  isError: false,
+                  timestamp: now - 200,
+                  content: [
+                    {
+                      type: "text",
+                      text: JSON.stringify({ ok: true, id, version: 1, status: "open", updatedAt: now }),
+                    },
+                  ],
+                },
+                {
+                  role: "assistant",
+                  stopReason: "stop",
+                  timestamp: now,
+                  content: [{ type: "text", text: "Tracking the rollout live above." }],
+                },
+              ],
+            },
+          ],
+          null,
+        )
+        return id
+      },
+      patchLiveVisual: (id, patch) => {
+        const existing = liveVisuals.get(id)
+        if (!existing) return
+        let nextSpec = patch.spec ?? existing.visualSpec
+        if (nextSpec && patch.statePatches?.length) {
+          nextSpec = applyVisualStatePatches(nextSpec, patch.statePatches)
+        }
+        if (nextSpec && patch.specPatches?.length) {
+          nextSpec = applyVisualSpecPatches(nextSpec, patch.specPatches)
+        }
+        const updated: SurfaceDocument = {
+          ...existing,
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.status !== undefined ? { status: patch.status } : {}),
+          ...(nextSpec ? { visualSpec: nextSpec, data: nextSpec.state ?? existing.data } : {}),
+          version: existing.version + 1,
+          updatedAt: Date.now(),
+        }
+        liveVisuals.set(id, updated)
+        transport.emitSurfaceUpdated(updated)
       },
       mutateWorkspaceFile: (path, content) => {
         fixtureWorkspaceContents.set(path, { content, updatedAt: Date.now() })

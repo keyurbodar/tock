@@ -1,8 +1,6 @@
 import { expandAssistantCitationsForProvider } from "@tock/client/shared/assistantCitations";
 import { formatMention, parseMentions } from "@tock/protocol";
-import { htmlRenderPrompt } from "@tock/protocol/html-render";
-import { describeOpenUICatalog } from "@tock/protocol/openui";
-import { describeSurfaceCatalog } from "@tock/protocol/surface";
+import { describeVisualCatalog } from "@tock/protocol/visual";
 import {
   CompactionTask,
   hook,
@@ -25,18 +23,14 @@ const QUOTED_REPLIES_PROMPT =
 const ASKING_OWNER_PROMPT =
   '## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind "question" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind "approval" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose.';
 
-const OPENUI_CATALOG_PROMPT = describeOpenUICatalog();
-const SURFACE_CATALOG_PROMPT = describeSurfaceCatalog();
-const HTML_RENDER_PROMPT = htmlRenderPrompt();
+const VISUAL_CATALOG_PROMPT = describeVisualCatalog();
 const CODEMODE_API_PROMPT = `## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``;
 
 const STATIC_INTERACTIVE_PROMPT = [
   MENTIONS_PROMPT,
   QUOTED_REPLIES_PROMPT,
   ASKING_OWNER_PROMPT,
-  OPENUI_CATALOG_PROMPT,
-  SURFACE_CATALOG_PROMPT,
-  HTML_RENDER_PROMPT,
+  VISUAL_CATALOG_PROMPT,
   CODEMODE_API_PROMPT,
 ].join("\n\n");
 

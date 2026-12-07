@@ -52,6 +52,14 @@
   --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-sans);
+  --chart-1: var(--cds-chart-categorical-1);
+  --chart-2: var(--cds-chart-categorical-2);
+  --chart-3: var(--cds-chart-categorical-3);
+  --chart-4: var(--cds-chart-categorical-4);
+  --chart-5: var(--cds-chart-categorical-5);
+  --chart-6: var(--cds-chart-categorical-6);
+  --chart-7: var(--cds-chart-categorical-7);
+  --chart-8: var(--cds-chart-categorical-8);
 
   @variant sm {
     --workspace-gutter: 1.25rem;

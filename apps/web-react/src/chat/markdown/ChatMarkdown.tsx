@@ -34,6 +34,7 @@ export interface ChatMarkdownProps {
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
   readonly renderOpenUI?: (code: string, isStreaming: boolean, index: number) => ReactNode
+  readonly renderVisual?: (code: string, isStreaming: boolean, index: number, lang: string) => ReactNode
 }
 
 interface MarkdownActionsContextValue {
@@ -638,6 +639,7 @@ export function ChatMarkdown({
   onOpenThread,
   onOpenImage,
   renderOpenUI,
+  renderVisual,
 }: ChatMarkdownProps) {
   const callbacksRef = useRef({ onOpenFile, onOpenThread, onOpenImage, onSend })
   useLayoutEffect(() => {
@@ -664,17 +666,33 @@ export function ChatMarkdown({
   if (segments.length === 0) return null
 
   let openUICount = 0
+  let visualCount = 0
 
   return (
     <MarkdownActionsContext value={actions}>
       <div className={cn("chat-markdown", className)} data-side={side}>
         {segments.map((segment, index) => {
+          if (segment.kind === "visual") {
+            const visualIndex = visualCount++
+            return (
+              <div key={`visual-${visualIndex}`} className="tk-viz-in my-2">
+                {renderVisual ? (
+                  renderVisual(segment.code, segment.open, visualIndex, segment.lang)
+                ) : (
+                  <OpenUIFallbackCard code={segment.code} isStreaming={segment.open} />
+                )}
+              </div>
+            )
+          }
+
           if (segment.kind === "openui") {
             const openUIIndex = openUICount++
             return (
               <div key={`openui-${openUIIndex}`} className="tk-viz-in my-2">
                 {renderOpenUI ? (
                   renderOpenUI(segment.code, segment.open, openUIIndex)
+                ) : renderVisual ? (
+                  renderVisual(segment.code, segment.open, openUIIndex, "openui")
                 ) : (
                   <OpenUIFallbackCard code={segment.code} isStreaming={segment.open} />
                 )}

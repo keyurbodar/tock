@@ -19,6 +19,13 @@ import {
   type SurfaceDataPatch,
   type SurfaceDocument,
 } from "@tock/protocol/surface";
+import {
+  applyVisualSpecPatches,
+  applyVisualStatePatches,
+  isVisualSpec,
+  type VisualSpecPatch,
+  type VisualStatePatch,
+} from "@tock/protocol/visual/patch";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -803,6 +810,113 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             output: htmlOutput,
           });
           setHtmlItem(visualId, addedId);
+          return;
+        }
+
+        if (block.name === "show_visual" || (block.name === "show_surface" && isVisualSpec(args.spec))) {
+          const spec = isVisualSpec(args.spec) ? args.spec : undefined;
+          if (spec) {
+            const visualTitle = strArg(args.title);
+            const surface: SurfaceDocument = {
+              id: strArg(parsed?.id) || strArg(args.id) || block.id,
+              version: typeof parsed?.version === "number" ? parsed.version : 1,
+              ...(visualTitle ? { title: visualTitle } : {}),
+              layout: [],
+              data: spec.state ?? {},
+              visualSpec: spec,
+              status: parsed?.status === "closed" ? "closed" : "open",
+              updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),
+            };
+            const existing = surfaceCardBySurfaceId.get(surface.id);
+            if (existing) {
+              setCard(existing.cardId, { type: "surface", surface });
+              return;
+            }
+            const itemId = push(block.id, startAt, endAt, "completed", {
+              type: "dynamic_tool",
+              title: surface.title ?? null,
+              toolName: "t3-code.send_to_user",
+              input: {},
+              output: {},
+            });
+            const cardId = String(itemId);
+            replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `tock-card:${cardId}` } }) as OrchestrationV2TurnItem);
+            setCard(cardId, { type: "surface", surface });
+            setSurfaceCard(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
+            return;
+          }
+        }
+
+        if (block.name === "update_visual") {
+          const targetId = strArg(parsed?.id) || strArg(args.id);
+          const existing = targetId ? surfaceCardBySurfaceId.get(targetId) : undefined;
+          const existingCard = existing ? cardsById.get(existing.cardId) : undefined;
+          if (existing && existingCard?.type === "surface") {
+            const cur = existingCard.surface;
+            const nextStatus =
+              args.close === true || args.status === "closed" || parsed?.status === "closed"
+                ? "closed"
+                : args.status === "open"
+                  ? "open"
+                  : cur.status;
+            if (
+              nextStatus === "closed" &&
+              existing.createdInRunId !== null &&
+              existing.createdInRunId === runId &&
+              existing.createdInTurn === turnKey
+            ) {
+              ensureItemsOwned();
+              const marker = `tock-card:${existing.cardId}`;
+              const idx = items.findIndex(
+                (item) =>
+                  item.type === "dynamic_tool" &&
+                  item.toolName === "t3-code.send_to_user" &&
+                  typeof item.output === "object" &&
+                  item.output !== null &&
+                  (item.output as { sentMessage?: unknown }).sentMessage === marker,
+              );
+              if (idx >= 0) {
+                items.splice(idx, 1);
+                if (idx < attemptStartIndex) attemptStartIndex -= 1;
+                for (let i = idx; i < items.length; i += 1) {
+                  items[i] = { ...items[i]!, ordinal: i };
+                }
+              }
+              deleteCard(existing.cardId);
+              if (targetId) deleteSurfaceCard(targetId);
+              return;
+            }
+
+            let nextSpec = isVisualSpec(args.spec) ? args.spec : cur.visualSpec;
+            if (nextSpec && Array.isArray(args.statePatches)) {
+              const statePatches = args.statePatches.filter(
+                (p): p is VisualStatePatch =>
+                  typeof p === "object" && p !== null && typeof (p as { path?: unknown }).path === "string",
+              );
+              if (statePatches.length > 0) nextSpec = applyVisualStatePatches(nextSpec, statePatches);
+            }
+            if (nextSpec && Array.isArray(args.specPatches)) {
+              const specPatches = args.specPatches.filter(
+                (p): p is VisualSpecPatch =>
+                  typeof p === "object" && p !== null && typeof (p as { path?: unknown }).path === "string",
+              );
+              if (specPatches.length > 0) nextSpec = applyVisualSpecPatches(nextSpec, specPatches);
+            }
+            const nextTitle = typeof args.title === "string" ? args.title.trim().slice(0, 120) : cur.title;
+            const nextVersion = typeof parsed?.version === "number" ? parsed.version : cur.version + 1;
+            const updatedSurface: SurfaceDocument = {
+              id: cur.id,
+              version: nextVersion,
+              ...(nextTitle ? { title: nextTitle } : {}),
+              layout: cur.layout,
+              data: nextSpec?.state ?? cur.data,
+              ...(nextSpec ? { visualSpec: nextSpec } : {}),
+              status: nextStatus,
+              updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),
+            };
+            setCard(existing.cardId, { type: "surface", surface: updatedSurface });
+            return;
+          }
           return;
         }
 

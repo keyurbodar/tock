@@ -15,13 +15,15 @@ import { ToastViewport, TooltipProvider } from "~/components/ui"
 import { AppShell } from "~/shell"
 import { openThread, sendMessage } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
+// Register lightweight `surface.updated` live store listener without pulling json-render/D3/Motion into initial boot.
+import "~/visual/visual-store"
 
-const LazyOpenUIBlock = lazy(() =>
-  import("~/openui/OpenUIBlock").then((m) => ({ default: m.OpenUIBlock })),
+const LazyInlineVisualBlock = lazy(() =>
+  import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
 )
 
-const LazySurfaceCard = lazy(() =>
-  import("~/surface/SurfaceCard").then((m) => ({ default: m.SurfaceCard })),
+const LazyLiveVisualCard = lazy(() =>
+  import("~/visual/VisualRenderer").then((m) => ({ default: m.LiveVisualCard })),
 )
 
 function AppRootLayout() {
@@ -121,24 +123,26 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         }}
         onOpenThread={handleOpenThread}
         onOpenImage={props.onOpenImage}
-        renderOpenUI={(code, streaming, idx) => (
+        renderVisual={(code, streaming, idx, lang) => (
           <Suspense
-            key={`openui:${idx}`}
+            key={`visual:${idx}`}
             fallback={
-              <div className="my-2 h-24 animate-pulse rounded-xl border border-hairline bg-surface-1" />
+              <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
             }
           >
-            <LazyOpenUIBlock
+            <LazyInlineVisualBlock
               code={code}
+              language={lang}
               isStreaming={streaming}
-              sessionId={sessionId}
               onSend={(msg) => void sendMessage(sessionId, msg)}
+              onOpenArtifact={handleOpenArtifact}
+              onOpenFile={handleOpenFile}
             />
           </Suspense>
         )}
       />
     ),
-    [handleOpenFile, handleOpenThread, sessionId],
+    [handleOpenArtifact, handleOpenFile, handleOpenThread, sessionId],
   )
 
   const renderComposer = useCallback(
@@ -150,17 +154,18 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
     (props: SurfaceRenderProps) => (
       <Suspense
         fallback={
-          <div className="my-2 h-20 animate-pulse rounded-xl border border-hairline bg-surface-1" />
+          <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
         }
       >
-        <LazySurfaceCard
-          sessionId={props.sessionId}
+        <LazyLiveVisualCard
           surface={props.surface}
           onSend={(msg) => void sendMessage(props.sessionId, msg)}
+          onOpenArtifact={handleOpenArtifact}
+          onOpenFile={handleOpenFile}
         />
       </Suspense>
     ),
-    [],
+    [handleOpenArtifact, handleOpenFile],
   )
 
   return (
