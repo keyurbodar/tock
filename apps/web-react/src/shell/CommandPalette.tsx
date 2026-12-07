@@ -1,30 +1,39 @@
-import { Dialog } from "@base-ui/react/dialog"
-import { MAIN_THREAD_ID, type ChannelTone } from "@tock/protocol"
-import { Command } from "cmdk"
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
-  CalendarClock,
-  CheckSquare,
-  File,
-  FileCode2,
-  FolderOpen,
+  Check,
+  Clock,
+  FileText,
   Keyboard,
   Layers,
-  PanelLeft,
-  PanelRight,
-  Plus,
   Search,
+  Settings,
   Sparkles,
+  SquarePen,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { channelIconComponent, channelToneClass } from "~/lib/glyph"
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+  Orb,
+} from "~/components/ui"
+import { dirOf } from "~/lib/dir"
+import { glyphOf } from "~/lib/glyph"
 import { shortTime } from "~/lib/time"
 import { cn } from "~/lib/utils"
 import {
-  createChannel,
+  newThreadId,
   openThread,
   plainText,
   titleOf,
+  useActiveThreadId,
   useSessions,
+  warmThread,
+  type Session,
 } from "~/state/app-store"
 import {
   useArtifactsQuery,
@@ -34,24 +43,75 @@ import {
   useTasksQuery,
   useWorkspaceFilesQuery,
 } from "~/state/queries"
+import type { TaskStatus } from "~/state/workspace-source"
 import { useWorkspaceStore } from "~/state/workspace-store"
-import { fileKindFromName, formatFileSize } from "~/state/workspace-tree"
 
 export interface CommandPaletteProps {
   readonly onNavigateThread: (id: string) => void
 }
 
-const ITEM_CLASS =
-  "flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-footnote text-primary outline-none transition-colors duration-fast data-[selected=true]:bg-fill-ghost-selected"
+const RECENT_THREAD_LIMIT = 12
+const RECENT_TASK_LIMIT = 6
+const RECENT_ARTIFACT_LIMIT = 6
+const RECENT_FILE_LIMIT = 6
+const RECENT_SCHEDULE_LIMIT = 4
 
-const GROUP_HEADING_CLASS =
-  "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:text-muted"
+const FOOTER_HINTS: readonly (readonly [readonly string[], string])[] = [
+  [["↑", "↓"], "Navigate"],
+  [["Enter"], "Open"],
+  [["Esc"], "Close"],
+]
+
+function TaskMark({ status }: { readonly status: TaskStatus }) {
+  if (status === "working") {
+    return (
+      <span className="size-4 animate-spin rounded-full border-[1.5px] border-line border-t-fill-accent" />
+    )
+  }
+  if (status === "needs-input") {
+    return (
+      <svg viewBox="0 0 16 16" className="size-4 text-warning" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M8 1.75a6.25 6.25 0 0 1 0 12.5Z" fill="currentColor" />
+      </svg>
+    )
+  }
+  if (status === "ready") {
+    return (
+      <svg viewBox="0 0 16 16" className="size-4 text-success" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="8" cy="8" r="2.25" fill="currentColor" />
+      </svg>
+    )
+  }
+  if (status === "done") {
+    return (
+      <span
+        className="grid size-4 place-items-center rounded-full bg-fill-success text-on-success"
+        aria-hidden="true"
+      >
+        <Check className="size-2.5 text-on-success" />
+      </span>
+    )
+  }
+  return (
+    <svg viewBox="0 0 16 16" className="size-4 text-secondary" aria-hidden="true">
+      <circle
+        cx="8"
+        cy="8"
+        r="6.25"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeDasharray="2.2 2.6"
+      />
+    </svg>
+  )
+}
 
 export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const open = useWorkspaceStore((s) => s.paletteOpen)
   const setOpen = useWorkspaceStore((s) => s.setPaletteOpen)
-  const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
-  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar)
   const selectRightTab = useWorkspaceStore((s) => s.selectRightTab)
   const setTaskTab = useWorkspaceStore((s) => s.setTaskTab)
   const openTaskTab = useWorkspaceStore((s) => s.openTaskTab)
@@ -59,10 +119,18 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const openFileTab = useWorkspaceStore((s) => s.openFileTab)
   const setShortcutsOpen = useWorkspaceStore((s) => s.setShortcutsOpen)
 
+  const activeThreadId = useActiveThreadId()
   const [query, setQuery] = useState("")
+  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
-    if (!open) setQuery("")
+    if (!open) {
+      setQuery("")
+      return
+    }
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
   }, [open])
 
   const sessions = useSessions()
@@ -73,61 +141,99 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const storedFilesQuery = useStoredFilesQuery()
   const schedulesQuery = useSchedulesQuery()
 
-  const tasks = tasksQuery.data ?? []
-  const artifacts = artifactsQuery.data ?? []
-  const workspaceFiles = workspaceFilesQuery.data ?? []
-  const storedFiles = storedFilesQuery.data ?? []
-  const schedules = schedulesQuery.data?.entries ?? []
+  const trimmedQuery = query.trim()
+  const typed = trimmedQuery.length > 0
 
-  // Merge local sessions with live server search hits (deduplicated)
-  const mergedChannels = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        readonly id: string
-        readonly title: string
-        readonly preview: string
-        readonly icon?: string | null
-        readonly tone?: ChannelTone | null
-        readonly updatedAt?: number | null
-        readonly fromSearch: boolean
-      }
-    >()
+  const matchedIds = useMemo(
+    () => new Set((sessionSearch.data ?? []).map((s) => s.id)),
+    [sessionSearch.data],
+  )
 
-    for (const s of sessions) {
-      if (s.meta?.archived) continue
-      map.set(s.id, {
-        id: s.id,
-        title: titleOf(s),
-        preview: plainText(s.preview ?? ""),
-        icon: s.meta?.icon,
-        tone: s.meta?.tone,
-        updatedAt: s.updatedAt,
-        fromSearch: false,
+  const channelItems = useMemo(() => {
+    const loaded = sessions.filter((s) => s.id !== MAIN_THREAD_ID && !s.meta?.archived)
+    if (!typed) {
+      const others = loaded.filter((s) => s.id !== activeThreadId)
+      const list = others.length > 0 ? others : loaded
+      return [...list]
+        .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+        .slice(0, RECENT_THREAD_LIMIT)
+    }
+
+    const known = new Set(loaded.map((s) => s.id))
+    const extras: Session[] = (sessionSearch.data ?? [])
+      .filter((hit) => hit.id !== MAIN_THREAD_ID && !known.has(hit.id))
+      .map((hit) => ({
+        ...hit,
+        busy: Boolean(hit.busy),
+        status: "idle" as const,
+      }))
+    return [...loaded, ...extras]
+  }, [sessions, sessionSearch.data, typed, activeThreadId])
+
+  const tasks = useMemo(() => {
+    const all = tasksQuery.data ?? []
+    return typed ? all : all.slice(0, RECENT_TASK_LIMIT)
+  }, [tasksQuery.data, typed])
+
+  const artifacts = useMemo(() => {
+    const all = artifactsQuery.data ?? []
+    return typed ? all : all.slice(0, RECENT_ARTIFACT_LIMIT)
+  }, [artifactsQuery.data, typed])
+
+  const paletteFiles = useMemo(() => {
+    const items: {
+      readonly value: string
+      readonly label: string
+      readonly detail: string
+      readonly keywords: readonly string[]
+      readonly updatedAt: number
+      readonly onOpen: () => void
+    }[] = []
+
+    for (const entry of workspaceFilesQuery.data ?? []) {
+      const name = entry.path.split("/").filter(Boolean).at(-1) || entry.path
+      items.push({
+        value: `wsfile:${entry.path}`,
+        label: name,
+        detail: entry.path,
+        keywords: [entry.path],
+        updatedAt: entry.updatedAt,
+        onOpen: () =>
+          openFileTab({
+            id: `file:${entry.path}`,
+            title: name,
+            subtitle: entry.path,
+            filePath: entry.path,
+          }),
       })
     }
 
-    for (const hit of sessionSearch.data ?? []) {
-      const existing = map.get(hit.id)
-      const hitTitle =
-        (hit.id === MAIN_THREAD_ID ? "Everything" : undefined) ||
-        hit.meta?.title ||
-        plainText(hit.title ?? "") ||
-        existing?.title ||
-        "Untitled channel"
-      map.set(hit.id, {
-        id: hit.id,
-        title: hitTitle,
-        preview: plainText(hit.preview ?? "") || existing?.preview || "",
-        icon: hit.meta?.icon ?? existing?.icon,
-        tone: hit.meta?.tone ?? existing?.tone,
-        updatedAt: hit.updatedAt ?? existing?.updatedAt,
-        fromSearch: true,
+    for (const file of storedFilesQuery.data ?? []) {
+      items.push({
+        value: `file:${file.id}`,
+        label: file.name,
+        detail: file.meta,
+        keywords: [file.kind, file.meta],
+        updatedAt: file.updatedAt ?? 0,
+        onOpen: () =>
+          openFileTab({
+            id: `file:${file.id}`,
+            title: file.name,
+            subtitle: file.meta,
+            fileUrl: `/api/files/${encodeURIComponent(file.id)}`,
+            mime: file.mime,
+          }),
       })
     }
 
-    return [...map.values()]
-  }, [sessions, sessionSearch.data])
+    items.sort((a, b) => b.updatedAt - a.updatedAt)
+    return typed ? items : items.slice(0, RECENT_FILE_LIMIT)
+  }, [workspaceFilesQuery.data, storedFilesQuery.data, typed, openFileTab])
+
+  const schedules = useMemo(() => {
+    const all = schedulesQuery.data?.entries ?? []
+    return typed ? all : all.slice(0, RECENT_SCHEDULE_LIMIT)
+  }, [schedulesQuery.data, typed])
 
   const runAndClose = (fn: () => void) => {
     setOpen(false)
@@ -136,344 +242,261 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
 
   const navigateChannel = (id: string) => {
     runAndClose(() => {
+      warmThread(id)
       openThread(id)
       onNavigateThread(id)
     })
   }
 
-  const trimmedQuery = query.trim()
-
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="dialog-backdrop fixed inset-0 z-50 transition-opacity duration-fast" />
-        <Dialog.Popup className="glass-palette fixed top-[14vh] left-1/2 z-50 w-[min(640px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden border border-hairline text-primary outline-none">
-          <Dialog.Title className="sr-only">Command palette</Dialog.Title>
-          <Dialog.Description className="sr-only">
-            Search channels, tasks, artifacts, files, schedules, and workspace actions.
-          </Dialog.Description>
+    <CommandDialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Search or run a command"
+      description="Search channels, tasks, artifacts, files, schedules, and commands."
+      className="rounded-[calc(var(--cds-radius)+var(--spacing)*1.5)]"
+    >
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        autoFocus
+        icon={<Search className="size-4" />}
+        aria-label="Search or run a command"
+        placeholder="Search or run a command"
+      />
+      <div role="status" aria-live="polite" className="sr-only">
+        {sessionSearch.isFetching && typed ? "Searching…" : null}
+      </div>
+      <CommandList>
+        <CommandEmpty>No matches. Try a channel name or command.</CommandEmpty>
 
-          <Command label="Command palette" loop className="flex flex-col">
-            {/* Search input */}
-            <div className="flex items-center gap-2.5 border-b border-hairline px-3.5 py-3">
-              <Search className="size-4 shrink-0 text-muted" />
-              <Command.Input
-                value={query}
-                onValueChange={setQuery}
-                autoFocus
-                placeholder="Jump to channel, task, artifact, file, or action…"
-                className="min-w-0 flex-1 bg-transparent text-body text-primary placeholder:text-muted outline-none"
-              />
-              {sessionSearch.isFetching && trimmedQuery.length > 0 && (
-                <span className="size-2 shrink-0 animate-pulse rounded-full bg-fill-accent" />
-              )}
-              <kbd className="rounded-md border border-line bg-surface-1 px-1.5 py-0.5 font-mono text-2xs text-muted">
-                Esc
-              </kbd>
-            </div>
+        <CommandGroup heading="Actions">
+          <CommandItem
+            value="action:new New Chat"
+            keywords={["new", "chat", "channel", "thread"]}
+            onSelect={() => navigateChannel(newThreadId())}
+          >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <SquarePen className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate" dir="auto">
+                New Chat
+              </span>
+            </span>
+            <CommandShortcut keys="Mod+N" />
+          </CommandItem>
 
-            {/* Results list */}
-            <Command.List className="tk-scroll max-h-[min(60vh,460px)] overflow-y-auto p-2">
-              <Command.Empty className="py-10 text-center text-footnote text-muted">
-                No matching results.
-              </Command.Empty>
+          <CommandItem
+            value="action:settings Open Settings…"
+            keywords={["settings", "preferences"]}
+            disabled
+          >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <Settings className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate" dir="auto">
+                Open Settings…
+              </span>
+            </span>
+            <CommandShortcut keys="Mod+," />
+          </CommandItem>
 
-              {/* Actions */}
-              <Command.Group heading="Actions" className={GROUP_HEADING_CLASS}>
-                <Command.Item
-                  value={
-                    trimmedQuery
-                      ? `create new channel ${trimmedQuery}`
-                      : "create new channel"
-                  }
-                  keywords={["new", "channel", "thread", "create", trimmedQuery]}
-                  onSelect={() => {
-                    const name = trimmedQuery || "New channel"
-                    const id = createChannel(name)
-                    navigateChannel(id)
-                  }}
-                  className={ITEM_CLASS}
-                >
-                  <Plus className="size-4 shrink-0 text-accent" />
-                  <span className="flex-1 truncate">
-                    {trimmedQuery ? `Create channel “${trimmedQuery}”` : "Create new channel"}
+          <CommandItem
+            value="action:shortcuts Keyboard Shortcuts"
+            keywords={["keyboard", "shortcuts", "hotkeys", "help"]}
+            onSelect={() => runAndClose(() => setShortcutsOpen(true))}
+          >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <Keyboard className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate" dir="auto">
+                Keyboard Shortcuts
+              </span>
+            </span>
+            <CommandShortcut keys="Mod+/" />
+          </CommandItem>
+        </CommandGroup>
+
+        <CommandGroup heading={typed ? "Channels" : "Recent"}>
+          {channelItems.map((session) => {
+            const g = glyphOf(session)
+            const GlyphIcon = g.Icon
+            const label = titleOf(session)
+            const keywords = [
+              plainText(session.preview ?? ""),
+              ...(matchedIds.has(session.id) && typed ? [trimmedQuery] : []),
+            ]
+            return (
+              <CommandItem
+                key={session.id}
+                value={`chat:${session.id} ${label}`}
+                keywords={keywords}
+                onSelect={() => navigateChannel(session.id)}
+              >
+                <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+                  <GlyphIcon className={cn("size-4", g.hue)} />
+                </span>
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+                  <span className="truncate" dir={dirOf(label)}>
+                    {label}
                   </span>
-                  <span className="text-2xs text-muted">Channel</span>
-                </Command.Item>
+                </span>
+                <span className="min-w-12 shrink-0 text-right text-caption tabular-nums text-secondary">
+                  {session.busy ? (
+                    <Orb status="working" className="ms-auto" />
+                  ) : (
+                    shortTime(session.updatedAt, now)
+                  )}
+                </span>
+              </CommandItem>
+            )
+          })}
 
-                <Command.Item
-                  value="go to everything main channel"
-                  keywords={["home", "main", "everything"]}
-                  onSelect={() => navigateChannel(MAIN_THREAD_ID)}
-                  className={ITEM_CLASS}
+          <CommandItem
+            value={`chat:${MAIN_THREAD_ID} Everything`}
+            keywords={["main", "channel", "everything"]}
+            onSelect={() => navigateChannel(MAIN_THREAD_ID)}
+          >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <Layers className="size-4 text-channel-clay-ink" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate">Everything</span>
+            </span>
+          </CommandItem>
+        </CommandGroup>
+
+        {tasks.length > 0 && (
+          <CommandGroup heading="Tasks">
+            {tasks.map((task) => (
+              <CommandItem
+                key={task.id}
+                value={`task:${task.id} ${task.title}`}
+                keywords={[task.note, task.status]}
+                onSelect={() => runAndClose(() => openTaskTab(task.id, task.title))}
+              >
+                <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+                  <TaskMark status={task.status} />
+                </span>
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+                  <span className="truncate" dir={dirOf(task.title)}>
+                    {task.title}
+                  </span>
+                </span>
+                {task.status === "needs-input" && (
+                  <span className="shrink-0 text-caption text-accent">Needs input</span>
+                )}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+
+        {artifacts.length > 0 && (
+          <CommandGroup heading="Artifacts">
+            {artifacts.map((artifact) => (
+              <CommandItem
+                key={artifact.id}
+                value={`artifact:${artifact.id} ${artifact.title}`}
+                keywords={[artifact.kind, artifact.slug]}
+                onSelect={() =>
+                  runAndClose(() => openArtifactTab(artifact.id, artifact.title, artifact.kind))
+                }
+              >
+                <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+                  <Sparkles className="size-4" />
+                </span>
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+                  <span className="truncate" dir={dirOf(artifact.title)}>
+                    {artifact.title}
+                  </span>
+                </span>
+                <span className="min-w-12 shrink-0 text-right text-caption tabular-nums text-secondary">
+                  {shortTime(artifact.updatedAt, now)}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+
+        {paletteFiles.length > 0 && (
+          <CommandGroup heading="Files">
+            {paletteFiles.map((item) => (
+              <CommandItem
+                key={item.value}
+                value={`${item.value} ${item.label}`}
+                keywords={[...item.keywords]}
+                onSelect={() => runAndClose(item.onOpen)}
+              >
+                <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+                  <FileText className="size-4" />
+                </span>
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+                  <span className="truncate" dir={dirOf(item.label)}>
+                    {item.label}
+                  </span>
+                </span>
+                <span className="max-w-44 shrink-0 truncate text-caption text-muted">
+                  {item.detail}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+
+        {schedules.length > 0 && (
+          <CommandGroup heading="Schedules">
+            {schedules.map((entry) => (
+              <CommandItem
+                key={entry.id}
+                value={`schedule:${entry.id} ${entry.name}`}
+                keywords={[entry.humanSchedule, entry.cron]}
+                onSelect={() =>
+                  runAndClose(() => {
+                    setTaskTab("scheduled")
+                    selectRightTab("tasks")
+                  })
+                }
+              >
+                <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+                  <Clock className="size-4" />
+                </span>
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+                  <span className="truncate" dir={dirOf(entry.name)}>
+                    {entry.name}
+                  </span>
+                </span>
+                <span className="shrink-0 text-caption text-muted">{entry.humanSchedule}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+      </CommandList>
+
+      <div
+        data-slot="command-footer"
+        className="relative flex flex-none items-center justify-between gap-2 rounded-b-[calc(var(--cds-radius)+var(--spacing)*1.5)] bg-neutral px-(--command-content-inset) py-2.5 font-medium text-body text-secondary [&_[data-slot=kbd-group]]:font-sans [&_[data-slot=kbd]]:bg-fill-ghost-hover [&_[data-slot=kbd]]:text-primary [&_[data-slot=kbd]]:ring-0"
+        aria-hidden="true"
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+          {FOOTER_HINTS.map(([keys, label]) => (
+            <span key={label} data-slot="kbd-group" className="inline-flex items-center gap-1">
+              {keys.map((k) => (
+                <kbd
+                  key={k}
+                  data-slot="kbd"
+                  className="pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded-sm px-1 font-medium font-sans text-caption"
                 >
-                  <Layers className="size-4 shrink-0 text-channel-clay-ink" />
-                  <span className="flex-1 truncate">Go to Everything</span>
-                </Command.Item>
-
-                <Command.Item
-                  value="open tasks panel"
-                  keywords={["todo", "tasks", "checklist"]}
-                  onSelect={() => runAndClose(() => selectRightTab("tasks"))}
-                  className={ITEM_CLASS}
-                >
-                  <CheckSquare className="size-4 shrink-0 text-secondary" />
-                  <span className="flex-1 truncate">Open Tasks</span>
-                </Command.Item>
-
-                <Command.Item
-                  value="open files panel"
-                  keywords={["files", "workspace", "artifacts", "explorer"]}
-                  onSelect={() => runAndClose(() => selectRightTab("files"))}
-                  className={ITEM_CLASS}
-                >
-                  <FolderOpen className="size-4 shrink-0 text-secondary" />
-                  <span className="flex-1 truncate">Open Files</span>
-                </Command.Item>
-
-                <Command.Item
-                  value="toggle left channels sidebar"
-                  keywords={["sidebar", "channels", "hide", "show"]}
-                  onSelect={() => runAndClose(() => toggleSidebar())}
-                  className={ITEM_CLASS}
-                >
-                  <PanelLeft className="size-4 shrink-0 text-secondary" />
-                  <span className="flex-1 truncate">Toggle channels sidebar</span>
-                  <kbd className="font-mono text-2xs text-muted">⌘B</kbd>
-                </Command.Item>
-
-                <Command.Item
-                  value="toggle right workspace sidebar"
-                  keywords={["sidebar", "workspace", "right", "panel"]}
-                  onSelect={() => runAndClose(() => toggleRightSidebar())}
-                  className={ITEM_CLASS}
-                >
-                  <PanelRight className="size-4 shrink-0 text-secondary" />
-                  <span className="flex-1 truncate">Toggle workspace panel</span>
-                  <kbd className="font-mono text-2xs text-muted">⌘.</kbd>
-                </Command.Item>
-
-                <Command.Item
-                  value="keyboard shortcuts"
-                  keywords={["help", "hotkeys", "keys"]}
-                  onSelect={() => runAndClose(() => setShortcutsOpen(true))}
-                  className={ITEM_CLASS}
-                >
-                  <Keyboard className="size-4 shrink-0 text-secondary" />
-                  <span className="flex-1 truncate">Keyboard shortcuts</span>
-                  <kbd className="font-mono text-2xs text-muted">⌘/</kbd>
-                </Command.Item>
-              </Command.Group>
-
-              {/* Channels */}
-              {mergedChannels.length > 0 && (
-                <Command.Group heading="Channels" className={GROUP_HEADING_CLASS}>
-                  {mergedChannels.map((ch) => {
-                    const IconComp = channelIconComponent(ch.icon, ch.id)
-                    const toneCls = channelToneClass(ch.tone, ch.id)
-                    return (
-                      <Command.Item
-                        key={ch.id}
-                        value={`channel ${ch.title} ${ch.id}`}
-                        keywords={[
-                          ch.title,
-                          ch.preview,
-                          ...(ch.fromSearch && trimmedQuery ? [trimmedQuery] : []),
-                        ]}
-                        onSelect={() => navigateChannel(ch.id)}
-                        className={ITEM_CLASS}
-                      >
-                        <IconComp className={cn("size-4 shrink-0", toneCls)} />
-                        <div className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate font-medium">{ch.title}</span>
-                          {ch.preview && (
-                            <span className="truncate text-2xs text-muted">{ch.preview}</span>
-                          )}
-                        </div>
-                        {ch.updatedAt ? (
-                          <span className="shrink-0 text-2xs text-muted tabular-nums">
-                            {shortTime(ch.updatedAt)}
-                          </span>
-                        ) : null}
-                      </Command.Item>
-                    )
-                  })}
-                </Command.Group>
-              )}
-
-              {/* Tasks */}
-              {tasks.length > 0 && (
-                <Command.Group heading="Tasks" className={GROUP_HEADING_CLASS}>
-                  {tasks.map((task) => (
-                    <Command.Item
-                      key={task.id}
-                      value={`task ${task.title} ${task.id}`}
-                      keywords={[task.title, task.note, task.status]}
-                      onSelect={() => runAndClose(() => openTaskTab(task.id, task.title))}
-                      className={ITEM_CLASS}
-                    >
-                      <CheckSquare
-                        className={cn(
-                          "size-4 shrink-0",
-                          task.resolved ? "text-success" : "text-secondary",
-                        )}
-                      />
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span
-                          className={cn(
-                            "truncate",
-                            task.resolved && "text-muted line-through",
-                          )}
-                        >
-                          {task.title}
-                        </span>
-                        {task.note && (
-                          <span className="truncate text-2xs text-muted">{task.note}</span>
-                        )}
-                      </div>
-                      <span className="shrink-0 text-2xs text-muted">{task.age}</span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
-              )}
-
-              {/* Artifacts */}
-              {artifacts.length > 0 && (
-                <Command.Group heading="Artifacts" className={GROUP_HEADING_CLASS}>
-                  {artifacts.map((art) => (
-                    <Command.Item
-                      key={art.id}
-                      value={`artifact ${art.title} ${art.slug} ${art.id}`}
-                      keywords={[art.title, art.kind, art.slug]}
-                      onSelect={() =>
-                        runAndClose(() => openArtifactTab(art.id, art.title, art.kind))
-                      }
-                      className={ITEM_CLASS}
-                    >
-                      <Sparkles className="size-4 shrink-0 text-accent" />
-                      <span className="min-w-0 flex-1 truncate">{art.title}</span>
-                      <span className="shrink-0 font-mono text-2xs text-muted">
-                        {art.publishedVersion > 0 ? `v${art.publishedVersion}` : art.kind}
-                      </span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
-              )}
-
-              {/* Files (workspace + stored) */}
-              {(workspaceFiles.length > 0 || storedFiles.length > 0) && (
-                <Command.Group heading="Files" className={GROUP_HEADING_CLASS}>
-                  {workspaceFiles.map((wf) => {
-                    const name = wf.path.split("/").pop() || wf.path
-                    const kind = fileKindFromName(name)
-                    return (
-                      <Command.Item
-                        key={`ws:${wf.path}`}
-                        value={`file ${name} ${wf.path}`}
-                        keywords={[name, wf.path]}
-                        onSelect={() =>
-                          runAndClose(() =>
-                            openFileTab({
-                              id: `file:${wf.path}`,
-                              title: name,
-                              subtitle: wf.path,
-                              filePath: wf.path,
-                            }),
-                          )
-                        }
-                        className={ITEM_CLASS}
-                      >
-                        {kind === "code" ? (
-                          <FileCode2 className="size-4 shrink-0 text-tint-orange" />
-                        ) : (
-                          <File className="size-4 shrink-0 text-secondary" />
-                        )}
-                        <div className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate">{name}</span>
-                          <span className="truncate text-2xs text-muted">{wf.path}</span>
-                        </div>
-                        <span className="shrink-0 text-2xs text-muted tabular-nums">
-                          {formatFileSize(wf.size)}
-                        </span>
-                      </Command.Item>
-                    )
-                  })}
-
-                  {storedFiles.map((sf) => (
-                    <Command.Item
-                      key={`stored:${sf.id}`}
-                      value={`stored file ${sf.name} ${sf.id}`}
-                      keywords={[sf.name, sf.mime ?? ""]}
-                      onSelect={() =>
-                        runAndClose(() =>
-                          openFileTab({
-                            id: `file:${sf.id}`,
-                            title: sf.name,
-                            fileUrl: `/api/files/${encodeURIComponent(sf.id)}`,
-                            mime: sf.mime,
-                          }),
-                        )
-                      }
-                      className={ITEM_CLASS}
-                    >
-                      <File className="size-4 shrink-0 text-secondary" />
-                      <span className="min-w-0 flex-1 truncate">{sf.name}</span>
-                      <span className="shrink-0 text-2xs text-muted tabular-nums">
-                        {sf.meta}
-                      </span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
-              )}
-
-              {/* Schedules */}
-              {schedules.length > 0 && (
-                <Command.Group heading="Schedules" className={GROUP_HEADING_CLASS}>
-                  {schedules.map((sched) => (
-                    <Command.Item
-                      key={sched.id}
-                      value={`schedule ${sched.name} ${sched.id}`}
-                      keywords={[sched.name, sched.humanSchedule, sched.prompt]}
-                      onSelect={() =>
-                        runAndClose(() => {
-                          setTaskTab("scheduled")
-                          selectRightTab("tasks")
-                        })
-                      }
-                      className={ITEM_CLASS}
-                    >
-                      <CalendarClock
-                        className={cn(
-                          "size-4 shrink-0",
-                          sched.enabled ? "text-accent" : "text-muted",
-                        )}
-                      />
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate">{sched.name}</span>
-                        <span className="truncate text-2xs text-muted">
-                          {sched.humanSchedule}
-                        </span>
-                      </div>
-                      <span className="shrink-0 text-2xs text-muted">
-                        {sched.enabled ? "Active" : "Paused"}
-                      </span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
-              )}
-            </Command.List>
-
-            {/* Footer hints */}
-            <div className="flex items-center justify-between border-t border-hairline px-3.5 py-2 text-2xs text-muted">
-              <div className="flex items-center gap-3">
-                <span>↑↓ Navigate</span>
-                <span>↵ Open</span>
-              </div>
-              <span>⌘K</span>
-            </div>
-          </Command>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+                  {k}
+                </kbd>
+              ))}
+              <span>{label}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    </CommandDialog>
   )
 }

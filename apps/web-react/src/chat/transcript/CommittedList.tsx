@@ -23,6 +23,7 @@ export interface CommittedListProps {
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
+  readonly onOpenImage?: (src: string, alt: string) => void
   readonly onRowCountChange?: () => void
   readonly className?: string
 }
@@ -157,6 +158,7 @@ export function CommittedList({
   onOpenFile,
   onOpenArtifact,
   onOpenThread,
+  onOpenImage,
   onRowCountChange,
   className,
 }: CommittedListProps) {
@@ -184,11 +186,13 @@ export function CommittedList({
     paddingStart: topPadding,
   })
 
+  const totalSize = virtualizer.getTotalSize()
+
   useEffect(() => {
-    if (rows.length > 0) {
+    if (rows.length > 0 && totalSize > 0) {
       onRowCountChange?.()
     }
-  }, [onRowCountChange, rows.length])
+  }, [onRowCountChange, rows.length, totalSize])
 
   const virtualItems = virtualizer.getVirtualItems()
 
@@ -206,6 +210,7 @@ export function CommittedList({
 
   return (
     <div
+      data-committed-list=""
       className={cn("relative w-full", className)}
       style={{ height: `${virtualizer.getTotalSize()}px` }}
       role="log"
@@ -230,6 +235,7 @@ export function CommittedList({
               onOpenFile,
               onOpenArtifact,
               onOpenThread,
+              onOpenImage,
             })}
           </div>
         )
@@ -247,6 +253,7 @@ function renderRow(
     readonly onOpenFile?: (file: OpenFileTarget) => void
     readonly onOpenArtifact?: (artifactId: string, title?: string) => void
     readonly onOpenThread?: (threadId: string) => void
+    readonly onOpenImage?: (src: string, alt: string) => void
   },
 ): ReactNode {
   switch (row.kind) {
@@ -271,6 +278,8 @@ function renderRow(
           status={row.status}
           isRoutine={row.isRoutine}
           onOpenFile={ctx.onOpenFile}
+          onOpenThread={ctx.onOpenThread}
+          onOpenImage={ctx.onOpenImage}
         />
       )
 
@@ -285,6 +294,7 @@ function renderRow(
           onOpenFile={ctx.onOpenFile}
           onOpenArtifact={ctx.onOpenArtifact}
           onOpenThread={ctx.onOpenThread}
+          onOpenImage={ctx.onOpenImage}
         />
       )
 

@@ -1,6 +1,20 @@
 import { assistantCitationLabel, parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
 import { parseMarkdownFileLink } from "@tock/client/shared/markdownLinks"
-import { ChevronDown, ChevronRight, FileText, MessageSquare, Quote, Sparkles } from "lucide-react"
+import { fileParts, splitMentions, type MentionKind } from "@tock/protocol"
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  FileText,
+  Folder,
+  Hash,
+  MessageSquare,
+  Plug,
+  Quote,
+  Sparkles,
+  User,
+} from "lucide-react"
 import {
   createContext,
   memo,
@@ -16,6 +30,8 @@ import Markdown, { type Components, type ExtraProps, type Options } from "react-
 import remarkGfm from "remark-gfm"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
+import { titleOf, useSessions } from "~/state/app-store"
+import { useArtifactsQuery, useStoredFilesQuery } from "~/state/queries"
 import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreamingText"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
@@ -28,21 +44,26 @@ export interface ChatMarkdownProps {
   readonly onSend?: (text: string) => void
   readonly onOpenFile?: (fileId: string, label: string) => void
   readonly onOpenThread?: (threadId: string) => void
+  readonly onOpenImage?: (src: string, alt: string) => void
   readonly renderOpenUI?: (code: string, isStreaming: boolean, index: number) => ReactNode
 }
 
 interface MarkdownActionsContextValue {
   readonly hasOpenFile: boolean
   readonly hasOpenThread: boolean
+  readonly hasOpenImage: boolean
   readonly openFile: (fileId: string, label: string) => void
   readonly openThread: (threadId: string) => void
+  readonly openImage: (src: string, alt: string) => void
 }
 
 const MarkdownActionsContext = createContext<MarkdownActionsContextValue>({
   hasOpenFile: false,
   hasOpenThread: false,
+  hasOpenImage: false,
   openFile: () => {},
   openThread: () => {},
+  openImage: () => {},
 })
 
 interface HastTextNode {
@@ -66,7 +87,65 @@ interface HastRootNode {
 type HastChildNode = HastTextNode | HastElementNode | { readonly type: string; readonly children?: HastChildNode[] }
 
 const SKIP_FOG_SUBTREE_TAGS = new Set(["pre", "style", "script"])
+const SKIP_MENTION_SUBTREE_TAGS = new Set(["pre", "code", "a", "style", "script"])
 const STRUCTURAL_CONTAINER_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr", "ul", "ol"])
+
+function rehypeMentions() {
+  return (tree: HastRootNode) => {
+    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null) => {
+      const nextChildren: HastChildNode[] = []
+      const structural = parentTag !== null && STRUCTURAL_CONTAINER_TAGS.has(parentTag)
+
+      for (const child of parent.children) {
+        if (
+          !structural &&
+          child.type === "text" &&
+          "value" in child &&
+          typeof child.value === "string" &&
+          (child.value.includes("@") || child.value.includes("#") || child.value.includes("/"))
+        ) {
+          const parts = splitMentions(child.value)
+          if (parts.length === 1 && typeof parts[0] === "string") {
+            nextChildren.push(child)
+            continue
+          }
+          for (const part of parts) {
+            if (typeof part === "string") {
+              if (part.length > 0) {
+                nextChildren.push({ type: "text", value: part })
+              }
+            } else {
+              nextChildren.push({
+                type: "element",
+                tagName: "span",
+                properties: {
+                  "data-tk-mention-kind": part.kind,
+                  "data-tk-mention-value": part.value,
+                },
+                children: [],
+              })
+            }
+          }
+          continue
+        }
+
+        if (child.type === "element" && "tagName" in child && Array.isArray(child.children)) {
+          if (!SKIP_MENTION_SUBTREE_TAGS.has(child.tagName)) {
+            walk(child, child.tagName)
+          }
+          nextChildren.push(child)
+          continue
+        }
+
+        nextChildren.push(child)
+      }
+
+      parent.children = nextChildren
+    }
+
+    walk(tree, null)
+  }
+}
 
 function rehypeFogText() {
   return (tree: HastRootNode) => {
@@ -122,7 +201,11 @@ function rehypeFogText() {
 }
 
 const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm]
-const FOG_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [rehypeFogText as never]
+const SETTLED_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [rehypeMentions as never]
+const FOG_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
+  rehypeMentions as never,
+  rehypeFogText as never,
+]
 
 const TOCK_FILE_HREF = /^(?:tock-file:|\/tock-file\/)([\w.-]+)$/i
 const TOCK_THREAD_HREF = /^(?:tock-thread:|\/tock-thread\/)([\w.-]+)$/i
@@ -333,7 +416,147 @@ function MarkdownTable({ children }: ComponentPropsWithoutRef<"table"> & ExtraPr
   )
 }
 
+function MarkdownMentionChip({
+  kind,
+  value,
+}: {
+  readonly kind: MentionKind
+  readonly value: string
+}) {
+  const actions = useContext(MarkdownActionsContext)
+  const sessions = useSessions()
+  const { data: storedFiles = [] } = useStoredFilesQuery()
+  const { data: artifacts = [] } = useArtifactsQuery()
+
+  const baseChip =
+    "inline-flex max-w-full items-center gap-1 rounded-chip bg-fill-control px-1.5 py-0.5 align-baseline text-footnote font-medium text-primary transition-colors duration-snap ease-out hover:bg-fill-control-hover"
+
+  if (kind === "file") {
+    const parts = fileParts(value)
+    const matchedFile = storedFiles.find((f) => f.id === parts.id)
+    const matchedArtifact = artifacts.find((a) => a.id === parts.id)
+    const label =
+      parts.name !== parts.id
+        ? parts.name
+        : matchedFile?.name ?? matchedArtifact?.title ?? `file-${parts.id.slice(0, 8)}`
+
+    if (actions.hasOpenFile) {
+      return (
+        <button
+          type="button"
+          data-slot="context-chip"
+          data-mention=""
+          data-kind="file"
+          data-value={value}
+          onClick={() => actions.openFile(parts.id, label)}
+          className={cn(baseChip, "cursor-pointer")}
+          title={label}
+        >
+          <FileText className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </button>
+      )
+    }
+
+    return (
+      <a
+        href={`/api/files/${encodeURIComponent(parts.id)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-slot="context-chip"
+        data-mention=""
+        data-kind="file"
+        data-value={value}
+        className={baseChip}
+        title={label}
+      >
+        <FileText className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </a>
+    )
+  }
+
+  if (kind === "channel") {
+    const session = sessions.find((s) => s.id === value)
+    const label = session ? titleOf(session) : value
+    if (actions.hasOpenThread) {
+      return (
+        <button
+          type="button"
+          data-slot="context-chip"
+          data-mention=""
+          data-kind="channel"
+          data-value={value}
+          onClick={() => actions.openThread(value)}
+          className={cn(baseChip, "cursor-pointer")}
+          title={`#${label}`}
+        >
+          <Hash className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </button>
+      )
+    }
+    return (
+      <a
+        href={`/t/${encodeURIComponent(value)}`}
+        data-slot="context-chip"
+        data-mention=""
+        data-kind="channel"
+        data-value={value}
+        className={baseChip}
+      >
+        <Hash className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </a>
+    )
+  }
+
+  if (kind === "skill") {
+    return (
+      <span
+        data-slot="context-chip"
+        data-mention=""
+        data-kind="skill"
+        data-value={value}
+        className={baseChip}
+      >
+        <span className="font-mono text-secondary" aria-hidden="true">
+          /
+        </span>
+        <span className="truncate">{value}</span>
+      </span>
+    )
+  }
+
+  const icon =
+    kind === "folder" ? (
+      <Folder className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+    ) : kind === "task" ? (
+      <CheckCircle2 className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+    ) : kind === "date" ? (
+      <Clock className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+    ) : kind === "app" ? (
+      <Plug className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+    ) : (
+      <User className="size-3 shrink-0 text-secondary" aria-hidden="true" />
+    )
+
+  return (
+    <span
+      data-slot="context-chip"
+      data-mention=""
+      data-kind={kind}
+      data-value={value}
+      className={baseChip}
+    >
+      {icon}
+      <span className="truncate">{value}</span>
+    </span>
+  )
+}
+
 function MarkdownImage({ src, alt, title }: ComponentPropsWithoutRef<"img"> & ExtraProps) {
+  const actions = useContext(MarkdownActionsContext)
   const raw = typeof src === "string" ? src.trim() : ""
   const tockFile = TOCK_FILE_HREF.exec(raw)
   const resolved = tockFile ? `/api/files/${encodeURIComponent(tockFile[1]!)}` : safeHref(raw)
@@ -345,7 +568,21 @@ function MarkdownImage({ src, alt, title }: ComponentPropsWithoutRef<"img"> & Ex
       title={title}
       loading="lazy"
       decoding="async"
-      className="my-2 max-h-[30rem] max-w-full rounded-lg object-contain"
+      data-markdown-image=""
+      onClick={
+        actions.hasOpenImage
+          ? (event) => {
+              if ((event.currentTarget as HTMLElement).closest("a")) return
+              event.preventDefault()
+              event.stopPropagation()
+              actions.openImage(resolved, alt ?? title ?? "Image")
+            }
+          : undefined
+      }
+      className={cn(
+        "my-2 max-h-[30rem] max-w-full rounded-lg object-contain",
+        actions.hasOpenImage && "cursor-zoom-in [a_&]:cursor-pointer",
+      )}
     />
   )
 }
@@ -370,26 +607,29 @@ function makeMarkdownComponents(isStreaming: boolean, withFog: boolean): Compone
     code({ children, className }) {
       return <code className={className}>{children}</code>
     },
-    ...(withFog
-      ? {
-          span(props: ComponentPropsWithoutRef<"span"> & ExtraProps) {
-            const data = props as Record<string, unknown>
-            const totalAttr = data["data-tk-fog-total"]
-            if (totalAttr !== undefined) {
-              const parsed = Number(totalAttr)
-              return <FogTotalReporter total={Number.isFinite(parsed) ? parsed : 0} />
-            }
-            const startAttr = data["data-tk-fog-start"]
-            const textAttr = data["data-tk-fog-text"]
-            if (startAttr !== undefined && typeof textAttr === "string") {
-              const start = Number(startAttr)
-              return <FogTextLeaf start={Number.isFinite(start) ? start : 0} value={textAttr} />
-            }
-            const { node: _node, ...rest } = props
-            return <span {...rest} />
-          },
+    span(props: ComponentPropsWithoutRef<"span"> & ExtraProps) {
+      const data = props as Record<string, unknown>
+      const mentionKind = data["data-tk-mention-kind"]
+      const mentionValue = data["data-tk-mention-value"]
+      if (typeof mentionKind === "string" && typeof mentionValue === "string") {
+        return <MarkdownMentionChip kind={mentionKind as MentionKind} value={mentionValue} />
+      }
+      if (withFog) {
+        const totalAttr = data["data-tk-fog-total"]
+        if (totalAttr !== undefined) {
+          const parsed = Number(totalAttr)
+          return <FogTotalReporter total={Number.isFinite(parsed) ? parsed : 0} />
         }
-      : {}),
+        const startAttr = data["data-tk-fog-start"]
+        const textAttr = data["data-tk-fog-text"]
+        if (startAttr !== undefined && typeof textAttr === "string") {
+          const start = Number(startAttr)
+          return <FogTextLeaf start={Number.isFinite(start) ? start : 0} value={textAttr} />
+        }
+      }
+      const { node: _node, ...rest } = props
+      return <span {...rest} />
+    },
   }
 }
 
@@ -399,7 +639,12 @@ const DRAINING_FOG_COMPONENTS = makeMarkdownComponents(false, true)
 
 const SealedMarkdownBlock = memo(function SealedMarkdownBlock({ content }: { readonly content: string }) {
   return (
-    <Markdown remarkPlugins={REMARK_PLUGINS} components={SETTLED_COMPONENTS} urlTransform={tockUrlTransform}>
+    <Markdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={SETTLED_REHYPE_PLUGINS}
+      components={SETTLED_COMPONENTS}
+      urlTransform={tockUrlTransform}
+    >
       {content}
     </Markdown>
   )
@@ -492,23 +737,27 @@ export function ChatMarkdown({
   onSend,
   onOpenFile,
   onOpenThread,
+  onOpenImage,
   renderOpenUI,
 }: ChatMarkdownProps) {
-  const callbacksRef = useRef({ onOpenFile, onOpenThread, onSend })
+  const callbacksRef = useRef({ onOpenFile, onOpenThread, onOpenImage, onSend })
   useLayoutEffect(() => {
-    callbacksRef.current = { onOpenFile, onOpenThread, onSend }
+    callbacksRef.current = { onOpenFile, onOpenThread, onOpenImage, onSend }
   })
 
   const hasOpenFile = Boolean(onOpenFile)
   const hasOpenThread = Boolean(onOpenThread)
+  const hasOpenImage = Boolean(onOpenImage)
   const actions = useMemo<MarkdownActionsContextValue>(
     () => ({
       hasOpenFile,
       hasOpenThread,
+      hasOpenImage,
       openFile: (fileId, label) => callbacksRef.current.onOpenFile?.(fileId, label),
       openThread: (threadId) => callbacksRef.current.onOpenThread?.(threadId),
+      openImage: (src, alt) => callbacksRef.current.onOpenImage?.(src, alt),
     }),
-    [hasOpenFile, hasOpenThread],
+    [hasOpenFile, hasOpenThread, hasOpenImage],
   )
 
   const segments = useMemo(() => splitOpenUISegments(text, isStreaming), [text, isStreaming])

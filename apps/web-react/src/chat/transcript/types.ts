@@ -29,6 +29,7 @@ export interface MarkdownRenderProps {
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
+  readonly onOpenImage?: (src: string, alt: string) => void
 }
 
 export interface SurfaceRenderProps {

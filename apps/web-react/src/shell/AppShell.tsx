@@ -1,4 +1,3 @@
-import { PanelLeftOpen, PanelRightOpen } from "lucide-react"
 import { lazy, Suspense, useEffect, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
 import { newThreadId, openThread } from "~/state/app-store"
@@ -37,7 +36,6 @@ export function AppShell({
   const hasQuickPeek = useWorkspaceStore((s) => s.quickPeek !== null)
   const shortcutsOpen = useWorkspaceStore((s) => s.shortcutsOpen)
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
-  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -100,75 +98,41 @@ export function AppShell({
         className,
       )}
     >
-      {/* Left sidebar: desktop rail + responsive mobile drawer */}
+      <a
+        className="fixed start-3 top-3 z-20 -translate-x-[200vw] rounded-md bg-surface-panel px-3 py-1.5 text-body text-primary no-underline focus-visible:translate-x-0"
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById("main")?.focus()
+        }}
+      >
+        Skip to chat
+      </a>
+
       {sidebarOpen && (
-        <>
-          <div
-            aria-hidden="true"
-            onClick={() => toggleSidebar(false)}
-            className="dialog-backdrop fixed inset-0 z-30 md:hidden"
-          />
-          <LeftSidebar
-            onNavigateThread={onNavigateThread}
-            className="fixed inset-y-0 left-0 z-40 md:static md:z-auto"
-          />
-        </>
+        <div
+          aria-hidden="true"
+          onClick={() => toggleSidebar(false)}
+          className="dialog-backdrop fixed inset-0 z-30 md:hidden"
+        />
       )}
 
-      {/* Main center stage */}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-page">
-        {/* Optional caller header, or compact floating reveal triggers when a sidebar is hidden */}
-        {header ? (
+      <LeftSidebar
+        onNavigateThread={onNavigateThread}
+        className={cn(
+          sidebarOpen && "max-md:fixed max-md:inset-y-0 max-md:start-0 max-md:z-40",
+        )}
+      />
+
+      <main
+        id="main"
+        tabIndex={-1}
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-page"
+      >
+        {header && (
           <div className="glass-header flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 border-b border-hairline px-3">
-            {!sidebarOpen && (
-              <button
-                type="button"
-                onClick={() => toggleSidebar(true)}
-                title="Show channels sidebar (⌘B)"
-                aria-label="Show channels sidebar"
-                className="flex size-7 shrink-0 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-fill-ghost-hover hover:text-primary"
-              >
-                <PanelLeftOpen className="size-4" />
-              </button>
-            )}
             <div className="min-w-0 flex-1">{header}</div>
-            {!rightSidebarOpen && (
-              <button
-                type="button"
-                onClick={() => toggleRightSidebar(true)}
-                title="Show workspace panel (⌘.)"
-                aria-label="Show workspace panel"
-                className="flex size-7 shrink-0 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-fill-ghost-hover hover:text-primary"
-              >
-                <PanelRightOpen className="size-4" />
-              </button>
-            )}
           </div>
-        ) : (
-          <>
-            {!sidebarOpen && (
-              <button
-                type="button"
-                onClick={() => toggleSidebar(true)}
-                title="Show channels sidebar (⌘B)"
-                aria-label="Show channels sidebar"
-                className="glass-pill absolute top-2.5 left-3 z-20 flex size-8 items-center justify-center rounded-lg border border-hairline text-secondary transition-colors hover:text-primary"
-              >
-                <PanelLeftOpen className="size-4" />
-              </button>
-            )}
-            {!rightSidebarOpen && (
-              <button
-                type="button"
-                onClick={() => toggleRightSidebar(true)}
-                title="Show workspace panel (⌘.)"
-                aria-label="Show workspace panel"
-                className="glass-pill absolute top-2.5 right-3 z-20 flex size-8 items-center justify-center rounded-lg border border-hairline text-secondary transition-colors hover:text-primary"
-              >
-                <PanelRightOpen className="size-4" />
-              </button>
-            )}
-          </>
         )}
 
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -176,7 +140,6 @@ export function AppShell({
         </div>
       </main>
 
-      {/* Right workspace sidebar */}
       {rightSidebarOpen && (
         <RightSidebar
           renderMarkdown={renderMarkdown}
@@ -185,7 +148,6 @@ export function AppShell({
         />
       )}
 
-      {/* Global overlays (code-split off initial bundle) */}
       {hasQuickPeek && (
         <Suspense fallback={null}>
           <LazyPreviewDialog renderMarkdown={renderMarkdown} />

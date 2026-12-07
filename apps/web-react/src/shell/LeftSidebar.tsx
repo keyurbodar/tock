@@ -1,26 +1,58 @@
-import { Menu } from "@base-ui/react/menu"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
-  Check,
+  ChevronRight,
+  Globe,
+  HelpCircle,
+  Info,
   Keyboard,
+  Layers,
+  LogOut,
+  Mail,
+  MailOpen,
+  Megaphone,
   MoreHorizontal,
-  PanelLeftClose,
+  PanelLeft,
   Pencil,
   Pin,
   PinOff,
   Plus,
   Search,
+  Settings,
+  Smartphone,
   Trash2,
-  Mail,
-  MailOpen,
   X,
 } from "lucide-react"
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react"
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogPopup,
+  DialogTitle,
+  IconButton,
+  Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuShortcut,
+  MenuTrigger,
+  Orb,
+  ScrollArea,
+  buttonClass,
+} from "~/components/ui"
 import { dirOf } from "~/lib/dir"
-import { channelIconComponent, channelToneClass } from "~/lib/glyph"
-import { shortTime } from "~/lib/time"
+import { glyphOf } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
-import type { ConnectionState } from "~/lib/rpc"
 import {
   createChannel,
   deleteThread,
@@ -29,11 +61,10 @@ import {
   titleOf,
   updateThread,
   useActiveThreadId,
-  useConnection,
   useOwner,
   useSessions,
-  useSessionsLoaded,
   warmThread,
+  type OwnerProfile,
   type Session,
 } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -43,18 +74,80 @@ export interface LeftSidebarProps {
   readonly className?: string
 }
 
-const CONNECTION_META: Readonly<
-  Record<ConnectionState, { readonly label: string; readonly dot: string }>
-> = {
-  open: { label: "Connected", dot: "bg-fill-success" },
-  connecting: { label: "Connecting…", dot: "bg-fill-warning animate-pulse" },
-  closed: { label: "Offline", dot: "bg-fill-danger" },
-  unauthorized: { label: "Signed out", dot: "bg-fill-danger" },
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+const initialOf = (name: string) =>
+  graphemes.segment(name.trim())[Symbol.iterator]().next().value?.segment.toLocaleUpperCase()
+
+const rowEnd =
+  "absolute end-1 top-1.5 flex gap-0 opacity-0 transition-opacity duration-fast group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-has-[[aria-expanded=true]]/row:opacity-100 group-has-[[data-popup-open]]/row:opacity-100 pointer-coarse:opacity-100"
+
+function RenameField({
+  session,
+  onClose,
+}: {
+  readonly session: Session
+  readonly onClose: () => void
+}) {
+  const label = titleOf(session)
+  const [draft, setDraft] = useState(label)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const doneRef = useRef(false)
+
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.focus()
+    el.select()
+  }, [])
+
+  const commit = (value: string | undefined) => {
+    if (doneRef.current) return
+    doneRef.current = true
+    onClose()
+    const title = value?.trim()
+    if (!title || title === label) return
+    void updateThread(session.id, { title }).catch((err) => {
+      pushAppToast({
+        type: "error",
+        title: "Couldn’t rename channel",
+        description: err instanceof Error ? err.message : String(err),
+      })
+    })
+  }
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    e.stopPropagation()
+    if (e.key === "Enter") {
+      e.preventDefault()
+      commit(e.currentTarget.value)
+    } else if (e.key === "Escape") {
+      e.preventDefault()
+      commit(undefined)
+    }
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      data-rename=""
+      maxLength={200}
+      aria-label="Channel name"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onKeyDown={handleKeyDown}
+      onBlur={(e) => commit(e.currentTarget.value)}
+      className="-mx-1 w-full rounded-sm bg-surface-panel px-1 text-primary caret-(--cds-text-accent) outline-none"
+    />
+  )
 }
 
 function ChannelRow({
   session,
-  active,
+  open,
   renaming,
   onStartRename,
   onFinishRename,
@@ -62,59 +155,24 @@ function ChannelRow({
   onDeleted,
 }: {
   readonly session: Session
-  readonly active: boolean
+  readonly open: boolean
   readonly renaming: boolean
   readonly onStartRename: () => void
   readonly onFinishRename: () => void
   readonly onSelect: () => void
   readonly onDeleted: () => void
 }) {
-  const isMain = session.id === MAIN_THREAD_ID
+  const g = glyphOf(session)
+  const GlyphIcon = g.Icon
   const label = titleOf(session)
-  const IconComp = channelIconComponent(session.meta?.icon, session.id)
-  const toneClass = channelToneClass(session.meta?.tone, session.id)
   const unread = Boolean(session.meta?.unread)
   const pinned = Boolean(session.meta?.pinned)
-  const working = session.status === "working" || session.busy
-  const needs = session.status === "needs"
-
-  const [draft, setDraft] = useState(label)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (renaming) {
-      setDraft(label)
-      requestAnimationFrame(() => {
-        inputRef.current?.focus()
-        inputRef.current?.select()
-      })
-    }
-  }, [renaming, label])
-
-  const commitRename = async () => {
-    const trimmed = draft.trim()
-    onFinishRename()
-    if (!trimmed || trimmed === label) return
-    try {
-      await updateThread(session.id, { title: trimmed })
-    } catch (err) {
-      pushAppToast({
-        type: "error",
-        title: "Couldn’t rename channel",
-        description: err instanceof Error ? err.message : String(err),
-      })
-    }
-  }
-
-  const handleRenameKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault()
-      void commitRename()
-    } else if (e.key === "Escape") {
-      e.preventDefault()
-      onFinishRename()
-    }
-  }
+  const orbStatus =
+    session.status === "working" || session.status === "needs" || session.status === "failed"
+      ? session.status
+      : session.busy
+        ? "working"
+        : null
 
   const handleTogglePin = () => {
     void updateThread(session.id, { pinned: !pinned }).catch((err) => {
@@ -151,436 +209,482 @@ function ChannelRow({
       })
   }
 
-  if (renaming) {
-    return (
-      <div className="flex h-8 items-center gap-1.5 rounded-lg bg-fill-field px-2 shadow-field-ring">
-        <IconComp className={cn("size-3.5 shrink-0", toneClass)} />
-        <input
-          ref={inputRef}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={handleRenameKeyDown}
-          onBlur={() => void commitRename()}
-          aria-label="Channel name"
-          className="min-w-0 flex-1 bg-transparent text-footnote text-primary outline-none"
-        />
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => void commitRename()}
-          aria-label="Save name"
-          className="flex size-5 items-center justify-center rounded text-secondary hover:bg-fill-ghost-hover hover:text-primary"
-        >
-          <Check className="size-3.5" />
-        </button>
-      </div>
-    )
-  }
-
   return (
-    <div
+    <li
+      data-row-wrap=""
+      data-id={session.id}
       className={cn(
-        "group relative flex h-8 items-center gap-2 rounded-lg px-2 transition-colors duration-fast",
-        active
-          ? "bg-fill-ghost-selected text-primary"
-          : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
+        "group/row relative ms-6 rounded-lg before:pointer-events-none before:absolute before:-start-2 before:top-1.5 before:h-3 before:w-2 before:rounded-es-sm before:border-s before:border-b before:border-strong",
+        open && "bg-fill-ghost-selected hover:layers-1-fill-ghost-hover",
       )}
-      onMouseEnter={() => warmThread(session.id)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.currentTarget.querySelector<HTMLElement>("[data-row-more]")?.click()
+      }}
     >
-      <button
-        type="button"
-        onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-2 text-start outline-none"
+      <a
+        href={`/t/${session.id}`}
+        data-row=""
+        className={cn(
+          "flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-xs rounded-lg px-sm text-start outline-hidden focus-visible:shadow-focus group-hover/row:pe-8 group-focus-within/row:pe-8 group-has-[[aria-expanded=true]]/row:pe-8 group-has-[[data-popup-open]]/row:pe-8 pointer-coarse:pe-8",
+          !open &&
+            "group-hover/row:bg-fill-ghost-hover group-has-[[aria-expanded=true]]/row:bg-fill-ghost-hover group-has-[[data-popup-open]]/row:bg-fill-ghost-hover",
+        )}
+        aria-current={open ? "page" : undefined}
+        aria-label={`${label} channel`}
+        onPointerEnter={() => warmThread(session.id)}
+        onClick={(e) => {
+          e.preventDefault()
+          if (!renaming) onSelect()
+        }}
+        onDoubleClick={() => onStartRename()}
       >
-        <IconComp className={cn("size-3.5 shrink-0", toneClass)} />
+        <span className="grid h-4 w-6 flex-none place-items-center">
+          <GlyphIcon className={cn("size-4", g.hue)} />
+        </span>
         <span
           dir={dirOf(label)}
           className={cn(
-            "min-w-0 flex-1 truncate text-footnote",
-            active || unread ? "font-medium text-primary" : "font-normal",
+            "min-w-0 flex-1 truncate text-body",
+            open ? "text-primary" : "text-secondary",
           )}
+          title={label}
         >
-          {label}
+          {renaming ? <RenameField session={session} onClose={onFinishRename} /> : label}
         </span>
-      </button>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        {needs ? (
-          <span
-            title="Needs your attention"
-            className="size-2 rounded-full bg-fill-warning"
-          />
-        ) : working ? (
-          <span
-            title="Working"
-            className="size-2 animate-pulse rounded-full bg-fill-accent"
-          />
-        ) : unread ? (
-          <span
-            title="Unread"
-            className="size-1.5 rounded-full bg-fill-accent"
-          />
-        ) : pinned && !isMain ? (
-          <Pin className="size-3 text-muted group-hover:hidden" />
-        ) : session.updatedAt ? (
-          <span className="text-2xs text-muted tabular-nums group-hover:hidden">
-            {shortTime(session.updatedAt)}
+        {orbStatus ? (
+          <span className="flex-none group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden">
+            <Orb status={orbStatus} />
           </span>
+        ) : unread && !open ? (
+          <span
+            aria-label="Unread"
+            className="size-1.75 flex-none rounded-full bg-fill-accent group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
+          />
         ) : null}
-
-        <Menu.Root>
-          <Menu.Trigger
-            aria-label={`Channel options for ${label}`}
-            className={cn(
-              "flex size-6 items-center justify-center rounded-md text-muted transition-opacity duration-fast hover:bg-fill-button-ghost-hover hover:text-primary focus-visible:opacity-100",
-              "opacity-0 group-hover:opacity-100 data-[popup-open]:opacity-100",
-            )}
+      </a>
+      <span data-part="row-end" className={rowEnd}>
+        <Menu>
+          <MenuTrigger
+            data-row-more=""
+            aria-label={`More for the ${label} channel`}
+            className={buttonClass("ghost", "icon-xs")}
           >
-            <MoreHorizontal className="size-3.5" />
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-50">
-              <Menu.Popup className="glass-menu min-w-40 border border-hairline p-1 text-footnote text-primary outline-none">
-                {!isMain && (
-                  <Menu.Item
-                    onClick={onStartRename}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[highlighted]:bg-fill-ghost-hover"
-                  >
-                    <Pencil className="size-3.5 text-secondary" />
-                    <span>Rename</span>
-                  </Menu.Item>
-                )}
-                {!isMain && (
-                  <Menu.Item
-                    onClick={handleTogglePin}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[highlighted]:bg-fill-ghost-hover"
-                  >
-                    {pinned ? (
-                      <>
-                        <PinOff className="size-3.5 text-secondary" />
-                        <span>Unpin</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pin className="size-3.5 text-secondary" />
-                        <span>Pin to top</span>
-                      </>
-                    )}
-                  </Menu.Item>
-                )}
-                <Menu.Item
-                  onClick={handleToggleUnread}
-                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[highlighted]:bg-fill-ghost-hover"
-                >
-                  {unread ? (
-                    <>
-                      <MailOpen className="size-3.5 text-secondary" />
-                      <span>Mark read</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mail className="size-3.5 text-secondary" />
-                      <span>Mark unread</span>
-                    </>
-                  )}
-                </Menu.Item>
-                {!isMain && (
-                  <>
-                    <Menu.Separator className="my-1 h-px bg-hairline" />
-                    <Menu.Item
-                      onClick={handleDelete}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-danger outline-none data-[highlighted]:bg-danger"
-                    >
-                      <Trash2 className="size-3.5" />
-                      <span>Delete channel</span>
-                    </Menu.Item>
-                  </>
-                )}
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      </div>
-    </div>
+            <MoreHorizontal />
+          </MenuTrigger>
+          <MenuContent side="bottom" align="start">
+            <MenuItem onClick={() => requestAnimationFrame(onStartRename)}>
+              <Pencil />
+              <span data-slot="menu-item-label" className="min-w-0 truncate">
+                Rename
+              </span>
+            </MenuItem>
+            <MenuItem onClick={handleTogglePin}>
+              {pinned ? <PinOff /> : <Pin />}
+              <span data-slot="menu-item-label" className="min-w-0 truncate">
+                {pinned ? "Unpin" : "Pin"}
+              </span>
+            </MenuItem>
+            <MenuItem onClick={handleToggleUnread}>
+              {unread ? <MailOpen /> : <Mail />}
+              <span data-slot="menu-item-label" className="min-w-0 truncate">
+                {unread ? "Mark read" : "Mark unread"}
+              </span>
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem variant="destructive" onClick={handleDelete}>
+              <Trash2 />
+              <span data-slot="menu-item-label" className="min-w-0 truncate">
+                Delete
+              </span>
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+      </span>
+    </li>
+  )
+}
+
+function NewMenu({
+  triggerClassName,
+  onNewChannel,
+  children,
+}: {
+  readonly triggerClassName: string
+  readonly onNewChannel: () => void
+  readonly children: ReactNode
+}) {
+  return (
+    <Menu>
+      <MenuTrigger className={triggerClassName} aria-label="New channel or group">
+        {children}
+      </MenuTrigger>
+      <MenuContent side="bottom" align="start">
+        <MenuItem onClick={onNewChannel}>
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            New channel
+          </span>
+        </MenuItem>
+        <MenuItem disabled>
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            New group
+          </span>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  )
+}
+
+function NewChannelDialog({
+  open,
+  onOpenChange,
+  onCreate,
+}: {
+  readonly open: boolean
+  readonly onOpenChange: (next: boolean) => void
+  readonly onCreate: (name: string) => void
+}) {
+  const [name, setName] = useState("")
+  const formRef = useRef<HTMLFormElement>(null)
+
+  useEffect(() => {
+    if (open) {
+      requestAnimationFrame(() => {
+        formRef.current?.querySelector<HTMLInputElement>("input")?.focus()
+      })
+    } else {
+      setName("")
+    }
+  }, [open])
+
+  const close = () => {
+    onOpenChange(false)
+    setName("")
+  }
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const title = name.trim()
+    if (!title) return
+    close()
+    onCreate(title)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
+      <DialogPopup className="max-w-100" showCloseButton={false}>
+        <form ref={formRef} className="flex flex-col" onSubmit={handleSubmit}>
+          <div className="flex items-start gap-xs ps-6 pe-4.5 pt-4.5">
+            <DialogTitle className="min-w-0 flex-1 text-title font-header text-primary">
+              New channel
+            </DialogTitle>
+            <DialogClose aria-label="Close" className={buttonClass("ghost", "icon-sm")}>
+              <X className="size-5" />
+            </DialogClose>
+          </div>
+          <div className="flex flex-col gap-lg px-6 pt-1 pb-6">
+            <DialogDescription>
+              A place to talk about one topic. Your main channel stays as it is.
+            </DialogDescription>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="new-channel-name" className="text-body font-control text-primary">
+                Name
+              </label>
+              <Input
+                id="new-channel-name"
+                autoFocus
+                placeholder="Q4 planning"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-xs px-6 pb-6">
+            <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
+            <Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>
+              Create
+            </Button>
+          </div>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+function Account({
+  owner,
+  onOpenShortcuts,
+}: {
+  readonly owner: OwnerProfile | null
+  readonly onOpenShortcuts: () => void
+}) {
+  const displayName = owner?.name || "Owner"
+
+  return (
+    <Menu>
+      <MenuTrigger
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl py-sm ps-1.5 pe-sm text-start outline-hidden transition-[background-color] duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover data-popup-open:bg-fill-ghost-hover"
+        aria-label="Account"
+      >
+        <span
+          className="grid size-avatar-sm flex-none place-items-center rounded-full bg-fill-warning text-[0.5625rem] leading-none font-control text-on-warning"
+          aria-hidden="true"
+        >
+          {initialOf(displayName) ?? "·"}
+        </span>
+        <span className="flex min-w-0 flex-1 items-center gap-1 text-body">
+          <span className="min-w-0 truncate font-control text-primary">{displayName}</span>
+          <span className="text-secondary">·</span>
+          <span className="text-secondary">Pro</span>
+        </span>
+      </MenuTrigger>
+      <MenuContent side="top" align="start" className="w-65.5">
+        {owner?.email && (
+          <div className="px-2.5 pt-1.5 pb-2 text-footnote text-secondary">{owner.email}</div>
+        )}
+        <MenuItem>
+          <Settings />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Settings
+          </span>
+        </MenuItem>
+        <MenuItem>
+          <Globe />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Language
+          </span>
+          <MenuShortcut>
+            <ChevronRight className="size-3.5" />
+          </MenuShortcut>
+        </MenuItem>
+        <MenuItem onClick={onOpenShortcuts}>
+          <Keyboard />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Keyboard shortcuts
+          </span>
+          <MenuShortcut>⌘ /</MenuShortcut>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem>
+          <HelpCircle />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Get help
+          </span>
+        </MenuItem>
+        <MenuItem>
+          <Info />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Learn more
+          </span>
+          <MenuShortcut>
+            <ChevronRight className="size-3.5" />
+          </MenuShortcut>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem>
+          <LogOut />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Log out
+          </span>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   )
 }
 
 export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
   const sessions = useSessions()
-  const sessionsLoaded = useSessionsLoaded()
   const activeThreadId = useActiveThreadId()
-  const connection = useConnection()
   const owner = useOwner()
 
+  const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
   const setPaletteOpen = useWorkspaceStore((s) => s.setPaletteOpen)
   const setShortcutsOpen = useWorkspaceStore((s) => s.setShortcutsOpen)
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
 
-  const [creating, setCreating] = useState(false)
-  const [newName, setNewName] = useState("")
+  const [naming, setNaming] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
-  const createInputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    if (creating) {
-      requestAnimationFrame(() => createInputRef.current?.focus())
-    }
-  }, [creating])
-
-  const mainSession: Session =
-    sessions.find((s) => s.id === MAIN_THREAD_ID) ?? {
-      id: MAIN_THREAD_ID,
-      busy: false,
-      status: "idle",
-      title: "Everything",
-      plainTitle: "Everything",
-      preview: "",
-      messageCount: 0,
-      updatedAt: 0,
-      needs: null,
-      needsKind: null,
-      meta: {
-        title: "Everything",
-        titleSource: null,
-        icon: null,
-        tone: null,
-        readAt: 0,
-        pinned: true,
-        pinnedAt: null,
-        folder: null,
-        snoozedUntil: null,
-        archived: false,
-        settledAt: null,
-        unread: false,
-      },
-    }
-
-  const userChannels = sessions.filter((s) => s.id !== MAIN_THREAD_ID && !s.meta?.archived)
-  const pinnedChannels = userChannels.filter((s) => Boolean(s.meta?.pinned))
-  const regularChannels = userChannels.filter((s) => !s.meta?.pinned)
+  const channels = useMemo(
+    () => sessions.filter((s) => s.id !== MAIN_THREAD_ID && !s.meta?.archived),
+    [sessions],
+  )
+  const isEverything = !activeThreadId || activeThreadId === MAIN_THREAD_ID
 
   const handleSelectThread = (id: string) => {
     openThread(id)
     onNavigateThread(id)
   }
 
-  const handleCreateSubmit = (e: FormEvent) => {
-    e.preventDefault()
-    const trimmed = newName.trim()
-    if (!trimmed) {
-      setCreating(false)
-      return
-    }
-    const id = createChannel(trimmed)
-    setNewName("")
-    setCreating(false)
+  const handleCreateChannel = (title: string) => {
+    const id = createChannel(title)
     handleSelectThread(id)
   }
 
-  const conn = CONNECTION_META[connection]
-
   return (
-    <aside
-      aria-label="Channels navigation"
-      className={cn(
-        "flex h-full w-nav shrink-0 flex-col border-e border-hairline bg-surface-sidebar text-primary select-none",
-        className,
-      )}
-    >
-      {/* Top header */}
-      <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-2 px-3">
-        <button
-          type="button"
-          onClick={() => handleSelectThread(MAIN_THREAD_ID)}
-          className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-start transition-colors hover:bg-fill-ghost-hover"
-        >
-          <span className="font-voice text-wordmark tracking-tight text-primary">tock</span>
-        </button>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            title="Search & commands (⌘K)"
-            aria-label="Open command palette"
-            className="flex h-7 items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2 text-caption text-secondary transition-colors hover:bg-fill-ghost-hover hover:text-primary"
-          >
-            <Search className="size-3.5" />
-            <kbd className="font-mono text-2xs text-muted">⌘K</kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => toggleSidebar(false)}
-            title="Hide sidebar (⌘B)"
-            aria-label="Hide sidebar"
-            className="flex size-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fill-ghost-hover hover:text-primary"
-          >
-            <PanelLeftClose className="size-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Scrollable channels list */}
-      <div className="tk-scroll flex-1 overflow-y-auto px-2 py-1">
-        {/* Everything pinned at top */}
-        <div className="mb-2">
-          <ChannelRow
-            session={mainSession}
-            active={activeThreadId === MAIN_THREAD_ID}
-            renaming={false}
-            onStartRename={() => undefined}
-            onFinishRename={() => undefined}
-            onSelect={() => handleSelectThread(MAIN_THREAD_ID)}
-            onDeleted={() => undefined}
-          />
-        </div>
-
-        {/* Pinned channels */}
-        {pinnedChannels.length > 0 && (
-          <div className="mb-3">
-            <div className="px-2 pb-1 text-2xs font-medium uppercase text-muted">Pinned</div>
-            <div className="flex flex-col gap-0.5">
-              {pinnedChannels.map((session) => (
-                <ChannelRow
-                  key={session.id}
-                  session={session}
-                  active={activeThreadId === session.id}
-                  renaming={renamingId === session.id}
-                  onStartRename={() => setRenamingId(session.id)}
-                  onFinishRename={() => setRenamingId(null)}
-                  onSelect={() => handleSelectThread(session.id)}
-                  onDeleted={() => {
-                    if (activeThreadId === session.id) handleSelectThread(MAIN_THREAD_ID)
-                  }}
-                />
-              ))}
-            </div>
-          </div>
+    <>
+      <aside
+        data-app-sidebar=""
+        data-collapsed={sidebarOpen ? undefined : ""}
+        inert={!sidebarOpen || undefined}
+        className={cn(
+          "relative min-h-0 w-(--spacing-nav) flex-none overflow-hidden transition-[width,opacity] duration-sheet ease-snap data-collapsed:w-0 data-collapsed:opacity-0",
+          className,
         )}
-
-        {/* Channels section */}
-        <div>
-          <div className="flex items-center justify-between px-2 pb-1">
-            <span className="text-2xs font-medium uppercase text-muted">Channels</span>
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              title="New channel"
-              aria-label="New channel"
-              className="flex size-5 items-center justify-center rounded text-muted transition-colors hover:bg-fill-ghost-hover hover:text-primary"
-            >
-              <Plus className="size-3.5" />
-            </button>
-          </div>
-
-          {!sessionsLoaded && userChannels.length === 0 ? (
-            <div className="flex flex-col gap-1 px-1 py-1">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="h-7 animate-skeleton rounded-lg bg-fill-control"
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-0.5">
-              {regularChannels.map((session) => (
-                <ChannelRow
-                  key={session.id}
-                  session={session}
-                  active={activeThreadId === session.id}
-                  renaming={renamingId === session.id}
-                  onStartRename={() => setRenamingId(session.id)}
-                  onFinishRename={() => setRenamingId(null)}
-                  onSelect={() => handleSelectThread(session.id)}
-                  onDeleted={() => {
-                    if (activeThreadId === session.id) handleSelectThread(MAIN_THREAD_ID)
-                  }}
-                />
-              ))}
-            </div>
-          )}
-
-          {/* Inline "+ New Channel" input */}
-          <div className="mt-1.5">
-            {creating ? (
-              <form
-                onSubmit={handleCreateSubmit}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-fill-field px-2 shadow-field-ring"
-              >
-                <Plus className="size-3.5 shrink-0 text-muted" />
-                <input
-                  ref={createInputRef}
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      setCreating(false)
-                      setNewName("")
-                    }
-                  }}
-                  placeholder="Channel name…"
-                  aria-label="New channel name"
-                  className="min-w-0 flex-1 bg-transparent text-footnote text-primary placeholder:text-muted outline-none"
-                />
-                <button
-                  type="submit"
-                  aria-label="Create channel"
-                  className="flex size-5 items-center justify-center rounded text-secondary hover:bg-fill-ghost-hover hover:text-primary"
-                >
-                  <Check className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreating(false)
-                    setNewName("")
-                  }}
-                  aria-label="Cancel"
-                  className="flex size-5 items-center justify-center rounded text-muted hover:bg-fill-ghost-hover hover:text-primary"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setCreating(true)}
-                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-footnote text-muted transition-colors hover:bg-fill-ghost-hover hover:text-primary"
-              >
-                <Plus className="size-3.5 shrink-0" />
-                <span>New channel</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Connection status footer */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline px-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={cn("size-2 shrink-0 rounded-full", conn.dot)} />
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-caption font-medium text-primary">
-              {owner?.name || conn.label}
-            </span>
-            {owner?.name && (
-              <span className="truncate text-2xs text-muted">{conn.label}</span>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShortcutsOpen(true)}
-          title="Keyboard shortcuts (⌘/)"
-          aria-label="Keyboard shortcuts"
-          className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fill-ghost-hover hover:text-primary"
+      >
+        <nav
+          aria-label="Channels"
+          className="flex h-full w-(--spacing-nav) min-h-0 flex-col overflow-hidden border-e bg-page"
         >
-          <Keyboard className="size-3.5" />
-        </button>
-      </div>
-    </aside>
+          <div className="mx-pad-sm flex shrink-0 items-center gap-1 border-b pt-[calc(var(--cds-pad-md)+(var(--cds-h-control)-var(--cds-avatar-md))/2)] pb-sm">
+            <span className="grid size-avatar-md flex-none place-items-center">
+              <IconButton
+                data-sidebar-close=""
+                variant="ghost-muted"
+                size="icon-sm"
+                label="Hide sidebar"
+                side="right"
+                onClick={() => toggleSidebar(false)}
+              >
+                <PanelLeft className="size-5" />
+              </IconButton>
+            </span>
+            <h2 className="m-0 flex min-w-0 flex-1 items-center">
+              <a
+                href={`/t/${MAIN_THREAD_ID}`}
+                className="rounded-sm font-voice text-wordmark text-primary no-underline outline-hidden focus-visible:shadow-focus"
+                onClick={(e) => {
+                  e.preventDefault()
+                  handleSelectThread(MAIN_THREAD_ID)
+                }}
+              >
+                Tock
+              </a>
+            </h2>
+            <Menu>
+              <MenuTrigger
+                className={buttonClass("ghost-muted", "icon-sm", "cds-size-base")}
+                aria-label="More options"
+              >
+                <MoreHorizontal className="size-5" />
+              </MenuTrigger>
+              <MenuContent side="bottom" align="center">
+                <MenuItem onClick={() => setShortcutsOpen(true)}>
+                  <Keyboard />
+                  <span data-slot="menu-item-label" className="min-w-0 truncate">
+                    Keyboard shortcuts
+                  </span>
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+            <IconButton
+              variant="ghost-muted"
+              size="icon-sm"
+              label="Search"
+              side="bottom"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Search className="size-5" />
+            </IconButton>
+          </div>
+
+          <ScrollArea
+            className="min-h-28 flex-1"
+            viewportClassName="overflow-x-hidden"
+            orientation="vertical"
+          >
+            <div className="flex flex-col" data-roster="">
+              <ul className="m-0 flex shrink-0 list-none flex-col gap-xs px-sm pt-1">
+                <li
+                  className={cn(
+                    "group/row relative rounded-xl",
+                    isEverything && "bg-fill-ghost-selected hover:layers-1-fill-ghost-hover",
+                  )}
+                >
+                  <a
+                    href={`/t/${MAIN_THREAD_ID}`}
+                    aria-current={isEverything ? "page" : undefined}
+                    className={cn(
+                      "flex w-full min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 rounded-xl px-sm py-1 ps-0.5 text-start outline-hidden focus-visible:shadow-focus group-hover/row:pe-14 group-focus-within/row:pe-14 pointer-coarse:pe-14",
+                      !isEverything && "group-hover/row:bg-fill-ghost-hover",
+                    )}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      handleSelectThread(MAIN_THREAD_ID)
+                    }}
+                  >
+                    <span className="grid size-7 flex-none place-items-center">
+                      <Layers className="size-4 text-channel-clay-ink" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-body font-control text-primary">
+                      Everything
+                    </span>
+                  </a>
+                  <span data-part="row-end" className={rowEnd}>
+                    <NewMenu
+                      triggerClassName={buttonClass("ghost", "icon-xs")}
+                      onNewChannel={() => setNaming(true)}
+                    >
+                      <Plus />
+                    </NewMenu>
+                  </span>
+                </li>
+              </ul>
+
+              <div className="relative flex shrink-0 flex-col gap-0.5 px-sm pb-sm">
+                <ul
+                  aria-label="Channels"
+                  className="-mx-2 -my-0.5 flex shrink-0 list-none flex-col gap-0.5 px-2 py-0.5"
+                >
+                  {channels.map((session) => (
+                    <ChannelRow
+                      key={session.id}
+                      session={session}
+                      open={activeThreadId === session.id}
+                      renaming={renamingId === session.id}
+                      onStartRename={() => setRenamingId(session.id)}
+                      onFinishRename={() => setRenamingId(null)}
+                      onSelect={() => handleSelectThread(session.id)}
+                      onDeleted={() => {
+                        if (activeThreadId === session.id) handleSelectThread(MAIN_THREAD_ID)
+                      }}
+                    />
+                  ))}
+                </ul>
+                <div className="flex shrink-0 items-center gap-xs pe-1">
+                  <NewMenu
+                    triggerClassName="ms-6 flex h-9 w-full min-w-0 cursor-pointer items-center gap-xs rounded-lg px-sm text-start text-body text-secondary outline-hidden transition-[background-color] duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus data-popup-open:bg-fill-ghost-hover"
+                    onNewChannel={() => setNaming(true)}
+                  >
+                    <span className="grid h-4 w-6 flex-none place-items-center">
+                      <Plus className="size-4" />
+                    </span>
+                    New channel
+                  </NewMenu>
+                </div>
+              </div>
+            </div>
+          </ScrollArea>
+
+          <div className="flex shrink-0 items-center gap-xs border-t p-sm">
+            <Account owner={owner} onOpenShortcuts={() => setShortcutsOpen(true)} />
+            <span className="flex items-center gap-xs">
+              <IconButton label="Get the app" size="icon-xs" variant="ghost-muted">
+                <Smartphone />
+              </IconButton>
+              <IconButton label="Send feedback" size="icon-xs" variant="ghost-muted">
+                <Megaphone />
+              </IconButton>
+            </span>
+          </div>
+        </nav>
+      </aside>
+
+      <NewChannelDialog
+        open={naming}
+        onOpenChange={setNaming}
+        onCreate={handleCreateChannel}
+      />
+    </>
   )
 }

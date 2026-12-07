@@ -72,7 +72,7 @@ export interface WorkspaceUIState {
 export const useWorkspaceStore = create<WorkspaceUIState>()(
   persist(
     (set, get) => ({
-      sidebarOpen: true,
+      sidebarOpen: typeof window === "undefined" ? true : window.innerWidth >= 768,
       rightSidebarOpen: true,
       rightSidebarExpanded: false,
       rightSidebarWidth: DEFAULT_RIGHT_WIDTH,

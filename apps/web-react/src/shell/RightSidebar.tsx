@@ -1,24 +1,44 @@
 import {
-  CheckSquare,
   File,
   FileCode2,
-  FolderOpen,
+  FileText,
+  Files,
+  Image as ImageIcon,
+  ListChecks,
   Maximize2,
   Minimize2,
   PanelRightClose,
   Sparkles,
   X,
 } from "lucide-react"
-import { lazy, Suspense, useRef, useState, type PointerEvent, type ReactNode } from "react"
+import {
+  lazy,
+  Suspense,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react"
+import { IconButton } from "~/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip"
 import { cn } from "~/lib/utils"
+import { useTasksQuery } from "~/state/queries"
 import { useWorkspaceStore, type RightSidebarTab } from "~/state/workspace-store"
 import { FilesTab } from "./FilesTab"
 import { TaskDetailTab } from "./TaskDetailTab"
-import { TasksTab } from "./TasksTab"
+import { TaskMark, TasksTab } from "./TasksTab"
+
+export { TaskMark }
 
 const LazyArtifactViewerTab = lazy(() =>
   import("./ArtifactViewerTab").then((m) => ({ default: m.ArtifactViewerTab })),
 )
+
+const MAX_KEEP_ALIVE_TABS = 6
+const MIN_SIDEBAR_WIDTH = 320
+const MAX_SIDEBAR_WIDTH = 900
+const MIN_CHAT_WIDTH = 324
 
 export interface RightSidebarProps {
   readonly renderMarkdown?: (markdown: string) => ReactNode
@@ -26,11 +46,21 @@ export interface RightSidebarProps {
   readonly className?: string
 }
 
+function isViewerTab(tab: RightSidebarTab): boolean {
+  return tab.kind === "artifact" || tab.kind === "file"
+}
+
 function DynamicTabIcon({ tab }: { readonly tab: RightSidebarTab }) {
-  if (tab.kind === "artifact") return <Sparkles className="size-3.5 shrink-0 text-accent" />
-  if (tab.kind === "task") return <CheckSquare className="size-3.5 shrink-0 text-secondary" />
-  if (tab.fileKind === "code") return <FileCode2 className="size-3.5 shrink-0 text-tint-orange" />
-  return <File className="size-3.5 shrink-0 text-secondary" />
+  if (tab.kind === "task") return <ListChecks className="size-3.5 shrink-0" />
+  if (tab.kind === "artifact") return <Sparkles className="size-3.5 shrink-0" />
+  if (tab.fileKind === "image" || tab.mime?.startsWith("image/")) {
+    return <ImageIcon className="size-3.5 shrink-0" />
+  }
+  if (tab.fileKind === "code") return <FileCode2 className="size-3.5 shrink-0" />
+  if (tab.fileKind === "doc" || tab.fileKind === "pdf" || tab.mime === "application/pdf") {
+    return <FileText className="size-3.5 shrink-0" />
+  }
+  return <File className="size-3.5 shrink-0" />
 }
 
 export function RightSidebar({
@@ -42,6 +72,7 @@ export function RightSidebar({
   const rightSidebarExpanded = useWorkspaceStore((s) => s.rightSidebarExpanded)
   const activeTabId = useWorkspaceStore((s) => s.activeTabId)
   const openTabs = useWorkspaceStore((s) => s.openTabs)
+  const mruTabs = useWorkspaceStore((s) => s.mruTabs)
 
   const setRightSidebarWidth = useWorkspaceStore((s) => s.setRightSidebarWidth)
   const selectRightTab = useWorkspaceStore((s) => s.selectRightTab)
@@ -49,148 +80,226 @@ export function RightSidebar({
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar)
   const toggleRightSidebarExpanded = useWorkspaceStore((s) => s.toggleRightSidebarExpanded)
 
-  const [resizing, setResizing] = useState(false)
+  const { data: tasks = [] } = useTasksQuery()
+
+  const needsYou = useMemo(
+    () => tasks.filter((t) => !t.resolved && t.status === "needs-input").length,
+    [tasks],
+  )
+  const anyWorking = useMemo(
+    () => tasks.some((t) => !t.resolved && t.status === "working"),
+    [tasks],
+  )
+
+  const [dragging, setDragging] = useState(false)
+  const asideRef = useRef<HTMLElement>(null)
   const dragStartRef = useRef<{ readonly x: number; readonly width: number } | null>(null)
 
+  const keptViewerTabs = useMemo(() => {
+    const viewerIds = new Set(openTabs.filter(isViewerTab).map((t) => t.id))
+    const mru = mruTabs.filter((id) => viewerIds.has(id))
+    const ordered =
+      activeTabId && viewerIds.has(activeTabId)
+        ? [activeTabId, ...mru.filter((id) => id !== activeTabId)]
+        : mru
+    const kept = new Set(ordered.slice(0, MAX_KEEP_ALIVE_TABS))
+    return openTabs.filter((tab) => isViewerTab(tab) && kept.has(tab.id))
+  }, [openTabs, mruTabs, activeTabId])
+
+  const activeDynamicTab = useMemo(
+    () => openTabs.find((t) => t.id === activeTabId),
+    [openTabs, activeTabId],
+  )
+
+  const activeTaskId =
+    activeDynamicTab?.kind === "task" && activeDynamicTab.taskId
+      ? activeDynamicTab.taskId
+      : null
+
+  const sidebarWidth = rightSidebarExpanded
+    ? `min(max(680px, 55vw), calc(100vw - ${MIN_CHAT_WIDTH}px))`
+    : `min(${rightSidebarWidth}px, calc(100vw - ${MIN_CHAT_WIDTH}px))`
+
+  const endResize = () => {
+    dragStartRef.current = null
+    setDragging(false)
+  }
+
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (rightSidebarExpanded) return
+    if (e.button !== 0) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    dragStartRef.current = { x: e.clientX, width: rightSidebarWidth }
-    setResizing(true)
+    const startWidth = asideRef.current?.getBoundingClientRect().width ?? rightSidebarWidth
+    dragStartRef.current = { x: e.clientX, width: startWidth }
+    setDragging(true)
   }
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const start = dragStartRef.current
     if (!start) return
-    const delta = start.x - e.clientX
-    setRightSidebarWidth(start.width + delta)
+    const maxAllowed = Math.min(
+      MAX_SIDEBAR_WIDTH,
+      Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth - MIN_CHAT_WIDTH),
+    )
+    const nextWidth = Math.round(start.width + (start.x - e.clientX))
+    setRightSidebarWidth(Math.max(MIN_SIDEBAR_WIDTH, Math.min(maxAllowed, nextWidth)))
   }
 
   const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
     if (!dragStartRef.current) return
-    dragStartRef.current = null
-    setResizing(false)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
     }
+    endResize()
   }
-
-  const activeDynamicTab = openTabs.find((t) => t.id === activeTabId)
 
   return (
     <aside
-      aria-label="Workspace panel"
-      style={
-        rightSidebarExpanded
-          ? { width: "min(760px, 58vw)" }
-          : { width: `${rightSidebarWidth}px` }
-      }
+      ref={asideRef}
+      data-tone="clay"
+      aria-label="Right sidebar"
+      style={{ width: sidebarWidth }}
       className={cn(
-        "relative flex h-full shrink-0 flex-col border-s border-hairline bg-surface-panel text-primary",
-        resizing && "select-none",
+        "relative flex min-h-0 flex-none flex-col border-s border-hairline bg-surface-1 text-primary",
+        !dragging && "transition-[width] duration-base ease-snap",
         className,
       )}
     >
-      {/* Drag resize handle */}
-      {!rightSidebarExpanded && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize workspace panel"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+      <div
+        data-resize-handle=""
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize right sidebar"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={endResize}
+        onLostPointerCapture={endResize}
+        className="group/resize absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize touch-none"
+      >
+        <span
           className={cn(
-            "absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize transition-colors",
-            resizing ? "bg-fill-accent/40" : "hover:bg-fill-accent/25",
+            "absolute inset-y-0 start-1 w-px transition-colors duration-fast",
+            dragging
+              ? "w-0.5 bg-fill-accent"
+              : "bg-transparent group-hover/resize:bg-line-strong",
           )}
         />
-      )}
+      </div>
 
-      {/* Tab strip header */}
-      <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 border-b border-hairline bg-surface-1 px-2">
-        <div
-          role="tablist"
-          aria-label="Workspace tabs"
-          className="tk-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
-        >
-          {/* Pinned: Tasks */}
+      <div
+        data-right-sidebar-tabs=""
+        className="flex h-10 flex-none items-center gap-1 border-b border-hairline bg-surface-1 px-2 select-none"
+      >
+        <div role="tablist" aria-label="Pinned workspace tabs" className="flex flex-none items-center gap-0.5">
           <button
             type="button"
             role="tab"
+            data-fixed-tab="tasks"
+            data-active={activeTabId === "tasks" ? "" : undefined}
             aria-selected={activeTabId === "tasks"}
+            aria-current={activeTabId === "tasks" ? "page" : undefined}
             onClick={() => selectRightTab("tasks")}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-footnote font-medium transition-colors duration-fast",
+              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-caption font-control outline-none transition-colors duration-fast focus-visible:shadow-focus",
               activeTabId === "tasks"
                 ? "bg-fill-ghost-selected text-primary"
                 : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
             )}
           >
-            <CheckSquare className="size-3.5" />
+            {needsYou === 0 && anyWorking ? (
+              <span
+                aria-hidden="true"
+                className="size-3.5 animate-spin rounded-full border-[1.5px] border-line border-t-fill-accent"
+              />
+            ) : (
+              <ListChecks className="size-3.5" />
+            )}
             <span>Tasks</span>
+            {needsYou > 0 && (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-tint-yellow px-1 text-2xs font-medium text-warning tabular-nums">
+                {needsYou}
+              </span>
+            )}
           </button>
 
-          {/* Pinned: Files */}
           <button
             type="button"
             role="tab"
+            data-fixed-tab="files"
+            data-active={activeTabId === "files" ? "" : undefined}
             aria-selected={activeTabId === "files"}
+            aria-current={activeTabId === "files" ? "page" : undefined}
             onClick={() => selectRightTab("files")}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-footnote font-medium transition-colors duration-fast",
+              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-caption font-control outline-none transition-colors duration-fast focus-visible:shadow-focus",
               activeTabId === "files"
                 ? "bg-fill-ghost-selected text-primary"
                 : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
             )}
           >
-            <FolderOpen className="size-3.5" />
+            <Files className="size-3.5" />
             <span>Files</span>
           </button>
+        </div>
 
-          {openTabs.length > 0 && (
-            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-hairline" />
-          )}
+        {openTabs.length > 0 && (
+          <span aria-hidden="true" className="mx-0.5 h-4 w-px flex-none bg-hairline" />
+        )}
 
-          {/* Dynamic tabs */}
+        <div className="tk-scroll flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
           {openTabs.map((tab) => {
             const active = activeTabId === tab.id
             return (
               <div
                 key={tab.id}
-                role="tab"
-                aria-selected={active}
-                onMouseDown={(e) => {
+                data-dynamic-tab={tab.id}
+                data-active={active ? "" : undefined}
+                onAuxClick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault()
                     closeRightTab(tab.id)
                   }
                 }}
                 className={cn(
-                  "group inline-flex h-8 max-w-44 shrink-0 items-center gap-1 rounded-lg ps-2.5 pe-1 transition-colors duration-fast",
+                  "group/tab flex h-7 max-w-44 shrink-0 items-center gap-0.5 rounded-md pe-0.5 transition-colors duration-fast",
                   active
                     ? "bg-fill-ghost-selected text-primary"
                     : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
                 )}
               >
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => selectRightTab(tab.id)}
+                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md ps-2 pe-1 text-caption font-control text-inherit outline-none focus-visible:shadow-focus"
+                      >
+                        <DynamicTabIcon tab={tab} />
+                        <span className="min-w-0 truncate">{tab.title}</span>
+                      </button>
+                    }
+                  />
+                  <TooltipContent side="bottom">
+                    <div className="flex flex-col">
+                      <span>{tab.title}</span>
+                      {tab.subtitle && <span className="text-secondary">{tab.subtitle}</span>}
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
                 <button
                   type="button"
-                  onClick={() => selectRightTab(tab.id)}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-start outline-none"
-                >
-                  <DynamicTabIcon tab={tab} />
-                  <span className="truncate text-footnote font-medium">{tab.title}</span>
-                </button>
-                <button
-                  type="button"
+                  aria-label={`Close ${tab.title}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     closeRightTab(tab.id)
                   }}
-                  aria-label={`Close ${tab.title}`}
-                  className="flex size-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-fill-button-ghost-hover hover:text-primary"
+                  className={cn(
+                    "grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-secondary opacity-0 transition-opacity duration-fast hover:bg-fill-button-ghost-hover hover:text-primary group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus",
+                    active && "opacity-75 hover:opacity-100",
+                  )}
                 >
                   <X className="size-3" />
                 </button>
@@ -199,64 +308,77 @@ export function RightSidebar({
           })}
         </div>
 
-        {/* Expand & close controls */}
-        <div className="flex shrink-0 items-center gap-0.5 border-s border-hairline ps-1.5">
-          <button
-            type="button"
+        <div className="flex flex-none items-center gap-0.5">
+          <IconButton
+            variant="ghost-muted"
+            size="icon-xs"
+            side="bottom"
+            label={rightSidebarExpanded ? "Restore sidebar width" : "Expand sidebar width"}
             onClick={() => toggleRightSidebarExpanded()}
-            title={rightSidebarExpanded ? "Restore panel width" : "Expand panel"}
-            aria-label={rightSidebarExpanded ? "Restore panel width" : "Expand panel"}
-            className="flex size-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fill-ghost-hover hover:text-primary"
           >
             {rightSidebarExpanded ? (
               <Minimize2 className="size-3.5" />
             ) : (
               <Maximize2 className="size-3.5" />
             )}
-          </button>
+          </IconButton>
 
-          <button
-            type="button"
+          <IconButton
+            variant="ghost-muted"
+            size="icon-xs"
+            side="bottom"
+            label="Hide workspace sidebar"
             onClick={() => toggleRightSidebar(false)}
-            title="Hide workspace panel (⌘.)"
-            aria-label="Hide workspace panel"
-            className="flex size-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fill-ghost-hover hover:text-primary"
           >
             <PanelRightClose className="size-4" />
-          </button>
+          </IconButton>
         </div>
       </div>
 
-      {/* Active tab body */}
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {activeTabId === "tasks" ? (
-          <TasksTab onNavigateThread={onNavigateThread} />
-        ) : activeTabId === "files" ? (
-          <FilesTab />
-        ) : activeDynamicTab ? (
-          activeDynamicTab.kind === "task" ? (
-            <TaskDetailTab
-              taskId={activeDynamicTab.taskId ?? ""}
-              onNavigateThread={onNavigateThread}
-            />
-          ) : (
-            <Suspense
-              fallback={
-                <div className="flex h-full flex-col gap-2.5 p-5">
-                  <div className="h-4 w-1/3 animate-pulse rounded bg-fill-ghost-hover" />
-                  <div className="h-32 w-full animate-pulse rounded-lg bg-fill-ghost-hover" />
-                </div>
-              }
-            >
-              <LazyArtifactViewerTab
-                tab={activeDynamicTab}
-                renderMarkdown={renderMarkdown}
-              />
-            </Suspense>
-          )
-        ) : (
-          <TasksTab onNavigateThread={onNavigateThread} />
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-hidden",
+          dragging && "pointer-events-none select-none",
         )}
+      >
+        {activeTabId === "tasks" && <TasksTab onNavigateThread={onNavigateThread} />}
+
+        {activeTabId === "files" && <FilesTab />}
+
+        {activeTaskId && (
+          <TaskDetailTab
+            key={activeTaskId}
+            taskId={activeTaskId}
+            onNavigateThread={onNavigateThread}
+          />
+        )}
+
+        {keptViewerTabs.map((tab) => {
+          const active = activeTabId === tab.id
+          return (
+            <div
+              key={tab.id}
+              className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+            >
+              <Suspense
+                fallback={
+                  <div className="flex flex-1 flex-col gap-2.5 p-6">
+                    <div className="h-4 w-[48%] animate-skeleton rounded-md bg-fill-ghost-hover" />
+                    <div className="h-3.5 w-[86%] animate-skeleton rounded-md bg-fill-ghost-hover" />
+                    <div className="h-3.5 w-[72%] animate-skeleton rounded-md bg-fill-ghost-hover" />
+                  </div>
+                }
+              >
+                <LazyArtifactViewerTab tab={tab} renderMarkdown={renderMarkdown} />
+              </Suspense>
+            </div>
+          )
+        })}
+
+        {activeTabId !== "tasks" &&
+          activeTabId !== "files" &&
+          !activeTaskId &&
+          !activeDynamicTab && <TasksTab onNavigateThread={onNavigateThread} />}
       </div>
     </aside>
   )

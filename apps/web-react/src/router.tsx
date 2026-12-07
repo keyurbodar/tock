@@ -120,6 +120,7 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
           }
         }}
         onOpenThread={handleOpenThread}
+        onOpenImage={props.onOpenImage}
         renderOpenUI={(code, streaming, idx) => (
           <Suspense
             key={`openui:${idx}`}

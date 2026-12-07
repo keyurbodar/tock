@@ -96,6 +96,12 @@ export function CommandDialog({
         >
           <BaseDialog.Popup
             data-slot="command-dialog-popup"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault()
+                onOpenChange?.(false)
+              }
+            }}
             className={cn(
               "glass-palette relative flex max-h-[min(--spacing(105),calc(100dvh-2*max(--spacing(4),14vh)))] w-full max-w-168 flex-col overflow-hidden text-primary outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
               className,

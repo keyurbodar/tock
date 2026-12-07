@@ -1,4 +1,5 @@
-/* Tock React stylesheet: Claude Duet CDS tokens + bubble system + airy fog streaming + GPU-cheap backdrop blur. */
+/* Tock React stylesheet: exact 1:1 Duet CSS from apps/web/src/index.css + cheap GPU backdrop blur & 4-slot fog streaming. */
+@layer theme, base, components, utilities;
 @import "allo-font/allo.css";
 @import "@fontsource-variable/source-serif-4";
 @import "tailwindcss";
@@ -6,12 +7,24 @@
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
+/* hover: answers a fine pointer only, so a tap never leaves a control looking hovered. */
 @custom-variant hover {
   @media (hover: hover) and (pointer: fine) {
     &:hover {
       @slot;
     }
   }
+}
+
+/* Arial sized to Inter's metrics (measured from inter-latin-wght-normal.woff2 with @capsizecss/unpack), so the text laid
+   out before Inter lands does not move when it does. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("ArialMT");
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
 }
 
 :root {
@@ -23,16 +36,36 @@
   --floating-content-inset: 0.75rem;
   --z-sheet: 46;
   --workspace-topbar-height: 52px;
+  --workspace-controls-top: 0px;
+  --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
+  --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
+  --workspace-native-controls-inset: 0px;
+  --workspace-titlebar-control-size: 1.75rem;
+  --workspace-titlebar-control-gap: 0.75rem;
   --chat-content-max-width: 46.5rem;
   --html-preview-max-width: var(--chat-content-max-width);
+  --thread-details-panel-width: 17.5rem;
+  --font-size-prompt-touch: max(var(--font-size-prompt, 1rem), 16px);
   --font-size-code: var(--text-body);
   --workspace-gutter: 0.75rem;
   --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
   --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
+  --diffs-font-family: var(--font-mono);
+  --diffs-header-font-family: var(--font-sans);
 
   @variant sm {
     --workspace-gutter: 1.25rem;
   }
+}
+
+/* skullet's skeletons on Linear's surfaces: a shade bar under the app's loading shimmer, text drawn x-height to baseline
+   so dense 13px rows read as lines rather than slabs. */
+:root {
+  --skullet-base: var(--cds-surface-0);
+  --skullet-highlight: var(--cds-fill-ghost-hover);
+  --skullet-radius: var(--radius-sm);
+  --skullet-text-top: x-height;
+  --skullet-text-bottom: baseline;
 }
 
 :root[data-chat-width="wide"] {
@@ -102,6 +135,15 @@
     outline: var(--focus-ring-outline);
     outline-offset: var(--focus-ring-offset);
   }
+  :where(a:focus-visible, button:focus-visible) {
+    border-radius: var(--radius-sm);
+  }
+  :where([data-slot="menu-content"], [data-slot="select-content"], [data-slot="popover-content"]):focus-visible {
+    outline: none;
+  }
+  :where(svg.lucide[stroke-width="2"]) {
+    stroke-width: 1.75;
+  }
   button,
   a,
   [role="button"],
@@ -110,70 +152,238 @@
   [role="option"] {
     touch-action: manipulation;
   }
-}
-
-/* ============================================================================
- * T3 Code Cheap Backdrop Blur Strategy
- * Isolated, non-scrolling GPU-composited frosted shells (never on scrollers).
- * Uses translateZ(0) + contain: layout style paint + translucent CDS surfaces
- * so scrolling stays locked at 120fps while floating chrome feels luminous.
- * ============================================================================ */
-
-@utility glass-composer-dock {
-  position: relative;
-  isolation: isolate;
-  &::before {
-    content: "";
-    position: absolute;
-    inset: -28px 0 0 0;
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(
-      to bottom,
-      transparent 0%,
-      color-mix(in srgb, var(--cds-page-bg) 72%, transparent) 42%,
-      color-mix(in srgb, var(--cds-page-bg) 94%, transparent) 100%
-    );
+  button,
+  [role="button"],
+  [role="menuitem"],
+  [role="tab"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  main[tabindex="-1"]:focus {
+    outline: none;
   }
 }
 
-@utility glass-composer {
-  position: relative;
-  isolation: isolate;
-  background: color-mix(in srgb, var(--cds-surface-1) 76%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
-  backdrop-filter: blur(14px) saturate(135%);
-  transform: translateZ(0);
-  contain: layout style paint;
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
-    var(--shadow-panel);
+[data-preview-url-input],
+[data-script-command-input] {
+  font-variant-ligatures: none;
 }
 
-@utility glass-palette {
-  background: color-mix(in srgb, var(--cds-surface-popover) 80%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-  transform: translateZ(0);
-  contain: layout style paint;
-  border-radius: var(--radius-dialog);
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 9%, transparent),
-    var(--shadow-panel);
+/* While the shell holds still (shell/resize.ts: a pane or window drag, a chat switch, a hotkey), and while a theme token
+   probe runs, nothing transitions and no entrance replays. */
+html[data-still],
+html[data-still] *,
+html[data-still] *::before,
+html[data-still] *::after,
+html[data-theme-token-probe],
+html[data-theme-token-probe] *,
+html[data-theme-token-probe] *::before,
+html[data-theme-token-probe] *::after {
+  transition: none !important;
+}
+html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]) {
+  animation: none !important;
 }
 
-@utility glass-dialog {
-  background: color-mix(in srgb, var(--cds-surface-popover) 84%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
-  backdrop-filter: blur(16px) saturate(135%);
-  transform: translateZ(0);
-  contain: layout style paint;
-  border-radius: var(--radius-dialog);
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 8%, transparent),
-    var(--shadow-panel);
+/* A 44px touch target around a small control on a coarse pointer, with no change to its layout. The control must be
+   positioned. */
+@utility hit-coarse {
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset: min(0px, calc((100% - --spacing(11)) / 2));
+    }
+  }
 }
 
+/*
+  One scrollbar for every native scroller (@opencode-ai/ui v2 scrollbar.css): an 8px track around a 4px pill, always
+  drawn, a step brighter while its scroller is hovered and another while the thumb is hovered or dragged. Only fine
+  pointers get it; touch keeps the platform's overlay scrollbars. It sits in the base layer so a utility can still
+  hide one (`[scrollbar-width:none]`, ScrollArea's viewport).
+
+  Chromium 121+ ignores the ::-webkit-scrollbar parts on any element that sets `scrollbar-width` or `scrollbar-color`,
+  so those are set only where the parts do not exist (Firefox).
+*/
+@property --scrollbar-hover {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@layer base {
+  @media (hover: hover) and (pointer: fine) {
+    :where(:not(iframe))::-webkit-scrollbar {
+      width: var(--scrollbar-size);
+      height: var(--scrollbar-size);
+    }
+    :where(:not(iframe))::-webkit-scrollbar-track,
+    :where(:not(iframe))::-webkit-scrollbar-corner {
+      background-color: transparent;
+    }
+    :where(:not(iframe))::-webkit-scrollbar-track:vertical {
+      margin: 4px 0;
+    }
+    :where(:not(iframe))::-webkit-scrollbar-track:horizontal {
+      margin: 0 4px;
+    }
+    :where(:not(iframe))::-webkit-scrollbar-thumb {
+      min-width: 32px;
+      min-height: 32px;
+      border: 2px solid transparent;
+      border-radius: var(--radius-full);
+      background-color: var(--cds-scrollbar-thumb);
+      background-clip: padding-box;
+    }
+    /* Chromium re-resolves scrollbar parts only when the owning element's own style changes, which a
+       `:hover::-webkit-scrollbar-thumb` rule alone does not do. This non-inherited property does, without restyling
+       the subtree. */
+    :where(:not(iframe)):hover {
+      --scrollbar-hover: 1;
+    }
+    :where(:not(iframe)):hover::-webkit-scrollbar-thumb {
+      background-color: var(--cds-scrollbar-thumb-hover);
+    }
+    :where(:not(iframe))::-webkit-scrollbar-thumb:hover,
+    :where(:not(iframe))::-webkit-scrollbar-thumb:active {
+      background-color: var(--cds-scrollbar-thumb-active);
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+      :where(:not(iframe)) {
+        scrollbar-width: thin;
+        scrollbar-color: var(--cds-scrollbar-thumb) transparent;
+      }
+      :where(:not(iframe)):hover {
+        scrollbar-color: var(--cds-scrollbar-thumb-hover) transparent;
+      }
+    }
+  }
+}
+
+::highlight(t3-thread-find) {
+  background-color: var(--cds-bg-highlight);
+  color: var(--cds-on-warning);
+}
+::highlight(t3-thread-find-active) {
+  background-color: var(--cds-fill-warning);
+  color: var(--cds-on-warning);
+}
+::highlight(t3-assistant-citation) {
+  background-color: color-mix(in oklab, var(--cds-fill-accent) calc(var(--assistant-citation-highlight-opacity) * 100%), transparent);
+}
+::highlight(t3-assistant-citation-comment) {
+  background-color: color-mix(in oklab, var(--cds-fill-accent) 45%, transparent);
+}
+@property --assistant-citation-highlight-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@layer components {
+  [data-slot="animated-height"] [data-slot="collapsible-panel"] {
+    height: auto !important;
+    transition: none !important;
+  }
+  [data-slot="animated-height"] [data-slot="collapsible-panel"][data-closed] {
+    display: none;
+  }
+  [data-settings-page-scroll] div.settings-search-target-pulse,
+  [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-focus);
+  }
+  [data-settings-page-scroll] .settings-search-target-pulse:focus {
+    outline: none;
+  }
+  [data-preview-panel-mode="inline"] [data-right-panel-surface-content] [data-surface-subheader] {
+    height: calc(var(--spacing) * 7);
+    min-height: calc(var(--spacing) * 7);
+    margin-bottom: calc(var(--spacing) * 3);
+    border-bottom-color: transparent;
+  }
+  [data-provider-detail] [data-slot="settings-group"] {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  [data-chat-canvas] .messages-timeline-scroll {
+    padding-inline: calc(0.75rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)) calc(0.75rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px));
+  }
+  .chat-scroll-to-bottom,
+  .chat-banner-lane {
+    inset-inline-start: var(--chat-lane-inset-start, 0px);
+    inset-inline-end: var(--chat-lane-inset-end, 0px);
+  }
+  @media (min-width: 640px) {
+    [data-chat-canvas] .messages-timeline-scroll {
+      padding-inline: calc(3rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)) calc(3rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px));
+    }
+  }
+}
+
+@media (hover: hover) {
+  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within) {
+    opacity: 0;
+  }
+}
+
+[data-workspace-area]:focus-visible,
+.messages-timeline-scroll:focus-visible {
+  outline: none;
+}
+[data-workspace-keyboard-focus]:focus,
+[data-workspace-area="conversation"]:has(.messages-timeline-scroll[data-workspace-keyboard-focus]:focus) {
+  outline: var(--focus-ring-outline);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* Live indicators run only while visible (lib/visibleAnimation.ts sets --visible-animation-state). The tool shine steps a
+   narrow highlight across muted text. */
+@keyframes live-tool-shine {
+  from {
+    background-position:
+      -4.5rem 0,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(100% + 4.5rem) 0,
+      0 0;
+  }
+}
+@utility live-tool-shine {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    color: transparent;
+    background-image:
+      linear-gradient(to right, transparent, var(--cds-text-primary), transparent),
+      linear-gradient(var(--cds-text-secondary), var(--cds-text-secondary));
+    background-size:
+      4.5rem 100%,
+      100% 100%;
+    background-repeat: no-repeat;
+    background-clip: text;
+    animation: var(--animate-tool-shine);
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+}
+@utility virtualized-scroll-fade {
+  mask-image: var(--virtualized-scroll-fade-mask), linear-gradient(var(--cds-surface-0), var(--cds-surface-0));
+  mask-position: left, right;
+  mask-repeat: no-repeat;
+  mask-size: calc(100% - var(--scrollbar-size)) 100%, var(--scrollbar-size) 100%;
+}
+
+/* T3 Code cheap GPU backdrop blur on isolated non-scrolling overlays & composer (never on scrollers). */
+@utility glass {
+  background: var(--glass-fill, color-mix(in srgb, var(--cds-surface-popover) 84%, transparent));
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+  transform: translateZ(0);
+}
 @utility glass-menu {
   background: color-mix(in srgb, var(--cds-surface-popover) 86%, transparent);
   -webkit-backdrop-filter: blur(12px) saturate(130%);
@@ -185,15 +395,64 @@
     inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
     var(--shadow-panel);
 }
-
-@utility glass-header {
-  background: color-mix(in srgb, var(--cds-page-bg) 78%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(125%);
-  backdrop-filter: blur(12px) saturate(125%);
+@utility glass-dialog {
+  background: color-mix(in srgb, var(--cds-surface-popover) 84%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(135%);
   transform: translateZ(0);
   contain: layout style paint;
+  border-radius: var(--radius-dialog);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 8%, transparent),
+    var(--shadow-panel);
 }
-
+@utility glass-palette {
+  background: color-mix(in srgb, var(--cds-surface-popover) 80%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  transform: translateZ(0);
+  contain: layout style paint;
+  border-radius: var(--radius-dialog);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 9%, transparent),
+    var(--shadow-panel);
+}
+@utility glass-composer-dock {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -24px 0 0 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      transparent 0%,
+      color-mix(in srgb, var(--cds-page-bg) 70%, transparent) 45%,
+      color-mix(in srgb, var(--cds-page-bg) 94%, transparent) 100%
+    );
+  }
+}
+@utility glass-composer {
+  background: color-mix(in srgb, var(--cds-surface-popover) 78%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  transform: translateZ(0);
+  contain: layout style paint;
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
+    var(--shadow-composer);
+}
+@utility glass-header {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--cds-page-bg) 88%, transparent) 60%,
+    transparent 100%
+  );
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  backdrop-filter: blur(8px) saturate(120%);
+}
 @utility glass-pill {
   background: color-mix(in srgb, var(--cds-surface-popover) 82%, transparent);
   -webkit-backdrop-filter: blur(10px) saturate(130%);
@@ -203,18 +462,23 @@
     inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 8%, transparent),
     var(--shadow-panel);
 }
-
 @utility dialog-backdrop {
   background: color-mix(in srgb, var(--cds-backdrop) 84%, transparent);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 }
+@utility make-veil {
+  background: var(--make-veil);
+  -webkit-backdrop-filter: blur(var(--make-blur));
+  backdrop-filter: blur(var(--make-blur));
+}
 
 @media (prefers-reduced-transparency: reduce) {
-  .glass-composer,
-  .glass-palette,
-  .glass-dialog,
+  .glass,
   .glass-menu,
+  .glass-dialog,
+  .glass-palette,
+  .glass-composer,
   .glass-header,
   .glass-pill {
     -webkit-backdrop-filter: none;
@@ -223,12 +487,7 @@
   }
 }
 
-/* ============================================================================
- * Airy + Blurry 4-Slot Fog Streaming Frontier
- * Text moves through 4 static slots as the playout front advances — zero
- * CSS keyframe restarts, zero DOM thrash, calm blur-to-crisp reveal.
- * ============================================================================ */
-
+/* 4-slot airy blurry fog streaming frontier */
 .tk-fog-slot-0 {
   opacity: calc(1 - var(--tk-fog, 1) * 0.08);
   filter: blur(calc(var(--tk-fog, 1) * 0.4px));
@@ -255,10 +514,490 @@
   }
 }
 
-/* ============================================================================
- * Duet Bubble System (channel tones, 18px radius, 6x11 user tail, agent pill)
- * ============================================================================ */
+/* Lexical composer contenteditable inside Duet's sleek pill */
+.lexical-composer-input {
+  outline: none;
+  min-height: 24px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  color: var(--cds-text-primary);
+  caret-color: var(--cds-text-primary);
+}
+.lexical-composer-input p {
+  margin: 0;
+}
+.lexical-composer-input p + p {
+  margin-top: 0.3em;
+}
+.tk-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cds-fill-control-hover) transparent;
+}
 
+/* Chat markdown rendering */
+
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown p,
+.chat-markdown ul,
+.chat-markdown ol,
+.chat-markdown blockquote,
+.chat-markdown pre,
+.chat-markdown .chat-markdown-table-container,
+.composer-tiptap ul,
+.composer-tiptap ol {
+  margin: 0.65rem 0;
+}
+
+:is(.chat-markdown, .composer-tiptap) h1,
+:is(.chat-markdown, .composer-tiptap) h2,
+:is(.chat-markdown, .composer-tiptap) h3,
+:is(.chat-markdown, .composer-tiptap) h4,
+:is(.chat-markdown, .composer-tiptap) h5,
+:is(.chat-markdown, .composer-tiptap) h6 {
+  margin: 1.25rem 0 0.5rem;
+  font-weight: var(--font-weight-semibold);
+  color: var(--cds-text-primary);
+}
+
+:is(.chat-markdown, .composer-tiptap) h1 {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  letter-spacing: var(--text-title--letter-spacing);
+}
+
+:is(.chat-markdown, .composer-tiptap) h2 {
+  font-size: var(--text-heading);
+  line-height: var(--text-heading--line-height);
+  letter-spacing: var(--text-heading--letter-spacing);
+}
+
+:is(.chat-markdown, .composer-tiptap) h3 {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  letter-spacing: var(--text-base--letter-spacing);
+}
+
+:is(.chat-markdown, .composer-tiptap) h4,
+:is(.chat-markdown, .composer-tiptap) h5,
+:is(.chat-markdown, .composer-tiptap) h6 {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  letter-spacing: var(--text-body--letter-spacing);
+}
+
+:is(.chat-markdown, .composer-tiptap) h6 {
+  color: var(--cds-text-secondary);
+}
+
+:is(.chat-markdown, .composer-tiptap) ul {
+  /* Reset for nested uls under a widened ol. --list-gutter is an inherited
+     custom property, so without this a task-list under a multi-digit ordered
+     list would inherit the outer gutter instead of its own default. */
+  --list-gutter: 1.25rem;
+  padding-inline-start: 1.25rem;
+  list-style-type: disc;
+}
+
+/* Outside markers paint past the padding box, so the gutter must fit `0. `,
+   measured per font in appearanceFonts. ChatMarkdown widens it inline for
+   multi-digit markers; setting it here stops a nested ol inheriting that. */
+:is(.chat-markdown, .composer-tiptap) ol {
+  --list-gutter: max(1.25rem, var(--list-marker-sans, 0px));
+  padding-inline-start: var(--list-gutter, 1.25rem);
+  list-style-type: decimal;
+}
+
+:is(.chat-markdown, .composer-tiptap) ol > li::marker {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The composer shows the marker the source has, `3)` or a nested `7.`, not the
+   browser counter. Browsers without ::marker content fall back to `start`. */
+.composer-tiptap ol > li[data-marker]::marker {
+  content: attr(data-marker) " ";
+}
+
+/* The prompt font and size can differ from the interface, so its gutter must
+   also follow the prompt's font metrics. */
+.composer-tiptap ol {
+  --list-gutter: max(1.25rem, 3ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="3"]) {
+  --list-gutter: max(1.25rem, 4ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="4"]) {
+  --list-gutter: max(1.25rem, 5ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="5"]) {
+  --list-gutter: max(1.25rem, 6ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="6"]) {
+  --list-gutter: max(1.25rem, 7ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="7"]) {
+  --list-gutter: max(1.25rem, 8ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="8"]) {
+  --list-gutter: max(1.25rem, 9ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="9"]) {
+  --list-gutter: max(1.25rem, 10ch);
+}
+
+.composer-tiptap ol:has(> li[data-marker-width="10"]) {
+  --list-gutter: max(1.25rem, 11ch);
+}
+
+.composer-tiptap ul {
+  padding-inline-start: max(1.25rem, 2ch);
+}
+
+:is(.chat-markdown, .composer-tiptap) ul ul {
+  list-style-type: circle;
+}
+
+:is(.chat-markdown, .composer-tiptap) ul ul ul {
+  list-style-type: square;
+}
+
+.chat-markdown ol ol {
+  list-style-type: lower-alpha;
+}
+
+.chat-markdown ol ol ol {
+  list-style-type: lower-roman;
+}
+
+.chat-markdown.user-message-markdown ol {
+  list-style-type: decimal;
+}
+
+/* Spaces a user typed at the start of a line, which Markdown would otherwise drop. pre-wrap, not
+   pre, so an indent wider than the bubble wraps instead of pushing the line's text out of view.
+   Not selectable, so a selection, a drag or a copy carries the text as it did before. */
+.chat-markdown.user-message-markdown [data-leading-whitespace] {
+  white-space: pre-wrap;
+  user-select: none;
+}
+
+.chat-markdown li + li {
+  margin-top: 0.25rem;
+}
+
+/* GitHub-style task lists: the checkbox replaces the list marker. */
+.chat-markdown li.task-list-item {
+  list-style-type: none;
+}
+
+.chat-markdown li.task-list-item input[type="checkbox"] {
+  margin-block: 0 0.15em;
+  margin-inline: calc(-1 * var(--list-gutter, 1.25rem)) 0.35em;
+  vertical-align: middle;
+}
+
+/* Markdown assumes inline images — GitHub comments lay button images out in a row — and the
+   Tailwind preflight's block-level img would stack them one per line. */
+.chat-markdown {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown img {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.chat-markdown a {
+  text-decoration: none;
+}
+
+/* Triple-click selection stops at block-level boxes, flex items included, so file chips in
+   prose stay inline-level down to the icon and label. Chromium also stops it at
+   draggable="true" (desktop native file drags) unless user-select is set back to text. */
+.chat-markdown-file-link {
+  display: inline-block;
+  user-select: text;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-markdown-file-link > :is(svg, img) {
+  display: inline;
+  margin-inline-end: 0.2em;
+  vertical-align: -0.125em;
+}
+
+/* Firefox resolves a drag over the sprite icon's <use> to the shared <symbol> and collapses the
+   selection there, or snaps an unselectable icon's point into the text before it. Passing the
+   pointer to the chip lands the selection at its label. Chromium keeps triple-click line
+   selection only without user-select: none here. */
+@supports (-moz-appearance: none) {
+  .chat-markdown-file-link > svg {
+    pointer-events: none;
+    user-select: none;
+  }
+}
+
+.chat-markdown-file-link > [data-slot="context-chip-label"] {
+  display: inline;
+}
+
+/* File links and context chips own their color and focus ring. */
+.chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+  color: var(--cds-text-accent);
+}
+
+.chat-markdown
+  a:not(
+    .chat-markdown-file-link,
+    :has([data-slot="context-chip-label"]),
+    [data-markdown-image-link]
+  ):hover,
+.chat-markdown
+  a:not(
+    .chat-markdown-file-link,
+    :has([data-slot="context-chip-label"]),
+    [data-markdown-image-link]
+  ):focus-visible {
+  background-image: radial-gradient(circle, currentcolor 0.75px, transparent 1px);
+  background-position: left bottom;
+  background-repeat: repeat-x;
+  background-size: 4px 2px;
+}
+
+:is(.chat-markdown, .composer-tiptap) blockquote {
+  border-inline-start: 2px solid color-mix(in srgb, currentcolor 35%, transparent);
+  padding-inline-start: 0.8rem;
+  color: inherit;
+}
+
+.composer-tiptap blockquote {
+  margin: 0.65rem 0;
+}
+
+/* Surface borders can blend into dark message bubbles; rules need a readable color. */
+:is(.chat-markdown, .composer-tiptap) hr {
+  @variant dark {
+    border-color: var(--cds-text-secondary);
+  }
+}
+
+.composer-tiptap hr {
+  margin: 0.65rem 0;
+}
+
+/* Block spacing separates blocks, not the draft from the composer edge. A
+   leading list or quote would otherwise push the first line down, and the
+   one-line resting composer clips it. */
+.composer-tiptap > :first-child {
+  margin-top: 0;
+}
+
+.composer-tiptap > :last-child {
+  margin-bottom: 0;
+}
+
+/* A heading at the top of a draft should not push the first line down. */
+.composer-tiptap :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+.chat-markdown :not(pre) > code {
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  background: color-mix(in srgb, var(--cds-text-primary) 10%, transparent);
+  padding: 0.1em 0.35em;
+  color: var(--cds-text-primary);
+  font-size: 0.85em;
+}
+
+.chat-markdown.user-message-markdown :not(pre) > code {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+}
+
+.chat-markdown strong {
+  font-weight: 700;
+}
+
+.chat-markdown pre {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: var(--cds-bg-neutral);
+  padding: 0.8rem 0.9rem;
+}
+
+.chat-markdown pre code {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+:is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock-header {
+  color: color-mix(in srgb, var(--cds-text-primary) 72%, transparent);
+}
+
+:is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+:is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock[data-wrap="true"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:is(.chat-markdown, .composer-tiptap) .chat-markdown-shiki :is(.shiki, .diffs) {
+  background: transparent !important;
+}
+
+/* Plain-text fences override the highlighter's inline foreground colors. */
+:is(.chat-markdown, .composer-tiptap)
+  .chat-markdown-codeblock:is(
+    [data-language="text" i],
+    [data-language="txt" i],
+    [data-language="plain" i],
+    [data-language="plaintext" i]
+  ) {
+  &,
+  & :is(pre, pre *) {
+    color: inherit !important;
+  }
+}
+
+/* Markdown fences hold sentences, not code: each line takes the direction of its
+   own words. Coding-font ligatures assume left-to-right and would overprint RTL letters.
+   Text and unlabeled fences stay LTR: they often hold trees and tables, whose lines must align. */
+.chat-markdown
+  .chat-markdown-codeblock:is(
+    [data-language="md" i],
+    [data-language="markdown" i],
+    [data-language="mdx" i]
+  )
+  pre {
+  unicode-bidi: plaintext;
+  font-variant-ligatures: none;
+}
+
+/* Sent messages color prose with the message foreground, which is not chosen
+   for the code surface, so their plain-text fences keep the global foreground. */
+.chat-markdown.user-message-markdown
+  .chat-markdown-codeblock:is(
+    [data-language="text" i],
+    [data-language="txt" i],
+    [data-language="plain" i],
+    [data-language="plaintext" i]
+  ) {
+  color: var(--cds-text-primary) !important;
+}
+
+/* Diagnostics-style tables: row separators only, and a scroll-fade container
+   for horizontal overflow. Cells wrap and the table fits its lane. The root
+   chat-markdown wrapping rules (overflow-wrap: anywhere) would let columns
+   shrink to single characters, so restore word-boundary wrapping: the min
+   column width is the longest word, and only wider content scrolls. */
+.chat-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  letter-spacing: var(--text-caption--letter-spacing);
+}
+
+/* Top-aligned so wrapped rows share a first line, and the outer columns sit
+   flush with the surrounding prose. */
+.chat-markdown th,
+.chat-markdown td {
+  padding: 0.45rem 0.75rem;
+  text-wrap: pretty;
+  text-align: start;
+  vertical-align: top;
+}
+
+.chat-markdown :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.chat-markdown :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.chat-markdown thead th {
+  border-bottom: 1px solid color-mix(in srgb, var(--cds-border-line) 60%, transparent);
+  padding-block: 0.55rem;
+  font-weight: 600;
+}
+
+.chat-markdown tbody td {
+  border-bottom: 1px solid color-mix(in srgb, var(--cds-border-line) 60%, transparent);
+}
+
+/* Caps a long path, URL, or chip at 24rem; text past the cap wraps. */
+.chat-markdown :is(th, td) {
+  max-width: 24rem;
+  overflow-wrap: break-word;
+}
+
+.chat-markdown [data-markdown-math] {
+  font-weight: normal;
+  font-style: normal;
+}
+
+.chat-markdown [data-markdown-math] > svg {
+  font-size: 1.21em;
+}
+
+/* Formula cells keep their natural width and scroll with the table. */
+.chat-markdown :is(th, td):has([data-markdown-math]) {
+  max-width: none;
+}
+
+/* Keep overflow discoverable when the edge fade falls between columns. */
+.chat-markdown
+  .chat-markdown-table-container
+  [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
+  opacity: 1;
+}
+
+
+/* Duet's layered washes: a hover laid over a fill without replacing it (a selected row, a secondary button). */
+@utility layers-1-fill-ghost-hover {
+  background-image: linear-gradient(var(--cds-fill-ghost-hover) 0 0);
+}
+@utility layers-2-fill-ghost-hover {
+  background-image: linear-gradient(var(--cds-fill-ghost-hover) 0 0), linear-gradient(var(--cds-fill-ghost-hover) 0 0);
+}
+@utility layers-3-fill-ghost-hover {
+  background-image: linear-gradient(var(--cds-fill-ghost-hover) 0 0), linear-gradient(var(--cds-fill-ghost-hover) 0 0), linear-gradient(var(--cds-fill-ghost-hover) 0 0);
+}
+@utility layers-1-accent-layer {
+  background-image: linear-gradient(var(--cds-bg-accent-layer) 0 0);
+}
+
+/* Your bubble takes the channel's colour (the thread sets data-tone, Tock's tone named for Duet's colour); Everything keeps clay. */
 [data-tone="clay"] { --bubble: var(--color-channel-clay-bubble); }
 [data-tone="sky"] { --bubble: var(--color-channel-cornflower-bubble); }
 [data-tone="rose"] { --bubble: var(--color-channel-rose-bubble); }
@@ -270,6 +1009,9 @@
 [data-tone="slate"] { --bubble: var(--color-channel-plum-bubble); }
 [data-tone="plum"] { --bubble: var(--color-channel-clover-bubble); }
 
+/* Chat bubbles, as Duet draws them: body text (14/20), 7px 14px padding (--spacing 1.75, 3.5), an 18px radius
+   (--radius-bubble). Yours takes the channel's colour (--bubble) and, last in a run, squares its bottom-end corner and
+   grows Duet's 6x11 tail; Claude's is the 10% control fill. */
 .tk-bubble-me,
 .tk-bubble-agent {
   position: relative;
@@ -283,7 +1025,7 @@
   overflow-wrap: anywhere;
 }
 .tk-bubble-me {
-  background: var(--bubble, var(--color-channel-clay-bubble));
+  background: var(--bubble);
 }
 .tk-bubble-me[data-tail="true"] {
   border-end-end-radius: 0;
@@ -296,7 +1038,7 @@
   bottom: 0;
   width: --spacing(1.5);
   height: 11px;
-  background: var(--bubble, var(--color-channel-clay-bubble));
+  background: var(--bubble);
   clip-path: path("M-1 0H0C0 7 3.6 9.5 6 11C3.5 10.5 1.5 11 0 11H-1Z");
   pointer-events: none;
 }
@@ -306,31 +1048,47 @@
 .tk-bubble-me[data-group-next="true"] {
   margin-inline-end: --spacing(1.5);
 }
+.tk-bubble-me .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+  color: inherit;
+  text-decoration: underline;
+}
 .tk-bubble-agent {
   background: var(--cds-fill-control);
 }
+/* A streamed reply whose first whole word has not arrived yet draws no bubble: an empty grey shell read as a glitch. */
+.tk-bubble-agent:has(> [data-thread-find-text] > .chat-markdown[data-empty]:only-child) {
+  display: none;
+}
+
 .tk-bubble-agent .chat-markdown {
   font-size: inherit;
   line-height: inherit;
   color: inherit;
 }
-
-/* Calm airy arrival for generative cards */
+/* Calm airy arrival for newly streamed generative card sections (monotonic, never replayed on reload). */
 .tk-viz-in {
   animation:
     tk-viz-fade var(--cds-dur-sheet) var(--cds-ease-out),
     tk-viz-rise var(--cds-dur-sheet) var(--cds-ease-out);
 }
 @keyframes tk-viz-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 @keyframes tk-viz-rise {
-  from { translate: 0 4px; }
-  to { translate: 0 0; }
+  from {
+    translate: 0 4px;
+  }
+  to {
+    translate: 0 0;
+  }
 }
 
-/* Status chips & typing shimmer */
+/* Status chips in the timeline: a borderless control pill, as before the swap. */
 .tk-chips {
   display: flex;
   flex-wrap: wrap;
@@ -352,15 +1110,40 @@
   background: var(--cds-fill-control);
   color: var(--cds-text-primary);
   font-size: var(--text-footnote);
+  letter-spacing: var(--text-footnote--letter-spacing);
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--cds-dur-snap) var(--cds-ease-out), scale var(--cds-dur-snap) var(--cds-ease-out);
+  transition:
+    background-color var(--cds-dur-snap) var(--cds-ease-out),
+    scale var(--cds-dur-snap) var(--cds-ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .tk-chip:hover {
     background: var(--cds-fill-control-hover);
   }
+}
+.tk-chip > * {
+  position: relative;
+}
+.tk-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tk-chip .tk-clk {
+  flex: none;
+  color: var(--cds-text-secondary);
+  font-size: var(--text-caption);
+  letter-spacing: var(--text-caption--letter-spacing);
+  font-weight: var(--font-weight-body);
+  font-variant-numeric: tabular-nums;
+}
+.tk-chip .tk-orb {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
 }
 .tk-chip-typing {
   justify-content: center;
@@ -376,12 +1159,83 @@
   border-radius: var(--radius-full);
   background: var(--cds-text-secondary);
   animation: var(--animate-typing-dot);
+  animation-play-state: var(--visible-animation-state, running);
 }
-.tk-chip-typing i:nth-child(2) { animation-delay: var(--dot-delay-2); }
-.tk-chip-typing i:nth-child(3) { animation-delay: var(--dot-delay-3); }
+.tk-chip-typing i:nth-child(2) {
+  animation-delay: var(--dot-delay-2);
+}
+.tk-chip-typing i:nth-child(3) {
+  animation-delay: var(--dot-delay-3);
+}
 @keyframes tk-dot {
-  0%, 60%, 100% { transform: none; opacity: 0.45; }
-  30% { transform: translateY(-3px); opacity: 1; }
+  0%,
+  60%,
+  100% {
+    transform: none;
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+/* A live chip (.tk-chip-live) is the plain pill: the shimmering label and the orb are its one liveness signal. */
+
+/* A new step fades in from the inline start; a label that changes rolls up into place. data-new marks a step that
+   arrived just now, so a remount or a return to the chat never replays the slide. */
+.tk-chip-slide-in[data-new] {
+  animation: tk-chip-slide var(--cds-dur-sheet) var(--cds-ease-out) both;
+}
+.tk-chip-slide-in[data-new]:dir(rtl) {
+  animation-name: tk-chip-slide-rtl;
+}
+@keyframes tk-chip-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+@keyframes tk-chip-slide-rtl {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.tk-roll-in {
+  animation: tk-roll-in var(--cds-dur-sheet) var(--cds-ease-out) both;
+}
+@keyframes tk-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+.tk-chip-done {
+  padding: 0 10px;
+  background: transparent;
+  font-weight: var(--font-weight-body);
+}
+.tk-chip-done:first-child {
+  margin-inline-start: -10px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tk-chip-done:hover {
+    background: var(--cds-fill-ghost-hover);
+  }
+}
+button.tk-chip:active {
+  scale: var(--tock-scale-press);
+  background: var(--cds-fill-secondary);
+}
+.tk-chip-done .tk-wl {
+  color: var(--cds-text-secondary);
+}
+.tk-chip-done .tk-clk {
+  color: var(--cds-text-primary);
+  font-size: var(--text-footnote);
+  letter-spacing: var(--text-footnote--letter-spacing);
+  font-weight: var(--font-weight-medium);
 }
 .tk-shim {
   background-image: linear-gradient(90deg, var(--cds-text-secondary) 0 40%, var(--cds-text-primary) 50%, var(--cds-text-secondary) 60% 100%);
@@ -389,99 +1243,141 @@
   background-clip: text;
   color: transparent;
   animation: var(--animate-tool-shine);
+  animation-play-state: var(--visible-animation-state, running);
+}
+.tk-roll-in.tk-shim {
+  animation:
+    tk-roll-in var(--cds-dur-sheet) var(--cds-ease-out) both,
+    var(--animate-tool-shine);
+  animation-play-state: running, var(--visible-animation-state, running);
+}
+@keyframes tk-shim {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
 }
 
-/* Chat markdown typography */
-.chat-markdown > :first-child { margin-top: 0; }
-.chat-markdown > :last-child { margin-bottom: 0; }
-.chat-markdown p { margin: 0.55em 0; }
-.chat-markdown h1,
-.chat-markdown h2,
-.chat-markdown h3,
-.chat-markdown h4 {
-  font-weight: var(--font-weight-semibold);
-  color: var(--cds-text-primary);
-  margin: 0.9em 0 0.4em;
-  line-height: 1.3;
+/* Reactions: the borderless badge on the bubble's outer corner, which scales in within the feedback speed when the
+   reaction is new (data-new), and the particle burst that leaves as the badge lands (restored from 4b8ef0a). */
+.tk-react-badge {
+  position: absolute;
+  bottom: -13px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  height: 1.6875rem;
+  padding: 0 0.5rem;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--cds-surface-panel);
+  box-shadow: var(--shadow-md), 0 0 0 2px var(--react-badge-ring);
+  font-size: 1.0625rem;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    scale var(--cds-dur-snap) var(--cds-ease-out),
+    background-color var(--cds-dur-snap) var(--cds-ease-out);
 }
-.chat-markdown h1 { font-size: 1.25em; }
-.chat-markdown h2 { font-size: 1.12em; }
-.chat-markdown h3 { font-size: 1.03em; }
-.chat-markdown ul,
-.chat-markdown ol {
-  margin: 0.5em 0;
-  padding-inline-start: 1.4em;
+.tk-react-badge[data-new] {
+  animation: var(--animate-scale-in);
 }
-.chat-markdown ul { list-style-type: disc; }
-.chat-markdown ol { list-style-type: decimal; }
-.chat-markdown li { margin: 0.2em 0; }
-.chat-markdown blockquote {
-  margin: 0.65em 0;
-  padding-inline-start: 0.85em;
-  border-inline-start: 2px solid var(--cds-border-strong);
-  color: var(--cds-text-secondary);
+@media (hover: hover) and (pointer: fine) {
+  .tk-react-badge:hover {
+    background: var(--cds-fill-ghost-hover);
+  }
 }
-.chat-markdown hr {
-  border: 0;
-  border-top: 1px solid var(--cds-border-strong);
-  margin: 0.9em 0;
+.tk-react-badge:active {
+  scale: var(--tock-scale-press);
 }
-.chat-markdown :not(pre) > code {
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-  padding: 0.12em 0.35em;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--cds-surface-0) 75%, transparent);
-  border: 1px solid var(--cds-border);
+.tk-react-burst {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
 }
-.chat-markdown-shiki pre.shiki {
-  margin: 0;
-  padding: 0.85rem 1rem;
-  background: transparent !important;
-  overflow-x: auto;
-  font-size: 13px;
-  line-height: 1.55;
+.tk-react-burst i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: var(--radius-full);
+  background: var(--tk-particle);
+  animation: var(--animate-burst);
+  animation-delay: var(--cds-dur-snap);
 }
-.chat-markdown-codeblock[data-wrap="true"] pre {
-  white-space: pre-wrap;
-  word-break: break-word;
+
+/* Reduced motion keeps meaning (tokens.css stops the rest): words fade in, the live indicators pulse in place, and the
+   burst does not fire. */
+@media (prefers-reduced-motion: reduce) {
+  .tk-viz-in {
+    animation: stream-in var(--cds-dur-sheet) var(--cds-ease-out) !important;
+  }
+  .tk-chip-typing i,
+  .tk-shim {
+    animation: var(--animate-pulse) !important;
+  }
+  .tk-react-burst i {
+    animation: none !important;
+    opacity: 0;
+  }
 }
-.chat-markdown table {
+
+emoji-picker.tk-emoji-picker {
   width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92em;
-}
-.chat-markdown th,
-.chat-markdown td {
-  padding: 0.45rem 0.65rem;
-  border-bottom: 1px solid var(--cds-border);
-  text-align: left;
-}
-.chat-markdown th {
-  font-weight: var(--font-weight-semibold);
-  color: var(--cds-text-secondary);
-}
-
-/* Lexical composer styles */
-.lexical-composer-input {
-  outline: none;
-  min-height: 24px;
-  max-height: 220px;
-  overflow-y: auto;
-  font-size: var(--text-body);
-  line-height: 1.5;
-  color: var(--cds-text-primary);
-  caret-color: var(--cds-text-primary);
-}
-.lexical-composer-input p {
-  margin: 0;
-}
-.lexical-composer-input p + p {
-  margin-top: 0.35em;
+  height: 360px;
+  --background: var(--cds-surface-panel);
+  --border-color: transparent;
+  --border-size: 0px;
+  --border-radius: var(--radius-xl);
+  --button-hover-background: var(--cds-fill-ghost-hover);
+  --button-active-background: var(--cds-fill-ghost-selected);
+  --indicator-color: var(--cds-fill-accent);
+  --input-border-color: var(--cds-border-line);
+  --input-border-radius: var(--radius-lg);
+  --input-font-color: var(--cds-text-primary);
+  --input-placeholder-color: var(--cds-text-muted);
+  --category-font-color: var(--cds-text-secondary);
+  --outline-color: var(--cds-fill-accent);
+  --num-columns: 8;
+  --emoji-size: 1.35rem;
+  --emoji-padding: 0.35rem;
 }
 
-/* Subtle custom scrollbars for non-BaseUI scroll containers */
-.tk-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--cds-fill-control-hover) transparent;
+/* Pele Mermaid diagrams read colors through CSS custom properties on the wrapper so inline palette overrides cascade cleanly into Pele's inner <svg class="pele">. */
+.tk-pele {
+  --pele-bg: var(--cds-surface-panel);
+  --pele-fg: var(--cds-text-primary);
+  --pele-muted: var(--cds-text-secondary);
+  --pele-accent: var(--cds-chart-categorical-1);
+  --pele-critical: var(--cds-text-danger);
+  --pele-error: var(--cds-text-danger);
+  --pele-font: var(--font-sans);
+  --pele-font-mono: var(--font-mono);
+  --pele-radius: var(--radius-lg);
+  --pele-series-1: var(--cds-chart-categorical-1);
+  --pele-series-2: var(--cds-chart-categorical-2);
+  --pele-series-3: var(--cds-chart-categorical-3);
+  --pele-series-4: var(--cds-chart-categorical-4);
+  --pele-series-5: var(--cds-chart-categorical-5);
+  --pele-series-6: var(--cds-chart-categorical-6);
+  --pele-series-7: var(--cds-chart-categorical-7);
+  --pele-series-8: var(--cds-chart-categorical-8);
+  --pele-surface: color-mix(in srgb, var(--pele-accent) 11%, var(--cds-surface-panel));
+  --pele-surface-alt: color-mix(in srgb, var(--pele-series-2) 12%, var(--cds-surface-panel));
+  --pele-border: color-mix(in srgb, var(--pele-accent) 56%, var(--cds-border-strong));
+  --pele-line: color-mix(in srgb, var(--pele-series-2) 58%, var(--cds-text-secondary));
+}
+
+.tk-pele[data-rough-active="true"] svg text {
+  paint-order: stroke;
+  stroke: var(--pele-bg);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
 }

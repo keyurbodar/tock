@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { Check, Clock, Copy, FileText, Image as ImageIcon } from "lucide-react"
+import { fileParts, splitMentions } from "@tock/protocol"
+import { Check, Clock, Copy, FileText, Hash, Image as ImageIcon } from "lucide-react"
 import { dirOf } from "~/lib/dir"
 import { shortTime } from "~/lib/time"
 import { cn } from "~/lib/utils"
+import { titleOf, useSessions } from "~/state/app-store"
 import type { MarkdownRenderProps, MessageAttachment, OpenFileTarget } from "./types"
 
 export interface UserMessageBubbleProps {
@@ -15,6 +17,8 @@ export interface UserMessageBubbleProps {
   readonly status?: "sending" | "queued" | "placed"
   readonly isRoutine?: boolean
   readonly onOpenFile?: (file: OpenFileTarget) => void
+  readonly onOpenThread?: (threadId: string) => void
+  readonly onOpenImage?: (src: string, alt: string) => void
   readonly className?: string
 }
 
@@ -28,6 +32,7 @@ export interface AssistantMessageBubbleProps {
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
+  readonly onOpenImage?: (src: string, alt: string) => void
   readonly className?: string
 }
 
@@ -71,12 +76,90 @@ function CopyButton({ text, label = "Copy message" }: { readonly text: string; r
   )
 }
 
+function UserTextWithMentions({
+  text,
+  onOpenFile,
+  onOpenThread,
+}: {
+  readonly text: string
+  readonly onOpenFile?: (file: OpenFileTarget) => void
+  readonly onOpenThread?: (threadId: string) => void
+}) {
+  const sessions = useSessions()
+  const parts = splitMentions(text)
+  if (parts.length === 1 && typeof parts[0] === "string") {
+    return <div>{text}</div>
+  }
+  return (
+    <div>
+      {parts.map((part, idx) => {
+        if (typeof part === "string") return <span key={idx}>{part}</span>
+        if (part.kind === "file") {
+          const { id, name } = fileParts(part.value)
+          const label = name !== id ? name : `file-${id.slice(0, 8)}`
+          return (
+            <button
+              key={idx}
+              type="button"
+              data-slot="context-chip"
+              data-mention=""
+              data-kind="file"
+              onClick={() =>
+                onOpenFile?.({
+                  id,
+                  title: label,
+                  url: `/api/files/${encodeURIComponent(id)}`,
+                })
+              }
+              className="mx-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-chip bg-black/15 px-1.5 py-0.5 align-baseline text-footnote font-medium text-current transition-colors hover:bg-black/25"
+            >
+              <FileText className="size-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </button>
+          )
+        }
+        if (part.kind === "channel") {
+          const session = sessions.find((s) => s.id === part.value)
+          const label = session ? titleOf(session) : part.value
+          return (
+            <button
+              key={idx}
+              type="button"
+              data-slot="context-chip"
+              data-mention=""
+              data-kind="channel"
+              onClick={() => onOpenThread?.(part.value)}
+              className="mx-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-chip bg-black/15 px-1.5 py-0.5 align-baseline text-footnote font-medium text-current transition-colors hover:bg-black/25"
+            >
+              <Hash className="size-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </button>
+          )
+        }
+        return (
+          <span
+            key={idx}
+            data-slot="context-chip"
+            data-mention=""
+            data-kind={part.kind}
+            className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-chip bg-black/15 px-1.5 py-0.5 align-baseline text-footnote font-medium text-current"
+          >
+            {part.kind === "skill" ? `/${part.value}` : part.value}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 function AttachmentStrip({
   attachments,
   onOpenFile,
+  onOpenImage,
 }: {
   readonly attachments: readonly MessageAttachment[]
   readonly onOpenFile?: (file: OpenFileTarget) => void
+  readonly onOpenImage?: (src: string, alt: string) => void
 }) {
   if (attachments.length === 0) return null
 
@@ -89,15 +172,19 @@ function AttachmentStrip({
             <button
               key={att.id}
               type="button"
-              onClick={() =>
-                onOpenFile?.({
-                  id: att.id,
-                  title: att.name,
-                  url: att.url,
-                  mime: att.mimeType,
-                })
-              }
-              className="group/img relative overflow-hidden rounded-xl border border-line bg-surface-1 transition-transform duration-snap ease-out active:scale-[0.98]"
+              onClick={() => {
+                if (onOpenImage && att.url) {
+                  onOpenImage(att.url, att.name)
+                } else {
+                  onOpenFile?.({
+                    id: att.id,
+                    title: att.name,
+                    url: att.url,
+                    mime: att.mimeType,
+                  })
+                }
+              }}
+              className="group/img relative cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface-1 transition-transform duration-snap ease-out active:scale-[0.98]"
             >
               <img
                 src={att.url}
@@ -141,6 +228,9 @@ function AttachmentStrip({
   )
 }
 
+const BUBBLE_COLUMN_CLASS =
+  "relative flex w-fit min-w-0 max-w-[max(calc(100%-clamp(7.5rem,37.5%-2.25rem,15rem)),12rem)] flex-col max-md:max-w-full"
+
 export function MessageBubble(props: MessageBubbleProps) {
   if (props.role === "user") {
     const {
@@ -152,6 +242,8 @@ export function MessageBubble(props: MessageBubbleProps) {
       status,
       isRoutine,
       onOpenFile,
+      onOpenThread,
+      onOpenImage,
       className,
     } = props
 
@@ -161,43 +253,49 @@ export function MessageBubble(props: MessageBubbleProps) {
     return (
       <div
         className={cn(
-          "group flex w-full flex-col items-end",
+          "group flex w-full items-center justify-end gap-sm",
           groupNext ? "mb-1" : "mb-3",
           className,
         )}
       >
-        <div className="flex max-w-[min(82%,34rem)] flex-col items-end">
-          <AttachmentStrip attachments={attachments} onOpenFile={onOpenFile} />
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-fast ease-out",
+            "group-hover:opacity-100 group-focus-within:opacity-100",
+          )}
+        >
+          {timeText && <span className="select-none text-2xs text-muted">{timeText}</span>}
+          <CopyButton text={text} />
+        </div>
+
+        <div className={cn(BUBBLE_COLUMN_CLASS, "items-end")}>
+          <AttachmentStrip
+            attachments={attachments}
+            onOpenFile={onOpenFile}
+            onOpenImage={onOpenImage}
+          />
 
           {text.length > 0 && (
-            <div className="flex items-end gap-1.5">
-              <div
-                className={cn(
-                  "flex shrink-0 items-center gap-1 self-center opacity-0 transition-opacity duration-fast ease-out",
-                  "group-hover:opacity-100 group-focus-within:opacity-100",
-                )}
-              >
-                {timeText && <span className="select-none text-2xs text-muted">{timeText}</span>}
-                <CopyButton text={text} />
-              </div>
-
-              <div
-                className={cn(
-                  "tk-bubble-me whitespace-pre-wrap break-words transition-opacity duration-fast ease-out",
-                  status === "sending" && "opacity-70",
-                  status === "queued" && "opacity-85",
-                )}
-                data-tail={tail ? "true" : undefined}
-                data-group-next={groupNext ? "true" : undefined}
-                dir={dirOf(text)}
-              >
-                {isRoutine && (
-                  <span className="mb-1 inline-block rounded-chip bg-fill-control px-1.5 py-0.5 text-3xs font-medium uppercase tracking-wide text-secondary">
-                    Routine
-                  </span>
-                )}
-                <div>{text}</div>
-              </div>
+            <div
+              className={cn(
+                "tk-bubble-me whitespace-pre-wrap break-words transition-opacity duration-fast ease-out",
+                status === "sending" && "opacity-70",
+                status === "queued" && "opacity-85",
+              )}
+              data-tail={tail ? "true" : undefined}
+              data-group-next={groupNext ? "true" : undefined}
+              dir={dirOf(text)}
+            >
+              {isRoutine && (
+                <span className="mb-1 inline-block rounded-chip bg-fill-control px-1.5 py-0.5 text-3xs font-medium uppercase tracking-wide text-secondary">
+                  Routine
+                </span>
+              )}
+              <UserTextWithMentions
+                text={text}
+                onOpenFile={onOpenFile}
+                onOpenThread={onOpenThread}
+              />
             </div>
           )}
 
@@ -221,14 +319,15 @@ export function MessageBubble(props: MessageBubbleProps) {
     onOpenFile,
     onOpenArtifact,
     onOpenThread,
+    onOpenImage,
     className,
   } = props
 
   const timeText = shortTime(timestamp)
 
   return (
-    <div className={cn("group mb-3 flex w-full flex-col items-start", className)}>
-      <div className="flex max-w-[min(100%,44rem)] flex-col items-start">
+    <div className={cn("group mb-3 flex w-full items-center justify-start gap-sm", className)}>
+      <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
         <div className="tk-bubble-agent">
           {renderMarkdown ? (
             renderMarkdown({
@@ -238,24 +337,25 @@ export function MessageBubble(props: MessageBubbleProps) {
               onOpenFile,
               onOpenArtifact,
               onOpenThread,
+              onOpenImage,
             })
           ) : (
             <PlainMarkdownFallback content={text} />
           )}
         </div>
-
-        {!isStreaming && (
-          <div
-            className={cn(
-              "mt-1 flex items-center gap-1.5 pl-1 opacity-0 transition-opacity duration-fast ease-out",
-              "group-hover:opacity-100 group-focus-within:opacity-100",
-            )}
-          >
-            <CopyButton text={text} />
-            {timeText && <span className="select-none text-2xs text-muted">{timeText}</span>}
-          </div>
-        )}
       </div>
+
+      {!isStreaming && (
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity duration-fast ease-out",
+            "group-hover:opacity-100 group-focus-within:opacity-100",
+          )}
+        >
+          <CopyButton text={text} />
+          {timeText && <span className="select-none text-2xs text-muted">{timeText}</span>}
+        </div>
+      )}
     </div>
   )
 }

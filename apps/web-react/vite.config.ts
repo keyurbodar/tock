@@ -5,6 +5,23 @@ import { defineConfig } from "vite"
 
 export default defineConfig({
   plugins: [
+    ...(process.env.VITE_FIXTURES
+      ? [
+          {
+            name: "tock-fixtures-preload-stub",
+            configureServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: { setHeader: (k: string, v: string) => void; end: (b: string) => void }, next: () => void) => void) => void } }) {
+              server.middlewares.use((req, res, next) => {
+                if (req.url === "/api/sessions") {
+                  res.setHeader("content-type", "application/json")
+                  res.end(JSON.stringify({ threads: [], olderSettled: null }))
+                  return
+                }
+                next()
+              })
+            },
+          },
+        ]
+      : []),
     react({
       babel: {
         plugins: [["babel-plugin-react-compiler", {}]],

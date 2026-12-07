@@ -119,23 +119,32 @@ function installHotSnapshotSync(): void {
   })
 }
 
-installPreloadHandoff()
-hydrateFromHotSnapshot()
-installHotSnapshotSync()
-bootApp()
+async function start(): Promise<void> {
+  if (import.meta.env.VITE_FIXTURES) {
+    const { installFixtures } = await import("./fixtures/install")
+    installFixtures()
+  } else {
+    installPreloadHandoff()
+    hydrateFromHotSnapshot()
+    installHotSnapshotSync()
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch(() => undefined)
+    }
+  }
 
-if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-  void navigator.serviceWorker.register("/sw.js").catch(() => undefined)
+  bootApp()
+
+  const rootEl = document.getElementById("app")
+  if (rootEl) {
+    rootEl.innerHTML = ""
+    createRoot(rootEl).render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </StrictMode>,
+    )
+  }
 }
 
-const rootEl = document.getElementById("app")
-if (rootEl) {
-  rootEl.innerHTML = ""
-  createRoot(rootEl).render(
-    <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </StrictMode>,
-  )
-}
+void start()

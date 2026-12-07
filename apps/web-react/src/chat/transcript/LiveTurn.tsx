@@ -12,6 +12,7 @@ export interface LiveTurnProps {
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
+  readonly onOpenImage?: (src: string, alt: string) => void
   readonly onContentChange?: () => void
   readonly className?: string
 }
@@ -28,6 +29,7 @@ export function LiveTurn({
   onOpenFile,
   onOpenArtifact,
   onOpenThread,
+  onOpenImage,
   onContentChange,
   className,
 }: LiveTurnProps) {
@@ -69,6 +71,7 @@ export function LiveTurn({
           onOpenFile={onOpenFile}
           onOpenArtifact={onOpenArtifact}
           onOpenThread={onOpenThread}
+          onOpenImage={onOpenImage}
         />
       )}
 

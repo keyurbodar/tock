@@ -13,6 +13,7 @@ import { useWorkspaceStore } from "~/state/workspace-store"
 import { ChatHeader } from "./ChatHeader"
 import { CommittedList } from "./CommittedList"
 import { InteractiveCards } from "./InteractiveCards"
+import { Lightbox, type LightboxImage } from "./Lightbox"
 import { LiveTurn } from "./LiveTurn"
 import { ScrollPill } from "./ScrollPill"
 import type { OpenFileTarget, TranscriptCallbacks } from "./types"
@@ -114,7 +115,12 @@ export function Transcript({
   const tone = channelToneName(session?.meta?.tone, sessionId)
 
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
+  const [lightbox, setLightbox] = useState<{ readonly images: readonly LightboxImage[]; readonly index: number } | null>(null)
   const scroller = useChatScroller(sessionId)
+
+  const handleOpenImage = useCallback((src: string, alt: string) => {
+    setLightbox({ images: [{ src, alt }], index: 0 })
+  }, [])
 
   const setScrollRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -167,26 +173,29 @@ export function Transcript({
         className,
       )}
     >
-      <ChatHeader sessionId={sessionId} className="absolute inset-x-0 top-0" />
+      <ChatHeader sessionId={sessionId} onNavigateThread={onOpenThread} />
 
       <div
         ref={setScrollRef}
         onScroll={scroller.onScroll}
+        data-timeline-viewport=""
         className="tk-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
         <div
           ref={scroller.attachContent}
-          className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-[var(--workspace-gutter)] pb-6"
+          data-timeline-column=""
+          className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-3 pb-6 sm:px-5"
         >
           <CommittedList
             sessionId={sessionId}
             scrollElement={scrollElement}
-            topPadding={68}
+            topPadding={56}
             renderMarkdown={renderMarkdown}
             renderSurface={renderSurface}
             onOpenFile={handleOpenFile}
             onOpenArtifact={handleOpenArtifact}
             onOpenThread={onOpenThread}
+            onOpenImage={handleOpenImage}
             onRowCountChange={scroller.pinToEnd}
           />
 
@@ -196,6 +205,7 @@ export function Transcript({
             onOpenFile={handleOpenFile}
             onOpenArtifact={handleOpenArtifact}
             onOpenThread={onOpenThread}
+            onOpenImage={handleOpenImage}
             onContentChange={scroller.pinToEnd}
           />
 
@@ -215,18 +225,25 @@ export function Transcript({
         </div>
       </div>
 
-      <div className="glass-composer-dock shrink-0 px-[var(--workspace-gutter)] pt-1 pb-3">
-        <div className="mx-auto w-full max-w-[var(--chat-content-max-width)]">
-          {renderComposer ? (
-            renderComposer(sessionId)
-          ) : (
-            <DefaultComposerFallback
-              sessionId={sessionId}
-              onSent={() => scroller.scrollToBottom("auto")}
-            />
-          )}
+      {renderComposer ? (
+        renderComposer(sessionId)
+      ) : (
+        <div className="glass-composer-dock mx-auto w-full max-w-[var(--chat-content-max-width)] shrink-0 px-3 pt-1 pb-3 sm:px-5">
+          <DefaultComposerFallback
+            sessionId={sessionId}
+            onSent={() => scroller.scrollToBottom("auto")}
+          />
         </div>
-      </div>
+      )}
+
+      {lightbox && (
+        <Lightbox
+          images={lightbox.images}
+          index={lightbox.index}
+          onClose={() => setLightbox(null)}
+          onIndexChange={(next) => setLightbox((cur) => (cur ? { ...cur, index: next } : null))}
+        />
+      )}
     </section>
   )
 }
