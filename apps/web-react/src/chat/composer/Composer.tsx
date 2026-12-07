@@ -1523,9 +1523,11 @@ export function Composer({
   )
 
   const handleCancelReply = useCallback(() => {
+    // Move focus synchronously to .ProseMirror BEFORE unmounting ReplyBar so detaching
+    // a focused button inside ReplyBar never drops focus back to document.body.
+    focusComposer()
+    editorRef.current?.commands.focus()
     clearQuote(sessionId)
-    if (editorRef.current) editorRef.current.commands.focus()
-    else focusComposer()
   }, [sessionId])
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -57,7 +58,7 @@ export interface CommittedListProps {
  * Every row is projected directly via T3 Code's `@tock/client` pipeline and rendered via
  * `<TimelineRowContent>` with `virtua`'s `<Virtualizer>`.
  */
-export function CommittedList({
+export const CommittedList = memo(function CommittedList({
   sessionId,
   scrollRef,
   topPadding = 16,
@@ -241,8 +242,12 @@ export function CommittedList({
 
   const keepMounted = useMemo(() => {
     if (rows.length === 0) return undefined
-    const end = [rows.length - 2, rows.length - 1].filter((index) => index >= 0)
-    return end.length > 0 ? end : undefined
+    // Keep the active tail (up to 40 rows) mounted so virtua's directional scroll buffer
+    // never unmounts/remounts recent committed rows while LiveTurn auto-scrolls at 60Hz.
+    const start = Math.max(0, rows.length - 40)
+    const indices: number[] = []
+    for (let i = start; i < rows.length; i += 1) indices.push(i)
+    return indices
   }, [rows.length])
 
   if (rows.length === 0 && !committed.error) {
@@ -270,7 +275,7 @@ export function CommittedList({
           data={rows}
           scrollRef={scrollRef}
           startMargin={topPadding}
-          bufferSize={1200}
+          bufferSize={2400}
           itemSize={96}
           keepMounted={keepMounted}
           onResize={onRowsResize}
@@ -301,4 +306,4 @@ export function CommittedList({
       )}
     </TimelineRowCtx>
   )
-}
+})

@@ -647,8 +647,20 @@ async function run() {
       const obsRight = new MutationObserver((m) => {
         rightMutations += m.length
       })
+      const committedMutationDetails = []
       const obsCommitted = new MutationObserver((m) => {
         committedMutations += m.length
+        for (const rec of m) {
+          if (committedMutationDetails.length < 10) {
+            const node = rec.addedNodes[0] ?? rec.removedNodes[0]
+            committedMutationDetails.push({
+              type: rec.type,
+              added: rec.addedNodes.length,
+              removed: rec.removedNodes.length,
+              node: node instanceof Element ? node.outerHTML.slice(0, 120) : node?.nodeName,
+            })
+          }
+        }
       })
 
       if (leftAside) obsLeft.observe(leftAside, { childList: true, subtree: true, characterData: true })
@@ -707,6 +719,7 @@ async function run() {
         midStreamLeft,
         midStreamRight,
         midStreamCommitted,
+        committedMutationDetails,
         p95FrameMs: Number(p95.toFixed(1)),
       }
     })
@@ -723,7 +736,7 @@ async function run() {
       streamMetrics.midStreamLeft === 0 &&
         streamMetrics.midStreamRight === 0 &&
         streamMetrics.midStreamCommitted === 0,
-      `left=${streamMetrics.midStreamLeft}, right=${streamMetrics.midStreamRight}, committed=${streamMetrics.midStreamCommitted}, p95=${streamMetrics.p95FrameMs}ms`,
+      `left=${streamMetrics.midStreamLeft}, right=${streamMetrics.midStreamRight}, committed=${streamMetrics.midStreamCommitted}, p95=${streamMetrics.p95FrameMs}ms${streamMetrics.midStreamCommitted > 0 ? ` details=${JSON.stringify(streamMetrics.committedMutationDetails)}` : ""}`,
     )
 
     // 3c. Live sync via domain.changed across Tasks, Schedules, Files, Workspace FilePane, Threads
@@ -867,7 +880,7 @@ async function run() {
     const livePatchResult = await page.evaluate(async (vid) => {
       const leftAside = document.querySelector("aside[data-app-sidebar]") ?? document.querySelector("aside")
       const rightAside = document.querySelector('aside[aria-label="Right sidebar"]')
-      const committedRows = Array.from(document.querySelectorAll("[data-committed-list] > div"))
+      const committedRows = Array.from(document.querySelectorAll("[data-committed-list] [data-transcript-key]"))
       const siblingRows = committedRows.filter((row) => !row.querySelector(`[data-visual-root="${vid}"]`))
 
       let leftMutations = 0
