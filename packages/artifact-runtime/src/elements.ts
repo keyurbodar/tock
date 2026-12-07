@@ -81,11 +81,15 @@ export const ARTIFACT_RUNTIME_CSS = `
 
   :where(html) {
     -webkit-text-size-adjust: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   :where(body) {
     margin: 0;
     padding: 0;
+    max-width: 100%;
+    overflow-x: hidden;
     background: var(--art-bg);
     color: var(--art-fg);
     font-family: var(--art-font-sans);
@@ -190,6 +194,9 @@ export const ARTIFACT_RUNTIME_CSS = `
 
   :where(art-chart) {
     display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     background: var(--art-surface);
     border: 1px solid var(--art-border);
     border-radius: var(--art-radius);
@@ -214,6 +221,9 @@ export const ARTIFACT_RUNTIME_CSS = `
 
   :where(art-chart .art-chart-stage) {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     position: relative;
   }
 
@@ -234,13 +244,6 @@ export const ARTIFACT_RUNTIME_CSS = `
     overflow: hidden;
     box-shadow: var(--art-shadow-sm);
     transition: border-color var(--art-transition-fast), background-color var(--art-transition-base);
-  }
-
-  :where(.tock-card art-chart, .card art-chart, [data-card] art-chart) {
-    background: transparent;
-    border: none;
-    padding: 0;
-    box-shadow: none;
   }
 
   :where(art-table .art-table-toolbar) {
@@ -792,7 +795,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     const yCols = yAttr
       ? yAttr.split(",").map((s) => s.trim()).filter(Boolean)
       : [columns.find((c) => c !== xCol) || xCol];
-    const width = 560;
+    const width = Math.max(240, Math.min(560, stage.clientWidth || 420));
     const height = Math.max(120, heightPx);
     const padL = 40;
     const padR = 16;

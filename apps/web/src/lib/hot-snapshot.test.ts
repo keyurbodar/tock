@@ -327,8 +327,8 @@ describe("IDB v3 local-first storage", () => {
     Object.defineProperty(globalThis, "IDBKeyRange", { value: prevKeyRange, configurable: true, writable: true })
   })
 
-  it("upgrades v3 -> v4 wiping stale cached stores, stamps schemaVersion, and reads bootSnapshot in ONE readonly TX", async () => {
-    const harness = installFakeIndexedDb(3, {
+  it("upgrades v4 -> v5 wiping stale cached stores, stamps schemaVersion, and reads bootSnapshot in ONE readonly TX", async () => {
+    const harness = installFakeIndexedDb(4, {
       sessions: { rows: [{ key: "old", value: { id: "old" } }] },
       thread_meta: { rows: [{ key: "t1", value: { sessionId: "t1", count: 1 } }] },
       thread_entries: { rows: [{ key: "t1:0", value: { id: "e-old" } }] },
@@ -338,9 +338,9 @@ describe("IDB v3 local-first storage", () => {
     Object.defineProperty(globalThis, "indexedDB", { value: harness.fakeIdb, configurable: true, writable: true })
     Object.defineProperty(globalThis, "IDBKeyRange", { value: harness.fakeKeyRange, configurable: true, writable: true })
 
-    expect(DB_VERSION).toBe(4)
+    expect(DB_VERSION).toBe(5)
     expect(await idb.getSchemaVersion()).toBe(CACHE_SCHEMA_VERSION)
-    // Stale pre-v4 stores were cleared on v3 -> v4 reset.
+    // Stale pre-v5 stores were cleared on v4 -> v5 reset.
     expect(await idb.all("outbox")).toEqual([])
     expect(await idb.get("drafts", "main")).toBeUndefined()
 
@@ -394,6 +394,12 @@ describe("IDB v3 local-first storage", () => {
     expect(cached?.entries.length).toBe(51)
     expect(cached?.entries[50]?.id).toBe("m-50")
     expect(cached?.stream).toEqual({ streamId: "s1", seq: 51 })
+
+    // Regression: a shorter unanchored array on the same stream MUST NEVER wipe prior entries!
+    await idb.appendEntries("t-1", [{ id: "m-51" }], { stream: { streamId: "s1", seq: 52 } })
+    const afterShort = await idb.get<{ entries: Array<{ id: string }>; stream: { streamId: string; seq: number } }>("threads", "t-1")
+    expect(afterShort?.entries.length).toBe(51)
+    expect(afterShort?.entries[0]?.id).toBe("m-0")
 
     // Outbox writes MUST always use strict durability.
     await idb.put("outbox", "op-2", { id: "op-2", text: "critical" })

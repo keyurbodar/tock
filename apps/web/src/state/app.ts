@@ -191,7 +191,6 @@ interface CachedThread {
 const WARM_CACHE_MAX = 64
 const warmCache = new Map<string, CachedThread>()
 const lastCachedKey = new Map<string, string>()
-const lastCachedCount = new Map<string, number>()
 
 function rememberWarm(sessionId: string, cached: CachedThread) {
   if (warmCache.has(sessionId)) warmCache.delete(sessionId)
@@ -209,16 +208,8 @@ function cacheThread(sessionId: string) {
   const key = `${stream?.streamId ?? ""}:${stream?.seq ?? 0}:${chat.entries.length}`
   if (lastCachedKey.get(sessionId) === key) return
   lastCachedKey.set(sessionId, key)
-  const prevCount = lastCachedCount.get(sessionId)
   const payload: CachedThread = { entries: [...chat.entries], stream }
   rememberWarm(sessionId, payload)
-  if (prevCount !== undefined && chat.entries.length > prevCount && prevCount > 0) {
-    const delta = chat.entries.slice(prevCount)
-    lastCachedCount.set(sessionId, chat.entries.length)
-    void idb.appendEntries(sessionId, delta, { stream })
-    return
-  }
-  lastCachedCount.set(sessionId, chat.entries.length)
   void idb.put("threads", sessionId, payload)
 }
 
@@ -289,8 +280,8 @@ Effect.runFork(
             .catch(() => undefined)
         }
         const open = openChat()
-        const waiting = Object.keys(app.threads).filter((sessionId) => sessionId !== open && app.threads[sessionId]!.pending.length > 0)
-        void Promise.all([...(open ? [subscribe(open)] : []), ...waiting.map(reload)]).then(flushOutbox)
+        if (open && !streams.has(open)) void subscribe(open)
+        void flushOutbox()
       }),
     ),
   ),
@@ -353,39 +344,8 @@ if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return
     const open = openChat()
-    if (open) {
-      markRead(open)
-      if (rpc.state === "open" && streams.has(open)) {
-        const chat = chats.get(open)
-        if (chat && (chat.live?.run !== undefined || chat.sends.length > 0)) {
-          streamChat(open, false)
-        }
-      }
-    }
-    if (rpc.state === "open") void refreshWorkspace()
+    if (open) markRead(open)
   })
-}
-
-const lastChatEventAt = new Map<string, number>()
-const STREAM_STALL_MS = 12_000
-const STREAM_STALL_POLL_MS = 4_000
-
-if (typeof setInterval !== "undefined") {
-  setInterval(() => {
-    if (rpc.state !== "open") return
-    const now = Date.now()
-    for (const sessionId of streams.keys()) {
-      const chat = chats.get(sessionId)
-      if (!chat) continue
-      const working = chat.live?.run !== undefined || chat.sends.some((s) => s.acked)
-      if (!working) continue
-      const lastAt = lastChatEventAt.get(sessionId) ?? 0
-      if (lastAt > 0 && now - lastAt >= STREAM_STALL_MS) {
-        lastChatEventAt.set(sessionId, now)
-        streamChat(sessionId, false)
-      }
-    }
-  }, STREAM_STALL_POLL_MS)
 }
 
 function handleAppEvent(ev: AppEvent): void {
@@ -469,9 +429,6 @@ function handleAppEvent(ev: AppEvent): void {
         const status = statusNow(known, s.threads[sessionId])
         if (known.status !== status) known.status = status
       })
-      if (streams.has(sessionId) && (chats.get(sessionId)?.live?.run !== undefined) !== busy) {
-        streamChat(sessionId, false)
-      }
       if (!busy) {
         markRead(sessionId)
         void refreshSessions().then(() => noteFinished(sessionId, failure, failureHint))
@@ -511,8 +468,13 @@ export async function boot() {
     if (snap.activeThread && snap.activeThread.entries.length > 0 && !warmCache.has(snap.activeThread.sessionId)) {
       const entries = decodeEach(EntrySchema)(snap.activeThread.entries).items
       if (entries.length > 0) {
-        rememberWarm(snap.activeThread.sessionId, { entries, stream: snap.activeThread.meta?.stream ?? null })
-        lastCachedCount.set(snap.activeThread.sessionId, entries.length)
+        // Cache Completeness Invariant: only attach a resumable stream cursor when we hold the complete thread.
+        const total = snap.activeThread.meta?.count ?? entries.length
+        const isComplete = entries.length >= total
+        rememberWarm(snap.activeThread.sessionId, {
+          entries,
+          stream: isComplete ? (snap.activeThread.meta?.stream ?? null) : null,
+        })
       }
     }
     if (snap.outbox.length > 0) {
@@ -527,12 +489,12 @@ export async function boot() {
   // Hydrate up to 64 cached transcripts from IndexedDB in background so channel switches are 0ms synchronous.
   void idb.entries<CachedThread | EntryRecord[]>("threads", WARM_CACHE_MAX).then((rows) => {
     for (const [id, raw] of rows) {
-      if (warmCache.has(id)) continue
       const entries = decodeEach(EntrySchema)(Array.isArray(raw) ? raw : raw?.entries).items
       if (entries.length === 0) continue
       const stream = Array.isArray(raw) || !raw ? null : (raw.stream ?? null)
+      const existing = warmCache.get(id)
+      if (existing && existing.entries.length >= entries.length && existing.stream !== null) continue
       rememberWarm(id, { entries, stream })
-      lastCachedCount.set(id, entries.length)
     }
   })
 }
@@ -708,8 +670,9 @@ function streamChat(sessionId: string, reset: boolean) {
       sessionId,
       prev ? { ...initialChatState, entries: prev.entries, phase: prev.phase, sends: prev.sends } : initialChatState,
     )
+  } else {
+    void warm(sessionId)
   }
-  void warm(sessionId)
   streams.set(
     sessionId,
     rpc.subscribe(
@@ -720,20 +683,9 @@ function streamChat(sessionId: string, reset: boolean) {
         return state.streamId ? { sessionId, streamId: state.streamId, seq: state.seq } : { sessionId }
       },
       (event) => {
-        lastChatEventAt.set(sessionId, Date.now())
         const prev = chatOf(sessionId)
         const next = applyServerEvent(prev, event)
-        const sameSnapshot =
-          event.type === "snapshot" &&
-          !next.stale &&
-          prev.phase === next.phase &&
-          prev.entries.length > 0 &&
-          prev.entries.length === next.entries.length &&
-          prev.entries[prev.entries.length - 1]?.id === next.entries[next.entries.length - 1]?.id &&
-          prev.live === next.live &&
-          prev.error === next.error &&
-          prev.streaming === next.streaming
-        chats.set(sessionId, sameSnapshot ? { ...next, entries: prev.entries } : next)
+        chats.set(sessionId, next)
         if (next.stale) {
           streamChat(sessionId, true)
           return
@@ -745,18 +697,10 @@ function streamChat(sessionId: string, reset: boolean) {
         // A resumed stream (cached chat, reconnect) ends its catch-up with synced instead of a snapshot: the server has
         // answered just the same, so a waiting ask may dock.
         if (event.type === "synced") fresh.add(sessionId)
-        if (sameSnapshot && app.threads[sessionId]?.phase === "ready") {
-          cacheThread(sessionId)
-          return
-        }
         markChatDirty(sessionId)
       },
     ),
   )
-}
-
-async function reload(sessionId: string) {
-  streamChat(sessionId, false)
 }
 
 async function warm(sessionId: string) {
@@ -863,7 +807,6 @@ export async function send(sessionId: string, text: string) {
   if (!streams.has(sessionId)) streamChat(sessionId, false)
   const item: Pending = { id: crypto.randomUUID(), text, status: "sending" }
   chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId: item.id, text, at: Date.now() }))
-  lastChatEventAt.set(sessionId, Date.now())
   readFrom.set(sessionId, null)
   markChatDirty(sessionId)
   const known = app.sessions.find((session) => session.id === sessionId)

@@ -8,6 +8,7 @@ import {
   pageDataAttachment,
   resolvePageDataWriteTo,
   type PageDataAttachment,
+  type ParsedPageData,
 } from "~/state/page-data"
 
 function summarizeSelection(item: PageDataAttachment): string {
@@ -125,5 +126,34 @@ export function PageDataChip() {
         </div>
       )}
     </Show>
+  )
+}
+
+export function PageDataBubbleChip(props: { data: ParsedPageData }) {
+  const [inspectOpen, setInspectOpen] = createSignal(false)
+  return (
+    <div class="mb-1.5">
+      <Pressable
+        class="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 text-left transition-colors duration-fast hover:bg-fill-secondary focus-visible:ring-2 focus-visible:ring-fill-accent"
+        aria-label={`Inspect page data from ${props.data.title}`}
+        onClick={() => setInspectOpen(true)}
+      >
+        <Icon name="file-text" class="size-3.5 shrink-0 text-secondary" />
+        <span class="min-w-0 flex-1 truncate text-caption font-medium text-primary">{props.data.title}</span>
+        <span class="shrink-0 rounded-sm bg-fill-secondary px-1.5 py-0.5 text-3xs text-secondary">Page data</span>
+      </Pressable>
+      <Dialog open={inspectOpen()} onOpenChange={(next) => setInspectOpen(next)}>
+        <DialogContent class="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Page data.txt</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <pre class="m-0 max-h-80 overflow-auto rounded-xl border border-hairline bg-fill-secondary p-3 font-mono text-caption whitespace-pre-wrap break-words text-primary">
+              {props.data.raw}
+            </pre>
+          </DialogPanel>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }

@@ -535,18 +535,37 @@ function ScheduleRow(props: { item: ScheduleEntry }) {
 }
 
 export function TasksTab() {
-  const [channelFilter, setChannelFilter] = createSignal<"all" | "current">("all")
+  const [channelFilter, setChannelFilter] = createSignal<string>("all")
   const [draft, setDraft] = createSignal("")
   const [scheduleDialogOpen, setScheduleDialogOpen] = createSignal(false)
 
   const currentChannelId = () => selectedChat() ?? MAIN_THREAD_ID
   const currentChannelLabel = () => channelNameFor(currentChannelId())
 
+  const channelOptions = createMemo(() => {
+    const list: Array<{ id: string; label: string }> = [{ id: MAIN_THREAD_ID, label: "Everything" }]
+    const seen = new Set<string>([MAIN_THREAD_ID])
+    for (const s of app.sessions) {
+      if (!s.id || seen.has(s.id)) continue
+      seen.add(s.id)
+      list.push({ id: s.id, label: titleOf(s) })
+    }
+    return list
+  })
+
+  const filterLabel = createMemo(() => {
+    const f = channelFilter()
+    if (f === "all") return "All channels"
+    if (f === MAIN_THREAD_ID) return "Everything"
+    return `#${channelNameFor(f)}`
+  })
+
   const filteredTasks = createMemo<Task[]>(() => {
     const all = workspace.tasks
-    if (channelFilter() === "all") return [...all]
-    const ch = currentChannelId()
-    return all.filter((t) => !t.channelId || t.channelId === ch)
+    const f = channelFilter()
+    if (f === "all") return [...all]
+    if (f === MAIN_THREAD_ID) return all.filter((t) => !t.channelId || t.channelId === MAIN_THREAD_ID)
+    return all.filter((t) => t.channelId === f)
   })
 
   const todayActive = createMemo(() =>
@@ -558,9 +577,10 @@ export function TasksTab() {
 
   const filteredSchedules = createMemo<ScheduleEntry[]>(() => {
     const list = workspace.schedules
-    if (channelFilter() === "all") return [...list]
-    const ch = currentChannelId()
-    return list.filter((s) => !s.channelId || s.channelId === ch)
+    const f = channelFilter()
+    if (f === "all") return [...list]
+    if (f === MAIN_THREAD_ID) return list.filter((s) => !s.channelId || s.channelId === MAIN_THREAD_ID)
+    return list.filter((s) => s.channelId === f)
   })
 
   const submitTask = () => {
@@ -599,14 +619,12 @@ export function TasksTab() {
           </PillTabsList>
         </Tabs>
 
-        <Menu onAction={(val) => setChannelFilter(val === "current" ? "current" : "all")}>
+        <Menu onAction={(val) => setChannelFilter(val || "all")}>
           <MenuTrigger
             aria-label="Filter tasks by channel"
             class={buttonClass("ghost-muted", "xs", "shrink-0 gap-1")}
           >
-            <span class="max-w-28 truncate">
-              {channelFilter() === "all" ? "All channels" : `#${currentChannelLabel()}`}
-            </span>
+            <span class="max-w-28 truncate">{filterLabel()}</span>
             <Icon name="caret-down" class="size-3.5 text-secondary" />
           </MenuTrigger>
           <MenuContent align="end" width="content">
@@ -616,12 +634,18 @@ export function TasksTab() {
                 <Icon name="check" class="size-3.5 text-accent" />
               </Show>
             </MenuItem>
-            <MenuItem value="current">
-              <span class="flex-1 truncate">#{currentChannelLabel()}</span>
-              <Show when={channelFilter() === "current"}>
-                <Icon name="check" class="size-3.5 text-accent" />
-              </Show>
-            </MenuItem>
+            <For each={channelOptions()}>
+              {(opt) => (
+                <MenuItem value={opt.id}>
+                  <span class="flex-1 truncate">
+                    {opt.id === MAIN_THREAD_ID ? opt.label : `#${opt.label}`}
+                  </span>
+                  <Show when={channelFilter() === opt.id}>
+                    <Icon name="check" class="size-3.5 text-accent" />
+                  </Show>
+                </MenuItem>
+              )}
+            </For>
           </MenuContent>
         </Menu>
       </div>

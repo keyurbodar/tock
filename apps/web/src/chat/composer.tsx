@@ -42,7 +42,7 @@ import { writeTextToClipboard } from "~/components/ui/copy"
 import { overlayOpen, QuotePreview } from "./reply"
 import { ComposerAttachInput, createComposerAttachPicker, ComposerAttachmentFileList, ComposerChipUploadStatus, ComposerAttachmentMediaRow, fileAttachments, mediaAttachments, videoAttachments } from "~/components/chat/ComposerAttachmentStrip"
 import { STATUS_LABEL, statusOf } from "../lib/status"
-import { clearPageDataAttachment, formatPageDataForPrompt, pageDataAttachment } from "~/state/page-data"
+import { clearPageDataAttachment, formatPageDataForPrompt, pageDataAttachment, splitPageData } from "~/state/page-data"
 import { PageDataChip } from "./page-data-chip"
 
 type Kit = typeof import("./editor-kit")
@@ -84,7 +84,7 @@ const sentPrompts = (sessionId: string): ComposerPromptHistoryEntry[] => {
       messages.push({
         id: `${entry.id}:${index}`,
         role: message.role,
-        text: typeof message.content === "string" ? message.content : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n"),
+        text: splitPageData(typeof message.content === "string" ? message.content : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")).text,
       })
     }
   return buildComposerPromptHistoryEntries(messages)

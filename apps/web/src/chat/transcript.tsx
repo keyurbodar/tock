@@ -1,4 +1,6 @@
 import { createFold } from "./fold"
+import { splitPageData } from "~/state/page-data"
+import { PageDataBubbleChip } from "./page-data-chip"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, snapshot, untrack, type MemoOptions } from "solid-js"
 import { Virtualizer, type VirtualizerHandle } from "virtua/solid"
 import { buildItems, type Item } from "./items"
@@ -121,7 +123,8 @@ function Bubble(props: {
   groupedWithNext?: boolean
 }) {
   const mine = () => props.item.kind === "user"
-  const parts = createMemo(() => splitFiles(props.item.text))
+  const pageSplit = createMemo(() => splitPageData(props.item.text))
+  const parts = createMemo(() => splitFiles(pageSplit().text))
   const layout = createMemo(() => attachmentLayout(parts().text, parts().files))
   const quoted = createMemo(() => parseQuote(parts().text))
   const fold = createFold(() => (props.item.kind === "user" ? props.item.ref : undefined) ?? props.item.key)
@@ -146,6 +149,9 @@ function Bubble(props: {
           data-side={mine() ? "me" : "agent"}
           data-ref={ref()}
         >
+          <Show when={pageSplit().pageData}>
+            {(pd) => <PageDataBubbleChip data={pd()} />}
+          </Show>
           <Show when={layout().unchippedFiles.length > 0}>
             <div class="mb-2 flex flex-col gap-1">
               <For each={layout().unchippedFiles}>{(file) => <UserFileRow file={file} list={layout().unchippedFiles} />}</For>
@@ -622,7 +628,7 @@ export function Transcript(props: { state: ThreadState | undefined; sessionId: s
   /** The chat's own message items by the id t3code's rows give them: a user message by its ref, agent text by its key. */
   const messageItems = createMemo(() => new Map<string, Item>(built().flatMap((item): [string, Item][] => (item.kind === "user" || item.kind === "routine" ? (item.ref ? [[item.ref, item]] : []) : item.kind === "text" ? [[item.key, item]] : []))))
   /** Every message's text by its ref, for replies: what a quote of the whole message says, and whether a quote's source is still here. */
-  const refs = createMemo(() => new Map(built().flatMap((item) => (item.kind === "user" || item.kind === "text") && item.ref ? [[item.ref, item.kind === "user" ? (parseQuote(splitFiles(item.text).text)?.body ?? splitFiles(item.text).text) : item.text] as const] : [])))
+  const refs = createMemo(() => new Map(built().flatMap((item) => (item.kind === "user" || item.kind === "text") && item.ref ? [[item.ref, item.kind === "user" ? (() => { const clean = splitFiles(splitPageData(item.text).text).text; return parseQuote(clean)?.body ?? clean })() : item.text] as const] : [])))
   const groupOf = (item: Item) => (item.kind === "text" ? item.key.replace(/:\d+$/, "") : item.kind === "user" ? item.key : undefined)
   /** TDS CxDividersTime "New": a rose "N new" divider where the messages that arrived while you were scrolled up start; it stays until you send. */
   const [seen, setSeen] = createSignal<ReadonlySet<string>>()

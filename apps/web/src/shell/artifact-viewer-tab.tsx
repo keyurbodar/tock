@@ -152,10 +152,14 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
       setTheme((p) => ({ ...p, ...latest.theme }))
       setRefreshPolicy(latest.refreshPolicy)
       if (prev && (nextVer !== prev[0] || nextUpdated !== prev[1])) {
-        if (selectedVersion() === null) {
+        let alive = true
+        if (selectedVersion() === null && nextVer !== prev[0]) {
           setCacheBust((n) => n + 1)
         }
-        void loadMetadata(props.artifactId, () => true)
+        void loadMetadata(props.artifactId, () => alive)
+        return () => {
+          alive = false
+        }
       }
     },
   )
@@ -246,7 +250,6 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
     try {
       await refreshArtifactById(props.artifactId)
       setCacheBust((n) => n + 1)
-      await loadMetadata(props.artifactId, () => true)
       toast({ type: "success", title: "Artifact refreshed" })
     } catch {
       toast.error("Couldn't refresh artifact data.")
@@ -262,8 +265,6 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
     try {
       await rollbackArtifactById(props.artifactId, target)
       setSelectedVersion(null)
-      setCacheBust((n) => n + 1)
-      await loadMetadata(props.artifactId, () => true)
       toast({ type: "success", title: `Restored v${target}` })
     } catch {
       toast.error(`Couldn't restore version v${target}.`)
@@ -302,8 +303,8 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
   }
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col bg-surface-0">
-      <header class="flex h-10 flex-none items-center justify-between gap-2 border-b border-hairline bg-surface-1 px-2">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-0">
+      <header class="flex h-10 min-w-0 flex-none items-center justify-between gap-1.5 border-b border-hairline bg-surface-1 px-2">
         <div class="flex min-w-0 flex-1 items-center gap-1">
           <IconButton
             size="icon-xs"
@@ -420,40 +421,43 @@ function ArtifactPane(props: { artifactId: string; fallbackTitle: string }) {
             )}
           />
 
-          <IconButton
-            size="icon-xs"
-            variant="ghost-muted"
-            label="Refresh data"
-            disabled={refreshing()}
-            onClick={() => void handleRefresh()}
+          <Menu
+            onAction={(val) => {
+              if (val === "inspect") toggleInspect()
+              else if (val === "refresh") void handleRefresh()
+              else if (val === "copy") handleCopyLink()
+              else if (val === "open") handleOpenExternal()
+            }}
           >
-            <Icon
-              name="arrow-clockwise"
-              class={cn("size-4", refreshing() && "animate-spin")}
-            />
-          </IconButton>
-
-          <IconButton
-            size="icon-xs"
-            variant="ghost-muted"
-            label={copiedLink() ? "Link copied" : "Copy link"}
-            onClick={handleCopyLink}
-          >
-            <Icon name={copiedLink() ? "check" : "link-simple"} class="size-4" />
-          </IconButton>
-
-          <IconButton
-            size="icon-xs"
-            variant="ghost-muted"
-            label="Open in new tab"
-            onClick={handleOpenExternal}
-          >
-            <Icon name="arrow-square-out" class="size-4" />
-          </IconButton>
+            <MenuTrigger
+              aria-label="More artifact actions"
+              class={buttonClass("ghost-muted", "icon-xs")}
+            >
+              <Icon name="dots-three" class="size-4" />
+            </MenuTrigger>
+            <MenuContent side="bottom" align="end" width="content">
+              <MenuItem value="inspect">
+                <Icon name="layers" class="size-4" />
+                <MenuItemLabel>{sourcesOpen() ? "Hide sources" : "Inspect sources"}</MenuItemLabel>
+              </MenuItem>
+              <MenuItem value="refresh">
+                <Icon name="arrow-clockwise" class={cn("size-4", refreshing() && "animate-spin")} />
+                <MenuItemLabel>Refresh data</MenuItemLabel>
+              </MenuItem>
+              <MenuItem value="copy">
+                <Icon name={copiedLink() ? "check" : "link-simple"} class="size-4" />
+                <MenuItemLabel>{copiedLink() ? "Link copied" : "Copy link"}</MenuItemLabel>
+              </MenuItem>
+              <MenuItem value="open">
+                <Icon name="arrow-square-out" class="size-4" />
+                <MenuItemLabel>Open in new tab</MenuItemLabel>
+              </MenuItem>
+            </MenuContent>
+          </Menu>
         </div>
       </header>
 
-      <div class="relative flex min-h-0 flex-1 flex-col">
+      <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <iframe
           ref={(el) => setIframeEl(el)}
           src={iframeSrc()}
@@ -579,8 +583,8 @@ function FilePane(props: { tab: RightSidebarTab }) {
   }
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col bg-surface-0">
-      <header class="flex h-10 flex-none items-center justify-between gap-2 border-b border-hairline bg-surface-1 px-2">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-0">
+      <header class="flex h-10 min-w-0 flex-none items-center justify-between gap-1.5 border-b border-hairline bg-surface-1 px-2">
         <div class="flex min-w-0 flex-1 items-center gap-1.5">
           <IconButton
             size="icon-xs"

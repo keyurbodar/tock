@@ -11,8 +11,8 @@
  * - `outbox`: string keys -> pending sends (ALWAYS written with `{ durability: "strict" }`)
  */
 export const DB_NAME = "tock"
-export const DB_VERSION = 4
-export const CACHE_SCHEMA_VERSION = 4
+export const DB_VERSION = 5
+export const CACHE_SCHEMA_VERSION = 5
 
 export type StoreName = "sessions" | "threads" | "thread_meta" | "thread_entries" | "meta" | "drafts" | "outbox"
 
@@ -90,8 +90,8 @@ function openDb(): Promise<IDBDatabase | null> {
       const db = req.result
       const oldVersion = event.oldVersion
 
-      // Pre-v4 stores (legacy v1/v2 layout and v3 pre-reset cache) are wiped cleanly on upgrade to v4.
-      if (oldVersion > 0 && oldVersion < 4) {
+      // Pre-v5 stores (including v4 caches truncated by the old delta-without-startSeq bug) are wiped cleanly on upgrade to v5.
+      if (oldVersion > 0 && oldVersion < 5) {
         for (const store of ["sessions", "threads", "thread_meta", "thread_entries", "drafts", "outbox"]) {
           if (db.objectStoreNames.contains(store)) db.deleteObjectStore(store)
         }
@@ -278,6 +278,9 @@ async function execAppendEntries(
       entriesStore.put(entries[seq], [sessionId, seq])
     }
     nextCount = entries.length
+  } else if (!options?.replace && existing && entries.length < existing.count && (existing.stream?.streamId ?? null) === (nextStream?.streamId ?? null)) {
+    // Never allow a shorter unanchored slice to silently wipe a longer cached thread on the same stream.
+    nextCount = existing.count
   } else {
     // Stream reset, compaction, or explicit replace: clear prior entries for this thread and rewrite.
     entriesStore.delete(threadKeyRange(sessionId))

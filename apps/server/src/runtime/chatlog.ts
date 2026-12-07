@@ -39,7 +39,7 @@ export class ChatLog {
           streamId: String(row.stream_id),
           seq: Math.max(rowSeq, head),
           floor: Number(row.floor),
-          sentEntry: row.sent_entry === null ? this.lastEntry(sessionId) : String(row.sent_entry),
+          sentEntry: this.lastEntry(sessionId) ?? (row.sent_entry === null ? null : String(row.sent_entry)),
           nonReplayableBelow: rowSeq > head ? rowSeq : 0,
         }
       : { streamId: crypto.randomUUID(), seq: head, floor: 0, sentEntry: null, nonReplayableBelow: 0 }

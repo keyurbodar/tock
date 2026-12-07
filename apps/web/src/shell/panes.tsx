@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch, type Component } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show, type Component } from "solid-js"
 import { lazyModule } from "~/lib/lazy"
 import { useShortcut } from "~/components/ui/shortcuts"
 import { cn } from "~/lib/utils"
@@ -8,7 +8,6 @@ import {
   toggleRightSidebar,
   workspace,
   type RightSidebarTab,
-  type Task,
 } from "~/state/workspace"
 const loadArtifactViewer = lazyModule(() => import("./artifact-viewer-tab"))
 const loadPreviewDialog = lazyModule(() => import("./preview-dialog"))
@@ -43,41 +42,13 @@ function LazyPreviewDialog() {
 import { hold, stillKey } from "./resize"
 import { RightSidebarTabs } from "./right-sidebar-tabs"
 import { TaskDetailTab } from "./task-detail-tab"
-import { TasksTab } from "./tasks-tab"
+import { TaskMark, TasksTab } from "./tasks-tab"
+export { TaskMark }
 
 const MAX_KEEP_ALIVE_TABS = 6
 const MIN_SIDEBAR_WIDTH = 320
-const MAX_SIDEBAR_WIDTH = 1100
+const MAX_SIDEBAR_WIDTH = 900
 const MIN_CHAT_WIDTH = 324
-
-export function TaskMark(props: { status: Task["status"] }) {
-  return (
-    <Switch>
-      <Match when={props.status === "working"}>
-        <span class="size-4 animate-spin rounded-full border-[1.5px] border-line border-t-fill-accent" />
-      </Match>
-      <Match when={props.status === "needs-input"}>
-        <svg viewBox="0 0 16 16" class="size-4 text-warning" aria-hidden="true">
-          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" />
-          <path d="M8 1.75a6.25 6.25 0 0 1 0 12.5Z" fill="currentColor" />
-        </svg>
-      </Match>
-      <Match when={true}>
-        <svg viewBox="0 0 16 16" class="size-4 text-secondary" aria-hidden="true">
-          <circle
-            cx="8"
-            cy="8"
-            r="6.25"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-dasharray="2.2 2.6"
-          />
-        </svg>
-      </Match>
-    </Switch>
-  )
-}
 
 function isViewerTab(tab: RightSidebarTab): boolean {
   return tab.kind === "artifact" || tab.kind === "file"
@@ -89,7 +60,6 @@ export function Panes() {
   useShortcut(appHotkeys["rightSidebar.nextTab"], stillKey(() => cycleRightTab(1)))
 
   const [dragging, setDragging] = createSignal(false)
-  const [lruIds, setLruIds] = createSignal<readonly string[]>([])
 
   let asideEl: HTMLElement | undefined
   let stopHold: (() => void) | undefined
@@ -101,25 +71,14 @@ export function Panes() {
     stopHold = undefined
   })
 
-  createEffect(
-    () => [workspace.activeTabId, workspace.openTabs.map((t) => t.id)] as const,
-    ([activeId, openIds]) => {
-      const openSet = new Set(openIds)
-      const activeTab = workspace.openTabs.find((t) => t.id === activeId)
-      setLruIds((prev) => {
-        const filtered = prev.filter((id) => openSet.has(id))
-        if (activeTab && isViewerTab(activeTab)) {
-          return [activeTab.id, ...filtered.filter((id) => id !== activeTab.id)].slice(
-            0,
-            MAX_KEEP_ALIVE_TABS,
-          )
-        }
-        return filtered
-      })
-    },
-  )
-
-  const keptIdSet = createMemo(() => new Set(lruIds()))
+  const keptIdSet = createMemo(() => {
+    const viewerIds = new Set(workspace.openTabs.filter(isViewerTab).map((t) => t.id))
+    const mru = workspace.mruTabs.filter((id) => viewerIds.has(id))
+    const ordered = workspace.activeTabId && viewerIds.has(workspace.activeTabId)
+      ? [workspace.activeTabId, ...mru.filter((id) => id !== workspace.activeTabId)]
+      : mru
+    return new Set(ordered.slice(0, MAX_KEEP_ALIVE_TABS))
+  })
 
   // Preserve openTabs DOM order so switching tabs never moves an <iframe> node (which would reload it).
   const keptViewerTabs = createMemo(() =>

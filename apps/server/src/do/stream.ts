@@ -620,7 +620,9 @@ export class SessionStreamHub {
     const entries = publicEntries(rawEntries);
     const streaming = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     const logged = loggedLive(live);
-    this.deps.chatLog.markSent(threadId, entries.at(-1)?.id);
+    if (logged === null || logged.run === undefined) {
+      this.deps.chatLog.markSent(threadId, entries.at(-1)?.id);
+    }
     this.lastProcessedRaw.delete(threadId);
     this.liveSent.set(threadId, liveMarker(logged));
     this.streamingEmitted.set(threadId, {
