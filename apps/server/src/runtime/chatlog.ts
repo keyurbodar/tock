@@ -33,13 +33,14 @@ export class ChatLog {
       )
       .toArray()[0]
     const head = this.head(sessionId)
+    const rowSeq = row ? Number(row.seq) : 0
     const stream: ChatStreamRow = row
       ? {
           streamId: String(row.stream_id),
-          seq: Math.max(Number(row.seq), head),
+          seq: Math.max(rowSeq, head),
           floor: Number(row.floor),
           sentEntry: row.sent_entry === null ? this.lastEntry(sessionId) : String(row.sent_entry),
-          nonReplayableBelow: 0,
+          nonReplayableBelow: rowSeq > head ? rowSeq : 0,
         }
       : { streamId: crypto.randomUUID(), seq: head, floor: 0, sentEntry: null, nonReplayableBelow: 0 }
     if (!row) {
@@ -79,6 +80,7 @@ export class ChatLog {
   advanceSeq(sessionId: string, targetSeq: number): void {
     const row = this.stream(sessionId)
     if (targetSeq > row.seq) {
+      this.sql.exec(`UPDATE tock_chat_streams SET seq = ? WHERE session_id = ?`, targetSeq, sessionId)
       this.rows.set(sessionId, { ...row, seq: targetSeq, nonReplayableBelow: targetSeq })
     }
   }

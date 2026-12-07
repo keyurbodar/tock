@@ -122,6 +122,9 @@ export const AppEvent = Schema.Union([
       sessionId: Schema.String,
       busy: Schema.Boolean,
       failure: Schema.optional(RunFailure),
+      failureKind: Schema.optional(Schema.String),
+      failureHint: Schema.optional(Schema.String),
+      retryable: Schema.optional(Schema.Boolean),
     }),
   }),
   Schema.Struct({

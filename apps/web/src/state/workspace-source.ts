@@ -93,6 +93,9 @@ export interface WorkspaceSource {
   readonly onTaskAdded?: (task: Task) => void
   readonly onTaskChecked?: (taskId: string) => void
   readonly onMakeStarted?: (item: MakeItem) => void
+  readonly refresh?: () => Promise<void>
+  readonly onTaskEvent?: (payload: unknown) => void
+  readonly onDeliverableEvent?: (payload: unknown) => void
 }
 
 export const EMPTY_WORKSPACE_SOURCE: WorkspaceSource = {

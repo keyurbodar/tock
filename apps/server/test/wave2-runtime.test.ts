@@ -16,9 +16,7 @@ import type { SurfaceStore } from "../src/storage/surfaces.js";
 import type { HtmlVisualStore } from "../src/storage/visuals.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
 import {
-  STOP_AFTER_MS,
   UPDATE_AFTER_MS,
-  WRAP_UP_AFTER_MS,
   type ExecutionGuards,
 } from "../src/lib/guards.js";
 import { spillToolResult } from "../src/runtime/spillover.js";
@@ -718,27 +716,13 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       );
       expect(afterUpdate?.output.map((o) => o.text).join("")).toContain("turn_budget_update");
 
-      // Elapsed past WRAP_UP_AFTER_MS: beforeTool must NOT consume or block; afterTool must inject wrap_up nudge.
-      doInst.guards.startTurn(sessionId, now - WRAP_UP_AFTER_MS - 5_000);
-      const beforeWrapUp = await handlers.beforeTool(
-        { name: "memory_search", arguments: { query: "q2" } },
-        { conversationId: sessionId },
-      );
-      expect(beforeWrapUp).toBeUndefined();
-      const afterWrapUp = handlers.afterTool(
-        { name: "memory_search", arguments: { query: "q2" } },
-        { output: [{ type: "text", text: "ok" }] },
-        { conversationId: sessionId },
-      );
-      expect(afterWrapUp?.output.map((o) => o.text).join("")).toContain("turn_budget_wrap_up");
-
-      // Elapsed past STOP_AFTER_MS: beforeTool must block with turn_budget_stop.
-      doInst.guards.startTurn(sessionId, now - STOP_AFTER_MS - 5_000);
-      const beforeStop = await handlers.beforeTool(
+      // Elapsed past 5 minutes: active working model must NOT be wall-clock blocked.
+      doInst.guards.startTurn(sessionId, now - 5 * 60_000 - 5_000);
+      const beforeLong = await handlers.beforeTool(
         { name: "memory_search", arguments: { query: "q3" } },
         { conversationId: sessionId },
       );
-      expect(beforeStop?.block).toContain("turn_budget_stop");
+      expect(beforeLong).toBeUndefined();
     });
   });
 

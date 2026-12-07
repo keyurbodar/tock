@@ -625,20 +625,12 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       );
       expect(after1m?.output.map((p) => p.text).join("")).toContain("turn_budget_update");
 
-      doInst.guards.startTurn("budget-sess", nowMs - 190_000);
-      const after3m = toolHook.handlers.afterTool(
-        { name: "file_read", arguments: {} },
-        { output: [{ type: "text", text: "[]" }] },
-        { conversationId: "budget-sess" },
-      );
-      expect(after3m?.output.map((p) => p.text).join("")).toContain("turn_budget_wrap_up");
-
       doInst.guards.startTurn("budget-sess", nowMs - 310_000);
-      const blocked5m = await toolHook.handlers.beforeTool(
+      const allowed5m = await toolHook.handlers.beforeTool(
         { name: "file_read", arguments: {} },
         { conversationId: "budget-sess" },
       );
-      expect(blocked5m?.block).toContain("turn_budget_stop");
+      expect(allowed5m).toBeUndefined();
 
       const reg = createRegistry();
       reg.install(ext);

@@ -87,7 +87,7 @@ const toListed = (row: Row): ThreadRow => ({
   title: row.summary_title,
   preview: row.preview,
   messageCount: row.message_count,
-  updatedAt: row.updated_at,
+  updatedAt: row.updated_at ?? row.created_at,
   mine: row.mine === 1,
 });
 

@@ -8,6 +8,7 @@ import { createMemo, For, Show, untrack } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Menu, MenuContent, MenuItem, MenuItemLabel, MenuSeparator, MenuShortcut, MenuTrigger } from "~/components/ui/menu"
 import { Icon } from "~/components/ui/icon"
+import { Orb } from "~/components/ui/orb"
 import { buttonClass, IconButton } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { useShortcut } from "~/components/ui/shortcuts"
@@ -77,8 +78,17 @@ function ChannelRow(props: { session: Session; current?: string }) {
             <RenameField session={props.session} label="Channel name" class="-mx-1 w-full rounded-sm bg-surface-panel px-1 text-primary caret-(--cds-text-accent) outline-none" onClose={() => setRenaming(undefined)} />
           </Show>
         </span>
-        <Show when={props.session.meta.unread && !open()}>
-          <span aria-label="Unread" class="size-1.75 flex-none rounded-full bg-fill-accent group-hover/row:hidden" />
+        <Show
+          when={props.session.status === "working" || props.session.status === "needs" || props.session.status === "failed"}
+          fallback={
+            <Show when={props.session.meta.unread && !open()}>
+              <span aria-label="Unread" class="size-1.75 flex-none rounded-full bg-fill-accent group-hover/row:hidden" />
+            </Show>
+          }
+        >
+          <span class="flex-none group-hover/row:hidden">
+            <Orb status={props.session.status as "working" | "needs" | "failed"} />
+          </span>
         </Show>
       </a>
       <span data-part="row-end" class={rowEnd}>

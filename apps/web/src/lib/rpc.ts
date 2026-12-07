@@ -91,10 +91,6 @@ const connectionLost = () => new RequestError({ code: "disconnected", message: "
 const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.length > 0 && cause.reasons.every((reason) => reason._tag === "Fail" && Schema.is(RpcClientError.RpcClientError)(reason.error))
 
-/** One stream chunk that failed to decode ends only that request; the socket stays open (t3code's chunk-decode branch). */
-const isDecodeDefect = (cause: Cause.Cause<unknown>): boolean =>
-  cause.reasons.length > 0 && cause.reasons.every((reason) => reason._tag === "Die" && Schema.isSchemaError(reason.defect))
-
 const RETRY_STREAM = Symbol("retry-stream")
 
 const probeUnauthorized = (): Promise<boolean> =>
@@ -263,7 +259,7 @@ class Connection implements RpcTransport {
     if (method === undefined) throw connectionLost()
     const raw = method(payload as never) as Effect.Effect<ResponseOf<Tag>, RpcClientError.RpcClientError | RequestError>
     const guarded = timeoutVisibleOrElse(raw, CALL_TIMEOUT_MS, () =>
-      Effect.sync(() => this.reconnectNow(true)).pipe(Effect.andThen(Effect.fail(connectionLost()))),
+      Effect.sync(() => this.probeLiveness()).pipe(Effect.andThen(Effect.fail(connectionLost()))),
     )
     const exit = await Effect.runPromiseExit(guarded)
     if (Exit.isSuccess(exit)) return exit.value
@@ -314,8 +310,7 @@ class Connection implements RpcTransport {
         Stream.drain,
         Stream.catchCause((cause) => {
           if (Cause.hasInterruptsOnly(cause)) return Stream.failCause(cause)
-          if (isTransportFailure(cause) || isDecodeDefect(cause)) return Stream.fail(RETRY_STREAM)
-          return Stream.empty
+          return Stream.fail(RETRY_STREAM)
         }),
         Stream.retry(STREAM_RETRY_SCHEDULE),
         Stream.catch(() => Stream.empty),

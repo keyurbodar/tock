@@ -9,8 +9,6 @@ const DEFAULT_GUARD_BUDGET: GuardBudget = {
 };
 
 export const UPDATE_AFTER_MS = 60_000;
-export const WRAP_UP_AFTER_MS = 3 * 60_000;
-export const STOP_AFTER_MS = 5 * 60_000;
 const MAX_TOOL_RESULT_CHARS = 12_000;
 
 export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
@@ -70,31 +68,13 @@ export class TurnBudget {
     this.#given.clear();
   }
 
-  checkStop(now = Date.now()): BudgetStopAction | null {
-    if (this.#startedAt === null) return null;
-    const worked = now - this.#startedAt;
-    if (worked >= STOP_AFTER_MS && !this.#given.has("stop")) {
-      const minutes = Math.max(1, Math.round(worked / 60_000));
-      this.#given.add("stop");
-      return {
-        kind: "stop",
-        note: `turn_budget_stop: You have worked ${minutes} minutes on this turn. Stop calling tools and reply now with what you have so far, what blocked you, and the next step.`,
-      };
-    }
+  /** Never wall-clock block an actively working model; only loop/stall guards interrupt stuck runs. */
+  checkStop(_now = Date.now()): BudgetStopAction | null {
     return null;
   }
 
   checkNudge(now = Date.now()): BudgetNudgeAction | null {
     if (this.#startedAt === null) return null;
-    const worked = now - this.#startedAt;
-    if (worked >= WRAP_UP_AFTER_MS && !this.#given.has("wrap_up")) {
-      const minutes = Math.max(1, Math.round(worked / 60_000));
-      this.#given.add("wrap_up");
-      return {
-        kind: "wrap_up",
-        note: `turn_budget_wrap_up: You have worked ${minutes} minutes. Do not start new explorations; finish with at most one or two calls and report back.`,
-      };
-    }
     if (now - this.#lastUpdateAt >= UPDATE_AFTER_MS && !this.#given.has("update")) {
       this.#given.add("update");
       return {

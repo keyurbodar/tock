@@ -68,6 +68,8 @@ import type {
   ThinkingLevelOption,
   WakeSessionOptions,
 } from "../types.js";
+import { bytesToBase64 } from "../lib/crypto.js";
+import { isVisionImageMime } from "../runtime/tools/files.js";
 import { buildTockExtension, createDjsRuntime, openPiStorage, type TockContext } from "./context.js";
 import { callOpenUITool as runOpenUITool } from "./openui.js";
 import { dispatchRpcRequest, publicPayload } from "./rpc.js";
@@ -261,7 +263,13 @@ export class TockDO extends DurableObject<Env> {
 
   async onStart(): Promise<void> {
     await this.seedCredentials();
-    this.ctx.waitUntil(Promise.allSettled([this.mcp.dropOrphanServers(), this.routines.syncBuiltins(this.settingsStore.get())]));
+    this.ctx.waitUntil(
+      Promise.allSettled([
+        this.busySessions(),
+        this.mcp.dropOrphanServers(),
+        this.routines.syncBuiltins(this.settingsStore.get()),
+      ]),
+    );
   }
 
   private async seedCredentials(): Promise<void> {
@@ -337,9 +345,37 @@ export class TockDO extends DurableObject<Env> {
     this.guards.startTurn(opts.sessionId);
   }
 
+  private async buildUserInput(text: string): Promise<string | Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>> {
+    const fileIds: string[] = [];
+    const seen = new Set<string>();
+    const addId = (id: string | undefined) => {
+      if (!id || seen.has(id) || fileIds.length >= 4) return;
+      seen.add(id);
+      fileIds.push(id);
+    };
+    for (const m of text.matchAll(/\(tock-file:([\w-]+)\)/g)) addId(m[1]);
+    for (const m of text.matchAll(/@file:"?([\w-]+)\//g)) addId(m[1]);
+    if (fileIds.length === 0) return text;
+
+    const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
+    for (const id of fileIds) {
+      const loaded = await this.files.get(id).catch(() => null);
+      if (!loaded) continue;
+      if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > 5 * 1024 * 1024) continue;
+      images.push({
+        type: "image",
+        data: bytesToBase64(loaded.bytes),
+        mimeType: loaded.meta.mime,
+      });
+    }
+    if (images.length === 0) return text;
+    return [{ type: "text", text }, ...images];
+  }
+
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt> {
     await this.prepareWake(opts, true);
-    const receipt = await this.harness.submit(opts.text, {
+    const input = await this.buildUserInput(opts.text);
+    const receipt = await this.harness.submit(input, {
       session: opts.sessionId,
       ...(opts.operationId ? { operationId: opts.operationId } : {}),
       ...(opts.onAbort ? { onAbort: opts.onAbort } : {}),
@@ -438,7 +474,10 @@ export class TockDO extends DurableObject<Env> {
     for (const s of sessions) {
       const sid = String(s.id);
       this.threads.thread(sid);
-      if (s.busy) void this.stream.ensureSessionWatch(sid).catch((e) => this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e));
+      if (s.busy) {
+        this.runningSessions.add(sid);
+        void this.stream.ensureSessionWatch(sid).catch((e) => this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e));
+      }
     }
     return new Set(sessions.filter((s) => s.busy).map((s) => String(s.id)));
   }

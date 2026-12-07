@@ -4,11 +4,15 @@
  */
 import { setRpcTransport } from "~/lib/rpc"
 import { registerWorkspaceSource } from "~/state/workspace"
+import { createLiveWorkspaceSource } from "./live"
 
 let booted: Promise<void> | null = null
 
 export function bootWorkspaceFixtures(): Promise<void> {
-  if (!import.meta.env.VITE_FIXTURES) return Promise.resolve()
+  if (!import.meta.env.VITE_FIXTURES) {
+    booted ??= (registerWorkspaceSource(createLiveWorkspaceSource()), Promise.resolve())
+    return booted
+  }
   booted ??= (async () => {
     const [connectionMod, workspaceMod, chatMod, fetchMod] = await Promise.all([
       import("../fixtures/connection"),

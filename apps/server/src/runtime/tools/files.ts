@@ -2,6 +2,7 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
 import { ARTIFACT_FORMATS } from "../../files/mime.js";
 import { searchStoredFiles, toStoredFileSummary } from "../../files/store.js";
+import { bytesToBase64 } from "../../lib/crypto.js";
 import { normalizeWorkspacePath } from "../../files/workspace.js";
 import { createArtifacts, shareFile } from "../host-actions.js";
 import { errJson, okJson, okText, type TockToolsDeps } from "./helpers.js";
@@ -71,6 +72,13 @@ const SaveSkillParams = obj({
   channels: opt(arr(str({ minLength: 1 }))),
 });
 
+const VISION_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export function isVisionImageMime(mime: string): boolean {
+  return VISION_IMAGE_MIMES.has(mime.toLowerCase().split(";")[0]!.trim());
+}
+
 export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
   const fileReadTool = defineTool({
     name: "file_read",
@@ -84,6 +92,28 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
         if (!extracted) return okJson({ error: "file_not_found" });
         const summary = toStoredFileSummary(extracted.meta);
         if (extracted.text === null) {
+          if (isVisionImageMime(extracted.meta.mime) && extracted.meta.size <= MAX_VISION_IMAGE_BYTES) {
+            const loaded = await deps.files.get(args.id);
+            if (loaded) {
+              return {
+                output: [
+                  {
+                    type: "text" as const,
+                    text: JSON.stringify({
+                      ...summary,
+                      binary: true,
+                      ...(extracted.dimensions ? { dimensions: extracted.dimensions } : {}),
+                    }),
+                  },
+                  {
+                    type: "image" as const,
+                    data: bytesToBase64(loaded.bytes),
+                    mimeType: loaded.meta.mime,
+                  },
+                ],
+              };
+            }
+          }
           return okJson({
             ...summary,
             binary: true,

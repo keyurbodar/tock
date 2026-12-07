@@ -42,6 +42,7 @@ import { announce } from "~/lib/announce"
 import { receiveSurfaceUpdate } from "~/surface/store"
 import { mergeSessions } from "./sessions"
 import { emitUiEvent } from "./ui-events"
+import { receiveDeliverablePublished, receiveTaskUpdate, refreshWorkspace } from "./workspace"
 
 export interface ThreadState {
   phase: "loading" | "ready" | "missing"
@@ -159,7 +160,7 @@ const saveSessionsSoon = (): void => {
  * the server's pending ask on the row, so it never depends on the transcript having been opened.
  */
 const statusNow = (session: Session, state: ThreadState | undefined): ChatStatus =>
-  chatStatus({ needs: session.needs, working: isWorking(state), error: state?.error })
+  chatStatus({ needs: session.needs, working: session.busy || isWorking(state), error: state?.error })
 
 /** The status and the busy flag a chat's row reads: written in the same store write as the thread change that caused it. */
 function markSession(s: AppState, sessionId: string) {
@@ -280,6 +281,7 @@ Effect.runFork(
         })
         if (connection !== "open") return
         void refreshSessions()
+        void refreshWorkspace()
         if (!app.owner) {
           void rpc
             .call("owner.get", {})
@@ -363,6 +365,49 @@ function handleAppEvent(ev: AppEvent): void {
       setMeta(ev.payload.threadId, ev.payload.meta)
       markRead(ev.payload.threadId)
       return
+    case "thread.created":
+      void refreshSessions()
+      return
+    case "threads.settled": {
+      const items = (ev.payload as { settled?: readonly { threadId: string; settledAt: number | null }[] } | null)?.settled
+      if (Array.isArray(items)) {
+        for (const item of items) setMeta(item.threadId, { archived: true, settledAt: item.settledAt })
+      }
+      return
+    }
+    case "task.updated":
+      receiveTaskUpdate(ev.payload)
+      return
+    case "deliverable.published":
+      receiveDeliverablePublished(ev.payload)
+      return
+    case "notification.push": {
+      const p = ev.payload as { title?: string; body?: string; urgency?: string } | null
+      if (p?.title) {
+        toast({
+          type: p.urgency === "urgent" ? "warning" : "info",
+          title: p.title,
+          ...(p.body ? { description: p.body } : {}),
+        })
+      }
+      return
+    }
+    case "notification.digest": {
+      const p = ev.payload as { count?: number } | null
+      if (typeof p?.count === "number" && p.count > 0) {
+        toast({ type: "info", title: `${p.count} new notification${p.count === 1 ? "" : "s"}` })
+      }
+      return
+    }
+    case "mcp.failure": {
+      const p = ev.payload as { server?: string; error?: string } | null
+      toast({
+        type: "error",
+        title: p?.server ? `MCP error (${p.server})` : "MCP connection error",
+        ...(p?.error ? { description: p.error } : {}),
+      })
+      return
+    }
     case "session.needs": {
       const { sessionId, needs, needsKind } = ev.payload
       if (!app.sessions.some((session) => session.id === sessionId)) void refreshSessions()
@@ -375,8 +420,10 @@ function handleAppEvent(ev: AppEvent): void {
       return
     }
     case "session.status": {
-      const { sessionId, busy, failure } = ev.payload
-      // Never clobber `chats` live state out-of-band here; the sequenced chat.subscribe stream owns `live`.
+      const { sessionId, busy, failure, failureHint } = ev.payload
+      const exists = app.sessions.some((session) => session.id === sessionId)
+      if (!exists) void refreshSessions()
+      // Never clobber `chats` live state out-of-band here; resync the stream if it drifted from server truth.
       setApp((s) => {
         const known = s.sessions.find((session) => session.id === sessionId)
         if (!known) return
@@ -384,15 +431,19 @@ function handleAppEvent(ev: AppEvent): void {
         const status = statusNow(known, s.threads[sessionId])
         if (known.status !== status) known.status = status
       })
+      if (streams.has(sessionId) && (chats.get(sessionId)?.live?.run !== undefined) !== busy) {
+        streamChat(sessionId, false)
+      }
       if (!busy) {
         markRead(sessionId)
-        void refreshSessions().then(() => noteFinished(sessionId, failure))
+        void refreshSessions().then(() => noteFinished(sessionId, failure, failureHint))
       }
       return
     }
     case "session.error": {
       const { sessionId, error } = ev.payload
       announce(`Error: ${error}`)
+      toast({ type: "error", title: titleOf(app.sessions.find((item) => item.id === sessionId)), description: error })
       const current = chatOf(sessionId)
       chats.set(sessionId, { ...current, error })
       markChatDirty(sessionId)
@@ -485,11 +536,17 @@ export function refreshSessions(): Promise<void> {
   )
 }
 
-/** A run that ends while you look elsewhere is said aloud for screen readers; nothing else interrupts. */
-function noteFinished(sessionId: string, failure: LiveState["runFailure"]) {
+/** A run that ends while you look elsewhere is announced; failures always surface an immediate error toast. */
+function noteFinished(sessionId: string, failure: LiveState["runFailure"], failureHint?: string) {
   if (failure?.reason === "aborted") return
   const named = titleOf(app.sessions.find((item) => item.id === sessionId))
-  announce(failure ? `Run failed in ${named}: ${failure.detail ?? failure.reason}` : `${named}: run finished`)
+  if (failure) {
+    const detail = failureHint ?? failure.detail ?? failure.reason
+    announce(`Run failed in ${named}: ${detail}`)
+    toast({ type: "error", title: `Run failed in ${named}`, description: detail })
+    return
+  }
+  announce(`${named}: run finished`)
 }
 
 /** One chat's projection: the reducer's state, and the stream that feeds it. */
@@ -596,10 +653,10 @@ export function warmSync(sessionId: string, open = true): boolean {
  * cursor is gone).
  */
 export function subscribe(sessionId: string, options: { force?: boolean } = {}): Promise<void> {
-  const meta = app.sessions.find((session) => session.id === sessionId)?.meta
-  readFrom.set(sessionId, meta?.unread && meta.readAt > 0 ? meta.readAt : null)
   if (!options.force) warmSync(sessionId)
   if (!options.force && streams.has(sessionId)) return Promise.resolve()
+  const meta = app.sessions.find((session) => session.id === sessionId)?.meta
+  readFrom.set(sessionId, meta?.unread && meta.readAt > 0 ? meta.readAt : null)
   streamChat(sessionId, options.force === true)
   return Promise.resolve()
 }
@@ -607,7 +664,13 @@ export function subscribe(sessionId: string, options: { force?: boolean } = {}):
 function streamChat(sessionId: string, reset: boolean) {
   streams.get(sessionId)?.()
   streams.delete(sessionId)
-  if (reset) chats.set(sessionId, initialChatState)
+  if (reset) {
+    const prev = chats.get(sessionId)
+    chats.set(
+      sessionId,
+      prev ? { ...initialChatState, entries: prev.entries, phase: prev.phase, sends: prev.sends } : initialChatState,
+    )
+  }
   void warm(sessionId)
   streams.set(
     sessionId,
@@ -910,6 +973,12 @@ export async function deleteThread(threadId: string): Promise<Error | undefined>
   })
   try {
     await rpc.call("thread.delete", { threadId })
+    streams.get(threadId)?.()
+    streams.delete(threadId)
+    chats.delete(threadId)
+    setApp((s) => {
+      delete s.threads[threadId]
+    })
     saveSessionsSoon()
     void idb.del("threads", threadId)
     return undefined
@@ -942,7 +1011,18 @@ export function createChannel(name: string): string {
     needs: null,
     needsKind: null,
   })
-  void rpc.call("session.create", { title: name, threadId: id }).catch(() => undefined)
+  void rpc.call("session.create", { title: name, threadId: id }).catch((cause) => {
+    if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
+    setApp((s) => {
+      const idx = s.sessions.findIndex((session) => session.id === id)
+      if (idx >= 0) s.sessions.splice(idx, 1)
+    })
+    toast({
+      type: "error",
+      title: `Couldn’t create #${name}`,
+      description: cause instanceof Error ? cause.message : String(cause),
+    })
+  })
   return id
 }
 

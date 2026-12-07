@@ -168,7 +168,7 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
         if (message && event.message?.timestamp !== message.timestamp && !saved(state.entries, message)) unsaved = [...unsaved, message]
         message = event.message
       } else if (event.append?.length) {
-        if (!message || event.rev !== streaming.rev + 1) return state
+        if (!message || event.rev !== streaming.rev + 1) return state.stale ? state : { ...state, stale: true }
         const content = [...message.content]
         for (const { index, text } of event.append) {
           const block = content[index]

@@ -95,6 +95,9 @@ export { workspace }
 
 export const workspacePageBody = (id: string): WorkspacePageBody | undefined => activeSource.pageBody?.(id)
 export const postWorkspaceTaskAsk = (task: Task): void => activeSource.postTaskAsk?.(task)
+export const refreshWorkspace = (): Promise<void> => activeSource.refresh?.() ?? Promise.resolve()
+export const receiveTaskUpdate = (payload: unknown): void => activeSource.onTaskEvent?.(payload)
+export const receiveDeliverablePublished = (payload: unknown): void => activeSource.onDeliverableEvent?.(payload)
 
 /** Registers the active `WorkspaceSource` (fixture or live backend) and hydrates initial tasks & makes. */
 export function registerWorkspaceSource(source: WorkspaceSource): void {

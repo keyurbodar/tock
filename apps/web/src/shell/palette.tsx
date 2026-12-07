@@ -87,7 +87,11 @@ export function Palette() {
   const sessions = createMemo(() => {
     if (!open()) return []
     const loaded = app.sessions.filter((session) => session.id !== MAIN_THREAD_ID)
-    if (!typed()) return loaded.filter((session) => session.id !== params.id).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, RECENT_THREAD_LIMIT)
+    if (!typed()) {
+      const others = loaded.filter((session) => session.id !== params.id)
+      const list = others.length > 0 ? others : loaded
+      return [...list].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, RECENT_THREAD_LIMIT)
+    }
     const known = new Set(loaded.map((session) => session.id))
     return [...loaded, ...found.items.filter((session) => !known.has(session.id))]
   })

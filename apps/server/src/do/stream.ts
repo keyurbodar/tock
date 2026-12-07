@@ -215,6 +215,11 @@ export class SessionStreamHub {
         } else {
           this.activeWatches.delete(sessionId);
           this.change(this.deps.threads.thread(sessionId), { error: String(call.error) }, undefined, true);
+          if (this.deps.runningSessions.has(sessionId)) {
+            void this.ensureSessionWatch(sessionId).catch((cause) =>
+              this.deps.warn(`watch-rearm:${sessionId}`, `failed to re-arm watch for ${sessionId}`, cause),
+            );
+          }
         }
       });
     })();
@@ -566,7 +571,9 @@ export class SessionStreamHub {
     const updates = this.deps.chatLog.after(threadId, from);
     const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
     const lastSeq = updates.at(-1)?.seq ?? from;
-    const seenRev = snapshot?.rev ?? 0;
+    const activeStreaming = resumed ? (this.streamingEmitted.get(threadId)?.message ?? null) : null;
+    const currentRev = this.revisions.get(threadId) ?? 0;
+    const seenRev = snapshot !== undefined ? snapshot.rev : activeStreaming !== null ? currentRev : 0;
 
     const subKey = `${String(requestId)}:${threadId}`;
     this.setSeen(this.socketSeenSeq, ws, subKey, lastSeq);
@@ -579,17 +586,26 @@ export class SessionStreamHub {
     ];
     writeAttachment(ws, { ...attachment, chatSubs });
 
-    const initial: ChatEvent[] = [...head, ...updates, { type: "synced", seq: lastSeq }];
+    const resumedStreaming: ChatEvent[] =
+      activeStreaming !== null
+        ? [{ type: "streaming", seq: lastSeq, rev: currentRev, message: activeStreaming }]
+        : [];
+    const initial: ChatEvent[] = [...head, ...updates, ...resumedStreaming, { type: "synced", seq: lastSeq }];
     safeSend(ws, encodeChunk(requestId, initial));
 
     if (session !== undefined) {
-      const hasLiveRun =
-        this.deps.runningSessions.has(session) ||
-        snapshot?.live?.run !== undefined ||
-        (resumed &&
-          ((await this.conversationDoc(session, "pi.live")) as LiveState | undefined)?.run !== undefined);
-      if (hasLiveRun) {
-        await this.ensureSessionWatch(session);
+      try {
+        const hasLiveRun =
+          this.deps.runningSessions.has(session) ||
+          snapshot?.live?.run !== undefined ||
+          (resumed &&
+            ((await this.conversationDoc(session, "pi.live").catch(() => undefined)) as LiveState | undefined)?.run !==
+              undefined);
+        if (hasLiveRun) {
+          await this.ensureSessionWatch(session);
+        }
+      } catch (cause) {
+        this.deps.warn(`subscribeChat-watch:${session}`, `post-snapshot watch attach failed for ${session}`, cause);
       }
     }
   }
