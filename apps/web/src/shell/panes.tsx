@@ -14,7 +14,6 @@ import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarIconButton, ToolbarSeparat
 import { Input, Textarea } from "~/components/ui/field"
 import { cn } from "~/lib/utils"
 import { prefersReducedMotion, speed } from "~/lib/motion"
-import { FilePane } from "./file-pane"
 import {
   addTask,
   anyWorking,
@@ -754,7 +753,7 @@ function PagePane() {
 export function Panes() {
   /** Duet's pane width, against the chat region (the window less the rail): 699px, or less as the region narrows, always
    * leaving the chat 420px (or 324px at the least). A page opens wider: all but 420-560px of the region. */
-  const want = () => (pane() === "page" || pane() === "file" ? "max(699px, calc(var(--region) - min(560px, max(420px, calc(var(--region) - 1096px)))))" : "699px")
+  const want = () => (pane() === "page" ? "max(699px, calc(var(--region) - min(560px, max(420px, calc(var(--region) - 1096px)))))" : "699px")
   const width = () => `min(${want()}, max(calc(var(--region) - 420px), min(420px, max(calc(var(--region) - 360px), 252px))), calc(var(--region) - 324px))`
   createEffect(pane, () => setNewMenu(false))
   return (
@@ -774,9 +773,6 @@ export function Panes() {
           </Match>
           <Match when={pane() === "sessions"}>
             <SessionsPane />
-          </Match>
-          <Match when={pane() === "file"}>
-            <FilePane />
           </Match>
           <Match when={pane() === "page"}>
             <PagePane />

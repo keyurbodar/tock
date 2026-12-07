@@ -61,6 +61,7 @@ import { ensureSchema } from "../storage/schema.js";
 import { SettingsStore } from "../storage/settings.js";
 import { SurfaceStore } from "../storage/surfaces.js";
 import { TaskStore } from "../storage/tasks.js";
+import { ArtifactStore } from "../storage/artifacts.js";
 import { HtmlVisualStore } from "../storage/visuals.js";
 import type {
   FileMeta,
@@ -72,7 +73,7 @@ import type {
 } from "../types.js";
 import { isVisionImageMime } from "../runtime/tools/files.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
-import { buildTockExtension, createDjsRuntime, openPiStorage, type TockContext } from "./context.js";
+import { buildArtifactsExtension, buildTockExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type TockContext } from "./context.js";
 import { callOpenUITool as runOpenUITool } from "./openui.js";
 import { dispatchRpcRequest, publicPayload } from "./rpc.js";
 import { RunStateStore, type PendingAskRecord } from "./run-state.js";
@@ -103,6 +104,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly reports: ReportLedger;
   private readonly surfaces: SurfaceStore;
   private readonly visuals: HtmlVisualStore;
+  private readonly artifacts: ArtifactStore;
   private readonly emails: EmailStore;
   private readonly webhooks: WebhookStore;
   private readonly tasks: TaskStore;
@@ -145,6 +147,7 @@ export class TockDO extends DurableObject<Env> {
       sweepAnswered: async () => { await this.runState.sweepStuck(); },
       runFollowup: async (p: { sessionId: string; note: string }) => { await this.executeFollowup(p.sessionId, p.note); },
       consolidateMemory: async (p: { sessionId: string }) => { await ops.consolidateSessionMemory(this.tockCtx, p.sessionId); },
+      refreshArtifact: async (p: { artifactId: string }) => { await refreshArtifactWithBroadcast(this.tockCtx, p.artifactId); },
       processWebhook: async (payload: WebhookDeliveryPayload) => {
         try {
           await processWebhookDelivery(this.tockCtx, payload);
@@ -165,6 +168,7 @@ export class TockDO extends DurableObject<Env> {
     harness: async ({ storage, context, onWake }) => {
       const registry = createRegistry();
       registry.install(buildTockExtension(this.tockCtx));
+      registry.install(buildArtifactsExtension(this.tockCtx));
       registry.install(createFitImagesExtension(photonImages));
       registry.install(createWebFetchExtension());
       await this.modelsReadyNow();
@@ -218,6 +222,7 @@ export class TockDO extends DurableObject<Env> {
     this.reports = new ReportLedger(ctx.storage.sql);
     this.surfaces = new SurfaceStore(ctx.storage.sql);
     this.visuals = new HtmlVisualStore(ctx.storage.sql);
+    this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
     this.emails = new EmailStore(ctx.storage.sql);
     this.webhooks = new WebhookStore(ctx.storage.sql);
     this.tasks = new TaskStore(ctx.storage.sql);
@@ -243,7 +248,7 @@ export class TockDO extends DurableObject<Env> {
       settingsStore: this.settingsStore, vault: this.vault, memory: this.memory, guards: this.guards,
       mcp: this.mcp, subagents: this.subagents, files: this.files, skills: this.skills,
       workspace: this.workspace, routines: this.routines, pipelines: this.pipelines, reports: this.reports,
-      surfaces: this.surfaces, visuals: this.visuals, emails: this.emails, webhooks: this.webhooks,
+      surfaces: this.surfaces, visuals: this.visuals, artifacts: this.artifacts, emails: this.emails, webhooks: this.webhooks,
       tasks: this.tasks, deliverables: this.deliverables, push: this.push, notes: this.notes,
       djs: this.djs, models: this.models, credentials: this.credentials, threads: this.threads,
       stream: this.stream, runState: this.runState, runningSessions: this.runningSessions,
@@ -612,6 +617,7 @@ export class TockDO extends DurableObject<Env> {
   async readExtractedFile(id: string) { await this.lifecycle.start(); return this.files.readExtracted(id); }
   renderHtmlVisual(visualId: string, origin?: string) { return this.visuals.renderDocument(visualId, origin); }
   renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.visuals.renderDocument(visualId, origin, nonce); }
+  async renderArtifact(artifactId: string, version?: number) { await this.lifecycle.start(); return renderArtifactForHttp(this.tockCtx, artifactId, version); }
   async createVisualShareToken(visualId: string, ttlSeconds?: number) {
     await this.lifecycle.start();
     return this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds);

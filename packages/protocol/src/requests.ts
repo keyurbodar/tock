@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema"
-import { ChannelIcon, ChannelTone, ThinkingLevel } from "./schema"
+import { ArtifactThemePatch, ChannelIcon, ChannelTone, ThinkingLevel } from "./schema"
 
 const NonEmpty = Schema.String.check(Schema.isMinLength(1))
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max))
@@ -160,6 +160,14 @@ export const Requests = {
   "surface.delete": { surfaceId: NonEmpty },
   "visual.share": { visualId: NonEmpty, ttlSeconds: optional(IntIn(60, 60 * 60 * 24 * 365)) },
   "visual.unshare": { visualId: NonEmpty },
+  "artifact.list": { channelId: optional(NonEmpty) },
+  "artifact.get": { artifactId: NonEmpty },
+  "artifact.theme.update": { artifactId: NonEmpty, theme: ArtifactThemePatch },
+  "artifact.refresh": { artifactId: NonEmpty },
+  "artifact.publish": { artifactId: NonEmpty, summary: optional(Text(500)) },
+  "artifact.versions": { artifactId: NonEmpty },
+  "artifact.rollback": { artifactId: NonEmpty, version: IntIn(1, 1_000_000) },
+  "artifact.delete": { artifactId: NonEmpty },
   "task.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed", "active", "all"])), limit: optional(IntIn(1, 100)) },
   "task.decide": { taskId: NonEmpty, status: TaskStatus },
   "task.delete": { taskId: NonEmpty },

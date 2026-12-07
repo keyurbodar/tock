@@ -234,21 +234,12 @@ export function createLiveWorkspaceSource(): WorkspaceSource {
       })
     },
     onWorkspaceEvent(payload) {
-      setWorkspace((s) => {
-        s.workspaceVersion += 1
-        if (isRecord(payload) && payload.action === "delete" && typeof payload.path === "string") {
-          s.workspaceFiles = s.workspaceFiles.filter((f) => f.path !== payload.path)
-          if (s.workspaceFile === payload.path) s.workspaceFile = null
-        } else if (
-          isRecord(payload) &&
-          payload.action === "move" &&
-          typeof payload.path === "string" &&
-          typeof payload.toPath === "string" &&
-          s.workspaceFile === payload.path
-        ) {
-          s.workspaceFile = payload.toPath
-        }
-      })
+      if (isRecord(payload) && payload.action === "delete" && typeof payload.path === "string") {
+        const deletedPath = payload.path
+        setWorkspace((s) => {
+          s.workspaceFiles = s.workspaceFiles.filter((f) => f.path !== deletedPath)
+        })
+      }
       void refreshWorkspaceFiles()
     },
   }

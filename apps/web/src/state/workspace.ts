@@ -35,7 +35,7 @@ export {
 import { speed } from "~/lib/motion"
 import { behavior } from "~/lib/behavior"
 
-export type Pane = "tasks" | "make" | "sessions" | "file" | "page"
+export type Pane = "tasks" | "make" | "sessions" | "page"
 export type TaskTab = "today" | "all" | "scheduled"
 export type MakeView =
   | { kind: "home" }
@@ -71,13 +71,10 @@ interface Workspace {
   makes: MakeItem[]
   make: MakeView
   newMenu: boolean
-  file: string | null
-  workspaceFile: string | null
   page: string | null
   changed: WorkspaceChangedItem[]
   files: WorkspaceFile[]
   workspaceFiles: WorkspacePathEntry[]
-  workspaceVersion: number
 }
 
 let activeSource: WorkspaceSource = EMPTY_WORKSPACE_SOURCE
@@ -91,13 +88,10 @@ const [workspace, setStore] = createStore<Workspace>({
   makes: [...activeSource.initialMakes()],
   make: { kind: "home" },
   newMenu: false,
-  file: null,
-  workspaceFile: null,
   page: null,
   changed: [...(activeSource.changed?.() ?? [])],
   files: [...(activeSource.files?.() ?? [])],
   workspaceFiles: [...(activeSource.workspaceFiles?.() ?? [])],
-  workspaceVersion: 0,
 })
 export { workspace }
 
@@ -199,9 +193,6 @@ export function startMake(type: MakeKind, title: string) {
 
 export const setMakeView = (view: MakeView) => setWorkspace({ make: view, newMenu: false })
 export const setNewMenu = (open: boolean) => setWorkspace({ newMenu: open })
-export const openFile = (id: string) => (setWorkspace({ file: id, workspaceFile: null }), setPane("file"))
-export const openWorkspaceFile = (path: string) => (setWorkspace({ workspaceFile: path, file: null }), setPane("file"))
-export const openFilesBrowser = () => (setWorkspace({ file: null, workspaceFile: null }), setPane("file"))
 export const openPage = (id: string) => (setWorkspace({ page: id }), setPane("page"))
 
 /** Back to the task list, from a run or a task's page. */

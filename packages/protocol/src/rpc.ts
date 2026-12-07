@@ -6,6 +6,12 @@ import { ChatEvent } from "./chat"
 import { Fallback, Open } from "./lenient"
 import { Requests, type RequestTag } from "./requests"
 import {
+  ArtifactRecordSchema,
+  ArtifactRecords,
+  ArtifactRefreshResultSchema,
+  ArtifactUpdatedPayload,
+  ArtifactVersionSchema,
+  ArtifactVersions,
   Entries,
   FileRows,
   NeedsKind,
@@ -73,6 +79,14 @@ const ResponseSchemas = {
     version: Schema.optional(Schema.Int),
     error: Schema.optional(Schema.String),
   }),
+  "artifact.list": Schema.Struct({ artifacts: ArtifactRecords }),
+  "artifact.get": Schema.Struct({ artifact: Schema.NullOr(ArtifactRecordSchema) }),
+  "artifact.theme.update": Schema.Struct({ artifact: ArtifactRecordSchema }),
+  "artifact.refresh": ArtifactRefreshResultSchema,
+  "artifact.publish": Schema.Struct({ version: ArtifactVersionSchema, artifact: ArtifactRecordSchema }),
+  "artifact.versions": Schema.Struct({ versions: ArtifactVersions }),
+  "artifact.rollback": Schema.Struct({ version: ArtifactVersionSchema, artifact: ArtifactRecordSchema }),
+  "artifact.delete": Schema.Struct({ deleted: Schema.Boolean }),
 } as const
 
 export type ResponseOf<Tag extends RequestTag> = Tag extends keyof typeof ResponseSchemas ? (typeof ResponseSchemas)[Tag]["Type"] : unknown
@@ -157,6 +171,11 @@ export const AppEvent = Schema.Union([
     seq: Schema.Int,
     event: Schema.Literal("workspace.updated"),
     payload: WorkspaceUpdatedPayload,
+  }),
+  Schema.Struct({
+    seq: Schema.Int,
+    event: Schema.Literal("artifact.updated"),
+    payload: ArtifactUpdatedPayload,
   }),
   Schema.Struct({ seq: Schema.Int, event: OtherServerEvent, payload: Schema.Unknown }),
   UnknownAppEvent,

@@ -66,6 +66,8 @@ describe("tock production hardening", () => {
         "tock_turn_steps",
         "tock_run_context",
         "tock_webhooks",
+        "tock_artifacts",
+        "tock_artifact_versions",
         "oauth_clients",
         "oauth_codes",
         "oauth_tokens",
@@ -76,7 +78,7 @@ describe("tock production hardening", () => {
         expect(tables.has(dead)).toBe(false);
       }
       const version = sql.exec<{ value: string }>("SELECT value FROM tock_meta WHERE key = 'schema_version'").one();
-      expect(version.value).toBe("4");
+      expect(version.value).toBe("5");
       const askCols = new Set(sql.exec<{ name: string }>("PRAGMA table_info(pending_asks)").toArray().map((r) => r.name));
       expect(askCols.has("reminded")).toBe(true);
       expect(askCols.has("answered")).toBe(true);
@@ -126,14 +128,18 @@ describe("tock production hardening", () => {
       expect(settings.proactive_heartbeat).toBe(0);
       expect(
         sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`).one().value,
-      ).toBe("4");
+      ).toBe("5");
 
-      // Subsequent boots at v4 do not wipe new data.
+      // Upgrading from v4 to v5 preserves existing data without wiping.
       sql.exec(
         `INSERT INTO tock_workspace_files (path, content, size, updated_at) VALUES ('fresh.md', 'keep', 4, 2)`,
       );
+      sql.exec(`UPDATE tock_meta SET value = '4' WHERE key = 'schema_version'`);
       ensureSchema(sql);
       expect(sql.exec(`SELECT path FROM tock_workspace_files`).toArray()).toHaveLength(1);
+      expect(
+        sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`).one().value,
+      ).toBe("5");
     });
   });
 

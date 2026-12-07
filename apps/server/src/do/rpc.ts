@@ -12,7 +12,7 @@ import {
 import { searchMcpRegistry } from "../mcp/catalog.js";
 import { mcpServerView } from "../mcp/hub.js";
 import type { ClientFrame } from "../types.js";
-import type { TockContext } from "./context.js";
+import { refreshArtifactWithBroadcast, type TockContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { publicEntries } from "./stream.js";
@@ -478,6 +478,62 @@ export async function dispatchRpcRequest(
       );
     case "visual.unshare":
       return { revoked: ctx.visuals.setShareToken(frame.visualId, null) !== null };
+    case "artifact.list":
+      return { artifacts: ctx.artifacts.list(frame.channelId) };
+    case "artifact.get":
+      return { artifact: ctx.artifacts.get(frame.artifactId) ?? null };
+    case "artifact.theme.update": {
+      const artifact = await ctx.artifacts.updateTheme(frame.artifactId, frame.theme);
+      ctx.announce("artifact.updated", {
+        artifactId: artifact.id,
+        action: "theme",
+        channelId: artifact.channelId,
+        publishedVersion: artifact.publishedVersion,
+        artifact,
+      });
+      return { artifact };
+    }
+    case "artifact.refresh":
+      return await refreshArtifactWithBroadcast(ctx, frame.artifactId);
+    case "artifact.publish": {
+      const version = await ctx.artifacts.publish(frame.artifactId, frame.summary ?? "");
+      const artifact = ctx.artifacts.get(frame.artifactId)!;
+      ctx.announce("artifact.updated", {
+        artifactId: artifact.id,
+        action: "publish",
+        channelId: artifact.channelId,
+        publishedVersion: artifact.publishedVersion,
+        artifact,
+      });
+      return { version, artifact };
+    }
+    case "artifact.versions":
+      return { versions: ctx.artifacts.listVersions(frame.artifactId) };
+    case "artifact.rollback": {
+      const version = await ctx.artifacts.rollback(frame.artifactId, frame.version);
+      const artifact = ctx.artifacts.get(frame.artifactId)!;
+      ctx.announce("artifact.updated", {
+        artifactId: artifact.id,
+        action: "rollback",
+        channelId: artifact.channelId,
+        publishedVersion: artifact.publishedVersion,
+        artifact,
+      });
+      return { version, artifact };
+    }
+    case "artifact.delete": {
+      const existing = ctx.artifacts.get(frame.artifactId);
+      const deleted = await ctx.artifacts.delete(frame.artifactId);
+      if (deleted) {
+        ctx.announce("artifact.updated", {
+          artifactId: frame.artifactId,
+          action: "delete",
+          channelId: existing?.channelId ?? null,
+          artifact: null,
+        });
+      }
+      return { deleted };
+    }
     case "proactive.sync":
       return await ctx.routines.syncBuiltins(ctx.settingsStore.get());
     case "notifications.list":

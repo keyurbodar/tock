@@ -1,0 +1,32 @@
+{
+  "name": "@tock/artifacts",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./dag": "./src/dag.ts",
+    "./theme": "./src/theme.ts",
+    "./charts": "./src/charts.ts",
+    "./markdown": "./src/markdown.ts",
+    "./d3-helpers": "./src/d3-helpers.ts"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "d3-array": "^3.2.5",
+    "d3-dsv": "^3.0.2",
+    "d3-format": "^3.1.3",
+    "d3-time-format": "^4.1.1",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/d3-array": "^3.2.1",
+    "@types/d3-dsv": "^3.0.0",
+    "@types/d3-format": "^3.0.4",
+    "@types/d3-time-format": "^4.0.3"
+  }
+}

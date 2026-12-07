@@ -1,4 +1,4 @@
-const SCHEMA_VERSION = "4";
+const SCHEMA_VERSION = "5";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
@@ -413,6 +413,35 @@ const V1_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS tock_artifacts (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    format TEXT NOT NULL,
+    channel_id TEXT,
+    refresh_policy TEXT NOT NULL DEFAULT 'on-visit',
+    published_version INTEGER NOT NULL DEFAULT 0,
+    active_draft_id TEXT,
+    theme_json TEXT NOT NULL,
+    manifest_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    last_refreshed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS tock_artifact_versions (
+    artifact_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    manifest_json TEXT NOT NULL,
+    theme_json TEXT NOT NULL,
+    html TEXT NOT NULL,
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    manifest_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (artifact_id, version)
+  ) WITHOUT ROWID`,
   WORKSPACE_REVISIONS_STATEMENTS[0]!,
 ];
 
@@ -441,6 +470,8 @@ const INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_routine_runs_session ON tock_routine_runs(session_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_routine_runs_operation ON tock_routine_runs(operation_id)`,
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_share_token ON tock_html_visuals(share_token)`,
+  `CREATE INDEX IF NOT EXISTS idx_artifacts_channel_updated ON tock_artifacts(channel_id, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_artifacts_updated ON tock_artifacts(updated_at DESC)`,
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
@@ -540,6 +571,8 @@ const RESET_DATA_TABLES: readonly string[] = [
   "tock_deliverables",
   "tock_surfaces",
   "tock_html_visuals",
+  "tock_artifacts",
+  "tock_artifact_versions",
   "tock_notes",
   "tock_files",
   "tock_files_fts",

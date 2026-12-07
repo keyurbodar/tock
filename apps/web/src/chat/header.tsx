@@ -100,7 +100,6 @@ export function Header(props: { title: string; glyph: ReturnType<typeof glyphOf>
         <Show when={!(finding() && narrow())}>
           <PaneToggle pane="tasks" label={needsYou() ? `Tasks, ${needsYou()} needs input` : "Tasks"} icon="list-checks" busy={anyWorking()} dot={needsYou() > 0} />
           <PaneToggle pane="make" label="Make" icon="shapes" />
-          <PaneToggle pane="file" label="Files" icon="folder-simple" />
           <PaneToggle pane="sessions" label="Sessions" icon="laptop" />
         </Show>
       </div>

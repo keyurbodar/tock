@@ -23,7 +23,7 @@
     "knip:check:exports": "knip --include exports,nsExports --no-config-hints",
     "fmt": "oxfmt apps packages scripts",
     "fmt:check": "oxfmt --check apps packages scripts",
-    "test": "bun run --cwd apps/server test && bun run --cwd packages/client test",
+    "test": "bun run --cwd packages/artifacts test && bun run --cwd packages/artifact-runtime test && bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
     "scroll-check": "bun scripts/scroll-drift.ts",
     "stability-check": "node scripts/stability-check.mjs",
