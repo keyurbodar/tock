@@ -6,9 +6,12 @@ import type { Attachment } from "./attachments"
  * :155-159 (expandedImageKey), :161-165 (attachVideoThumbnail) and :167-220 (buildExpandedImagePreview).
  */
 export interface ExpandedImageItem {
+  id?: string
   src: string | null
   name: string
   mimeType?: string
+  size?: number
+  file?: File | null
   type?: "video"
   /** Revoke this owned object URL; other blob URLs belong to the draft's own preview. */
   ownsSrc?: boolean
@@ -35,18 +38,48 @@ export function buildExpandedImagePreview(images: ReadonlyArray<Attachment>, sel
   const selected = images.find((image) => image.key === selectedImageKey)
   if (selected?.file && videoMimeType({ name: selected.name, mimeType: selected.mime }) !== null) {
     return {
-      images: [{ src: URL.createObjectURL(selected.file), name: selected.name, type: "video", ownsSrc: true }],
+      images: [
+        {
+          id: selected.fileId ?? selected.key,
+          src: URL.createObjectURL(selected.file),
+          name: selected.name,
+          mimeType: selected.mime,
+          size: selected.size,
+          file: selected.file,
+          type: "video",
+          ownsSrc: true,
+        },
+      ],
       index: 0,
     }
   }
   const previewableImages = images.flatMap((image) =>
-    image.preview ? [{ key: image.key, src: image.preview, name: image.name, mimeType: image.mime }] : [],
+    image.preview
+      ? [
+          {
+            key: image.key,
+            id: image.fileId ?? image.key,
+            src: image.preview,
+            name: image.name,
+            mimeType: image.mime,
+            size: image.size,
+            file: image.file,
+          },
+        ]
+      : [],
   )
   if (previewableImages.length === 0) return null
   const selectedIndex = previewableImages.findIndex((image) => image.key === selectedImageKey)
   if (selectedIndex < 0) return null
   return {
-    images: previewableImages.map((image) => ({ src: image.src, name: image.name, mimeType: image.mimeType })),
+    images: previewableImages.map((image) => ({
+      id: image.id,
+      src: image.src,
+      name: image.name,
+      mimeType: image.mimeType,
+      size: image.size,
+      file: image.file,
+    })),
     index: selectedIndex,
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from "react"
+import { useEffect, useRef, useState, type Ref, type SyntheticEvent } from "react"
 import { isHeicImageFile } from "@tock/client/timeline/lib/imageCompression"
 import { lazyModule } from "~/lib/lazy"
 
@@ -14,6 +14,10 @@ export interface AttachmentImageProps {
   readonly src?: string
   readonly alt?: string
   readonly className?: string
+  readonly decoding?: "async" | "sync" | "auto"
+  readonly dataPicture?: boolean
+  readonly imgRef?: Ref<HTMLImageElement>
+  readonly onLoad?: (event: SyntheticEvent<HTMLImageElement>) => void
   readonly onError?: (event?: SyntheticEvent<HTMLImageElement>) => void
 }
 
@@ -26,10 +30,14 @@ export function AttachmentImage(props: AttachmentImageProps) {
   if (!decodable) {
     return (
       <img
+        ref={props.imgRef}
         src={props.src}
         alt={props.alt ?? ""}
         className={props.className}
+        decoding={props.decoding}
+        data-picture={props.dataPicture ? "" : undefined}
         draggable={false}
+        onLoad={props.onLoad}
         onError={props.onError}
       />
     )
@@ -40,7 +48,18 @@ export function AttachmentImage(props: AttachmentImageProps) {
 
 type DecodeAttempt = { readonly controller: AbortController; objectUrl?: string }
 
-function DecodedImage({ name, mimeType, src, alt, className, onError }: AttachmentImageProps) {
+function DecodedImage({
+  name,
+  mimeType,
+  src,
+  alt,
+  className,
+  decoding,
+  dataPicture,
+  imgRef,
+  onLoad,
+  onError,
+}: AttachmentImageProps) {
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(undefined)
   const attemptRef = useRef<DecodeAttempt | null>(null)
 
@@ -78,10 +97,14 @@ function DecodedImage({ name, mimeType, src, alt, className, onError }: Attachme
 
   return (
     <img
+      ref={imgRef}
       src={previewUrl ?? src}
       alt={alt ?? ""}
       className={className}
+      decoding={decoding}
+      data-picture={dataPicture ? "" : undefined}
       draggable={false}
+      onLoad={onLoad}
       onError={decode}
     />
   )

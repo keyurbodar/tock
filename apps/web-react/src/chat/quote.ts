@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react"
 import { create } from "zustand"
 import { limits } from "~/lib/limits"
 
@@ -5,8 +6,9 @@ export type QuoteKind = "text" | "code" | "media"
 
 export interface Quote {
   readonly ref: string
-  readonly text: string
   readonly kind?: QuoteKind
+  readonly author?: string
+  readonly text: string
   readonly partial?: boolean
 }
 
@@ -30,7 +32,11 @@ export const useQuoteStore = create<QuoteStoreState>()((set) => ({
 }))
 
 export const useQuote = (sessionId: string): Quote | undefined =>
-  useQuoteStore((s) => s.quotes[sessionId])
+  useSyncExternalStore(
+    useQuoteStore.subscribe,
+    () => useQuoteStore.getState().quotes[sessionId],
+    () => useQuoteStore.getState().quotes[sessionId],
+  )
 
 export const quoteFor = (sessionId: string): Quote | undefined =>
   useQuoteStore.getState().quotes[sessionId]
@@ -51,6 +57,41 @@ export function focusComposer(): void {
 export function replyToMessage(sessionId: string, quote: Quote): void {
   setQuote(sessionId, quote)
   requestAnimationFrame(focusComposer)
+}
+
+const QUOTE_HIGHLIGHT_CLASSES = [
+  "ring-2",
+  "ring-fill-accent",
+  "ring-offset-2",
+  "ring-offset-page",
+  "transition-shadow",
+  "duration-base",
+] as const
+
+const activeFlashTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
+
+/** Smoothly scrolls the quoted message bubble into center view and briefly flashes an accent ring for 1400ms. */
+export function scrollToQuotedMessage(ref: string): boolean {
+  if (typeof document === "undefined" || !ref) return false
+  const escaped =
+    typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(ref) : ref
+  const target = document.querySelector<HTMLElement>(
+    `[data-timeline-column] [data-ref="${escaped}"]`,
+  )
+  if (!target) return false
+
+  target.scrollIntoView?.({ behavior: "smooth", block: "center" })
+
+  const existing = activeFlashTimers.get(target)
+  if (existing !== undefined) clearTimeout(existing)
+
+  target.classList.add(...QUOTE_HIGHLIGHT_CLASSES)
+  const timer = setTimeout(() => {
+    target.classList.remove(...QUOTE_HIGHLIGHT_CLASSES)
+    activeFlashTimers.delete(target)
+  }, 1400)
+  activeFlashTimers.set(target, timer)
+  return true
 }
 
 /** Agent text refs carry a block index ("<entry>:<message>:<block>"); user messages don't. */

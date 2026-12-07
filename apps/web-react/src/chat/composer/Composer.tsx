@@ -40,9 +40,19 @@ import {
   Plus,
   Square,
   WifiOff,
+  X,
 } from "lucide-react"
-import { clearQuote, excerpt, quoteFor, useQuote, withQuote } from "~/chat/quote"
-import { Lightbox, type LightboxImage } from "~/chat/transcript/Lightbox"
+import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
+import {
+  authorOf,
+  clearQuote,
+  excerpt,
+  focusComposer,
+  quoteFor,
+  scrollToQuotedMessage,
+  useQuote,
+  withQuote,
+} from "~/chat/quote"
 import {
   ComposerAttachmentFileList,
   ComposerAttachmentMediaRow,
@@ -83,6 +93,7 @@ import { useSkillsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/s
 import { useWorkspaceStore } from "~/state/workspace-store"
 import {
   extension,
+  fileUrl,
   getAttachmentsForSession,
   isMedia,
   useAttachmentItems,
@@ -117,9 +128,12 @@ const OVERLAY_SELECTORS = [
   '[role="alertdialog"]',
   '[role="menu"]',
   '[role="listbox"]',
+  '[data-slot="lightbox"]',
   '[data-slot="menu-content"]',
   '[data-slot="popover-content"]',
   '[data-slot="dialog-content"]',
+  '[data-slot="dialog-popup"]',
+  '[data-slot="select-content"]',
   "[data-composer-suggestions]",
 ].join(", ")
 
@@ -323,7 +337,7 @@ const ConnectionNotice = memo(function ConnectionNotice() {
   )
 })
 
-const ReplyBar = memo(function ReplyBar({
+export const ReplyBar = memo(function ReplyBar({
   sessionId,
   onCancel,
 }: {
@@ -331,22 +345,61 @@ const ReplyBar = memo(function ReplyBar({
   readonly onCancel: () => void
 }) {
   const quote = useQuote(sessionId)
+
+  useEffect(() => {
+    if (!quote) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return
+      if (
+        event.target instanceof Element &&
+        event.target.closest("input, textarea, select") &&
+        !event.target.closest("[data-composer-wrap]")
+      ) {
+        return
+      }
+      if (overlayOpen()) return
+      event.preventDefault()
+      event.stopPropagation()
+      onCancel()
+    }
+    window.addEventListener("keydown", onKey, { capture: true })
+    return () => window.removeEventListener("keydown", onKey, { capture: true })
+  }, [quote, onCancel])
+
   if (!quote) return null
+  const sender = quote.author ?? authorOf(quote.ref)
+
   return (
     <div
       data-reply-bar=""
-      className="mb-1.5 flex min-w-0 items-center justify-between gap-2 px-1.5 text-caption text-secondary"
+      className="mb-1.5 flex min-w-0 items-center gap-1.5 rounded-xl border border-hairline bg-surface-panel/90 px-2 py-1.5 text-caption text-secondary shadow-xs backdrop-blur-sm"
     >
-      <div className="flex min-w-0 items-center gap-1.5">
-        <CornerUpLeft className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
-        <span className="min-w-0 truncate">Replying to “{excerpt(quote.text)}”</span>
-      </div>
+      <button
+        type="button"
+        data-reply-jump=""
+        aria-label="Jump to quoted message"
+        onClick={() => scrollToQuotedMessage(quote.ref)}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1 py-0.5 text-left text-inherit transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+      >
+        <span aria-hidden="true" className="w-0.5 self-stretch rounded-full bg-fill-accent" />
+        <CornerUpLeft className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-2xs leading-tight font-medium text-primary">
+            Replying to {sender}
+          </span>
+          <span className="min-w-0 truncate leading-tight text-secondary">
+            {excerpt(quote.text)}
+          </span>
+        </span>
+      </button>
       <button
         type="button"
         onClick={onCancel}
-        className="shrink-0 cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.5 text-caption font-medium text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary"
+        aria-label="Cancel reply"
+        title="Cancel reply (Esc)"
+        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
       >
-        Cancel reply
+        <X className="size-3.5" aria-hidden="true" />
       </button>
     </div>
   )
@@ -434,7 +487,6 @@ export function Composer({
   const sessions = useSessions()
   const hasPageData = useWorkspaceStore((s) => s.pageDataAttachment !== null)
   const openShortcuts = useWorkspaceStore((s) => s.setShortcutsOpen)
-  const openFileTab = useWorkspaceStore((s) => s.openFileTab)
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const { data: workspaceFiles = [] } = useWorkspaceFilesQuery()
   const { data: skillsData = [] } = useSkillsQuery()
@@ -462,11 +514,6 @@ export function Composer({
   const [stashed, setStashed] = useState<readonly PromptStashEntry[]>(() => loadStash())
   const [stashOpen, setStashOpen] = useState(false)
   const [editorReady, setEditorReady] = useState(false)
-  const [lightboxState, setLightboxState] = useState<{
-    readonly images: readonly LightboxImage[]
-    readonly ownedUrls: readonly string[]
-    readonly index: number
-  } | null>(null)
 
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const editorHostRef = useRef<HTMLDivElement | null>(null)
@@ -1414,37 +1461,72 @@ export function Composer({
     [attachments, removeInlineFileChip],
   )
 
-  const handleExpandPreview = useCallback((preview: ExpandedImagePreview) => {
-    const ownedUrls = preview.images.flatMap((img) => (img.ownsSrc && img.src ? [img.src] : []))
-    setLightboxState({
-      images: preview.images.flatMap((img) => (img.src ? [{ src: img.src, alt: img.name }] : [])),
-      ownedUrls,
-      index: preview.index,
-    })
-  }, [])
-
-  const closeLightbox = useCallback(() => {
-    setLightboxState((prev) => {
-      if (prev) {
-        for (const url of prev.ownedUrls) URL.revokeObjectURL(url)
-      }
-      return null
-    })
+  const handleExpandPreview = useCallback((preview: ExpandedImagePreview, from: HTMLElement) => {
+    const items: LightboxItem[] = preview.images.flatMap((img, idx) =>
+      img.src
+        ? [
+            {
+              id: img.id ?? `${img.name}:${idx}`,
+              name: img.name,
+              src: img.src,
+              mime: img.mimeType,
+              size: img.size,
+              blob: img.file ?? undefined,
+              revokeOnClose: img.ownsSrc,
+            },
+          ]
+        : [],
+    )
+    if (items.length === 0) return
+    openLightbox(items, preview.index, from)
   }, [])
 
   const handlePreviewFile = useCallback(
-    (key: string) => {
+    (key: string, from: HTMLElement) => {
       const item: Attachment | undefined = attachments.items().find((entry) => entry.key === key)
-      if (!item?.fileId) return
-      openFileTab({
-        id: `file:${item.fileId}`,
-        title: item.name,
-        fileUrl: `/api/files/${encodeURIComponent(item.fileId)}`,
-        mime: item.mime || undefined,
-      })
+      if (!item) return
+      if (item.file) {
+        const src = URL.createObjectURL(item.file)
+        openLightbox(
+          [
+            {
+              id: item.fileId ?? item.key,
+              name: item.name,
+              src,
+              mime: item.mime || undefined,
+              size: item.size,
+              blob: item.file,
+              revokeOnClose: true,
+            },
+          ],
+          0,
+          from,
+        )
+        return
+      }
+      if (!item.fileId) return
+      openLightbox(
+        [
+          {
+            id: item.fileId,
+            name: item.name,
+            src: fileUrl(item.fileId),
+            mime: item.mime || undefined,
+            size: item.size,
+          },
+        ],
+        0,
+        from,
+      )
     },
-    [attachments, openFileTab],
+    [attachments],
   )
+
+  const handleCancelReply = useCallback(() => {
+    clearQuote(sessionId)
+    if (editorRef.current) editorRef.current.commands.focus()
+    else focusComposer()
+  }, [sessionId])
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files ? Array.from(event.target.files) : []
@@ -1524,13 +1606,7 @@ export function Composer({
       ) : null}
 
       <ConnectionNotice />
-      <ReplyBar
-        sessionId={sessionId}
-        onCancel={() => {
-          clearQuote(sessionId)
-          editorRef.current?.commands.focus()
-        }}
-      />
+      <ReplyBar sessionId={sessionId} onCancel={handleCancelReply} />
       <PageDataChip />
       <QueueStrip sessionId={sessionId} />
 
@@ -1630,13 +1706,13 @@ export function Composer({
                 images={mediaList}
                 videos={videoList}
                 onRemoveFile={handleRemoveAttachment}
-                onExpandImage={(preview) => handleExpandPreview(preview)}
+                onExpandImage={handleExpandPreview}
                 onRemoveImage={handleRemoveAttachment}
                 onRetry={(key) => attachments.retry(key)}
               />
               <ComposerAttachmentFileList
                 files={uninlinedFiles}
-                onPreviewFile={(key) => handlePreviewFile(key)}
+                onPreviewFile={handlePreviewFile}
                 onRemoveFile={handleRemoveAttachment}
                 onRetry={(key) => attachments.retry(key)}
               />
@@ -1688,15 +1764,6 @@ export function Composer({
             mainEl,
           )
         : null}
-
-      {lightboxState ? (
-        <Lightbox
-          images={lightboxState.images}
-          index={lightboxState.index}
-          onClose={closeLightbox}
-          onIndexChange={(next) => setLightboxState((prev) => (prev ? { ...prev, index: next } : null))}
-        />
-      ) : null}
     </div>
   )
 }

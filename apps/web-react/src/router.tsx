@@ -11,6 +11,7 @@ import { lazy, Suspense, useCallback, useEffect } from "react"
 import { Composer } from "~/chat/composer"
 import { ChatMarkdown } from "~/chat/markdown"
 import { Transcript, type MarkdownRenderProps, type OpenFileTarget, type SurfaceRenderProps } from "~/chat/transcript"
+import { LightboxHost } from "~/chat/transcript/Lightbox"
 import { ToastViewport, TooltipProvider } from "~/components/ui"
 import { AppShell } from "~/shell"
 import { openThread, sendMessage } from "~/state/app-store"
@@ -53,6 +54,7 @@ function AppRootLayout() {
       >
         <Outlet />
       </AppShell>
+      <LightboxHost />
       <ToastViewport />
     </TooltipProvider>
   )
