@@ -50,6 +50,8 @@ export interface UserMessageBubbleProps {
   readonly attachments?: readonly MessageAttachment[]
   readonly tail?: boolean
   readonly groupNext?: boolean
+  readonly groupedWithPrev?: boolean
+  readonly groupedWithNext?: boolean
   readonly status?: "sending" | "queued" | "placed"
   readonly isRoutine?: boolean
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
@@ -66,6 +68,8 @@ export interface AssistantMessageBubbleProps {
   readonly timestamp?: number
   readonly isStreaming?: boolean
   readonly sessionId?: string
+  readonly groupedWithPrev?: boolean
+  readonly groupedWithNext?: boolean
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void
@@ -613,8 +617,10 @@ export function MessageBubble(props: MessageBubbleProps) {
       sessionId,
       timestamp,
       attachments = [],
-      tail = true,
-      groupNext = false,
+      tail,
+      groupNext,
+      groupedWithPrev = false,
+      groupedWithNext,
       status,
       isRoutine,
       renderMarkdown,
@@ -624,6 +630,8 @@ export function MessageBubble(props: MessageBubbleProps) {
       className,
     } = props
 
+    const effectiveGroupNext = groupedWithNext ?? groupNext ?? false
+    const effectiveTail = tail ?? !effectiveGroupNext
     const isPending = status === "sending" || status === "queued"
     const cleanReplyText = plainText(displayBody)
 
@@ -635,9 +643,9 @@ export function MessageBubble(props: MessageBubbleProps) {
 
     return (
       <div
+        data-side="me"
         className={cn(
           "group flex w-full items-center justify-end gap-sm",
-          groupNext ? "mb-1" : "mb-3",
           reaction && "pb-4",
           className,
         )}
@@ -673,15 +681,17 @@ export function MessageBubble(props: MessageBubbleProps) {
 
           {(displayBody.length > 0 || Boolean(parsedQuote)) && (
             <div
+              data-user-message-bubble=""
               data-ref={messageRef}
               onDoubleClick={handleDoubleClick}
               className={cn(
-                "tk-bubble-me [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
+                "tk-bubble-me min-w-0 max-w-full [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
                 status === "sending" && "opacity-70",
                 status === "queued" && "opacity-85",
               )}
-              data-tail={tail ? "true" : undefined}
-              data-group-next={groupNext ? "true" : undefined}
+              data-tail={effectiveTail ? "true" : undefined}
+              data-group-prev={groupedWithPrev ? "true" : undefined}
+              data-group-next={effectiveGroupNext ? "true" : undefined}
               dir={dirOf(displayBody)}
             >
               {isRoutine && (
@@ -737,6 +747,8 @@ export function MessageBubble(props: MessageBubbleProps) {
     timestamp,
     isStreaming = false,
     sessionId,
+    groupedWithPrev = false,
+    groupedWithNext = false,
     renderMarkdown,
     onOpenFile,
     onOpenArtifact,
@@ -755,17 +767,22 @@ export function MessageBubble(props: MessageBubbleProps) {
 
   return (
     <div
+      data-side="agent"
       className={cn(
-        "group mb-3 flex w-full items-center justify-start gap-sm",
+        "group flex w-full items-center justify-start gap-sm",
         reaction && "pb-4",
         className,
       )}
     >
       <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
         <div
+          data-agent-message-bubble=""
           data-ref={messageRef}
+          data-group-prev={groupedWithPrev ? "true" : undefined}
+          data-group-next={groupedWithNext ? "true" : undefined}
+          dir="auto"
           onDoubleClick={handleDoubleClick}
-          className="tk-bubble-agent"
+          className="tk-bubble-agent min-w-0 max-w-full"
         >
           {parsedQuote && <QuotedReplyCard quote={parsedQuote} side="agent" />}
           {renderMarkdown ? (

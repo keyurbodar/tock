@@ -122,7 +122,9 @@ export function Transcript({
   const tone = channelToneName(session?.meta?.tone, sessionId)
 
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const columnRef = useRef<HTMLDivElement | null>(null)
+  const stopPreservingRef = useRef<((() => void) & { readonly settle?: () => void }) | null>(null)
   const [lightbox, setLightbox] = useState<{
     readonly images: readonly LightboxImage[]
     readonly index: number
@@ -137,6 +139,7 @@ export function Transcript({
 
   const setScrollRef = useCallback(
     (node: HTMLDivElement | null) => {
+      scrollRef.current = node
       setScrollElement(node)
       scroller.attach(node)
     },
@@ -155,14 +158,26 @@ export function Transcript({
   useEffect(() => {
     if (!scrollElement) return
     const stop = preserveReadingPosition(scrollElement, () => !followingRef.current)
-    return () => stop()
+    stopPreservingRef.current = stop
+    return () => {
+      stop()
+      if (stopPreservingRef.current === stop) stopPreservingRef.current = null
+    }
   }, [scrollElement])
+
+  const handleRowsResize = useCallback(() => {
+    queueMicrotask(() => {
+      stopPreservingRef.current?.settle?.()
+      scroller.onContentResize()
+    })
+  }, [scroller.onContentResize])
 
   // t3code's preserveDisclosurePosition (apps/web/src/chat/transcript.tsx:307-332).
   const preserveDisclosure = useCallback(
     (anchorKey: string, reveal?: DisclosureRevealTarget) => {
       const column = columnRef.current
-      if (!column || !scrollElement) return
+      const viewport = scrollRef.current
+      if (!column || !viewport) return
       if (isThreadWorking(sessionId) && followingRef.current) return
       const escape = (val: string) =>
         typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(val) : val
@@ -175,7 +190,8 @@ export function Transcript({
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           const col = columnRef.current
-          if (!col || !scrollElement) return
+          const scrollerEl = scrollRef.current
+          if (!col || !scrollerEl) return
           const row = col.querySelector<HTMLElement>(
             `[data-timeline-row-id="${escape(anchorKey)}"]`,
           )
@@ -189,7 +205,7 @@ export function Transcript({
               )
             : null
           const bounds = (entry ?? row).getBoundingClientRect()
-          const viewportRect = scrollElement.getBoundingClientRect()
+          const viewportRect = scrollerEl.getBoundingClientRect()
           const delta = resolveDisclosureRevealScrollDelta({
             rowTop: bounds.top,
             rowBottom: content?.getBoundingClientRect().bottom ?? bounds.bottom,
@@ -202,7 +218,7 @@ export function Transcript({
         }),
       )
     },
-    [scrollElement, scroller, sessionId],
+    [scroller.anchor, scroller.releaseFollow, scroller.reveal, sessionId],
   )
 
   // Clear thread dock state when switching away or unmounting.
@@ -259,11 +275,11 @@ export function Transcript({
         <div
           ref={setColumnRef}
           data-timeline-column=""
-          className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-3 pb-6 sm:px-5"
+          className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-3 pt-14 pb-6 sm:px-5"
         >
           <CommittedList
             sessionId={sessionId}
-            scrollElement={scrollElement}
+            scrollRef={scrollRef}
             topPadding={56}
             renderMarkdown={renderMarkdown}
             renderSurface={renderSurface}
@@ -272,7 +288,7 @@ export function Transcript({
             onOpenThread={onOpenThread}
             onOpenImage={handleOpenImage}
             onPreserveDisclosure={preserveDisclosure}
-            onRowCountChange={scroller.pinToEnd}
+            onRowsResize={handleRowsResize}
           />
 
           <LiveTurn
@@ -284,18 +300,18 @@ export function Transcript({
             onOpenThread={onOpenThread}
             onOpenImage={handleOpenImage}
             onPreserveDisclosure={preserveDisclosure}
-            onContentChange={scroller.pinToEnd}
+            onContentChange={scroller.onContentResize}
           />
 
-          <InteractiveCards sessionId={sessionId} onContentChange={scroller.pinToEnd} />
+          <InteractiveCards sessionId={sessionId} onContentChange={scroller.onContentResize} />
         </div>
       </div>
 
       <div className="pointer-events-none relative z-10 flex justify-center">
         <div className="pointer-events-auto absolute -top-12">
           <ScrollPill
-            visible={scroller.scrolledUp}
-            onClick={() => scroller.scrollToBottom("smooth")}
+            visible={scroller.scrolledUp && !scroller.gliding}
+            onClick={() => scroller.fastScrollToBottom()}
           />
         </div>
       </div>
@@ -306,7 +322,7 @@ export function Transcript({
         <div className="glass-composer-dock mx-auto w-full max-w-[var(--chat-content-max-width)] shrink-0 px-3 pt-1 pb-3 sm:px-5">
           <DefaultComposerFallback
             sessionId={sessionId}
-            onSent={() => scroller.scrollToBottom("auto")}
+            onSent={() => scroller.pinToEnd()}
           />
         </div>
       )}

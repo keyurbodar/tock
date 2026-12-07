@@ -1373,7 +1373,21 @@ function deriveTurnFolds(input: {
     }
     const hidesNonCompactionWork = (entries: ReadonlyArray<TimelineEntry>) =>
       entries.some((entry) => hiddenEntryIds.has(entry.id) && !timelineEntryIsCompaction(entry));
-    if (!hidesNonCompactionWork(group.entries)) {
+    const hiddenNonCompactionEntries = group.entries.filter(
+      (entry) => hiddenEntryIds.has(entry.id) && !timelineEntryIsCompaction(entry),
+    );
+    if (hiddenNonCompactionEntries.length === 0) {
+      continue;
+    }
+    const isReasoningOnly = hiddenNonCompactionEntries.every(
+      (entry) => entry.kind === "work" && entry.entry.itemType === "reasoning",
+    );
+    if (
+      isReasoningOnly &&
+      hiddenNonCompactionEntries.every(
+        (entry) => entry.kind === "work" && (entry.entry.detail?.trim() ?? "") === "",
+      )
+    ) {
       continue;
     }
 
@@ -1416,9 +1430,13 @@ function deriveTurnFolds(input: {
       ? duration
         ? resolve(msg("You stopped after {duration}", { duration }))
         : resolve(msg("You stopped this response"))
-      : duration
-        ? resolve(msg("Worked for {duration}", { duration }))
-        : resolve(msg("Worked"));
+      : isReasoningOnly
+        ? duration
+          ? resolve(msg("Thought for {duration}", { duration }))
+          : resolve(msg("Thought"))
+        : duration
+          ? resolve(msg("Worked for {duration}", { duration }))
+          : resolve(msg("Worked for <1s"));
 
     // The top row keeps the whole turn's time, steers included. Work after a
     // steer folds under its own row below that steer, keyed apart from the run

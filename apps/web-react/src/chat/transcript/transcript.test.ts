@@ -19,10 +19,9 @@ import { fixtureEntries, WORKLOG_THREAD_ID } from "~/fixtures/data"
 import { EMPTY_COMMITTED, EMPTY_LIVE, useAppStore } from "~/state/app-store"
 import {
   BOTTOM_THRESHOLD_PX,
+  createChatScroller,
   createTimelineProjector,
   distanceFromBottom,
-  INITIAL_SCROLLER_STATE,
-  reduceScrollerState,
   toggleSetItem,
 } from "./index"
 
@@ -453,126 +452,105 @@ describe("60Hz streaming isolation (CommittedList vs LiveTurn)", () => {
   })
 })
 
-describe("reduceScrollerState", () => {
-  test("stays pinned during programmatic streaming content growth", () => {
-    let state = INITIAL_SCROLLER_STATE
-    expect(state.following).toBe(true)
-    expect(state.scrolledUp).toBe(false)
+describe("createChatScroller", () => {
+  function makeMockScrollEl(initial: { scrollTop: number; scrollHeight: number; clientHeight: number }) {
+    const listeners = new Map<string, Set<(event: unknown) => void>>()
+    const el = {
+      scrollTop: initial.scrollTop,
+      scrollHeight: initial.scrollHeight,
+      clientHeight: initial.clientHeight,
+      offsetWidth: 720,
+      clientWidth: 720,
+      style: { overflowAnchor: "" },
+      parentElement: null,
+      getBoundingClientRect: () => ({ top: 0, left: 0, right: 720, bottom: initial.clientHeight, width: 720, height: initial.clientHeight }),
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        const set = listeners.get(type) ?? new Set()
+        set.add(fn)
+        listeners.set(type, set)
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => {
+        listeners.get(type)?.delete(fn)
+      },
+      dispatch: (type: string, event: Record<string, unknown>) => {
+        for (const fn of listeners.get(type) ?? []) fn(event)
+      },
+    }
+    return el
+  }
 
-    state = reduceScrollerState(state, {
-      type: "scroll",
-      scrollTop: 400,
-      scrollHeight: 1000,
-      clientHeight: 600,
-      programmatic: true,
-    })
-    expect(state.following).toBe(true)
-    expect(state.scrolledUp).toBe(false)
+  test("stays pinned during content growth and disengages on upward wheel intent", () => {
+    let session = "scroller-test-1"
+    const scroller = createChatScroller(() => session)
+    const el = makeMockScrollEl({ scrollTop: 400, scrollHeight: 1000, clientHeight: 600 })
+    const detach = scroller.attach(el as unknown as HTMLElement)
 
-    state = reduceScrollerState(state, {
-      type: "content_growth",
-      scrollHeight: 1300,
-      clientHeight: 600,
-    })
-    expect(state.following).toBe(true)
-    expect(state.scrolledUp).toBe(false)
+    expect(scroller.following()).toBe(true)
+    expect(scroller.scrolledUp()).toBe(false)
+    expect(el.style.overflowAnchor).toBe("none")
 
-    state = reduceScrollerState(state, {
-      type: "scroll",
-      scrollTop: 400,
-      scrollHeight: 1300,
-      clientHeight: 600,
-      programmatic: false,
-    })
-    expect(state.following).toBe(true)
-    expect(state.scrolledUp).toBe(false)
+    // Content grows while following -> pins to bottom
+    el.scrollHeight = 1300
+    scroller.onContentResize()
+    expect(el.scrollTop).toBe(700)
+    expect(scroller.following()).toBe(true)
+    expect(scroller.scrolledUp()).toBe(false)
+
+    // Upward wheel disengages following and enables browser overflow-anchor
+    el.scrollTop = 300
+    el.dispatch("wheel", { deltaY: -40, ctrlKey: false, target: null })
+    expect(scroller.following()).toBe(false)
+    expect(scroller.scrolledUp()).toBe(true)
+    expect(el.style.overflowAnchor).toBe("auto")
+
+    // Subsequent content growth does NOT yank back to bottom
+    el.scrollHeight = 2400
+    scroller.onContentResize()
+    expect(el.scrollTop).toBe(300)
+    expect(scroller.following()).toBe(false)
+    expect(scroller.scrolledUp()).toBe(true)
+
+    detach()
   })
 
-  test("disengages immediately on upward wheel intent and stays disengaged during growth", () => {
-    let state = INITIAL_SCROLLER_STATE
+  test("anchors toggled disclosure row and never yanks to bottom on content resize", () => {
+    const scroller = createChatScroller(() => "scroller-test-2")
+    const el = makeMockScrollEl({ scrollTop: 200, scrollHeight: 1600, clientHeight: 600 })
+    const detach = scroller.attach(el as unknown as HTMLElement)
 
-    state = reduceScrollerState(state, {
-      type: "wheel",
-      deltaY: -40,
-      distanceFromBottom: 120,
-    })
-    expect(state.following).toBe(false)
-    expect(state.scrolledUp).toBe(true)
+    el.dispatch("wheel", { deltaY: -40, ctrlKey: false, target: null })
+    expect(scroller.mode()).toBe("free")
 
-    state = reduceScrollerState(state, {
-      type: "content_growth",
-      scrollHeight: 2400,
-      clientHeight: 600,
-    })
-    expect(state.following).toBe(false)
-    expect(state.scrolledUp).toBe(true)
-  })
+    let rowTop = 180
+    const fakeRow = {
+      isConnected: true,
+      getBoundingClientRect: () => ({ top: rowTop }),
+    } as unknown as HTMLElement
 
-  test("disengages on upward touch drag and scrollbar drag up", () => {
-    let state = reduceScrollerState(INITIAL_SCROLLER_STATE, {
-      type: "scroll",
-      scrollTop: 500,
-      scrollHeight: 1100,
-      clientHeight: 600,
-      programmatic: true,
-    })
+    scroller.anchor(fakeRow)
+    expect(scroller.mode()).toBe("anchored")
 
-    state = reduceScrollerState(state, {
-      type: "scroll",
-      scrollTop: 300,
-      scrollHeight: 1100,
-      clientHeight: 600,
-      programmatic: false,
-    })
-    expect(state.following).toBe(false)
-    expect(state.scrolledUp).toBe(true)
+    // Disclosure expands below the row; scrollHeight increases by 240px while row stays at 180
+    el.scrollHeight = 1840
+    scroller.onContentResize()
+    expect(el.scrollTop).toBe(200)
+    expect(scroller.following()).toBe(false)
 
-    state = reduceScrollerState(state, { type: "reset" })
-    expect(state.following).toBe(true)
+    // If virtualizer shifts row down by 30px, holdAnchor compensates scrollTop by +30 (not maxTop!)
+    rowTop = 210
+    scroller.onContentResize()
+    expect(el.scrollTop).toBe(230)
+    expect(el.scrollTop).toBeLessThan(el.scrollHeight - el.clientHeight)
 
-    state = reduceScrollerState(state, {
-      type: "touch_drag",
-      deltaY: 24,
-      distanceFromBottom: 80,
-    })
-    expect(state.following).toBe(false)
-    expect(state.scrolledUp).toBe(true)
-  })
-
-  test("re-engages when scrolling back within bottom threshold or clicking jump_to_bottom", () => {
-    let state = reduceScrollerState(INITIAL_SCROLLER_STATE, {
-      type: "wheel",
-      deltaY: -50,
-      distanceFromBottom: 300,
-    })
-    expect(state.following).toBe(false)
-    expect(state.scrolledUp).toBe(true)
-
-    const scrollTopNearBottom = 1500 - 600 - Math.min(20, BOTTOM_THRESHOLD_PX)
-    expect(distanceFromBottom(scrollTopNearBottom, 1500, 600)).toBeLessThanOrEqual(
+    // pinToEnd re-arms following
+    scroller.pinToEnd()
+    expect(scroller.following()).toBe(true)
+    expect(el.scrollTop).toBe(1240)
+    expect(distanceFromBottom(el.scrollTop, el.scrollHeight, el.clientHeight)).toBeLessThanOrEqual(
       BOTTOM_THRESHOLD_PX,
     )
 
-    state = reduceScrollerState(state, {
-      type: "scroll",
-      scrollTop: scrollTopNearBottom,
-      scrollHeight: 1500,
-      clientHeight: 600,
-      programmatic: false,
-    })
-    expect(state.following).toBe(true)
-    expect(state.scrolledUp).toBe(false)
-
-    state = reduceScrollerState(state, {
-      type: "wheel",
-      deltaY: -50,
-      distanceFromBottom: 400,
-    })
-    expect(state.scrolledUp).toBe(true)
-
-    state = reduceScrollerState(state, { type: "jump_to_bottom" })
-    expect(state.following).toBe(true)
-    expect(state.scrolledUp).toBe(false)
+    detach()
   })
 })
 

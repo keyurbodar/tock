@@ -125,8 +125,9 @@ export function renderTimelineMessage(
     const inlineFiles = extractInlineFileAttachments(msg.text)
     const displayText = inlineFiles.length > 0 ? stripInlineFileLinks(msg.text) : msg.text
     const pending = callbacks.pendingById?.get(msg.id)
-    const tail = !row.groupedWithNext
-    const groupNext = Boolean(row.groupedWithNext)
+    const groupedWithPrev = Boolean(row.groupedWithPrevious)
+    const groupedWithNext = Boolean(row.groupedWithNext)
+    const tail = !groupedWithNext
 
     return (
       <MessageBubble
@@ -137,7 +138,9 @@ export function renderTimelineMessage(
         timestamp={timestamp}
         attachments={[...imageAttachments, ...inlineFiles]}
         tail={tail}
-        groupNext={groupNext}
+        groupNext={groupedWithNext}
+        groupedWithPrev={groupedWithPrev}
+        groupedWithNext={groupedWithNext}
         status={pending?.status}
         isRoutine={msg.createdBy === "system"}
         renderMarkdown={callbacks.renderMarkdown}
@@ -156,6 +159,8 @@ export function renderTimelineMessage(
       timestamp={timestamp}
       isStreaming={msg.streaming}
       sessionId={callbacks.sessionId}
+      groupedWithPrev={Boolean(row.groupedWithPrevious)}
+      groupedWithNext={Boolean(row.groupedWithNext)}
       renderMarkdown={callbacks.renderMarkdown}
       onOpenFile={callbacks.onOpenFile}
       onOpenArtifact={callbacks.onOpenArtifact}

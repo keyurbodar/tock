@@ -616,6 +616,16 @@ function ProseSegment({
   const blocks = useMemo(() => createIncrementalBlockSplitter().push(text), [text])
   if (blocks.length === 0) return null
 
+  if (!isStreaming) {
+    return (
+      <>
+        {blocks.map((block, index) => (
+          <SealedMarkdownBlock key={index} content={block} />
+        ))}
+      </>
+    )
+  }
+
   const sealed = blocks.slice(0, -1)
   const trailing = blocks[blocks.length - 1] ?? ""
 

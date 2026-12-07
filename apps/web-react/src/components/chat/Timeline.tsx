@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react"
-import { useVirtualizer } from "@tanstack/react-virtual"
+import { Virtualizer, type VirtualizerHandle } from "virtua"
 import { Square } from "lucide-react"
 import { m, msg } from "@tock/client/i18n"
 import type { OrchestrationV2TurnItem, RunId } from "@tock/client/contracts/index"
@@ -62,6 +62,7 @@ import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
 import { ThinkingOrb } from "./ThinkingOrb"
 import {
+  AnimatedHeight,
   ChevronRightIcon,
   CircleAlertIcon,
   failedToolIconClassName,
@@ -252,7 +253,7 @@ function toolOrbState(iconName: WorkEntryIconName | undefined): OrbState {
 
 export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
-  const match = /^(Worked for)\s+(.+)$/i.exec(row.label.trim())
+  const match = /^(Worked for|Thought for|Continued for)\s+(.+)$/i.exec(row.label.trim())
   const lead = match ? match[1]! : row.label
   const time = match ? match[2]! : ""
 
@@ -263,7 +264,7 @@ export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> })
         aria-expanded={row.expanded}
         data-scroll-anchor-ignore=""
         onClick={() => ctx.onToggleTurnFold(row.runId)}
-        className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md px-1 py-0.5 text-small text-muted transition-colors hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+        className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md px-1 py-0.5 text-caption text-muted transition-colors hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
       >
         <span>{lead}</span>
         {time && <span className="tabular-nums text-secondary">{time}</span>}
@@ -427,6 +428,7 @@ function ExpandedWorkGroupEntries({
   const viewState = ctx.workGroupViewState
   const regionRef = useRef<HTMLDivElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const listRef = useRef<VirtualizerHandle | null>(null)
   const initialScrollIndexRef = useRef(
     resolveWorkGroupScrollIndex(entries, viewState.scrollPositions.get(anchorKey)),
   )
@@ -435,21 +437,12 @@ function ExpandedWorkGroupEntries({
   const fadesRef = useRef(fades)
   fadesRef.current = fades
 
-  const virtualizer = useVirtualizer({
-    count: entries.length,
-    getScrollElement: () => scrollerRef.current,
-    estimateSize: () => COMPACT_WORK_ENTRY_HEIGHT,
-    getItemKey: (index) => entries[index]?.id ?? index,
-    overscan: 10,
-    initialRect: { width: 640, height: 288 },
-  })
-
   const positionAtIndex = useCallback(
-    (index: number) => {
-      if (index < 0 || index >= entries.length) return undefined
-      return virtualizer.measurementsCache[index]?.start
-    },
-    [entries.length, virtualizer],
+    (index: number) =>
+      listRef.current && index >= 0 && index < entries.length
+        ? listRef.current.getItemOffset(index)
+        : undefined,
+    [entries.length],
   )
 
   const updateScrollFades = useCallback(() => {
@@ -507,23 +500,21 @@ function ExpandedWorkGroupEntries({
 
     const initialScrollIndex = initialScrollIndexRef.current
     if (initialScrollIndex) {
-      const applyRestored = () => {
+      const restoredOffset = () => {
         const rowTop = positionAtIndex(initialScrollIndex.index) ?? 0
-        const target = Math.max(
+        return Math.max(
           0,
-          Math.min(rowTop - initialScrollIndex.viewOffset, scroller.scrollHeight - scroller.clientHeight),
+          Math.min(
+            rowTop - initialScrollIndex.viewOffset,
+            scroller.scrollHeight - scroller.clientHeight,
+          ),
         )
-        scroller.scrollTop = target
       }
-      applyRestored()
+      scroller.scrollTop = restoredOffset()
       requestAnimationFrame(() => {
         if (!scrollerRef.current) return
-        const rowTop = positionAtIndex(initialScrollIndex.index) ?? 0
-        const target = Math.max(
-          0,
-          Math.min(rowTop - initialScrollIndex.viewOffset, scroller.scrollHeight - scroller.clientHeight),
-        )
-        if (Math.abs(scroller.scrollTop - target) > 1) scroller.scrollTop = target
+        const offset = restoredOffset()
+        if (Math.abs(scroller.scrollTop - offset) > 1) scroller.scrollTop = offset
       })
     }
 
@@ -555,8 +546,6 @@ function ExpandedWorkGroupEntries({
     return () => cancelAnimationFrame(raf)
   }, [entries, updateExpandedContentHeight, updateScrollFades])
 
-  const virtualItems = virtualizer.getVirtualItems()
-
   return (
     <WorkLogList>
       <div
@@ -568,31 +557,21 @@ function ExpandedWorkGroupEntries({
         data-scrollable=""
         onScroll={handleScroll}
         className={cn(
-          "scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
+          "scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
           getVirtualizedScrollFadeClassName(fades),
+          (fades.top || fades.bottom) && "[mask-size:100%_100%]",
         )}
         style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
       >
-        <div
-          ref={regionRef}
-          className="relative w-full"
-          style={{ height: `${virtualizer.getTotalSize()}px` }}
-        >
-          {virtualItems.map((virtualRow) => {
-            const entry = entries[virtualRow.index]
-            if (!entry) return null
-            return (
-              <div
-                key={entry.id}
-                data-index={virtualRow.index}
-                ref={virtualizer.measureElement}
-                className="absolute top-0 left-0 w-full"
-                style={{ transform: `translateY(${virtualRow.start}px)` }}
-              >
-                <WorkEntryLogRow workEntry={entry} />
-              </div>
-            )
-          })}
+        <div ref={regionRef}>
+          <Virtualizer
+            ref={listRef}
+            data={entries}
+            scrollRef={scrollerRef}
+            itemSize={COMPACT_WORK_ENTRY_HEIGHT}
+          >
+            {(entry) => <WorkEntryLogRow key={entry.id} workEntry={entry} />}
+          </Virtualizer>
         </div>
       </div>
     </WorkLogList>
@@ -658,7 +637,7 @@ function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
         ? `${(elapsedMs / 1000).toFixed(1)}s`
         : formatDuration(Math.floor(elapsedMs / 1000) * 1_000, m)
   }
-  return <span className="shrink-0 text-small tabular-nums text-muted">{text}</span>
+  return <span className="shrink-0 text-caption tabular-nums text-muted">{text}</span>
 }
 
 export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
@@ -1063,21 +1042,27 @@ export function WorkEntryDetailRow({
         </>
       }
     >
-      {expanded && isReasoning && <ReasoningTraceContent entries={[workEntry]} />}
-      {expanded &&
-        !isReasoning &&
-        canExpandProjectedItem &&
-        (expandedBody || (workEntry.projectedItem && plainOutput === undefined)) && (
-          <WorkLogDetails kind="panel">
-            {workEntry.projectedItem && plainOutput === undefined ? (
-              <V2ItemInspector item={workEntry.projectedItem.item} />
-            ) : (
-              <pre data-scrollable="" className={toolCallExpandedBodyClassName}>
-                {expandedBody}
-              </pre>
-            )}
-          </WorkLogDetails>
-        )}
+      <AnimatedHeight open={expanded && isReasoning}>
+        <ReasoningTraceContent entries={[workEntry]} />
+      </AnimatedHeight>
+      <AnimatedHeight
+        open={
+          expanded &&
+          !isReasoning &&
+          canExpandProjectedItem &&
+          Boolean(expandedBody || (workEntry.projectedItem && plainOutput === undefined))
+        }
+      >
+        <WorkLogDetails kind="panel">
+          {workEntry.projectedItem && plainOutput === undefined ? (
+            <V2ItemInspector item={workEntry.projectedItem.item} />
+          ) : (
+            <pre data-scrollable="" className={toolCallExpandedBodyClassName}>
+              {expandedBody}
+            </pre>
+          )}
+        </WorkLogDetails>
+      </AnimatedHeight>
     </WorkLogRow>
   )
 }

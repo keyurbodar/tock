@@ -1,370 +1,583 @@
-import { useCallback, useEffect, useRef, useState, type UIEvent } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { behavior } from "~/lib/behavior"
+import { prefersReducedMotion, speed } from "~/lib/motion"
 
+/** Per-channel remembered scroll position across switches (in-memory, bounded). */
+const savedPositions = new Map<string, { readonly atEnd: boolean; readonly scrollTop: number }>()
+const MAX_SAVED = 64
+
+function remember(id: string, atEnd: boolean, scrollTop: number) {
+  savedPositions.delete(id)
+  savedPositions.set(id, { atEnd, scrollTop })
+  if (savedPositions.size > MAX_SAVED) {
+    const oldest = savedPositions.keys().next().value
+    if (oldest !== undefined) savedPositions.delete(oldest)
+  }
+}
+
+const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"])
+/** Within this of the end the chat counts as at the end: the pill hides and a reader's scroll re-arms following. */
 export const BOTTOM_THRESHOLD_PX = 48
+const AT_END_PX = BOTTOM_THRESHOLD_PX
+/** An upward wheel smaller than this is trackpad noise, not a reader leaving the end. */
+const WHEEL_DEADZONE_PX = 4
+/** A finger must move this far before a touch is a scroll; a tap never ends following. */
+const TOUCH_DRAG_PX = 8
+const SCROLLBAR = '[data-slot="scroll-area-scrollbar"], [data-slot="scroll-area-thumb"]'
 
-export interface ScrollerState {
-  readonly following: boolean
-  readonly scrolledUp: boolean
-  readonly lastScrollTop: number
-}
-
-export type ScrollerEvent =
-  | { readonly type: "wheel"; readonly deltaY: number; readonly distanceFromBottom: number }
-  | { readonly type: "touch_drag"; readonly deltaY: number; readonly distanceFromBottom: number }
-  | {
-      readonly type: "scroll"
-      readonly scrollTop: number
-      readonly scrollHeight: number
-      readonly clientHeight: number
-      readonly programmatic: boolean
-    }
-  | { readonly type: "content_growth"; readonly scrollHeight: number; readonly clientHeight: number }
-  | { readonly type: "jump_to_bottom" }
-  | { readonly type: "reset" }
-
-export const INITIAL_SCROLLER_STATE: ScrollerState = {
-  following: true,
-  scrolledUp: false,
-  lastScrollTop: 0,
-}
-
-export function distanceFromBottom(scrollTop: number, scrollHeight: number, clientHeight: number): number {
+export function distanceFromBottom(
+  scrollTop: number,
+  scrollHeight: number,
+  clientHeight: number,
+): number {
   return Math.max(0, scrollHeight - scrollTop - clientHeight)
 }
 
 /**
- * Pure state machine for sticky-bottom chat scrolling.
- * Distinguishes explicit user upward intent (wheel up, touch drag down, scrollbar drag up)
- * from programmatic content growth during 60Hz streaming so reading history never jumps.
+ * Where the chat's scroll stands. `following`: pinned to the end as content grows. `gliding`: the controller is
+ * animating the scroll itself. `anchored`: a row is held still while content around it opens or closes. `free`: the
+ * reader is somewhere else and nothing moves the chat for them.
  */
-export function reduceScrollerState(state: ScrollerState, event: ScrollerEvent): ScrollerState {
-  switch (event.type) {
-    case "reset":
-    case "jump_to_bottom":
-      return {
-        ...state,
-        following: true,
-        scrolledUp: false,
-      }
+export type ScrollMode = "following" | "gliding" | "anchored" | "free"
 
-    case "wheel": {
-      if (event.deltaY < 0 && event.distanceFromBottom > 4) {
-        return {
-          ...state,
-          following: false,
-          scrolledUp: true,
-        }
-      }
-      if (event.deltaY > 0 && event.distanceFromBottom <= BOTTOM_THRESHOLD_PX) {
-        return {
-          ...state,
-          following: true,
-          scrolledUp: false,
-        }
-      }
-      return state
+export interface ScrollerSnapshot {
+  readonly mode: ScrollMode
+  readonly following: boolean
+  readonly scrolledUp: boolean
+  readonly gliding: boolean
+}
+
+export interface ChatScrollerController {
+  readonly mode: () => ScrollMode
+  readonly following: () => boolean
+  readonly scrolledUp: () => boolean
+  /** True from a scroll-to-end click until the glide lands or is cancelled, so the pill leaves on the click. */
+  readonly gliding: () => boolean
+  readonly distFromBottom: () => number
+  readonly attach: (el: HTMLElement) => () => void
+  readonly onScroll: () => void
+  readonly onContentResize: () => void
+  readonly pinToEnd: () => void
+  readonly fastScrollToBottom: (onDone?: () => void) => void
+  readonly releaseFollow: () => void
+  readonly restore: () => void
+  readonly save: () => void
+  /**
+   * t3code's anchorVisibleContent for a disclosure (MessagesTimeline.tsx preserveDisclosurePosition): the toggled row keeps
+   * its place on screen while the content below it opens or closes. Like LegendList's anchor it never adds space: when a
+   * collapse at the end leaves less to scroll, the browser's clamp wins and the row moves only by what is gone.
+   */
+  readonly anchor: (row: HTMLElement) => void
+  /** Reveal expanded content that landed under the composer, as t3code's revealExpandedDisclosure does. */
+  readonly reveal: (delta: number) => void
+}
+
+/**
+ * The transcript's scroll state machine, ported verbatim from apps/web/src/chat/chatScroller.ts:
+ * one writer of scrollTop and one mode at a time.
+ *
+ * - Only a person changes the mode by scrolling: an upward wheel past the deadzone, an upward touch drag, a navigation
+ *   key or a drag of the scrollbar thumb. A scroll nobody asked for (virtua correcting its estimates, a row swapping for
+ *   its settled fold as a run finishes) is pinned back while following, in the same frame.
+ * - Every write this controller makes is a flight: the scroll event it causes is its own echo and is dropped unread, so
+ *   a pin never turns into a layout read in the scroll handler.
+ * - A wheel or touch over a nested scroller that can still scroll up belongs to that scroller, not to the chat.
+ * - Scroll anchoring is the browser's while the reader is paused and off while following, where the pin owns the end.
+ * - Glides (scroll to end, reveal an opened disclosure) run on this controller's own frames, never on smooth scrolling,
+ *   so a pointer, wheel, touch or key cancels them at once and the end glide tracks a moving end.
+ */
+export function createChatScroller(
+  sessionId: () => string,
+  onChange?: (snapshot: ScrollerSnapshot) => void,
+): ChatScrollerController {
+  let el: HTMLElement | null = null
+  let mode: ScrollMode = "following"
+  let scrolledUpState = false
+  let glidingToEndState = false
+  /** The row a disclosure toggle holds still, with its viewport top, until the reader moves the chat or it settles. */
+  let held: { row: HTMLElement; top: number; until: number } | null = null
+  /** When a person last moved the chat (wheel, touch, key, pointer). Only their scrolls may re-arm following. */
+  let lastIntent = -Infinity
+  const intentRecent = () => performance.now() - lastIntent < 800
+  let glide: { frame: number; readonly toEnd: boolean } | null = null
+  let dragging = false
+  /** Set by every write, cleared by the scroll event it causes (or by the next frame when the write moved nothing). */
+  let flight = false
+  let flightFrame = 0
+  let touch: { readonly y: number; readonly nested: boolean } | null = null
+
+  const emit = () => {
+    onChange?.({
+      mode,
+      following: mode === "following",
+      scrolledUp: scrolledUpState,
+      gliding: glidingToEndState,
+    })
+  }
+
+  const setScrolledUp = (next: boolean) => {
+    if (scrolledUpState === next) return
+    scrolledUpState = next
+    emit()
+  }
+
+  const setGlidingToEnd = (next: boolean) => {
+    if (glidingToEndState === next) return
+    glidingToEndState = next
+    emit()
+  }
+
+  const setMode = (next: ScrollMode) => {
+    if (mode === next) return
+    mode = next
+    if (el) el.style.overflowAnchor = next === "following" || next === "gliding" ? "none" : "auto"
+    emit()
+  }
+
+  const maxTop = () => (el ? Math.max(0, el.scrollHeight - el.clientHeight) : 0)
+  const distFromBottom = () => (el ? Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight) : 0)
+
+  const write = (top: number) => {
+    if (!el) return
+    el.scrollTop = top
+    flight = true
+    if (flightFrame === 0 && typeof requestAnimationFrame === "function") {
+      flightFrame = requestAnimationFrame(() => {
+        flightFrame = 0
+        flight = false
+      })
     }
+  }
 
-    case "touch_drag": {
-      // Positive touch deltaY means finger moved downward, scrolling content upward toward history.
-      if (event.deltaY > 4 && event.distanceFromBottom > 4) {
-        return {
-          ...state,
-          following: false,
-          scrolledUp: true,
-        }
+  const cancelGlide = () => {
+    if (!glide) return
+    cancelAnimationFrame(glide.frame)
+    glide = null
+    setGlidingToEnd(false)
+    if (mode === "gliding") setMode("free")
+  }
+
+  /** Runs `step` every frame with the glide's eased progress until it reaches 1. */
+  const startGlide = (
+    toEnd: boolean,
+    duration: number,
+    step: (eased: number) => void,
+    land: () => void,
+  ) => {
+    cancelGlide()
+    const startedAt = performance.now()
+    setMode("gliding")
+    setGlidingToEnd(toEnd)
+    const frame = (now: number) => {
+      if (!el || !glide) return
+      const t = Math.min(1, (now - startedAt) / duration)
+      step(1 - (1 - t) ** 5)
+      if (t < 1) {
+        glide.frame = requestAnimationFrame(frame)
+        return
       }
-      if (event.deltaY < -4 && event.distanceFromBottom <= BOTTOM_THRESHOLD_PX) {
-        return {
-          ...state,
-          following: true,
-          scrolledUp: false,
-        }
-      }
-      return state
+      glide = null
+      setGlidingToEnd(false)
+      land()
     }
+    glide = { frame: requestAnimationFrame(frame), toEnd }
+  }
 
-    case "scroll": {
-      const dist = distanceFromBottom(event.scrollTop, event.scrollHeight, event.clientHeight)
-      const isAtBottom = dist <= BOTTOM_THRESHOLD_PX
+  // A scroll the reader made can re-arm following at the end; one layout caused (a row collapsing, the browser clamping
+  // scrollTop) must not, or the end-pin yanks the chat away from what the reader just toggled (t3code's
+  // navigationReleasesFollow: only navigation changes follow state).
+  const sync = () => {
+    if (!el) return
+    const atEnd = distFromBottom() <= AT_END_PX
+    setScrolledUp(!atEnd)
+    if (dragging) setMode(atEnd ? "following" : "free")
+    else if (atEnd && mode === "free" && intentRecent()) setMode("following")
+  }
 
-      if (event.programmatic) {
-        return {
-          following: state.following,
-          scrolledUp: state.following ? false : !isAtBottom,
-          lastScrollTop: event.scrollTop,
-        }
-      }
+  /** Put the held row back where the reader left it, as far as the scroll range allows. */
+  const holdAnchor = () => {
+    if (!el || !held) return false
+    if (!held.row.isConnected || performance.now() > held.until) {
+      held = null
+      if (mode === "anchored") setMode("free")
+      return false
+    }
+    const delta = held.row.getBoundingClientRect().top - held.top
+    if (Math.abs(delta) < 0.5) return true
+    if (el.scrollTop + delta < 0) return true
+    write(Math.min(el.scrollTop + delta, maxTop()))
+    return true
+  }
 
-      if (isAtBottom) {
-        return {
-          following: true,
-          scrolledUp: false,
-          lastScrollTop: event.scrollTop,
-        }
-      }
+  const releaseHold = () => {
+    held = null
+    if (mode === "anchored") setMode("free")
+  }
 
-      // User actively moved scrollTop upward (scrollbar drag, keyboard PageUp, momentum scroll).
-      if (event.scrollTop < state.lastScrollTop - 2) {
-        return {
-          following: false,
-          scrolledUp: true,
-          lastScrollTop: event.scrollTop,
-        }
-      }
+  const anchor = (row: HTMLElement) => {
+    if (!el) return
+    cancelGlide()
+    held = { row, top: row.getBoundingClientRect().top, until: performance.now() + 1000 }
+    setMode("anchored")
+  }
 
-      // Otherwise scrollHeight grew while staying at the same scrollTop: preserve `following`.
-      return {
-        following: state.following,
-        scrolledUp: !state.following,
-        lastScrollTop: event.scrollTop,
+  const reveal = (delta: number) => {
+    if (!el || delta <= 0) return
+    held = null
+    const from = el.scrollTop
+    if (prefersReducedMotion()) {
+      write(Math.min(from + delta, maxTop()))
+      setMode("free")
+      return
+    }
+    startGlide(
+      false,
+      speed("base"),
+      (eased) => write(Math.min(from + delta * eased, maxTop())),
+      () => setMode("free"),
+    )
+  }
+
+  const releaseFollow = () => {
+    cancelGlide()
+    held = null
+    setMode("free")
+    setScrolledUp(distFromBottom() > AT_END_PX)
+  }
+
+  const pinToEnd = () => {
+    cancelGlide()
+    held = null
+    setMode("following")
+    if (el) write(maxTop())
+    setScrolledUp(false)
+  }
+
+  const save = () => {
+    if (!el) return
+    remember(sessionId(), mode === "following" || distFromBottom() <= AT_END_PX, el.scrollTop)
+  }
+
+  const restore = () => {
+    if (!el) return
+    const saved = savedPositions.get(sessionId())
+    if (!saved || saved.atEnd) {
+      pinToEnd()
+    } else {
+      cancelGlide()
+      setMode("free")
+      write(Math.min(saved.scrollTop, maxTop()))
+      setScrolledUp(distFromBottom() > AT_END_PX)
+    }
+  }
+
+  const onScroll = () => {
+    if (!el) return
+    // The echo of this controller's own write: the position is the one it set, so there is nothing to read or decide.
+    if (flight) {
+      flight = false
+      return
+    }
+    if (mode === "anchored" && !intentRecent()) holdAnchor()
+    else if (mode === "following" && !dragging && distFromBottom() > 0) write(maxTop())
+    sync()
+    save()
+  }
+
+  const onContentResize = () => {
+    if (!el) return
+    if (mode === "anchored" && holdAnchor()) {
+      setScrolledUp(distFromBottom() > AT_END_PX)
+      return
+    }
+    // While the reader holds the scrollbar thumb the position is theirs: growth neither pins nor changes the mode.
+    if (dragging) return
+    if (mode === "following") {
+      write(maxTop())
+      setScrolledUp(false)
+    } else if (mode !== "gliding") {
+      sync()
+    }
+  }
+
+  const fastScrollToBottom = (onDone?: () => void) => {
+    cancelGlide()
+    if (!el) return
+    const target = maxTop()
+    if (prefersReducedMotion() || target - el.scrollTop <= 8) {
+      pinToEnd()
+      onDone?.()
+      return
+    }
+    held = null
+    let startTop = el.scrollTop
+    // Far from the end the chat jumps to within a glide's span first, so the glide never crosses rows nobody mounted.
+    if (target - startTop > el.clientHeight * behavior.glide.farRatio) {
+      startTop = Math.max(
+        0,
+        target - Math.min(behavior.glide.snapPx, Math.round(el.clientHeight * behavior.glide.spanRatio)),
+      )
+      write(startTop)
+    }
+    startGlide(
+      true,
+      speed("snap"),
+      // The end is read every frame, so the glide lands on an end that grew while it ran.
+      (eased) => write(startTop + (maxTop() - startTop) * eased),
+      () => {
+        pinToEnd()
+        save()
+        onDone?.()
+      },
+    )
+  }
+
+  /** A nested scroller under the pointer that can still scroll up takes the gesture itself. */
+  const nestedTakesUpwardScroll = (target: EventTarget | null) => {
+    for (let node = target as HTMLElement | null; node && node !== el; node = node.parentElement) {
+      if (node.hasAttribute?.("data-scrollable") && node.scrollTop > 0) return true
+    }
+    return false
+  }
+
+  const attach = (node: HTMLElement) => {
+    el = node
+    node.style.overflowAnchor = mode === "following" || mode === "gliding" ? "none" : "auto"
+    const root = node.parentElement
+    const isNativeScrollbarHit = (event: PointerEvent) => {
+      if (event.target !== node || node.offsetWidth <= node.clientWidth) return false
+      const rect = node.getBoundingClientRect()
+      const scrollbarWidth = node.offsetWidth - node.clientWidth
+      const rtl = typeof getComputedStyle === "function" && getComputedStyle(node).direction === "rtl"
+      return rtl ? event.clientX <= rect.left + scrollbarWidth : event.clientX >= rect.left + node.clientWidth
+    }
+    const onWheel = (event: WheelEvent) => {
+      // A pinch zoom arrives as a wheel with ctrlKey: it scrolls nothing.
+      if (event.ctrlKey) return
+      lastIntent = performance.now()
+      releaseHold()
+      if (event.deltaY >= -WHEEL_DEADZONE_PX || nestedTakesUpwardScroll(event.target)) return
+      releaseFollow()
+    }
+    const onTouchStart = (event: TouchEvent) => {
+      const point = event.touches?.[0]
+      touch = point ? { y: point.clientY, nested: nestedTakesUpwardScroll(event.target) } : null
+      if (glide) cancelGlide()
+    }
+    const onTouchMove = (event: TouchEvent) => {
+      const point = event.touches?.[0]
+      if (!touch || !point) return
+      const dragged = point.clientY - touch.y
+      if (Math.abs(dragged) < TOUCH_DRAG_PX) return
+      lastIntent = performance.now()
+      releaseHold()
+      // The finger moving down the screen drags the content down: the reader is scrolling up, away from the end.
+      if (dragged > 0 && !touch.nested) releaseFollow()
+    }
+    const onTouchEnd = () => (touch = null)
+    const onPointerDown = (event: PointerEvent) => {
+      cancelGlide()
+      if (isNativeScrollbarHit(event)) {
+        lastIntent = performance.now()
+        releaseHold()
+        dragging = true
       }
     }
-
-    case "content_growth": {
-      const canScroll = event.scrollHeight > event.clientHeight + BOTTOM_THRESHOLD_PX
-      if (state.following) {
-        return { ...state, scrolledUp: false }
-      }
-      return { ...state, scrolledUp: canScroll }
+    // The scrollbar is a sibling of the viewport, so a press on its thumb never reaches the viewport's own listeners:
+    // it is caught on the scroll area's root. While it lasts the reader owns the position and nothing pins.
+    const onRootPointerDown = (event: PointerEvent) => {
+      if (!(event.target as Element | null)?.closest?.(SCROLLBAR)) return
+      cancelGlide()
+      lastIntent = performance.now()
+      releaseHold()
+      dragging = true
     }
+    const endDrag = () => {
+      if (!dragging) return
+      dragging = false
+      lastIntent = performance.now()
+      // A thumb held at the end without moving kept the end: what grew under it is caught up now.
+      if (mode === "following") onContentResize()
+      else sync()
+    }
+    // A pointerup lost to a dropped capture (the pointer left the window) would leave the drag on forever.
+    const onPointerMove = (event: PointerEvent) => {
+      if (dragging && (event.buttons & 1) === 0) endDrag()
+    }
+    const onKey = (event: KeyboardEvent) => {
+      lastIntent = performance.now()
+      if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) releaseFollow()
+      else cancelGlide()
+    }
+    node.addEventListener("wheel", onWheel, { passive: true })
+    node.addEventListener("touchstart", onTouchStart, { passive: true })
+    node.addEventListener("touchmove", onTouchMove, { passive: true })
+    node.addEventListener("touchend", onTouchEnd, { passive: true })
+    node.addEventListener("touchcancel", onTouchEnd, { passive: true })
+    node.addEventListener("pointerdown", onPointerDown)
+    node.addEventListener("keydown", onKey)
+    root?.addEventListener("pointerdown", onRootPointerDown, true)
+    const win = typeof window !== "undefined" ? window : undefined
+    win?.addEventListener("pointerup", endDrag)
+    win?.addEventListener("pointercancel", endDrag)
+    win?.addEventListener("pointermove", onPointerMove)
+    return () => {
+      cancelGlide()
+      if (flightFrame !== 0) cancelAnimationFrame(flightFrame)
+      flightFrame = 0
+      flight = false
+      node.removeEventListener("wheel", onWheel)
+      node.removeEventListener("touchstart", onTouchStart)
+      node.removeEventListener("touchmove", onTouchMove)
+      node.removeEventListener("touchend", onTouchEnd)
+      node.removeEventListener("touchcancel", onTouchEnd)
+      node.removeEventListener("pointerdown", onPointerDown)
+      node.removeEventListener("keydown", onKey)
+      root?.removeEventListener("pointerdown", onRootPointerDown, true)
+      win?.removeEventListener("pointerup", endDrag)
+      win?.removeEventListener("pointercancel", endDrag)
+      win?.removeEventListener("pointermove", onPointerMove)
+      if (el === node) el = null
+    }
+  }
+
+  return {
+    mode: () => mode,
+    following: () => mode === "following",
+    scrolledUp: () => scrolledUpState,
+    gliding: () => glidingToEndState,
+    distFromBottom,
+    attach,
+    onScroll,
+    onContentResize,
+    pinToEnd,
+    fastScrollToBottom,
+    releaseFollow,
+    restore,
+    save,
+    anchor,
+    reveal,
   }
 }
 
 export interface ChatScroller {
+  readonly mode: ScrollMode
   readonly following: boolean
   readonly scrolledUp: boolean
+  readonly gliding: boolean
+  readonly distFromBottom: () => number
+  readonly onScroll: () => void
+  readonly onContentResize: () => void
   readonly pinToEnd: () => void
+  readonly fastScrollToBottom: (onDone?: () => void) => void
+  readonly scrollToBottom: (behavior?: ScrollBehavior) => void
   readonly releaseFollow: () => void
+  readonly restore: () => void
+  readonly save: () => void
   readonly anchor: (rowEl: HTMLElement) => void
   readonly reveal: (delta: number) => void
-  readonly scrollToBottom: (behavior?: ScrollBehavior) => void
-  readonly onScroll: (event?: UIEvent<HTMLElement>) => void
   readonly attach: (element: HTMLElement | null) => void
   readonly attachContent: (element: HTMLElement | null) => void
 }
 
-export function useChatScroller(resetKey?: string): ChatScroller {
-  const [view, setView] = useState<{ readonly following: boolean; readonly scrolledUp: boolean }>({
+export function useChatScroller(sessionId = ""): ChatScroller {
+  const sessionIdRef = useRef(sessionId)
+  sessionIdRef.current = sessionId
+
+  const [snapshot, setSnapshot] = useState<ScrollerSnapshot>({
+    mode: "following",
     following: true,
     scrolledUp: false,
+    gliding: false,
   })
-  const stateRef = useRef<ScrollerState>(INITIAL_SCROLLER_STATE)
-  const scrollElRef = useRef<HTMLElement | null>(null)
+
+  const controllerRef = useRef<ChatScrollerController | null>(null)
+  if (controllerRef.current === null) {
+    controllerRef.current = createChatScroller(
+      () => sessionIdRef.current,
+      (next) => {
+        setSnapshot((prev) =>
+          prev.mode === next.mode &&
+          prev.following === next.following &&
+          prev.scrolledUp === next.scrolledUp &&
+          prev.gliding === next.gliding
+            ? prev
+            : next,
+        )
+      },
+    )
+  }
+  const controller = controllerRef.current
+
   const scrollCleanupRef = useRef<(() => void) | null>(null)
+  const scrollNodeRef = useRef<HTMLElement | null>(null)
   const contentCleanupRef = useRef<(() => void) | null>(null)
-  const programmaticUntilRef = useRef(0)
-  const touchStartYRef = useRef<number | null>(null)
-  const rafRef = useRef<number | null>(null)
 
-  const commitState = useCallback((next: ScrollerState) => {
-    const prev = stateRef.current
-    stateRef.current = next
-    if (prev.following !== next.following || prev.scrolledUp !== next.scrolledUp) {
-      setView({ following: next.following, scrolledUp: next.scrolledUp })
-    }
-  }, [])
-
-  const performScrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
-    const el = scrollElRef.current
-    if (!el) return
-    const targetTop = Math.max(0, el.scrollHeight - el.clientHeight)
-    programmaticUntilRef.current = performance.now() + (behavior === "smooth" ? 380 : 80)
-    if (behavior === "smooth" && typeof el.scrollTo === "function") {
-      el.scrollTo({ top: targetTop, behavior: "smooth" })
-    } else {
-      el.scrollTop = targetTop
-    }
-    stateRef.current = { ...stateRef.current, lastScrollTop: el.scrollTop }
-  }, [])
-
-  const pinToEnd = useCallback(() => {
-    if (!stateRef.current.following) return
-    if (rafRef.current !== null) return
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = null
-      if (!stateRef.current.following) return
-      performScrollToBottom("auto")
-    })
-  }, [performScrollToBottom])
-
-  const scrollToBottom = useCallback(
-    (behavior: ScrollBehavior = "smooth") => {
-      commitState(reduceScrollerState(stateRef.current, { type: "jump_to_bottom" }))
-      performScrollToBottom(behavior)
-    },
-    [commitState, performScrollToBottom],
-  )
-
-  const releaseFollow = useCallback(() => {
-    const el = scrollElRef.current
-    const canScroll = el ? el.scrollHeight > el.clientHeight + BOTTOM_THRESHOLD_PX : false
-    commitState({
-      ...stateRef.current,
-      following: false,
-      scrolledUp: canScroll,
-    })
-  }, [commitState])
-
-  const anchor = useCallback(
-    (rowEl: HTMLElement) => {
-      const el = scrollElRef.current
-      if (!el) return
-      const beforeTop = rowEl.getBoundingClientRect().top
-      releaseFollow()
-      requestAnimationFrame(() => {
-        if (!rowEl.isConnected || scrollElRef.current !== el) return
-        const delta = rowEl.getBoundingClientRect().top - beforeTop
-        if (Math.abs(delta) > 0.5) {
-          programmaticUntilRef.current = performance.now() + 80
-          el.scrollTop += delta
-          stateRef.current = { ...stateRef.current, lastScrollTop: el.scrollTop }
+  const methods = useMemo(
+    () => ({
+      distFromBottom: () => controller.distFromBottom(),
+      onScroll: () => controller.onScroll(),
+      onContentResize: () => controller.onContentResize(),
+      pinToEnd: () => controller.pinToEnd(),
+      fastScrollToBottom: (onDone?: () => void) => controller.fastScrollToBottom(onDone),
+      scrollToBottom: (scrollBehavior: ScrollBehavior = "smooth") => {
+        if (scrollBehavior === "auto" || scrollBehavior === "instant") {
+          controller.pinToEnd()
+        } else {
+          controller.fastScrollToBottom()
         }
-      })
-    },
-    [releaseFollow],
-  )
-
-  const reveal = useCallback((delta: number) => {
-    const el = scrollElRef.current
-    if (!el || !(delta > 0.5)) return
-    programmaticUntilRef.current = performance.now() + 80
-    el.scrollTop += delta
-    stateRef.current = { ...stateRef.current, lastScrollTop: el.scrollTop }
-  }, [])
-
-  const onScroll = useCallback(
-    (event?: UIEvent<HTMLElement>) => {
-      const el = event?.currentTarget ?? scrollElRef.current
-      if (!el) return
-      const programmatic = performance.now() < programmaticUntilRef.current
-      const next = reduceScrollerState(stateRef.current, {
-        type: "scroll",
-        scrollTop: el.scrollTop,
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-        programmatic,
-      })
-      commitState(next)
-    },
-    [commitState],
-  )
-
-  const attach = useCallback(
-    (element: HTMLElement | null) => {
-      if (scrollElRef.current === element) return
-      scrollCleanupRef.current?.()
-      scrollCleanupRef.current = null
-      scrollElRef.current = element
-      if (!element) return
-
-      const handleWheel = (event: WheelEvent) => {
-        const dist = distanceFromBottom(element.scrollTop, element.scrollHeight, element.clientHeight)
-        const next = reduceScrollerState(stateRef.current, {
-          type: "wheel",
-          deltaY: event.deltaY,
-          distanceFromBottom: dist,
+      },
+      releaseFollow: () => controller.releaseFollow(),
+      restore: () => controller.restore(),
+      save: () => controller.save(),
+      anchor: (rowEl: HTMLElement) => controller.anchor(rowEl),
+      reveal: (delta: number) => controller.reveal(delta),
+      attach: (element: HTMLElement | null) => {
+        if (scrollNodeRef.current === element) return
+        scrollCleanupRef.current?.()
+        scrollCleanupRef.current = null
+        scrollNodeRef.current = element
+        if (!element) return
+        scrollCleanupRef.current = controller.attach(element)
+        controller.restore()
+      },
+      attachContent: (element: HTMLElement | null) => {
+        contentCleanupRef.current?.()
+        contentCleanupRef.current = null
+        if (!element || typeof ResizeObserver === "undefined") return
+        const observer = new ResizeObserver(() => {
+          controller.onContentResize()
         })
-        commitState(next)
-      }
-
-      const handleTouchStart = (event: TouchEvent) => {
-        touchStartYRef.current = event.touches[0]?.clientY ?? null
-      }
-
-      const handleTouchMove = (event: TouchEvent) => {
-        const y = event.touches[0]?.clientY
-        if (y === undefined || touchStartYRef.current === null) return
-        const deltaY = y - touchStartYRef.current
-        touchStartYRef.current = y
-        const dist = distanceFromBottom(element.scrollTop, element.scrollHeight, element.clientHeight)
-        const next = reduceScrollerState(stateRef.current, {
-          type: "touch_drag",
-          deltaY,
-          distanceFromBottom: dist,
-        })
-        commitState(next)
-      }
-
-      const handleTouchEnd = () => {
-        touchStartYRef.current = null
-      }
-
-      element.addEventListener("wheel", handleWheel, { passive: true })
-      element.addEventListener("touchstart", handleTouchStart, { passive: true })
-      element.addEventListener("touchmove", handleTouchMove, { passive: true })
-      element.addEventListener("touchend", handleTouchEnd, { passive: true })
-
-      scrollCleanupRef.current = () => {
-        element.removeEventListener("wheel", handleWheel)
-        element.removeEventListener("touchstart", handleTouchStart)
-        element.removeEventListener("touchmove", handleTouchMove)
-        element.removeEventListener("touchend", handleTouchEnd)
-      }
-
-      if (stateRef.current.following) {
-        pinToEnd()
-      }
-    },
-    [commitState, pinToEnd],
+        observer.observe(element, { box: "border-box" })
+        contentCleanupRef.current = () => observer.disconnect()
+      },
+    }),
+    [controller],
   )
 
-  const attachContent = useCallback(
-    (element: HTMLElement | null) => {
-      contentCleanupRef.current?.()
-      contentCleanupRef.current = null
-      if (!element || typeof ResizeObserver === "undefined") return
-
-      const observer = new ResizeObserver(() => {
-        const scrollEl = scrollElRef.current
-        if (!scrollEl) return
-        const next = reduceScrollerState(stateRef.current, {
-          type: "content_growth",
-          scrollHeight: scrollEl.scrollHeight,
-          clientHeight: scrollEl.clientHeight,
-        })
-        commitState(next)
-        if (next.following) {
-          pinToEnd()
-        }
-      })
-
-      observer.observe(element)
-      contentCleanupRef.current = () => observer.disconnect()
-    },
-    [commitState, pinToEnd],
-  )
-
-  // Reset to bottom when switching threads.
+  // Save previous thread scroll position and restore new thread scroll position on switch.
   useEffect(() => {
-    commitState(reduceScrollerState(INITIAL_SCROLLER_STATE, { type: "reset" }))
-    pinToEnd()
-  }, [commitState, pinToEnd, resetKey])
+    controller.restore()
+    return () => {
+      controller.save()
+    }
+  }, [controller, sessionId])
 
-  // Cleanup observers and animation frames on unmount.
   useEffect(() => {
     return () => {
       scrollCleanupRef.current?.()
       scrollCleanupRef.current = null
+      scrollNodeRef.current = null
       contentCleanupRef.current?.()
       contentCleanupRef.current = null
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = null
-      }
     }
   }, [])
 
   return {
-    following: view.following,
-    scrolledUp: view.scrolledUp,
-    pinToEnd,
-    releaseFollow,
-    anchor,
-    reveal,
-    scrollToBottom,
-    onScroll,
-    attach,
-    attachContent,
+    mode: snapshot.mode,
+    following: snapshot.following,
+    scrolledUp: snapshot.scrolledUp,
+    gliding: snapshot.gliding,
+    ...methods,
   }
 }

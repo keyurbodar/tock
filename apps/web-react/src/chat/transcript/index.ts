@@ -22,13 +22,13 @@ export {
 } from "./projection"
 export {
   useChatScroller,
-  reduceScrollerState,
+  createChatScroller,
   distanceFromBottom,
-  INITIAL_SCROLLER_STATE,
   BOTTOM_THRESHOLD_PX,
   type ChatScroller,
-  type ScrollerState,
-  type ScrollerEvent,
+  type ChatScrollerController,
+  type ScrollMode,
+  type ScrollerSnapshot,
 } from "./useChatScroller"
 export type {
   MarkdownRenderProps,

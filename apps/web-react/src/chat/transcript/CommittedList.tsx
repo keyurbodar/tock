@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useVirtualizer } from "@tanstack/react-virtual"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react"
+import { Virtualizer, type VirtualizerHandle } from "virtua"
 import { AlertCircle } from "lucide-react"
 import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
-import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
 import type { Pending } from "@tock/client/tock/pending"
 import {
   TimelineRowContent,
@@ -30,7 +37,7 @@ import type {
 
 export interface CommittedListProps {
   readonly sessionId: string
-  readonly scrollElement: HTMLElement | null
+  readonly scrollRef: RefObject<HTMLElement | null>
   readonly topPadding?: number
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
@@ -39,35 +46,8 @@ export interface CommittedListProps {
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
   readonly onPreserveDisclosure?: PreserveDisclosureFn
-  readonly onRowCountChange?: () => void
+  readonly onRowsResize?: () => void
   readonly className?: string
-}
-
-function estimateRowHeight(row: MessagesTimelineRow | undefined): number {
-  if (!row) return 64
-  switch (row.kind) {
-    case "message":
-      if (row.message.role === "user") {
-        return Math.min(280, 48 + Math.ceil(row.message.text.length / 48) * 20)
-      }
-      return Math.min(480, 56 + Math.ceil(row.message.text.length / 64) * 22)
-    case "turn-fold":
-    case "attempt-fold":
-    case "work-toggle":
-    case "work-live":
-    case "thinking":
-    case "working":
-    case "assistant-meta":
-      return 36
-    case "work":
-      return row.isExpandedToolGroup ? Math.min(320, row.groupedEntries.length * 28 + 16) : 32
-    case "sent-message":
-    case "proposed-plan":
-    case "html-render":
-      return 160
-    default:
-      return 48
-  }
 }
 
 /**
@@ -75,11 +55,11 @@ function estimateRowHeight(row: MessagesTimelineRow | undefined): number {
  * `<CommittedList>` subscribes ONLY to `useThreadCommitted(sessionId)` (and connection state).
  * It MUST NEVER subscribe to `useThreadLive(sessionId)`.
  * Every row is projected directly via T3 Code's `@tock/client` pipeline and rendered via
- * `<TimelineRowContent>` with `@tanstack/react-virtual`.
+ * `<TimelineRowContent>` with `virtua`'s `<Virtualizer>`.
  */
 export function CommittedList({
   sessionId,
-  scrollElement,
+  scrollRef,
   topPadding = 16,
   renderMarkdown,
   renderSurface,
@@ -88,13 +68,14 @@ export function CommittedList({
   onOpenThread,
   onOpenImage,
   onPreserveDisclosure,
-  onRowCountChange,
+  onRowsResize,
   className,
 }: CommittedListProps) {
   const committed = useThreadCommitted(sessionId)
   const connection = useConnection()
   const online = connection === "open"
 
+  const listRef = useRef<VirtualizerHandle | null>(null)
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
@@ -172,13 +153,13 @@ export function CommittedList({
         typeof CSS !== "undefined" && typeof CSS.escape === "function"
           ? CSS.escape(entryId)
           : entryId
-      const rowId = scrollElement
+      const rowId = scrollRef.current
         ?.querySelector(`[data-work-entry-id="${escaped}"]`)
         ?.closest("[data-timeline-row-id]")
         ?.getAttribute("data-timeline-row-id")
       if (rowId) onPreserveDisclosure?.(rowId, collapsed ? undefined : { entryId })
     },
-    [onPreserveDisclosure, scrollElement],
+    [onPreserveDisclosure, scrollRef],
   )
 
   const rowCtx = useMemo<TimelineRowContextValue>(
@@ -258,62 +239,52 @@ export function CommittedList({
 
   const rows = projected.rows
 
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scrollElement,
-    estimateSize: (index) => estimateRowHeight(rows[index]),
-    getItemKey: (index) => rows[index]?.id ?? index,
-    overscan: 8,
-    paddingStart: topPadding,
-    initialRect: { width: 720, height: 800 },
-  })
-
-  const totalSize = virtualizer.getTotalSize()
-
-  useEffect(() => {
-    if (rows.length > 0 && totalSize > 0) {
-      onRowCountChange?.()
-    }
-  }, [onRowCountChange, rows.length, totalSize])
-
-  const virtualItems = virtualizer.getVirtualItems()
+  const keepMounted = useMemo(() => {
+    if (rows.length === 0) return undefined
+    const end = [rows.length - 2, rows.length - 1].filter((index) => index >= 0)
+    return end.length > 0 ? end : undefined
+  }, [rows.length])
 
   if (rows.length === 0 && !committed.error) {
     if (!committed.loaded) {
       return (
-        <div className={cn("flex flex-col gap-3 pt-16 pb-4", className)} aria-busy="true">
+        <div className={cn("flex flex-col gap-3 pt-4 pb-4", className)} aria-busy="true">
           <div className="ml-auto h-9 w-48 animate-skeleton rounded-bubble bg-fill-control" />
           <div className="h-14 w-72 animate-skeleton rounded-bubble bg-fill-control" />
         </div>
       )
     }
-    return <div style={{ height: topPadding }} aria-hidden="true" />
+    return null
   }
 
   return (
     <TimelineRowCtx value={rowCtx}>
       <div
         data-committed-list=""
-        className={cn("relative w-full", className)}
-        style={{ height: `${virtualizer.getTotalSize()}px` }}
+        className={cn("w-full *:pointer-events-auto!", className)}
         role="log"
         aria-live="off"
       >
-        {virtualItems.map((virtualRow) => {
-          const row = rows[virtualRow.index]
-          if (!row) return null
-          return (
+        <Virtualizer
+          ref={listRef}
+          data={rows}
+          scrollRef={scrollRef}
+          startMargin={topPadding}
+          bufferSize={1200}
+          itemSize={96}
+          keepMounted={keepMounted}
+          onResize={onRowsResize}
+        >
+          {(row) => (
             <div
-              key={virtualRow.key}
-              data-index={virtualRow.index}
-              ref={virtualizer.measureElement}
-              className="absolute top-0 left-0 w-full"
-              style={{ transform: `translateY(${virtualRow.start}px)` }}
+              key={row.id}
+              className="flex min-w-0 max-w-full flex-col"
+              data-transcript-key={row.id}
             >
               <TimelineRowContent row={row} />
             </div>
-          )
-        })}
+          )}
+        </Virtualizer>
       </div>
 
       {committed.error && (

@@ -5723,4 +5723,223 @@ describe("a streamed answer never stands in for a thought", () => {
     expect(messages[0]?.groupedWithNext).toBe(true);
     expect(messages[1]?.groupedWithPrevious).toBe(true);
   });
+
+  it("omits empty reasoning-only turn folds so simple replies never show a useless fold", () => {
+    const fastRunId = RunId.make("turn-empty-reasoning");
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "u-hi",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          message: {
+            id: MessageId.make("u-hi"),
+            role: "user" as const,
+            text: "hi",
+            runId: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "r-empty",
+          kind: "work" as const,
+          createdAt: "2026-01-01T00:00:00.100Z",
+          entry: {
+            id: "r-empty",
+            createdAt: "2026-01-01T00:00:00.100Z",
+            runId: fastRunId,
+            label: "Thought",
+            detail: "   ",
+            itemType: "reasoning" as const,
+            tone: "thinking" as const,
+            toolLifecycleStatus: "completed" as const,
+          },
+        },
+        {
+          id: "a-hi",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:00.400Z",
+          message: {
+            id: MessageId.make("a-hi"),
+            role: "assistant" as const,
+            text: "Hey there!",
+            runId: fastRunId,
+            createdAt: "2026-01-01T00:00:00.400Z",
+            updatedAt: "2026-01-01T00:00:00.400Z",
+            streaming: false,
+          },
+        },
+      ],
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.some((row) => row.kind === "turn-fold")).toBe(false);
+    expect(rows.map((row) => row.kind)).toEqual(["message", "message"]);
+  });
+
+  it("labels non-empty reasoning-only turn folds as 'Thought' or 'Thought for {duration}'", () => {
+    const fastRun = RunId.make("turn-fast-thought");
+    const slowRun = RunId.make("turn-slow-thought");
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "u-1",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          message: {
+            id: MessageId.make("u-1"),
+            role: "user" as const,
+            text: "hi",
+            runId: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "r-fast",
+          kind: "work" as const,
+          createdAt: "2026-01-01T00:00:00.100Z",
+          entry: {
+            id: "r-fast",
+            createdAt: "2026-01-01T00:00:00.100Z",
+            runId: fastRun,
+            label: "Thought",
+            detail: "Greet the user concisely.",
+            itemType: "reasoning" as const,
+            tone: "thinking" as const,
+            toolLifecycleStatus: "completed" as const,
+          },
+        },
+        {
+          id: "a-1",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:00.400Z",
+          message: {
+            id: MessageId.make("a-1"),
+            role: "assistant" as const,
+            text: "Hello!",
+            runId: fastRun,
+            createdAt: "2026-01-01T00:00:00.400Z",
+            updatedAt: "2026-01-01T00:00:00.400Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "u-2",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:01:00.000Z",
+          message: {
+            id: MessageId.make("u-2"),
+            role: "user" as const,
+            text: "think about this",
+            runId: null,
+            createdAt: "2026-01-01T00:01:00.000Z",
+            updatedAt: "2026-01-01T00:01:00.000Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "r-slow",
+          kind: "work" as const,
+          createdAt: "2026-01-01T00:01:01.000Z",
+          entry: {
+            id: "r-slow",
+            createdAt: "2026-01-01T00:01:01.000Z",
+            runId: slowRun,
+            label: "Thought",
+            detail: "Weighing two architectural options carefully.",
+            itemType: "reasoning" as const,
+            tone: "thinking" as const,
+            toolLifecycleStatus: "completed" as const,
+          },
+        },
+        {
+          id: "a-2",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:01:05.000Z",
+          message: {
+            id: MessageId.make("a-2"),
+            role: "assistant" as const,
+            text: "Option A is cleaner.",
+            runId: slowRun,
+            createdAt: "2026-01-01T00:01:05.000Z",
+            updatedAt: "2026-01-01T00:01:05.000Z",
+            streaming: false,
+          },
+        },
+      ],
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const folds = rows.filter(
+      (row): row is Extract<(typeof rows)[number], { kind: "turn-fold" }> => row.kind === "turn-fold",
+    );
+    expect(folds.map((fold) => fold.label)).toEqual(["Thought", "Thought for 5s"]);
+  });
+
+  it("never emits bare 'Worked' for sub-second tool turns", () => {
+    const fastToolRun = RunId.make("turn-fast-tool");
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "u-tool",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          message: {
+            id: MessageId.make("u-tool"),
+            role: "user" as const,
+            text: "check file",
+            runId: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "w-tool",
+          kind: "work" as const,
+          createdAt: "2026-01-01T00:00:00.100Z",
+          entry: {
+            id: "w-tool",
+            createdAt: "2026-01-01T00:00:00.100Z",
+            runId: fastToolRun,
+            label: "Read README.md",
+            itemType: "dynamic_tool" as const,
+            tone: "tool" as const,
+            toolLifecycleStatus: "completed" as const,
+          },
+        },
+        {
+          id: "a-tool",
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:00.500Z",
+          message: {
+            id: MessageId.make("a-tool"),
+            role: "assistant" as const,
+            text: "Checked README.md.",
+            runId: fastToolRun,
+            createdAt: "2026-01-01T00:00:00.500Z",
+            updatedAt: "2026-01-01T00:00:00.500Z",
+            streaming: false,
+          },
+        },
+      ],
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const fold = rows.find(
+      (row): row is Extract<(typeof rows)[number], { kind: "turn-fold" }> => row.kind === "turn-fold",
+    );
+    expect(fold?.label).toBe("Worked for <1s");
+    expect(fold?.label).not.toBe("Worked");
+  });
 });

@@ -31,6 +31,7 @@
     "stability-check": "node scripts/stability-check.mjs",
     "verify:parity": "node scripts/verify-parity.mjs",
     "verify:worklog-parity": "node scripts/verify-worklog-parity.mjs",
+    "verify:bubbles-scroll": "node scripts/verify-fix-bubbles-scroll.mjs",
     "check": "bun test apps/web/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
   },

@@ -375,6 +375,7 @@ export interface TockVerifyHandle {
   ) => Promise<{ readonly deltas: number }>
   injectMentionMessage: (sessionId: string) => void
   injectWorkLogTurn: (sessionId: string) => void
+  injectFastReasoningTurn: (sessionId: string, reasoning: string, reply: string) => void
   injectLiveVisual: (sessionId: string) => string
   patchLiveVisual: (id: string, patch: LiveVisualPatchPayload) => void
   mutateWorkspaceFile: (path: string, content: string) => void
@@ -426,6 +427,7 @@ export function installFixtures(): void {
 
     const resolveSessionId = (id: string) => (id === "main" ? MAIN_THREAD_ID : id)
     const liveVisuals = new Map<string, SurfaceDocument>()
+    let verifySeq = 0
 
     const verifyHandle: TockVerifyHandle = {
       emitStreamingTurn: (sessionId, fullText, chunks = 60, intervalMs = 16) =>
@@ -443,12 +445,18 @@ export function installFixtures(): void {
         )
       },
       injectWorkLogTurn: (sessionId) => {
-        const now = Date.now()
+        const seq = ++verifySeq
+        const now = Date.now() + seq * 5000
         transport.push(
           resolveSessionId(sessionId),
           [
             {
-              id: `fx-wl-${now}`,
+              id: `fx-wl-user-${seq}-${now}`,
+              kind: "message",
+              model: [{ role: "user", content: `Check workspace metrics batch #${seq}.`, timestamp: now - 3000 }],
+            },
+            {
+              id: `fx-wl-${seq}-${now}`,
               kind: "message",
               model: [
                 {
@@ -457,13 +465,13 @@ export function installFixtures(): void {
                   timestamp: now - 2500,
                   content: [
                     { type: "thinking", thinking: "Inspecting workspace metrics and checking formulas before answering." },
-                    { type: "toolCall", id: `tc-read-${now}`, name: "read", arguments: { path: "/workspace/channels/main/notes.md" } },
-                    { type: "toolCall", id: `tc-bash-${now}`, name: "bash", arguments: { command: "bun test" } },
+                    { type: "toolCall", id: `tc-read-${seq}-${now}`, name: "read", arguments: { path: "/workspace/channels/main/notes.md" } },
+                    { type: "toolCall", id: `tc-bash-${seq}-${now}`, name: "bash", arguments: { command: "bun test" } },
                   ],
                 },
                 {
                   role: "toolResult",
-                  toolCallId: `tc-read-${now}`,
+                  toolCallId: `tc-read-${seq}-${now}`,
                   toolName: "read",
                   isError: false,
                   timestamp: now - 1600,
@@ -471,7 +479,7 @@ export function installFixtures(): void {
                 },
                 {
                   role: "toolResult",
-                  toolCallId: `tc-bash-${now}`,
+                  toolCallId: `tc-bash-${seq}-${now}`,
                   toolName: "bash",
                   isError: false,
                   timestamp: now - 800,
@@ -481,7 +489,37 @@ export function installFixtures(): void {
                   role: "assistant",
                   stopReason: "stop",
                   timestamp: now,
-                  content: [{ type: "text", text: "Checked your notes and ran the suite — everything is green." }],
+                  content: [{ type: "text", text: `Checked your notes and ran suite #${seq} — everything is green.` }],
+                },
+              ],
+            },
+          ],
+          null,
+        )
+      },
+      injectFastReasoningTurn: (sessionId, reasoning, reply) => {
+        const seq = ++verifySeq
+        const now = Date.now() + seq * 5000
+        transport.push(
+          resolveSessionId(sessionId),
+          [
+            {
+              id: `fx-fast-user-${seq}-${now}`,
+              kind: "message",
+              model: [{ role: "user", content: "hi", timestamp: now }],
+            },
+            {
+              id: `fx-fast-reason-${seq}-${now}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "stop",
+                  timestamp: now + 200,
+                  content: [
+                    { type: "thinking", thinking: reasoning },
+                    { type: "text", text: reply },
+                  ],
                 },
               ],
             },

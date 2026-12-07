@@ -24,9 +24,38 @@ function wordsWasmUrl(): Plugin {
   }
 }
 
+function preloadFonts(): Plugin {
+  return {
+    name: "tock-preload-fonts",
+    transformIndexHtml: {
+      order: "post",
+      handler(html, ctx) {
+        const bundle = ctx.bundle ?? {}
+        const bundleFiles = Object.keys(bundle)
+        const existingHrefs = new Set(
+          [...html.matchAll(/\bhref="\/([^"]+)"/g)].map((match) => match[1]!),
+        )
+        const fontPatterns = [
+          /AlloVariable-[\w-]+\.woff2$/,
+          /source-serif-4-latin-wght-normal-[\w-]+\.woff2$/,
+        ]
+        const fonts = fontPatterns
+          .map((pattern) => bundleFiles.find((file) => pattern.test(file)))
+          .filter((file): file is string => Boolean(file) && !existingHrefs.has(file))
+        if (fonts.length === 0) return html
+        const links = fonts.map(
+          (file) => `<link rel="preload" href="/${file}" as="font" type="font/woff2" crossorigin>`,
+        )
+        return html.replace("</title>", `</title>\n    ${links.join("\n    ")}`)
+      },
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     wordsWasmUrl(),
+    preloadFonts(),
     ...(process.env.VITE_FIXTURES
       ? [
           {

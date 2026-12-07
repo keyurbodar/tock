@@ -529,11 +529,11 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 
 /* Chat markdown rendering */
 
-.chat-markdown > :first-child {
+:is(.chat-markdown, .chat-markdown > .contents:first-child) > :first-child {
   margin-top: 0;
 }
 
-.chat-markdown > :last-child {
+:is(.chat-markdown, .chat-markdown > .contents:last-child) > :last-child {
   margin-bottom: 0;
 }
 
