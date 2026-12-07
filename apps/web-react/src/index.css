@@ -1,0 +1,487 @@
+/* Tock React stylesheet: Claude Duet CDS tokens + bubble system + airy fog streaming + GPU-cheap backdrop blur. */
+@import "allo-font/allo.css";
+@import "@fontsource-variable/source-serif-4";
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:is(.dark, .dark *));
+@custom-variant light (&:not(.dark, .dark *));
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
+:root {
+  --sidebar-content-inset: 0.5rem;
+  --sidebar-control-gap: 0.5rem;
+  --sidebar-row-content-inset: 0.625rem;
+  --command-shell-inset: 0.5rem;
+  --command-content-inset: 1rem;
+  --floating-content-inset: 0.75rem;
+  --z-sheet: 46;
+  --workspace-topbar-height: 52px;
+  --chat-content-max-width: 46.5rem;
+  --html-preview-max-width: var(--chat-content-max-width);
+  --font-size-code: var(--text-body);
+  --workspace-gutter: 0.75rem;
+  --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
+  --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
+
+  @variant sm {
+    --workspace-gutter: 1.25rem;
+  }
+}
+
+:root[data-chat-width="wide"] {
+  --chat-content-max-width: 72rem;
+}
+
+:root[data-chat-width="full"] {
+  --chat-content-max-width: 100%;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+    border-color: var(--cds-border);
+  }
+  html {
+    height: 100%;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  html,
+  body {
+    background-color: var(--cds-page-bg);
+    color: var(--cds-text-primary);
+  }
+  body {
+    margin: 0;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: var(--font-sans);
+    font-weight: var(--font-weight-normal);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  #app {
+    height: 100%;
+  }
+  input,
+  textarea,
+  button,
+  select,
+  [contenteditable] {
+    font-family: inherit;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-feature-settings: "kern", "calt" 0, "liga" 0;
+  }
+  ::selection {
+    color: var(--cds-text-primary);
+    background: var(--cds-bg-accent);
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+  :focus-visible {
+    outline: var(--focus-ring-outline);
+    outline-offset: var(--focus-ring-offset);
+  }
+  button,
+  a,
+  [role="button"],
+  [role="menuitem"],
+  [role="tab"],
+  [role="option"] {
+    touch-action: manipulation;
+  }
+}
+
+/* ============================================================================
+ * T3 Code Cheap Backdrop Blur Strategy
+ * Isolated, non-scrolling GPU-composited frosted shells (never on scrollers).
+ * Uses translateZ(0) + contain: layout style paint + translucent CDS surfaces
+ * so scrolling stays locked at 120fps while floating chrome feels luminous.
+ * ============================================================================ */
+
+@utility glass-composer-dock {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -28px 0 0 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      transparent 0%,
+      color-mix(in srgb, var(--cds-page-bg) 72%, transparent) 42%,
+      color-mix(in srgb, var(--cds-page-bg) 94%, transparent) 100%
+    );
+  }
+}
+
+@utility glass-composer {
+  position: relative;
+  isolation: isolate;
+  background: color-mix(in srgb, var(--cds-surface-1) 76%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  transform: translateZ(0);
+  contain: layout style paint;
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
+    var(--shadow-panel);
+}
+
+@utility glass-palette {
+  background: color-mix(in srgb, var(--cds-surface-popover) 80%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  transform: translateZ(0);
+  contain: layout style paint;
+  border-radius: var(--radius-dialog);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 9%, transparent),
+    var(--shadow-panel);
+}
+
+@utility glass-dialog {
+  background: color-mix(in srgb, var(--cds-surface-popover) 84%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(135%);
+  transform: translateZ(0);
+  contain: layout style paint;
+  border-radius: var(--radius-dialog);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 8%, transparent),
+    var(--shadow-panel);
+}
+
+@utility glass-menu {
+  background: color-mix(in srgb, var(--cds-surface-popover) 86%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+  transform: translateZ(0);
+  contain: layout style paint;
+  border-radius: calc(var(--cds-radius) + var(--spacing) * 1.5);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
+    var(--shadow-panel);
+}
+
+@utility glass-header {
+  background: color-mix(in srgb, var(--cds-page-bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(125%);
+  backdrop-filter: blur(12px) saturate(125%);
+  transform: translateZ(0);
+  contain: layout style paint;
+}
+
+@utility glass-pill {
+  background: color-mix(in srgb, var(--cds-surface-popover) 82%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
+  transform: translateZ(0);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 8%, transparent),
+    var(--shadow-panel);
+}
+
+@utility dialog-backdrop {
+  background: color-mix(in srgb, var(--cds-backdrop) 84%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-composer,
+  .glass-palette,
+  .glass-dialog,
+  .glass-menu,
+  .glass-header,
+  .glass-pill {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--cds-surface-popover);
+  }
+}
+
+/* ============================================================================
+ * Airy + Blurry 4-Slot Fog Streaming Frontier
+ * Text moves through 4 static slots as the playout front advances — zero
+ * CSS keyframe restarts, zero DOM thrash, calm blur-to-crisp reveal.
+ * ============================================================================ */
+
+.tk-fog-slot-0 {
+  opacity: calc(1 - var(--tk-fog, 1) * 0.08);
+  filter: blur(calc(var(--tk-fog, 1) * 0.4px));
+}
+.tk-fog-slot-1 {
+  opacity: calc(1 - var(--tk-fog, 1) * 0.28);
+  filter: blur(calc(var(--tk-fog, 1) * 1px));
+}
+.tk-fog-slot-2 {
+  opacity: calc(1 - var(--tk-fog, 1) * 0.55);
+  filter: blur(calc(var(--tk-fog, 1) * 1.8px));
+}
+.tk-fog-slot-3 {
+  opacity: calc(1 - var(--tk-fog, 1) * 0.82);
+  filter: blur(calc(var(--tk-fog, 1) * 2.6px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .tk-fog-slot-0,
+  .tk-fog-slot-1,
+  .tk-fog-slot-2,
+  .tk-fog-slot-3 {
+    filter: none;
+    opacity: calc(1 - var(--tk-fog, 1) * 0.35);
+  }
+}
+
+/* ============================================================================
+ * Duet Bubble System (channel tones, 18px radius, 6x11 user tail, agent pill)
+ * ============================================================================ */
+
+[data-tone="clay"] { --bubble: var(--color-channel-clay-bubble); }
+[data-tone="sky"] { --bubble: var(--color-channel-cornflower-bubble); }
+[data-tone="rose"] { --bubble: var(--color-channel-rose-bubble); }
+[data-tone="sage"] { --bubble: var(--color-channel-cactus-bubble); }
+[data-tone="lilac"] { --bubble: var(--color-channel-heather-bubble); }
+[data-tone="sand"] { --bubble: var(--color-channel-jade-bubble); }
+[data-tone="ochre"] { --bubble: var(--color-channel-ochre-bubble); }
+[data-tone="teal"] { --bubble: var(--color-channel-mineral-bubble); }
+[data-tone="slate"] { --bubble: var(--color-channel-plum-bubble); }
+[data-tone="plum"] { --bubble: var(--color-channel-clover-bubble); }
+
+.tk-bubble-me,
+.tk-bubble-agent {
+  position: relative;
+  max-width: 100%;
+  padding: --spacing(1.75) --spacing(3.5);
+  border-radius: var(--radius-bubble);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  font-weight: var(--font-weight-normal);
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
+}
+.tk-bubble-me {
+  background: var(--bubble, var(--color-channel-clay-bubble));
+}
+.tk-bubble-me[data-tail="true"] {
+  border-end-end-radius: 0;
+  margin-inline-end: --spacing(1.5);
+}
+.tk-bubble-me[data-tail="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: calc(--spacing(1.5) * -1);
+  bottom: 0;
+  width: --spacing(1.5);
+  height: 11px;
+  background: var(--bubble, var(--color-channel-clay-bubble));
+  clip-path: path("M-1 0H0C0 7 3.6 9.5 6 11C3.5 10.5 1.5 11 0 11H-1Z");
+  pointer-events: none;
+}
+.tk-bubble-me[data-tail="true"]:dir(rtl)::after {
+  clip-path: path("M7 0H6C6 7 2.4 9.5 0 11C2.5 10.5 4.5 11 6 11H7Z");
+}
+.tk-bubble-me[data-group-next="true"] {
+  margin-inline-end: --spacing(1.5);
+}
+.tk-bubble-agent {
+  background: var(--cds-fill-control);
+}
+.tk-bubble-agent .chat-markdown {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+/* Calm airy arrival for generative cards */
+.tk-viz-in {
+  animation:
+    tk-viz-fade var(--cds-dur-sheet) var(--cds-ease-out),
+    tk-viz-rise var(--cds-dur-sheet) var(--cds-ease-out);
+}
+@keyframes tk-viz-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes tk-viz-rise {
+  from { translate: 0 4px; }
+  to { translate: 0 0; }
+}
+
+/* Status chips & typing shimmer */
+.tk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 1.75rem;
+  max-width: 100%;
+}
+.tk-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 1.75rem;
+  max-width: min(360px, 100%);
+  padding: 0 12px 0 7px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--cds-fill-control);
+  color: var(--cds-text-primary);
+  font-size: var(--text-footnote);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--cds-dur-snap) var(--cds-ease-out), scale var(--cds-dur-snap) var(--cds-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tk-chip:hover {
+    background: var(--cds-fill-control-hover);
+  }
+}
+.tk-chip-typing {
+  justify-content: center;
+  gap: 4px;
+  width: 52px;
+  min-width: 52px;
+  padding: 0;
+  cursor: default;
+}
+.tk-chip-typing i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--cds-text-secondary);
+  animation: var(--animate-typing-dot);
+}
+.tk-chip-typing i:nth-child(2) { animation-delay: var(--dot-delay-2); }
+.tk-chip-typing i:nth-child(3) { animation-delay: var(--dot-delay-3); }
+@keyframes tk-dot {
+  0%, 60%, 100% { transform: none; opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+.tk-shim {
+  background-image: linear-gradient(90deg, var(--cds-text-secondary) 0 40%, var(--cds-text-primary) 50%, var(--cds-text-secondary) 60% 100%);
+  background-size: 260% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: var(--animate-tool-shine);
+}
+
+/* Chat markdown typography */
+.chat-markdown > :first-child { margin-top: 0; }
+.chat-markdown > :last-child { margin-bottom: 0; }
+.chat-markdown p { margin: 0.55em 0; }
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4 {
+  font-weight: var(--font-weight-semibold);
+  color: var(--cds-text-primary);
+  margin: 0.9em 0 0.4em;
+  line-height: 1.3;
+}
+.chat-markdown h1 { font-size: 1.25em; }
+.chat-markdown h2 { font-size: 1.12em; }
+.chat-markdown h3 { font-size: 1.03em; }
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0.5em 0;
+  padding-inline-start: 1.4em;
+}
+.chat-markdown ul { list-style-type: disc; }
+.chat-markdown ol { list-style-type: decimal; }
+.chat-markdown li { margin: 0.2em 0; }
+.chat-markdown blockquote {
+  margin: 0.65em 0;
+  padding-inline-start: 0.85em;
+  border-inline-start: 2px solid var(--cds-border-strong);
+  color: var(--cds-text-secondary);
+}
+.chat-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--cds-border-strong);
+  margin: 0.9em 0;
+}
+.chat-markdown :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.12em 0.35em;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--cds-surface-0) 75%, transparent);
+  border: 1px solid var(--cds-border);
+}
+.chat-markdown-shiki pre.shiki {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  background: transparent !important;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.chat-markdown-codeblock[data-wrap="true"] pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chat-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.chat-markdown th,
+.chat-markdown td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--cds-border);
+  text-align: left;
+}
+.chat-markdown th {
+  font-weight: var(--font-weight-semibold);
+  color: var(--cds-text-secondary);
+}
+
+/* Lexical composer styles */
+.lexical-composer-input {
+  outline: none;
+  min-height: 24px;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: var(--text-body);
+  line-height: 1.5;
+  color: var(--cds-text-primary);
+  caret-color: var(--cds-text-primary);
+}
+.lexical-composer-input p {
+  margin: 0;
+}
+.lexical-composer-input p + p {
+  margin-top: 0.35em;
+}
+
+/* Subtle custom scrollbars for non-BaseUI scroll containers */
+.tk-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cds-fill-control-hover) transparent;
+}

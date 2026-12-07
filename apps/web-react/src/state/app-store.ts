@@ -1,0 +1,1014 @@
+import { create } from "zustand"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as FiberHandle from "effect/FiberHandle"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import {
+  decodeEach,
+  EntryRecord as EntrySchema,
+  fileParts,
+  MAIN_THREAD_ID,
+  splitMentions,
+  ThreadRow,
+  type AppEvent,
+  type AssistantMessage,
+  type ChatEvent,
+  type EntryRecord,
+  type LiveState,
+  type QueuedSend,
+  type SessionStream,
+  type StepsById,
+  type ThreadMeta,
+} from "@tock/protocol"
+import {
+  applyLocalEvent,
+  applyServerEvent,
+  initialChatState,
+  liveView,
+  partingAnswer,
+  pendingSends,
+  type ChatState,
+} from "@tock/client/state/chat"
+import type { Pending } from "@tock/client/tock/pending"
+import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
+import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations"
+import { idb } from "~/lib/idb"
+import { limits } from "~/lib/limits"
+import { RequestError, rpc, type ConnectionState } from "~/lib/rpc"
+import type { ChatStatus } from "~/lib/status"
+import { mergeSessions } from "./sessions"
+
+export interface Outgoing {
+  readonly id: string
+  readonly sessionId: string
+  readonly text: string
+  readonly at: number
+  readonly attachments?: readonly { readonly id: string; readonly name: string; readonly mime: string }[]
+}
+
+export interface Session extends ThreadRow {
+  readonly busy: boolean
+  readonly status: ChatStatus
+  readonly plainTitle?: string
+}
+
+/**
+ * STRICTLY SEPARATED COMMITTED vs. LIVE THREAD STATE
+ * - `ThreadCommitted` ONLY changes when committed entries, steps, queue, pending, or errors change.
+ *   Streaming tokens NEVER touch `ThreadCommitted`, so CommittedList & sidebars do 0 re-renders at 60Hz!
+ * - `ThreadLive` holds the streaming assistant message, active run, and parting reply.
+ *   ONLY `<LiveTurn>` subscribes to `ThreadLive`.
+ */
+export interface ThreadCommitted {
+  readonly entries: readonly EntryRecord[]
+  readonly steps: StepsById
+  readonly placed: Readonly<Record<string, string>>
+  readonly pending: readonly Pending[]
+  readonly queued: readonly QueuedSend[]
+  readonly error: string | null
+  readonly loaded: boolean
+  readonly readFrom: number | null
+}
+
+export interface ThreadLive {
+  readonly live: LiveState | null
+  readonly streaming: AssistantMessage | null
+  readonly streamingRev: number
+  readonly streamingOutputs: Readonly<Record<string, string>>
+  readonly parting: AssistantMessage | null
+  readonly runActive: boolean
+}
+
+export interface PendingQuestion {
+  readonly sessionId: string
+  readonly toolCallId: string
+  readonly question: string
+  readonly options?: readonly string[]
+}
+
+export interface PendingApproval {
+  readonly sessionId: string
+  readonly toolCallId: string
+  readonly title: string
+  readonly detail?: string
+}
+
+export interface ThreadDockState {
+  readonly question?: PendingQuestion
+  readonly approval?: PendingApproval
+}
+
+export interface OwnerProfile {
+  readonly name: string
+  readonly email: string
+}
+
+export const noMeta: ThreadMeta = {
+  title: null,
+  titleSource: null,
+  icon: null,
+  tone: null,
+  readAt: 0,
+  pinned: false,
+  pinnedAt: null,
+  folder: null,
+  snoozedUntil: null,
+  archived: false,
+  settledAt: null,
+  unread: false,
+}
+
+export const EMPTY_COMMITTED: ThreadCommitted = {
+  entries: [],
+  steps: {},
+  placed: {},
+  pending: [],
+  queued: [],
+  error: null,
+  loaded: false,
+  readFrom: null,
+}
+
+export const EMPTY_LIVE: ThreadLive = {
+  live: null,
+  streaming: null,
+  streamingRev: 0,
+  streamingOutputs: {},
+  parting: null,
+  runActive: false,
+}
+
+const EMPTY_DOCK: ThreadDockState = {}
+
+export interface AppStoreState {
+  connection: ConnectionState
+  owner: OwnerProfile | null
+  sessions: readonly Session[]
+  sessionsLoaded: boolean
+  activeThreadId: string
+  committed: Readonly<Record<string, ThreadCommitted>>
+  live: Readonly<Record<string, ThreadLive>>
+  dock: Readonly<Record<string, ThreadDockState>>
+  lastToast: {
+    readonly id: number
+    readonly type: "info" | "success" | "warning" | "error"
+    readonly title: string
+    readonly description?: string
+  } | null
+}
+
+export const useAppStore = create<AppStoreState>()(() => ({
+  connection: rpc.state,
+  owner: null,
+  sessions: [],
+  sessionsLoaded: false,
+  activeThreadId: MAIN_THREAD_ID,
+  committed: {},
+  live: {},
+  dock: {},
+  lastToast: null,
+}))
+
+// Granular selectors — components subscribe ONLY to the exact slice they render.
+export const useConnection = () => useAppStore((s) => s.connection)
+export const useOwner = () => useAppStore((s) => s.owner)
+export const useSessions = () => useAppStore((s) => s.sessions)
+export const useSessionsLoaded = () => useAppStore((s) => s.sessionsLoaded)
+export const useActiveThreadId = () => useAppStore((s) => s.activeThreadId)
+export const useSessionById = (id: string) =>
+  useAppStore((s) => s.sessions.find((session) => session.id === id))
+export const useThreadCommitted = (id: string) =>
+  useAppStore((s) => s.committed[id] ?? EMPTY_COMMITTED)
+export const useThreadLive = (id: string) =>
+  useAppStore((s) => s.live[id] ?? EMPTY_LIVE)
+export const useThreadDock = (id: string) =>
+  useAppStore((s) => s.dock[id] ?? EMPTY_DOCK)
+
+let toastSeq = 0
+export function pushAppToast(input: {
+  type: "info" | "success" | "warning" | "error"
+  title: string
+  description?: string
+}): void {
+  useAppStore.setState({ lastToast: { id: ++toastSeq, ...input } })
+}
+
+export function setPendingQuestion(sessionId: string, question: PendingQuestion | undefined): void {
+  useAppStore.setState((s) => {
+    const prev = s.dock[sessionId] ?? {}
+    if (prev.question === question) return s
+    return { dock: { ...s.dock, [sessionId]: { ...prev, question } } }
+  })
+}
+
+export function setPendingApproval(sessionId: string, approval: PendingApproval | undefined): void {
+  useAppStore.setState((s) => {
+    const prev = s.dock[sessionId] ?? {}
+    if (prev.approval === approval) return s
+    return { dock: { ...s.dock, [sessionId]: { ...prev, approval } } }
+  })
+}
+
+export function clearThreadDock(sessionId: string): void {
+  useAppStore.setState((s) => {
+    if (!s.dock[sessionId]) return s
+    const next = { ...s.dock }
+    delete next[sessionId]
+    return { dock: next }
+  })
+}
+
+// ============================================================================
+// Pure text helpers (plainTitle / titleOf)
+// ============================================================================
+
+const FILE_LINK = /\[([^\]\n]+)\]\(tock-file:[\w-]+\)/g
+const QUOTE_LEAD = /^> \[(?:\\.|[^\]\\\n])*\]\(tock-quote:[^)\s]+\)[ \t]*\n*/
+
+export function plainText(text: string): string {
+  const sessions = useAppStore.getState().sessions
+  const linked = splitMentions(assistantCitationsToPlainText(text.replace(QUOTE_LEAD, "")))
+    .map((part) => {
+      if (typeof part === "string") return part
+      if (part.kind === "channel") return "#" + (sessions.find((s) => s.id === part.value)?.meta?.title || "chat")
+      if (part.kind === "file") return fileParts(part.value).name
+      if (part.kind === "skill") return "/" + part.value
+      return part.value
+    })
+    .join("")
+    .replace(FILE_LINK, "")
+    .replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1")
+    .replace(/[*_`~#>]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  return linked || [...text.matchAll(FILE_LINK)].map((m) => m[1]).join(", ")
+}
+
+export const plainTitle = (title: string | null | undefined) =>
+  plainText(title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "")
+
+export const titleOf = (session: Session | undefined) =>
+  (session?.id === MAIN_THREAD_ID ? "Everything" : undefined) ||
+  session?.meta?.title ||
+  session?.plainTitle ||
+  plainTitle(session?.title) ||
+  "New chat"
+
+export const newThreadId = (): string => crypto.randomUUID()
+
+export const isThreadId = (value: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+
+// ============================================================================
+// Internal projection engine (single-frame rAF batched, 0 streaming cascades)
+// ============================================================================
+
+interface CachedThread {
+  readonly entries: readonly EntryRecord[]
+  readonly stream: SessionStream | null
+}
+
+const WARM_CACHE_MAX = 64
+const warmCache = new Map<string, CachedThread>()
+const lastCachedKey = new Map<string, string>()
+const chats = new Map<string, ChatState>()
+const streams = new Map<string, () => void>()
+const fresh = new Set<string>()
+const readFromMap = new Map<string, number | null>()
+const recent: string[] = []
+const dirty = new Set<string>()
+let flushing = false
+let sessionsFromServer = false
+let booted = false
+
+const chatOf = (sessionId: string): ChatState => {
+  let state = chats.get(sessionId)
+  if (!state) chats.set(sessionId, (state = initialChatState))
+  return state
+}
+
+function statusOfChat(
+  session: { readonly busy: boolean; readonly needs?: string | null },
+  chat: ChatState | undefined,
+): ChatStatus {
+  const pending = chat ? pendingSends(chat) : []
+  const working =
+    session.busy ||
+    workingNow(chat ? { run: chat.live?.run, pending } : undefined, useAppStore.getState().connection === "open")
+  return chatStatus({
+    needs: session.needs ?? null,
+    working,
+    error: chat?.error ?? null,
+  })
+}
+
+function samePendingList(a: readonly Pending[], b: readonly Pending[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    const y = b[i]!
+    if (x.id !== y.id || x.status !== y.status || x.text !== y.text) return false
+  }
+  return true
+}
+
+function rememberWarm(sessionId: string, cached: CachedThread): void {
+  if (warmCache.has(sessionId)) warmCache.delete(sessionId)
+  warmCache.set(sessionId, cached)
+  if (warmCache.size > WARM_CACHE_MAX) {
+    const oldest = warmCache.keys().next().value
+    if (oldest !== undefined) warmCache.delete(oldest)
+  }
+}
+
+function cacheThread(sessionId: string): void {
+  const chat = chats.get(sessionId)
+  if (!chat || chat.live?.run !== undefined) return
+  const stream = chat.streamId ? { streamId: chat.streamId, seq: chat.seq } : null
+  const key = `${stream?.streamId ?? ""}:${stream?.seq ?? 0}:${chat.entries.length}`
+  if (lastCachedKey.get(sessionId) === key) return
+  lastCachedKey.set(sessionId, key)
+  const payload: CachedThread = { entries: [...chat.entries], stream }
+  rememberWarm(sessionId, payload)
+  void idb.put("threads", sessionId, payload)
+}
+
+function ordered(list: readonly Session[]): Session[] {
+  return [...list].sort((a, b) => {
+    if (a.id === MAIN_THREAD_ID) return -1
+    if (b.id === MAIN_THREAD_ID) return 1
+    if (a.meta?.pinned && !b.meta?.pinned) return -1
+    if (!a.meta?.pinned && b.meta?.pinned) return 1
+    return (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+  })
+}
+
+function flushChats(): void {
+  flushing = false
+  if (dirty.size === 0) return
+  const ids = Array.from(dirty)
+  dirty.clear()
+
+  useAppStore.setState((prev) => {
+    let nextCommitted: Record<string, ThreadCommitted> | null = null
+    let nextLive: Record<string, ThreadLive> | null = null
+    let nextSessions: Session[] | null = null
+
+    for (const id of ids) {
+      const chat = chats.get(id)
+      if (!chat) continue
+
+      const prevC = (nextCommitted ?? prev.committed)[id] ?? EMPTY_COMMITTED
+      const prevL = (nextLive ?? prev.live)[id] ?? EMPTY_LIVE
+      const loaded = fresh.has(id) || chat.entries.length > 0
+      const rf = readFromMap.get(id) ?? null
+      const nextPending = pendingSends(chat)
+
+      // Only allocate a new committed snapshot when committed fields actually changed!
+      const cChanged =
+        prevC.entries !== chat.entries ||
+        prevC.steps !== chat.steps ||
+        prevC.placed !== chat.placed ||
+        !samePendingList(prevC.pending, nextPending) ||
+        prevC.queued !== chat.queued ||
+        prevC.error !== chat.error ||
+        prevC.loaded !== loaded ||
+        prevC.readFrom !== rf
+
+      if (cChanged) {
+        nextCommitted ??= { ...prev.committed }
+        nextCommitted[id] = {
+          entries: chat.entries,
+          steps: chat.steps,
+          placed: chat.placed,
+          pending: nextPending,
+          queued: chat.queued,
+          error: chat.error,
+          loaded,
+          readFrom: rf,
+        }
+      }
+
+      const resolvedLive = liveView(chat)
+      const streamingMsg = chat.streaming.message
+      const streamingRev = chat.streaming.rev
+      const streamingOutputs = chat.streaming.outputs
+      const parting = partingAnswer(chat)
+      const runActive = chat.live?.run !== undefined
+
+      const lChanged =
+        prevL.live !== resolvedLive ||
+        prevL.streaming !== streamingMsg ||
+        prevL.streamingRev !== streamingRev ||
+        prevL.streamingOutputs !== streamingOutputs ||
+        prevL.parting !== parting ||
+        prevL.runActive !== runActive
+
+      if (lChanged) {
+        nextLive ??= { ...prev.live }
+        nextLive[id] = {
+          live: resolvedLive,
+          streaming: streamingMsg,
+          streamingRev,
+          streamingOutputs,
+          parting,
+          runActive,
+        }
+      }
+
+      const currentSessions = nextSessions ?? prev.sessions
+      const idx = currentSessions.findIndex((s) => s.id === id)
+      if (idx >= 0) {
+        const s = currentSessions[idx]!
+        const busy = runActive || (!fresh.has(id) && chat.live === null && s.busy)
+        const nextStatus = statusOfChat({ ...s, busy }, chat)
+        if (s.busy !== busy || s.status !== nextStatus) {
+          nextSessions ??= [...prev.sessions]
+          nextSessions[idx] = { ...s, busy, status: nextStatus }
+        }
+      }
+
+      if (!runActive && chat.entries.length > 0) cacheThread(id)
+    }
+
+    if (!nextCommitted && !nextLive && !nextSessions) return prev
+    return {
+      ...(nextCommitted ? { committed: nextCommitted } : {}),
+      ...(nextLive ? { live: nextLive } : {}),
+      ...(nextSessions ? { sessions: nextSessions } : {}),
+    }
+  })
+}
+
+function markChatDirty(sessionId: string): void {
+  dirty.add(sessionId)
+  if (flushing) return
+  flushing = true
+  if (typeof document !== "undefined" && document.hidden) {
+    queueMicrotask(flushChats)
+  } else if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(flushChats)
+  } else {
+    queueMicrotask(flushChats)
+  }
+}
+
+export function isThreadWorking(sessionId: string): boolean {
+  const s = useAppStore.getState()
+  const live = s.live[sessionId]
+  const comm = s.committed[sessionId]
+  return workingNow(
+    live || comm ? { run: live?.live?.run, pending: comm?.pending ?? [] } : undefined,
+    s.connection === "open",
+  )
+}
+
+function touch(sessionId: string): void {
+  const at = recent.indexOf(sessionId)
+  if (at >= 0) recent.splice(at, 1)
+  recent.unshift(sessionId)
+  const openId = useAppStore.getState().activeThreadId
+  if (streams.size > limits["stream-kept"]) {
+    for (let i = recent.length - 1; i >= limits["stream-kept"]; i -= 1) {
+      const id = recent[i]!
+      if (id === openId || !streams.has(id) || isThreadWorking(id)) continue
+      streams.get(id)?.()
+      streams.delete(id)
+    }
+  }
+}
+
+function streamChat(sessionId: string, reset = false): void {
+  if (reset) {
+    streams.get(sessionId)?.()
+    streams.delete(sessionId)
+  }
+  if (streams.has(sessionId)) return
+  const current = chatOf(sessionId)
+  const payload =
+    !reset && current.streamId && current.seq > 0
+      ? { sessionId, streamId: current.streamId, afterSeq: current.seq }
+      : { sessionId }
+  const unsub = rpc.subscribe(`chat:${sessionId}`, "chat.subscribe", payload, (ev: ChatEvent) => {
+    fresh.add(sessionId)
+    const next = applyServerEvent(chatOf(sessionId), ev)
+    chats.set(sessionId, next)
+    markChatDirty(sessionId)
+  })
+  streams.set(sessionId, unsub)
+  touch(sessionId)
+}
+
+export function openThread(sessionId: string): void {
+  useAppStore.setState({ activeThreadId: sessionId })
+  const warm = warmCache.get(sessionId)
+  if (warm && chatOf(sessionId).entries.length === 0 && warm.entries.length > 0) {
+    const cur = chatOf(sessionId)
+    chats.set(sessionId, {
+      ...cur,
+      entries: warm.entries,
+      streamId: warm.stream?.streamId ?? cur.streamId,
+      seq: warm.stream?.seq ?? cur.seq,
+    })
+    markChatDirty(sessionId)
+  }
+  streamChat(sessionId)
+  markRead(sessionId)
+}
+
+export function warmThread(sessionId: string): void {
+  const warm = warmCache.get(sessionId)
+  if (warm && chatOf(sessionId).entries.length === 0 && warm.entries.length > 0) {
+    const cur = chatOf(sessionId)
+    chats.set(sessionId, {
+      ...cur,
+      entries: warm.entries,
+      streamId: warm.stream?.streamId ?? cur.streamId,
+      seq: warm.stream?.seq ?? cur.seq,
+    })
+    markChatDirty(sessionId)
+  }
+  streamChat(sessionId)
+}
+
+function markRead(sessionId: string): void {
+  const session = useAppStore.getState().sessions.find((s) => s.id === sessionId)
+  if (!session?.meta?.unread) return
+  if (useAppStore.getState().activeThreadId !== sessionId) return
+  if (typeof document !== "undefined" && document.hidden) return
+  void rpc.call("thread.read", { threadId: sessionId, at: Date.now() }).catch(() => undefined)
+}
+
+// ============================================================================
+// Effect v4 serialized session list refresh + outbox
+// ============================================================================
+
+const appScope = Scope.makeUnsafe()
+const listHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(appScope)))
+const LIST_RETRY = Schedule.min([
+  Schedule.exponential("1 second"),
+  Schedule.spaced("30 seconds"),
+]).pipe(Schedule.jittered)
+
+const toRequestError = (cause: unknown): RequestError =>
+  Schema.is(RequestError)(cause)
+    ? cause
+    : new RequestError({ code: "failed", message: cause instanceof Error ? cause.message : String(cause) })
+
+const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function* () {
+  const asked = yield* Clock.currentTimeMillis
+  const list = yield* Effect.tryPromise({
+    try: () => rpc.call("session.list", {}),
+    catch: toRequestError,
+  })
+  const fromServer: Session[] = list.threads.map((session) => ({
+    ...session,
+    busy: Boolean(session.busy),
+    status: "idle" as const,
+    plainTitle: plainTitle(session.title),
+    meta: { ...noMeta, ...session.meta },
+  }))
+  sessionsFromServer = true
+
+  const drifted: string[] = []
+  for (const session of fromServer) {
+    if (!session.busy && chats.get(session.id)?.live?.run !== undefined) {
+      drifted.push(session.id)
+    }
+  }
+
+  const prevSessions = useAppStore.getState().sessions
+  const merged = ordered(
+    mergeSessions(fromServer, prevSessions, asked, (id) => {
+      const chat = chats.get(id)
+      return chat ? pendingSends(chat).length > 0 : false
+    }),
+  ).map((session) => ({
+    ...session,
+    status: statusOfChat(session, chats.get(session.id)),
+  }))
+
+  useAppStore.setState({ sessions: merged, sessionsLoaded: true })
+  void idb.putSessions(merged)
+  for (const sessionId of drifted) streamChat(sessionId, true)
+})
+
+export function refreshSessions(): Promise<void> {
+  const withFallback: Effect.Effect<void> = fetchSessionsOnce.pipe(
+    Effect.tapError(() =>
+      Effect.sync(() => {
+        if (useAppStore.getState().sessions.length > 0) {
+          useAppStore.setState({ sessionsLoaded: true })
+        }
+      }),
+    ),
+    Effect.retry(LIST_RETRY),
+    Effect.ignore,
+  )
+  return Effect.runPromise(
+    FiberHandle.run(listHandle, withFallback).pipe(
+      Effect.flatMap(() => FiberHandle.join(listHandle)),
+      Effect.ignore,
+    ),
+  )
+}
+
+function setMeta(threadId: string, patch: Partial<ThreadMeta>): void {
+  useAppStore.setState((prev) => {
+    const idx = prev.sessions.findIndex((s) => s.id === threadId)
+    if (idx < 0) return prev
+    const next = [...prev.sessions]
+    const current = next[idx]!
+    next[idx] = { ...current, meta: { ...current.meta, ...patch } }
+    return { sessions: ordered(next) }
+  })
+}
+
+function handleAppEvent(ev: AppEvent): void {
+  switch (ev.event) {
+    case "thread.meta":
+      setMeta(ev.payload.threadId, ev.payload.meta)
+      markRead(ev.payload.threadId)
+      return
+    case "thread.created":
+      void refreshSessions()
+      return
+    case "domain.changed": {
+      const { domain, action, id } = ev.payload
+      if (domain !== "threads") return
+      if (action === "delete" && id) {
+        streams.get(id)?.()
+        streams.delete(id)
+        chats.delete(id)
+        useAppStore.setState((prev) => {
+          const nextCommitted = { ...prev.committed }
+          const nextLive = { ...prev.live }
+          delete nextCommitted[id]
+          delete nextLive[id]
+          return {
+            sessions: prev.sessions.filter((s) => s.id !== id),
+            committed: nextCommitted,
+            live: nextLive,
+          }
+        })
+        void idb.del("threads", id)
+        return
+      }
+      if (!id || action === "refresh" || !useAppStore.getState().sessions.some((s) => s.id === id)) {
+        void refreshSessions()
+      }
+      return
+    }
+    case "session.needs": {
+      const { sessionId, needs, needsKind } = ev.payload
+      if (!useAppStore.getState().sessions.some((s) => s.id === sessionId)) void refreshSessions()
+      useAppStore.setState((prev) => {
+        const idx = prev.sessions.findIndex((s) => s.id === sessionId)
+        if (idx < 0) return prev
+        const next = [...prev.sessions]
+        const cur = next[idx]!
+        const updated = { ...cur, needs, needsKind }
+        next[idx] = { ...updated, status: statusOfChat(updated, chats.get(sessionId)) }
+        return { sessions: next }
+      })
+      return
+    }
+    case "session.status": {
+      const { sessionId, busy, failure, failureHint } = ev.payload
+      if (!useAppStore.getState().sessions.some((s) => s.id === sessionId)) void refreshSessions()
+      const driftedIdle = !busy && chats.get(sessionId)?.live?.run !== undefined
+      useAppStore.setState((prev) => {
+        const idx = prev.sessions.findIndex((s) => s.id === sessionId)
+        if (idx < 0) return prev
+        const next = [...prev.sessions]
+        const cur = next[idx]!
+        const updated = { ...cur, busy }
+        next[idx] = { ...updated, status: statusOfChat(updated, chats.get(sessionId)) }
+        return { sessions: next }
+      })
+      if (driftedIdle) {
+        streamChat(sessionId, true)
+      } else if (busy && useAppStore.getState().activeThreadId === sessionId && !streams.has(sessionId)) {
+        streamChat(sessionId)
+      }
+      if (!busy) {
+        markRead(sessionId)
+        void refreshSessions()
+        if (failure && failure.reason !== "aborted") {
+          const named = titleOf(useAppStore.getState().sessions.find((s) => s.id === sessionId))
+          pushAppToast({
+            type: "error",
+            title: `Run failed in ${named}`,
+            description: failureHint ?? failure.detail ?? failure.reason,
+          })
+        }
+      }
+      return
+    }
+    case "session.error": {
+      const { sessionId, error } = ev.payload
+      const named = titleOf(useAppStore.getState().sessions.find((s) => s.id === sessionId))
+      pushAppToast({ type: "error", title: named, description: error })
+      chats.set(sessionId, { ...chatOf(sessionId), error })
+      markChatDirty(sessionId)
+      return
+    }
+    case "notification.push": {
+      const p = ev.payload as { title?: string; body?: string; urgency?: string } | null
+      if (p?.title) {
+        pushAppToast({
+          type: p.urgency === "urgent" ? "warning" : "info",
+          title: p.title,
+          ...(p.body ? { description: p.body } : {}),
+        })
+      }
+      return
+    }
+    case "mcp.failure": {
+      const p = ev.payload as { server?: string; error?: string } | null
+      pushAppToast({
+        type: "error",
+        title: p?.server ? `MCP error (${p.server})` : "MCP connection error",
+        ...(p?.error ? { description: p.error } : {}),
+      })
+      return
+    }
+  }
+}
+
+// Single Effect v4 consumer for appEvents & connection transitions.
+Effect.runFork(
+  Stream.fromPubSub(rpc.appEvents).pipe(
+    Stream.runForEach((ev) =>
+      Effect.sync(() => handleAppEvent(ev)).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => Effect.logError(`[app-store] handleAppEvent(${ev.event}) failed`, cause),
+        ),
+      ),
+    ),
+  ),
+)
+
+Effect.runFork(
+  SubscriptionRef.changes(rpc.stateRef).pipe(
+    Stream.drop(1),
+    Stream.runForEach((connection) =>
+      Effect.sync(() => {
+        useAppStore.setState({ connection })
+        if (connection !== "open") return
+        void refreshSessions()
+        if (!useAppStore.getState().owner) {
+          void rpc
+            .call("owner.get", {})
+            .then((owner) => useAppStore.setState({ owner }))
+            .catch(() => undefined)
+        }
+        void flushOutbox()
+      }),
+    ),
+  ),
+)
+
+// ============================================================================
+// Mutations (Send, Abort, Queue, Ask, Channel CRUD)
+// ============================================================================
+
+const outboxInflight = new Set<string>()
+
+async function deliverOutboxItem(item: Outgoing): Promise<void> {
+  if (outboxInflight.has(item.id)) return
+  outboxInflight.add(item.id)
+  try {
+    const res = await rpc.call("chat.send", {
+      sessionId: item.sessionId,
+      text: item.text,
+      operationId: item.id,
+      ...(item.attachments?.length ? { attachments: item.attachments } : {}),
+    })
+    const entryId =
+      res && typeof res === "object" && "entryId" in res && typeof res.entryId === "string"
+        ? res.entryId
+        : undefined
+    chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "acked", operationId: item.id, entryId }))
+    markChatDirty(item.sessionId)
+    void idb.del("outbox", item.id)
+  } catch (err) {
+    if (Schema.is(RequestError)(err) && err.code === "disconnected") return
+    const msg = err instanceof Error ? err.message : String(err)
+    chats.set(
+      item.sessionId,
+      applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error: msg }),
+    )
+    markChatDirty(item.sessionId)
+    void idb.del("outbox", item.id)
+    pushAppToast({ type: "error", title: "Failed to send message", description: msg })
+  } finally {
+    outboxInflight.delete(item.id)
+  }
+}
+
+async function flushOutbox(): Promise<void> {
+  const items = await idb.all<Outgoing>("outbox")
+  for (const item of [...items].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
+    void deliverOutboxItem(item)
+  }
+}
+
+export async function sendMessage(
+  sessionId: string,
+  text: string,
+  opts?: { attachments?: readonly { id: string; name: string; mime: string }[] },
+): Promise<void> {
+  const trimmed = text.trim()
+  if (!trimmed && !(opts?.attachments && opts.attachments.length > 0)) return
+  const operationId = crypto.randomUUID()
+  const at = Date.now()
+  const item: Outgoing = {
+    id: operationId,
+    sessionId,
+    text: trimmed,
+    at,
+    ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
+  }
+  chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId, text: trimmed, at }))
+  markChatDirty(sessionId)
+  streamChat(sessionId)
+  void idb.putOutbox(item.id, item)
+  if (rpc.state === "open") {
+    void deliverOutboxItem(item)
+  }
+}
+
+export async function abortThread(sessionId: string): Promise<void> {
+  const current = chatOf(sessionId)
+  if (current.live?.run !== undefined) {
+    chats.set(sessionId, applyLocalEvent(current, { type: "abort" }))
+    markChatDirty(sessionId)
+  }
+  try {
+    const res = await rpc.call("chat.abort", { sessionId })
+    if (!res.aborted) {
+      streamChat(sessionId, true)
+      void refreshSessions()
+    }
+  } catch {
+    streamChat(sessionId, true)
+    void refreshSessions()
+  }
+}
+
+export async function steerQueued(sessionId: string, operationId: string): Promise<void> {
+  await rpc.call("chat.steer", { sessionId, operationId })
+}
+
+export async function cancelQueued(sessionId: string, operationId: string): Promise<void> {
+  await rpc.call("chat.abort", { sessionId, operationId })
+}
+
+export async function answerAsk(sessionId: string, answer: string): Promise<void> {
+  await rpc.call("ask.answer", { sessionId, answer })
+  clearThreadDock(sessionId)
+}
+
+export function createChannel(name: string): string {
+  const id = newThreadId()
+  const meta: ThreadMeta = { ...noMeta, title: name, titleSource: "user" }
+  const created: Session = {
+    id,
+    busy: false,
+    status: "idle",
+    meta,
+    plainTitle: name,
+    title: name,
+    preview: "",
+    messageCount: 0,
+    updatedAt: Date.now(),
+    needs: null,
+    needsKind: null,
+  }
+  useAppStore.setState((prev) => ({ sessions: ordered([created, ...prev.sessions.filter((s) => s.id !== id)]) }))
+  void rpc.call("session.create", { title: name, threadId: id }).catch((cause) => {
+    if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
+    useAppStore.setState((prev) => ({ sessions: prev.sessions.filter((s) => s.id !== id) }))
+    pushAppToast({
+      type: "error",
+      title: `Couldn’t create #${name}`,
+      description: cause instanceof Error ? cause.message : String(cause),
+    })
+  })
+  return id
+}
+
+export async function updateThread(
+  threadId: string,
+  patch: Partial<
+    Pick<ThreadMeta, "title" | "icon" | "tone" | "pinned" | "archived" | "unread" | "folder" | "snoozedUntil">
+  >,
+): Promise<void> {
+  setMeta(threadId, patch)
+  await rpc.call("thread.update", { threadId, ...patch })
+}
+
+export async function deleteThread(threadId: string): Promise<void> {
+  const prev = useAppStore.getState().sessions
+  const restore = prev.find((s) => s.id === threadId)
+  useAppStore.setState({ sessions: prev.filter((s) => s.id !== threadId) })
+  try {
+    await rpc.call("thread.delete", { threadId })
+    streams.get(threadId)?.()
+    streams.delete(threadId)
+    chats.delete(threadId)
+    useAppStore.setState((s) => {
+      const nextC = { ...s.committed }
+      const nextL = { ...s.live }
+      delete nextC[threadId]
+      delete nextL[threadId]
+      return { committed: nextC, live: nextL }
+    })
+    void idb.del("threads", threadId)
+  } catch (err) {
+    if (restore) {
+      useAppStore.setState((s) => ({
+        sessions: s.sessions.some((item) => item.id === threadId) ? s.sessions : ordered([...s.sessions, restore]),
+      }))
+    }
+    throw err
+  }
+}
+
+export function bootApp(): void {
+  if (booted) return
+  booted = true
+  rpc.start()
+
+  const activeId =
+    typeof location !== "undefined"
+      ? (location.pathname.match(/^\/t\/([^/?#]+)/)?.[1] ?? MAIN_THREAD_ID)
+      : MAIN_THREAD_ID
+
+  void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(activeId).then((snap) => {
+    const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]
+    if (cached.length > 0 && !sessionsFromServer) {
+      const hydrated = ordered(
+        cached.map((session) => ({
+          ...session,
+          busy: Boolean(session.busy),
+          status: session.status ?? "idle",
+          meta: { ...noMeta, ...session.meta },
+        })),
+      )
+      useAppStore.setState((s) => (sessionsFromServer ? s : { sessions: hydrated, sessionsLoaded: true }))
+    }
+    if (snap.activeThread && snap.activeThread.entries.length > 0 && !warmCache.has(snap.activeThread.sessionId)) {
+      const entries = decodeEach(EntrySchema)(snap.activeThread.entries).items
+      if (entries.length > 0) {
+        const total = snap.activeThread.meta?.count ?? entries.length
+        const isComplete = entries.length >= total
+        rememberWarm(snap.activeThread.sessionId, {
+          entries,
+          stream: isComplete ? (snap.activeThread.meta?.stream ?? null) : null,
+        })
+        if (useAppStore.getState().activeThreadId === snap.activeThread.sessionId) {
+          const cur = chatOf(snap.activeThread.sessionId)
+          if (cur.entries.length === 0) {
+            chats.set(snap.activeThread.sessionId, {
+              ...cur,
+              entries,
+              streamId: isComplete ? (snap.activeThread.meta?.stream?.streamId ?? cur.streamId) : cur.streamId,
+              seq: isComplete ? (snap.activeThread.meta?.stream?.seq ?? cur.seq) : cur.seq,
+            })
+            markChatDirty(snap.activeThread.sessionId)
+          }
+        }
+      }
+    }
+    if (snap.outbox.length > 0) {
+      for (const item of [...snap.outbox].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
+        chats.set(
+          item.sessionId,
+          applyLocalEvent(chatOf(item.sessionId), { type: "send", operationId: item.id, text: item.text, at: item.at }),
+        )
+        markChatDirty(item.sessionId)
+        if (rpc.state === "open") void deliverOutboxItem(item)
+      }
+    }
+  })
+
+  void idb.entries<CachedThread | EntryRecord[]>("threads", WARM_CACHE_MAX).then((rows) => {
+    for (const [id, raw] of rows) {
+      const entries = decodeEach(EntrySchema)(Array.isArray(raw) ? raw : raw?.entries).items
+      if (entries.length === 0) continue
+      const stream = Array.isArray(raw) || !raw ? null : (raw.stream ?? null)
+      const existing = warmCache.get(id)
+      if (existing && existing.entries.length >= entries.length && existing.stream !== null) continue
+      rememberWarm(id, { entries, stream })
+    }
+  })
+}

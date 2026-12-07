@@ -1,0 +1,163 @@
+import type { ComponentProps, HTMLAttributes, ReactNode } from "react"
+import { Dialog as BaseDialog } from "@base-ui/react/dialog"
+import { X } from "lucide-react"
+import { cn } from "~/lib/utils"
+import { buttonClass, type ButtonSize } from "./button"
+import { ScrollArea } from "./scroll-area"
+
+export const DIALOG_BACKDROP_CLASS =
+  "dialog-backdrop fixed inset-0 z-50 transition-opacity duration-fast ease-out data-starting-style:opacity-0 data-ending-style:opacity-0"
+
+export const DIALOG_VIEWPORT_CLASS =
+  "fixed inset-0 z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center overflow-y-auto p-4 max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12"
+
+export const DIALOG_POPUP_CLASS =
+  "glass-dialog relative row-start-2 flex min-h-0 w-full max-w-lg min-w-0 flex-col rounded-dialog text-primary shadow-panel outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-snap ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95"
+
+export const DIALOG_MOBILE_SHEET_CLASS = "max-sm:max-w-none max-sm:rounded-b-none"
+
+export const Dialog = BaseDialog.Root
+export type DialogProps = ComponentProps<typeof BaseDialog.Root>
+
+export const DialogTrigger = BaseDialog.Trigger
+export type DialogTriggerProps = ComponentProps<typeof BaseDialog.Trigger>
+
+export const DialogClose = BaseDialog.Close
+export type DialogCloseProps = ComponentProps<typeof BaseDialog.Close>
+
+export const DialogPortal = BaseDialog.Portal
+export const DialogBackdrop = BaseDialog.Backdrop
+export const DialogViewport = BaseDialog.Viewport
+
+export interface DialogPopupProps extends Omit<ComponentProps<typeof BaseDialog.Popup>, "className"> {
+  className?: string
+  backdropClassName?: string
+  viewportClassName?: string
+  showCloseButton?: boolean
+  closeButtonSize?: Extract<ButtonSize, `icon${string}`>
+  bottomStickOnMobile?: boolean
+  children?: ReactNode
+}
+
+export function DialogPopup({
+  className,
+  backdropClassName,
+  viewportClassName,
+  showCloseButton = true,
+  closeButtonSize = "icon-sm",
+  bottomStickOnMobile = true,
+  children,
+  ...props
+}: DialogPopupProps) {
+  return (
+    <BaseDialog.Portal>
+      <BaseDialog.Backdrop
+        data-slot="dialog-backdrop"
+        className={cn(DIALOG_BACKDROP_CLASS, backdropClassName)}
+      />
+      <BaseDialog.Viewport
+        data-slot="dialog-viewport"
+        className={cn(DIALOG_VIEWPORT_CLASS, viewportClassName)}
+      >
+        <BaseDialog.Popup
+          data-slot="dialog-popup"
+          className={cn(
+            DIALOG_POPUP_CLASS,
+            bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
+            className,
+          )}
+          {...props}
+        >
+          {children}
+          {showCloseButton && (
+            <BaseDialog.Close
+              aria-label="Close"
+              data-slot="dialog-close"
+              className={cn(buttonClass("ghost-muted", closeButtonSize), "absolute end-2.5 top-2.5")}
+            >
+              <X className="size-4" />
+            </BaseDialog.Close>
+          )}
+        </BaseDialog.Popup>
+      </BaseDialog.Viewport>
+    </BaseDialog.Portal>
+  )
+}
+
+export { DialogPopup as DialogContent }
+
+export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      data-slot="dialog-header"
+      className={cn(
+        "flex flex-col gap-2 p-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-panel])]:pb-3 max-sm:pb-4",
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      data-slot="dialog-footer"
+      className={cn(
+        "flex flex-col-reverse gap-2 bg-fill-card px-6 py-4 sm:flex-row sm:justify-end sm:rounded-b-dialog",
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export type DialogTitleProps = Omit<ComponentProps<typeof BaseDialog.Title>, "className"> & {
+  className?: string
+}
+
+export function DialogTitle({ className, ...props }: DialogTitleProps) {
+  return (
+    <BaseDialog.Title
+      data-slot="dialog-title"
+      className={cn("wrap-anywhere font-semibold text-title leading-snug text-primary", className)}
+      {...props}
+    />
+  )
+}
+
+export type DialogDescriptionProps = Omit<
+  ComponentProps<typeof BaseDialog.Description>,
+  "className"
+> & {
+  className?: string
+}
+
+export function DialogDescription({ className, ...props }: DialogDescriptionProps) {
+  return (
+    <BaseDialog.Description
+      data-slot="dialog-description"
+      className={cn("text-body text-secondary", className)}
+      {...props}
+    />
+  )
+}
+
+export interface DialogPanelProps extends HTMLAttributes<HTMLDivElement> {
+  scrollFade?: boolean
+}
+
+export function DialogPanel({ scrollFade = true, className, ...props }: DialogPanelProps) {
+  return (
+    <ScrollArea scrollFade={scrollFade} className="min-h-0 flex-1">
+      <div
+        data-slot="dialog-panel"
+        className={cn(
+          "space-y-4 p-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-popup]:has([data-slot=dialog-footer])]:pb-4",
+          className,
+        )}
+        {...props}
+      />
+    </ScrollArea>
+  )
+}

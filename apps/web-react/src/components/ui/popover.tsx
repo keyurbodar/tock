@@ -1,0 +1,81 @@
+import type { ComponentProps, ReactNode } from "react"
+import { Popover as BasePopover } from "@base-ui/react/popover"
+import { cn } from "~/lib/utils"
+
+export const Popover = BasePopover.Root
+export type PopoverProps = ComponentProps<typeof BasePopover.Root>
+
+export const PopoverTrigger = BasePopover.Trigger
+export type PopoverTriggerProps = ComponentProps<typeof BasePopover.Trigger>
+
+export const PopoverClose = BasePopover.Close
+export type PopoverCloseProps = ComponentProps<typeof BasePopover.Close>
+
+export const PopoverTitle = BasePopover.Title
+export const PopoverDescription = BasePopover.Description
+
+const popoverWidthClasses = {
+  auto: "",
+  sm: "w-64",
+  md: "w-80",
+  lg: "w-96",
+} as const
+
+const popoverPaddingClasses = {
+  default: "p-4",
+  compact: "px-3 py-2",
+  none: "p-0",
+} as const
+
+export interface PopoverContentProps
+  extends Omit<ComponentProps<typeof BasePopover.Popup>, "className" | "children"> {
+  side?: ComponentProps<typeof BasePopover.Positioner>["side"]
+  align?: ComponentProps<typeof BasePopover.Positioner>["align"]
+  sideOffset?: number
+  alignOffset?: number
+  width?: keyof typeof popoverWidthClasses
+  padding?: keyof typeof popoverPaddingClasses
+  className?: string
+  positionerClassName?: string
+  children?: ReactNode
+}
+
+export function PopoverContent({
+  side = "bottom",
+  align = "center",
+  sideOffset = 4,
+  alignOffset = 0,
+  width = "auto",
+  padding = "default",
+  className,
+  positionerClassName,
+  children,
+  ...props
+}: PopoverContentProps) {
+  return (
+    <BasePopover.Portal>
+      <BasePopover.Positioner
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        alignOffset={alignOffset}
+        className={cn("z-[130] outline-none", positionerClassName)}
+      >
+        <BasePopover.Popup
+          data-slot="popover-content"
+          className={cn(
+            "glass-menu relative flex max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] origin-(--transform-origin) flex-col overflow-y-auto text-body text-primary outline-none [-webkit-app-region:no-drag] tk-scroll transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+            popoverWidthClasses[width],
+            popoverPaddingClasses[padding],
+            className,
+          )}
+          {...props}
+        >
+          {children}
+        </BasePopover.Popup>
+      </BasePopover.Positioner>
+    </BasePopover.Portal>
+  )
+}
+
+export { PopoverContent as PopoverPopup }

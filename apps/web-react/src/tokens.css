@@ -1,0 +1,1360 @@
+/*
+ * Tock's design tokens: Claude Duet's design system (CDS), generated from the Duet extract by scripts/duet-tokens.py.
+ * Do not edit the primitives or semantic layers by hand; change the script and run it again. This is the only file that
+ * may hold a literal colour, duration or easing; packages/lint/check.ts fails `bun run check` on one anywhere else.
+ *
+ *   1. Primitives   Duet's ramps (--cds-<hue>-<step>), clay, and the alphas and greys its semantic tokens write inline,
+ *                   each lifted into a named step (--cds-white-a93, --cds-gray-835, --cds-blue-450-a12).
+ *   2. Semantic     Duet's tokens as Duet names them: surfaces, text, borders, fills, roles, focus, shadows, sizing,
+ *                   type and motion, in Duet's own var() structure.
+ *   3. Component    Tailwind's theme, mapping Duet's utility names onto the semantic layer, and the few values only a
+ *                   Tock component needs.
+ *
+ * Tock is dark only, like Duet's dark theme, so there is one set of values. Typefaces: Allo stands in for
+ * anthropic-sans and Source Serif 4 for anthropic-serif.
+ */
+
+
+/* @layer primitives */
+:root {
+  --cds-aqua-0: #fff;
+  --cds-aqua-10: #f9fdfc;
+  --cds-aqua-20: #f3fcfa;
+  --cds-aqua-30: #edfaf7;
+  --cds-aqua-40: #e8f8f5;
+  --cds-aqua-50: #e3f6f1;
+  --cds-aqua-60: #ddf4ef;
+  --cds-aqua-70: #d6f2ec;
+  --cds-aqua-80: #cff2ea;
+  --cds-aqua-90: #c8f0e8;
+  --cds-aqua-100: #bfeee5;
+  --cds-aqua-150: #a0e6d7;
+  --cds-aqua-200: #77ddc7;
+  --cds-aqua-250: #53d3b7;
+  --cds-aqua-300: #2bc6a5;
+  --cds-aqua-350: #00b894;
+  --cds-aqua-400: #00a888;
+  --cds-aqua-450: #019c7f;
+  --cds-aqua-450-a12: #019c7f1f;
+  --cds-aqua-500: #008670;
+  --cds-aqua-550: #027464;
+  --cds-aqua-600: #006458;
+  --cds-aqua-650: #07544c;
+  --cds-aqua-700: #01453f;
+  --cds-aqua-750: #023632;
+  --cds-aqua-800: #012825;
+  --cds-aqua-810: #022523;
+  --cds-aqua-820: #022321;
+  --cds-aqua-830: #021f1e;
+  --cds-aqua-840: #031c1c;
+  --cds-aqua-850: #051a19;
+  --cds-aqua-860: #071716;
+  --cds-aqua-870: #081413;
+  --cds-aqua-880: #0a1110;
+  --cds-aqua-890: #0b0e0e;
+  --cds-aqua-900: #0b0b0b;
+  --cds-black-a10: #0000001a;
+  --cds-black-a20: #00000033;
+  --cds-black-a24: #0000003d;
+  --cds-black-a32: #00000052;
+  --cds-black-a50: #00000080;
+  --cds-black-a100: #000;
+  --cds-blue-0: #fff;
+  --cds-blue-10: #fafcff;
+  --cds-blue-20: #f5f9fe;
+  --cds-blue-30: #f0f7fe;
+  --cds-blue-40: #ebf5fd;
+  --cds-blue-50: #e7f2fc;
+  --cds-blue-60: #e2effb;
+  --cds-blue-70: #ddecfb;
+  --cds-blue-80: #d7e9fb;
+  --cds-blue-90: #d1e6fb;
+  --cds-blue-100: #cce3fd;
+  --cds-blue-150: #b6d5f8;
+  --cds-blue-200: #9dc8f7;
+  --cds-blue-250: #84b9f3;
+  --cds-blue-300: #6aabf1;
+  --cds-blue-350: #519ced;
+  --cds-blue-400: #338ced;
+  --cds-blue-450: #257de0;
+  --cds-blue-450-a12: #257de01f;
+  --cds-blue-500: #2370cd;
+  --cds-blue-550: #1b64be;
+  --cds-blue-600: #1757ac;
+  --cds-blue-600-a2: #1757ac05;
+  --cds-blue-600-a4: #1757ac0a;
+  --cds-blue-650: #0f4a96;
+  --cds-blue-700: #0e3d7e;
+  --cds-blue-750: #063167;
+  --cds-blue-800: #02244e;
+  --cds-blue-810: #022248;
+  --cds-blue-820: #012043;
+  --cds-blue-830: #011d3f;
+  --cds-blue-840: #011b39;
+  --cds-blue-850: #021833;
+  --cds-blue-860: #05162c;
+  --cds-blue-870: #071423;
+  --cds-blue-880: #09111b;
+  --cds-blue-890: #0a0e12;
+  --cds-blue-900: #0b0b0b;
+  --cds-clay-500: #d97757;
+  --cds-clay-600: #ba5b3c;
+  --cds-gray-0: #fff;
+  --cds-gray-10: #fcfcfc;
+  --cds-gray-20: #f9f9f9;
+  --cds-gray-30: #f6f6f6;
+  --cds-gray-40: #f3f3f3;
+  --cds-gray-50: #efefef;
+  --cds-gray-60: #ececec;
+  --cds-gray-70: #e9e9e9;
+  --cds-gray-80: #e6e6e6;
+  --cds-gray-90: #e3e3e3;
+  --cds-gray-100: #e0e0e0;
+  --cds-gray-130: #d7d7d7;
+  --cds-gray-150: #d1d1d1;
+  --cds-gray-200: #c2c2c2;
+  --cds-gray-250: #b3b3b3;
+  --cds-gray-300: #a4a4a4;
+  --cds-gray-350: #959595;
+  --cds-gray-400: #878787;
+  --cds-gray-450: #797979;
+  --cds-gray-500: #6b6b6b;
+  --cds-gray-550: #5e5e5e;
+  --cds-gray-600: #515151;
+  --cds-gray-650: #444;
+  --cds-gray-700: #383838;
+  --cds-gray-733: #303030;
+  --cds-gray-750: #2c2c2c;
+  --cds-gray-800: #202020;
+  --cds-gray-805: #1f1f1f;
+  --cds-gray-810: #1e1e1e;
+  --cds-gray-820: #1c1c1c;
+  --cds-gray-830: #1a1a1a;
+  --cds-gray-835: #191919;
+  --cds-gray-840: #181818;
+  --cds-gray-850: #151515;
+  --cds-gray-860: #131313;
+  --cds-gray-870: #111;
+  --cds-gray-880: #0f0f0f;
+  --cds-gray-890: #0d0d0d;
+  --cds-gray-900: #0b0b0b;
+  --cds-green-0: #fff;
+  --cds-green-10: #fafdfa;
+  --cds-green-20: #f5fbf4;
+  --cds-green-30: #f0f9ef;
+  --cds-green-40: #ebf8e9;
+  --cds-green-50: #e5f5e5;
+  --cds-green-60: #e0f3df;
+  --cds-green-70: #dbf1d9;
+  --cds-green-80: #d5efd4;
+  --cds-green-90: #d0edce;
+  --cds-green-100: #caecc8;
+  --cds-green-150: #aee2ab;
+  --cds-green-200: #90da8e;
+  --cds-green-250: #72d071;
+  --cds-green-300: #53c556;
+  --cds-green-350: #33b93b;
+  --cds-green-400: #0aac23;
+  --cds-green-450: #10a122;
+  --cds-green-450-a12: #10a1221f;
+  --cds-green-500: #008a17;
+  --cds-green-550: #007b14;
+  --cds-green-600: #006c10;
+  --cds-green-650: #015c0d;
+  --cds-green-700: #0a4d10;
+  --cds-green-750: #123b13;
+  --cds-green-800: #142a13;
+  --cds-green-810: #132713;
+  --cds-green-820: #122512;
+  --cds-green-830: #122112;
+  --cds-green-840: #121e12;
+  --cds-green-850: #111a10;
+  --cds-green-860: #0f1810;
+  --cds-green-870: #0f140e;
+  --cds-green-880: #0e110e;
+  --cds-green-890: #0c0e0c;
+  --cds-green-900: #0b0b0b;
+  --cds-magenta-0: #fff;
+  --cds-magenta-10: #fefbfc;
+  --cds-magenta-20: #fef6fa;
+  --cds-magenta-30: #fef3f7;
+  --cds-magenta-40: #fcf0f4;
+  --cds-magenta-50: #fbecf2;
+  --cds-magenta-60: #fae7ef;
+  --cds-magenta-70: #fbe3ed;
+  --cds-magenta-80: #fbe0eb;
+  --cds-magenta-90: #fbdbe8;
+  --cds-magenta-100: #fbd6e5;
+  --cds-magenta-150: #f6c3d7;
+  --cds-magenta-200: #f7abc9;
+  --cds-magenta-250: #f297bb;
+  --cds-magenta-300: #ee7fac;
+  --cds-magenta-350: #ee619b;
+  --cds-magenta-400: #e24d8b;
+  --cds-magenta-450: #ce447d;
+  --cds-magenta-450-a12: #ce447d1f;
+  --cds-magenta-500: #ba396f;
+  --cds-magenta-550: #a4305f;
+  --cds-magenta-600: #902552;
+  --cds-magenta-650: #7a1f45;
+  --cds-magenta-700: #651838;
+  --cds-magenta-750: #51102c;
+  --cds-magenta-800: #3d0c21;
+  --cds-magenta-810: #3a0a1e;
+  --cds-magenta-820: #35091c;
+  --cds-magenta-830: #32091a;
+  --cds-magenta-840: #2e0817;
+  --cds-magenta-850: #290815;
+  --cds-magenta-860: #240913;
+  --cds-magenta-870: #1d0a12;
+  --cds-magenta-880: #180b10;
+  --cds-magenta-890: #120b0d;
+  --cds-magenta-900: #0b0b0b;
+  --cds-orange-0: #fff;
+  --cds-orange-10: #fefbfa;
+  --cds-orange-20: #fdf7f5;
+  --cds-orange-30: #fcf4f0;
+  --cds-orange-40: #faf0ec;
+  --cds-orange-50: #f9ece7;
+  --cds-orange-60: #f8eae2;
+  --cds-orange-70: #f7e6dd;
+  --cds-orange-80: #f7e2d7;
+  --cds-orange-90: #f7ddd1;
+  --cds-orange-100: #f7d9ca;
+  --cds-orange-150: #f4c7b2;
+  --cds-orange-200: #f6b293;
+  --cds-orange-250: #f39e77;
+  --cds-orange-300: #f18a59;
+  --cds-orange-350: #f47230;
+  --cds-orange-400: #e76624;
+  --cds-orange-446: #c6613f;
+  --cds-orange-450: #d25f25;
+  --cds-orange-450-a12: #d25f251f;
+  --cds-orange-500: #bd521b;
+  --cds-orange-550: #a54518;
+  --cds-orange-600: #90370f;
+  --cds-orange-650: #792e0d;
+  --cds-orange-700: #632508;
+  --cds-orange-750: #4f1c06;
+  --cds-orange-800: #391406;
+  --cds-orange-810: #361306;
+  --cds-orange-820: #321105;
+  --cds-orange-830: #2f1005;
+  --cds-orange-840: #2b0f05;
+  --cds-orange-850: #250e06;
+  --cds-orange-860: #200e07;
+  --cds-orange-870: #1b0e09;
+  --cds-orange-880: #150d0a;
+  --cds-orange-890: #100c0b;
+  --cds-orange-900: #0b0b0b;
+  --cds-red-0: #fff;
+  --cds-red-10: #fffbfb;
+  --cds-red-20: #fef6f6;
+  --cds-red-30: #fef2f2;
+  --cds-red-40: #feeeee;
+  --cds-red-50: #fceaea;
+  --cds-red-60: #fbe6e6;
+  --cds-red-70: #fbe1e1;
+  --cds-red-80: #fbdddd;
+  --cds-red-90: #fbd8d8;
+  --cds-red-100: #fbd4d4;
+  --cds-red-150: #f9bebe;
+  --cds-red-200: #f7a7a7;
+  --cds-red-250: #f49090;
+  --cds-red-300: #f17778;
+  --cds-red-350: #eb6263;
+  --cds-red-400: #ec4647;
+  --cds-red-450: #dc3c3d;
+  --cds-red-450-a12: #dc3c3d1f;
+  --cds-red-500: #c83839;
+  --cds-red-550: #b62e30;
+  --cds-red-600: #a42528;
+  --cds-red-600-a2: #a4252805;
+  --cds-red-600-a4: #a425280a;
+  --cds-red-650: #8d1e21;
+  --cds-red-700: #761a1c;
+  --cds-red-750: #601314;
+  --cds-red-800: #470f10;
+  --cds-red-810: #420e0f;
+  --cds-red-820: #3d0d0e;
+  --cds-red-830: #390b0c;
+  --cds-red-840: #340a0b;
+  --cds-red-850: #2e0a0b;
+  --cds-red-860: #280b0b;
+  --cds-red-870: #210c0b;
+  --cds-red-880: #1a0d0b;
+  --cds-red-890: #120c0b;
+  --cds-red-900: #0b0b0b;
+  --cds-swatch-cactus: #ced6bf;
+  --cds-swatch-clay: #d97757;
+  --cds-swatch-clay-bubble: #562412;
+  --cds-swatch-clover: #ebcccc;
+  --cds-swatch-clover-ink: #f4b0b1;
+  --cds-swatch-cornflower: #6a9bcc;
+  --cds-swatch-heather: #cbcadb;
+  --cds-swatch-jade: #ebc9b7;
+  --cds-swatch-jade-ink: #efb596;
+  --cds-swatch-mineral: #629987;
+  --cds-swatch-ochre: #f0ac54;
+  --cds-swatch-plum: #c5d3e0;
+  --cds-swatch-plum-ink: #a5c9e9;
+  --cds-swatch-rose: #c46686;
+  --cds-violet-0: #fff;
+  --cds-violet-10: #fdfbff;
+  --cds-violet-20: #f9f9ff;
+  --cds-violet-30: #f7f5ff;
+  --cds-violet-40: #f4f3ff;
+  --cds-violet-50: #f2efff;
+  --cds-violet-60: #eeecff;
+  --cds-violet-70: #ebe9ff;
+  --cds-violet-80: #e9e5ff;
+  --cds-violet-90: #e6e2ff;
+  --cds-violet-100: #e4deff;
+  --cds-violet-150: #d5ceff;
+  --cds-violet-200: #c6bdfa;
+  --cds-violet-250: #b8abf7;
+  --cds-violet-300: #a89af0;
+  --cds-violet-350: #9887ef;
+  --cds-violet-400: #8873e9;
+  --cds-violet-450: #785ee8;
+  --cds-violet-450-a12: #785ee81f;
+  --cds-violet-500: #6a4ce2;
+  --cds-violet-550: #6042cd;
+  --cds-violet-600: #5437b8;
+  --cds-violet-650: #472f9d;
+  --cds-violet-700: #3a2684;
+  --cds-violet-750: #2e1d6b;
+  --cds-violet-800: #221551;
+  --cds-violet-810: #20144c;
+  --cds-violet-820: #1d1246;
+  --cds-violet-830: #1b1142;
+  --cds-violet-840: #190f3c;
+  --cds-violet-850: #160e37;
+  --cds-violet-860: #140e2f;
+  --cds-violet-870: #110e26;
+  --cds-violet-880: #0f0d1d;
+  --cds-violet-890: #0d0c14;
+  --cds-violet-900: #0b0b0b;
+  --cds-white-a4: #ffffff0a;
+  --cds-white-a5: #ffffff0d;
+  --cds-white-a7: #ffffff13;
+  --cds-white-a15: #ffffff26;
+  --cds-white-a22: #ffffff37;
+  --cds-white-a40: #ffffff66;
+  --cds-white-a57: #ffffff91;
+  --cds-white-a93: #ffffffed;
+  --cds-yellow-0: #fff;
+  --cds-yellow-10: #fefcf8;
+  --cds-yellow-20: #fcf8f1;
+  --cds-yellow-30: #fbf5ea;
+  --cds-yellow-40: #f9f2e4;
+  --cds-yellow-50: #f9eeda;
+  --cds-yellow-60: #faebce;
+  --cds-yellow-70: #fae7c2;
+  --cds-yellow-80: #fae3b8;
+  --cds-yellow-90: #f9e0b0;
+  --cds-yellow-100: #f9dca4;
+  --cds-yellow-150: #f9c967;
+  --cds-yellow-200: #fbb315;
+  --cds-yellow-200-a8: #fbb31514;
+  --cds-yellow-250: #f2a600;
+  --cds-yellow-300: #e49c06;
+  --cds-yellow-350: #d28e05;
+  --cds-yellow-400: #bf8004;
+  --cds-yellow-450: #ae7303;
+  --cds-yellow-500: #9b6503;
+  --cds-yellow-550: #895902;
+  --cds-yellow-600: #794c02;
+  --cds-yellow-650: #673f01;
+  --cds-yellow-700: #563301;
+  --cds-yellow-750: #442800;
+  --cds-yellow-800: #331d00;
+  --cds-yellow-810: #301b00;
+  --cds-yellow-820: #2d1900;
+  --cds-yellow-830: #281700;
+  --cds-yellow-840: #241602;
+  --cds-yellow-850: #201304;
+  --cds-yellow-860: #1c1206;
+  --cds-yellow-870: #181107;
+  --cds-yellow-880: #130f09;
+  --cds-yellow-890: #0f0d0a;
+  --cds-yellow-900: #0b0b0b;
+}
+
+/* @layer semantic */
+:root {
+  color-scheme: dark;
+  --cds-alpha-0: color-mix(in srgb, var(--cds-neutral-900) 0%, transparent);
+  --cds-alpha-1: color-mix(in srgb, var(--cds-neutral-900) 5%, transparent);
+  --cds-alpha-2: color-mix(in srgb, var(--cds-neutral-900) 10%, transparent);
+  --cds-alpha-3: color-mix(in srgb, var(--cds-neutral-900) 20%, transparent);
+  --cds-alpha-4: color-mix(in srgb, var(--cds-neutral-900) 35%, transparent);
+  --cds-alpha-5: color-mix(in srgb, var(--cds-neutral-900) 50%, transparent);
+  --cds-alpha-6: color-mix(in srgb, var(--cds-neutral-900) 60%, transparent);
+  --cds-alpha-7: color-mix(in srgb, var(--cds-neutral-900) 70%, transparent);
+  --cds-alpha-8: color-mix(in srgb, var(--cds-neutral-900) 85%, transparent);
+  --cds-alpha-9: color-mix(in srgb, var(--cds-neutral-900) 95%, transparent);
+  --cds-avatar-lg: calc(2.5rem * var(--cds-rem-scale));
+  --cds-avatar-md: calc(2rem * var(--cds-rem-scale));
+  --cds-avatar-sm: calc(1.5rem * var(--cds-rem-scale));
+  --cds-avatar-text-xs: calc(.5625rem * var(--cds-rem-scale));
+  --cds-avatar-xs: calc(1.25rem * var(--cds-rem-scale));
+  --cds-backdrop: var(--cds-black-a50);
+  --cds-bg-accent: color-mix(in srgb, var(--cds-role-accent-450) 12%, transparent);
+  --cds-bg-accent-layer: color-mix(in srgb, var(--cds-role-accent-450) 6%, transparent);
+  --cds-bg-accent-muted: color-mix(in srgb, var(--cds-fill-accent) 10%, transparent);
+  --cds-bg-danger: color-mix(in srgb, var(--cds-role-danger-450) 20%, transparent);
+  --cds-bg-danger-layer: color-mix(in srgb, var(--cds-role-danger-450) 6%, transparent);
+  --cds-bg-highlight: color-mix(in srgb, var(--cds-fill-warning) 33%, transparent);
+  --cds-bg-neutral: var(--cds-alpha-1);
+  --cds-bg-neutral-hover: var(--cds-white-a7);
+  --cds-bg-pro: color-mix(in srgb, var(--cds-role-pro-450) 12%, transparent);
+  --cds-bg-success: color-mix(in srgb, var(--cds-role-success-450) 12%, transparent);
+  --cds-bg-tint-aqua: var(--cds-aqua-450-a12);
+  --cds-bg-tint-aqua-opaque: color-mix(in srgb, var(--cds-aqua-450) 12%, var(--cds-surface-1));
+  --cds-bg-tint-blue: var(--cds-blue-450-a12);
+  --cds-bg-tint-blue-opaque: color-mix(in srgb, var(--cds-blue-450) 12%, var(--cds-surface-1));
+  --cds-bg-tint-green: var(--cds-green-450-a12);
+  --cds-bg-tint-green-opaque: color-mix(in srgb, var(--cds-green-450) 12%, var(--cds-surface-1));
+  --cds-bg-tint-magenta: var(--cds-magenta-450-a12);
+  --cds-bg-tint-magenta-opaque: color-mix(in srgb, var(--cds-magenta-450) 12%, var(--cds-surface-1));
+  --cds-bg-tint-orange: var(--cds-orange-450-a12);
+  --cds-bg-tint-orange-opaque: color-mix(in srgb, var(--cds-orange-450) 12%, var(--cds-surface-1));
+  --cds-bg-tint-red: var(--cds-red-450-a12);
+  --cds-bg-tint-red-opaque: color-mix(in srgb, var(--cds-red-450) 12%, var(--cds-surface-1));
+  --cds-bg-tint-violet: var(--cds-violet-450-a12);
+  --cds-bg-tint-violet-opaque: color-mix(in srgb, var(--cds-violet-450) 12%, var(--cds-surface-1));
+  --cds-bg-tint-yellow: var(--cds-yellow-200-a8);
+  --cds-bg-tint-yellow-opaque: color-mix(in srgb, var(--cds-yellow-200) 8%, var(--cds-surface-1));
+  --cds-bg-user-message: var(--cds-bg-neutral);
+  --cds-bg-warning: color-mix(in srgb, var(--cds-role-warning-200) 8%, transparent);
+  --cds-black: var(--cds-black-a100);
+  --cds-border: var(--cds-white-a4);
+  --cds-border-accent: var(--cds-role-accent-300);
+  --cds-border-danger: var(--cds-role-danger-300);
+  --cds-border-line: color-mix(in srgb, var(--cds-wash-ink) 12%, transparent);
+  --cds-border-line-muted: color-mix(in srgb, var(--cds-wash-ink) 10%, transparent);
+  --cds-border-pro: var(--cds-role-pro-300);
+  --cds-border-strong: var(--cds-alpha-3);
+  --cds-border-stronger: color-mix(in srgb, var(--cds-neutral-900) 40%, transparent);
+  --cds-border-success: var(--cds-role-success-400);
+  --cds-border-warning: var(--cds-role-warning-200);
+  --cds-channel-cactus: var(--cds-swatch-cactus);
+  --cds-channel-cactus-bubble: var(--cds-green-750);
+  --cds-channel-cactus-ink: var(--cds-text-tint-green);
+  --cds-channel-clay: var(--cds-swatch-clay);
+  --cds-channel-clay-bubble: var(--cds-swatch-clay-bubble);
+  --cds-channel-clay-ink: var(--cds-text-tint-orange);
+  --cds-channel-clover: var(--cds-swatch-clover);
+  --cds-channel-clover-bubble: var(--cds-red-750);
+  --cds-channel-clover-ink: var(--cds-swatch-clover-ink);
+  --cds-channel-cornflower: var(--cds-swatch-cornflower);
+  --cds-channel-cornflower-bubble: var(--cds-blue-750);
+  --cds-channel-cornflower-ink: var(--cds-text-tint-blue);
+  --cds-channel-heather: var(--cds-swatch-heather);
+  --cds-channel-heather-bubble: var(--cds-violet-750);
+  --cds-channel-heather-ink: var(--cds-text-tint-violet);
+  --cds-channel-jade: var(--cds-swatch-jade);
+  --cds-channel-jade-bubble: var(--cds-orange-750);
+  --cds-channel-jade-ink: var(--cds-swatch-jade-ink);
+  --cds-channel-mineral: var(--cds-swatch-mineral);
+  --cds-channel-mineral-bubble: var(--cds-aqua-750);
+  --cds-channel-mineral-ink: var(--cds-text-tint-aqua);
+  --cds-channel-ochre: var(--cds-swatch-ochre);
+  --cds-channel-ochre-bubble: var(--cds-yellow-750);
+  --cds-channel-ochre-ink: var(--cds-text-tint-yellow);
+  --cds-channel-plum: var(--cds-swatch-plum);
+  --cds-channel-plum-bubble: var(--cds-blue-800);
+  --cds-channel-plum-ink: var(--cds-swatch-plum-ink);
+  --cds-channel-rose: var(--cds-swatch-rose);
+  --cds-channel-rose-bubble: var(--cds-magenta-750);
+  --cds-channel-rose-ink: var(--cds-text-tint-magenta);
+  --cds-chart-axis: var(--cds-gray-700);
+  --cds-chart-baseline: var(--cds-gray-700);
+  --cds-chart-card: color-mix(in srgb,var(--cds-scroll-fade-strip-color,var(--cds-page-bg)),var(--cds-neutral-900) 3%);
+  --cds-chart-categorical-1: var(--cds-blue-400);
+  --cds-chart-categorical-2: var(--cds-orange-400);
+  --cds-chart-categorical-3: var(--cds-aqua-400);
+  --cds-chart-categorical-4: var(--cds-yellow-350);
+  --cds-chart-categorical-5: var(--cds-magenta-400);
+  --cds-chart-categorical-6: var(--cds-green-400);
+  --cds-chart-categorical-7: var(--cds-violet-350);
+  --cds-chart-categorical-8: var(--cds-red-350);
+  --cds-chart-diverging-1: var(--cds-blue-300);
+  --cds-chart-diverging-2: var(--cds-blue-450);
+  --cds-chart-diverging-3: var(--cds-blue-600);
+  --cds-chart-diverging-4: var(--cds-gray-700);
+  --cds-chart-diverging-5: var(--cds-red-600);
+  --cds-chart-diverging-6: var(--cds-red-450);
+  --cds-chart-diverging-7: var(--cds-red-300);
+  --cds-chart-grid: var(--cds-alpha-2);
+  --cds-chart-muted: var(--cds-gray-550);
+  --cds-chart-reference: var(--cds-gray-350);
+  --cds-chart-reference-tint: color-mix(in srgb, var(--cds-gray-350) 15%, transparent);
+  --cds-chart-sequential-1: var(--cds-blue-700);
+  --cds-chart-sequential-2: var(--cds-blue-600);
+  --cds-chart-sequential-3: var(--cds-blue-500);
+  --cds-chart-sequential-4: var(--cds-blue-400);
+  --cds-chart-sequential-5: var(--cds-blue-300);
+  --cds-chart-sequential-6: var(--cds-blue-200);
+  --cds-chart-sequential-7: var(--cds-blue-100);
+  --cds-chart-status-critical: var(--cds-red-450);
+  --cds-chart-status-good: var(--cds-green-400);
+  --cds-chart-status-serious: var(--cds-orange-300);
+  --cds-chart-status-warning: var(--cds-yellow-200);
+  --cds-chart-surface: Canvas;
+  --cds-checkbox: calc(1.25rem * var(--cds-rem-scale));
+  --cds-checkbox-edge: var(--cds-alpha-5);
+  --cds-checkbox-edge-hover: var(--cds-alpha-6);
+  --cds-checkbox-glyph: calc(1rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph-wght: 533.3;
+  --cds-checkbox-radius: calc(.3125rem * var(--cds-rem-scale));
+  --cds-clay: var(--cds-clay-500);
+  --cds-clay-emphasized: var(--cds-clay-600);
+  --cds-dialog-footer-gap: calc(1.5rem * var(--cds-rem-scale));
+  --cds-dialog-header-pad: calc(1.125rem * var(--cds-rem-scale));
+  --cds-dialog-shift: 0px;
+  --cds-dialog-title-leading: var(--cds-leading-title);
+  --cds-dialog-title-size: calc(1.25rem * var(--cds-rem-scale));
+  --cds-dur-base: .2s;
+  --cds-dur-fast: 60ms;
+  --cds-dur-sheet: .3s;
+  --cds-dur-slow: .45s;
+  --cds-dur-snap: .12s;
+  --cds-ease-fade: cubic-bezier(.1, 1.18, 0, 1);
+  --cds-ease-out: cubic-bezier(.165, .84, .44, 1);
+  --cds-ease-overshoot: cubic-bezier(.34, 1.3, .64, 1);
+  --cds-ease-snap: cubic-bezier(.32, .72, 0, 1);
+  --cds-fill-accent: var(--cds-role-accent-300);
+  --cds-fill-accent-hover: var(--cds-role-accent-250);
+  --cds-fill-brand: var(--cds-clay-emphasized);
+  --cds-fill-brand-hover: var(--cds-swatch-clay);
+  --cds-fill-brand-icon-only: var(--cds-orange-446);
+  --cds-fill-button-ghost-hover: color-mix(in srgb, var(--cds-wash-ink) 7.5%, transparent);
+  --cds-fill-card: color-mix(in srgb, var(--cds-wash-ink) 3%, transparent);
+  --cds-fill-card-hover: var(--cds-bg-neutral);
+  --cds-fill-control: var(--cds-alpha-2);
+  --cds-fill-control-hover: var(--cds-alpha-3);
+  --cds-fill-danger: var(--cds-role-danger-300);
+  --cds-fill-danger-hover: var(--cds-role-danger-250);
+  --cds-fill-disabled: var(--cds-white-a5);
+  --cds-fill-field: var(--cds-alpha-1);
+  --cds-fill-field-hover-ring: var(--cds-alpha-0);
+  --cds-fill-field-ring: var(--cds-alpha-0);
+  --cds-fill-ghost-hover: var(--cds-white-a7);
+  --cds-fill-ghost-selected: var(--cds-white-a15);
+  --cds-fill-primary: var(--cds-gray-50);
+  --cds-fill-primary-hover: var(--cds-gray-130);
+  --cds-fill-primary-layer: var(--cds-black-a10);
+  --cds-fill-pro: var(--cds-role-pro-300);
+  --cds-fill-pro-hover: var(--cds-role-pro-250);
+  --cds-fill-secondary: var(--cds-white-a15);
+  --cds-fill-secondary-hover: var(--cds-white-a22);
+  --cds-fill-secondary-pressed-ring: var(--cds-alpha-2);
+  --cds-fill-secondary-ring: transparent;
+  --cds-fill-success: var(--cds-role-success-400);
+  --cds-fill-success-hover: var(--cds-role-success-250);
+  --cds-fill-warning: var(--cds-role-warning-200);
+  --cds-fill-warning-hover: var(--cds-role-warning-250);
+  --cds-focus-halo: var(--cds-focus-halo-steps);
+  --cds-focus-halo-danger: var(--cds-focus-halo-steps-danger);
+  --cds-focus-halo-steps: 0 0 0 7px var(--cds-blue-600-a2), 0 0 0 5.6px var(--cds-blue-600-a2), 0 0 0 4.5px var(--cds-blue-600-a4), 0 0 0 3.6px var(--cds-blue-600-a4), 0 0 0 2.9px var(--cds-blue-600-a4), 0 0 0 2.3px var(--cds-blue-600-a4), 0 0 0 1.7px var(--cds-blue-600-a4);
+  --cds-focus-halo-steps-danger: 0 0 0 7px var(--cds-red-600-a2), 0 0 0 5.6px var(--cds-red-600-a2), 0 0 0 4.5px var(--cds-red-600-a4), 0 0 0 3.6px var(--cds-red-600-a4), 0 0 0 2.9px var(--cds-red-600-a4), 0 0 0 2.3px var(--cds-red-600-a4), 0 0 0 1.7px var(--cds-red-600-a4);
+  --cds-focus-shadow: inset 0 0 0 1px var(--cds-page-bg), 0 0 0 var(--cds-ring-focus-width) var(--cds-fill-accent), var(--cds-focus-halo,0 0 6px 1px color-mix(in srgb, var(--cds-role-accent-600) 60%, transparent));
+  --cds-focus-shadow--ring: 0 0 0 var(--cds-ring-focus-width) var(--cds-fill-accent), var(--cds-focus-halo,0 0 6px 1px color-mix(in srgb, var(--cds-role-accent-600) 60%, transparent));
+  --cds-focus-shadow-danger: inset 0 0 0 1px var(--cds-page-bg), 0 0 0 var(--cds-ring-focus-width) var(--cds-fill-danger), var(--cds-focus-halo-danger,0 0 6px 1px color-mix(in srgb, var(--cds-role-danger-600) 60%, transparent));
+  --cds-focus-shadow-danger--ring: 0 0 0 var(--cds-ring-focus-width) var(--cds-fill-danger), var(--cds-focus-halo-danger,0 0 6px 1px color-mix(in srgb, var(--cds-role-danger-600) 60%, transparent));
+  --cds-font-axis-wght-badge: var(--cds-font-wght-badge),;
+  --cds-font-axis-wght-body: var(--cds-font-wght-body),;
+  --cds-font-axis-wght-bold: var(--cds-font-wght-bold),;
+  --cds-font-axis-wght-control: var(--cds-font-wght-control),;
+  --cds-font-axis-wght-header: var(--cds-font-wght-header),;
+  --cds-font-axis-wght-medium: var(--cds-font-wght-medium),;
+  --cds-font-axis-wght-regular: var(--cds-font-wght-regular),;
+  --cds-font-axis-wght-semibold: var(--cds-font-wght-semibold),;
+  --cds-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --cds-font-mono-ui: var(--cds-font-mono);
+  --cds-font-sans: "Allo", var(--cds-font-system);
+  --cds-font-sans-display: var(--cds-font-sans);
+  --cds-font-size-body: calc(.875rem * var(--cds-rem-scale));
+  --cds-font-size-caption: calc(.75rem * var(--cds-rem-scale));
+  --cds-font-size-code: calc(.8125rem * var(--cds-rem-scale));
+  --cds-font-size-display: calc(1.75rem * var(--cds-rem-scale));
+  --cds-font-size-footnote: calc(.8125rem * var(--cds-rem-scale));
+  --cds-font-size-heading: calc(.9375rem * var(--cds-rem-scale));
+  --cds-font-size-page-title: calc(1.5rem * var(--cds-rem-scale));
+  --cds-font-size-prose: .9375rem;
+  --cds-font-size-text-entry-floor: 16px;
+  --cds-font-size-title: calc(1.375rem * var(--cds-rem-scale));
+  --cds-font-system: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --cds-font-voice: "Source Serif 4 Variable", "Source Serif 4", ui-serif, Georgia, "Times New Roman", serif;
+  --cds-font-weight-badge: 500;
+  --cds-font-weight-body: 400;
+  --cds-font-weight-bold: 600;
+  --cds-font-weight-control: 435;
+  --cds-font-weight-header: 520;
+  --cds-font-weight-medium: 500;
+  --cds-font-weight-regular: 400;
+  --cds-font-weight-semibold: 580;
+  --cds-font-wght-badge: "wght" 480;
+  --cds-font-wght-body: "wght" 360;
+  --cds-font-wght-bold: "wght" 560;
+  --cds-font-wght-control: "wght" 395;
+  --cds-font-wght-header: "wght" 480;
+  --cds-font-wght-medium: "wght" 460;
+  --cds-font-wght-regular: "wght" 360;
+  --cds-font-wght-semibold: "wght" 540;
+  --cds-gap-lg: calc(1.75rem * var(--cds-rem-scale));
+  --cds-gap-md: calc(1rem * var(--cds-rem-scale));
+  --cds-gap-sm: calc(.75rem * var(--cds-rem-scale));
+  --cds-gap-xl: calc(2.5rem * var(--cds-rem-scale));
+  --cds-gap-xs: calc(.5rem * var(--cds-rem-scale));
+  --cds-h-control: calc(2rem * var(--cds-rem-scale));
+  --cds-h-control--lg: calc(2.5rem * var(--cds-rem-scale));
+  --cds-h-control--sm: calc(1.75rem * var(--cds-rem-scale));
+  --cds-h-control--xs: calc(1.5rem * var(--cds-rem-scale));
+  --cds-h-control-nested: calc(1.375rem * var(--cds-rem-scale));
+  --cds-icon: calc(1.25rem * var(--cds-rem-scale));
+  --cds-kind-blue: var(--cds-blue-820);
+  --cds-kind-orange: var(--cds-orange-820);
+  --cds-kind-violet: var(--cds-violet-820);
+  --cds-kind-yellow: var(--cds-yellow-820);
+  --cds-leading-body: calc(1.25rem * var(--cds-rem-scale));
+  --cds-leading-caption: calc(1.0625rem * var(--cds-rem-scale));
+  --cds-leading-code: calc(1.1875rem * var(--cds-rem-scale));
+  --cds-leading-display: calc(2.25rem * var(--cds-rem-scale));
+  --cds-leading-footnote: calc(1.0625rem * var(--cds-rem-scale));
+  --cds-leading-heading: calc(1.25rem * var(--cds-rem-scale));
+  --cds-leading-page-title: calc(2rem * var(--cds-rem-scale));
+  --cds-leading-prose: 1.3125rem;
+  --cds-leading-title: calc(1.75rem * var(--cds-rem-scale));
+  --cds-message-actions-opacity: 1;
+  --cds-message-actions-reveal-in-delay: .1s;
+  --cds-message-actions-reveal-in-duration: var(--cds-dur-snap);
+  --cds-message-actions-reveal-in-ease: var(--cds-ease-snap);
+  --cds-message-actions-reveal-origin: top;
+  --cds-message-actions-reveal-out-delay: 0s;
+  --cds-message-actions-reveal-out-duration: var(--cds-dur-fast);
+  --cds-message-actions-reveal-out-ease: var(--cds-ease-snap);
+  --cds-message-actions-reveal-scale: none;
+  --cds-message-bubble-item-gap: 1.25rem;
+  --cds-message-bubble-measure: 85%;
+  --cds-message-bubble-pad-x: var(--cds-pad-lg);
+  --cds-message-bubble-pad-y: var(--cds-pad-md);
+  --cds-message-bubble-radius: calc(var(--cds-radius) + calc(.25rem * var(--cds-rem-scale)));
+  --cds-message-bubble-stack-gap: 2px;
+  --cds-neutral-900: var(--cds-gray-0);
+  --cds-on-accent: var(--cds-gray-900);
+  --cds-on-brand: var(--cds-gray-0);
+  --cds-on-danger: var(--cds-gray-900);
+  --cds-on-primary: var(--cds-gray-835);
+  --cds-on-pro: var(--cds-gray-900);
+  --cds-on-success: var(--cds-gray-900);
+  --cds-on-warning: var(--cds-role-warning-on);
+  --cds-opacity-disabled: .4;
+  --cds-pad-lg: calc(1rem * var(--cds-rem-scale));
+  --cds-pad-md: calc(.75rem * var(--cds-rem-scale));
+  --cds-pad-sm: calc(.5rem * var(--cds-rem-scale));
+  --cds-pad-xl: calc(1.5rem * var(--cds-rem-scale));
+  --cds-pad-xs: calc(.375rem * var(--cds-rem-scale));
+  --cds-page-bg: var(--cds-surface-1);
+  --cds-radius: calc(.5rem * var(--cds-rem-scale));
+  --cds-radius-composer: calc(.875rem * var(--cds-rem-scale));
+  --cds-rem-scale: 1;
+  --cds-ring-color: var(--cds-border);
+  --cds-ring-focus-width: 1px;
+  --cds-ring-hairline: 1px;
+  --cds-ring-inner: 1px;
+  --cds-ring-outer: 0px;
+  --cds-role-accent-50: var(--cds-blue-50);
+  --cds-role-accent-100: var(--cds-blue-100);
+  --cds-role-accent-250: var(--cds-blue-250);
+  --cds-role-accent-300: var(--cds-blue-300);
+  --cds-role-accent-400: var(--cds-blue-400);
+  --cds-role-accent-450: var(--cds-blue-450);
+  --cds-role-accent-600: var(--cds-blue-600);
+  --cds-role-accent-700: var(--cds-blue-700);
+  --cds-role-accent-800: var(--cds-blue-800);
+  --cds-role-accent-850: var(--cds-blue-850);
+  --cds-role-accent-fill: var(--cds-role-accent-450);
+  --cds-role-accent-fill-hover: var(--cds-blue-500);
+  --cds-role-accent-on: var(--cds-gray-0);
+  --cds-role-danger-100: var(--cds-red-100);
+  --cds-role-danger-250: var(--cds-red-250);
+  --cds-role-danger-300: var(--cds-red-300);
+  --cds-role-danger-400: var(--cds-red-400);
+  --cds-role-danger-450: var(--cds-red-450);
+  --cds-role-danger-600: var(--cds-red-600);
+  --cds-role-danger-700: var(--cds-red-700);
+  --cds-role-danger-800: var(--cds-red-800);
+  --cds-role-danger-fill: var(--cds-role-danger-450);
+  --cds-role-danger-fill-hover: var(--cds-red-500);
+  --cds-role-danger-on: var(--cds-gray-0);
+  --cds-role-pro-100: var(--cds-violet-100);
+  --cds-role-pro-250: var(--cds-violet-250);
+  --cds-role-pro-300: var(--cds-violet-300);
+  --cds-role-pro-400: var(--cds-violet-400);
+  --cds-role-pro-450: var(--cds-violet-450);
+  --cds-role-pro-600: var(--cds-violet-600);
+  --cds-role-pro-700: var(--cds-violet-700);
+  --cds-role-pro-800: var(--cds-violet-800);
+  --cds-role-pro-fill: var(--cds-role-pro-450);
+  --cds-role-pro-fill-hover: var(--cds-violet-500);
+  --cds-role-pro-on: var(--cds-gray-0);
+  --cds-role-success-100: var(--cds-green-100);
+  --cds-role-success-250: var(--cds-green-250);
+  --cds-role-success-400: var(--cds-green-400);
+  --cds-role-success-450: var(--cds-green-450);
+  --cds-role-success-600: var(--cds-green-600);
+  --cds-role-success-700: var(--cds-green-700);
+  --cds-role-success-800: var(--cds-green-800);
+  --cds-role-success-fill: var(--cds-role-success-450);
+  --cds-role-success-fill-hover: var(--cds-green-500);
+  --cds-role-success-on: var(--cds-gray-0);
+  --cds-role-tooltip-bg: var(--cds-gray-900);
+  --cds-role-tooltip-fg: var(--cds-gray-0);
+  --cds-role-warning-100: var(--cds-yellow-100);
+  --cds-role-warning-200: var(--cds-yellow-200);
+  --cds-role-warning-250: var(--cds-yellow-250);
+  --cds-role-warning-300: var(--cds-yellow-300);
+  --cds-role-warning-600: var(--cds-yellow-600);
+  --cds-role-warning-700: var(--cds-yellow-700);
+  --cds-role-warning-800: var(--cds-yellow-800);
+  --cds-role-warning-fill: var(--cds-role-warning-200);
+  --cds-role-warning-fill-hover: var(--cds-role-warning-300);
+  --cds-role-warning-on: var(--cds-yellow-750);
+  --cds-scroll-fade-size: 28px;
+  --cds-scroll-fade-strip-color: var(--cds-page-bg);
+  /* Tock's own, not in Duet: the scrollbar thumb, a solid grey at least 3:1 against the page and surface-1 (gray-835).
+     3.3:1 at rest, 4.0:1 while its scroller is hovered, 4.9:1 while the thumb itself is hovered or dragged. */
+  --cds-scrollbar-thumb: var(--cds-gray-500);
+  --cds-scrollbar-thumb-hover: var(--cds-gray-450);
+  --cds-scrollbar-thumb-active: var(--cds-gray-400);
+  --cds-shadow-color: var(--cds-black-a24);
+  --cds-shadow-drop-glow: inset 0 0 24px -2px color-mix(in srgb, var(--cds-fill-accent) 20%, transparent);
+  --cds-shadow-drop-glow-danger: inset 0 0 24px -2px color-mix(in srgb, var(--cds-fill-danger) 20%, transparent);
+  --cds-shadow-drop-ring: inset 0 0 0 2px var(--cds-fill-accent);
+  --cds-shadow-drop-ring-danger: inset 0 0 0 2px var(--cds-fill-danger);
+  --cds-shadow-lg: 0 4px 8px 0 color-mix(in srgb, var(--cds-gray-900) 8%, transparent), 0 12px 28px -2px var(--cds-shadow-color);
+  --cds-shadow-md: 0 2px 4px 0 color-mix(in srgb, var(--cds-gray-900) 7%, transparent), 0 6px 16px 0 var(--cds-shadow-color);
+  --cds-shadow-popover: 0 8px 24px var(--cds-black-a32), 0 2px 6px var(--cds-black-a20);
+  --cds-shadow-sm: 0 1px 2px 0 color-mix(in srgb, var(--cds-gray-900) 6%, transparent), 0 2px 8px 0 var(--cds-shadow-color);
+  --cds-solid-muted: var(--cds-gray-300);
+  --cds-solid-primary: var(--cds-gray-50);
+  --cds-solid-secondary: var(--cds-gray-100);
+  --cds-surface-0: var(--cds-gray-900);
+  --cds-surface-1: var(--cds-gray-835);
+  --cds-surface-2: var(--cds-gray-805);
+  --cds-surface-3: var(--cds-gray-805);
+  --cds-surface-panel: var(--cds-surface-2);
+  --cds-surface-popover: var(--cds-gray-733);
+  --cds-surface-sidebar: var(--cds-gray-805);
+  --cds-switch-h: calc(1.25rem * var(--cds-rem-scale));
+  --cds-switch-knob: var(--cds-gray-900);
+  --cds-switch-track: color-mix(in srgb, var(--cds-neutral-900) 41%, transparent);
+  --cds-switch-track-hover: color-mix(in srgb, var(--cds-neutral-900) 44%, transparent);
+  --cds-text-accent: var(--cds-role-accent-250);
+  --cds-text-button-disabled: var(--cds-white-a40);
+  --cds-text-button-icon-disabled: var(--cds-white-a40);
+  --cds-text-danger: var(--cds-red-200);
+  --cds-text-disabled: var(--cds-alpha-4);
+  --cds-text-muted: var(--cds-white-a40);
+  --cds-text-primary: var(--cds-white-a93);
+  --cds-text-pro: var(--cds-violet-200);
+  --cds-text-secondary: var(--cds-white-a57);
+  --cds-text-success: var(--cds-green-300);
+  --cds-text-tint-aqua: var(--cds-aqua-300);
+  --cds-text-tint-blue: var(--cds-blue-300);
+  --cds-text-tint-green: var(--cds-green-300);
+  --cds-text-tint-magenta: var(--cds-magenta-300);
+  --cds-text-tint-orange: var(--cds-orange-200);
+  --cds-text-tint-red: var(--cds-red-250);
+  --cds-text-tint-violet: var(--cds-violet-300);
+  --cds-text-tint-yellow: var(--cds-yellow-300);
+  --cds-text-warning: var(--cds-role-warning-300);
+  --cds-wash-ink: var(--cds-gray-0);
+  --cds-z-modal: 40;
+  --cds-z-popover: 50;
+  --cds-z-toast: 60;
+  --cds-z-tooltip: 50;
+}
+:is([data-size="xxs"], .cds-size-xxs) {
+  --cds-checkbox: calc(.875rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph: calc(.625rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph-wght: 700;
+  --cds-checkbox-radius: calc(.25rem * var(--cds-rem-scale));
+  --cds-font-size-body: calc(.75rem * var(--cds-rem-scale));
+  --cds-font-size-caption: calc(.625rem * var(--cds-rem-scale));
+  --cds-font-size-prose: .8125rem;
+  --cds-h-control: calc(1.25rem * var(--cds-rem-scale));
+  --cds-h-control-nested: calc(1rem * var(--cds-rem-scale));
+  --cds-icon: calc(.75rem * var(--cds-rem-scale));
+  --cds-leading-body: calc(1.0625rem * var(--cds-rem-scale));
+  --cds-leading-prose: 1.1875rem;
+  --cds-pad-lg: calc(.625rem * var(--cds-rem-scale));
+  --cds-pad-md: calc(.375rem * var(--cds-rem-scale));
+  --cds-pad-sm: calc(.25rem * var(--cds-rem-scale));
+  --cds-pad-xl: calc(.875rem * var(--cds-rem-scale));
+  --cds-pad-xs: calc(.125rem * var(--cds-rem-scale));
+  --cds-radius: calc(.3125rem * var(--cds-rem-scale));
+  --cds-switch-h: calc(.875rem * var(--cds-rem-scale));
+}
+:is([data-size="xs"], .cds-size-xs) {
+  --cds-checkbox: calc(1rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph: calc(.75rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph-wght: 700;
+  --cds-checkbox-radius: calc(.25rem * var(--cds-rem-scale));
+  --cds-font-size-body: calc(.8125rem * var(--cds-rem-scale));
+  --cds-font-size-caption: calc(.6875rem * var(--cds-rem-scale));
+  --cds-font-size-prose: .8125rem;
+  --cds-h-control: var(--cds-h-control--xs);
+  --cds-h-control-nested: calc(1.125rem * var(--cds-rem-scale));
+  --cds-icon: calc(1rem * var(--cds-rem-scale));
+  --cds-leading-body: calc(1.1875rem * var(--cds-rem-scale));
+  --cds-leading-prose: 1.1875rem;
+  --cds-pad-lg: calc(.75rem * var(--cds-rem-scale));
+  --cds-pad-md: calc(.5rem * var(--cds-rem-scale));
+  --cds-pad-sm: calc(.375rem * var(--cds-rem-scale));
+  --cds-pad-xl: calc(1.25rem * var(--cds-rem-scale));
+  --cds-pad-xs: calc(.25rem * var(--cds-rem-scale));
+  --cds-radius: calc(.375rem * var(--cds-rem-scale));
+  --cds-switch-h: calc(1rem * var(--cds-rem-scale));
+}
+:is([data-size="sm"], .cds-size-sm) {
+  --cds-checkbox: calc(1.125rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph: calc(.875rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph-wght: 628.6;
+  --cds-checkbox-radius: calc(.3125rem * var(--cds-rem-scale));
+  --cds-font-size-body: calc(.875rem * var(--cds-rem-scale));
+  --cds-font-size-caption: calc(.75rem * var(--cds-rem-scale));
+  --cds-font-size-prose: .875rem;
+  --cds-h-control: var(--cds-h-control--sm);
+  --cds-h-control-nested: calc(1.25rem * var(--cds-rem-scale));
+  --cds-icon: calc(1rem * var(--cds-rem-scale));
+  --cds-leading-body: calc(1.25rem * var(--cds-rem-scale));
+  --cds-leading-prose: 1.25rem;
+  --cds-pad-lg: calc(.875rem * var(--cds-rem-scale));
+  --cds-pad-md: calc(.625rem * var(--cds-rem-scale));
+  --cds-pad-sm: calc(.5rem * var(--cds-rem-scale));
+  --cds-pad-xl: calc(1.375rem * var(--cds-rem-scale));
+  --cds-pad-xs: calc(.375rem * var(--cds-rem-scale));
+  --cds-radius: calc(.5rem * var(--cds-rem-scale));
+  --cds-switch-h: calc(1.125rem * var(--cds-rem-scale));
+}
+:is([data-size="base"], .cds-size-base) {
+  --cds-checkbox: calc(1.25rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph: calc(1rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph-wght: 533.3;
+  --cds-checkbox-radius: calc(.3125rem * var(--cds-rem-scale));
+  --cds-font-size-body: calc(.875rem * var(--cds-rem-scale));
+  --cds-font-size-caption: calc(.75rem * var(--cds-rem-scale));
+  --cds-font-size-prose: .9375rem;
+  --cds-h-control: calc(2rem * var(--cds-rem-scale));
+  --cds-h-control-nested: calc(1.375rem * var(--cds-rem-scale));
+  --cds-icon: calc(1.25rem * var(--cds-rem-scale));
+  --cds-leading-body: calc(1.25rem * var(--cds-rem-scale));
+  --cds-leading-prose: 1.3125rem;
+  --cds-pad-lg: calc(1rem * var(--cds-rem-scale));
+  --cds-pad-md: calc(.75rem * var(--cds-rem-scale));
+  --cds-pad-sm: calc(.5rem * var(--cds-rem-scale));
+  --cds-pad-xl: calc(1.5rem * var(--cds-rem-scale));
+  --cds-pad-xs: calc(.375rem * var(--cds-rem-scale));
+  --cds-radius: calc(.5rem * var(--cds-rem-scale));
+  --cds-switch-h: calc(1.25rem * var(--cds-rem-scale));
+}
+:is([data-size="lg"], .cds-size-lg) {
+  --cds-checkbox: calc(1.5rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph: calc(1.25rem * var(--cds-rem-scale));
+  --cds-checkbox-glyph-wght: 433.3;
+  --cds-checkbox-radius: calc(.375rem * var(--cds-rem-scale));
+  --cds-font-size-body: calc(.9375rem * var(--cds-rem-scale));
+  --cds-font-size-caption: calc(.8125rem * var(--cds-rem-scale));
+  --cds-font-size-prose: 1rem;
+  --cds-h-control: var(--cds-h-control--lg);
+  --cds-h-control-nested: calc(1.75rem * var(--cds-rem-scale));
+  --cds-icon: calc(1.5rem * var(--cds-rem-scale));
+  --cds-leading-body: calc(1.375rem * var(--cds-rem-scale));
+  --cds-leading-prose: 1.375rem;
+  --cds-pad-lg: calc(1.25rem * var(--cds-rem-scale));
+  --cds-pad-md: calc(1rem * var(--cds-rem-scale));
+  --cds-pad-sm: calc(.75rem * var(--cds-rem-scale));
+  --cds-pad-xl: calc(1.75rem * var(--cds-rem-scale));
+  --cds-pad-xs: calc(.5rem * var(--cds-rem-scale));
+  --cds-radius: calc(.625rem * var(--cds-rem-scale));
+  --cds-switch-h: calc(1.5rem * var(--cds-rem-scale));
+}
+@media (hover: hover) and (pointer: fine) {
+  :root {
+    --cds-h-control: calc(1.75rem * var(--cds-rem-scale));
+    --cds-h-control--lg: calc(2.5rem * var(--cds-rem-scale));
+    --cds-h-control--sm: calc(1.75rem * var(--cds-rem-scale));
+    --cds-h-control--xs: calc(1.5rem * var(--cds-rem-scale));
+  }
+  :is([data-size="xxs"], .cds-size-xxs) {
+    --cds-h-control: calc(1.25rem * var(--cds-rem-scale));
+  }
+  :is([data-size="xs"], .cds-size-xs) {
+    --cds-h-control: var(--cds-h-control--xs);
+  }
+  :is([data-size="sm"], .cds-size-sm) {
+    --cds-h-control: var(--cds-h-control--sm);
+  }
+  :is([data-size="base"], .cds-size-base) {
+    --cds-h-control: calc(1.75rem * var(--cds-rem-scale));
+  }
+  :is([data-size="lg"], .cds-size-lg) {
+    --cds-h-control: var(--cds-h-control--lg);
+  }
+}
+/* @layer component */
+/*
+ * Tailwind's theme in Duet's utility vocabulary, so a Tock class reads the same as the Duet class it copies:
+ * bg-fill-ghost-hover, text-secondary, border-strong, p-sm, gap-xs, h-control, rounded-card, shadow-focus,
+ * duration-snap, ease-out. Every value names a semantic token above. Inline, as Duet's utilities are, so a
+ * [data-size] scope that restates --cds-pad-sm or --cds-radius reaches p-sm and rounded inside it; static, so every
+ * variable also exists on :root for the stylesheet and scripts to read.
+ */
+@theme inline static {
+  --color-*: initial;
+  --color-white: var(--cds-neutral-900);
+  --color-black: var(--cds-black);
+  --color-current: currentColor;
+  --color-transparent: transparent;
+
+  /* Backgrounds: bg-<name>. */
+  --background-color-page: var(--cds-page-bg);
+  --background-color-surface-0: var(--cds-surface-0);
+  --background-color-surface-1: var(--cds-surface-1);
+  --background-color-surface-2: var(--cds-surface-2);
+  --background-color-surface-panel: var(--cds-surface-panel);
+  --background-color-surface-popover: var(--cds-surface-popover);
+  --background-color-surface-sidebar: var(--cds-surface-sidebar);
+  --background-color-neutral: var(--cds-bg-neutral);
+  --background-color-neutral-hover: var(--cds-bg-neutral-hover);
+  --background-color-accent: var(--cds-bg-accent);
+  --background-color-accent-muted: var(--cds-bg-accent-muted);
+  --background-color-accent-layer: var(--cds-bg-accent-layer);
+  --background-color-danger: var(--cds-bg-danger);
+  --background-color-danger-layer: var(--cds-bg-danger-layer);
+  --background-color-success: var(--cds-bg-success);
+  --background-color-warning: var(--cds-bg-warning);
+  --background-color-pro: var(--cds-bg-pro);
+  --background-color-highlight: var(--cds-bg-highlight);
+  --background-color-backdrop: var(--cds-backdrop);
+  --background-color-tint-red: var(--cds-bg-tint-red);
+  --background-color-tint-orange: var(--cds-bg-tint-orange);
+  --background-color-tint-yellow: var(--cds-bg-tint-yellow);
+  --background-color-tint-green: var(--cds-bg-tint-green);
+  --background-color-tint-aqua: var(--cds-bg-tint-aqua);
+  --background-color-tint-blue: var(--cds-bg-tint-blue);
+  --background-color-tint-violet: var(--cds-bg-tint-violet);
+  --background-color-tint-magenta: var(--cds-bg-tint-magenta);
+  --background-color-fill-field: var(--cds-fill-field);
+  --background-color-fill-ghost-hover: var(--cds-fill-ghost-hover);
+  --background-color-fill-ghost-selected: var(--cds-fill-ghost-selected);
+  --background-color-fill-button-ghost-hover: var(--cds-fill-button-ghost-hover);
+  --background-color-fill-secondary: var(--cds-fill-secondary);
+  --background-color-fill-secondary-hover: var(--cds-fill-secondary-hover);
+  --background-color-fill-primary: var(--cds-fill-primary);
+  --background-color-fill-primary-hover: var(--cds-fill-primary-hover);
+  --background-color-fill-brand: var(--cds-fill-brand);
+  --background-color-fill-brand-hover: var(--cds-fill-brand-hover);
+  --background-color-fill-brand-icon-only: var(--cds-fill-brand-icon-only);
+  --background-color-fill-accent: var(--cds-fill-accent);
+  --background-color-fill-accent-hover: var(--cds-fill-accent-hover);
+  --background-color-fill-danger: var(--cds-fill-danger);
+  --background-color-fill-danger-hover: var(--cds-fill-danger-hover);
+  --background-color-fill-success: var(--cds-fill-success);
+  --background-color-fill-warning: var(--cds-fill-warning);
+  --background-color-fill-pro: var(--cds-fill-pro);
+  --background-color-fill-card: var(--cds-fill-card);
+  --background-color-fill-card-hover: var(--cds-fill-card-hover);
+  --background-color-fill-disabled: var(--cds-fill-disabled);
+  --background-color-fill-control: var(--cds-fill-control);
+  --background-color-fill-control-hover: var(--cds-fill-control-hover);
+  /* Make's item kinds: the deep chip behind each kind's icon. */
+  --background-color-kind-orange: var(--cds-kind-orange);
+  --background-color-kind-violet: var(--cds-kind-violet);
+  --background-color-kind-yellow: var(--cds-kind-yellow);
+  --background-color-kind-blue: var(--cds-kind-blue);
+  /* Lines drawn as boxes (a 1px rule, a track). */
+  --background-color-hairline: var(--cds-border);
+  --background-color-line: var(--cds-border-line);
+  --background-color-line-strong: var(--cds-border-strong);
+  /* Text-coloured boxes: a dot or a glyph drawn with a background. */
+  --background-color-ink: var(--cds-text-primary);
+  --background-color-ink-secondary: var(--cds-text-secondary);
+  --background-color-ink-muted: var(--cds-text-muted);
+  /* Tock's own: the bubble in the open channel, the code block, a page preview, the task that is leaving, the switch. */
+  --background-color-bubble: var(--bubble);
+  --background-color-bubble-agent: var(--cds-fill-control);
+  --background-color-code: var(--cds-bg-neutral);
+  --background-color-paper: var(--cds-neutral-900);
+  --background-color-task-done: var(--cds-bg-success);
+  --background-color-switch-track: var(--cds-switch-track);
+  /* Over a picture (the lightbox, a video): Duet's backdrop and black glass, white ink. */
+  --background-color-scrim: var(--cds-surface-0);
+  --background-color-scrim-veil: var(--cds-backdrop);
+  --background-color-scrim-wash: color-mix(in srgb, var(--cds-black) 10%, transparent);
+  --background-color-scrim-control: color-mix(in srgb, var(--cds-black) 45%, transparent);
+  --background-color-scrim-control-hover: color-mix(in srgb, var(--cds-black) 60%, transparent);
+  --background-color-on-scrim-wash: color-mix(in srgb, var(--cds-neutral-900) 20%, transparent);
+
+  /* Text: text-<name>. */
+  --text-color-primary: var(--cds-text-primary);
+  --text-color-secondary: var(--cds-text-secondary);
+  --text-color-muted: var(--cds-text-muted);
+  --text-color-disabled: var(--cds-text-disabled);
+  --text-color-button-disabled: var(--cds-text-button-disabled);
+  --text-color-accent: var(--cds-text-accent);
+  --text-color-danger: var(--cds-text-danger);
+  --text-color-success: var(--cds-text-success);
+  --text-color-warning: var(--cds-text-warning);
+  --text-color-pro: var(--cds-text-pro);
+  --text-color-tint-red: var(--cds-text-tint-red);
+  --text-color-tint-orange: var(--cds-text-tint-orange);
+  --text-color-tint-yellow: var(--cds-text-tint-yellow);
+  --text-color-tint-green: var(--cds-text-tint-green);
+  --text-color-tint-aqua: var(--cds-text-tint-aqua);
+  --text-color-tint-blue: var(--cds-text-tint-blue);
+  --text-color-tint-violet: var(--cds-text-tint-violet);
+  --text-color-tint-magenta: var(--cds-text-tint-magenta);
+  --text-color-on-accent: var(--cds-on-accent);
+  --text-color-on-danger: var(--cds-on-danger);
+  --text-color-on-primary: var(--cds-on-primary);
+  --text-color-on-success: var(--cds-on-success);
+  --text-color-on-warning: var(--cds-on-warning);
+  --text-color-on-pro: var(--cds-on-pro);
+  --text-color-on-brand: var(--cds-on-brand);
+  --text-color-on-scrim: var(--cds-neutral-900);
+  --text-color-on-scrim-muted: color-mix(in srgb, var(--cds-neutral-900) 70%, transparent);
+  --text-color-scrim: var(--cds-surface-0);
+
+  /* Borders and rings: border-<name>, ring-<name>. The default border is Duet's 4% hairline (index.css). */
+  --border-color-hairline: var(--cds-border);
+  --border-color-line: var(--cds-border-line);
+  --border-color-line-muted: var(--cds-border-line-muted);
+  --border-color-strong: var(--cds-border-strong);
+  --border-color-stronger: var(--cds-border-stronger);
+  --border-color-accent: var(--cds-border-accent);
+  --border-color-danger: var(--cds-border-danger);
+  --border-color-success: var(--cds-border-success);
+  --border-color-warning: var(--cds-border-warning);
+  --border-color-fill-accent: var(--cds-fill-accent);
+  --border-color-fill-danger: var(--cds-fill-danger);
+  --border-color-fill-success: var(--cds-fill-success);
+  --border-color-fill-warning: var(--cds-fill-warning);
+  --border-color-ink: var(--cds-text-primary);
+  --border-color-on-scrim: var(--cds-neutral-900);
+  --ring-color-hairline: var(--cds-border);
+  --ring-color-line: var(--cds-border-line);
+  --ring-color-strong: var(--cds-border-strong);
+  --ring-color-stronger: var(--cds-border-stronger);
+  --ring-color-fill-accent: var(--cds-fill-accent);
+  --ring-color-fill-danger: var(--cds-fill-danger);
+  --ring-color-on-scrim: var(--cds-neutral-900);
+  --outline-color-fill-accent: var(--cds-fill-accent);
+
+  /* Channel colours, Duet's ten: the picker swatch (bg-channel-rose), the icon's ink (text-channel-rose-ink), and
+     your bubble in that channel (--color-channel-rose-bubble). */
+  --color-channel-rose: var(--cds-channel-rose);
+  --color-channel-clover: var(--cds-channel-clover);
+  --color-channel-jade: var(--cds-channel-jade);
+  --color-channel-clay: var(--cds-channel-clay);
+  --color-channel-ochre: var(--cds-channel-ochre);
+  --color-channel-cactus: var(--cds-channel-cactus);
+  --color-channel-mineral: var(--cds-channel-mineral);
+  --color-channel-plum: var(--cds-channel-plum);
+  --color-channel-cornflower: var(--cds-channel-cornflower);
+  --color-channel-heather: var(--cds-channel-heather);
+  --color-channel-rose-ink: var(--cds-channel-rose-ink);
+  --color-channel-clover-ink: var(--cds-channel-clover-ink);
+  --color-channel-jade-ink: var(--cds-channel-jade-ink);
+  --color-channel-clay-ink: var(--cds-channel-clay-ink);
+  --color-channel-ochre-ink: var(--cds-channel-ochre-ink);
+  --color-channel-cactus-ink: var(--cds-channel-cactus-ink);
+  --color-channel-mineral-ink: var(--cds-channel-mineral-ink);
+  --color-channel-plum-ink: var(--cds-channel-plum-ink);
+  --color-channel-cornflower-ink: var(--cds-channel-cornflower-ink);
+  --color-channel-heather-ink: var(--cds-channel-heather-ink);
+  --color-channel-rose-bubble: var(--cds-channel-rose-bubble);
+  --color-channel-clover-bubble: var(--cds-channel-clover-bubble);
+  --color-channel-jade-bubble: var(--cds-channel-jade-bubble);
+  --color-channel-clay-bubble: var(--cds-channel-clay-bubble);
+  --color-channel-ochre-bubble: var(--cds-channel-ochre-bubble);
+  --color-channel-cactus-bubble: var(--cds-channel-cactus-bubble);
+  --color-channel-mineral-bubble: var(--cds-channel-mineral-bubble);
+  --color-channel-plum-bubble: var(--cds-channel-plum-bubble);
+  --color-channel-cornflower-bubble: var(--cds-channel-cornflower-bubble);
+  --color-channel-heather-bubble: var(--cds-channel-heather-bubble);
+
+  /* Charts: Duet's categorical palette. */
+  --color-viz-1: var(--cds-chart-categorical-1);
+  --color-viz-2: var(--cds-chart-categorical-2);
+  --color-viz-3: var(--cds-chart-categorical-3);
+  --color-viz-4: var(--cds-chart-categorical-4);
+  --color-viz-5: var(--cds-chart-categorical-5);
+  --color-viz-6: var(--cds-chart-categorical-6);
+  --color-viz-7: var(--cds-chart-categorical-7);
+  --color-viz-8: var(--cds-chart-categorical-8);
+
+  /* Spacing: Duet's padding and gap steps, control heights, the icon box. Tailwind's 4px scale stays for the rest. */
+  --padding-xs: var(--cds-pad-xs);
+  --padding-sm: var(--cds-pad-sm);
+  --padding-md: var(--cds-pad-md);
+  --padding-lg: var(--cds-pad-lg);
+  --padding-xl: var(--cds-pad-xl);
+  --margin-pad-xs: var(--cds-pad-xs);
+  --margin-pad-sm: var(--cds-pad-sm);
+  --margin-pad-md: var(--cds-pad-md);
+  --margin-pad-lg: var(--cds-pad-lg);
+  --gap-xs: var(--cds-gap-xs);
+  --gap-sm: var(--cds-gap-sm);
+  --gap-md: var(--cds-gap-md);
+  --gap-lg: var(--cds-gap-lg);
+  --gap-xl: var(--cds-gap-xl);
+  --height-control: var(--cds-h-control);
+  --height-control-xs: var(--cds-h-control--xs);
+  --height-control-sm: var(--cds-h-control--sm);
+  --height-control-lg: var(--cds-h-control--lg);
+  --height-control-nested: var(--cds-h-control-nested);
+  --min-height-control: var(--cds-h-control);
+  --width-control: var(--cds-h-control);
+  --size-control: var(--cds-h-control);
+  --size-icon: var(--cds-icon);
+  --size-avatar-xs: var(--cds-avatar-xs);
+  --size-avatar-sm: var(--cds-avatar-sm);
+  --size-avatar-md: var(--cds-avatar-md);
+  --size-avatar-lg: var(--cds-avatar-lg);
+  --size-checkbox: var(--cds-checkbox);
+  /* Tock's layout: the sidebar is Duet's rail (284 and its 1px edge), the panes Duet's side panels. */
+  --spacing-nav: 17.8125rem;
+  --spacing-pane: 26rem;
+  --spacing-pane-wide: 35rem;
+  --spacing-pane-make: 45rem;
+  --spacing-pane-make-wide: 58.75rem;
+
+  /* Radii: Tailwind's steps as Duet keeps them, and Duet's named ones. */
+  --radius-*: initial;
+  /* rounded: the control radius, which a [data-size] scope restates (6px at xs, 8px at sm and base, 10px at lg). */
+  --radius: var(--cds-radius);
+  --radius-xs: 0.125rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
+  --radius-4xl: 2rem;
+  --radius-full: calc(infinity * 1px);
+  --radius-card: calc(var(--cds-radius) + 0.25rem * var(--cds-rem-scale));
+  --radius-composer: var(--cds-radius-composer);
+  --radius-dialog: calc(var(--cds-radius) + 0.5rem * var(--cds-rem-scale));
+  --radius-chip: calc(var(--cds-h-control-nested) / 4);
+  --radius-checkbox: var(--cds-checkbox-radius);
+  /* A chat bubble: Duet's --messages-bubble-radius. */
+  --radius-bubble: 1.125rem;
+
+  /* Shadows: Duet's. */
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --shadow-sm: var(--cds-shadow-sm);
+  --shadow-md: var(--cds-shadow-md);
+  --shadow-lg: var(--cds-shadow-lg);
+  --shadow-popover: var(--cds-shadow-popover);
+  --shadow-focus: var(--cds-focus-shadow);
+  --shadow-focus-danger: var(--cds-focus-shadow-danger);
+  --shadow-panel: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color), var(--cds-shadow-popover);
+  --shadow-panel-sm: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color), var(--cds-shadow-sm);
+  --shadow-panel-md: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color), var(--cds-shadow-md);
+  --shadow-panel-lg: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color), var(--cds-shadow-lg);
+  --shadow-card-ring: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color);
+  --shadow-composer: 0 0.25rem 1.25rem color-mix(in srgb, var(--cds-black) 3.5%, transparent), inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color);
+  --shadow-composer-focus: 0 0.25rem 1.25rem color-mix(in srgb, var(--cds-black) 7.5%, transparent), inset 0 0 0 var(--cds-ring-inner) var(--cds-border-strong), 0 0 0 var(--cds-ring-outer) var(--cds-border-strong);
+  --shadow-field-ring: inset 0 0 0 1px var(--cds-fill-field-ring);
+  --shadow-field-hover: inset 0 0 0 1px var(--cds-border-strong);
+  --shadow-field-invalid: inset 0 0 0 1px var(--cds-fill-danger);
+  --shadow-field-drop: 0 1px 2px 0 color-mix(in srgb, var(--cds-black) 5%, transparent);
+
+  /* Type: Duet's roles. text-body is 14/20, text-footnote 13/17, text-caption 12/17, text-heading 15/20. */
+  --font-*: initial;
+  --font-sans: var(--cds-font-sans);
+  --font-voice: var(--cds-font-voice);
+  --font-serif: var(--cds-font-voice);
+  --font-mono: var(--cds-font-mono);
+  --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --default-font-family: var(--cds-font-sans);
+  --default-mono-font-family: var(--cds-font-mono);
+  /* Duet's wght axis: body 360, control 395, medium 460, header and badge 480, semibold 540, bold 560. */
+  --font-weight-*: initial;
+  --font-weight-normal: 360;
+  --font-weight-body: 360;
+  --font-weight-control: 395;
+  --font-weight-medium: 460;
+  --font-weight-header: 480;
+  --font-weight-badge: 480;
+  --font-weight-semibold: 540;
+  --font-weight-bold: 560;
+  --text-*: initial;
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: 0.875rem;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 0.875rem;
+  --text-caption: var(--cds-font-size-caption);
+  --text-caption--line-height: var(--cds-leading-caption);
+  --text-footnote: var(--cds-font-size-footnote);
+  --text-footnote--line-height: var(--cds-leading-footnote);
+  --text-code: var(--cds-font-size-code);
+  --text-code--line-height: var(--cds-leading-code);
+  --text-body: var(--cds-font-size-body);
+  --text-body--line-height: var(--cds-leading-body);
+  --text-heading: var(--cds-font-size-heading);
+  --text-heading--line-height: var(--cds-leading-heading);
+  --text-prose: var(--cds-font-size-prose);
+  --text-prose--line-height: var(--cds-leading-prose);
+  /* A text field on touch: 16px, so iOS never zooms. */
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-title: var(--cds-font-size-title);
+  --text-title--line-height: var(--cds-leading-title);
+  --text-page-title: var(--cds-font-size-page-title);
+  --text-page-title--line-height: var(--cds-leading-page-title);
+  --text-display: var(--cds-font-size-display);
+  --text-display--line-height: var(--cds-leading-display);
+  /* Tock's wordmark, set in the voice face at the height of Duet's. */
+  --text-wordmark: 1.1875rem;
+  --text-wordmark--line-height: 1;
+  --tracking-*: initial;
+
+  /* Motion: Duet's durations and curves. */
+  --transition-duration-fast: var(--cds-dur-fast);
+  --transition-duration-snap: var(--cds-dur-snap);
+  --transition-duration-base: var(--cds-dur-base);
+  --transition-duration-sheet: var(--cds-dur-sheet);
+  --transition-duration-slow: var(--cds-dur-slow);
+  --default-transition-duration: 0.15s;
+  --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-*: initial;
+  --ease-out: var(--cds-ease-out);
+  --ease-snap: var(--cds-ease-snap);
+  --ease-overshoot: var(--cds-ease-overshoot);
+  --ease-fade: var(--cds-ease-fade);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --opacity-disabled: var(--cds-opacity-disabled);
+  --blur-*: initial;
+  --blur-sm: 8px;
+  --blur-md: 12px;
+  --blur-lg: 16px;
+  --blur-xl: 24px;
+
+  /* Duet's animations, with Duet's timings. */
+  --animate-*: initial;
+  --animate-spin: spin 1s linear infinite;
+  --animate-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-fade-in: cds-fade-in var(--tock-dur-reveal) var(--tock-ease-reveal) both;
+  --animate-pop: pop-in-90 var(--cds-dur-base) var(--cds-ease-out) both;
+  --animate-scale-in: scale-in var(--tock-dur-lightbox) ease-out both;
+  --animate-pill-in: cds-pill-in var(--cds-dur-base) var(--cds-ease-overshoot), cds-fade-in var(--cds-dur-base) var(--cds-ease-out);
+  --animate-chip-in: chip-in var(--tock-dur-step) var(--cds-ease-overshoot) backwards;
+  --animate-step-in: step-in var(--tock-dur-step) ease-out both;
+  --animate-side-panel-in: side-panel-in var(--tock-dur-reveal) ease-out both;
+  --animate-slide-in-end: cds-slide-in-end var(--tock-dur-reveal) ease-out both;
+  --animate-msg-in: message-fade-up var(--tock-dur-message) var(--tock-ease-message) both;
+  --animate-typing-dot: typing-dot 1.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  --animate-dot-pulse: cds-dot-pulse 1.4s linear infinite;
+  --animate-skeleton: cds-skeleton-breathe 2s steps(20) infinite;
+  --animate-shake: new-task-shake var(--tock-dur-step) ease-in-out;
+  /* Tock's own loops, not in Duet: the tool row's sheen and a new task's glint. */
+  --animate-tool-shine: live-tool-shine 2.2s steps(30) infinite;
+  --animate-glint: glint var(--tock-dur-glint) var(--cds-ease-out) both;
+  --animate-burst: burst var(--tock-dur-burst) var(--cds-ease-out) forwards;
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { 50% { opacity: 0.5; } }
+  @keyframes cds-fade-in { 0% { opacity: 0; } }
+  @keyframes pop-in-90 { 0% { opacity: 0; transform: scale(0.9); } }
+  @keyframes scale-in { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }
+  @keyframes cds-pill-in { 0% { transform: scale(0.8); } }
+  @keyframes chip-in { 0% { opacity: 0; filter: blur(2px); transform: scale(0.8); } }
+  @keyframes step-in { 0% { opacity: 0; transform: translateY(4px); } }
+  @keyframes side-panel-in { 0% { opacity: 0; transform: translate(24px); } }
+  @keyframes cds-slide-in-end { 0% { opacity: 0; transform: translate(12px); } }
+  @keyframes message-fade-up { 0% { opacity: var(--message-fade-up-from, 0); transform: translateY(10px); } }
+  @keyframes typing-dot { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+  @keyframes cds-dot-pulse { 0%, 5% { opacity: 0.2857; } 15%, 25% { opacity: 1; } 65%, 100% { opacity: 0.2857; } }
+  @keyframes cds-skeleton-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+  @keyframes new-task-shake { 25% { transform: translate(-5px); } 75% { transform: translate(5px); } }
+  @keyframes glint { from { background-position: 120% 0; } to { background-position: -60% 0; } }
+  @keyframes burst { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 70% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); } }
+}
+
+/* A context chip's wash, mixed on the chip against the --context-chip-accent its kind sets. */
+@theme inline {
+  --background-color-context-chip: color-mix(in oklab, var(--context-chip-accent, var(--cds-text-primary)) 17%, transparent);
+}
+
+:root {
+  /* Script motion (lib/motion.ts) reads these: Duet's durations, plus none at all. */
+  --tock-dur-instant: 0ms;
+  /* Duet's one-off timings, named: a fade or slide in, the lightbox, a step or chip, a message rising in on its spring. */
+  --tock-dur-reveal: 0.2s;
+  --tock-ease-reveal: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --tock-dur-lightbox: 0.25s;
+  --tock-dur-step: 0.3s;
+  --tock-dur-message: 1.1s;
+  --tock-ease-message: linear(0 0%, 0.0049 0.917431%, 0.019 1.83486%, 0.0412 2.75229%, 0.0706 3.66972%, 0.1061 4.58716%, 0.1469 5.50459%, 0.1921 6.42202%, 0.2407 7.33945%, 0.292 8.25688%, 0.3452 9.17431%, 0.3997 10.0917%, 0.4547 11.0092%, 0.5097 11.9266%, 0.5642 12.844%, 0.6177 13.7615%, 0.6698 14.6789%, 0.72 15.5963%, 0.7681 16.5138%, 0.8139 17.4312%, 0.8571 18.3486%, 0.8975 19.2661%, 0.935 20.1835%, 0.9696 21.1009%, 1.0011 22.0183%, 1.0296 22.9358%, 1.055 23.8532%, 1.0775 24.7706%, 1.0971 25.6881%, 1.1139 26.6055%, 1.1279 27.5229%, 1.1394 28.4404%, 1.1484 29.3578%, 1.1551 30.2752%, 1.1597 31.1927%, 1.1623 32.1101%, 1.163 33.0275%, 1.1621 33.945%, 1.1598 34.8624%, 1.1561 35.7798%, 1.1512 36.6972%, 1.1454 37.6147%, 1.1387 38.5321%, 1.1313 39.4495%, 1.1234 40.367%, 1.115 41.2844%, 1.1063 42.2018%, 1.0974 43.1193%, 1.0884 44.0367%, 1.0794 44.9541%, 1.0706 45.8716%, 1.0619 46.789%, 1.0534 47.7064%, 1.0452 48.6239%, 1.0374 49.5413%, 1.03 50.4587%, 1.0229 51.3761%, 1.0164 52.2936%, 1.0103 53.211%, 1.0047 54.1284%, 0.9996 55.0459%, 0.9949 55.9633%, 0.9908 56.8807%, 0.9872 57.7982%, 0.984 58.7156%, 0.9813 59.633%, 0.979 60.5505%, 0.9772 61.4679%, 0.9757 62.3853%, 0.9747 63.3028%, 0.9739 64.2202%, 0.9735 65.1376%, 0.9734 66.055%, 0.9736 66.9725%, 0.974 67.8899%, 0.9746 68.8073%, 0.9754 69.7248%, 0.9764 70.6422%, 0.9774 71.5596%, 0.9787 72.4771%, 0.98 73.3945%, 0.9813 74.3119%, 0.9827 75.2294%, 0.9842 76.1468%, 0.9857 77.0642%, 0.9871 77.9817%, 0.9886 78.8991%, 0.99 79.8165%, 0.9914 80.7339%, 0.9927 81.6514%, 0.994 82.5688%, 0.9952 83.4862%, 0.9963 84.4037%, 0.9974 85.3211%, 0.9984 86.2385%, 0.9993 87.156%, 1.0001 88.0734%, 1.0009 88.9908%, 1.0015 89.9083%, 1.0021 90.8257%, 1.0026 91.7431%, 1.0031 92.6606%, 1.0034 93.578%, 1.0037 94.4954%, 1.004 95.4128%, 1.0041 96.3303%, 1.0043 97.2477%, 1 98.1651%, 1 99.0826%, 1 100%);
+  /* Tock's own, not in Duet: a new task's glint and a reaction's burst. */
+  --tock-dur-glint: 1.3s;
+  /* The typing dots' stagger (Duet's dot keyframe, Tock's offsets). */
+  --dot-delay-2: 150ms;
+  --dot-delay-3: 300ms;
+  --tock-dur-burst: 0.52s;
+  /* A chip in a row arrives after the one before it; message actions show after a beat (Duet's delays). */
+  --tock-delay-stagger: 30ms;
+  --tock-delay-reveal: var(--cds-message-actions-reveal-in-delay);
+  --tock-scale-press: 0.97;
+
+  /* Your bubble's colour in the open chat: the thread's data-tone picks a channel colour (index.css). */
+  --bubble: var(--color-channel-clay-bubble);
+  --composer-radius: var(--cds-radius-composer);
+  --composer-outline: transparent;
+  --composer-highlight: transparent;
+  --glass-blur: 0px;
+  --bubble-radius-joined: var(--radius-bubble);
+  --make-blur: var(--blur-lg);
+  --make-veil: color-mix(in srgb, var(--cds-page-bg) 40%, transparent);
+  --react-badge-ring: var(--cds-page-bg);
+  /* Scrollbars: an 8px track around a 4px pill, in the --cds-scrollbar-thumb* tokens. */
+  --scrollbar-size: 8px;
+  --focus-ring-color: var(--cds-fill-accent);
+  --focus-ring-width: 1px;
+  --focus-ring-offset: 2px;
+  --focus-ring-outline: var(--focus-ring-width) solid var(--focus-ring-color);
+}
+
+/* The composer's measured height, written by the composer on each element that pads for it (chat/reserve.ts), so a
+   composer resize restyles only those. Not inherited; the initial value is the resting one-line composer. */
+@property --composer-reserve {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 95px;
+}
+
+/* Reduced motion keeps meaning: nothing moves, colours and opacity still change (Duet: 0.01ms). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, color, background-color, box-shadow !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
