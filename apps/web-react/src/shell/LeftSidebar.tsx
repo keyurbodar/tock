@@ -1,34 +1,33 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
-  ChevronRight,
-  Globe,
-  HelpCircle,
-  Info,
-  Keyboard,
-  Layers,
-  LogOut,
-  Mail,
-  MailOpen,
-  Megaphone,
-  MoreHorizontal,
-  PanelLeft,
-  Pencil,
-  Pin,
-  PinOff,
-  Plus,
-  Search,
-  Settings,
-  Smartphone,
-  Trash2,
-} from "lucide-react"
+  Add01Icon,
+  ArrowRight01Icon,
+  Delete02Icon,
+  Globe02Icon,
+  HelpCircleIcon,
+  InformationCircleIcon,
+  KeyboardIcon,
+  Logout01Icon,
+  Mail01Icon,
+  MailOpen01Icon,
+  Megaphone01Icon,
+  MoreHorizontalCircle01Icon,
+  PencilEdit02Icon,
+  PinIcon,
+  PinOffIcon,
+  Search01Icon,
+  Settings01Icon,
+  SidebarLeft01Icon,
+  SmartPhone01Icon,
+} from "@hugeicons/core-free-icons"
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
-  type ReactNode,
 } from "react"
 import {
   Button,
@@ -52,6 +51,7 @@ import {
   ScrollArea,
   buttonClass,
 } from "~/components/ui"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { dirOf } from "~/lib/dir"
 import { glyphOf } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
@@ -81,7 +81,7 @@ const initialOf = (name: string) =>
   graphemes.segment(name.trim())[Symbol.iterator]().next().value?.segment.toLocaleUpperCase()
 
 const rowEnd =
-  "absolute end-1 top-1.5 flex gap-0 opacity-0 transition-opacity duration-fast group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-has-[[aria-expanded=true]]/row:opacity-100 group-has-[[data-popup-open]]/row:opacity-100 pointer-coarse:opacity-100"
+  "absolute end-1 top-1 flex gap-0 opacity-0 transition-opacity duration-fast group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-has-[[aria-expanded=true]]/row:opacity-100 group-has-[[data-popup-open]]/row:opacity-100 pointer-coarse:opacity-100"
 
 function RenameField({
   session,
@@ -142,39 +142,25 @@ function RenameField({
       }}
       onKeyDown={handleKeyDown}
       onBlur={(e) => commit(e.currentTarget.value)}
-      className="-mx-1 w-full rounded-sm bg-surface-panel px-1 text-primary caret-(--cds-text-accent) outline-none"
+      className="-mx-1 w-full rounded-sm bg-surface-2 px-1 text-primary caret-(--cds-fill-accent) outline-none"
     />
   )
 }
 
-function ChannelRow({
+function ChannelActionMenu({
   session,
-  open,
-  renaming,
   onStartRename,
-  onFinishRename,
-  onSelect,
   onDeleted,
+  triggerClassName,
 }: {
   readonly session: Session
-  readonly open: boolean
-  readonly renaming: boolean
   readonly onStartRename: () => void
-  readonly onFinishRename: () => void
-  readonly onSelect: () => void
   readonly onDeleted: () => void
+  readonly triggerClassName: string
 }) {
-  const g = glyphOf(session)
-  const GlyphIcon = g.Icon
   const label = titleOf(session)
   const unread = Boolean(session.meta?.unread)
   const pinned = Boolean(session.meta?.pinned)
-  const orbStatus =
-    session.status === "working" || session.status === "needs" || session.status === "failed"
-      ? session.status
-      : session.busy
-        ? "working"
-        : null
 
   const handleTogglePin = () => {
     void updateThread(session.id, { pinned: !pinned }).catch((err) => {
@@ -212,12 +198,172 @@ function ChannelRow({
   }
 
   return (
+    <Menu>
+      <MenuTrigger
+        data-row-more=""
+        aria-label={`More for the ${label} channel`}
+        className={triggerClassName}
+      >
+        <AppIcon icon={MoreHorizontalCircle01Icon} size={15} />
+      </MenuTrigger>
+      <MenuContent side="bottom" align="start">
+        <MenuItem onClick={() => requestAnimationFrame(onStartRename)}>
+          <AppIcon icon={PencilEdit02Icon} size={15} />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Rename
+          </span>
+        </MenuItem>
+        <MenuItem onClick={handleTogglePin}>
+          <AppIcon icon={pinned ? PinOffIcon : PinIcon} size={15} />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            {pinned ? "Unpin" : "Pin to grid"}
+          </span>
+        </MenuItem>
+        <MenuItem onClick={handleToggleUnread}>
+          <AppIcon icon={unread ? MailOpen01Icon : Mail01Icon} size={15} />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            {unread ? "Mark read" : "Mark unread"}
+          </span>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem variant="destructive" onClick={handleDelete}>
+          <AppIcon icon={Delete02Icon} size={15} />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Delete
+          </span>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  )
+}
+
+/** Kat's pin grid tile: 50px circular tinted duetoicon badge + 2-line centered label + amber needs-you orb. */
+function PinnedTile({
+  session,
+  open,
+  renaming,
+  onStartRename,
+  onFinishRename,
+  onSelect,
+  onDeleted,
+}: {
+  readonly session: Session
+  readonly open: boolean
+  readonly renaming: boolean
+  readonly onStartRename: () => void
+  readonly onFinishRename: () => void
+  readonly onSelect: () => void
+  readonly onDeleted: () => void
+}) {
+  const g = glyphOf(session)
+  const GlyphIcon = g.Icon
+  const label = titleOf(session)
+  const needsAttention = session.status === "needs" || Boolean(session.meta?.unread)
+  const working = session.status === "working" || session.busy
+  const tileStyle = { "--pin-tint": g.pinTintVar } as CSSProperties
+
+  return (
+    <div
+      data-pin-cell=""
+      data-id={session.id}
+      style={tileStyle}
+      className={cn(
+        "group/row relative flex w-1/4 min-w-0 flex-col items-center rounded-[12px] px-[3px] pt-2 pb-[9px] transition-colors duration-fast",
+        open ? "bg-(--yk-pin-cell-open)" : "hover:bg-fill-ghost-hover",
+      )}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.currentTarget.querySelector<HTMLElement>("[data-row-more]")?.click()
+      }}
+    >
+      <a
+        href={`/t/${session.id}`}
+        data-row=""
+        aria-current={open ? "page" : undefined}
+        aria-label={`${label} pinned channel`}
+        onPointerEnter={() => warmThread(session.id)}
+        onClick={(e) => {
+          e.preventDefault()
+          if (!renaming) onSelect()
+        }}
+        onDoubleClick={() => onStartRename()}
+        className="flex w-full min-w-0 cursor-pointer flex-col items-center gap-[7px] text-center no-underline outline-hidden focus-visible:shadow-focus"
+      >
+        <span
+          style={{
+            backgroundColor: open
+              ? `color-mix(in srgb, ${g.pinTintVar} 18%, var(--cds-surface-0))`
+              : `color-mix(in srgb, ${g.pinTintVar} 13%, var(--cds-surface-0))`,
+          }}
+          className="relative grid size-[50px] flex-none place-items-center rounded-full transition-colors duration-fast"
+        >
+          <GlyphIcon size={24} className="size-6" />
+          {needsAttention && !open ? (
+            <span
+              aria-label="Needs attention"
+              className="absolute end-0 top-0 size-2.5 rounded-full bg-(--yk-needs-you) shadow-[0_0_0_2.5px_var(--cds-surface-sidebar)]"
+            />
+          ) : working ? (
+            <span className="absolute end-0 top-0">
+              <Orb status="working" />
+            </span>
+          ) : null}
+        </span>
+        <span
+          dir={dirOf(label)}
+          title={label}
+          className="line-clamp-2 w-full break-words px-0.5 text-center text-[12.5px] leading-[15px] font-medium text-primary"
+        >
+          {renaming ? <RenameField session={session} onClose={onFinishRename} /> : label}
+        </span>
+      </a>
+      <span className="absolute end-0.5 top-0.5 opacity-0 transition-opacity duration-fast group-hover/row:opacity-100 group-has-[[data-popup-open]]/row:opacity-100">
+        <ChannelActionMenu
+          session={session}
+          onStartRename={onStartRename}
+          onDeleted={onDeleted}
+          triggerClassName={buttonClass("ghost", "icon-xs", "size-5")}
+        />
+      </span>
+    </div>
+  )
+}
+
+function ChannelRow({
+  session,
+  open,
+  renaming,
+  onStartRename,
+  onFinishRename,
+  onSelect,
+  onDeleted,
+}: {
+  readonly session: Session
+  readonly open: boolean
+  readonly renaming: boolean
+  readonly onStartRename: () => void
+  readonly onFinishRename: () => void
+  readonly onSelect: () => void
+  readonly onDeleted: () => void
+}) {
+  const g = glyphOf(session)
+  const GlyphIcon = g.Icon
+  const label = titleOf(session)
+  const unread = Boolean(session.meta?.unread)
+  const orbStatus =
+    session.status === "working" || session.status === "needs" || session.status === "failed"
+      ? session.status
+      : session.busy
+        ? "working"
+        : null
+
+  return (
     <li
       data-row-wrap=""
       data-id={session.id}
       className={cn(
-        "group/row relative ms-6 rounded-lg before:pointer-events-none before:absolute before:-start-2 before:top-1.5 before:h-3 before:w-2 before:rounded-es-sm before:border-s before:border-b before:border-strong",
-        open && "bg-fill-ghost-selected hover:layers-1-fill-ghost-hover",
+        "group/row relative rounded-[9px]",
+        open && "bg-fill-ghost-selected",
       )}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -228,7 +374,7 @@ function ChannelRow({
         href={`/t/${session.id}`}
         data-row=""
         className={cn(
-          "flex h-9 w-full min-w-0 cursor-pointer select-none items-center gap-xs rounded-lg px-sm text-start outline-hidden focus-visible:shadow-focus group-hover/row:pe-8 group-focus-within/row:pe-8 group-has-[[aria-expanded=true]]/row:pe-8 group-has-[[data-popup-open]]/row:pe-8 pointer-coarse:pe-8",
+          "flex h-[34px] w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[9px] px-2.5 text-start outline-hidden focus-visible:shadow-focus group-hover/row:pe-8 group-focus-within/row:pe-8 group-has-[[aria-expanded=true]]/row:pe-8 group-has-[[data-popup-open]]/row:pe-8 pointer-coarse:pe-8",
           !open &&
             "group-hover/row:bg-fill-ghost-hover group-has-[[aria-expanded=true]]/row:bg-fill-ghost-hover group-has-[[data-popup-open]]/row:bg-fill-ghost-hover",
         )}
@@ -241,99 +387,44 @@ function ChannelRow({
         }}
         onDoubleClick={() => onStartRename()}
       >
-        <span className="grid h-4 w-6 flex-none place-items-center">
-          <GlyphIcon className={cn("size-4", g.hue)} />
+        <span className="grid size-[18px] flex-none place-items-center">
+          <GlyphIcon size={18} className="size-[18px]" />
         </span>
         <span
           dir={dirOf(label)}
           className={cn(
-            "min-w-0 flex-1 truncate text-body",
-            open ? "text-primary" : "text-secondary",
+            "min-w-0 flex-1 truncate text-[14px] font-medium",
+            open ? "text-primary" : "text-primary/90",
           )}
           title={label}
         >
           {renaming ? <RenameField session={session} onClose={onFinishRename} /> : label}
         </span>
-        {orbStatus ? (
+        {orbStatus === "needs" ? (
+          <span
+            aria-label="Needs you"
+            className="size-[7px] flex-none rounded-full bg-(--yk-needs-you) group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
+          />
+        ) : orbStatus ? (
           <span className="flex-none group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden">
             <Orb status={orbStatus} />
           </span>
         ) : unread && !open ? (
           <span
             aria-label="Unread"
-            className="size-1.75 flex-none rounded-full bg-fill-accent group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
+            className="size-[7px] flex-none rounded-full bg-(--yk-needs-you) group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
           />
         ) : null}
       </a>
       <span data-part="row-end" className={rowEnd}>
-        <Menu>
-          <MenuTrigger
-            data-row-more=""
-            aria-label={`More for the ${label} channel`}
-            className={buttonClass("ghost", "icon-xs")}
-          >
-            <MoreHorizontal />
-          </MenuTrigger>
-          <MenuContent side="bottom" align="start">
-            <MenuItem onClick={() => requestAnimationFrame(onStartRename)}>
-              <Pencil />
-              <span data-slot="menu-item-label" className="min-w-0 truncate">
-                Rename
-              </span>
-            </MenuItem>
-            <MenuItem onClick={handleTogglePin}>
-              {pinned ? <PinOff /> : <Pin />}
-              <span data-slot="menu-item-label" className="min-w-0 truncate">
-                {pinned ? "Unpin" : "Pin"}
-              </span>
-            </MenuItem>
-            <MenuItem onClick={handleToggleUnread}>
-              {unread ? <MailOpen /> : <Mail />}
-              <span data-slot="menu-item-label" className="min-w-0 truncate">
-                {unread ? "Mark read" : "Mark unread"}
-              </span>
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem variant="destructive" onClick={handleDelete}>
-              <Trash2 />
-              <span data-slot="menu-item-label" className="min-w-0 truncate">
-                Delete
-              </span>
-            </MenuItem>
-          </MenuContent>
-        </Menu>
+        <ChannelActionMenu
+          session={session}
+          onStartRename={onStartRename}
+          onDeleted={onDeleted}
+          triggerClassName={buttonClass("ghost", "icon-xs")}
+        />
       </span>
     </li>
-  )
-}
-
-function NewMenu({
-  triggerClassName,
-  onNewChannel,
-  children,
-}: {
-  readonly triggerClassName: string
-  readonly onNewChannel: () => void
-  readonly children: ReactNode
-}) {
-  return (
-    <Menu>
-      <MenuTrigger className={triggerClassName} aria-label="New channel or group">
-        {children}
-      </MenuTrigger>
-      <MenuContent side="bottom" align="start">
-        <MenuItem onClick={onNewChannel}>
-          <span data-slot="menu-item-label" className="min-w-0 truncate">
-            New channel
-          </span>
-        </MenuItem>
-        <MenuItem disabled>
-          <span data-slot="menu-item-label" className="min-w-0 truncate">
-            New group
-          </span>
-        </MenuItem>
-      </MenuContent>
-    </Menu>
   )
 }
 
@@ -424,7 +515,7 @@ function Account({
         aria-label="Account"
       >
         <span
-          className="grid size-avatar-sm flex-none place-items-center rounded-full bg-fill-warning text-[0.5625rem] leading-none font-control text-on-warning"
+          className="grid size-avatar-sm flex-none place-items-center rounded-full bg-fill-accent text-[0.625rem] leading-none font-medium text-on-primary"
           aria-hidden="true"
         >
           {initialOf(displayName) ?? "·"}
@@ -440,22 +531,22 @@ function Account({
           <div className="px-2.5 pt-1.5 pb-2 text-footnote text-secondary">{owner.email}</div>
         )}
         <MenuItem>
-          <Settings />
+          <AppIcon icon={Settings01Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Settings
           </span>
         </MenuItem>
         <MenuItem>
-          <Globe />
+          <AppIcon icon={Globe02Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Language
           </span>
           <MenuShortcut>
-            <ChevronRight className="size-3.5" />
+            <AppIcon icon={ArrowRight01Icon} size={14} />
           </MenuShortcut>
         </MenuItem>
         <MenuItem onClick={onOpenShortcuts}>
-          <Keyboard />
+          <AppIcon icon={KeyboardIcon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Keyboard shortcuts
           </span>
@@ -463,23 +554,23 @@ function Account({
         </MenuItem>
         <MenuSeparator />
         <MenuItem>
-          <HelpCircle />
+          <AppIcon icon={HelpCircleIcon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Get help
           </span>
         </MenuItem>
         <MenuItem>
-          <Info />
+          <AppIcon icon={InformationCircleIcon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Learn more
           </span>
           <MenuShortcut>
-            <ChevronRight className="size-3.5" />
+            <AppIcon icon={ArrowRight01Icon} size={14} />
           </MenuShortcut>
         </MenuItem>
         <MenuSeparator />
         <MenuItem>
-          <LogOut />
+          <AppIcon icon={Logout01Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Log out
           </span>
@@ -502,11 +593,26 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
   const [naming, setNaming] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
 
+  const mainSession = useMemo(
+    () => sessions.find((s) => s.id === MAIN_THREAD_ID) ?? null,
+    [sessions],
+  )
   const channels = useMemo(
     () => sessions.filter((s) => s.id !== MAIN_THREAD_ID && !s.meta?.archived),
     [sessions],
   )
+  const pinnedChannels = useMemo(
+    () => channels.filter((s) => Boolean(s.meta?.pinned)),
+    [channels],
+  )
+  const unpinnedChannels = useMemo(
+    () => channels.filter((s) => !s.meta?.pinned),
+    [channels],
+  )
+
   const isEverything = !activeThreadId || activeThreadId === MAIN_THREAD_ID
+  const mainGlyph = glyphOf({ id: MAIN_THREAD_ID })
+  const MainGlyphIcon = mainGlyph.Icon
 
   const handleSelectThread = (id: string) => {
     openThread(id)
@@ -525,6 +631,10 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
     handleSelectThread(id)
   }
 
+  const mainPreview =
+    mainSession?.preview?.trim() ||
+    (mainSession?.busy ? "Working…" : "Main workspace thread")
+
   return (
     <>
       <aside
@@ -538,57 +648,38 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
       >
         <nav
           aria-label="Channels"
-          className="flex h-full w-(--spacing-nav) min-h-0 flex-col overflow-hidden border-e bg-page"
+          className="flex h-full w-(--spacing-nav) min-h-0 flex-col overflow-hidden border-e border-hairline bg-surface-sidebar"
         >
-          <div className="mx-pad-sm flex shrink-0 items-center gap-1 border-b pt-[calc(var(--cds-pad-md)+(var(--cds-h-control)-var(--cds-avatar-md))/2)] pb-sm">
-            <span className="grid size-avatar-md flex-none place-items-center">
-              <IconButton
-                data-sidebar-close=""
-                variant="ghost-muted"
-                size="icon-sm"
-                label="Hide sidebar"
-                side="right"
-                onClick={() => toggleSidebar(false)}
-              >
-                <PanelLeft className="size-5" />
-              </IconButton>
-            </span>
-            <h2 className="m-0 flex min-w-0 flex-1 items-center">
-              <a
-                href={`/t/${MAIN_THREAD_ID}`}
-                className="rounded-sm font-voice text-wordmark text-primary no-underline outline-hidden focus-visible:shadow-focus"
-                onClick={(e) => {
-                  e.preventDefault()
-                  handleSelectThread(MAIN_THREAD_ID)
-                }}
-              >
-                Tock
-              </a>
-            </h2>
-            <Menu>
-              <MenuTrigger
-                className={buttonClass("ghost-muted", "icon-sm", "cds-size-base")}
-                aria-label="More options"
-              >
-                <MoreHorizontal className="size-5" />
-              </MenuTrigger>
-              <MenuContent side="bottom" align="center">
-                <MenuItem onClick={() => setShortcutsOpen(true)}>
-                  <Keyboard />
-                  <span data-slot="menu-item-label" className="min-w-0 truncate">
-                    Keyboard shortcuts
-                  </span>
-                </MenuItem>
-              </MenuContent>
-            </Menu>
+          {/* Kat's top bar: Search trigger + New channel (+) + collapse */}
+          <div className="flex shrink-0 items-center gap-0.5 px-2 pt-3 pb-1.5">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-start text-[14px] text-secondary transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary outline-hidden focus-visible:shadow-focus"
+            >
+              <AppIcon icon={Search01Icon} size={17} className="shrink-0" />
+              <span className="flex-1 truncate">Search</span>
+            </button>
             <IconButton
               variant="ghost-muted"
-              size="icon-sm"
-              label="Search"
+              size="icon-xs"
+              label="New channel"
               side="bottom"
-              onClick={() => setPaletteOpen(true)}
+              className="size-7 rounded-lg"
+              onClick={() => setNaming(true)}
             >
-              <Search className="size-5" />
+              <AppIcon icon={Add01Icon} size={18} />
+            </IconButton>
+            <IconButton
+              data-sidebar-close=""
+              variant="ghost-muted"
+              size="icon-xs"
+              label="Hide sidebar"
+              side="bottom"
+              className="size-7 rounded-lg"
+              onClick={() => toggleSidebar(false)}
+            >
+              <AppIcon icon={SidebarLeft01Icon} size={16} />
             </IconButton>
           </div>
 
@@ -597,51 +688,16 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
             viewportClassName="overflow-x-hidden"
             orientation="vertical"
           >
-            <div className="flex flex-col" data-roster="">
-              <ul className="m-0 flex shrink-0 list-none flex-col gap-xs px-sm pt-1">
-                <li
-                  className={cn(
-                    "group/row relative rounded-xl",
-                    isEverything && "bg-fill-ghost-selected hover:layers-1-fill-ghost-hover",
-                  )}
+            <div className="flex flex-col px-2 py-0.5" data-roster="">
+              {/* Kat's 4-column centered pin grid */}
+              {pinnedChannels.length > 0 && (
+                <div
+                  data-pin-grid=""
+                  aria-label="Pinned channels"
+                  className="-mx-0.5 mt-1 mb-3 flex flex-wrap justify-center gap-y-1"
                 >
-                  <a
-                    href={`/t/${MAIN_THREAD_ID}`}
-                    aria-current={isEverything ? "page" : undefined}
-                    className={cn(
-                      "flex w-full min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 rounded-xl px-sm py-1 ps-0.5 text-start outline-hidden focus-visible:shadow-focus group-hover/row:pe-14 group-focus-within/row:pe-14 pointer-coarse:pe-14",
-                      !isEverything && "group-hover/row:bg-fill-ghost-hover",
-                    )}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      handleSelectThread(MAIN_THREAD_ID)
-                    }}
-                  >
-                    <span className="grid size-7 flex-none place-items-center">
-                      <Layers className="size-4 text-channel-clay-ink" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-body font-control text-primary">
-                      Everything
-                    </span>
-                  </a>
-                  <span data-part="row-end" className={rowEnd}>
-                    <NewMenu
-                      triggerClassName={buttonClass("ghost", "icon-xs")}
-                      onNewChannel={() => setNaming(true)}
-                    >
-                      <Plus />
-                    </NewMenu>
-                  </span>
-                </li>
-              </ul>
-
-              <div className="relative flex shrink-0 flex-col gap-0.5 px-sm pb-sm">
-                <ul
-                  aria-label="Channels"
-                  className="-mx-2 -my-0.5 flex shrink-0 list-none flex-col gap-0.5 px-2 py-0.5"
-                >
-                  {channels.map((session) => (
-                    <ChannelRow
+                  {pinnedChannels.map((session) => (
+                    <PinnedTile
                       key={session.id}
                       session={session}
                       open={activeThreadId === session.id}
@@ -654,30 +710,78 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
                       }}
                     />
                   ))}
-                </ul>
-                <div className="flex shrink-0 items-center gap-xs pe-1">
-                  <NewMenu
-                    triggerClassName="ms-6 flex h-9 w-full min-w-0 cursor-pointer items-center gap-xs rounded-lg px-sm text-start text-body text-secondary outline-hidden transition-[background-color] duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus data-popup-open:bg-fill-ghost-hover"
-                    onNewChannel={() => setNaming(true)}
-                  >
-                    <span className="grid h-4 w-6 flex-none place-items-center">
-                      <Plus className="size-4" />
-                    </span>
-                    New channel
-                  </NewMenu>
                 </div>
-              </div>
+              )}
+
+              {/* Main workspace thread row (Yuki / Everything) */}
+              <a
+                href={`/t/${MAIN_THREAD_ID}`}
+                aria-current={isEverything ? "page" : undefined}
+                onPointerEnter={() => warmThread(MAIN_THREAD_ID)}
+                onClick={(e) => {
+                  e.preventDefault()
+                  handleSelectThread(MAIN_THREAD_ID)
+                }}
+                style={{ "--pin-tint": mainGlyph.pinTintVar } as CSSProperties}
+                className={cn(
+                  "mb-0.5 flex w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-start no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                  isEverything ? "bg-fill-ghost-selected" : "hover:bg-fill-ghost-hover",
+                )}
+              >
+                <span
+                  style={{
+                    backgroundColor: `color-mix(in srgb, ${mainGlyph.pinTintVar} 15%, var(--cds-surface-0))`,
+                  }}
+                  className="grid size-8 flex-none place-items-center rounded-full"
+                >
+                  <MainGlyphIcon size={18} className="size-[18px]" />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-[15px] leading-5 font-semibold text-primary">
+                    Everything
+                  </span>
+                  <span className="truncate text-[13px] leading-[18px] text-secondary">
+                    {mainPreview}
+                  </span>
+                </span>
+                {mainSession?.status === "needs" ? (
+                  <span className="size-[7px] flex-none rounded-full bg-(--yk-needs-you)" />
+                ) : mainSession?.busy ? (
+                  <Orb status="working" />
+                ) : null}
+              </a>
+
+              {/* Unpinned channels list */}
+              <ul
+                aria-label="Channels"
+                className="m-0 mt-1 flex shrink-0 list-none flex-col gap-0.5 p-0 pb-3"
+              >
+                {unpinnedChannels.map((session) => (
+                  <ChannelRow
+                    key={session.id}
+                    session={session}
+                    open={activeThreadId === session.id}
+                    renaming={renamingId === session.id}
+                    onStartRename={() => setRenamingId(session.id)}
+                    onFinishRename={() => setRenamingId(null)}
+                    onSelect={() => handleSelectThread(session.id)}
+                    onDeleted={() => {
+                      if (activeThreadId === session.id) handleSelectThread(MAIN_THREAD_ID)
+                    }}
+                  />
+                ))}
+              </ul>
             </div>
           </ScrollArea>
 
-          <div className="flex shrink-0 items-center gap-xs border-t p-sm">
+          <div className="flex shrink-0 items-center gap-1 border-t border-hairline px-2.5 py-2">
             <Account owner={owner} onOpenShortcuts={() => setShortcutsOpen(true)} />
-            <span className="flex items-center gap-xs">
+            <span className="flex items-center gap-0.5">
               <IconButton label="Get the app" size="icon-xs" variant="ghost-muted">
-                <Smartphone />
+                <AppIcon icon={SmartPhone01Icon} size={15} />
               </IconButton>
               <IconButton label="Send feedback" size="icon-xs" variant="ghost-muted">
-                <Megaphone />
+                <AppIcon icon={Megaphone01Icon} size={15} />
               </IconButton>
             </span>
           </div>

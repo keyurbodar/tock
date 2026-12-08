@@ -1,20 +1,20 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
-  ChevronDown,
-  ChevronUp,
-  Files,
-  Layers,
-  Mail,
-  MailOpen,
-  PanelLeft,
-  PanelRight,
-  Pencil,
-  Pin,
-  PinOff,
-  Search,
-  Trash2,
-  X,
-} from "lucide-react"
+  ArrowDown01Icon,
+  ArrowUp01Icon,
+  Cancel01Icon,
+  Delete02Icon,
+  Folder01Icon,
+  Mail01Icon,
+  MailOpen01Icon,
+  PencilEdit02Icon,
+  PinIcon,
+  PinOffIcon,
+  Search01Icon,
+  SidebarLeft01Icon,
+  SidebarRight01Icon,
+} from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { Button, buttonClass, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/controls"
@@ -115,7 +115,7 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
       className="flex h-7 min-w-0 items-center gap-1 rounded-md bg-line-strong pr-0.5 pl-2"
     >
       <span className="text-secondary">
-        <Search className="size-3.5" aria-hidden="true" />
+        <AppIcon icon={Search01Icon} size={14} />
       </span>
       <input
         ref={inputRef}
@@ -157,7 +157,7 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
         disabled={count === 0}
         onClick={() => step(-1)}
       >
-        <ChevronUp className="size-3" />
+        <AppIcon icon={ArrowUp01Icon} size={13} />
       </IconButton>
       <IconButton
         size="icon-xs"
@@ -165,10 +165,10 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
         disabled={count === 0}
         onClick={() => step(1)}
       >
-        <ChevronDown className="size-3" />
+        <AppIcon icon={ArrowDown01Icon} size={13} />
       </IconButton>
       <IconButton size="icon-xs" label="Close search" onClick={onClose}>
-        <X className="size-3" />
+        <AppIcon icon={Cancel01Icon} size={13} />
       </IconButton>
     </div>
   )
@@ -300,14 +300,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
     return artifactCount + fileCount
   }, [artifacts, isMain, sessionId, storedFiles, workspaceFiles])
 
-  const glyphIcon = isMain ? (
-    <Layers
-      className="size-4 shrink-0 text-channel-clay-ink"
-      aria-hidden="true"
-    />
-  ) : (
-    <GlyphIcon className={cn("size-4 shrink-0", glyph.hue)} aria-hidden="true" />
-  )
+  const glyphIcon = <GlyphIcon size={18} className="size-[18px] shrink-0" />
 
   const handleDelete = () => {
     if (!session || isMain) return
@@ -334,7 +327,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
               side="bottom"
               onClick={() => toggleSidebar(true)}
             >
-              <PanelLeft className="size-5" />
+              <AppIcon icon={SidebarLeft01Icon} size={18} />
             </IconButton>
           </span>
         )}
@@ -346,7 +339,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
             side="bottom"
             onClick={() => toggleSidebar(true)}
           >
-            <PanelLeft className="size-5" />
+            <AppIcon icon={SidebarLeft01Icon} size={18} />
           </IconButton>
         </span>
 
@@ -369,12 +362,12 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                     {title}
                   </span>
                 </span>
-                <ChevronDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+                <AppIcon icon={ArrowDown01Icon} size={13} className="shrink-0 opacity-60" />
               </MenuTrigger>
               <MenuContent align="start" sideOffset={4}>
                 {!isMain && (
                   <MenuItem onClick={() => setRenaming(true)}>
-                    <Pencil className="size-4" />
+                    <AppIcon icon={PencilEdit02Icon} size={15} />
                     <span>Rename</span>
                   </MenuItem>
                 )}
@@ -387,13 +380,13 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                 >
                   {session.meta?.pinned ? (
                     <>
-                      <PinOff className="size-4" />
+                      <AppIcon icon={PinOffIcon} size={15} />
                       <span>Unpin</span>
                     </>
                   ) : (
                     <>
-                      <Pin className="size-4" />
-                      <span>Pin</span>
+                      <AppIcon icon={PinIcon} size={15} />
+                      <span>Pin to grid</span>
                     </>
                   )}
                 </MenuItem>
@@ -406,12 +399,12 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                 >
                   {session.meta?.unread ? (
                     <>
-                      <MailOpen className="size-4" />
+                      <AppIcon icon={MailOpen01Icon} size={15} />
                       <span>Mark read</span>
                     </>
                   ) : (
                     <>
-                      <Mail className="size-4" />
+                      <AppIcon icon={Mail01Icon} size={15} />
                       <span>Mark unread</span>
                     </>
                   )}
@@ -420,7 +413,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                   <>
                     <MenuSeparator />
                     <MenuItem variant="danger" onClick={handleDelete}>
-                      <Trash2 className="size-4" />
+                      <AppIcon icon={Delete02Icon} size={15} />
                       <span>Delete</span>
                     </MenuItem>
                   </>
@@ -454,7 +447,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
             aria-label={`Channel files and artifacts (${channelItemCount})`}
             onClick={() => selectRightTab("files")}
           >
-            <Files className="size-4" aria-hidden="true" />
+            <AppIcon icon={Folder01Icon} size={15} />
             <span>{channelItemCount}</span>
           </Button>
 
@@ -465,7 +458,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
               side="bottom"
               onClick={() => toggleRightSidebar(true)}
             >
-              <PanelRight className="size-5" />
+              <AppIcon icon={SidebarRight01Icon} size={18} />
             </IconButton>
           )}
         </div>

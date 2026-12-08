@@ -67,7 +67,7 @@ let cachedThemePayload: (ThemePayload & { readonly stamp: string }) | undefined
 const themeStamp = (root: HTMLElement): string =>
   `${root.className}\u0001${root.getAttribute("style") ?? ""}\u0001${root.dataset.theme ?? ""}`
 
-const VISUAL_BOOTSTRAP_REV = 2
+const VISUAL_BOOTSTRAP_REV = 3
 
 function resolveCssColor(raw: string): string {
   if (!raw || !raw.includes("var(") || typeof document === "undefined") return raw

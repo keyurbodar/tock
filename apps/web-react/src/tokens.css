@@ -1343,6 +1343,196 @@
   --focus-ring-outline: var(--focus-ring-width) solid var(--focus-ring-color);
 }
 
+/*
+ * Yuki palette: Moss with Rose accent & medium channel bubbles (32% over Moss page-bg).
+ * Preserves the full CDS primitive -> semantic -> Tailwind component token structure while
+ * supplying complete Moss neutral shades, Rose accent shades, Moss-tuned chart tokens, and
+ * Yuki pin/tint tokens (`--yk-*`).
+ */
+:root,
+:root[data-theme="moss"][data-accent="rose"][data-bubbles="medium"] {
+  /* Moss neutral primitive shades */
+  --cds-moss-0: #ffffff;
+  --cds-moss-50: #ededeb;
+  --cds-moss-100: #d4d6d1;
+  --cds-moss-200: #b2b5ae;
+  --cds-moss-300: #8b8d87;
+  --cds-moss-400: #686a65;
+  --cds-moss-500: #4c4e49;
+  --cds-moss-600: #393b37;
+  --cds-moss-700: #2d2e2b;
+  --cds-moss-750: #262724;
+  --cds-moss-800: #1f201e;
+  --cds-moss-850: #1b1c1a;
+  --cds-moss-900: #151614;
+
+  /* Rose accent primitive ramp */
+  --cds-rose-50: #ffe8ee;
+  --cds-rose-100: #ffd2df;
+  --cds-rose-200: #ff9fb8;
+  --cds-rose-250: #f27a9a;
+  --cds-rose-300: #ef5d84;
+  --cds-rose-400: #e54d76;
+  --cds-rose-450: #ef5d84;
+  --cds-rose-500: #d6456d;
+  --cds-rose-600: #b63258;
+  --cds-rose-600-a2: rgb(239 93 132 / 0.06);
+  --cds-rose-600-a4: rgb(239 93 132 / 0.14);
+  --cds-rose-700: #8b2342;
+  --cds-rose-800: #5e172c;
+  --cds-rose-850: #3a0e1b;
+
+  /* Surfaces (one-plane Moss ground) */
+  --cds-page-bg: var(--cds-moss-850);
+  --cds-surface-sidebar: var(--cds-moss-850);
+  --cds-surface-1: var(--cds-moss-850);
+  --cds-surface-panel: var(--cds-moss-850);
+  --cds-surface-0: var(--cds-moss-900);
+  --cds-surface-2: var(--cds-moss-800);
+  --cds-surface-3: var(--cds-moss-800);
+  --cds-surface-popover: var(--cds-moss-750);
+  --cds-fill-control: var(--cds-moss-750);
+  --cds-bg-user-message: var(--cds-moss-750);
+  --cds-fill-control-hover: var(--cds-moss-700);
+  --cds-bg-neutral: var(--cds-moss-750);
+  --cds-bg-neutral-hover: var(--cds-moss-700);
+  --cds-scrollbar-thumb: var(--cds-moss-500);
+  --cds-scrollbar-thumb-hover: var(--cds-moss-400);
+  --cds-scrollbar-thumb-active: var(--cds-moss-300);
+
+  /* Text */
+  --cds-text-primary: var(--cds-moss-50);
+  --cds-text-secondary: var(--cds-moss-300);
+  --cds-text-muted: var(--cds-moss-400);
+  --cds-text-accent: var(--cds-rose-200);
+  --cds-on-primary: var(--cds-moss-0);
+  --cds-solid-primary: var(--cds-moss-50);
+  --cds-solid-secondary: var(--cds-moss-100);
+  --cds-solid-muted: var(--cds-moss-300);
+
+  /* Lines and ghost fills */
+  --cds-border: rgb(255 255 255 / 0.075);
+  --cds-border-strong: rgb(255 255 255 / 0.12);
+  --cds-border-line: rgb(255 255 255 / 0.12);
+  --cds-border-line-muted: rgb(255 255 255 / 0.1);
+  --cds-fill-field: rgb(255 255 255 / 0.03);
+  --cds-fill-ghost-hover: rgb(255 255 255 / 0.05);
+  --cds-fill-ghost-selected: rgb(255 255 255 / 0.08);
+  --cds-fill-secondary: rgb(255 255 255 / 0.09);
+  --cds-fill-secondary-hover: rgb(255 255 255 / 0.13);
+
+  /* Accent role: Rose */
+  --cds-role-accent-50: var(--cds-rose-50);
+  --cds-role-accent-100: var(--cds-rose-100);
+  --cds-role-accent-250: var(--cds-rose-250);
+  --cds-role-accent-300: var(--cds-rose-300);
+  --cds-role-accent-400: var(--cds-rose-400);
+  --cds-role-accent-450: var(--cds-rose-450);
+  --cds-role-accent-600: var(--cds-rose-600);
+  --cds-role-accent-700: var(--cds-rose-700);
+  --cds-role-accent-800: var(--cds-rose-800);
+  --cds-role-accent-850: var(--cds-rose-850);
+  --cds-role-accent-fill: var(--cds-rose-450);
+  --cds-role-accent-fill-hover: var(--cds-rose-250);
+  --cds-role-accent-on: var(--cds-moss-0);
+  --cds-fill-accent: var(--cds-rose-300);
+  --cds-fill-primary: var(--cds-rose-300);
+  --cds-border-accent: var(--cds-rose-300);
+  --cds-fill-accent-hover: var(--cds-rose-250);
+  --cds-fill-primary-hover: var(--cds-rose-250);
+  --cds-bg-accent: color-mix(in srgb, var(--cds-rose-450) 14%, transparent);
+  --cds-bg-accent-layer: color-mix(in srgb, var(--cds-rose-450) 7%, transparent);
+  --cds-bg-accent-muted: color-mix(in srgb, var(--cds-rose-450) 10%, transparent);
+  --cds-focus-halo-steps: 0 0 0 7px var(--cds-rose-600-a2), 0 0 0 5.6px var(--cds-rose-600-a2), 0 0 0 4.5px var(--cds-rose-600-a4), 0 0 0 3.6px var(--cds-rose-600-a4), 0 0 0 2.9px var(--cds-rose-600-a4), 0 0 0 2.3px var(--cds-rose-600-a4), 0 0 0 1.7px var(--cds-rose-600-a4);
+
+  /* Status */
+  --cds-fill-warning: #fbb315;
+  --cds-text-warning: #e49c06;
+  --cds-fill-success: #0aac23;
+  --cds-text-success: #53c556;
+  --cds-fill-danger: #f17778;
+  --cds-text-danger: #f7a7a7;
+
+  /* Tints */
+  --cds-text-tint-green: #53c556;
+  --cds-text-tint-blue: #6aabf1;
+  --cds-text-tint-magenta: #ee7fac;
+  --cds-text-tint-violet: #a89af0;
+  --cds-text-tint-orange: #f6b293;
+  --cds-text-tint-yellow: #e49c06;
+  --cds-text-tint-aqua: #2bc6a5;
+  --cds-text-tint-red: #f49090;
+
+  /* Channels: colour, ink, medium bubble (32% over Moss page-bg) */
+  --cds-channel-cactus: #ced6bf;
+  --cds-channel-cactus-ink: #53c556;
+  --cds-channel-cactus-bubble: #54584f;
+  --cds-channel-clay: #d97757;
+  --cds-channel-clay-ink: #f6b293;
+  --cds-channel-clay-bubble: #58392e;
+  --cds-channel-clover: #ebcccc;
+  --cds-channel-clover-ink: #f4b0b1;
+  --cds-channel-clover-bubble: #5e5453;
+  --cds-channel-cornflower: #6a9bcc;
+  --cds-channel-cornflower-ink: #6aabf1;
+  --cds-channel-cornflower-bubble: #344553;
+  --cds-channel-heather: #cbcadb;
+  --cds-channel-heather-ink: #a89af0;
+  --cds-channel-heather-bubble: #535458;
+  --cds-channel-jade: #ebc9b7;
+  --cds-channel-jade-ink: #efb596;
+  --cds-channel-jade-bubble: #5e534c;
+  --cds-channel-mineral: #629987;
+  --cds-channel-mineral-ink: #2bc6a5;
+  --cds-channel-mineral-bubble: #32443d;
+  --cds-channel-ochre: #f0ac54;
+  --cds-channel-ochre-ink: #e49c06;
+  --cds-channel-ochre-bubble: #5f4a2d;
+  --cds-channel-plum: #c5d3e0;
+  --cds-channel-plum-ink: #a5c9e9;
+  --cds-channel-plum-bubble: #515759;
+  --cds-channel-rose: #c46686;
+  --cds-channel-rose-ink: #ee7fac;
+  --cds-channel-rose-bubble: #51343d;
+
+  /* Visualizations & Charts tuned for Moss + Rose */
+  --cds-chart-axis: var(--cds-moss-600);
+  --cds-chart-baseline: var(--cds-moss-600);
+  --cds-chart-grid: rgb(255 255 255 / 0.06);
+  --cds-chart-muted: var(--cds-moss-300);
+  --cds-chart-reference: var(--cds-moss-200);
+  --cds-chart-card: var(--cds-moss-800);
+  --cds-chart-categorical-1: #ef5d84;
+  --cds-chart-categorical-2: #6aabf1;
+  --cds-chart-categorical-3: #2bc6a5;
+  --cds-chart-categorical-4: #f6c453;
+  --cds-chart-categorical-5: #b6a9f4;
+  --cds-chart-categorical-6: #a3cf7a;
+  --cds-chart-categorical-7: #f07f52;
+  --cds-chart-categorical-8: #f49090;
+  --cds-chart-sequential-1: var(--cds-rose-800);
+  --cds-chart-sequential-2: var(--cds-rose-700);
+  --cds-chart-sequential-3: var(--cds-rose-600);
+  --cds-chart-sequential-4: var(--cds-rose-500);
+  --cds-chart-sequential-5: var(--cds-rose-300);
+  --cds-chart-sequential-6: var(--cds-rose-250);
+  --cds-chart-sequential-7: var(--cds-rose-200);
+
+  /* Chat icons (duetoicons dark tints) and Kat pin grid */
+  --yk-tint-rose: #f08cb5;
+  --yk-tint-matcha: #a3cf7a;
+  --yk-tint-cornflower: #7fb8f4;
+  --yk-tint-amber: #f6c453;
+  --yk-tint-lagoon: #52cbe0;
+  --yk-tint-terracotta: #f07f52;
+  --yk-tint-heather: #b6a9f4;
+  --yk-tint-clay: #f19264;
+  --yk-pin-bg: color-mix(in srgb, var(--pin-tint) 13%, var(--cds-surface-0));
+  --yk-pin-bg-open: color-mix(in srgb, var(--pin-tint) 18%, var(--cds-surface-0));
+  --yk-pin-cell-open: color-mix(in srgb, var(--cds-text-primary) 8%, transparent);
+  --yk-needs-you: var(--cds-fill-warning);
+}
+
 /* The composer's measured height, written by the composer on each element that pads for it (chat/reserve.ts), so a
    composer resize restyles only those. Not inherited; the initial value is the resting one-line composer. */
 @property --composer-reserve {

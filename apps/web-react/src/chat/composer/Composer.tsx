@@ -28,8 +28,9 @@ import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/
 import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
 import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
 import { fileParts, MAIN_THREAD_ID, type EntryRecord, type MentionKind } from "@tock/protocol"
+import { ArrowUp01Icon, StopIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
-  ArrowUp,
   AtSign,
   Bookmark,
   CornerUpLeft,
@@ -38,7 +39,6 @@ import {
   Keyboard,
   Paperclip,
   Plus,
-  Square,
   WifiOff,
   X,
 } from "lucide-react"
@@ -501,7 +501,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
               data-held={held ? "" : undefined}
               className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-fill-primary text-on-primary transition-colors duration-fast hover:bg-fill-primary-hover data-held:bg-fill-accent"
             >
-              <ArrowUp className="size-4" aria-hidden="true" />
+              <AppIcon icon={ArrowUp01Icon} size={17} strokeWidth={2.2} />
             </button>
           ) : null}
           <button
@@ -516,7 +516,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
                 : "bg-fill-primary text-on-primary hover:bg-fill-primary-hover",
             )}
           >
-            <Square className="size-3 fill-current" aria-hidden="true" />
+            <AppIcon icon={StopIcon} size={14} />
           </button>
         </>
       ) : (
@@ -536,7 +536,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
                 : "pointer-events-none bg-fill-disabled text-button-disabled",
           )}
         >
-          <ArrowUp className="size-4" aria-hidden="true" />
+          <AppIcon icon={ArrowUp01Icon} size={17} strokeWidth={2.2} />
         </button>
       )}
     </div>

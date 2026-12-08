@@ -1,16 +1,15 @@
 import {
-  File,
-  FileCode2,
-  FileText,
-  Files,
-  Image as ImageIcon,
-  ListChecks,
-  Maximize2,
-  Minimize2,
-  PanelRightClose,
-  Sparkles,
-  X,
-} from "lucide-react"
+  Cancel01Icon,
+  CheckListIcon,
+  File01Icon,
+  Folder01Icon,
+  Maximize01Icon,
+  Minimize01Icon,
+  SidebarRight01Icon,
+  SparklesIcon,
+} from "@hugeicons/core-free-icons"
+import { FileCode2, FileText, Image as ImageIcon } from "lucide-react"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   lazy,
   Suspense,
@@ -53,8 +52,8 @@ function isViewerTab(tab: RightSidebarTab): boolean {
 }
 
 function DynamicTabIcon({ tab }: { readonly tab: RightSidebarTab }) {
-  if (tab.kind === "task") return <ListChecks className="size-3.5 shrink-0" />
-  if (tab.kind === "artifact") return <Sparkles className="size-3.5 shrink-0" />
+  if (tab.kind === "task") return <AppIcon icon={CheckListIcon} size={14} className="shrink-0" />
+  if (tab.kind === "artifact") return <AppIcon icon={SparklesIcon} size={14} className="shrink-0" />
   if (tab.fileKind === "image" || tab.mime?.startsWith("image/")) {
     return <ImageIcon className="size-3.5 shrink-0" />
   }
@@ -62,7 +61,7 @@ function DynamicTabIcon({ tab }: { readonly tab: RightSidebarTab }) {
   if (tab.fileKind === "doc" || tab.fileKind === "pdf" || tab.mime === "application/pdf") {
     return <FileText className="size-3.5 shrink-0" />
   }
-  return <File className="size-3.5 shrink-0" />
+  return <AppIcon icon={File01Icon} size={14} className="shrink-0" />
 }
 
 export function RightSidebar({
@@ -221,7 +220,7 @@ export function RightSidebar({
                 className="size-3.5 animate-spin rounded-full border-[1.5px] border-line border-t-fill-accent"
               />
             ) : (
-              <ListChecks className="size-3.5" />
+              <AppIcon icon={CheckListIcon} size={14} />
             )}
             <span>Tasks</span>
             {needsYou > 0 && (
@@ -246,7 +245,7 @@ export function RightSidebar({
                 : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
             )}
           >
-            <Files className="size-3.5" />
+            <AppIcon icon={Folder01Icon} size={14} />
             <span>Files</span>
           </button>
         </div>
@@ -309,7 +308,7 @@ export function RightSidebar({
                     active && "opacity-75 hover:opacity-100",
                   )}
                 >
-                  <X className="size-3" />
+                  <AppIcon icon={Cancel01Icon} size={12} />
                 </button>
               </div>
             )
@@ -325,9 +324,9 @@ export function RightSidebar({
             onClick={() => toggleRightSidebarExpanded()}
           >
             {rightSidebarExpanded ? (
-              <Minimize2 className="size-3.5" />
+              <AppIcon icon={Minimize01Icon} size={14} />
             ) : (
-              <Maximize2 className="size-3.5" />
+              <AppIcon icon={Maximize01Icon} size={14} />
             )}
           </IconButton>
 
@@ -338,7 +337,7 @@ export function RightSidebar({
             label="Hide workspace sidebar"
             onClick={() => toggleRightSidebar(false)}
           >
-            <PanelRightClose className="size-4" />
+            <AppIcon icon={SidebarRight01Icon} size={15} />
           </IconButton>
         </div>
       </div>

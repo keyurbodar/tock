@@ -19,16 +19,15 @@ import {
 import { videoMimeType } from "@tock/client/shared/video"
 import { fileParts, splitMentions } from "@tock/protocol"
 import {
-  Check,
-  Clock,
-  Copy,
-  FileText,
-  MoreHorizontal,
-  Play,
-  Plus,
-  Reply,
-  SmilePlus,
-} from "lucide-react"
+  Add01Icon,
+  ArrowTurnBackwardIcon,
+  Copy01Icon,
+  MoreHorizontalCircle01Icon,
+  SmilePlusIcon,
+  Tick01Icon,
+} from "@hugeicons/core-free-icons"
+import { Clock, FileText, Play } from "lucide-react"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { isImage, isVideo } from "~/chat/composer/attachments"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {
@@ -382,7 +381,7 @@ function MuseActionBar({
           />
         }
       >
-        <SmilePlus className="size-[17px]" aria-hidden="true" />
+        <AppIcon icon={SmilePlusIcon} size={17} />
       </PopoverTrigger>
       <PopoverContent
         side="top"
@@ -423,7 +422,7 @@ function MuseActionBar({
                 gridOpen && "bg-fill-ghost-selected text-primary",
               )}
             >
-              <Plus className="size-4" aria-hidden="true" />
+              <AppIcon icon={Add01Icon} size={16} />
             </button>
           </div>
           {gridOpen && (
@@ -444,7 +443,7 @@ function MuseActionBar({
       onClick={handleReply}
       className={ACTION_ICON_BTN}
     >
-      <Reply className="size-[17px]" aria-hidden="true" />
+      <AppIcon icon={ArrowTurnBackwardIcon} size={17} />
     </button>
   ) : null
 
@@ -460,14 +459,14 @@ function MuseActionBar({
           />
         }
       >
-        <MoreHorizontal className="size-[17px]" aria-hidden="true" />
+        <AppIcon icon={MoreHorizontalCircle01Icon} size={17} />
       </MenuTrigger>
       <MenuContent width="content" align={align} sideOffset={6}>
         <MenuItem closeOnClick={false} onClick={handleCopy}>
           {copied ? (
-            <Check className="size-3.5 text-success" aria-hidden="true" />
+            <AppIcon icon={Tick01Icon} size={14} className="text-success" />
           ) : (
-            <Copy className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Copy01Icon} size={14} />
           )}
           <span>{copied ? "Copied" : "Copy message"}</span>
         </MenuItem>
