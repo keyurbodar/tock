@@ -275,7 +275,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
 // ============================================================================
 
 const fieldSurfaceClass =
-  "w-full min-w-0 rounded bg-fill-field px-md text-base pointer-fine:text-body font-normal text-primary shadow-field-ring outline-none placeholder:text-muted transition-[box-shadow,background-color] duration-fast ease-out enabled:[&:hover:not(:focus)]:shadow-field-hover focus-visible:shadow-focus aria-invalid:shadow-field-invalid disabled:pointer-events-none disabled:opacity-disabled"
+  "w-full min-w-0 rounded border border-line bg-fill-field px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color] duration-fast ease-out hover:border-strong focus:border-stronger aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   bare?: boolean

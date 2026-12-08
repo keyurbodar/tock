@@ -10,15 +10,13 @@ import {
   Logout01Icon,
   Mail01Icon,
   MailOpen01Icon,
-  Megaphone01Icon,
   MoreHorizontalCircle01Icon,
+  Notification01Icon,
   PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
   Search01Icon,
   Settings01Icon,
-  SidebarLeft01Icon,
-  SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
 import {
   useEffect,
@@ -499,7 +497,7 @@ function NewChannelDialog({
   )
 }
 
-function Account({
+function SettingsMenu({
   owner,
   onOpenShortcuts,
 }: {
@@ -511,25 +509,27 @@ function Account({
   return (
     <Menu>
       <MenuTrigger
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl py-sm ps-1.5 pe-sm text-start outline-hidden transition-[background-color] duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover data-popup-open:bg-fill-ghost-hover"
-        aria-label="Account"
+        className="grid size-7 flex-none cursor-pointer place-items-center rounded-lg text-secondary outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary aria-expanded:bg-fill-ghost-hover data-popup-open:bg-fill-ghost-hover"
+        aria-label="Settings and account"
       >
-        <span
-          className="grid size-avatar-sm flex-none place-items-center rounded-full bg-fill-accent text-[0.625rem] leading-none font-medium text-on-primary"
-          aria-hidden="true"
-        >
-          {initialOf(displayName) ?? "·"}
-        </span>
-        <span className="flex min-w-0 flex-1 items-center gap-1 text-body">
-          <span className="min-w-0 truncate font-control text-primary">{displayName}</span>
-          <span className="text-secondary">·</span>
-          <span className="text-secondary">Pro</span>
-        </span>
+        <AppIcon icon={Settings01Icon} size={18} />
       </MenuTrigger>
       <MenuContent side="top" align="start" className="w-65.5">
-        {owner?.email && (
-          <div className="px-2.5 pt-1.5 pb-2 text-footnote text-secondary">{owner.email}</div>
-        )}
+        <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
+          <span
+            className="grid size-avatar-sm flex-none place-items-center rounded-full bg-fill-accent text-[0.625rem] leading-none font-medium text-on-primary"
+            aria-hidden="true"
+          >
+            {initialOf(displayName) ?? "·"}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-body font-control text-primary">{displayName}</div>
+            {owner?.email && (
+              <div className="truncate text-caption text-secondary">{owner.email}</div>
+            )}
+          </div>
+        </div>
+        <MenuSeparator />
         <MenuItem>
           <AppIcon icon={Settings01Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
@@ -611,8 +611,6 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
   )
 
   const isEverything = !activeThreadId || activeThreadId === MAIN_THREAD_ID
-  const mainGlyph = glyphOf({ id: MAIN_THREAD_ID })
-  const MainGlyphIcon = mainGlyph.Icon
 
   const handleSelectThread = (id: string) => {
     openThread(id)
@@ -650,12 +648,12 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
           aria-label="Channels"
           className="flex h-full w-(--spacing-nav) min-h-0 flex-col overflow-hidden border-e border-hairline bg-surface-sidebar"
         >
-          {/* Kat's top bar: Search trigger + New channel (+) + collapse */}
+          {/* Kat's 1:1 top bar: Search trigger + New channel (+) */}
           <div className="flex shrink-0 items-center gap-0.5 px-2 pt-3 pb-1.5">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-start text-[14px] text-secondary transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary outline-hidden focus-visible:shadow-focus"
+              className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-start text-[14px] text-secondary transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary outline-hidden"
             >
               <AppIcon icon={Search01Icon} size={17} className="shrink-0" />
               <span className="flex-1 truncate">Search</span>
@@ -669,17 +667,6 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
               onClick={() => setNaming(true)}
             >
               <AppIcon icon={Add01Icon} size={18} />
-            </IconButton>
-            <IconButton
-              data-sidebar-close=""
-              variant="ghost-muted"
-              size="icon-xs"
-              label="Hide sidebar"
-              side="bottom"
-              className="size-7 rounded-lg"
-              onClick={() => toggleSidebar(false)}
-            >
-              <AppIcon icon={SidebarLeft01Icon} size={16} />
             </IconButton>
           </div>
 
@@ -713,7 +700,7 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
                 </div>
               )}
 
-              {/* Main workspace thread row (Yuki / Everything) */}
+              {/* Main workspace thread row — 1:1 Yuki snow-bunny avatar + name + preview */}
               <a
                 href={`/t/${MAIN_THREAD_ID}`}
                 aria-current={isEverything ? "page" : undefined}
@@ -722,23 +709,22 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
                   e.preventDefault()
                   handleSelectThread(MAIN_THREAD_ID)
                 }}
-                style={{ "--pin-tint": mainGlyph.pinTintVar } as CSSProperties}
                 className={cn(
-                  "mb-0.5 flex w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-start no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                  "mb-0.5 flex w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-start no-underline outline-hidden transition-colors duration-fast",
                   isEverything ? "bg-fill-ghost-selected" : "hover:bg-fill-ghost-hover",
                 )}
               >
-                <span
-                  style={{
-                    backgroundColor: `color-mix(in srgb, ${mainGlyph.pinTintVar} 15%, var(--cds-surface-0))`,
-                  }}
-                  className="grid size-8 flex-none place-items-center rounded-full"
-                >
-                  <MainGlyphIcon size={18} className="size-[18px]" />
+                <span className="-mx-1 grid size-9 flex-none place-items-center">
+                  <img
+                    src="/brand/yuki-avatar.svg"
+                    alt=""
+                    aria-hidden="true"
+                    className="size-9 select-none"
+                  />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[15px] leading-5 font-semibold text-primary">
-                    Everything
+                    Yuki
                   </span>
                   <span className="truncate text-[13px] leading-[18px] text-secondary">
                     {mainPreview}
@@ -775,15 +761,15 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
           </ScrollArea>
 
           <div className="flex shrink-0 items-center gap-1 border-t border-hairline px-2.5 py-2">
-            <Account owner={owner} onOpenShortcuts={() => setShortcutsOpen(true)} />
-            <span className="flex items-center gap-0.5">
-              <IconButton label="Get the app" size="icon-xs" variant="ghost-muted">
-                <AppIcon icon={SmartPhone01Icon} size={15} />
-              </IconButton>
-              <IconButton label="Send feedback" size="icon-xs" variant="ghost-muted">
-                <AppIcon icon={Megaphone01Icon} size={15} />
-              </IconButton>
-            </span>
+            <SettingsMenu owner={owner} onOpenShortcuts={() => setShortcutsOpen(true)} />
+            <IconButton
+              label="Notifications"
+              size="icon-xs"
+              variant="ghost-muted"
+              className="size-7 rounded-lg"
+            >
+              <AppIcon icon={Notification01Icon} size={18} />
+            </IconButton>
           </div>
         </nav>
       </aside>

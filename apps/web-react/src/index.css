@@ -149,6 +149,9 @@
   html:not([data-keyboard-nav="true"]) {
     --focus-ring-outline: none;
     --cds-focus-shadow: none;
+    --cds-focus-shadow--ring: none;
+    --cds-focus-halo: none;
+    --cds-focus-halo-steps: none;
     --shadow-focus: none;
   }
   html:not([data-keyboard-nav="true"]) :focus,
