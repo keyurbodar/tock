@@ -33,6 +33,13 @@ export { RoutineCard, type RoutineCardProps } from "./RoutineCard"
 export { SkillInstallCard, type SkillInstallCardProps } from "./SkillInstallCard"
 
 export {
+  SubagentDetailsDialog,
+  SubagentWaitingBar,
+  type SubagentDetailsDialogProps,
+  type SubagentWaitingBarProps,
+} from "./SubagentWaitingBar"
+
+export {
   ChatBannerLane,
   ExpandableText,
   ThreadErrorBanner,

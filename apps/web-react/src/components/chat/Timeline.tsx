@@ -13,6 +13,7 @@ import {
 } from "react"
 import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react"
 import { ArrowRight, Minimize2, Square } from "lucide-react"
+import type { SubagentRecord } from "@tock/protocol"
 import { m, msg } from "@tock/client/i18n"
 import type { OrchestrationV2TurnItem, RunId } from "@tock/client/contracts/index"
 import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
@@ -61,6 +62,7 @@ import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
 import { TimelinePendingApprovalRow } from "~/chat/cards"
 import { useLiveReasoningText } from "~/state/app-store"
+import { SubagentGroupCard, SubagentTimelineRow } from "./SubagentTimeline"
 import {
   ActivityShimmerOverlay,
   ChevronDownIcon,
@@ -109,6 +111,8 @@ export interface TimelineRowContextValue {
   readonly latestRunId: RunId | null
   readonly liveAnswerPreview: string | null
   readonly pendingApprovals: ReadonlyMap<string, ThreadPendingApproval>
+  readonly subagentsById?: ReadonlyMap<string, SubagentRecord>
+  readonly onOpenThread?: (threadId: string) => void
   readonly workGroupViewState: WorkGroupViewState
   readonly onToggleWorkGroup: (groupId: string, rowId: string) => void
   readonly onToggleTurnFold: (runId: RunId) => void
@@ -140,7 +144,7 @@ function useRowCtx(): TimelineRowContextValue {
 
 // ---- MessagesTimeline.tsx ----
 
-const EVENT_CARDS = new Set(["secret_request", "run_interrupt_result"])
+const EVENT_CARDS = new Set(["secret_request", "run_interrupt_result", "subagent"])
 
 export const TimelineRowContent = memo(function TimelineRowContent({
   row,
@@ -351,6 +355,12 @@ function V2EventTimelineRow({ row }: { readonly row: Row<"event"> }) {
   if (!item) return null
   if (item.type === "secret_request") {
     return <>{ctx.renderSecretRequest?.(item) ?? null}</>
+  }
+  if (item.type === "subagent") {
+    if ((row.subagents?.length ?? 1) > 1) {
+      return <SubagentGroupCard row={row} />
+    }
+    return <SubagentTimelineRow item={item} />
   }
   if (item.type === "run_interrupt_result") {
     return (

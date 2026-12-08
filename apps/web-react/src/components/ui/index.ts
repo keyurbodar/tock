@@ -171,13 +171,22 @@ export {
 } from "./scroll-area"
 
 export {
-  ToastViewport,
+  ANCHORED_COPY_TOAST_TIMEOUT_MS,
+  AnchoredToastProvider,
   Toaster,
+  ToastProvider,
+  ToastViewport,
+  anchoredToastManager,
+  showAnchoredCopyErrorToast,
+  stackedThreadToast,
   toast,
   toastManager,
+  type StackedThreadToastOptions,
+  type ThreadToastData,
   type ToastExtraData,
   type ToastFn,
   type ToastInput,
+  type ToastPosition,
   type ToastType,
   type ToastViewportProps,
 } from "./toast"

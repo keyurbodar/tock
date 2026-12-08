@@ -36,13 +36,21 @@ export function parseByteRange(header: string, totalBytes: number): ByteRangeRes
   return { kind: "range", start, end: Math.min(end, totalBytes - 1) };
 }
 
-export function inlineDisposition(name: string): string {
+function formatContentDisposition(type: "inline" | "attachment", name: string): string {
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   const encoded = encodeURIComponent(name).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `inline; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+export function inlineDisposition(name: string): string {
+  return formatContentDisposition("inline", name);
+}
+
+export function attachmentDisposition(name: string): string {
+  return formatContentDisposition("attachment", name);
 }
 
 export async function readCapped(

@@ -159,9 +159,52 @@ export function normalizeMime(mime: string): string {
   return mime.split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
+const WORKSPACE_MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
+  ...MIME_BY_EXTENSION,
+  markdown: "text/markdown; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+  txt: "text/plain; charset=utf-8",
+  html: "text/html; charset=utf-8",
+  htm: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  cjs: "text/javascript; charset=utf-8",
+  jsx: "text/javascript; charset=utf-8",
+  ts: "text/typescript; charset=utf-8",
+  mts: "text/typescript; charset=utf-8",
+  cts: "text/typescript; charset=utf-8",
+  tsx: "text/typescript; charset=utf-8",
+  json: "application/json; charset=utf-8",
+  jsonl: "application/x-ndjson; charset=utf-8",
+  yaml: "text/yaml; charset=utf-8",
+  yml: "text/yaml; charset=utf-8",
+  toml: "text/plain; charset=utf-8",
+  xml: "application/xml; charset=utf-8",
+  svg: "image/svg+xml",
+  csv: "text/csv; charset=utf-8",
+  tsv: "text/tab-separated-values; charset=utf-8",
+  sh: "text/x-shellscript; charset=utf-8",
+  bash: "text/x-shellscript; charset=utf-8",
+  zsh: "text/x-shellscript; charset=utf-8",
+  py: "text/x-python; charset=utf-8",
+  rb: "text/x-ruby; charset=utf-8",
+  rs: "text/x-rust; charset=utf-8",
+  go: "text/x-go; charset=utf-8",
+  sql: "application/sql; charset=utf-8",
+  mmd: "text/plain; charset=utf-8",
+  mermaid: "text/plain; charset=utf-8",
+  ipynb: "application/x-ipynb+json; charset=utf-8",
+};
+
 export function inferMimeFromName(name: string): string {
   const ext = extensionOf(name);
   return MIME_BY_EXTENSION[ext] ?? "application/octet-stream";
+}
+
+export function mimeForWorkspacePath(path: string): string {
+  const ext = extensionOf(path);
+  return WORKSPACE_MIME_BY_EXTENSION[ext] ?? "text/plain; charset=utf-8";
 }
 
 export function isExplicitBinary(ext: string, cleanMime: string): boolean {

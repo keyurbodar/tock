@@ -121,6 +121,13 @@ export interface TockToolsDeps {
   onBeforeCompact?: (sessionId: string) => Promise<void>;
   cancelSubagent?: (taskId: string, conversationId?: string) => Promise<boolean>;
   configureSubagentBackgroundModel?: (conversationId: string) => Promise<void>;
+  resolveThreadId?: (conversationId: string) => string;
+  bindSubagentThread?: (conversationId: string, parentThreadId: string, title: string) => string;
+  watchSubagentSession?: (conversationId: string) => Promise<void>;
+  resolveSubagentModelInfo?: (
+    parentConversationId: string,
+    background: boolean,
+  ) => { readonly model: string | null; readonly thinkingLevel: string | null };
 }
 
 export function strEnum<const T extends readonly string[]>(values: T) {

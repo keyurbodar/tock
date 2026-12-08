@@ -1,4 +1,4 @@
-const SCHEMA_VERSION = "5";
+const SCHEMA_VERSION = "6";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
@@ -224,7 +224,21 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_subagents (
     task_id TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL,
-    started_at INTEGER NOT NULL
+    started_at INTEGER NOT NULL,
+    parent_thread_id TEXT NOT NULL DEFAULT '',
+    child_thread_id TEXT NOT NULL DEFAULT '',
+    call_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL DEFAULT '',
+    launch_index INTEGER NOT NULL DEFAULT 0,
+    hue TEXT NOT NULL DEFAULT '#A78BFA',
+    model TEXT,
+    thinking_level TEXT,
+    status TEXT NOT NULL DEFAULT 'running',
+    progress TEXT,
+    result TEXT,
+    ended_at INTEGER,
+    updated_at INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS tock_threads (
     id TEXT PRIMARY KEY,
@@ -255,7 +269,9 @@ const V1_STATEMENTS: readonly string[] = [
     thinking_level TEXT,
     allowed_mcp_json TEXT,
     allowed_skills_json TEXT,
-    email_alias TEXT
+    email_alias TEXT,
+    parent_thread_id TEXT,
+    thread_kind TEXT NOT NULL DEFAULT 'channel'
   ) STRICT`,
   `CREATE TABLE IF NOT EXISTS tock_notes (
     id TEXT PRIMARY KEY,
@@ -291,6 +307,10 @@ const V1_STATEMENTS: readonly string[] = [
     content TEXT NOT NULL,
     size INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS tock_workspace_folders (
+    path TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS tock_reported_items (
     key TEXT PRIMARY KEY,
@@ -472,6 +492,10 @@ const INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_html_visuals_share_token ON tock_html_visuals(share_token)`,
   `CREATE INDEX IF NOT EXISTS idx_artifacts_channel_updated ON tock_artifacts(channel_id, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_artifacts_updated ON tock_artifacts(updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_subagents_parent ON tock_subagents(parent_thread_id, launch_index ASC)`,
+  `CREATE INDEX IF NOT EXISTS idx_subagents_child ON tock_subagents(child_thread_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_subagents_conv ON tock_subagents(conversation_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_threads_parent ON tock_threads(parent_thread_id)`,
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
@@ -490,6 +514,22 @@ const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, defin
   ["pending_asks", "reminded", "INTEGER NOT NULL DEFAULT 0"],
   ["pending_asks", "answered", "INTEGER NOT NULL DEFAULT 0"],
   ["pending_asks", "answered_at", "INTEGER"],
+  ["tock_threads", "parent_thread_id", "TEXT"],
+  ["tock_threads", "thread_kind", "TEXT NOT NULL DEFAULT 'channel'"],
+  ["tock_subagents", "parent_thread_id", "TEXT NOT NULL DEFAULT ''"],
+  ["tock_subagents", "child_thread_id", "TEXT NOT NULL DEFAULT ''"],
+  ["tock_subagents", "call_id", "TEXT NOT NULL DEFAULT ''"],
+  ["tock_subagents", "title", "TEXT NOT NULL DEFAULT ''"],
+  ["tock_subagents", "prompt", "TEXT NOT NULL DEFAULT ''"],
+  ["tock_subagents", "launch_index", "INTEGER NOT NULL DEFAULT 0"],
+  ["tock_subagents", "hue", "TEXT NOT NULL DEFAULT '#A78BFA'"],
+  ["tock_subagents", "model", "TEXT"],
+  ["tock_subagents", "thinking_level", "TEXT"],
+  ["tock_subagents", "status", "TEXT NOT NULL DEFAULT 'running'"],
+  ["tock_subagents", "progress", "TEXT"],
+  ["tock_subagents", "result", "TEXT"],
+  ["tock_subagents", "ended_at", "INTEGER"],
+  ["tock_subagents", "updated_at", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 function applyAdditiveColumns(sql: SqlStorage): void {
@@ -562,6 +602,7 @@ const RESET_DATA_TABLES: readonly string[] = [
   "tock_channel_memory",
   "tock_channel_memory_revisions",
   "tock_workspace_files",
+  "tock_workspace_folders",
   "tock_workspace_revisions",
   "tock_routines",
   "tock_routine_runs",

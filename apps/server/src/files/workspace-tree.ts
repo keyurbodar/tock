@@ -8,6 +8,11 @@ export interface WorkspaceFileEntry {
   readonly updatedAt: number;
 }
 
+export interface WorkspaceFolderEntry {
+  readonly path: string;
+  readonly createdAt: number;
+}
+
 export interface WorkspaceMoveItem {
   readonly from: string;
   readonly to: string;

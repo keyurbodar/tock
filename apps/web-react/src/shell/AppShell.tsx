@@ -1,45 +1,175 @@
-import { lazy, Suspense, useEffect, type ReactNode } from "react"
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import { ChatRightPanel } from "~/components/right-panel/ChatRightPanel"
+import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
 import { cn } from "~/lib/utils"
-import { newThreadId, openThread } from "~/state/app-store"
+import { newThreadId, openThread, useActiveThreadId } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { LeftSidebar } from "./LeftSidebar"
-import { RightSidebar } from "./RightSidebar"
+import { holdFrame } from "./resize"
+import { hidePeek, peeking, peekToggle } from "./SidebarPeek"
 
 const LazyCommandPalette = lazy(() =>
   import("./CommandPalette").then((m) => ({ default: m.CommandPalette })),
-)
-const LazyPreviewDialog = lazy(() =>
-  import("./PreviewDialog").then((m) => ({ default: m.PreviewDialog })),
 )
 const LazyShortcutsDialog = lazy(() =>
   import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })),
 )
 
+const PEEK_OPEN_MS = 180
+const PEEK_CLOSE_MS = 220
+
+export interface SidebarPeekControl {
+  readonly peeking: boolean
+  readonly enter: () => void
+  readonly leave: () => void
+  readonly close: () => void
+}
+
+const NOOP_PEEK_CONTROL: SidebarPeekControl = {
+  peeking: false,
+  enter: () => undefined,
+  leave: () => undefined,
+  close: () => undefined,
+}
+
+const SidebarPeekContext = createContext<SidebarPeekControl>(NOOP_PEEK_CONTROL)
+
+export function useSidebarPeekControl(): SidebarPeekControl {
+  return useContext(SidebarPeekContext)
+}
+
 export interface AppShellProps {
   readonly children: ReactNode
   readonly onNavigateThread: (id: string) => void
-  readonly renderMarkdown?: (markdown: string) => ReactNode
   readonly header?: ReactNode
+  readonly renderMarkdown?: (md: string) => ReactNode
   readonly className?: string
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.isContentEditable)
+  )
+}
+
+function hasOpenOverlayInPeek(): boolean {
+  if (typeof document === "undefined") return false
+  return (
+    peeking() ||
+    Boolean(
+      document.querySelector(
+        '[data-app-sidebar][data-peek] [data-popup-open], [role="dialog"], [role="alertdialog"]',
+      ),
+    )
+  )
 }
 
 export function AppShell({
   children,
   onNavigateThread,
-  renderMarkdown,
   header,
   className,
 }: AppShellProps) {
+  const activeThreadId = useActiveThreadId()
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
-  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen)
   const paletteOpen = useWorkspaceStore((s) => s.paletteOpen)
-  const hasQuickPeek = useWorkspaceStore((s) => s.quickPeek !== null)
   const shortcutsOpen = useWorkspaceStore((s) => s.shortcutsOpen)
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
-  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar)
+
+  const [sidebarPeeking, setSidebarPeeking] = useState(false)
+  const [layoutEl, setLayoutEl] = useState<HTMLDivElement | null>(null)
+  const openTimerRef = useRef<number | undefined>(undefined)
+  const closeTimerRef = useRef<number | undefined>(undefined)
+
+  const clearPeekTimers = useCallback(() => {
+    clearTimeout(openTimerRef.current)
+    clearTimeout(closeTimerRef.current)
+  }, [])
+
+  const closeSidebarPeek = useCallback(() => {
+    clearPeekTimers()
+    setSidebarPeeking(false)
+  }, [clearPeekTimers])
+
+  const onSidebarPeekEnter = useCallback(() => {
+    if (useWorkspaceStore.getState().sidebarOpen) return
+    clearTimeout(closeTimerRef.current)
+    clearTimeout(openTimerRef.current)
+    openTimerRef.current = window.setTimeout(() => {
+      if (!useWorkspaceStore.getState().sidebarOpen) {
+        setSidebarPeeking(true)
+      }
+    }, PEEK_OPEN_MS)
+  }, [])
+
+  const onSidebarPeekLeave = useCallback(() => {
+    clearTimeout(openTimerRef.current)
+    clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = window.setTimeout(() => {
+      if (hasOpenOverlayInPeek()) return
+      setSidebarPeeking(false)
+    }, PEEK_CLOSE_MS)
+  }, [])
+
+  useEffect(() => {
+    if (sidebarOpen) {
+      closeSidebarPeek()
+    }
+  }, [sidebarOpen, closeSidebarPeek])
+
+  useEffect(() => clearPeekTimers, [clearPeekTimers])
+
+  const peekControl = useMemo<SidebarPeekControl>(
+    () => ({
+      peeking: sidebarPeeking,
+      enter: onSidebarPeekEnter,
+      leave: onSidebarPeekLeave,
+      close: closeSidebarPeek,
+    }),
+    [closeSidebarPeek, onSidebarPeekEnter, onSidebarPeekLeave, sidebarPeeking],
+  )
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (sidebarPeeking) {
+          closeSidebarPeek()
+        }
+        if (peeking()) {
+          hidePeek()
+        }
+        return
+      }
+
+      if (
+        e.key === " " &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        peeking() &&
+        !isEditableTarget(e.target)
+      ) {
+        e.preventDefault()
+        peekToggle()
+        return
+      }
+
       const mod = e.metaKey || e.ctrlKey
       if (!mod) return
 
@@ -54,13 +184,40 @@ export function AppShell({
 
       if (key === "b" && !e.shiftKey && !e.altKey) {
         e.preventDefault()
+        holdFrame("hotkey")
+        closeSidebarPeek()
         useWorkspaceStore.getState().toggleSidebar()
         return
       }
 
       if (e.key === "." && !e.shiftKey && !e.altKey) {
         e.preventDefault()
-        useWorkspaceStore.getState().toggleRightSidebar()
+        holdFrame("hotkey")
+        useWorkspaceStore.getState().toggleRightSidebar?.()
+        return
+      }
+
+      if (key === "e" && e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        holdFrame("hotkey")
+        useWorkspaceStore.getState().openFilesExplorer?.()
+        return
+      }
+
+      if (e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        const state = useWorkspaceStore.getState()
+        const tabs = state.rightTabs
+        if (state.rightSidebarOpen && tabs.length > 1) {
+          e.preventDefault()
+          const currentIndex = tabs.findIndex((t) => t.id === state.activeRightTabId)
+          const delta = e.key === "ArrowRight" ? 1 : -1
+          const nextIndex =
+            currentIndex === -1
+              ? 0
+              : (currentIndex + delta + tabs.length) % tabs.length
+          const nextTab = tabs[nextIndex]
+          if (nextTab) state.selectRightTab(nextTab.id)
+        }
         return
       }
 
@@ -72,15 +229,7 @@ export function AppShell({
       }
 
       if (key === "n" && !e.altKey) {
-        const target = e.target
-        if (
-          target instanceof HTMLElement &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable)
-        ) {
-          return
-        }
+        if (isEditableTarget(e.target)) return
         e.preventDefault()
         const id = newThreadId()
         openThread(id)
@@ -90,87 +239,97 @@ export function AppShell({
 
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onNavigateThread])
+  }, [closeSidebarPeek, onNavigateThread, sidebarPeeking])
 
   return (
-    <div
-      className={cn(
-        "relative flex h-dvh w-full overflow-hidden bg-page text-primary",
-        className,
-      )}
-    >
-      <a
-        className="fixed start-3 top-3 z-20 -translate-x-[200vw] rounded-md bg-surface-panel px-3 py-1.5 text-body text-primary no-underline focus-visible:translate-x-0"
-        href="#main"
-        onClick={(e) => {
-          e.preventDefault()
-          document.getElementById("main")?.focus()
-        }}
-      >
-        Skip to chat
-      </a>
-
-      {sidebarOpen && (
-        <div
-          aria-hidden="true"
-          onClick={() => toggleSidebar(false)}
-          className="dialog-backdrop fixed inset-0 z-30 md:hidden"
-        />
-      )}
-
-      <LeftSidebar
-        onNavigateThread={onNavigateThread}
+    <SidebarPeekContext.Provider value={peekControl}>
+      <div
+        ref={setLayoutEl}
         className={cn(
-          sidebarOpen && "max-md:fixed max-md:inset-y-0 max-md:start-0 max-md:z-40",
+          "relative flex h-dvh w-full overflow-hidden bg-page text-primary",
+          className,
         )}
-      />
-
-      <main
-        id="main"
-        tabIndex={-1}
-        className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-page"
       >
-        {header && (
-          <div className="glass-header flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 border-b border-hairline px-3">
-            <div className="min-w-0 flex-1">{header}</div>
-          </div>
-        )}
+        <a
+          className="fixed start-3 top-3 z-20 -translate-x-[200vw] rounded-md bg-surface-panel px-3 py-1.5 text-body text-primary no-underline focus-visible:translate-x-0"
+          href="#main"
+          onClick={(e) => {
+            e.preventDefault()
+            document.getElementById("main")?.focus()
+          }}
+        >
+          Skip to chat
+        </a>
 
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          {children}
-        </div>
-      </main>
-
-      {rightSidebarOpen && (
-        <>
+        {sidebarOpen && (
           <div
             aria-hidden="true"
-            onClick={() => toggleRightSidebar(false)}
-            className="dialog-backdrop fixed inset-0 z-30 lg:hidden"
+            onClick={() => toggleSidebar(false)}
+            className="dialog-backdrop fixed inset-0 z-30 md:hidden"
           />
-          <RightSidebar
-            renderMarkdown={renderMarkdown}
-            onNavigateThread={onNavigateThread}
-            className="max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(24rem,92vw)] max-lg:shadow-popover"
-          />
-        </>
-      )}
+        )}
 
-      {hasQuickPeek && (
-        <Suspense fallback={null}>
-          <LazyPreviewDialog renderMarkdown={renderMarkdown} />
-        </Suspense>
-      )}
-      {paletteOpen && (
-        <Suspense fallback={null}>
-          <LazyCommandPalette onNavigateThread={onNavigateThread} />
-        </Suspense>
-      )}
-      {shortcutsOpen && (
-        <Suspense fallback={null}>
-          <LazyShortcutsDialog />
-        </Suspense>
-      )}
-    </div>
+        {!sidebarOpen && (
+          <div
+            aria-hidden="true"
+            data-sidebar-peek-sensor=""
+            onPointerEnter={onSidebarPeekEnter}
+            onPointerLeave={onSidebarPeekLeave}
+            className="fixed inset-y-0 start-0 z-35 hidden w-3 md:block"
+          />
+        )}
+
+        <LeftSidebar
+          onNavigateThread={onNavigateThread}
+          className={cn(
+            sidebarOpen && "max-md:fixed max-md:inset-y-0 max-md:start-0 max-md:z-40",
+          )}
+        />
+
+        {!sidebarOpen && sidebarPeeking && (
+          <LeftSidebar
+            peek
+            onNavigateThread={onNavigateThread}
+            onPeekPointerEnter={onSidebarPeekEnter}
+            onPeekPointerLeave={onSidebarPeekLeave}
+            onPeekClose={closeSidebarPeek}
+          />
+        )}
+
+        <main
+          id="main"
+          tabIndex={-1}
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-page"
+        >
+          {header && (
+            <div className="glass-header flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 border-b border-hairline px-3">
+              <div className="min-w-0 flex-1">{header}</div>
+            </div>
+          )}
+
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            {children}
+          </div>
+        </main>
+
+        <ChatRightPanel
+          currentChannelId={activeThreadId || null}
+          workspaceLayoutElement={layoutEl}
+        />
+
+        <QuickPeekDialog />
+
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <LazyCommandPalette onNavigateThread={onNavigateThread} />
+          </Suspense>
+        )}
+        {shortcutsOpen && (
+          <Suspense fallback={null}>
+            <LazyShortcutsDialog />
+          </Suspense>
+        )}
+      </div>
+    </SidebarPeekContext.Provider>
   )
 }

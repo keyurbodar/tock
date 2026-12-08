@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent as ReactDragEvent,
   type FormEvent,
 } from "react"
 import { createPortal } from "react-dom"
@@ -27,7 +28,7 @@ import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/comp
 import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
 import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
 import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
-import { fileParts, MAIN_THREAD_ID, type EntryRecord, type MentionKind } from "@tock/protocol"
+import { fileParts, MAIN_THREAD_ID, parseMentions, type EntryRecord, type MentionKind } from "@tock/protocol"
 import { ArrowUp01Icon, StopIcon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
 import {
@@ -46,9 +47,11 @@ import {
   ApprovalDock,
   ComposerPendingUserInputPanel,
   PendingQuestionPrimaryActions,
+  SubagentWaitingBar,
   usePendingQuestionController,
   type PendingQuestionPrimaryActionsState,
 } from "~/chat/cards"
+import { registerComposerMentionInserter } from "~/components/files/fileTreeDragMention"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {
   clearQuote,
@@ -101,14 +104,18 @@ import { cn } from "~/lib/utils"
 import {
   abortThread,
   sendMessage,
+  stopAllSubagents,
+  stopSubagent,
   titleOf,
   useAppStore,
   useConnection,
   useSessionById,
   useSessions,
+  useSubagentByChildThread,
   useThreadPendingApprovals,
   useThreadPendingQuestions,
   useThreadRunActive,
+  useThreadSubagents,
 } from "~/state/app-store"
 import { useSkillsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -218,7 +225,7 @@ const pressable = (el: Element | null) =>
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "composer-tiptap min-h-7 ps-1.5 py-[calc((--spacing(7)-1lh)/2)] text-base pointer-fine:text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
+  "composer-tiptap min-h-8 ps-0 py-[calc((--spacing(8)-1lh)/2)] text-base pointer-fine:text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
 
 const commands: readonly {
   readonly key: "new" | "stash" | "files" | "paste" | "shortcuts"
@@ -297,64 +304,198 @@ export function extractSentPromptHistory(entries: readonly EntryRecord[]): Compo
   return buildComposerPromptHistoryEntries(messages)
 }
 
+const COMPOSER_MENTION_DRAG_TYPE = "application/x-t3code-composer-mention"
+const TOCK_TREE_DRAG_TYPE = "application/x-tock-tree-item"
+
+interface TreeDragItemPayload {
+  readonly source: "workspace" | "file"
+  readonly kind: "file" | "directory"
+  readonly path?: string
+  readonly fileId?: string
+  readonly name: string
+  readonly mime?: string
+  readonly size?: number
+}
+
+interface TreeDragPayload {
+  readonly items: readonly TreeDragItemPayload[]
+}
+
+function hasTreeMention(dataTransfer: DataTransfer | null | undefined): boolean {
+  if (!dataTransfer) return false
+  const types = Array.from(dataTransfer.types)
+  return types.includes(TOCK_TREE_DRAG_TYPE) || types.includes(COMPOSER_MENTION_DRAG_TYPE)
+}
+
+function treeBasename(value: string): string {
+  const trimmed = value.replace(/\/+$/, "")
+  const slash = trimmed.lastIndexOf("/")
+  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed
+}
+
+function parseTreeDragPayload(dataTransfer: DataTransfer | null | undefined): TreeDragItemPayload[] {
+  if (!dataTransfer) return []
+  const rawJson = dataTransfer.getData(TOCK_TREE_DRAG_TYPE)
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson) as Partial<TreeDragPayload> | null
+      if (parsed && Array.isArray(parsed.items)) {
+        const valid: TreeDragItemPayload[] = []
+        for (const item of parsed.items) {
+          if (
+            item &&
+            (item.source === "workspace" || item.source === "file") &&
+            (item.kind === "file" || item.kind === "directory") &&
+            typeof item.name === "string" &&
+            item.name.length > 0
+          ) {
+            valid.push(item)
+          }
+        }
+        if (valid.length > 0) return valid
+      }
+    } catch {
+      // Fall through to wire mention fallback below.
+    }
+  }
+  const rawMentions = dataTransfer.getData(COMPOSER_MENTION_DRAG_TYPE)
+  if (!rawMentions) return []
+  const out: TreeDragItemPayload[] = []
+  for (const mention of parseMentions(rawMentions)) {
+    if (mention.kind === "folder") {
+      out.push({
+        source: "workspace",
+        kind: "directory",
+        path: mention.value,
+        name: treeBasename(mention.value),
+      })
+    } else if (mention.kind === "file") {
+      if (mention.value.startsWith("/")) {
+        out.push({
+          source: "workspace",
+          kind: "file",
+          path: mention.value,
+          name: treeBasename(mention.value),
+        })
+      } else {
+        const { id, name } = fileParts(mention.value)
+        out.push({
+          source: "file",
+          kind: "file",
+          fileId: id,
+          name,
+        })
+      }
+    }
+  }
+  return out
+}
+
 /**
  * Full-pane native HTML5 drag-and-drop bound directly to `#main`, matching apps/web/src/chat/thread.tsx:100-126.
- * Dropping files anywhere on the chat pane attaches them immediately without needing edits to AppShell or Transcript.
+ * Dropping OS files anywhere on the chat pane attaches them immediately; dragging items from the `@pierre/trees`
+ * file tree inserts mention chips without triggering the full-pane OS upload overlay.
  */
-function useMainPaneFileDrop(onDropFiles: (files: File[]) => void) {
+function useMainPaneFileDrop(
+  onDropFiles: (files: File[]) => void,
+  onDropTreeMentions: (items: readonly TreeDragItemPayload[]) => void,
+) {
   const [dragging, setDragging] = useState(false)
+  const [draggingMention, setDraggingMention] = useState(false)
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
   const onDropRef = useRef(onDropFiles)
   onDropRef.current = onDropFiles
+  const onDropTreeMentionsRef = useRef(onDropTreeMentions)
+  onDropTreeMentionsRef.current = onDropTreeMentions
 
   useEffect(() => {
     const el = document.getElementById("main")
     setMainEl(el)
     if (!el) return
 
-    let depth = 0
+    let fileDepth = 0
+    let mentionDepth = 0
     const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false
     const onDragEnter = (e: DragEvent) => {
+      if (hasTreeMention(e.dataTransfer)) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move"
+        mentionDepth += 1
+        setDraggingMention(true)
+        return
+      }
       if (!hasFiles(e)) return
       e.preventDefault()
-      depth += 1
+      fileDepth += 1
       setDragging(true)
     }
     const onDragOver = (e: DragEvent) => {
+      if (hasTreeMention(e.dataTransfer)) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move"
+        return
+      }
       if (!hasFiles(e)) return
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"
     }
     const onDragLeave = (e: DragEvent) => {
+      if (hasTreeMention(e.dataTransfer)) {
+        mentionDepth -= 1
+        if (mentionDepth <= 0) {
+          mentionDepth = 0
+          setDraggingMention(false)
+        }
+        return
+      }
       if (!hasFiles(e)) return
-      depth -= 1
-      if (depth <= 0) {
-        depth = 0
+      fileDepth -= 1
+      if (fileDepth <= 0) {
+        fileDepth = 0
         setDragging(false)
       }
     }
     const onDrop = (e: DragEvent) => {
+      if (hasTreeMention(e.dataTransfer)) {
+        e.preventDefault()
+        e.stopPropagation()
+        mentionDepth = 0
+        setDraggingMention(false)
+        const items = parseTreeDragPayload(e.dataTransfer)
+        if (items.length > 0) onDropTreeMentionsRef.current(items)
+        return
+      }
       if (!hasFiles(e)) return
       e.preventDefault()
-      depth = 0
+      fileDepth = 0
       setDragging(false)
       const files = [...(e.dataTransfer?.files ?? [])]
       if (files.length > 0) onDropRef.current(files)
+    }
+    const onDragEnd = () => {
+      fileDepth = 0
+      mentionDepth = 0
+      setDragging(false)
+      setDraggingMention(false)
     }
 
     el.addEventListener("dragenter", onDragEnter)
     el.addEventListener("dragover", onDragOver)
     el.addEventListener("dragleave", onDragLeave)
     el.addEventListener("drop", onDrop)
+    window.addEventListener("dragend", onDragEnd)
     return () => {
       el.removeEventListener("dragenter", onDragEnter)
       el.removeEventListener("dragover", onDragOver)
       el.removeEventListener("dragleave", onDragLeave)
       el.removeEventListener("drop", onDrop)
+      window.removeEventListener("dragend", onDragEnd)
     }
   }, [])
 
-  return { dragging, mainEl }
+  return { dragging, draggingMention, mainEl }
 }
 
 const ConnectionNotice = memo(function ConnectionNotice() {
@@ -437,14 +578,14 @@ export const ReplyBar = memo(function ReplyBar({
   return (
     <div
       data-reply-bar=""
-      className="relative z-1 flex min-w-0 items-center gap-2 border-b border-hairline/70 px-3.5 py-2 text-caption text-secondary [grid-area:reply]"
+      className="relative z-1 flex min-w-0 items-center gap-2 rounded-t-composer bg-fill-field px-3.5 py-2 text-caption text-secondary [grid-area:reply]"
     >
       <button
         type="button"
         data-reply-jump=""
         aria-label="Jump to quoted message"
         onClick={() => scrollToQuotedMessage(quote.ref, sessionId)}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-inherit transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-inherit transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus"
       >
         <CornerUpLeft className="size-4 shrink-0 text-secondary" aria-hidden="true" />
         <span className="shrink-0 text-secondary">Replying to:</span>
@@ -457,7 +598,7 @@ export const ReplyBar = memo(function ReplyBar({
         onClick={onCancel}
         aria-label="Cancel reply"
         title="Cancel reply (Esc)"
-        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus"
       >
         <X className="size-3.5" aria-hidden="true" />
       </button>
@@ -648,6 +789,18 @@ export function Composer({
   const online = connection === "open"
   const pendingQuestions = useThreadPendingQuestions(sessionId)
   const pendingApprovals = useThreadPendingApprovals(sessionId)
+  const threadSubagents = useThreadSubagents(sessionId)
+  const subagentMeta = useSubagentByChildThread(sessionId)
+  const handleOpenSubagentThread = useCallback(
+    (threadId: string) => {
+      if (threadId === MAIN_THREAD_ID) {
+        void navigate({ to: "/" })
+      } else {
+        void navigate({ to: "/t/$id", params: { id: threadId } })
+      }
+    },
+    [navigate],
+  )
   const activeQuestion = pendingQuestions[0]
   const activeApproval = activeQuestion ? undefined : pendingApprovals[0]
   const questionController = usePendingQuestionController(sessionId, activeQuestion, {
@@ -731,8 +884,6 @@ export function Composer({
     [refuse],
   )
 
-  const { dragging, mainEl } = useMainPaneFileDrop(addFiles)
-
   const readMarkdown = useCallback(() => {
     const ed = editorRef.current
     if (!ed || ed.isEmpty) return ""
@@ -812,6 +963,95 @@ export function Composer({
     setInlineFileIds(ids)
     return ids
   }, [])
+
+  const insertTreeMentions = useCallback(
+    (items: readonly TreeDragItemPayload[]) => {
+      const ed = editorRef.current
+      if (!ed || items.length === 0) return
+      const nodes: JSONContent[] = []
+      const text = ed.getText()
+      if (text.length > 0 && !/\s$/.test(text)) {
+        nodes.push({ type: "text", text: " " })
+      }
+      for (const item of items) {
+        if (item.source === "file" && item.fileId && item.size !== undefined) {
+          rememberFileSize(item.fileId, item.size)
+        }
+        const attrs: MentionAttrs =
+          item.kind === "directory"
+            ? { kind: "folder", value: item.path ?? item.name, label: item.name }
+            : item.source === "file" && item.fileId
+              ? { kind: "file", value: `${item.fileId}/${item.name}`, label: item.name }
+              : { kind: "file", value: item.path ?? item.name, label: item.name }
+        nodes.push({ type: "mention", attrs }, { type: "text", text: " " })
+      }
+      programmaticAttachmentSyncRef.current = true
+      ed.chain().setMeta(PROGRAM_EDIT, true).focus("end").insertContent(nodes).run()
+      programmaticAttachmentSyncRef.current = false
+      scanInlineFiles(false)
+    },
+    [scanInlineFiles],
+  )
+
+  const [composerMentionDragOver, setComposerMentionDragOver] = useState(false)
+  const composerMentionDragDepthRef = useRef(0)
+  const { dragging, draggingMention, mainEl } = useMainPaneFileDrop(addFiles, insertTreeMentions)
+
+  useEffect(() => {
+    if (!composerMentionDragOver) return
+    const reset = () => {
+      composerMentionDragDepthRef.current = 0
+      setComposerMentionDragOver(false)
+    }
+    window.addEventListener("dragend", reset)
+    return () => window.removeEventListener("dragend", reset)
+  }, [composerMentionDragOver])
+
+  const handleComposerDragEnterCapture = useCallback((event: ReactDragEvent<HTMLDivElement>) => {
+    if (!hasTreeMention(event.dataTransfer)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = "move"
+    composerMentionDragDepthRef.current += 1
+    setComposerMentionDragOver(true)
+  }, [])
+
+  const handleComposerDragOverCapture = useCallback((event: ReactDragEvent<HTMLDivElement>) => {
+    if (!hasTreeMention(event.dataTransfer)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = "move"
+  }, [])
+
+  const handleComposerDragLeaveCapture = useCallback((event: ReactDragEvent<HTMLDivElement>) => {
+    if (!hasTreeMention(event.dataTransfer)) return
+    composerMentionDragDepthRef.current -= 1
+    if (composerMentionDragDepthRef.current <= 0) {
+      composerMentionDragDepthRef.current = 0
+      setComposerMentionDragOver(false)
+    }
+  }, [])
+
+  const handleComposerDropCapture = useCallback(
+    (event: ReactDragEvent<HTMLDivElement>) => {
+      if (!hasTreeMention(event.dataTransfer)) return
+      event.preventDefault()
+      event.stopPropagation()
+      composerMentionDragDepthRef.current = 0
+      setComposerMentionDragOver(false)
+      const items = parseTreeDragPayload(event.dataTransfer)
+      if (items.length > 0) insertTreeMentions(items)
+    },
+    [insertTreeMentions],
+  )
+
+  useEffect(() => {
+    return registerComposerMentionInserter(sessionId, (items) => {
+      if (items.length === 0) return false
+      insertTreeMentions(items)
+      return true
+    })
+  }, [insertTreeMentions, sessionId])
 
   const saveDraft = useCallback((forKey: string) => {
     clearTimeout(saveTimerRef.current)
@@ -2028,8 +2268,13 @@ export function Composer({
       ref={wrapRef}
       data-composer-dock=""
       data-composer-wrap=""
-      className="group/composer glass-composer-dock mx-auto w-full max-w-(--chat-content-max-width) shrink-0 px-3 pb-3 sm:px-12 [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)]"
+      onDragEnterCapture={handleComposerDragEnterCapture}
+      onDragOverCapture={handleComposerDragOverCapture}
+      onDragLeaveCapture={handleComposerDragLeaveCapture}
+      onDropCapture={handleComposerDropCapture}
+      className="group/composer glass-composer-dock chat-composer-lane shrink-0 pb-3 [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)]"
     >
+      <div className="mx-auto w-full max-w-(--chat-content-max-width)">
       <ComposerCommandMenu
         editor={adapter}
         controllerRef={menuControllerRef}
@@ -2102,6 +2347,16 @@ export function Composer({
         </ComposerBannerDock>
       ) : null}
 
+      {!subagentMeta && threadSubagents.length > 0 ? (
+        <SubagentWaitingBar
+          activeSubagents={threadSubagents}
+          parentThreadId={sessionId}
+          onOpenThread={handleOpenSubagentThread}
+          stopSubagent={stopSubagent}
+          stopAllSubagents={stopAllSubagents}
+        />
+      ) : null}
+
       <form
         data-chat-composer-form="true"
         onSubmit={handleFormSubmit}
@@ -2118,7 +2373,7 @@ export function Composer({
             "glass-composer pointer-events-none self-stretch rounded-composer transition-shadow duration-fast",
             activeQuote ? "[grid-area:1/1/3/3]" : "[grid-area:1/1/2/3]",
             tooLong && "bg-tint-red",
-            dragging && "ring-2 ring-fill-accent/60",
+            (dragging || draggingMention || composerMentionDragOver) && "ring-2 ring-fill-accent/60",
           )}
         />
 
@@ -2138,7 +2393,7 @@ export function Composer({
             data-composer-plus=""
             aria-label="Add context"
             title="Add"
-            className="hit-coarse relative ms-[7px] mt-1.5 inline-flex size-7 cursor-pointer items-center justify-center justify-self-start rounded-md border-0 bg-transparent text-secondary transition-colors duration-fast outline-none [grid-area:plus] hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover aria-expanded:text-primary"
+            className="hit-coarse relative ms-1.5 mt-1.5 inline-flex size-7 cursor-pointer items-center justify-center justify-self-start rounded-md border-0 bg-transparent text-secondary transition-colors duration-fast outline-none [grid-area:plus] hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover aria-expanded:text-primary"
           >
             <Plus className="size-4" aria-hidden="true" />
           </MenuTrigger>
@@ -2177,7 +2432,7 @@ export function Composer({
           data-sheet={sheet ? "" : undefined}
           data-invalid={tooLong ? "" : undefined}
           data-tall={showAttachmentStrip || sheet ? "" : undefined}
-          className="group/field relative z-1 my-2 ms-2 flex min-w-0 flex-col items-stretch justify-end overflow-hidden [grid-area:field]"
+          className="group/field relative z-1 my-2 ms-0 flex min-w-0 flex-col items-stretch justify-end overflow-hidden [grid-area:field]"
         >
           {attachmentItems.map((item) => (
             <ComposerChipUploadStatus
@@ -2207,7 +2462,7 @@ export function Composer({
             </div>
           ) : null}
 
-          <div className="flex min-w-0 flex-1 items-end ps-3.5 pe-1.5 pt-1 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch">
+          <div className="flex min-w-0 flex-1 items-end ps-4 pe-1.5 pt-0 group-data-sheet/field:min-h-0 group-data-sheet/field:items-stretch">
             <div
               ref={editorHostRef}
               onMouseDown={(event) => {
@@ -2294,6 +2549,7 @@ export function Composer({
             mainEl,
           )
         : null}
+      </div>
     </div>
   )
 }

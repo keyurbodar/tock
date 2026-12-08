@@ -48,6 +48,19 @@ const AskOwnerParams = obj({
   questions: opt(arr(obj({ question: str(), options: arr(str()), multiple: opt(bool()) }))),
 });
 
+function deriveSubagentTitle(task: string): string {
+  const firstLine =
+    task
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[\s#>*\-`]+/, "").replace(/[`*_]+/g, "").trim())
+      .find(Boolean) ?? "";
+  if (!firstLine) return "Subagent";
+  const sentence = firstLine.split(/[.!?](?:\s|$)/)[0]?.trim() || firstLine;
+  const words = sentence.split(/\s+/).filter(Boolean);
+  const compact = words.length > 6 ? words.slice(0, 6).join(" ") : sentence;
+  return compact.length > 48 ? `${compact.slice(0, 47).trimEnd()}…` : compact;
+}
+
 export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
   return [
     defineTool({
@@ -264,8 +277,8 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
     defineTool({
       name: "spawn_subagent",
     description:
-      "Delegate an isolated subtask to a child subagent subject to the owner's max_subagents concurrency limit. Pass background=true to run on the configured backgroundModel when set.",
-    parameters: obj({ task: str(), background: opt(bool()) }),
+      "Delegate an isolated subtask to a child subagent subject to the owner's max_subagents concurrency limit. Pass title (short 2-5 word label) and background=true to run on the configured backgroundModel when set.",
+    parameters: obj({ task: str(), title: opt(str()), background: opt(bool()) }),
     async execute(args, api, context) {
       const taskKey = String(api.taskId);
       const settled = await api.readSignal(SubmissionSettled, "answered", context);
@@ -278,17 +291,43 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
             : val.status === "aborted" || val.status === "cancelled"
               ? "cancelled"
               : "failed";
-        deps.subagents.release(taskKey, { status, summary: text.slice(0, 200) });
+        deps.subagents.release(taskKey, { status, summary: text.slice(0, 400) });
         return okText(text);
       }
+      const parentConvId = String(api.conversationId);
+      const parentThreadId =
+        deps.resolveThreadId?.(parentConvId) ??
+        deps.getChannelForSession(parentConvId)?.threadId ??
+        "";
+      const title = args.title?.trim() || deriveSubagentTitle(args.task);
       const childId = await api.commit(async (tx) => {
         const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
         if (existing) return existing.id;
         return (await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } })).id;
       }, context);
-      await deps.subagents.acquire(taskKey, String(childId), context.abortSignal);
+      const childConvId = String(childId);
+      const childThreadId = deps.bindSubagentThread?.(childConvId, parentThreadId, title) ?? "";
+      const modelInfo = deps.resolveSubagentModelInfo?.(parentConvId, Boolean(args.background));
+      const callId = typeof (api as { callId?: unknown }).callId === "string"
+        ? (api as { callId: string }).callId
+        : "";
+      await deps.subagents.acquire(
+        {
+          taskId: taskKey,
+          callId,
+          conversationId: childConvId,
+          parentThreadId,
+          childThreadId,
+          title,
+          prompt: args.task,
+          model: modelInfo?.model ?? null,
+          thinkingLevel: modelInfo?.thinkingLevel ?? null,
+        },
+        context.abortSignal,
+      );
+      await deps.watchSubagentSession?.(childConvId);
       try {
-        if (args.background) await deps.configureSubagentBackgroundModel?.(String(childId));
+        if (args.background) await deps.configureSubagentBackgroundModel?.(childConvId);
         const childConv = await api.conversation(childId, context);
         await childConv?.submit(
           { type: "input", content: args.task, requestId: `subagent:${taskKey}`, notify: { taskId: api.taskId, key: "answered" } },

@@ -1,4 +1,6 @@
-import { inlineDisposition, parseByteRange, readCappedOr413 } from "../lib/http.js";
+import { attachmentDisposition, inlineDisposition, parseByteRange, readCappedOr413 } from "../lib/http.js";
+import { mimeForWorkspacePath } from "../files/mime.js";
+import { normalizeWorkspacePath } from "../files/workspace-tree.js";
 import type { TockDO } from "../do/index.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
 
@@ -129,4 +131,41 @@ export async function handleFileDownload(
     });
   }
   return new Response(bytes, { headers: { ...baseHeaders, "content-length": String(total) } });
+}
+
+export async function handleWorkspaceFileDownload(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub<TockDO>,
+): Promise<Response> {
+  const rawPath = url.searchParams.get("path");
+  if (!rawPath) {
+    return Response.json({ ok: false, error: "missing_path" }, { status: 400 });
+  }
+  let norm: string;
+  try {
+    norm = normalizeWorkspacePath(rawPath);
+  } catch {
+    return Response.json({ ok: false, error: "invalid_path" }, { status: 400 });
+  }
+  const entry = await stub.readWorkspaceEntry(norm);
+  if (!entry) {
+    return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+  }
+  const bytes = new TextEncoder().encode(entry.content);
+  const name = entry.path.slice(entry.path.lastIndexOf("/") + 1) || "file.txt";
+  const download = url.searchParams.get("download") === "1";
+  const headers: Record<string, string> = {
+    "content-type": mimeForWorkspacePath(entry.path),
+    "content-length": String(bytes.byteLength),
+    "content-disposition": download ? attachmentDisposition(name) : inlineDisposition(name),
+    "cache-control": "private, no-cache",
+    "content-security-policy":
+      "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+    "x-content-type-options": "nosniff",
+  };
+  if (request.method === "HEAD") {
+    return new Response(null, { headers });
+  }
+  return new Response(bytes, { headers });
 }

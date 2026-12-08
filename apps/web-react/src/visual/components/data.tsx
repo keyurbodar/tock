@@ -109,7 +109,7 @@ export function VisualDataTable({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Filter rows…"
-                  className="h-7 rounded-md border border-line bg-fill-field pl-7 pr-2.5 text-caption text-primary placeholder:text-muted focus:border-fill-accent focus:outline-none"
+                  className="h-7 rounded-md border border-line bg-fill-field pl-7 pr-2.5 text-caption text-primary placeholder:text-muted focus:outline-none focus-visible:shadow-focus"
                 />
               </label>
             ) : null}

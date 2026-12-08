@@ -104,7 +104,7 @@ type RowContent = {
 }
 
 const focusRingClassName =
-  "rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+  "rounded-md focus-visible:outline-none focus-visible:shadow-focus"
 
 export type LineProps = {
   readonly role?: "button"

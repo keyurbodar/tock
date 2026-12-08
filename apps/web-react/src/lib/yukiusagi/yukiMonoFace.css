@@ -1,0 +1,14 @@
+/* Yuki Mono Face line rules (yuki-mono-faces.md). The SVG is cut from yukiusagi at render time. */
+.yk-line {
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.yk-line svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}

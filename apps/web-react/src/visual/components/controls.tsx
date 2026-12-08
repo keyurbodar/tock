@@ -109,7 +109,7 @@ export function VisualSelect({
           if (bindingPath) setBoundValue(e.target.value)
           onChange?.()
         }}
-        className="h-8 rounded-lg border border-line bg-fill-field px-2.5 text-footnote text-primary focus:border-fill-accent focus:outline-none"
+        className="h-8 rounded-lg border border-line bg-fill-field px-2.5 text-footnote text-primary focus:outline-none focus-visible:shadow-focus"
       >
         {!current ? (
           <option value="" disabled>
@@ -406,7 +406,7 @@ export function VisualTextInput({
           value={current}
           placeholder={placeholder}
           onChange={(e) => handleChange(e.target.value)}
-          className="rounded-lg border border-line bg-fill-field px-3 py-2 text-footnote text-primary placeholder:text-muted focus:border-fill-accent focus:outline-none"
+          className="rounded-lg border border-line bg-fill-field px-3 py-2 text-footnote text-primary placeholder:text-muted focus:outline-none focus-visible:shadow-focus"
         />
       ) : (
         <input
@@ -414,7 +414,7 @@ export function VisualTextInput({
           value={current}
           placeholder={placeholder}
           onChange={(e) => handleChange(e.target.value)}
-          className="h-8 rounded-lg border border-line bg-fill-field px-3 text-footnote text-primary placeholder:text-muted focus:border-fill-accent focus:outline-none"
+          className="h-8 rounded-lg border border-line bg-fill-field px-3 text-footnote text-primary placeholder:text-muted focus:outline-none focus-visible:shadow-focus"
         />
       )}
     </label>

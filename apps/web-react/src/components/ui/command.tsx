@@ -145,7 +145,7 @@ export function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className={cn("flex flex-none items-center border-b border-line px-4", wrapperClassName)}
+      className={cn("flex flex-none items-center px-4 pt-1 pb-0.5", wrapperClassName)}
     >
       <span
         aria-hidden="true"

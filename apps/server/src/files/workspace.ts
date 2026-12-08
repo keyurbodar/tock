@@ -14,6 +14,7 @@ import {
   searchWorkspaceRows,
   workspaceChannelKey,
   type WorkspaceFileEntry,
+  type WorkspaceFolderEntry,
   type WorkspaceMoveResult,
   type WorkspaceSearchEntry,
   type WorkspaceTreeOptions,
@@ -27,6 +28,7 @@ export {
   resolveWorkspacePath,
   workspaceChannelKey,
   type WorkspaceFileEntry,
+  type WorkspaceFolderEntry,
   type WorkspaceMoveResult,
   type WorkspaceSearchEntry,
   type WorkspaceTreeOptions,
@@ -426,17 +428,187 @@ export class WorkspaceStore {
     return this.writeKnownExisting(norm, next, current);
   }
 
-  delete(path: string): boolean {
-    const norm = normalizeWorkspacePath(path);
-    const deleted = deleteReturningChanged(
+  private parentFolderPaths(norm: string): string[] {
+    const rel = norm.replace(/^\/workspace\//, "");
+    const parts = rel.split("/").filter(Boolean);
+    const parents: string[] = [];
+    for (let i = 1; i < parts.length; i++) {
+      parents.push(`/workspace/${parts.slice(0, i).join("/")}`);
+    }
+    return parents;
+  }
+
+  mkdir(path: string, now = Date.now()): WorkspaceFolderEntry {
+    const norm = normalizeWorkspacePath(path).replace(/\/+$/, "");
+    const existingFile = this.sql
+      .exec<{ path: string }>(`SELECT path FROM tock_workspace_files WHERE path = ?`, norm)
+      .toArray()[0];
+    if (existingFile) {
+      throw new Error(`workspace_path_is_file:${norm}`);
+    }
+    const ancestors = this.parentFolderPaths(norm);
+    for (const ancestor of ancestors) {
+      const ancestorFile = this.sql
+        .exec<{ path: string }>(`SELECT path FROM tock_workspace_files WHERE path = ?`, ancestor)
+        .toArray()[0];
+      if (ancestorFile) {
+        throw new Error(`workspace_path_is_file:${ancestor}`);
+      }
+    }
+    this.runAtomic(() => {
+      for (const ancestor of ancestors) {
+        this.sql.exec(
+          `INSERT OR IGNORE INTO tock_workspace_folders (path, created_at) VALUES (?, ?)`,
+          ancestor,
+          now,
+        );
+      }
+      this.sql.exec(
+        `INSERT OR IGNORE INTO tock_workspace_folders (path, created_at) VALUES (?, ?)`,
+        norm,
+        now,
+      );
+    });
+    const row = this.sql
+      .exec<{ path: string; created_at: number }>(
+        `SELECT path, created_at FROM tock_workspace_folders WHERE path = ?`,
+        norm,
+      )
+      .toArray()[0];
+    const createdAt = row ? Number(row.created_at) : now;
+    if (!isScratchPrefix(norm)) {
+      this.onChange?.({ action: "upsert", id: norm, channelId: channelIdFromWorkspacePath(norm) });
+    }
+    return { path: norm, createdAt };
+  }
+
+  listFolders(prefix?: string, opts?: { readonly includeScratch?: boolean }): WorkspaceFolderEntry[] {
+    const normPrefix = normalizeWorkspacePrefix(prefix);
+    const includeScratch = opts?.includeScratch ?? isScratchPrefix(normPrefix);
+    const rows = this.sql
+      .exec<{ path: string; created_at: number }>(
+        includeScratch
+          ? `SELECT path, created_at FROM tock_workspace_folders
+             WHERE path = ? OR (path >= ? AND path < ?)
+             ORDER BY path ASC`
+          : `SELECT path, created_at FROM tock_workspace_folders
+             WHERE (path = ? OR (path >= ? AND path < ?))
+               AND path != '/workspace/.scratch'
+               AND NOT (path >= '/workspace/.scratch/' AND path < '/workspace/.scratch0')
+             ORDER BY path ASC`,
+        normPrefix,
+        `${normPrefix}/`,
+        `${normPrefix}0`,
+      )
+      .toArray();
+    return rows.map((r) => ({ path: String(r.path), createdAt: Number(r.created_at) }));
+  }
+
+  deleteDetailed(
+    path: string,
+    opts?: { readonly recursive?: boolean },
+  ): { readonly deleted: boolean; readonly deletedCount: number } {
+    const norm = normalizeWorkspacePath(path).replace(/\/+$/, "");
+    const childStart = `${norm}/`;
+    const childEnd = `${norm}0`;
+    if (opts?.recursive) {
+      const deletedCount = this.runAtomic(() => {
+        const fileCount = Number(
+          this.sql
+            .exec<{ n: number }>(
+              `SELECT COUNT(*) AS n FROM tock_workspace_files WHERE path = ? OR (path >= ? AND path < ?)`,
+              norm,
+              childStart,
+              childEnd,
+            )
+            .one().n ?? 0,
+        );
+        const folderCount = Number(
+          this.sql
+            .exec<{ n: number }>(
+              `SELECT COUNT(*) AS n FROM tock_workspace_folders WHERE path = ? OR (path >= ? AND path < ?)`,
+              norm,
+              childStart,
+              childEnd,
+            )
+            .one().n ?? 0,
+        );
+        if (fileCount > 0) {
+          this.sql.exec(
+            `DELETE FROM tock_workspace_files WHERE path = ? OR (path >= ? AND path < ?)`,
+            norm,
+            childStart,
+            childEnd,
+          );
+          this.sql.exec(
+            `DELETE FROM tock_workspace_revisions WHERE path = ? OR (path >= ? AND path < ?)`,
+            norm,
+            childStart,
+            childEnd,
+          );
+        }
+        if (folderCount > 0) {
+          this.sql.exec(
+            `DELETE FROM tock_workspace_folders WHERE path = ? OR (path >= ? AND path < ?)`,
+            norm,
+            childStart,
+            childEnd,
+          );
+        }
+        return fileCount + folderCount;
+      });
+      if (deletedCount > 0 && !isScratchPrefix(norm)) {
+        this.onChange?.({ action: "delete", id: norm, channelId: channelIdFromWorkspacePath(norm) });
+      }
+      return { deleted: deletedCount > 0, deletedCount };
+    }
+
+    const deletedFile = deleteReturningChanged(
       this.sql,
       `DELETE FROM tock_workspace_files WHERE path = ?`,
       norm,
     );
-    if (!deleted) return false;
-    this.sql.exec(`DELETE FROM tock_workspace_revisions WHERE path = ?`, norm);
-    if (!isScratchPrefix(norm)) this.onChange?.({ action: "delete", id: norm, channelId: channelIdFromWorkspacePath(norm) });
-    return true;
+    if (deletedFile) {
+      this.sql.exec(`DELETE FROM tock_workspace_revisions WHERE path = ?`, norm);
+      if (!isScratchPrefix(norm)) {
+        this.onChange?.({ action: "delete", id: norm, channelId: channelIdFromWorkspacePath(norm) });
+      }
+      return { deleted: true, deletedCount: 1 };
+    }
+
+    const existingFolder = this.sql
+      .exec<{ path: string }>(`SELECT path FROM tock_workspace_folders WHERE path = ?`, norm)
+      .toArray()[0];
+    if (!existingFolder) return { deleted: false, deletedCount: 0 };
+
+    const hasChildFile =
+      this.sql
+        .exec<{ path: string }>(
+          `SELECT path FROM tock_workspace_files WHERE path >= ? AND path < ? LIMIT 1`,
+          childStart,
+          childEnd,
+        )
+        .toArray().length > 0;
+    const hasChildFolder =
+      this.sql
+        .exec<{ path: string }>(
+          `SELECT path FROM tock_workspace_folders WHERE path >= ? AND path < ? LIMIT 1`,
+          childStart,
+          childEnd,
+        )
+        .toArray().length > 0;
+    if (hasChildFile || hasChildFolder) {
+      throw new Error(`workspace_folder_not_empty:${norm}`);
+    }
+    this.sql.exec(`DELETE FROM tock_workspace_folders WHERE path = ?`, norm);
+    if (!isScratchPrefix(norm)) {
+      this.onChange?.({ action: "delete", id: norm, channelId: channelIdFromWorkspacePath(norm) });
+    }
+    return { deleted: true, deletedCount: 1 };
+  }
+
+  delete(path: string, opts?: { readonly recursive?: boolean }): boolean {
+    return this.deleteDetailed(path, opts).deleted;
   }
 
   move(fromPath: string, toPath: string, now = Date.now()): WorkspaceMoveResult {
@@ -446,16 +618,29 @@ export class WorkspaceStore {
     if (to.startsWith(`${from}/`)) {
       throw new Error(`workspace_move_into_self:${from}:${to}`);
     }
+    const fromStart = `${from}/`;
+    const fromEnd = `${from}0`;
     const rows = this.sql
       .exec<{ path: string; size: number }>(
         `SELECT path, size FROM tock_workspace_files
-         WHERE path = ? OR path LIKE ?
+         WHERE path = ? OR (path >= ? AND path < ?)
          ORDER BY path ASC`,
         from,
-        `${from}/%`,
+        fromStart,
+        fromEnd,
       )
       .toArray();
-    if (rows.length === 0) {
+    const folderRows = this.sql
+      .exec<{ path: string; created_at: number }>(
+        `SELECT path, created_at FROM tock_workspace_folders
+         WHERE path = ? OR (path >= ? AND path < ?)
+         ORDER BY path ASC`,
+        from,
+        fromStart,
+        fromEnd,
+      )
+      .toArray();
+    if (rows.length === 0 && folderRows.length === 0) {
       throw new Error(`workspace_file_not_found:${from}`);
     }
     const pairs = rows.map((row) => {
@@ -463,8 +648,15 @@ export class WorkspaceStore {
       const newPath = oldPath === from ? to : `${to}${oldPath.slice(from.length)}`;
       return { oldPath, newPath, size: Number(row.size) };
     });
+    const folderPairs = folderRows.map((row) => {
+      const oldPath = String(row.path);
+      const newPath = oldPath === from ? to : `${to}${oldPath.slice(from.length)}`;
+      return { oldPath, newPath };
+    });
     const oldSet = new Set(pairs.map((p) => p.oldPath));
     const needsStaging = pairs.some((p) => oldSet.has(p.newPath));
+    const oldFolderSet = new Set(folderPairs.map((p) => p.oldPath));
+    const needsFolderStaging = folderPairs.some((p) => oldFolderSet.has(p.newPath));
 
     this.runAtomic(() => {
       const moveRow = (src: string, dst: string, updateTs: boolean) => {
@@ -484,6 +676,27 @@ export class WorkspaceStore {
       } else {
         for (const p of pairs) moveRow(p.oldPath, p.newPath, true);
       }
+
+      const moveFolder = (src: string, dst: string) => {
+        this.sql.exec(`DELETE FROM tock_workspace_folders WHERE path = ?`, dst);
+        this.sql.exec(`UPDATE tock_workspace_folders SET path = ? WHERE path = ?`, dst, src);
+      };
+      if (needsFolderStaging) {
+        const tag = `/workspace/.move-dir-tmp-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        folderPairs.forEach((p, i) => moveFolder(p.oldPath, `${tag}/${i}`));
+        folderPairs.forEach((p, i) => moveFolder(`${tag}/${i}`, p.newPath));
+      } else {
+        for (const p of folderPairs) moveFolder(p.oldPath, p.newPath);
+      }
+      if (folderPairs.length > 0) {
+        for (const ancestor of this.parentFolderPaths(to)) {
+          this.sql.exec(
+            `INSERT OR IGNORE INTO tock_workspace_folders (path, created_at) VALUES (?, ?)`,
+            ancestor,
+            now,
+          );
+        }
+      }
     });
     if (!isScratchPrefix(from) || !isScratchPrefix(to)) {
       this.onChange?.({ action: "refresh", id: to, channelId: channelIdFromWorkspacePath(to) ?? channelIdFromWorkspacePath(from) });
@@ -502,13 +715,15 @@ export class WorkspaceStore {
       .exec<{ path: string; size: number; updated_at: number }>(
         includeScratch
           ? `SELECT path, size, updated_at FROM tock_workspace_files
-             WHERE path = ? OR path LIKE ?
+             WHERE path = ? OR (path >= ? AND path < ?)
              ORDER BY path ASC`
           : `SELECT path, size, updated_at FROM tock_workspace_files
-             WHERE (path = ? OR path LIKE ?) AND path NOT LIKE '/workspace/.scratch/%'
+             WHERE (path = ? OR (path >= ? AND path < ?))
+               AND NOT (path >= '/workspace/.scratch/' AND path < '/workspace/.scratch0')
              ORDER BY path ASC`,
         normPrefix,
-        `${normPrefix}/%`,
+        `${normPrefix}/`,
+        `${normPrefix}0`,
       )
       .toArray();
     return rows.map((r) => ({ path: String(r.path), size: Number(r.size), updatedAt: Number(r.updated_at) }));

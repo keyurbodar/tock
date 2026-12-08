@@ -13,7 +13,7 @@ import { decodePathId, parseJsonBody, readCappedOr413 } from "./lib/http.js";
 import { handleInboundMcpRequest } from "./http/mcp.js";
 import { isInvalidBackupError } from "./files/backup-shared.js";
 import { verifyShareToken } from "./storage/visuals.js";
-import { handleFileDownload, handleFileUpload } from "./http/files.js";
+import { handleFileDownload, handleFileUpload, handleWorkspaceFileDownload } from "./http/files.js";
 import {
   extractDeliveryId,
   normalizeHeaders,
@@ -263,6 +263,9 @@ export default {
     if (url.pathname.startsWith("/api/files/") && (request.method === "GET" || request.method === "HEAD")) {
       const decoded = decodePathId(url.pathname, "/api/files/");
       return decoded.ok ? handleFileDownload(request, decoded.id, env, stub) : decoded.response;
+    }
+    if (url.pathname === "/api/workspace/raw" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleWorkspaceFileDownload(request, url, stub);
     }
 
     if (url.pathname.startsWith("/api/visuals/") && request.method === "GET") {

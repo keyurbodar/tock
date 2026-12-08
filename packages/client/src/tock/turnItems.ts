@@ -6,6 +6,7 @@ import {
   type LiveState,
   type Message,
   type StepsById,
+  type SubagentRecord,
   type ToolResultMessage,
   type ToolSlot,
 } from "@tock/protocol";
@@ -59,6 +60,7 @@ export interface TockTimelineSource {
   readonly placed?: Readonly<Record<string, string>>;
   /** The run's last message, kept for the frame between live clearing and its saved copy landing. */
   readonly parting?: AssistantMessage | null;
+  readonly subagentsByCallId?: ReadonlyMap<string, SubagentRecord>;
   readonly now: number;
 }
 
@@ -221,6 +223,8 @@ interface PrefixSnapshot {
   readonly stepsEmpty: boolean;
   readonly placed: Readonly<Record<string, string>> | undefined;
   readonly placedEmpty: boolean;
+  readonly subagentsByCallId: ReadonlyMap<string, SubagentRecord> | undefined;
+  readonly subagentsEmpty: boolean;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly visiblePrefix: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
@@ -263,6 +267,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   const threadId = ThreadId.make(source.threadId);
   const stepsEmpty = isEmptyRecord(source.steps);
   const placedEmpty = isEmptyRecord(source.placed);
+  const subagentsEmpty = !source.subagentsByCallId || source.subagentsByCallId.size === 0;
   const lastEntry = source.entries.length > 0 ? source.entries[source.entries.length - 1] : undefined;
   const cachedPrefix = lastEntry !== undefined ? prefixSnapshotCache.get(lastEntry) : undefined;
   const cacheHit =
@@ -271,7 +276,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     cachedPrefix.entriesLength === source.entries.length &&
     cachedPrefix.firstEntry === source.entries[0] &&
     (cachedPrefix.steps === source.steps || (cachedPrefix.stepsEmpty && stepsEmpty)) &&
-    (cachedPrefix.placed === source.placed || (cachedPrefix.placedEmpty && placedEmpty));
+    (cachedPrefix.placed === source.placed || (cachedPrefix.placedEmpty && placedEmpty)) &&
+    (cachedPrefix.subagentsByCallId === source.subagentsByCallId || (cachedPrefix.subagentsEmpty && subagentsEmpty));
 
   // Canonical user key alias (`entryId -> operationId` from `placed`) so user bubbles keep their optimistic key on ack.
   let entryIdToOperationId: Map<string, string> | undefined;
@@ -698,6 +704,42 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
       const args = block.arguments;
       const startAt = record?.startedAt ?? at;
       const endAt = unfinished ? null : (record?.endedAt ?? result?.message.timestamp ?? at ?? null);
+
+      if (block.name === "spawn_subagent") {
+        const sub = source.subagentsByCallId?.get(block.id);
+        const taskText = typeof args.task === "string" ? args.task : "";
+        const subTitle =
+          sub?.title ||
+          (typeof args.title === "string" && args.title.trim()) ||
+          taskText.split(/\r?\n/)[0]?.trim().slice(0, 48) ||
+          "Subagent";
+        const subStatus: OrchestrationV2TurnItemStatus =
+          sub?.status === "queued"
+            ? "pending"
+            : (sub?.status ??
+              (status === "completed"
+                ? "completed"
+                : status === "failed"
+                  ? "failed"
+                  : status === "interrupted"
+                    ? "cancelled"
+                    : "running"));
+        const subStart = sub?.startedAt ?? startAt;
+        const subEnd = sub?.endedAt ?? endAt;
+        push(block.id, subStart, subEnd, subStatus, {
+          type: "subagent",
+          origin: "app_owned",
+          subagentId: NodeId.make(sub?.taskId ?? block.id),
+          childThreadId: sub?.childThreadId ? ThreadId.make(sub.childThreadId) : null,
+          providerInstanceId: "tock" as never,
+          driver: "tock" as never,
+          title: subTitle,
+          prompt: sub?.prompt ?? taskText,
+          ...(sub?.progress ? { progress: sub.progress } : {}),
+          result: sub?.result ?? (typeof output === "string" ? output : null),
+        });
+        return;
+      }
 
       if (status === "running" && block.name === "show_surface") {
         const partial = parseStreamingSurface(args);
@@ -1223,6 +1265,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         stepsEmpty,
         placed: source.placed,
         placedEmpty,
+        subagentsByCallId: source.subagentsByCallId,
+        subagentsEmpty,
         items: items.slice(),
         visiblePrefix,
         attempts: attempts.slice(),

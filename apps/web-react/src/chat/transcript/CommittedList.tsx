@@ -15,6 +15,7 @@ import {
   type LegendListRef,
   type MaintainScrollAtEndOptions,
 } from "@legendapp/list/react"
+import type { SubagentRecord } from "@tock/protocol"
 import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
 import {
   isTimelineMinimapTurnVisible,
@@ -44,6 +45,7 @@ import {
   useConnection,
   useThreadCommitted,
   useThreadLiveStructure,
+  useThreadSubagents,
 } from "~/state/app-store"
 import { toggleSetItem, useTimelineProjection } from "./projection"
 import {
@@ -79,6 +81,7 @@ export interface CommittedListProps {
   readonly topPadding?: number
   readonly disclosure?: SharedDisclosureProps
   readonly followEnd?: boolean
+  readonly listHeaderContent?: ReactNode
   readonly listFooter?: ReactElement | null
   readonly onScrollViewport?: (node?: HTMLElement | null) => void
   readonly onViewportAttach?: (node: HTMLElement | null) => void
@@ -207,6 +210,7 @@ export const CommittedList = memo(function CommittedList({
   topPadding = 56,
   disclosure,
   followEnd = true,
+  listHeaderContent = null,
   listFooter = null,
   onScrollViewport,
   onViewportAttach,
@@ -223,8 +227,28 @@ export const CommittedList = memo(function CommittedList({
 }: CommittedListProps) {
   const committed = useThreadCommitted(sessionId)
   const liveStructure = useThreadLiveStructure(sessionId)
+  const subagents = useThreadSubagents(sessionId)
   const connection = useConnection()
   const online = connection === "open"
+
+  const subagentsByCallId = useMemo(() => {
+    if (subagents.length === 0) return undefined
+    const map = new Map<string, SubagentRecord>()
+    for (const sub of subagents) {
+      if (sub.callId) map.set(sub.callId, sub)
+    }
+    return map
+  }, [subagents])
+
+  const subagentsById = useMemo(() => {
+    const map = new Map<string, SubagentRecord>()
+    for (const sub of subagents) {
+      map.set(sub.taskId, sub)
+      if (sub.callId) map.set(sub.callId, sub)
+      if (sub.childThreadId) map.set(sub.childThreadId, sub)
+    }
+    return map
+  }, [subagents])
 
   const turnStartedAtRef = useRef<string | null>(null)
   const hasSending =
@@ -303,6 +327,7 @@ export const CommittedList = memo(function CommittedList({
     steps: committed.steps,
     placed: committed.placed,
     parting: liveStructure.parting,
+    subagentsByCallId,
     pending: committed.pending,
     online,
     expandedWorkGroupIds,
@@ -377,6 +402,8 @@ export const CommittedList = memo(function CommittedList({
       latestRunId: projected.input.latestRun?.runId ?? null,
       liveAnswerPreview: projected.liveAnswerPreview,
       pendingApprovals: projected.pendingApprovals,
+      subagentsById,
+      onOpenThread,
       workGroupViewState,
       onToggleWorkGroup,
       onToggleTurnFold,
@@ -439,6 +466,7 @@ export const CommittedList = memo(function CommittedList({
       renderMarkdown,
       renderSurface,
       sessionId,
+      subagentsById,
       workGroupViewState,
     ],
   )
@@ -683,8 +711,17 @@ export const CommittedList = memo(function CommittedList({
   )
 
   const listHeader = useMemo(
-    () => <div aria-hidden="true" style={{ height: topPadding }} />,
-    [topPadding],
+    () => (
+      <>
+        <div aria-hidden="true" style={{ height: topPadding }} />
+        {listHeaderContent ? (
+          <div className="mx-auto w-full max-w-[var(--chat-content-max-width)]">
+            {listHeaderContent}
+          </div>
+        ) : null}
+      </>
+    ),
+    [listHeaderContent, topPadding],
   )
 
   const listEmpty = useMemo(() => {
@@ -734,7 +771,7 @@ export const CommittedList = memo(function CommittedList({
           data-timeline-column=""
           data-committed-list=""
           className={cn(
-            "messages-timeline-scroll scrollbar-gutter-both relative h-full min-h-0 overflow-x-hidden overscroll-y-contain px-3 @min-[540px]/timeline:px-10 [overflow-anchor:none]",
+            "messages-timeline-scroll scrollbar-gutter-both relative h-full min-h-0 overflow-x-hidden overscroll-y-contain px-(--chat-gutter) [overflow-anchor:none]",
             className,
           )}
           ListHeaderComponent={listHeader}

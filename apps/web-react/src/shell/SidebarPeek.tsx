@@ -1,0 +1,313 @@
+import { Popover as BasePopover } from "@base-ui/react/popover"
+import type { ChannelTone } from "@tock/protocol"
+import { useSyncExternalStore } from "react"
+import { Orb } from "~/components/ui"
+import { dirOf } from "~/lib/dir"
+import { glyphOf } from "~/lib/glyph"
+import { shortTime } from "~/lib/time"
+import { cn } from "~/lib/utils"
+import {
+  openThread,
+  plainText,
+  titleOf,
+  useAppStore,
+  type Session,
+  type ThreadCommitted,
+} from "~/state/app-store"
+
+/** side: beside the sidebar, level with a roster row. below: under a pin, over the roster. */
+export type PeekPlace = "side" | "below"
+
+/** The row a peek is opened from. `row` keeps the pre-Duet controller's name for the anchor. */
+export interface PeekTarget {
+  readonly session: Session
+  readonly row: HTMLElement
+  readonly place?: PeekPlace
+}
+
+interface PeekState {
+  readonly session: Session | null
+  readonly anchor: HTMLElement | null
+  readonly place: PeekPlace
+  readonly open: boolean
+}
+
+interface PeekLine {
+  readonly key: string
+  readonly me: boolean
+  readonly text: string
+}
+
+const REST_MS = 450
+const WARM_SWAP_MS = 120
+const LEAVE_MS = 140
+const COOL_MS = 350
+
+let state: PeekState = { session: null, anchor: null, place: "side", open: false }
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setTimeout> | undefined
+let hovered: PeekTarget | undefined
+let over = false
+let warm = false
+
+const getSnapshot = () => state
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function emit(next: PeekState) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+function show(target: PeekTarget) {
+  if (!target.row.isConnected) return
+  clearTimeout(timer)
+  over = false
+  emit({
+    session: target.session,
+    anchor: target.row,
+    place: target.place ?? "side",
+    open: true,
+  })
+  warm = true
+}
+
+/** Resting on a row shows its peek after 450ms; once one is open, moving to the next row swaps it in place after 120ms. */
+export function peekEnter(session: Session, row: HTMLElement, place: PeekPlace = "side") {
+  hovered = { session, row, place }
+  clearTimeout(timer)
+  const delay = state.open || warm ? WARM_SWAP_MS : REST_MS
+  timer = setTimeout(() => {
+    if (!hovered || hovered.session.id !== session.id) return
+    show(hovered)
+  }, delay)
+}
+
+/** Leaving a row starts the 140ms grace; moving onto the card cancels it. */
+export function peekLeave() {
+  hovered = undefined
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    if (!over) hidePeek()
+  }, LEAVE_MS)
+}
+
+export function hidePeek() {
+  clearTimeout(timer)
+  over = false
+  if (!state.open) return
+  emit({ ...state, open: false })
+  // Keep the payload through the close transition, then forget it. A re-enter inside 350ms is warm.
+  timer = setTimeout(() => {
+    if (state.open) return
+    emit({ session: null, anchor: null, place: state.place, open: false })
+    warm = false
+  }, COOL_MS)
+}
+
+/** Space toggles the peek for the hovered row, or the active row the caller hands us. */
+export function peekToggle(fallback?: PeekTarget) {
+  if (state.open) {
+    hidePeek()
+    return
+  }
+  const target = hovered ?? fallback
+  if (target) show(target)
+}
+
+/** Non-reactive read for shell key handlers. */
+export const peeking = () => state.open
+
+const BUBBLE_CLASS: Readonly<Record<ChannelTone | "clay", string>> = {
+  clay: "bg-channel-clay-bubble",
+  sky: "bg-channel-cornflower-bubble",
+  rose: "bg-channel-rose-bubble",
+  sage: "bg-channel-cactus-bubble",
+  lilac: "bg-channel-heather-bubble",
+  sand: "bg-channel-jade-bubble",
+  ochre: "bg-channel-ochre-bubble",
+  teal: "bg-channel-mineral-bubble",
+  slate: "bg-channel-plum-bubble",
+  plum: "bg-channel-clover-bubble",
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+function textOfContent(content: unknown): string {
+  if (typeof content === "string") return content
+  if (!Array.isArray(content)) return ""
+  return content
+    .map((part) =>
+      isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : "",
+    )
+    .join(" ")
+}
+
+function linesOf(entries: ThreadCommitted["entries"]): PeekLine[] {
+  const lines: PeekLine[] = []
+  for (const entry of entries) {
+    for (const message of entry.model ?? []) {
+      if (message.role !== "user" && message.role !== "assistant") continue
+      const text = plainText(textOfContent((message as { content?: unknown }).content)).trim()
+      if (!text) continue
+      lines.push({ key: `${entry.id}:${lines.length}`, me: message.role === "user", text })
+    }
+  }
+  return lines.slice(-3)
+}
+
+export interface SidebarPeekProps {
+  /** Called when the card is clicked; the sidebar passes its own select-and-navigate handler. */
+  readonly onOpenThread?: (id: string) => void
+}
+
+/**
+ * The hover peek beside a channel row or under a pin: a Moss frosted card with the channel's glyph,
+ * title, working status / relative time, its last three committed messages as mini bubbles, and a
+ * `Click to open` foot. The rows drive it through the module-level controller above, and Base UI's
+ * Popover positions it against the row element without a rendered trigger.
+ */
+export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const live = useAppStore((s) =>
+    snapshot.session
+      ? s.sessions.find((session) => session.id === snapshot.session!.id)
+      : undefined,
+  )
+  const committed = useAppStore((s) =>
+    snapshot.session ? s.committed[snapshot.session.id] : undefined,
+  )
+  const session = live ?? snapshot.session
+
+  if (!session || !snapshot.anchor || !snapshot.anchor.isConnected) return null
+
+  const g = glyphOf(session)
+  const Glyph = g.Icon
+  const title = titleOf(session)
+  const working = session.busy || session.status === "working"
+  const needs = session.status === "needs" || Boolean(session.meta?.unread)
+
+  const committedLines = committed?.entries.length ? linesOf(committed.entries) : []
+  const preview = plainText(session.preview).trim()
+  const lines: readonly PeekLine[] =
+    committedLines.length > 0
+      ? committedLines
+      : preview
+        ? [{ key: "preview", me: Boolean(session.mine), text: preview }]
+        : []
+
+  const activate = () => {
+    const id = session.id
+    hidePeek()
+    if (onOpenThread) onOpenThread(id)
+    else openThread(id)
+  }
+
+  return (
+    <BasePopover.Root
+      open={snapshot.open}
+      onOpenChange={(next) => {
+        if (!next) hidePeek()
+      }}
+      modal={false}
+    >
+      <BasePopover.Portal>
+        <BasePopover.Positioner
+          anchor={snapshot.anchor}
+          side={snapshot.place === "below" ? "bottom" : "right"}
+          align="start"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-[140] outline-none"
+        >
+          <BasePopover.Popup
+            data-slot="sidebar-peek"
+            initialFocus={false}
+            finalFocus={false}
+            onPointerEnter={() => {
+              over = true
+              clearTimeout(timer)
+            }}
+            onPointerLeave={() => {
+              over = false
+              peekLeave()
+            }}
+            className="glass-menu w-[min(330px,calc(100vw-1rem))] rounded-xl p-3.5 shadow-[0_18px_44px_rgb(0_0_0/0.55)] outline-none"
+          >
+            <div
+              role="link"
+              tabIndex={0}
+              aria-label={`Open ${title}`}
+              onClick={activate}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return
+                event.preventDefault()
+                activate()
+              }}
+              className="flex cursor-pointer flex-col gap-2.5 outline-none focus-visible:shadow-focus"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className={cn("grid size-[18px] flex-none place-items-center", g.hue)}>
+                  <Glyph size={18} className="size-[18px]" />
+                </span>
+                <span
+                  dir={dirOf(title)}
+                  className="min-w-0 flex-1 truncate text-[15px] leading-5 font-medium text-primary"
+                >
+                  {title}
+                </span>
+                <span className="flex flex-none items-center gap-1.5 text-[11px] leading-4 text-secondary tabular-nums">
+                  {working ? (
+                    <>
+                      <Orb status="working" size="sm" />
+                      <span>Working</span>
+                    </>
+                  ) : needs ? (
+                    <>
+                      <span className="size-[7px] rounded-full bg-(--yk-needs-you)" />
+                      <span>Needs you</span>
+                    </>
+                  ) : (
+                    <span>{shortTime(session.updatedAt)}</span>
+                  )}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                {lines.length > 0 ? (
+                  lines.map((line) => (
+                    <div
+                      key={line.key}
+                      dir={dirOf(line.text)}
+                      data-me={line.me ? "" : undefined}
+                      className={cn(
+                        "max-w-[86%] rounded-lg px-2.5 py-1.5 text-xs leading-[1.4] text-primary",
+                        line.me
+                          ? cn("self-end", BUBBLE_CLASS[g.tone])
+                          : "self-start bg-fill-control",
+                      )}
+                    >
+                      <span className="line-clamp-3 wrap-anywhere">{line.text}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-xs text-secondary">No messages yet</div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end pt-0.5 text-2xs leading-4 text-secondary">
+                <span>Click to open</span>
+              </div>
+            </div>
+          </BasePopover.Popup>
+        </BasePopover.Positioner>
+      </BasePopover.Portal>
+    </BasePopover.Root>
+  )
+}

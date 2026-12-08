@@ -12,15 +12,25 @@ import {
   CHAT_TIMELINE_ANCHOR_OFFSET,
   resolveDisclosureRevealScrollDelta,
 } from "@tock/client/timeline/timelineScrollAnchoring"
+import { SubagentEdgeRail } from "~/components/chat/SubagentEdgeRail"
+import {
+  SubagentBriefPill,
+  SubagentParentDivider,
+  SubagentReadOnlyFooter,
+} from "~/components/chat/SubagentThreadChrome"
 import type { WorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
   clearThreadDock,
   isThreadWorking,
+  stopSubagent,
   useSessionById,
+  useSubagentByChildThread,
+  useSubagentParent,
+  useThreadSubagents,
+  warmThread,
 } from "~/state/app-store"
-import { useWorkspaceStore } from "~/state/workspace-store"
 import { ThreadErrorBanner } from "~/chat/cards"
 import { openLightbox } from "~/chat/lightbox-state"
 import { ChatHeader } from "./ChatHeader"
@@ -55,6 +65,9 @@ export function Transcript({
   className,
 }: TranscriptProps) {
   const session = useSessionById(sessionId)
+  const threadSubagents = useThreadSubagents(sessionId)
+  const subagentMeta = useSubagentByChildThread(sessionId)
+  const subagentParent = useSubagentParent(sessionId)
   const tone = channelToneName(session?.meta?.tone, sessionId)
 
   const listRef = useRef<LegendListRef | null>(null)
@@ -342,31 +355,32 @@ export function Transcript({
 
   const handleOpenFile = useCallback(
     (file: OpenFileTarget) => {
-      if (onOpenFile) {
-        onOpenFile(file)
-        return
-      }
-      useWorkspaceStore.getState().openFileTab({
-        id: file.id,
-        title: file.title ?? file.path ?? "File",
-        filePath: file.path,
-        fileUrl: file.url,
-        mime: file.mime,
-      })
+      onOpenFile?.(file)
     },
     [onOpenFile],
   )
 
   const handleOpenArtifact = useCallback(
     (artifactId: string, title?: string) => {
-      if (onOpenArtifact) {
-        onOpenArtifact(artifactId, title)
-        return
-      }
-      useWorkspaceStore.getState().openArtifactTab(artifactId, title)
+      onOpenArtifact?.(artifactId, title)
     },
     [onOpenArtifact],
   )
+
+  const listHeaderContent = useMemo(() => {
+    if (!subagentMeta) return null
+    const parentTitle = subagentParent?.title || "Parent chat"
+    return (
+      <div className="pb-2">
+        <SubagentParentDivider
+          subagentMeta={subagentMeta}
+          parentTitle={parentTitle}
+          onOpenThread={onOpenThread}
+        />
+        <SubagentBriefPill parentTitle={parentTitle} prompt={subagentMeta.prompt} />
+      </div>
+    )
+  }, [onOpenThread, subagentMeta, subagentParent?.title])
 
   const listFooter = useMemo(
     () => (
@@ -396,6 +410,7 @@ export function Transcript({
         topPadding={56}
         disclosure={sharedDisclosure}
         followEnd={following}
+        listHeaderContent={listHeaderContent}
         listFooter={listFooter}
         onScrollViewport={handleScrollViewport}
         onViewportAttach={handleViewportAttach}
@@ -410,13 +425,30 @@ export function Transcript({
         onRowsResize={handleRowsResize}
       />
 
+      {!subagentMeta && threadSubagents.length > 0 ? (
+        <SubagentEdgeRail
+          subagents={threadSubagents}
+          onOpenThread={onOpenThread}
+          stopSubagent={stopSubagent}
+          onPeekOpen={warmThread}
+        />
+      ) : null}
+
       <div className="pointer-events-none relative z-30 flex justify-center">
         <div className="pointer-events-auto absolute bottom-3">
           <ScrollPill visible={scrolledUp} onClick={handleJumpToBottom} />
         </div>
       </div>
 
-      {renderComposer ? renderComposer(sessionId) : null}
+      {subagentMeta ? (
+        <SubagentReadOnlyFooter
+          subagentMeta={subagentMeta}
+          onOpenThread={onOpenThread}
+          stopSubagent={stopSubagent}
+        />
+      ) : renderComposer ? (
+        renderComposer(sessionId)
+      ) : null}
     </section>
   )
 }

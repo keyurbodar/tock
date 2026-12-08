@@ -210,7 +210,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       label={
         <code
           aria-label={presentation.detailLabel}
-          className="block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-caption leading-5 text-primary select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+          className="block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-caption leading-5 text-primary select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:shadow-focus"
           data-approval-detail="complete"
           tabIndex={0}
         >

@@ -19,6 +19,7 @@ import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { queryClient } from "~/lib/query-client"
 import { router } from "~/router"
+import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
 
 interface TockPreload {
@@ -123,7 +124,8 @@ function installHotSnapshotSync(): void {
 
 async function start(): Promise<void> {
   installContextChipPalette()
-installKeyboardFocusModality()
+  installKeyboardFocusModality()
+  installLiveResize(150)
   if (import.meta.env.VITE_FIXTURES) {
     const { installFixtures } = await import("./fixtures/install")
     installFixtures()

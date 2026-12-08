@@ -54,10 +54,12 @@ type Row = {
   allowed_mcp_json: string | null;
   allowed_skills_json: string | null;
   email_alias: string | null;
+  parent_thread_id: string | null;
+  thread_kind: string;
 };
 
 const COLUMNS =
-  "id, session, created_at, title, pinned, archived, unread, deleted, folder, snoozed_until, icon, tone, title_source, read_at, reply_at, settled_at, unsettled_at, summary_title, preview, message_count, updated_at, mine, summary_at, brief, model, thinking_level, allowed_mcp_json, allowed_skills_json, email_alias";
+  "id, session, created_at, title, pinned, archived, unread, deleted, folder, snoozed_until, icon, tone, title_source, read_at, reply_at, settled_at, unsettled_at, summary_title, preview, message_count, updated_at, mine, summary_at, brief, model, thinking_level, allowed_mcp_json, allowed_skills_json, email_alias, parent_thread_id, thread_kind";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const AUTO_SETTLE_AFTER_DAYS = 7;
@@ -177,6 +179,46 @@ export class ThreadIds {
     }
   }
 
+  bindSubagent(childThreadId: string, session: string, parentThreadId: string, title: string): void {
+    const now = Date.now();
+    const res = this.#sql.exec(
+      `INSERT INTO tock_threads (id, session, created_at, summary_at, title, title_source, parent_thread_id, thread_kind)
+       VALUES (?, ?, ?, ?, ?, 'auto', ?, 'subagent')
+       ON CONFLICT(id) DO NOTHING`,
+      childThreadId,
+      session,
+      now,
+      now,
+      title,
+      parentThreadId || null,
+    );
+    if (res.rowsWritten > 0) {
+      this.#sessionToThread.set(session, childThreadId);
+    }
+  }
+
+  parentOf(threadId: string): { id: string; title: string } | null {
+    const row = this.#sql
+      .exec<{ parent_thread_id: string | null }>(
+        "SELECT parent_thread_id FROM tock_threads WHERE id = ? LIMIT 1",
+        threadId,
+      )
+      .toArray()[0];
+    const parentId = row?.parent_thread_id;
+    if (!parentId) return null;
+    const parent = this.#sql
+      .exec<{ id: string; title: string | null; summary_title: string }>(
+        "SELECT id, title, summary_title FROM tock_threads WHERE id = ? LIMIT 1",
+        parentId,
+      )
+      .toArray()[0];
+    const fallback = parentId === MAIN_THREAD_ID ? "Yuki" : "Untitled";
+    return {
+      id: parentId,
+      title: parent?.title || parent?.summary_title || fallback,
+    };
+  }
+
   rebind(threadId: string, session: string): void {
     const prev = this.session(threadId);
     if (prev && prev !== session) this.#sessionToThread.delete(prev);
@@ -191,7 +233,10 @@ export class ThreadIds {
 
   list(): ThreadRow[] {
     const rows = this.#sql
-      .exec<Row>(`SELECT ${COLUMNS} FROM tock_threads WHERE deleted = 0 AND id != ?`, MAIN_THREAD_ID)
+      .exec<Row>(
+        `SELECT ${COLUMNS} FROM tock_threads WHERE deleted = 0 AND thread_kind = 'channel' AND id != ?`,
+        MAIN_THREAD_ID,
+      )
       .toArray();
     for (const row of rows) this.#sessionToThread.set(row.session, row.id);
     return rows
@@ -202,7 +247,7 @@ export class ThreadIds {
   unsummarized(): { id: string; session: string }[] {
     return this.#sql
       .exec<{ id: string; session: string }>(
-        "SELECT id, session FROM tock_threads WHERE deleted = 0 AND summary_at IS NULL",
+        "SELECT id, session FROM tock_threads WHERE deleted = 0 AND thread_kind = 'channel' AND summary_at IS NULL",
       )
       .toArray();
   }
@@ -218,7 +263,7 @@ export class ThreadIds {
   settledCut(): { before: number; count: number } | null {
     const times = this.#sql
       .exec<{ settled_at: number | null }>(
-        "SELECT settled_at FROM tock_threads WHERE deleted = 0 AND archived = 1 AND id != ? ORDER BY COALESCE(settled_at, 0) DESC",
+        "SELECT settled_at FROM tock_threads WHERE deleted = 0 AND thread_kind = 'channel' AND archived = 1 AND id != ? ORDER BY COALESCE(settled_at, 0) DESC",
         MAIN_THREAD_ID,
       )
       .toArray()
@@ -234,7 +279,7 @@ export class ThreadIds {
         ? this.#sql
             .exec<Row>(
               `SELECT ${COLUMNS} FROM tock_threads
-               WHERE deleted = 0 AND archived = 1 AND id != ?
+               WHERE deleted = 0 AND thread_kind = 'channel' AND archived = 1 AND id != ?
                  AND (COALESCE(settled_at, 0) < ? OR (COALESCE(settled_at, 0) = ? AND id > ?))
                ORDER BY COALESCE(settled_at, 0) DESC, id ASC
                LIMIT ?`,
@@ -248,7 +293,7 @@ export class ThreadIds {
         : this.#sql
             .exec<Row>(
               `SELECT ${COLUMNS} FROM tock_threads
-               WHERE deleted = 0 AND archived = 1 AND id != ?
+               WHERE deleted = 0 AND thread_kind = 'channel' AND archived = 1 AND id != ?
                  AND COALESCE(settled_at, 0) < ?
                ORDER BY COALESCE(settled_at, 0) DESC, id ASC
                LIMIT ?`,
@@ -267,7 +312,7 @@ export class ThreadIds {
     return this.#sql
       .exec<Row>(
         `SELECT ${COLUMNS} FROM tock_threads
-         WHERE deleted = 0 AND id != ?
+         WHERE deleted = 0 AND thread_kind = 'channel' AND id != ?
            AND (LOWER(COALESCE(title, summary_title)) LIKE ? OR LOWER(preview) LIKE ?)
          ORDER BY COALESCE(updated_at, created_at) DESC
          LIMIT ?`,
@@ -369,7 +414,7 @@ export class ThreadIds {
     const candidates = this.#sql
       .exec<Row>(
         `SELECT ${COLUMNS} FROM tock_threads
-         WHERE deleted = 0 AND archived = 0 AND unsettled_at IS NULL AND pinned = 0 AND id != ?`,
+         WHERE deleted = 0 AND thread_kind = 'channel' AND archived = 0 AND unsettled_at IS NULL AND pinned = 0 AND id != ?`,
         MAIN_THREAD_ID,
       )
       .toArray();
@@ -521,7 +566,9 @@ export class ThreadIds {
       next.summary_at,
       next.id,
     );
-    if (!isTriageSession(next.session)) this.#onChange?.({ action: "upsert", id: next.id });
+    if (!isTriageSession(next.session) && next.thread_kind === "channel") {
+      this.#onChange?.({ action: "upsert", id: next.id });
+    }
     return toMeta(next);
   }
 }

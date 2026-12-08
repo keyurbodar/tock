@@ -1,0 +1,586 @@
+import {
+  Check,
+  Copy,
+  Download,
+  Eye,
+  FolderTree,
+  Pencil,
+  RefreshCw,
+  WrapText,
+} from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Button, IconButton } from "~/components/ui/button"
+import { toastManager } from "~/components/ui/toast"
+import { writeTextToClipboard } from "~/lib/clipboard"
+import { cn } from "~/lib/utils"
+import { AttachmentFilePreview } from "./AttachmentFilePreview"
+import { FileBreadcrumbs } from "./FileBreadcrumbs"
+import { FileBrowserPanel, type FileOpenTarget } from "./FileBrowserPanel"
+import { FileExplorerPane } from "./FileExplorerPane"
+import {
+  type FileBreadcrumbEntry,
+  fromTreePath,
+  mimeForWorkspaceFilename,
+  parentDirectoryOf,
+  relativeBasename,
+  retainedBreadcrumbTrail,
+  stripTrailingSlash,
+  toTreePath,
+} from "./filePath"
+import { FileSaveCoordinator } from "./fileSaveCoordinator"
+import {
+  useWorkspaceFileReadQuery,
+  useWorkspaceTreeDataQuery,
+  useWorkspaceWriteMutation,
+} from "./workspaceRpc"
+
+const FILE_EXPLORER_OPEN_STORAGE_KEY = "tock.fileExplorerOpen"
+const AUTOSAVE_DEBOUNCE_MS = 500
+
+export interface StoredFileTarget {
+  readonly fileId: string
+  readonly name: string
+  readonly mime?: string
+  readonly size?: number
+  readonly url?: string
+}
+
+export interface FilePreviewPanelProps {
+  readonly currentChannelId: string | null
+  /** Canonical workspace path (e.g. "/workspace/channels/main/notes.md"), or null when viewing a stored file or root. */
+  readonly filePath: string | null
+  /** Uploaded/stored binary file target when viewing a file from `tock_files`. */
+  readonly storedFile?: StoredFileTarget | null
+  /** Retained descendant breadcrumb path after navigating up. */
+  readonly folderTrail?: string
+  /** Optional initial mode: starts in edit mode when true (e.g. newly created workspace file). */
+  readonly initialEditMode?: boolean
+  readonly onOpenFile: (target: FileOpenTarget, tabMode?: "preview" | "kept") => void
+  readonly onQuickPeek?: (target: FileOpenTarget) => void
+  readonly onOpenFilePreview?: (wsPath: string) => void
+  readonly onNavigateFolder?: (relativePath: string, folderTrail: string) => void
+  readonly onKeepFile?: () => void
+  readonly onPendingChange?: (filePath: string, pending: boolean) => void
+  readonly onPathsMoved?: (fromPath: string, toPath: string) => void
+  readonly onPathDeleted?: (path: string, recursive: boolean) => void
+}
+
+function readExplorerOpen(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    return window.localStorage.getItem(FILE_EXPLORER_OPEN_STORAGE_KEY) === "true"
+  } catch {
+    return false
+  }
+}
+
+function writeExplorerOpen(open: boolean): void {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(FILE_EXPLORER_OPEN_STORAGE_KEY, open ? "true" : "false")
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function triggerDownload(url: string, filename: string): void {
+  if (typeof document === "undefined") return
+  const anchor = document.createElement("a")
+  anchor.href = url
+  anchor.download = filename
+  anchor.rel = "noopener"
+  document.body.appendChild(anchor)
+  anchor.click()
+  document.body.removeChild(anchor)
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message
+  if (typeof error === "string" && error) return error
+  return fallback
+}
+
+export function FilePreviewPanel({
+  currentChannelId,
+  filePath,
+  storedFile = null,
+  folderTrail,
+  initialEditMode = false,
+  onOpenFile,
+  onQuickPeek,
+  onOpenFilePreview,
+  onNavigateFolder,
+  onKeepFile,
+  onPendingChange,
+  onPathsMoved,
+  onPathDeleted,
+}: FilePreviewPanelProps) {
+  const isWorkspaceFile = Boolean(filePath)
+  const workspaceReadQuery = useWorkspaceFileReadQuery(filePath)
+  const workspaceTreeQuery = useWorkspaceTreeDataQuery()
+  const writeMutation = useWorkspaceWriteMutation()
+
+  const [explorerOpen, setExplorerOpen] = useState<boolean>(readExplorerOpen)
+  const [editing, setEditing] = useState<boolean>(initialEditMode && isWorkspaceFile)
+  const [wordWrap, setWordWrap] = useState<boolean>(false)
+  const [draft, setDraft] = useState<string>("")
+  const [pendingSave, setPendingSave] = useState<boolean>(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [copied, setCopied] = useState<boolean>(false)
+  const [revealId, setRevealId] = useState<number>(0)
+  const [storedBlob, setStoredBlob] = useState<Blob | null>(null)
+  const [storedLoading, setStoredLoading] = useState<boolean>(false)
+  const [storedError, setStoredError] = useState<string | null>(null)
+  const [storedReloadTick, setStoredReloadTick] = useState<number>(0)
+
+  const copyTimerRef = useRef<number | undefined>(undefined)
+  const coordinatorRef = useRef<FileSaveCoordinator | null>(null)
+  const activeFilePathRef = useRef<string | null>(filePath)
+  activeFilePathRef.current = filePath
+  const onPendingChangeRef = useRef(onPendingChange)
+  onPendingChangeRef.current = onPendingChange
+  const onKeepFileRef = useRef(onKeepFile)
+  onKeepFileRef.current = onKeepFile
+  const writeMutateRef = useRef(writeMutation.mutateAsync)
+  writeMutateRef.current = writeMutation.mutateAsync
+
+  // Dispose & flush the previous file's FileSaveCoordinator when switching files or unmounting.
+  useEffect(() => {
+    setEditing(initialEditMode && Boolean(filePath))
+    setSaveError(null)
+    setPendingSave(false)
+
+    if (!filePath) {
+      coordinatorRef.current = null
+      return
+    }
+
+    const currentPath = filePath
+    const coordinator = new FileSaveCoordinator<unknown, unknown>({
+      debounceMs: AUTOSAVE_DEBOUNCE_MS,
+      persist: async (contents) => {
+        try {
+          const entry = await writeMutateRef.current({ path: currentPath, content: contents })
+          return { ok: true, value: entry }
+        } catch (error) {
+          return { ok: false, error }
+        }
+      },
+      onPendingChange: (pending) => {
+        if (activeFilePathRef.current === currentPath) {
+          setPendingSave(pending)
+        }
+        onPendingChangeRef.current?.(currentPath, pending)
+      },
+      onConfirmed: () => {
+        if (activeFilePathRef.current === currentPath) {
+          setSaveError(null)
+        }
+        return true
+      },
+      onFailed: (result) => {
+        const msg = errorMessage(result.error, "Failed to save file.")
+        if (activeFilePathRef.current === currentPath) {
+          setSaveError(msg)
+        }
+        toastManager.add({
+          type: "error",
+          title: `Failed to save ${relativeBasename(currentPath)}`,
+          description: msg,
+        })
+      },
+    })
+    coordinatorRef.current = coordinator
+
+    return () => {
+      coordinator.dispose()
+      if (coordinatorRef.current === coordinator) {
+        coordinatorRef.current = null
+      }
+    }
+  }, [filePath, initialEditMode])
+
+  // Sync loaded server contents into draft when there is no unconfirmed local edit.
+  useEffect(() => {
+    if (!filePath || workspaceReadQuery.data === undefined) return
+    if (coordinatorRef.current?.unconfirmedContents !== null && coordinatorRef.current !== null) {
+      return
+    }
+    setDraft(workspaceReadQuery.data.content)
+  }, [filePath, workspaceReadQuery.data])
+
+  // Fetch stored binary file blob when viewing a stored file.
+  const storedUrl = storedFile
+    ? storedFile.url ?? `/api/files/${encodeURIComponent(storedFile.fileId)}`
+    : null
+
+  useEffect(() => {
+    if (!storedFile || !storedUrl || filePath) {
+      setStoredBlob(null)
+      setStoredLoading(false)
+      setStoredError(null)
+      return
+    }
+    const controller = new AbortController()
+    setStoredLoading(true)
+    setStoredError(null)
+    void fetch(storedUrl, { credentials: "same-origin", signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.blob()
+      })
+      .then((blob) => {
+        if (controller.signal.aborted) return
+        setStoredBlob(blob)
+        setStoredLoading(false)
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return
+        setStoredBlob(null)
+        setStoredError(errorMessage(error, "Could not load file."))
+        setStoredLoading(false)
+      })
+    return () => controller.abort()
+  }, [filePath, storedFile, storedReloadTick, storedUrl])
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
+  const breadcrumbEntries = useMemo<readonly FileBreadcrumbEntry[]>(() => {
+    const map = new Map<string, FileBreadcrumbEntry>()
+    const addAncestors = (relDir: string) => {
+      const clean = stripTrailingSlash(relDir)
+      if (!clean) return
+      const parts = clean.split("/").filter(Boolean)
+      let acc = ""
+      for (const part of parts) {
+        acc = acc ? `${acc}/${part}` : part
+        if (!map.has(acc)) map.set(acc, { path: acc, kind: "directory" })
+      }
+    }
+    for (const folder of workspaceTreeQuery.data?.folders ?? []) {
+      addAncestors(toTreePath(folder.path, true))
+    }
+    for (const file of workspaceTreeQuery.data?.files ?? []) {
+      const rel = toTreePath(file.path, false)
+      if (!rel) continue
+      addAncestors(parentDirectoryOf(rel))
+      map.set(rel, { path: rel, kind: "file" })
+    }
+    return [...map.values()]
+  }, [workspaceTreeQuery.data])
+
+  const relativePath = filePath ? stripTrailingSlash(toTreePath(filePath, false)) : ""
+  const resolvedTrail = retainedBreadcrumbTrail(folderTrail, relativePath)
+  const fileName = filePath
+    ? relativeBasename(filePath)
+    : storedFile?.name ?? "Workspace"
+  const workspaceMime = useMemo(() => mimeForWorkspaceFilename(fileName), [fileName])
+  const workspaceRawUrl = filePath
+    ? `/api/workspace/raw?path=${encodeURIComponent(filePath)}`
+    : ""
+
+  const workspaceBlob = useMemo(() => {
+    if (!filePath || workspaceReadQuery.data === undefined) return null
+    return new Blob([draft], { type: workspaceMime })
+  }, [draft, filePath, workspaceMime, workspaceReadQuery.data])
+
+  const toggleExplorer = () => {
+    setExplorerOpen((prev) => {
+      const next = !prev
+      writeExplorerOpen(next)
+      if (next) setRevealId((id) => id + 1)
+      return next
+    })
+  }
+
+  const handleDraftChange = (nextValue: string) => {
+    setDraft(nextValue)
+    onKeepFileRef.current?.()
+    coordinatorRef.current?.change(nextValue)
+  }
+
+  const handleToggleEdit = () => {
+    if (!filePath) return
+    if (editing) {
+      coordinatorRef.current?.flush()
+      setEditing(false)
+    } else {
+      onKeepFileRef.current?.()
+      setEditing(true)
+    }
+  }
+
+  const handleCopyContents = () => {
+    if (!filePath) return
+    void writeTextToClipboard(draft, {
+      target: fileName,
+      unavailable: "Clipboard API is unavailable.",
+      failure: `Couldn't copy ${fileName}.`,
+    }).then(
+      () => {
+        setCopied(true)
+        if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
+      },
+      (error) => {
+        toastManager.add({
+          type: "error",
+          title: `Failed to copy ${fileName}`,
+          description: errorMessage(error, "Clipboard unavailable."),
+        })
+      },
+    )
+  }
+
+  const handleDownload = () => {
+    if (filePath) {
+      triggerDownload(
+        `/api/workspace/raw?path=${encodeURIComponent(filePath)}&download=1`,
+        fileName,
+      )
+      return
+    }
+    if (storedFile && storedUrl) {
+      triggerDownload(storedUrl, storedFile.name)
+    }
+  }
+
+  const handleRefresh = useCallback(() => {
+    if (filePath) {
+      void workspaceReadQuery.refetch()
+    } else if (storedFile) {
+      setStoredReloadTick((tick) => tick + 1)
+    }
+  }, [filePath, storedFile, workspaceReadQuery])
+
+  const hasTarget = Boolean(filePath || storedFile)
+
+  return (
+    <div className="flex min-h-0 flex-1 overflow-hidden bg-page" data-file-preview-panel="">
+      {hasTarget ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div
+            className="flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-page px-2.5"
+            data-surface-subheader=""
+          >
+            <div className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {filePath ? (
+                <FileBreadcrumbs
+                  rootLabel="workspace"
+                  relativePath={relativePath}
+                  trail={resolvedTrail}
+                  entries={breadcrumbEntries}
+                  onNavigateFolder={(nextRel) => {
+                    onNavigateFolder?.(nextRel, resolvedTrail)
+                    if (!explorerOpen) {
+                      setExplorerOpen(true)
+                      writeExplorerOpen(true)
+                    }
+                    setRevealId((id) => id + 1)
+                  }}
+                  onOpenFile={(nextRel) => {
+                    onOpenFile({ source: "workspace", path: fromTreePath(nextRel) }, "kept")
+                  }}
+                />
+              ) : (
+                <span className="truncate text-caption font-medium text-primary">
+                  {storedFile?.name}
+                </span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-0.5">
+              {isWorkspaceFile && pendingSave ? (
+                <span
+                  className="mr-1 text-2xs text-secondary"
+                  role="status"
+                  aria-live="polite"
+                >
+                  Saving…
+                </span>
+              ) : null}
+              {isWorkspaceFile && saveError ? (
+                <button
+                  type="button"
+                  onClick={() => coordinatorRef.current?.flush()}
+                  className="mr-1 cursor-pointer text-2xs text-danger hover:underline"
+                >
+                  Save failed · Retry
+                </button>
+              ) : null}
+
+              {isWorkspaceFile ? (
+                <>
+                  {editing ? (
+                    <IconButton
+                      label={wordWrap ? "Disable word wrap" : "Enable word wrap"}
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-pressed={wordWrap}
+                      onClick={() => setWordWrap((prev) => !prev)}
+                    >
+                      <WrapText className="size-3.5" />
+                    </IconButton>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant={editing ? "secondary" : "ghost-muted"}
+                    size="xs"
+                    onClick={handleToggleEdit}
+                    className="h-6 px-2 text-caption"
+                  >
+                    {editing ? (
+                      <>
+                        <Eye className="size-3.5" />
+                        <span>Done</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pencil className="size-3.5" />
+                        <span>Edit</span>
+                      </>
+                    )}
+                  </Button>
+                  <IconButton
+                    label={copied ? "Copied" : "Copy contents"}
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    onClick={handleCopyContents}
+                  >
+                    {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+                  </IconButton>
+                </>
+              ) : null}
+
+              <IconButton
+                label="Download file"
+                variant="ghost-muted"
+                size="icon-xs"
+                onClick={handleDownload}
+              >
+                <Download className="size-3.5" />
+              </IconButton>
+
+              <IconButton
+                label={explorerOpen ? "Hide file explorer" : "Show file explorer"}
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-pressed={explorerOpen}
+                onClick={toggleExplorer}
+              >
+                <FolderTree className="size-3.5" />
+              </IconButton>
+            </div>
+          </div>
+
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {filePath ? (
+              workspaceReadQuery.isPending && workspaceReadQuery.data === undefined ? (
+                <div className="flex flex-1 items-center justify-center p-6 text-caption text-secondary">
+                  Loading {fileName}…
+                </div>
+              ) : workspaceReadQuery.error && workspaceReadQuery.data === undefined ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                  <p className="text-body text-danger">
+                    {errorMessage(workspaceReadQuery.error, `Could not read ${fileName}.`)}
+                  </p>
+                  <Button variant="secondary" size="sm" onClick={handleRefresh}>
+                    <RefreshCw className="size-3.5" />
+                    <span>Retry</span>
+                  </Button>
+                </div>
+              ) : editing ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-page">
+                  <textarea
+                    value={draft}
+                    aria-label={`Edit ${fileName}`}
+                    spellCheck={false}
+                    onChange={(event) => handleDraftChange(event.target.value)}
+                    onKeyDown={(event) => {
+                      const isMod = event.metaKey || event.ctrlKey
+                      if (isMod && event.key.toLowerCase() === "s") {
+                        event.preventDefault()
+                        coordinatorRef.current?.flush()
+                        return
+                      }
+                      if (event.key === "Tab" && !event.shiftKey && !event.altKey && !isMod) {
+                        event.preventDefault()
+                        const target = event.currentTarget
+                        const start = target.selectionStart
+                        const end = target.selectionEnd
+                        const next = `${draft.slice(0, start)}  ${draft.slice(end)}`
+                        handleDraftChange(next)
+                        requestAnimationFrame(() => {
+                          target.selectionStart = start + 2
+                          target.selectionEnd = start + 2
+                        })
+                      }
+                    }}
+                    className={cn(
+                      "min-h-0 flex-1 resize-none bg-page p-4 font-mono text-caption leading-relaxed text-primary outline-none tk-scroll",
+                      wordWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre overflow-x-auto",
+                    )}
+                  />
+                </div>
+              ) : workspaceBlob ? (
+                <AttachmentFilePreview
+                  name={fileName}
+                  mimeType={workspaceMime}
+                  sizeBytes={workspaceReadQuery.data?.size ?? workspaceBlob.size}
+                  blob={workspaceBlob}
+                  url={workspaceRawUrl}
+                />
+              ) : null
+            ) : storedFile ? (
+              storedLoading ? (
+                <div className="flex flex-1 items-center justify-center p-6 text-caption text-secondary">
+                  Loading {storedFile.name}…
+                </div>
+              ) : storedError || !storedBlob ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                  <p className="text-body text-danger">
+                    {storedError ?? `Could not load ${storedFile.name}.`}
+                  </p>
+                  <Button variant="secondary" size="sm" onClick={handleRefresh}>
+                    <RefreshCw className="size-3.5" />
+                    <span>Retry</span>
+                  </Button>
+                </div>
+              ) : (
+                <AttachmentFilePreview
+                  name={storedFile.name}
+                  mimeType={storedFile.mime}
+                  sizeBytes={storedFile.size ?? storedBlob.size}
+                  blob={storedBlob}
+                  url={storedUrl!}
+                />
+              )
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {!hasTarget || explorerOpen ? (
+        <FileExplorerPane resizable={hasTarget}>
+          <FileBrowserPanel
+            currentChannelId={currentChannelId}
+            selectedPath={filePath}
+            selectedPathRevealId={revealId}
+            onOpenFile={onOpenFile}
+            onQuickPeek={onQuickPeek}
+            onOpenFilePreview={onOpenFilePreview}
+            onRefreshSelectedFile={handleRefresh}
+            onPathsMoved={onPathsMoved}
+            onPathDeleted={onPathDeleted}
+          />
+        </FileExplorerPane>
+      ) : null}
+    </div>
+  )
+}
+
+export default FilePreviewPanel

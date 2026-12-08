@@ -279,7 +279,11 @@ function describeMention(ctx: Pick<TockContext, "threads" | "skills">, mention: 
   }
 }
 
-async function cancelSubagentTask(ctx: TockContext, taskId: string, conversationId?: string): Promise<boolean> {
+export async function cancelSubagentTask(
+  ctx: TockContext,
+  taskId: string,
+  conversationId?: string,
+): Promise<boolean> {
   const pi = await ctx.harness.pi();
   let cancelled = false;
   const numericConv = conversationId ? Number(conversationId) : NaN;
@@ -355,6 +359,27 @@ export function buildTockExtension(ctx: TockContext) {
     },
     cancelSubagent: (tid, cid) => cancelSubagentTask(ctx, tid, cid),
     configureSubagentBackgroundModel: (cid) => configureSubagentBackgroundModel(ctx, cid),
+    resolveThreadId: (cid) => ctx.threads.thread(cid),
+    bindSubagentThread: (childConvId, parentThreadId, title) => {
+      const existing = ctx.threads.threadOfSession(childConvId);
+      if (existing) return existing;
+      const id = crypto.randomUUID();
+      ctx.threads.bindSubagent(id, childConvId, parentThreadId, title);
+      return id;
+    },
+    watchSubagentSession: (cid) =>
+      ctx.stream
+        .ensureSessionWatch(cid)
+        .catch((c) => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)),
+    resolveSubagentModelInfo: (parentConvId, background) => {
+      const settings = ctx.settingsStore.get();
+      const ch = ctx.threads.channelConfigBySession(parentConvId);
+      const model = background
+        ? (settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model || null)
+        : (ch?.config.model || settings.model || null);
+      const thinkingLevel = ch?.config.thinkingLevel ?? null;
+      return { model, thinkingLevel };
+    },
   });
 }
 

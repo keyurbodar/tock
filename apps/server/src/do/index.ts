@@ -7,7 +7,7 @@ import { createRegistry, Harness, type ConversationView } from "@earendil-works/
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import type { RequestTag, ThreadMeta } from "@tock/protocol";
+import { fillSentence, TOOL_SENTENCES, type RequestTag, type ThreadMeta } from "@tock/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { PipelineStore, type PipelineRunRecord } from "../automation/pipelines.js";
 import { PushNotifier } from "../automation/push.js";
@@ -212,7 +212,12 @@ export class TockDO extends DurableObject<Env> {
     });
     this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager, (ev) => this.stream.announce("mcp.failure", ev));
     this.oauth = new McpOAuthStore(ctx.storage.sql);
-    this.subagents = new SubagentPool(ctx.storage.sql, this.settingsStore, (ev) => this.stream.announce("subagent.status", ev));
+    this.subagents = new SubagentPool(
+      ctx.storage.sql,
+      this.settingsStore,
+      (ev) => this.stream.announce("subagent.status", ev),
+      (rec) => this.stream.announce("subagent.updated", rec),
+    );
     this.files = new FileStore(ctx.storage.sql, env.FILES);
     this.skills = new SkillStore(ctx.storage.sql, this.guards);
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
@@ -403,10 +408,88 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
+  private extractSubagentProgress(
+    view: ConversationView,
+  ): { readonly text: string; readonly kind: "tool" | "thinking" | "text" } | null {
+    const docs = view.docs as Record<string, unknown> | undefined;
+    const live = docs?.["pi.live"] as
+      | {
+          generation?: {
+            message?: {
+              content?: ReadonlyArray<{
+                type?: string;
+                id?: string;
+                name?: string;
+                arguments?: Record<string, unknown>;
+                thinking?: string;
+                text?: string;
+              }>;
+            };
+          };
+          tools?: ReadonlyArray<{ callId?: string; name?: string; status?: string }>;
+        }
+      | undefined;
+    if (!live) return null;
+
+    const genBlocks = live.generation?.message?.content ?? [];
+    const activeTool = live.tools?.findLast((t) => t.status === "running" || t.status === "pending");
+    if (activeTool?.name) {
+      let args: Record<string, unknown> = {};
+      const genCall = genBlocks.find(
+        (b) => b.type === "toolCall" && activeTool.callId && b.id === activeTool.callId,
+      );
+      if (genCall?.arguments && typeof genCall.arguments === "object") {
+        args = genCall.arguments;
+      } else {
+        const rawEntries = (view as unknown as { entries?: ReadonlyArray<{ model?: ReadonlyArray<{ content?: unknown }> }> }).entries;
+        const lastEntry = rawEntries?.at(-1);
+        const entryBlocks = lastEntry?.model?.flatMap((m) => (Array.isArray(m.content) ? m.content : [])) ?? [];
+        const entryCall = entryBlocks.find(
+          (b): b is { type?: string; id?: string; arguments?: Record<string, unknown> } =>
+            typeof b === "object" &&
+            b !== null &&
+            (b as { type?: unknown }).type === "toolCall" &&
+            Boolean(activeTool.callId) &&
+            (b as { id?: unknown }).id === activeTool.callId,
+        );
+        if (entryCall?.arguments && typeof entryCall.arguments === "object") {
+          args = entryCall.arguments;
+        }
+      }
+      const sentence = TOOL_SENTENCES[activeTool.name];
+      const text = sentence
+        ? fillSentence(sentence.status.inProgress, sentence.object?.(args))
+        : activeTool.name;
+      return { text, kind: "tool" };
+    }
+
+    const trailing = genBlocks.at(-1);
+    if (trailing?.type === "thinking") {
+      return { text: "Thinking", kind: "thinking" };
+    }
+    if (trailing?.type === "text" && typeof trailing.text === "string") {
+      const line = trailing.text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(Boolean);
+      if (line) {
+        return { text: line.slice(0, 120), kind: "text" };
+      }
+    }
+    return null;
+  }
+
   private announceRun(sessionId: string, view: ConversationView): void {
     const docs = view.docs as Record<string, unknown> | undefined;
     const live = docs?.["pi.live"] as { run?: unknown; runFailure?: { reason: string; detail?: string } } | undefined;
     if (!docs || !("pi.live" in docs)) return;
+    const subagent = this.subagents.getByConversationId(sessionId);
+    if (subagent && (subagent.status === "running" || subagent.status === "queued")) {
+      const prog = this.extractSubagentProgress(view);
+      if (prog) {
+        this.subagents.updateProgress(subagent.taskId, prog.text, prog.kind);
+      }
+    }
     const busy = live?.run !== undefined;
     if (this.runningSessions.has(sessionId) === busy) return;
     if (busy) {
@@ -494,7 +577,9 @@ export class TockDO extends DurableObject<Env> {
     const busyWatches: Promise<void>[] = [];
     for (const s of sessions) {
       const sid = String(s.id);
-      this.threads.thread(sid);
+      if (!this.subagents.isSubagentConversation(sid) && !this.threads.threadOfSession(sid)) {
+        this.threads.thread(sid);
+      }
       if (s.busy) {
         this.runningSessions.add(sid);
         busyWatches.push(this.stream.ensureSessionWatch(sid, { reconcileInitial: true }).catch((e) => this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e)));
@@ -506,10 +591,12 @@ export class TockDO extends DurableObject<Env> {
 
   private listed(rows: readonly ThreadRow[], busy: ReadonlySet<string>, asks?: ReadonlyMap<string, PendingAskRecord>) {
     const pending = asks ?? this.runState.listPendingAsks();
+    const badgesByParent = this.subagents.listBadgesByParent();
     return rows.map(({ session, ...row }) => ({
       ...row, busy: busy.has(session),
       needs: pending.get(session)?.ask.question ?? null,
       needsKind: pending.get(session)?.ask.kind ?? null,
+      subagents: badgesByParent.get(row.id) ?? [],
     }));
   }
 
@@ -676,6 +763,7 @@ export class TockDO extends DurableObject<Env> {
     return this.threads.list().map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
   }
   async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.workspace.read(path) }; }
+  async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.workspace.readEntry(path); }
   async renderAutoContext(query: string, channelId?: string) { await this.lifecycle.start(); return this.memory.renderAutoContext(query, channelId); }
   async listMemoryRevisions(limit = 20) { await this.lifecycle.start(); return this.memory.listCoreRevisions(limit); }
   async restoreMemoryRevision(revisionId: number) { await this.lifecycle.start(); return this.memory.restoreCoreRevision(revisionId); }

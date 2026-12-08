@@ -12,7 +12,7 @@ import {
 import { searchMcpRegistry } from "../mcp/catalog.js";
 import { mcpServerView } from "../mcp/hub.js";
 import type { ClientFrame } from "../types.js";
-import { refreshArtifactWithBroadcast, type TockContext } from "./context.js";
+import { cancelSubagentTask, refreshArtifactWithBroadcast, type TockContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { publicEntries } from "./stream.js";
@@ -341,13 +341,14 @@ export async function dispatchRpcRequest(
       return await resumePipeline(ctx, frame.runId, frame.approved ?? true, frame.note);
     case "pipeline.runs":
       return ctx.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
-    case "workspace.list":
+    case "workspace.list": {
+      const listOpts =
+        frame.includeScratch !== undefined ? { includeScratch: frame.includeScratch } : undefined;
       return {
-        files: ctx.workspace.list(
-          frame.prefix,
-          frame.includeScratch !== undefined ? { includeScratch: frame.includeScratch } : undefined,
-        ),
+        files: ctx.workspace.list(frame.prefix, listOpts),
+        folders: ctx.workspace.listFolders(frame.prefix, listOpts),
       };
+    }
     case "workspace.read": {
       const norm = normalizeWorkspacePath(frame.path);
       const entry = ctx.workspace.readEntry(norm);
@@ -377,9 +378,30 @@ export async function dispatchRpcRequest(
       });
       return written;
     }
+    case "workspace.move": {
+      const moved = ctx.workspace.move(frame.fromPath, frame.toPath);
+      ctx.announce("workspace.updated", {
+        path: moved.from,
+        toPath: moved.to,
+        action: "move",
+        channelId: channelIdFromWorkspacePath(moved.to) ?? channelIdFromWorkspacePath(moved.from),
+      });
+      return moved;
+    }
+    case "workspace.mkdir": {
+      const created = ctx.workspace.mkdir(frame.path);
+      ctx.announce("workspace.updated", {
+        path: created.path,
+        action: "write",
+        channelId: channelIdFromWorkspacePath(created.path),
+      });
+      return created;
+    }
     case "workspace.delete": {
       const norm = normalizeWorkspacePath(frame.path);
-      const deleted = ctx.workspace.delete(norm);
+      const { deleted, deletedCount } = ctx.workspace.deleteDetailed(norm, {
+        recursive: frame.recursive,
+      });
       if (deleted) {
         ctx.announce("workspace.updated", {
           path: norm,
@@ -387,7 +409,44 @@ export async function dispatchRpcRequest(
           channelId: channelIdFromWorkspacePath(norm),
         });
       }
-      return { deleted };
+      return { deleted, deletedCount };
+    }
+    case "subagent.list": {
+      if (frame.childThreadId) {
+        const record = ctx.subagents.getByChildThreadId(frame.childThreadId);
+        const parent = ctx.threads.parentOf(frame.childThreadId);
+        const parentId = frame.parentThreadId ?? record?.parentThreadId;
+        const subagents = parentId
+          ? ctx.subagents.listByParent(parentId)
+          : record
+            ? [record]
+            : [];
+        return { subagents, parent };
+      }
+      if (frame.parentThreadId) {
+        return {
+          subagents: ctx.subagents.listByParent(frame.parentThreadId),
+          parent: ctx.threads.parentOf(frame.parentThreadId),
+        };
+      }
+      return { subagents: [], parent: null };
+    }
+    case "subagent.stop": {
+      const slot = ctx.subagents.getByTaskId(frame.taskId);
+      const active = Boolean(slot && (slot.status === "queued" || slot.status === "running"));
+      if (active && slot) {
+        await cancelSubagentTask(ctx, frame.taskId, slot.conversationId);
+        ctx.subagents.release(frame.taskId, { status: "cancelled", summary: "Stopped by user" });
+      }
+      return { stopped: active, taskId: frame.taskId };
+    }
+    case "subagent.stopAll": {
+      const active = ctx.subagents.listActiveByParent(frame.parentThreadId);
+      for (const sub of active) {
+        await cancelSubagentTask(ctx, sub.taskId, sub.conversationId);
+        ctx.subagents.release(sub.taskId, { status: "cancelled", summary: "Stopped by user" });
+      }
+      return { stoppedIds: active.map((s) => s.taskId) };
     }
     case "workspace.rollback": {
       const entry = ctx.workspace.rollback(frame.path, frame.revisionId);

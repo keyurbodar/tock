@@ -43,6 +43,7 @@
   --workspace-titlebar-control-size: 1.75rem;
   --workspace-titlebar-control-gap: 0.75rem;
   --chat-content-max-width: 46.5rem;
+  --chat-gutter: 0.75rem;
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
   --font-size-prompt-touch: max(var(--font-size-prompt, 1rem), 16px);
@@ -63,6 +64,12 @@
 
   @variant sm {
     --workspace-gutter: 1.25rem;
+  }
+}
+
+@media (min-width: 640px) {
+  :root {
+    --chat-gutter: 2.5rem;
   }
 }
 
@@ -145,22 +152,6 @@
   }
   html[data-keyboard-nav="true"] :where(a:focus-visible, button:focus-visible) {
     border-radius: var(--radius-sm);
-  }
-  html:not([data-keyboard-nav="true"]) {
-    --focus-ring-outline: none;
-    --cds-focus-shadow: none;
-    --cds-focus-shadow--ring: none;
-    --cds-focus-halo: none;
-    --cds-focus-halo-steps: none;
-    --shadow-focus: none;
-  }
-  html:not([data-keyboard-nav="true"]) :focus,
-  html:not([data-keyboard-nav="true"]) :focus-visible {
-    outline: none !important;
-  }
-  html:not([data-keyboard-nav="true"]) :where(button, a, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [tabindex], input, textarea, select):focus-visible {
-    --tw-ring-shadow: 0 0 #0000 !important;
-    --tw-inset-ring-shadow: 0 0 #0000 !important;
   }
   :where([data-slot="menu-content"], [data-slot="select-content"], [data-slot="popover-content"]):focus-visible {
     outline: none;
@@ -347,6 +338,17 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
       padding-inline: calc(3rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)) calc(3rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px));
     }
   }
+  /* The composer lane: the timeline's inline gutter plus the scrollbar gutter it reserves on both edges, so the
+     composer's left and right edges sit pixel-for-pixel under the bubble lane at every width. */
+  .chat-composer-lane {
+    width: 100%;
+    padding-inline: calc(var(--chat-gutter) + var(--scrollbar-size));
+  }
+  @media (pointer: coarse) {
+    .chat-composer-lane {
+      padding-inline: var(--chat-gutter);
+    }
+  }
 }
 
 @media (hover: hover) {
@@ -499,9 +501,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   transform: translateZ(0);
   contain: layout style;
   border-radius: calc(var(--cds-radius) + var(--spacing) * 1.5);
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
-    var(--shadow-panel);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.5);
 }
 @utility glass-dialog {
   background: color-mix(in srgb, var(--cds-surface-popover) 84%, transparent);
@@ -510,20 +510,26 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   transform: translateZ(0);
   contain: layout style paint;
   border-radius: var(--radius-dialog);
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 8%, transparent),
-    var(--shadow-panel);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
 }
 @utility glass-palette {
-  background: color-mix(in srgb, var(--cds-surface-popover) 80%, transparent);
+  background: color-mix(in srgb, var(--cds-surface-popover) 84%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
   transform: translateZ(0);
   contain: layout style paint;
   border-radius: var(--radius-dialog);
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 9%, transparent),
-    var(--shadow-panel);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+}
+/* Moss-tuned borderless frosted glass for T3 Code's toast chrome and other floating popovers. */
+@utility dropdown-glass {
+  background: color-mix(in srgb, var(--cds-surface-popover) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: none;
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--cds-surface-popover) !important;
+  }
 }
 @utility glass-composer-dock {
   position: relative;
@@ -543,14 +549,12 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   }
 }
 @utility glass-composer {
-  background: color-mix(in srgb, var(--cds-surface-popover) 78%, transparent);
+  background: color-mix(in srgb, var(--cds-surface-popover) 88%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(135%);
   backdrop-filter: blur(14px) saturate(135%);
   transform: translateZ(0);
   contain: layout style paint;
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
-    var(--shadow-composer);
+  box-shadow: var(--shadow-composer);
 }
 @utility glass-header {
   background: linear-gradient(
@@ -588,7 +592,8 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   .glass-palette,
   .glass-composer,
   .glass-header,
-  .glass-pill {
+  .glass-pill,
+  .dropdown-glass {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--cds-surface-popover);
@@ -1304,4 +1309,35 @@ emoji-picker.tk-emoji-picker {
   stroke: var(--pele-bg);
   stroke-width: 2.5px;
   stroke-linejoin: round;
+}
+
+/*
+  Pointer focus draws nothing. The keyboard halo lives in tokens.css on a `:root[data-theme][data-accent][data-bubbles]`
+  selector (specificity 0,4,0), so only an *unlayered* rule of at least that specificity can switch it off: anything
+  inside `@layer base` always loses to an unlayered declaration. `data-keyboard-nav="true"` is the only state that keeps
+  the ring, and the class-substring rules below kill stray `focus-visible:ring-*` / `focus:ring-*` utilities without
+  stripping intentional resting `ring-1` borders (a slider thumb, a video card).
+*/
+:root[data-theme][data-accent][data-bubbles]:not([data-keyboard-nav="true"]),
+html:not([data-keyboard-nav="true"]) {
+  --focus-ring-outline: none;
+  --cds-focus-shadow: none;
+  --cds-focus-shadow--ring: none;
+  --cds-focus-shadow-danger: none;
+  --cds-focus-shadow-danger--ring: none;
+  --cds-focus-halo: none;
+  --cds-focus-halo-steps: none;
+  --cds-focus-halo-danger: none;
+  --cds-focus-halo-steps-danger: none;
+  --shadow-focus: none;
+  --shadow-focus-danger: none;
+}
+html:not([data-keyboard-nav="true"]) :is(:focus, :focus-visible) {
+  outline: none !important;
+  outline-color: transparent !important;
+}
+html:not([data-keyboard-nav="true"]) [class*="focus-visible:ring-"]:is(:focus, :focus-visible),
+html:not([data-keyboard-nav="true"]) [class*="focus:ring-"]:is(:focus, :focus-visible) {
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-inset-ring-shadow: 0 0 #0000 !important;
 }

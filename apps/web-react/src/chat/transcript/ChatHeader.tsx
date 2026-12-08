@@ -1,10 +1,10 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
   ArrowDown01Icon,
+  ArrowTurnBackwardIcon,
   ArrowUp01Icon,
   Cancel01Icon,
   Delete02Icon,
-  Folder01Icon,
   Mail01Icon,
   MailOpen01Icon,
   PencilEdit02Icon,
@@ -13,9 +13,10 @@ import {
   Search01Icon,
   SidebarLeft01Icon,
   SidebarRight01Icon,
+  SquareStopIcon,
 } from "@hugeicons/core-free-icons"
-import { AppIcon } from "~/components/ui/huge-icon"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
+import { YukiMonoFace } from "~/components/chat/YukiMonoFace"
 import { Button, buttonClass, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/controls"
 import {
@@ -27,25 +28,55 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog"
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { AppIcon } from "~/components/ui/huge-icon"
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuShortcut,
+  MenuTrigger,
+} from "~/components/ui/menu"
 import { dirOf } from "~/lib/dir"
 import { glyphOf } from "~/lib/glyph"
 import { STATUS_LABEL } from "~/lib/status"
 import { cn } from "~/lib/utils"
+import { useSidebarPeekControl } from "~/shell/AppShell"
 import {
   deleteThread,
+  stopAllSubagents,
+  stopSubagent,
   titleOf,
   updateThread,
   useSessionById,
+  useSubagentByChildThread,
+  useSubagentParent,
+  useThreadSubagents,
   type Session,
 } from "~/state/app-store"
-import { useArtifactsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
 
 export interface ChatHeaderProps {
   readonly sessionId: string
   readonly onNavigateThread?: (id: string) => void
   readonly className?: string
+}
+
+function subagentStatusLabel(status: string): string {
+  switch (status) {
+    case "running":
+      return "Running"
+    case "queued":
+      return "Queued"
+    case "completed":
+      return "Done"
+    case "failed":
+      return "Failed"
+    case "cancelled":
+      return "Stopped"
+    default:
+      return status
+  }
 }
 
 function Finder({ onClose }: { readonly onClose: () => void }) {
@@ -56,7 +87,9 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const paint = useCallback((q: string, index: number) => {
-    const root = document.querySelector("[data-timeline-viewport][data-timeline-column], [data-timeline-column]")
+    const root = document.querySelector(
+      "[data-timeline-viewport][data-timeline-column], [data-timeline-column]",
+    )
     const highlights = typeof Highlight === "undefined" ? undefined : CSS.highlights
     const all = highlights ? new Highlight() : undefined
     const current = highlights ? new Highlight() : undefined
@@ -67,7 +100,11 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = node.textContent?.toLowerCase() ?? ""
-        for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + needle.length)) {
+        for (
+          let i = text.indexOf(needle);
+          i !== -1;
+          i = text.indexOf(needle, i + needle.length)
+        ) {
           const range = new Range()
           range.setStart(node, i)
           range.setEnd(node, i + needle.length)
@@ -86,7 +123,10 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
 
     setCount(ranges.length)
     setAt(pick)
-    ranges[pick]?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "instant" })
+    ranges[pick]?.startContainer.parentElement?.scrollIntoView({
+      block: "center",
+      behavior: "instant",
+    })
   }, [])
 
   useEffect(() => {
@@ -226,15 +266,15 @@ function RenameChannelDialog({
 
 export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeaderProps) {
   const session = useSessionById(sessionId)
-  const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
-  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen)
-  const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
-  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar)
-  const selectRightTab = useWorkspaceStore((s) => s.selectRightTab)
+  const subagentMeta = useSubagentByChildThread(sessionId)
+  const parentInfo = useSubagentParent(sessionId)
+  const threadSubagents = useThreadSubagents(sessionId)
 
-  const { data: artifacts = [] } = useArtifactsQuery()
-  const { data: storedFiles = [] } = useStoredFilesQuery()
-  const { data: workspaceFiles = [] } = useWorkspaceFilesQuery()
+  const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
+  const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
+  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen)
+  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar)
+  const sidebarPeek = useSidebarPeekControl()
 
   const [finding, setFinding] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -266,39 +306,16 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
   }, [])
 
   const isMain = sessionId === MAIN_THREAD_ID
-  const title = isMain ? "Everything" : titleOf(session)
+  const title = subagentMeta ? subagentMeta.title : isMain ? "Everything" : titleOf(session)
+  const parentTitle = parentInfo?.title || "Parent thread"
   const glyph = glyphOf(session ?? { id: sessionId })
   const GlyphIcon = glyph.Icon
   const status = session?.status && session.status !== "idle" ? session.status : undefined
-
-  const channelItemCount = useMemo(() => {
-    const matchesChannel = (id: string | null | undefined) => {
-      if (!id) return false
-      if (isMain) return id === MAIN_THREAD_ID || id === "main" || id === "root"
-      return id === sessionId
-    }
-
-    const artifactCount = artifacts.filter((a) => matchesChannel(a.channelId)).length
-    const slug = isMain ? "main" : sessionId
-    const prefix = `/workspace/channels/${slug}/`
-    const wsNames = new Set<string>()
-    for (const entry of workspaceFiles) {
-      const norm = entry.path.startsWith("/workspace/")
-        ? entry.path
-        : `/workspace/${entry.path.replace(/^\/+/, "")}`
-      if (norm.startsWith(prefix)) {
-        const name = norm.slice(prefix.length).split("/").pop()
-        if (name) wsNames.add(name.toLowerCase())
-      }
-    }
-    let fileCount = wsNames.size
-    for (const file of storedFiles) {
-      if (matchesChannel(file.sessionId) && !wsNames.has(file.name.toLowerCase())) {
-        fileCount += 1
-      }
-    }
-    return artifactCount + fileCount
-  }, [artifacts, isMain, sessionId, storedFiles, workspaceFiles])
+  const hasActiveThreadSubagents = threadSubagents.some(
+    (s) => s.status === "running" || s.status === "queued",
+  )
+  const isSubagentActive =
+    subagentMeta?.status === "running" || subagentMeta?.status === "queued"
 
   const glyphIcon = <GlyphIcon size={18} className="size-[18px] shrink-0" />
 
@@ -320,12 +337,19 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
         <h1 className="sr-only">{title}</h1>
 
         {!sidebarOpen && (
-          <span className="absolute start-2 top-2.5 hidden size-avatar-md place-items-center md:grid">
+          <span
+            className="absolute start-2 top-2.5 hidden size-avatar-md place-items-center md:grid"
+            onPointerEnter={sidebarPeek.enter}
+            onPointerLeave={sidebarPeek.leave}
+          >
             <IconButton
               variant="ghost-muted"
               label="Show sidebar"
               side="bottom"
-              onClick={() => toggleSidebar(true)}
+              onClick={() => {
+                sidebarPeek.close()
+                toggleSidebar(true)
+              }}
             >
               <AppIcon icon={SidebarLeft01Icon} size={18} />
             </IconButton>
@@ -346,11 +370,73 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
         <div
           data-chat-header-start=""
           className={cn(
-            "flex min-w-0 flex-1 items-center pe-3",
+            "flex min-w-0 flex-1 items-center gap-0.5 pe-3",
             !sidebarOpen ? "ps-6" : "max-md:ps-6",
           )}
         >
-          {session ? (
+          {subagentMeta ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigateThread?.(subagentMeta.parentThreadId)}
+                aria-label={`Open parent thread: ${parentTitle}`}
+                className="inline-flex min-w-0 max-w-[14rem] cursor-pointer items-center truncate rounded-md px-1.5 py-1 text-body text-secondary outline-hidden transition-colors hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
+              >
+                <span className="truncate">{parentTitle}</span>
+              </button>
+              <span aria-hidden="true" className="shrink-0 px-0.5 text-muted">
+                /
+              </span>
+              <Menu>
+                <MenuTrigger
+                  aria-label={`${subagentMeta.title}, subagent options`}
+                  className={cn(buttonClass("ghost", "sm"), "max-w-full gap-1.5")}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <YukiMonoFace
+                      name={subagentMeta.title || subagentMeta.taskId}
+                      hue={subagentMeta.hue}
+                      status={subagentMeta.status}
+                      size={22}
+                      bg="var(--cds-page-bg)"
+                      showDot
+                    />
+                    <span
+                      className="min-w-0 truncate"
+                      dir={dirOf(subagentMeta.title)}
+                      title={subagentMeta.title}
+                    >
+                      {subagentMeta.title}
+                    </span>
+                  </span>
+                  <AppIcon icon={ArrowDown01Icon} size={13} className="shrink-0 opacity-60" />
+                </MenuTrigger>
+                <MenuContent align="start" sideOffset={4}>
+                  <MenuItem onClick={() => onNavigateThread?.(subagentMeta.parentThreadId)}>
+                    <AppIcon icon={ArrowTurnBackwardIcon} size={15} />
+                    <span>Open parent thread</span>
+                  </MenuItem>
+                  <MenuItem onClick={() => setFinding(true)}>
+                    <AppIcon icon={Search01Icon} size={15} />
+                    <span className="flex-1">Find in thread</span>
+                    <MenuShortcut>⌘F</MenuShortcut>
+                  </MenuItem>
+                  {isSubagentActive && (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        variant="danger"
+                        onClick={() => void stopSubagent(subagentMeta.taskId)}
+                      >
+                        <AppIcon icon={SquareStopIcon} size={15} />
+                        <span>Stop subagent</span>
+                      </MenuItem>
+                    </>
+                  )}
+                </MenuContent>
+              </Menu>
+            </>
+          ) : session ? (
             <Menu>
               <MenuTrigger
                 aria-label={`${title}, channel options`}
@@ -365,6 +451,11 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                 <AppIcon icon={ArrowDown01Icon} size={13} className="shrink-0 opacity-60" />
               </MenuTrigger>
               <MenuContent align="start" sideOffset={4}>
+                <MenuItem onClick={() => setFinding(true)}>
+                  <AppIcon icon={Search01Icon} size={15} />
+                  <span className="flex-1">Find in chat</span>
+                  <MenuShortcut>⌘F</MenuShortcut>
+                </MenuItem>
                 {!isMain && (
                   <MenuItem onClick={() => setRenaming(true)}>
                     <AppIcon icon={PencilEdit02Icon} size={15} />
@@ -409,6 +500,47 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                     </>
                   )}
                 </MenuItem>
+
+                {threadSubagents.length > 0 && (
+                  <>
+                    <MenuSeparator />
+                    <div className="px-2 py-1 text-2xs font-medium text-muted">Subagents</div>
+                    {threadSubagents.slice(0, 6).map((sub) => (
+                      <MenuItem
+                        key={sub.taskId}
+                        onClick={() => onNavigateThread?.(sub.childThreadId)}
+                      >
+                        <YukiMonoFace
+                          name={sub.title || sub.taskId}
+                          hue={sub.hue}
+                          status={sub.status}
+                          size={15}
+                          bg="var(--cds-surface-popover)"
+                          showDot={false}
+                        />
+                        <span
+                          data-slot="menu-item-label"
+                          className="min-w-0 flex-1 truncate"
+                        >
+                          {sub.title || "Subagent"}
+                        </span>
+                        <span className="shrink-0 text-2xs text-muted">
+                          {subagentStatusLabel(sub.status)}
+                        </span>
+                      </MenuItem>
+                    ))}
+                    {hasActiveThreadSubagents && (
+                      <MenuItem
+                        variant="danger"
+                        onClick={() => void stopAllSubagents(sessionId)}
+                      >
+                        <AppIcon icon={SquareStopIcon} size={15} />
+                        <span>Stop all subagents</span>
+                      </MenuItem>
+                    )}
+                  </>
+                )}
+
                 {!isMain && (
                   <>
                     <MenuSeparator />
@@ -421,7 +553,12 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
               </MenuContent>
             </Menu>
           ) : (
-            <span className={cn(buttonClass("ghost", "sm"), "pointer-events-none max-w-full gap-1.5")}>
+            <span
+              className={cn(
+                buttonClass("ghost", "sm"),
+                "pointer-events-none max-w-full gap-1.5",
+              )}
+            >
               {glyphIcon}
               <span className="min-w-0 truncate" dir={dirOf(title)} title={title}>
                 {title}
@@ -439,32 +576,20 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
           data-finding={finding ? "" : undefined}
         >
           {finding && <Finder onClose={() => setFinding(false)} />}
-
-          <Button
+          <IconButton
+            data-right-panel-toggle=""
             variant="ghost-muted"
-            size="xs"
-            className="h-7 gap-1.5 rounded-full bg-fill-secondary px-2.5 text-caption tabular-nums hover:bg-fill-control-hover hover:text-primary"
-            aria-label={`Channel files and artifacts (${channelItemCount})`}
-            onClick={() => selectRightTab("files")}
+            label={rightSidebarOpen ? "Hide right sidebar" : "Show right sidebar"}
+            aria-pressed={Boolean(rightSidebarOpen)}
+            side="bottom"
+            onClick={() => toggleRightSidebar?.()}
           >
-            <AppIcon icon={Folder01Icon} size={15} />
-            <span>{channelItemCount}</span>
-          </Button>
-
-          {!rightSidebarOpen && (
-            <IconButton
-              variant="ghost-muted"
-              label="Show workspace sidebar"
-              side="bottom"
-              onClick={() => toggleRightSidebar(true)}
-            >
-              <AppIcon icon={SidebarRight01Icon} size={18} />
-            </IconButton>
-          )}
+            <AppIcon icon={SidebarRight01Icon} size={18} />
+          </IconButton>
         </div>
       </header>
 
-      {session && (
+      {session && !subagentMeta && (
         <RenameChannelDialog
           session={session}
           open={renaming}

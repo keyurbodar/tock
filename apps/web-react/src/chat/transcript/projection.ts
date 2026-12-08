@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react"
-import type { AssistantMessage, EntryRecord, LiveState, StepsById } from "@tock/protocol"
+import type { AssistantMessage, EntryRecord, LiveState, StepsById, SubagentRecord } from "@tock/protocol"
 import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
 import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
 import {
@@ -74,6 +74,7 @@ export interface TimelineProjectionInput {
   readonly steps: StepsById
   readonly placed: Readonly<Record<string, string>>
   readonly parting: AssistantMessage | null
+  readonly subagentsByCallId?: ReadonlyMap<string, SubagentRecord>
   readonly pending: readonly Pending[]
   readonly online: boolean
   readonly expandedWorkGroupIds: ReadonlySet<string>
@@ -138,6 +139,7 @@ export function createTimelineProjector(): TimelineProjector {
         steps: source.steps,
         placed: source.placed,
         parting: source.parting,
+        subagentsByCallId: source.subagentsByCallId,
         now,
       })
       const input: TockTimelineInput = {
@@ -250,6 +252,7 @@ export function useTimelineProjection(source: TimelineProjectionInput): Timeline
       source.steps,
       source.placed,
       source.parting,
+      source.subagentsByCallId,
       source.pending,
       source.online,
       source.expandedWorkGroupIds,

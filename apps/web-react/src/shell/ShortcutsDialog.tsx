@@ -15,15 +15,13 @@ const SHORTCUT_GROUPS: readonly {
     items: [
       { keys: [MOD, "K"], label: "Open command palette" },
       { keys: [MOD, "B"], label: "Toggle channels sidebar" },
-      { keys: [MOD, "."], label: "Toggle right workspace sidebar" },
       { keys: [MOD, "N"], label: "Start a new channel" },
       { keys: [MOD, "/"], label: "Show keyboard shortcuts" },
     ],
   },
   {
-    heading: "Quick Peek & Dialogs",
+    heading: "Dialogs",
     items: [
-      { keys: ["←", "→"], label: "Step through Quick Peek items" },
       { keys: ["Esc"], label: "Close active dialog or menu" },
     ],
   },
@@ -37,7 +35,7 @@ export function ShortcutsDialog() {
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="dialog-backdrop fixed inset-0 z-50 transition-opacity duration-fast" />
-        <Dialog.Popup className="glass-dialog fixed top-1/2 left-1/2 z-50 w-[min(440px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 border border-hairline p-5 text-primary outline-none">
+        <Dialog.Popup className="glass-dialog fixed top-1/2 left-1/2 z-50 w-[min(440px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 p-5 text-primary outline-none">
           <div className="flex items-center justify-between gap-2 pb-3">
             <div className="flex items-center gap-2">
               <Keyboard className="size-4 text-secondary" />
@@ -63,7 +61,7 @@ export function ShortcutsDialog() {
                 <div className="text-2xs font-medium uppercase text-muted">
                   {group.heading}
                 </div>
-                <div className="flex flex-col divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-surface-1">
+                <div className="flex flex-col divide-y divide-hairline overflow-hidden rounded-xl bg-surface-1">
                   {group.items.map((item) => (
                     <div
                       key={item.label}
@@ -74,7 +72,7 @@ export function ShortcutsDialog() {
                         {item.keys.map((key) => (
                           <kbd
                             key={key}
-                            className="inline-flex min-w-6 items-center justify-center rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-2xs font-medium text-primary"
+                            className="inline-flex min-w-6 items-center justify-center rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-2xs font-medium text-primary"
                           >
                             {key}
                           </kbd>

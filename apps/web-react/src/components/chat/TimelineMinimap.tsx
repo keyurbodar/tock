@@ -197,7 +197,7 @@ export function TimelineMinimap({
           />
           <button
             aria-label={`Jump to message: ${activeItem?.userText ?? "User message"}`}
-            className="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+            className="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:shadow-focus"
             onBlur={() => setActiveIndex(null)}
             onClick={(event) => {
               const nextIndex = resolveActiveIndexFromPointer(event)
@@ -349,7 +349,7 @@ function TimelineMinimapNavigationButton({
           disabled={disabled}
           onClick={onClick}
           type="button"
-          className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-primary/90 transition-colors hover:bg-fill-ghost-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+          className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-primary/90 transition-colors hover:bg-fill-ghost-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:shadow-focus"
         >
           <Icon className="size-4" aria-hidden="true" />
         </button>

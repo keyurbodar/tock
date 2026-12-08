@@ -22,12 +22,11 @@ import {
   Add01Icon,
   ArrowTurnBackwardIcon,
   Copy01Icon,
-  MoreHorizontalCircle01Icon,
   SmilePlusIcon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons"
 import { Clock, FileText, Play } from "lucide-react"
-import { AppIcon } from "~/components/ui/huge-icon"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { isImage, isVideo } from "~/chat/composer/attachments"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {
@@ -217,7 +216,7 @@ function PageDataBubbleChip({ data }: { readonly data: ParsedPageData }) {
       <button
         type="button"
         data-page-data-bubble-chip=""
-        className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 text-left transition-colors duration-fast hover:bg-fill-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+        className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 text-left transition-colors duration-fast hover:bg-fill-secondary focus-visible:outline-none focus-visible:shadow-focus"
         aria-label={`Inspect page data from ${data.title}`}
         onClick={(event) => {
           event.stopPropagation()
@@ -300,7 +299,7 @@ function ReactionBadge({
 }
 
 const ACTION_ICON_BTN =
-  "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-primary/85 transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent pointer-coarse:after:absolute pointer-coarse:after:inset-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']"
+  "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-primary/85 transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus pointer-coarse:after:absolute pointer-coarse:after:inset-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']"
 
 function MuseActionBar({
   side,
@@ -459,7 +458,7 @@ function MuseActionBar({
           />
         }
       >
-        <AppIcon icon={MoreHorizontalCircle01Icon} size={17} />
+        <MoreDotsIcon size={17} />
       </MenuTrigger>
       <MenuContent width="content" align={align} sideOffset={6}>
         <MenuItem closeOnClick={false} onClick={handleCopy}>
@@ -487,7 +486,7 @@ function MuseActionBar({
       role="toolbar"
       aria-label="Message actions"
       onKeyDown={handleToolbarKeyDown}
-      className="inline-flex h-9 items-center gap-0.5 rounded-full border border-line bg-surface-panel px-1.5 shadow-panel-sm"
+      className="inline-flex h-9 items-center gap-0.5 rounded-full border-0 bg-(--yk-pill-bg) px-1.5 shadow-(--yk-pill-shadow)"
     >
       {side === "me" ? (
         <>
@@ -657,7 +656,7 @@ function VideoAttachmentTile({
       onClick={(event) => onOpen(event.currentTarget)}
       className={cn(
         MEDIA_EDGE_OVERLAY_CLASS,
-        "block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-2xl bg-scrim ring-1 ring-inset ring-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent [&_video]:block [&_video]:size-full [&_video]:object-cover",
+        "block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-2xl bg-scrim ring-1 ring-inset ring-line focus-visible:outline-none focus-visible:shadow-focus [&_video]:block [&_video]:size-full [&_video]:object-cover",
         cornerClass,
       )}
     >
@@ -766,7 +765,7 @@ function AttachmentStrip({
             data-kind="image"
             aria-label={`Preview ${images[0].name}`}
             onClick={(event) => openLightbox(imageGalleryItems, 0, event.currentTarget)}
-            className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+            className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus"
           >
             <AttachmentImage
               name={images[0].name}
@@ -812,7 +811,7 @@ function AttachmentStrip({
                 data-kind="image"
                 aria-label={`Preview ${image.name}`}
                 onClick={(event) => openLightbox(imageGalleryItems, index, event.currentTarget)}
-                className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+                className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus"
               >
                 <AttachmentImage
                   name={image.name}

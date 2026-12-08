@@ -1,3 +1,4 @@
+import { useMemo } from "react"
 import { create } from "zustand"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -23,7 +24,9 @@ import {
   type QueuedSend,
   type SessionStream,
   type StepsById,
+  type SubagentRecord,
   type ThreadMeta,
+  type ThreadSubagentBadge,
 } from "@tock/protocol"
 import {
   applyLocalEvent,
@@ -255,6 +258,13 @@ export function extractLiveReasoningText(
 const EMPTY_DOCK: ThreadDockState = {}
 const EMPTY_PENDING_QUESTIONS: readonly TockPendingQuestion[] = []
 const EMPTY_PENDING_APPROVALS: readonly ThreadPendingApproval[] = []
+const EMPTY_SUBAGENTS: readonly SubagentRecord[] = []
+const EMPTY_SIDEBAR_SUBAGENTS: readonly ThreadSubagentBadge[] = []
+
+export interface SubagentParentRef {
+  readonly id: string
+  readonly title: string
+}
 
 export interface AppStoreState {
   connection: ConnectionState
@@ -266,6 +276,10 @@ export interface AppStoreState {
   live: Readonly<Record<string, ThreadLive>>
   liveStructure: Readonly<Record<string, ThreadLiveStructure>>
   dock: Readonly<Record<string, ThreadDockState>>
+  subagentsByParent: Readonly<Record<string, readonly SubagentRecord[]>>
+  subagentByChildThread: Readonly<Record<string, SubagentRecord>>
+  subagentParentByChildThread: Readonly<Record<string, SubagentParentRef>>
+  sidebarSubagentsByParent: Readonly<Record<string, readonly ThreadSubagentBadge[]>>
   lastToast: {
     readonly id: number
     readonly type: "info" | "success" | "warning" | "error"
@@ -284,6 +298,10 @@ export const useAppStore = create<AppStoreState>()(() => ({
   live: {},
   liveStructure: {},
   dock: {},
+  subagentsByParent: {},
+  subagentByChildThread: {},
+  subagentParentByChildThread: {},
+  sidebarSubagentsByParent: {},
   lastToast: null,
 }))
 
@@ -320,6 +338,34 @@ export const useThreadPendingQuestions = (id: string) =>
   useAppStore((s) => s.dock[id]?.pendingQuestions ?? EMPTY_PENDING_QUESTIONS)
 export const useThreadPendingApprovals = (id: string) =>
   useAppStore((s) => s.dock[id]?.pendingApprovals ?? EMPTY_PENDING_APPROVALS)
+export const useThreadSubagents = (parentThreadId: string): readonly SubagentRecord[] =>
+  useAppStore((s) => s.subagentsByParent[parentThreadId] ?? EMPTY_SUBAGENTS)
+export const useSubagentByChildThread = (childThreadId: string): SubagentRecord | undefined =>
+  useAppStore((s) => s.subagentByChildThread[childThreadId])
+export const useSubagentParent = (
+  childThreadId: string,
+): { readonly id: string; readonly title: string } | null => {
+  const direct = useAppStore((s) => s.subagentParentByChildThread[childThreadId] ?? null)
+  const parentId = useAppStore((s) => s.subagentByChildThread[childThreadId]?.parentThreadId ?? null)
+  const parentSession = useAppStore((s) =>
+    parentId ? s.sessions.find((session) => session.id === parentId) : undefined,
+  )
+  return useMemo(() => {
+    if (direct) return direct
+    if (!parentId) return null
+    return {
+      id: parentId,
+      title: parentSession ? titleOf(parentSession) : "Parent chat",
+    }
+  }, [direct, parentId, parentSession])
+}
+export const useThreadSidebarSubagents = (threadId: string): readonly ThreadSubagentBadge[] =>
+  useAppStore(
+    (s) =>
+      s.sidebarSubagentsByParent[threadId] ??
+      s.sessions.find((session) => session.id === threadId)?.subagents ??
+      EMPTY_SIDEBAR_SUBAGENTS,
+  )
 
 let toastSeq = 0
 export function pushAppToast(input: {
@@ -699,6 +745,132 @@ function streamChat(sessionId: string, reset = false): void {
   touch(sessionId)
 }
 
+function toSidebarBadges(subagents: readonly SubagentRecord[]): readonly ThreadSubagentBadge[] {
+  if (subagents.length === 0) return EMPTY_SIDEBAR_SUBAGENTS
+  const active = subagents.filter((s) => s.status === "queued" || s.status === "running")
+  const source = active.length > 0 ? active : subagents.slice(-5)
+  return source.slice(0, 5).map((s) => ({
+    taskId: s.taskId,
+    childThreadId: s.childThreadId,
+    title: s.title,
+    launchIndex: s.launchIndex,
+    hue: s.hue,
+    status: s.status,
+  }))
+}
+
+function sortSubagents(list: readonly SubagentRecord[]): readonly SubagentRecord[] {
+  return [...list].sort((a, b) => a.launchIndex - b.launchIndex || a.startedAt - b.startedAt)
+}
+
+function upsertSubagentRecord(record: SubagentRecord): void {
+  useAppStore.setState((prev) => {
+    const existing = prev.subagentsByParent[record.parentThreadId] ?? EMPTY_SUBAGENTS
+    const idx = existing.findIndex((item) => item.taskId === record.taskId)
+    const nextList =
+      idx >= 0
+        ? sortSubagents(existing.map((item, i) => (i === idx ? record : item)))
+        : sortSubagents([...existing, record])
+    const nextByParent = { ...prev.subagentsByParent, [record.parentThreadId]: nextList }
+    const nextByChild = { ...prev.subagentByChildThread, [record.childThreadId]: record }
+    const nextSidebar = {
+      ...prev.sidebarSubagentsByParent,
+      [record.parentThreadId]: toSidebarBadges(nextList),
+    }
+    const parentSession = prev.sessions.find((s) => s.id === record.parentThreadId)
+    const nextParents =
+      parentSession && !prev.subagentParentByChildThread[record.childThreadId]
+        ? {
+            ...prev.subagentParentByChildThread,
+            [record.childThreadId]: {
+              id: record.parentThreadId,
+              title: titleOf(parentSession),
+            },
+          }
+        : prev.subagentParentByChildThread
+    return {
+      subagentsByParent: nextByParent,
+      subagentByChildThread: nextByChild,
+      subagentParentByChildThread: nextParents,
+      sidebarSubagentsByParent: nextSidebar,
+    }
+  })
+}
+
+function applySubagentBatch(
+  subagents: readonly SubagentRecord[],
+  parentForThread?: { readonly childThreadId: string; readonly parent: SubagentParentRef | null },
+  explicitParentId?: string,
+): void {
+  useAppStore.setState((prev) => {
+    const grouped = new Map<string, SubagentRecord[]>()
+    for (const sub of subagents) {
+      let bucket = grouped.get(sub.parentThreadId)
+      if (!bucket) {
+        bucket = []
+        grouped.set(sub.parentThreadId, bucket)
+      }
+      bucket.push(sub)
+    }
+    if (explicitParentId && !grouped.has(explicitParentId)) {
+      grouped.set(explicitParentId, [])
+    }
+
+    const nextByParent = { ...prev.subagentsByParent }
+    const nextByChild = { ...prev.subagentByChildThread }
+    const nextSidebar = { ...prev.sidebarSubagentsByParent }
+    const nextParents = { ...prev.subagentParentByChildThread }
+
+    for (const [parentId, list] of grouped) {
+      const sorted = sortSubagents(list)
+      nextByParent[parentId] = sorted
+      nextSidebar[parentId] = toSidebarBadges(sorted)
+      const parentSession = prev.sessions.find((s) => s.id === parentId)
+      for (const sub of sorted) {
+        nextByChild[sub.childThreadId] = sub
+        if (parentSession && !nextParents[sub.childThreadId]) {
+          nextParents[sub.childThreadId] = {
+            id: parentId,
+            title: titleOf(parentSession),
+          }
+        }
+      }
+    }
+
+    if (parentForThread?.parent) {
+      nextParents[parentForThread.childThreadId] = parentForThread.parent
+    }
+
+    return {
+      subagentsByParent: nextByParent,
+      subagentByChildThread: nextByChild,
+      subagentParentByChildThread: nextParents,
+      sidebarSubagentsByParent: nextSidebar,
+    }
+  })
+}
+
+async function hydrateThreadSubagents(sessionId: string): Promise<void> {
+  if (rpc.state !== "open") return
+  try {
+    const res = await rpc.call("subagent.list", { parentThreadId: sessionId })
+    applySubagentBatch(
+      res.subagents,
+      res.parent ? { childThreadId: sessionId, parent: res.parent } : undefined,
+      sessionId,
+    )
+    if (res.parent) {
+      const childRes = await rpc.call("subagent.list", { childThreadId: sessionId })
+      applySubagentBatch(
+        childRes.subagents,
+        childRes.parent ? { childThreadId: sessionId, parent: childRes.parent } : undefined,
+      )
+    }
+  } catch {
+    // Best-effort hydration; reconnect will retry.
+  }
+}
+
 export function openThread(sessionId: string): void {
   useAppStore.setState({ activeThreadId: sessionId })
   const warm = warmCache.get(sessionId)
@@ -714,6 +886,7 @@ export function openThread(sessionId: string): void {
   }
   streamChat(sessionId)
   markRead(sessionId)
+  void hydrateThreadSubagents(sessionId)
 }
 
 export function warmThread(sessionId: string): void {
@@ -927,6 +1100,9 @@ function handleAppEvent(ev: AppEvent): void {
       }
       return
     }
+    case "subagent.updated":
+      upsertSubagentRecord(ev.payload)
+      return
     case "mcp.failure": {
       const p = ev.payload as { server?: string; error?: string } | null
       pushAppToast({
@@ -961,6 +1137,7 @@ Effect.runFork(
         useAppStore.setState({ connection })
         if (connection !== "open") return
         void refreshSessions()
+        void hydrateThreadSubagents(useAppStore.getState().activeThreadId)
         if (!useAppStore.getState().owner) {
           void rpc
             .call("owner.get", {})
@@ -1052,6 +1229,36 @@ export async function abortThread(sessionId: string): Promise<void> {
   } catch {
     streamChat(sessionId, true)
     void refreshSessions()
+  }
+}
+
+export async function stopSubagent(taskId: string): Promise<boolean> {
+  try {
+    const res = await rpc.call("subagent.stop", { taskId })
+    return res.stopped
+  } catch (err) {
+    if (Schema.is(RequestError)(err) && err.code === "disconnected") return false
+    pushAppToast({
+      type: "error",
+      title: "Couldn’t stop subagent",
+      description: err instanceof Error ? err.message : String(err),
+    })
+    return false
+  }
+}
+
+export async function stopAllSubagents(parentThreadId: string): Promise<readonly string[]> {
+  try {
+    const res = await rpc.call("subagent.stopAll", { parentThreadId })
+    return res.stoppedIds
+  } catch (err) {
+    if (Schema.is(RequestError)(err) && err.code === "disconnected") return []
+    pushAppToast({
+      type: "error",
+      title: "Couldn’t stop subagents",
+      description: err instanceof Error ? err.message : String(err),
+    })
+    return []
   }
 }
 

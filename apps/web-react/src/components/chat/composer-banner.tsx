@@ -54,7 +54,6 @@ export function ComposerBannerSurface({
           ? "[--chat-composer-attachment-overlap:0px] before:rounded-2xl"
           : "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-2xl before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-scrim before:mask-t-to-4",
         "[--glass-fill:var(--chat-composer-attached-surface)] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:glass",
-        "before:shadow-composer dark:before:shadow-composer",
         className,
       )}
     >
@@ -169,7 +168,7 @@ export const composerBannerRowClass = (
   cn(
     "group/banner-row grid min-h-(--composer-banner-icon-column) w-full min-w-0 grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)_auto] items-center gap-x-1 text-start",
     "not-has-[>[data-slot=composer-banner-actions]]:grid-cols-[var(--composer-banner-icon-column)_minmax(0,1fr)]",
-    "[&:is(button)]:cursor-pointer [&:is(button)]:rounded-xl [&:is(button)]:hover:bg-fill-ghost-hover [&:is(button)]:focus-visible:outline-2 [&:is(button)]:focus-visible:-outline-offset-2 [&:is(button)]:focus-visible:outline-fill-accent",
+    "[&:is(button)]:cursor-pointer [&:is(button)]:rounded-xl [&:is(button)]:hover:bg-fill-ghost-hover [&:is(button)]:focus-visible:outline-none [&:is(button)]:focus-visible:shadow-focus",
     layout === "wrap-actions" &&
       "flex flex-wrap *:data-[slot=composer-banner-content]:max-w-[calc(100%-var(--composer-banner-icon-column)-var(--spacing))] *:data-[slot=composer-banner-content]:grow",
     layout === "approval" && "items-start gap-x-2 gap-y-3",

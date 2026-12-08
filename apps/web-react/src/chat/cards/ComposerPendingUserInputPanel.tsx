@@ -557,7 +557,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       onClick={() => handleOptionSelection(activeQuestion.id, optionValue)}
                       className={cn(
                         questionTextAlign,
-                        "group relative hit-coarse flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none active:bg-fill-secondary focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-fill-accent",
+                        "group relative hit-coarse flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none active:bg-fill-secondary focus-visible:shadow-focus",
                         isSelected ? "text-primary" : "text-primary hover:bg-fill-ghost-hover",
                         responseDisabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
@@ -689,7 +689,7 @@ export const PendingQuestionPrimaryActions = memo(function PendingQuestionPrimar
         onClick={onSubmit}
         disabled={submitDisabled}
         className={cn(
-          "inline-grid h-8 shrink-0 cursor-pointer place-items-center whitespace-nowrap rounded-full bg-fill-accent text-base font-medium text-on-accent shadow-sm outline-none transition-[scale,background-color] duration-snap ease-out hover:bg-fill-accent-hover active:scale-(--tock-scale-press) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:h-7 sm:text-body",
+          "inline-grid h-8 shrink-0 cursor-pointer place-items-center whitespace-nowrap rounded-full bg-fill-accent text-base font-medium text-on-accent shadow-sm outline-none transition-[scale,background-color] duration-snap ease-out hover:bg-fill-accent-hover active:scale-(--tock-scale-press) focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:h-7 sm:text-body",
           compact ? "px-3" : "px-4",
         )}
       >

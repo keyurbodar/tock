@@ -27,7 +27,7 @@ const orbSizeClasses: Record<OrbSize, string> = {
   sm: "size-3",
   md: "size-4",
   row: "size-3",
-  corner: "size-4 rounded-[5px] bg-page p-0.5",
+  corner: "size-4 rounded-full bg-surface-sidebar p-0.5",
 }
 
 export interface OrbProps extends Omit<HTMLAttributes<HTMLSpanElement>, "children"> {

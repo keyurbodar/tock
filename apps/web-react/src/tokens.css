@@ -1174,7 +1174,7 @@
   --shadow-panel-md: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color), var(--cds-shadow-md);
   --shadow-panel-lg: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color), var(--cds-shadow-lg);
   --shadow-card-ring: inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color);
-  --shadow-composer: 0 0.25rem 1.25rem color-mix(in srgb, var(--cds-black) 3.5%, transparent), inset 0 0 0 var(--cds-ring-inner) var(--cds-ring-color), 0 0 0 var(--cds-ring-outer) var(--cds-ring-color);
+  --shadow-composer: 0 0.25rem 1.25rem color-mix(in srgb, var(--cds-black) 22%, transparent);
   --shadow-composer-focus: 0 0.25rem 1.25rem color-mix(in srgb, var(--cds-black) 7.5%, transparent), inset 0 0 0 var(--cds-ring-inner) var(--cds-border-strong), 0 0 0 var(--cds-ring-outer) var(--cds-border-strong);
   --shadow-field-ring: inset 0 0 0 1px var(--cds-fill-field-ring);
   --shadow-field-hover: inset 0 0 0 1px var(--cds-border-strong);
@@ -1330,7 +1330,9 @@
   --composer-radius: var(--cds-radius-composer);
   --composer-outline: transparent;
   --composer-highlight: transparent;
-  --glass-blur: 0px;
+  --glass-blur: 12px;
+  --glass-opacity: 84%;
+  --glass-saturation: 1.3;
   --bubble-radius-joined: var(--radius-bubble);
   --make-blur: var(--blur-lg);
   --make-veil: color-mix(in srgb, var(--cds-page-bg) 40%, transparent);
@@ -1341,6 +1343,14 @@
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --focus-ring-outline: var(--focus-ring-width) solid var(--focus-ring-color);
+}
+
+/* Flat glass when the person asks the system for less transparency: no blur, no see-through. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-blur: 0px;
+    --glass-opacity: 100%;
+  }
 }
 
 /*
@@ -1466,34 +1476,34 @@
   /* Channels: colour, ink, medium bubble (32% over Moss page-bg) */
   --cds-channel-cactus: #ced6bf;
   --cds-channel-cactus-ink: #53c556;
-  --cds-channel-cactus-bubble: #54584f;
+  --cds-channel-cactus-bubble: color-mix(in srgb, var(--cds-channel-cactus) 32%, var(--cds-page-bg));
   --cds-channel-clay: #d97757;
   --cds-channel-clay-ink: #f6b293;
-  --cds-channel-clay-bubble: #58392e;
+  --cds-channel-clay-bubble: color-mix(in srgb, var(--cds-channel-clay) 32%, var(--cds-page-bg));
   --cds-channel-clover: #ebcccc;
   --cds-channel-clover-ink: #f4b0b1;
-  --cds-channel-clover-bubble: #5e5453;
+  --cds-channel-clover-bubble: color-mix(in srgb, var(--cds-channel-clover) 32%, var(--cds-page-bg));
   --cds-channel-cornflower: #6a9bcc;
   --cds-channel-cornflower-ink: #6aabf1;
-  --cds-channel-cornflower-bubble: #344553;
+  --cds-channel-cornflower-bubble: color-mix(in srgb, var(--cds-channel-cornflower) 32%, var(--cds-page-bg));
   --cds-channel-heather: #cbcadb;
   --cds-channel-heather-ink: #a89af0;
-  --cds-channel-heather-bubble: #535458;
+  --cds-channel-heather-bubble: color-mix(in srgb, var(--cds-channel-heather) 32%, var(--cds-page-bg));
   --cds-channel-jade: #ebc9b7;
   --cds-channel-jade-ink: #efb596;
-  --cds-channel-jade-bubble: #5e534c;
+  --cds-channel-jade-bubble: color-mix(in srgb, var(--cds-channel-jade) 32%, var(--cds-page-bg));
   --cds-channel-mineral: #629987;
   --cds-channel-mineral-ink: #2bc6a5;
-  --cds-channel-mineral-bubble: #32443d;
+  --cds-channel-mineral-bubble: color-mix(in srgb, var(--cds-channel-mineral) 32%, var(--cds-page-bg));
   --cds-channel-ochre: #f0ac54;
   --cds-channel-ochre-ink: #e49c06;
-  --cds-channel-ochre-bubble: #5f4a2d;
+  --cds-channel-ochre-bubble: color-mix(in srgb, var(--cds-channel-ochre) 32%, var(--cds-page-bg));
   --cds-channel-plum: #c5d3e0;
   --cds-channel-plum-ink: #a5c9e9;
-  --cds-channel-plum-bubble: #515759;
+  --cds-channel-plum-bubble: color-mix(in srgb, var(--cds-channel-plum) 32%, var(--cds-page-bg));
   --cds-channel-rose: #c46686;
   --cds-channel-rose-ink: #ee7fac;
-  --cds-channel-rose-bubble: #51343d;
+  --cds-channel-rose-bubble: color-mix(in srgb, var(--cds-channel-rose) 32%, var(--cds-page-bg));
 
   /* Visualizations & Charts tuned for Moss + Rose */
   --cds-chart-axis: var(--cds-moss-600);
@@ -1531,6 +1541,59 @@
   --yk-pin-bg-open: color-mix(in srgb, var(--pin-tint) 18%, var(--cds-surface-0));
   --yk-pin-cell-open: color-mix(in srgb, var(--cds-text-primary) 8%, transparent);
   --yk-needs-you: var(--cds-fill-warning);
+
+  /* Yuki shell chrome (left sidebar, hover pills, agent faces). */
+  --yk-bg: var(--cds-surface-sidebar);
+  --yk-row-selected: color-mix(in srgb, var(--cds-text-primary) 9%, transparent);
+  --yk-sidebar-border: color-mix(in srgb, var(--cds-text-primary) 8%, transparent);
+  --yk-pin-cutout: var(--cds-surface-sidebar);
+  --yk-pill-bg: var(--cds-surface-popover);
+  --yk-pill-shadow: 0 4px 16px rgb(0 0 0 / 0.34);
+  --yk-agent-running: #3b82f6;
+  --yk-agent-completed: #10b981;
+
+  /* Rose, not residual Clay, for brand fills. */
+  --cds-fill-brand: var(--cds-rose-400);
+  --cds-fill-brand-hover: var(--cds-rose-300);
+
+  /* Semantic aliases the ported T3 Code toast chrome reads (shadcn-style names). */
+  --background: var(--cds-page-bg);
+  --foreground: var(--cds-text-primary);
+  --popover: var(--cds-surface-popover);
+  --popover-foreground: var(--cds-text-primary);
+  --muted-foreground: var(--cds-text-secondary);
+  --border: var(--cds-border);
+  --destructive: var(--cds-text-danger);
+  --info: var(--cds-text-tint-blue);
+  --success: var(--cds-text-success);
+  --warning: var(--cds-text-warning);
+}
+
+/* Bubble strength: the same channel colours, mixed softer (22%) or deeper (46%) over the Moss ground. */
+:root[data-bubbles="soft"] {
+  --cds-channel-cactus-bubble: color-mix(in srgb, var(--cds-channel-cactus) 22%, var(--cds-page-bg));
+  --cds-channel-clay-bubble: color-mix(in srgb, var(--cds-channel-clay) 22%, var(--cds-page-bg));
+  --cds-channel-clover-bubble: color-mix(in srgb, var(--cds-channel-clover) 22%, var(--cds-page-bg));
+  --cds-channel-cornflower-bubble: color-mix(in srgb, var(--cds-channel-cornflower) 22%, var(--cds-page-bg));
+  --cds-channel-heather-bubble: color-mix(in srgb, var(--cds-channel-heather) 22%, var(--cds-page-bg));
+  --cds-channel-jade-bubble: color-mix(in srgb, var(--cds-channel-jade) 22%, var(--cds-page-bg));
+  --cds-channel-mineral-bubble: color-mix(in srgb, var(--cds-channel-mineral) 22%, var(--cds-page-bg));
+  --cds-channel-ochre-bubble: color-mix(in srgb, var(--cds-channel-ochre) 22%, var(--cds-page-bg));
+  --cds-channel-plum-bubble: color-mix(in srgb, var(--cds-channel-plum) 22%, var(--cds-page-bg));
+  --cds-channel-rose-bubble: color-mix(in srgb, var(--cds-channel-rose) 22%, var(--cds-page-bg));
+}
+
+:root[data-bubbles="deep"] {
+  --cds-channel-cactus-bubble: color-mix(in srgb, var(--cds-channel-cactus) 46%, var(--cds-page-bg));
+  --cds-channel-clay-bubble: color-mix(in srgb, var(--cds-channel-clay) 46%, var(--cds-page-bg));
+  --cds-channel-clover-bubble: color-mix(in srgb, var(--cds-channel-clover) 46%, var(--cds-page-bg));
+  --cds-channel-cornflower-bubble: color-mix(in srgb, var(--cds-channel-cornflower) 46%, var(--cds-page-bg));
+  --cds-channel-heather-bubble: color-mix(in srgb, var(--cds-channel-heather) 46%, var(--cds-page-bg));
+  --cds-channel-jade-bubble: color-mix(in srgb, var(--cds-channel-jade) 46%, var(--cds-page-bg));
+  --cds-channel-mineral-bubble: color-mix(in srgb, var(--cds-channel-mineral) 46%, var(--cds-page-bg));
+  --cds-channel-ochre-bubble: color-mix(in srgb, var(--cds-channel-ochre) 46%, var(--cds-page-bg));
+  --cds-channel-plum-bubble: color-mix(in srgb, var(--cds-channel-plum) 46%, var(--cds-page-bg));
+  --cds-channel-rose-bubble: color-mix(in srgb, var(--cds-channel-rose) 46%, var(--cds-page-bg));
 }
 
 /* The composer's measured height, written by the composer on each element that pads for it (chat/reserve.ts), so a

@@ -178,6 +178,40 @@ export type ThreadMeta = typeof ThreadMeta.Type
 
 const emptyMeta: ThreadMeta = { title: null, titleSource: null, icon: null, tone: null, readAt: 0, pinned: false, pinnedAt: null, archived: false, settledAt: null, unread: false, folder: null, snoozedUntil: null }
 
+export const SubagentStatus = Schema.Literals(["queued", "running", "completed", "failed", "cancelled"])
+export type SubagentStatus = typeof SubagentStatus.Type
+
+export const SubagentRecord = Open({
+  taskId: Schema.String,
+  callId: Schema.String,
+  parentThreadId: Schema.String,
+  childThreadId: Schema.String,
+  title: Schema.String,
+  prompt: Schema.String,
+  launchIndex: Schema.Int,
+  hue: Schema.String,
+  model: Fallback(Schema.NullOr(Schema.String), null),
+  thinkingLevel: Fallback(Schema.NullOr(Schema.String), null),
+  status: Fallback(SubagentStatus, "running"),
+  progress: Fallback(Schema.NullOr(Schema.String), null),
+  result: Fallback(Schema.NullOr(Schema.String), null),
+  startedAt: Schema.Number,
+  endedAt: Fallback(Schema.NullOr(Schema.Number), null),
+  updatedAt: Schema.Number,
+})
+export type SubagentRecord = typeof SubagentRecord.Type
+export const SubagentRecords = LenientArray(SubagentRecord)
+
+export const ThreadSubagentBadge = Open({
+  taskId: Schema.String,
+  childThreadId: Schema.String,
+  title: Schema.String,
+  launchIndex: Schema.Int,
+  hue: Schema.String,
+  status: Fallback(SubagentStatus, "running"),
+})
+export type ThreadSubagentBadge = typeof ThreadSubagentBadge.Type
+
 /** One chat as the sidebar lists it: its summary row, metadata and whether a run or a question holds it. Only the id is required. */
 export const ThreadRow = Schema.Struct({
   id: Schema.String,
@@ -193,6 +227,7 @@ export const ThreadRow = Schema.Struct({
   /** What kind of ask it is: an approval, or a question, secret or feedback you answer. */
   needsKind: Fallback(Schema.NullOr(NeedsKind), null),
   meta: Fallback(ThreadMeta, emptyMeta),
+  subagents: LenientOptional(LenientArray(ThreadSubagentBadge)),
 })
 export type ThreadRow = typeof ThreadRow.Type
 const ThreadRows = LenientArray(ThreadRow)
@@ -232,6 +267,28 @@ export const WorkspaceFileEntry = Schema.Struct({
 })
 export type WorkspaceFileEntry = typeof WorkspaceFileEntry.Type
 export const WorkspaceFileEntries = LenientArray(WorkspaceFileEntry)
+
+export const WorkspaceFolderEntry = Schema.Struct({
+  path: Schema.String,
+  createdAt: Schema.Number,
+})
+export type WorkspaceFolderEntry = typeof WorkspaceFolderEntry.Type
+export const WorkspaceFolderEntries = LenientArray(WorkspaceFolderEntry)
+
+export const WorkspaceMoveItem = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  size: Schema.Number,
+  updatedAt: Schema.Number,
+})
+export type WorkspaceMoveItem = typeof WorkspaceMoveItem.Type
+
+export const WorkspaceMoveResult = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  moved: LenientArray(WorkspaceMoveItem),
+})
+export type WorkspaceMoveResult = typeof WorkspaceMoveResult.Type
 
 export const WorkspaceRevision = Schema.Struct({
   id: Schema.Number,
